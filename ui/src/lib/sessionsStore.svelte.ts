@@ -1,4 +1,5 @@
 import { SessionsController } from '$lib/sessionsController.svelte';
+import type { RunnableProject } from '$lib/components/RunWorkflowDialog.svelte';
 
 /**
  * The one SessionsController the app shares (IMM-2600). The Sessions accordion in the main menu (every page) and the
@@ -46,3 +47,9 @@ export function dropSessions(): void {
  * session selected (IMM-2594). `pending` carries an ask across the page mounting, and the page clears it once it has acted.
  */
 export const newSessionAsk = $state({ pending: false });
+
+/**
+ * The projects the + menu offers Run workflow for (IMM-3307). The sessions page publishes them, so the collapsed rail's New
+ * offers the same menu; empty wherever that page is not mounted, and the rail's New is then the plain link.
+ */
+export const runnableProjects = $state<{ list: readonly RunnableProject[] }>({ list: [] });
