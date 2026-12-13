@@ -544,7 +544,7 @@ describe('the page name (IMM-3311)', () => {
 describe('the project menu in the left pane (IMM-3310, IMM-2941)', () => {
 	it('is the project\'s menu while a page shows, with the open page marked and Back to the owning organization', async () => {
 		open();
-		await screen.findByRole('heading', { name: 'Research' });
+		await screen.findByText('Research', { selector: '.title' });
 		await waitFor(() => expect(leftPane.current?.label).toBe('Project'));
 		expect(leftPane.current?.level).toBe('section');
 		const menu = await screen.findByRole('navigation', { name: 'Project sections' });
@@ -646,7 +646,7 @@ describe('the Workflows page (IMM-3036, IMM-3310)', () => {
 	it('is shown to a Contributor and opens the Run list and the runs', async () => {
 		at('research', '', 'workflows');
 		open(WorkflowsPage);
-		await screen.findByRole('heading', { name: 'Research' });
+		await screen.findByText('Research', { selector: '.title' });
 		expect(await screen.findByRole('button', { name: /^Run Issue flow/ })).toBeTruthy();
 		expect(await screen.findByText('No runs yet.')).toBeTruthy();
 		expect(within(await screen.findByRole('navigation', { name: 'Project sections' })).getByRole('link', { name: 'Workflows' }).getAttribute('href')).toBe('/projects/research/workflows?org=default');
@@ -656,7 +656,7 @@ describe('the Workflows page (IMM-3036, IMM-3310)', () => {
 		vi.mocked(getMe).mockResolvedValue(as('Workflow Manager', `org:${defaultOrg.id}`));
 		at('research', '', 'workflows');
 		open(WorkflowsPage);
-		await screen.findByRole('heading', { name: 'Research' });
+		await screen.findByText('Research', { selector: '.title' });
 		expect(await screen.findByText(/do not have permission to view the workflows/)).toBeTruthy();
 		expect(screen.queryByRole('button', { name: /^Run / })).toBeNull();
 		expect(screen.queryByRole('link', { name: 'Workflows' })).toBeNull();
@@ -706,33 +706,32 @@ describe('a load overtaken by another (IMM-3310)', () => {
 		open();
 		await waitFor(() => expect(listProjects).toHaveBeenCalledTimes(1));
 		orgSelection.select(acme.id);
-		expect(await screen.findByRole('heading', { name: 'Acme research' })).toBeTruthy();
+		expect(await screen.findByText('Acme research', { selector: '.title' })).toBeTruthy();
 		// The first load settles late, with the default organization's project: it must not replace what is on screen.
 		first.resolve([theirs, mine, acmeOnly]);
 		await new Promise((r) => setTimeout(r, 30));
-		expect(screen.getByRole('heading', { name: 'Acme research' })).toBeTruthy();
-		expect(screen.queryByRole('heading', { name: 'Research' })).toBeNull();
+		expect(screen.getByText('Acme research', { selector: '.title' })).toBeTruthy();
+		expect(screen.queryByText('Research', { selector: '.title' })).toBeNull();
 	});
 
 	it('keeps the page mounted through a reload for another organization, so unsaved edits survive', async () => {
 		open();
-		expect(await screen.findByRole('heading', { name: 'Research' })).toBeTruthy();
+		expect(await screen.findByText('Research', { selector: '.title' })).toBeTruthy();
 		const pending = deferred<Project[]>();
 		vi.mocked(listProjects).mockReset().mockReturnValue(pending.promise);
 		orgSelection.select(acme.id);
 		await waitFor(() => expect(listProjects).toHaveBeenCalled());
 		expect(screen.queryByText('Loading the project…')).toBeNull();
-		expect(screen.getByRole('heading', { name: 'Research' })).toBeTruthy();
+		expect(screen.getByText('Research', { selector: '.title' })).toBeTruthy();
 		pending.resolve([theirs, mine, acmeOnly]);
-		expect(await screen.findByRole('heading', { name: 'Acme research' })).toBeTruthy();
+		expect(await screen.findByText('Acme research', { selector: '.title' })).toBeTruthy();
 	});
 });
 
 describe('the header links are touch targets (IMM-3310)', () => {
-	it('gives the Edit project link and the bar edit button 44px (read from the source: no layout engine here)', () => {
+	it('gives the bar edit button 44px (read from the source: no layout engine here)', () => {
 		const css = layoutSource.slice(layoutSource.indexOf('<style>'));
 		const block = (sel: string) => css.slice(css.indexOf(sel), css.indexOf('}', css.indexOf(sel)));
-		expect(block('.lede a {')).toContain('min-height: var(--touch, 44px)');
 		expect(block('.bar-edit {')).toContain('min-width: var(--touch, 44px)');
 		expect(block('.bar-edit {')).toContain('min-height: var(--touch, 44px)');
 	});
