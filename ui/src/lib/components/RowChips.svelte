@@ -18,6 +18,7 @@
 		branch = '',
 		issue,
 		labels = [],
+		offset = false,
 		mobile = narrow.current
 	}: {
 		pr?: SessionPullRequest | null;
@@ -27,6 +28,8 @@
 		issue?: { key: string; url: string } | null;
 		/** The labels of the session (IMM-3301) with the name of their colour token (blue, green, ...). */
 		labels?: readonly { name: string; color?: string }[];
+		/** The row shows the quick actions at its right edge (IMM-3128): while fanned, the stack moves left to make room. */
+		offset?: boolean;
 		/** Phone layout: no chips. Follows the window by default. */
 		mobile?: boolean;
 	} = $props();
@@ -97,7 +100,7 @@
 </script>
 
 {#if !mobile && count > 0}
-	<span class="rowchips" bind:this={root} data-testid="row-chip-stack" data-fanned={fanned ? 'true' : 'false'} class:fanned style:--n={count} role="group" aria-label="Pull request, branch, issue and labels" onpointerdowncapture={pointerdown} onclickcapture={clickcapture}>
+	<span class="rowchips" bind:this={root} data-testid="row-chip-stack" data-fanned={fanned ? 'true' : 'false'} data-shifted={offset && fanned ? 'true' : 'false'} class:fanned class:shifted={offset && fanned} style:--n={count} role="group" aria-label="Pull request, branch, issue and labels" onpointerdowncapture={pointerdown} onclickcapture={clickcapture}>
 		<span class="fan">
 			{#if pr && prSafe}<span class="item" data-kind="pr"><PullRequestChip {pr} /></span>{/if}
 			{#if branch}
@@ -124,6 +127,12 @@
 		justify-content: flex-end;
 		width: calc(3.5rem + (var(--n) - 1) * 0.8rem);
 		height: 1.4rem;
+		transition: transform 160ms ease-in-out;
+	}
+
+	/* Room for the row's quick actions (--actions-w is the row's): the stack slides left, and still fans out from there. */
+	.shifted {
+		transform: translateX(calc(-1 * var(--actions-w, 0rem)));
 	}
 
 	.fan {
@@ -221,6 +230,7 @@
 	}
 
 	@media (prefers-reduced-motion: reduce) {
+		.rowchips,
 		.fan,
 		.item {
 			transition: none;

@@ -539,6 +539,8 @@
 			notice={droppedNote}
 			canDelete={bulkPerms.canDelete}
 			ondeleted={refreshLists}
+			canStop={bulkPerms.canStop}
+			onchanged={refreshLists}
 			invites={invitationsIn(sessions.invitations, orgSelection.selectedID)}
 			{selectedID}
 			{hrefOf}

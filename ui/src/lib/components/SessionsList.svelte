@@ -8,7 +8,13 @@
 	import { userDirectory } from '$lib/userDirectory.svelte';
 	import { MenuButton } from '$lib/menuButton.svelte';
 	import type { SessionsController } from '$lib/sessionsController.svelte';
-	import type { SessionInvitation } from '$lib/api';
+	import { createApiClient, deleteSession, dismissSession, renameSession, stopSession, problemText, type SessionInvitation } from '$lib/api';
+	import { dropSessionDrafts } from '$lib/drafts';
+	import { stoppable } from '$lib/components/sessions/sessionState';
+	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
+	import RowActions from '$lib/components/RowActions.svelte';
+	import RowMenu from '$lib/components/RowMenu.svelte';
+	import { ROW_ICONS, type RowAction } from '$lib/components/rowActions';
 	import DeleteQueued from '$lib/components/DeleteQueued.svelte';
 	import SharedGlyph from '$lib/components/SharedGlyph.svelte';
 	import RowChips from '$lib/components/RowChips.svelte';
@@ -37,6 +43,8 @@
 		notice = '',
 		canDelete,
 		ondeleted,
+		canStop,
+		onchanged,
 		invites,
 		selectedID = '',
 		fields = DEFAULT_ROW_FIELDS,
@@ -64,6 +72,10 @@
 		canDelete?: (projectID: string, organizationID: string) => boolean;
 		/** After a Delete queued, so the page reads the list again. */
 		ondeleted?: () => void;
+		/** Whether the caller may stop the sessions of a project (IMM-3128): offers Stop on a running row. */
+		canStop?: (projectID: string, organizationID: string) => boolean;
+		/** After a row's Stop, Rename, Delete or Dismiss, so the page reads the list again. */
+		onchanged?: () => void;
 		/** The invitations to answer here: the same set the shell's badge counts. */
 		invites: readonly SessionInvitation[];
 		selectedID?: string;
@@ -134,6 +146,74 @@
 		for (const r of rows) if (r.status === 'queued' && canDelete?.(r.project.id, r.organization.id)) seen.set(r.project.id, { id: r.project.id, name: r.project.name, org: r.organization.name });
 		return [...seen.values()];
 	});
+
+	// The row's actions (IMM-3128): the hover toolbar and the context menu read the same array. Pin and Unpin (IMM-3300)
+	// is one more entry here, with `toolbar: true` to show on the toolbar too.
+	type Pending = { kind: 'rename' | 'stop' | 'delete'; row: DashboardSession };
+	let pending = $state<Pending | null>(null);
+	let draft = $state('');
+	let busy = $state(false);
+	let failure = $state('');
+	let renameInput = $state<HTMLInputElement>();
+
+	function rowActions(r: DashboardSession): RowAction[] {
+		const out: RowAction[] = [
+			{ id: 'open', label: 'Open in new tab', icon: ROW_ICONS.open, toolbar: true, run: () => void window.open(hrefOf(r.id), '_blank', 'noopener,noreferrer') },
+			{ id: 'rename', label: 'Rename', icon: ROW_ICONS.rename, toolbar: true, run: () => void ask('rename', r) }
+		];
+		if (stoppable(r.status, false) && canStop?.(r.project.id, r.organization.id)) out.push({ id: 'stop', label: 'Stop', icon: ROW_ICONS.stop, toolbar: true, run: () => void ask('stop', r) });
+		if (canDelete?.(r.project.id, r.organization.id)) out.push({ id: 'delete', label: 'Delete', icon: ROW_ICONS.delete, danger: true, toolbar: true, run: () => void ask('delete', r) });
+		out.push({ id: 'copy-link', label: 'Copy link', run: () => void navigator.clipboard?.writeText(new URL(hrefOf(r.id), window.location.href).href).catch(() => {}) });
+		if (r.status === 'failed' || r.status === 'interrupted') out.push({ id: 'dismiss', label: 'Dismiss', run: () => void dismiss(r) });
+		return out;
+	}
+	async function dismiss(r: DashboardSession) {
+		try {
+			await dismissSession(createApiClient(), r.project.id, r.id);
+			onchanged?.();
+		} catch {
+			// Still listed; the row's own session page says why.
+		}
+	}
+	async function ask(kind: Pending['kind'], r: DashboardSession) {
+		failure = '';
+		draft = r.title || '';
+		pending = { kind, row: r };
+		if (kind === 'rename') {
+			// The dialog puts focus on Cancel as it mounts; the field is what a rename starts in.
+			await tick();
+			await tick();
+			renameInput?.focus();
+			renameInput?.select();
+		}
+	}
+	async function confirmPending() {
+		if (!pending || busy) return;
+		const { kind, row } = pending;
+		const title = draft.trim();
+		if (kind === 'rename' && (title === '' || [...title].length > 200 || /\p{Cc}/u.test(title))) {
+			failure = 'A title is 1 to 200 characters, on one line.';
+			return;
+		}
+		busy = true;
+		try {
+			if (kind === 'rename') await renameSession(createApiClient(), row.project.id, row.id, title);
+			else if (kind === 'stop') await stopSession(createApiClient(), row.project.id, row.id);
+			else {
+				await deleteSession(createApiClient(), row.project.id, row.id);
+				dropSessionDrafts(row.id);
+			}
+			pending = null;
+			onchanged?.();
+		} catch (e) {
+			failure = (e as { problem?: unknown })?.problem ? problemText((e as { problem: never }).problem) || 'It did not work; try again.' : 'Could not reach the server.';
+		} finally {
+			busy = false;
+		}
+	}
+	function restoreRowFocus() {
+		return pending ? list?.querySelector<HTMLElement>(`li[data-id="${pending.row.id}"] [data-acc-item]`) : null;
+	}
 	function onRowClick(e: MouseEvent, r: DashboardSession) {
 		if (picking) {
 			// A row ticks in select mode; it never navigates, and a row the caller cannot act on stays off.
@@ -186,6 +266,7 @@
 					<input type="checkbox" checked={!!selection?.picked[r.id] && !why} disabled={!!why} aria-label="Select {r.title || 'Untitled'}" onchange={(e) => selection!.pick(r.id, e.currentTarget.checked)} />
 				</label>
 			{/if}
+			<RowMenu actions={rowActions(r)} label={r.title || 'Untitled'}>
 			<SessionRow name={r.title || 'Untitled'} title={label} href={hrefOf(r.id)} participants={participantsOf(r)} lastMessage={(r as { last_message?: string }).last_message ?? ''} selected={r.id === selectedID} onopen={(e) => onRowClick(e, r)}>
 				{#snippet state()}
 					<span class="pip" role="img" aria-label={sessionStateText(r)}>{#if sessionState(r) === 'working' || sessionState(r) === 'starting'}<StateIcon state="running" size={12} stroke={3} />{/if}</span>
@@ -199,13 +280,17 @@
 					{/if}
 				{/snippet}
 				{#snippet chips()}
-					<RowChips pr={r.pull_request} {branch} labels={(r as { labels?: { name: string; color?: string }[] }).labels ?? []} />
+					<RowChips offset pr={r.pull_request} {branch} labels={(r as { labels?: { name: string; color?: string }[] }).labels ?? []} />
 				{/snippet}
 				{#snippet trailing()}
 					<span class="when" data-testid="row-time">{formatSince(r.updated_at, now)}</span>
 					<SharedGlyph count={r.participant_count} />
 				{/snippet}
+				{#snippet actions()}
+					<RowActions actions={rowActions(r)} label={r.title || 'Untitled'} />
+				{/snippet}
 			</SessionRow>
+			</RowMenu>
 			<!-- Outside the row's link: a link may not nest in a link (IMM-2954). -->
 			{#if r.parent_session_id}
 				{@const parent = rows.find((x) => x.id === r.parent_session_id)}
@@ -241,6 +326,29 @@
 	{/if}
 	{#if capped}<p class="dim" data-testid="sessions-capped">Showing the latest {PANE_OPEN}</p>{/if}
 </div>
+
+{#if pending}
+	{@const name = pending.row.title || 'Untitled'}
+	<ConfirmDialog
+		title={pending.kind === 'rename' ? `Rename ${name}` : pending.kind === 'stop' ? `Stop ${name}?` : `Delete ${name}?`}
+		confirmLabel={pending.kind === 'rename' ? 'Rename' : pending.kind === 'stop' ? 'Stop' : 'Delete'}
+		busyLabel={pending.kind === 'rename' ? 'Renaming…' : pending.kind === 'stop' ? 'Stopping…' : 'Deleting…'}
+		danger={pending.kind === 'delete'}
+		{busy}
+		restoreFocus={restoreRowFocus}
+		oncancel={() => (pending = null)}
+		onconfirm={confirmPending}
+	>
+		{#if pending.kind === 'rename'}
+			<input class="rename" bind:this={renameInput} bind:value={draft} aria-label="Session title" maxlength="200" onkeydown={(e) => e.key === 'Enter' && (e.preventDefault(), void confirmPending())} />
+		{:else if pending.kind === 'stop'}
+			<p>The session stops. It cannot be resumed.</p>
+		{:else}
+			<p>Its messages and events are deleted for good. This cannot be undone.</p>
+		{/if}
+		{#if failure}<p class="error" role="alert">{failure}</p>{/if}
+	</ConfirmDialog>
+{/if}
 
 <style>
 	.acc {
@@ -454,6 +562,17 @@
 	.answers button[disabled] {
 		opacity: 0.5;
 		cursor: not-allowed;
+	}
+
+	.rename {
+		width: 100%;
+		min-height: var(--touch, 44px);
+		padding: 0 0.6rem;
+		font: inherit;
+		color: var(--ink);
+		background: var(--surface);
+		border: var(--edge-control) solid var(--border);
+		border-radius: 0.35rem;
 	}
 
 	.dim {
