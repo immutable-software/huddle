@@ -19,28 +19,37 @@ import (
 // run scripts/bump-prod-pins.sh against a fake plain-HTTP chart registry.
 
 // TestBumpProdPinsStep pins the manual step: manual and main only, the one
-// secret it reads is the deploy key, it never touches a cluster, and no
+// secrets it reads mint the App push token, it never touches a cluster, and no
 // other step runs on the manual event.
 func TestBumpProdPinsStep(t *testing.T) {
 	s := pipelineStepNamed(t, "bump-prod-pins")
 	if len(s.When) != 1 || s.When[0]["event"] != "manual" || s.When[0]["branch"] != "main" {
 		t.Errorf("bump-prod-pins when = %v, want exactly: manual on main", s.When)
 	}
-	if sec, _ := s.Environment["DEPLOY_KEY"].(map[string]any); sec["from_secret"] != "huddle_go_deploy_key" {
-		t.Errorf("bump-prod-pins DEPLOY_KEY = %v, want from_secret huddle_go_deploy_key", s.Environment["DEPLOY_KEY"])
+	for env, secret := range map[string]string{
+		"PINS_APP_CLIENT_ID":       "huddle_go_pins_app_client_id",
+		"PINS_APP_INSTALLATION_ID": "huddle_go_pins_app_installation_id",
+		"PINS_APP_KEY":             "huddle_go_pins_app_key",
+	} {
+		if sec, _ := s.Environment[env].(map[string]any); sec["from_secret"] != secret {
+			t.Errorf("bump-prod-pins %s = %v, want from_secret %s", env, s.Environment[env], secret)
+		}
+	}
+	if s.Environment["PINS_REPO"] != "immutable-software/huddle" {
+		t.Errorf("bump-prod-pins PINS_REPO = %v, want immutable-software/huddle", s.Environment["PINS_REPO"])
 	}
 	cmds := strings.Join(s.Commands, "\n")
 	for _, want := range []string{
-		"git clone --quiet --branch deploy --single-branch git@github.com:immutable-software/huddle.git",
+		"go run ./cmd/huddle-pins-token",
+		"git clone --quiet --branch deploy --single-branch https://github.com/immutable-software/huddle.git",
 		"sh scripts/bump-prod-pins.sh",
 		"git push origin HEAD:deploy",
-		"StrictHostKeyChecking=yes",
 	} {
 		if !strings.Contains(cmds, want) {
 			t.Errorf("bump-prod-pins commands lack %q", want)
 		}
 	}
-	for _, bad := range []string{"git push --force", "push -f", "HEAD:main", " main\n", "--no-verify"} {
+	for _, bad := range []string{"git push --force", "push -f", "HEAD:main", " main\n", "--no-verify", "@github.com", "echo \"$${PINS_TOKEN", "set -x"} {
 		if strings.Contains(cmds, bad) {
 			t.Errorf("bump-prod-pins commands contain %q", bad)
 		}
