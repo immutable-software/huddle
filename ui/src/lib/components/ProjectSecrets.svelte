@@ -23,7 +23,8 @@
 	 * names only. The API is the authority on who may do what (Secrets: Create,
 	 * Patch, Delete), so a 403 is shown like any refusal.
 	 */
-	let { projectID }: { projectID: string } = $props();
+	// heading: the section's own "Secrets" heading; off where the page's name is already shown (the project's menu).
+	let { projectID, heading = true }: { projectID: string; heading?: boolean } = $props();
 
 	// The same rule the API checks (secretNamePattern in server/projectsecrets.go).
 	const NAME_PATTERN = '[A-Z_][A-Z0-9_]{0,63}';
@@ -169,8 +170,8 @@
 	const verbs: Record<string, string> = { set: 'set', replace: 'replaced', delete: 'deleted' };
 </script>
 
-<section class="secrets" aria-labelledby="secrets-heading">
-	<h2 id="secrets-heading">Secrets</h2>
+<section class="secrets" aria-labelledby={heading ? 'secrets-heading' : undefined} aria-label={heading ? undefined : 'Secrets'}>
+	{#if heading}<h2 id="secrets-heading">Secrets</h2>{/if}
 	<p class="lede">
 		Each secret is an environment variable every session started in this project receives, such as a service’s
 		URL or API key. Values are write-only: once saved they cannot be read back, only replaced or deleted.

@@ -381,3 +381,14 @@ describe('project integrations tab (IMM-2999)', () => {
 		});
 	});
 });
+
+describe('ProjectIntegrations heading (IMM-3312)', () => {
+	it('shows its own heading by default, and with heading={false} leaves it out while the section keeps its name', async () => {
+		const { unmount } = render(ProjectIntegrations, { projectID: PROJECT, canManage: true });
+		expect(await screen.findByRole('heading', { name: 'Integrations' })).toBeTruthy();
+		unmount();
+		render(ProjectIntegrations, { projectID: PROJECT, canManage: true, heading: false });
+		await screen.findByRole('region', { name: 'Integrations' });
+		expect(screen.queryByRole('heading', { name: 'Integrations' })).toBeNull();
+	});
+});

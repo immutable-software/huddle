@@ -325,3 +325,14 @@ describe('a project’s effective set', () => {
 		expect(reg.effective).toHaveBeenCalledTimes(2);
 	});
 });
+
+describe('ProjectSkills heading (IMM-3312)', () => {
+	it('shows its own heading by default, and with heading={false} leaves it out while the section keeps its name', async () => {
+		const { unmount } = render(ProjectSkills, { scope: { tier: 'organization', id: 'acme' }, canManage: true });
+		expect(await screen.findByRole('heading', { name: 'Skills' })).toBeTruthy();
+		unmount();
+		render(ProjectSkills, { scope: { tier: 'organization', id: 'acme' }, canManage: true, heading: false });
+		await screen.findByRole('region', { name: 'Skills' });
+		expect(screen.queryByRole('heading', { name: 'Skills' })).toBeNull();
+	});
+});

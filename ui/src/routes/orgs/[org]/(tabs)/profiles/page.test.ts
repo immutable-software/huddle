@@ -46,6 +46,8 @@ describe('organization Profiles tab (IMM-2894)', () => {
 		const reg = stub();
 		renderTab(Page, { me });
 		const list = await screen.findByRole('list', { name: 'Profiles' });
+		// The menu names the page, so the section has no heading of its own (IMM-3312).
+		expect(screen.queryByRole('heading', { name: 'Profiles' })).toBeNull();
 		expect(within(list).getByText('coder', { selector: 'code' })).toBeTruthy();
 		expect(registryMock).toHaveBeenCalledWith({ tier: 'organization', id: acme.id });
 		expect(reg.list).toHaveBeenCalled();

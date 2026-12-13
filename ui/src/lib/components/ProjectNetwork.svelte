@@ -25,7 +25,13 @@
 	 * the picker of discovered targets and the remove buttons. The API is the
 	 * authority, so a 403 or a 422 (with the reason) is shown as it comes.
 	 */
-	let { projectID, canEdit = false, isGlobalAdmin = false }: { projectID: string; canEdit?: boolean; isGlobalAdmin?: boolean } = $props();
+	// heading: the section's own "Network" heading; off where the page's name is already shown (the project's menu).
+	let {
+		projectID,
+		canEdit = false,
+		isGlobalAdmin = false,
+		heading = true
+	}: { projectID: string; canEdit?: boolean; isGlobalAdmin?: boolean; heading?: boolean } = $props();
 
 	let entries: ProjectEgressEntry[] = $state([]);
 	let discovered: DiscoveredNamespace[] = $state([]);
@@ -312,8 +318,8 @@
 	}
 </script>
 
-<section class="network" aria-labelledby="network-heading">
-	<h2 id="network-heading">Network</h2>
+<section class="network" aria-labelledby={heading ? 'network-heading' : undefined} aria-label={heading ? undefined : 'Network'}>
+	{#if heading}<h2 id="network-heading">Network</h2>{/if}
 	<p class="lede">
 		The services inside the cluster, and the hosts outside it, this project’s sessions may reach. Nothing is reachable
 		unless it is listed here. Changes reach running sessions at once.
