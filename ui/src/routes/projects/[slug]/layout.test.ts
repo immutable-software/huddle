@@ -12,6 +12,7 @@ import { barTitle } from '$lib/barTitle.svelte';
 import { leftPane } from '$lib/leftPane.svelte';
 import { ApiError, createSession, getMe, getProject, listProjectFiles, listProjects, listSessionPage, projectAccess, type Me, type Organization, type Project, type Session } from '$lib/api';
 import { goto } from '$app/navigation';
+import Marker from '$lib/testing/Marker.svelte';
 import { orgSelection } from '$lib/orgSelection.svelte';
 
 const route = vi.hoisted(() => ({ params: { slug: 'research' } as Record<string, string>, url: new URL('https://huddle.test/projects/research/sessions') }));
@@ -69,30 +70,32 @@ beforeEach(() => {
 	at('research');
 });
 afterEach(cleanup);
+/** The project's name in its side menu, the one loaded-page signal now that the page shows its own name (IMM-3311). */
+const menuTitle = (name: string, options?: { timeout: number }) => screen.findByText(name, { selector: '.title' }, options);
 
 describe('slug resolution (IMM-2779, IMM-3310)', () => {
 	it('opens the selected organization\'s project when another organization has the same slug', async () => {
 		open();
-		expect(await screen.findByRole('heading', { name: 'Research' })).toBeTruthy();
+		expect(await screen.findByText('Research', { selector: '.title' })).toBeTruthy();
 		await waitFor(() => expect(listSessionPage).toHaveBeenCalledWith(undefined, mine.id));
 		cleanup();
 		orgSelection.select(acme.id);
 		open();
-		expect(await screen.findByRole('heading', { name: 'Acme research' })).toBeTruthy();
+		expect(await screen.findByText('Acme research', { selector: '.title' })).toBeTruthy();
 		await waitFor(() => expect(listSessionPage).toHaveBeenLastCalledWith(undefined, theirs.id));
 	});
 
 	it('switches to the one other organization that has the slug', async () => {
 		at('ops');
 		open();
-		expect(await screen.findByRole('heading', { name: 'Ops' })).toBeTruthy();
+		expect(await screen.findByText('Ops', { selector: '.title' })).toBeTruthy();
 		expect(orgSelection.selected?.slug).toBe('acme');
 	});
 
 	it('does not flip the organization back when the person switches to one without the slug (IMM-2796)', async () => {
 		at('ops');
 		open();
-		expect(await screen.findByRole('heading', { name: 'Ops' })).toBeTruthy();
+		expect(await screen.findByText('Ops', { selector: '.title' })).toBeTruthy();
 		expect(orgSelection.selected?.slug).toBe('acme');
 		vi.mocked(goto).mockClear();
 		// The switcher's choice: the default organization has no 'ops'.
@@ -100,13 +103,13 @@ describe('slug resolution (IMM-2779, IMM-3310)', () => {
 		await waitFor(() => expect(goto).toHaveBeenCalledWith('/projects', { replaceState: true }));
 		await new Promise((r) => setTimeout(r, 30));
 		expect(orgSelection.selected?.slug).toBe('default');
-		expect(screen.queryByRole('heading', { name: 'Ops' })).toBeNull();
+		expect(screen.queryByText('Ops', { selector: '.title' })).toBeNull();
 	});
 
 	it('switches the organization for a link with ?org= without a notice (IMM-2796, IMM-3279)', async () => {
 		at('ops', '?org=acme');
 		open();
-		expect(await screen.findByRole('heading', { name: 'Ops' })).toBeTruthy();
+		expect(await screen.findByText('Ops', { selector: '.title' })).toBeTruthy();
 		expect(orgSelection.selected?.slug).toBe('acme');
 	});
 
@@ -152,7 +155,7 @@ describe('slug resolution (IMM-2779, IMM-3310)', () => {
 		vi.mocked(listProjects).mockResolvedValue([project('real-id', '44444444-4444-4444-8444-444444444444', 'Odd slug', defaultOrg)]);
 		at('44444444-4444-4444-8444-444444444444');
 		open();
-		expect(await screen.findByRole('heading', { name: 'Odd slug' })).toBeTruthy();
+		expect(await screen.findByText('Odd slug', { selector: '.title' })).toBeTruthy();
 		expect(getProject).not.toHaveBeenCalled();
 		expect(goto).not.toHaveBeenCalled();
 	});
@@ -161,41 +164,41 @@ describe('slug resolution (IMM-2779, IMM-3310)', () => {
 		orgSelection.select(defaultOrg.id);
 		at('research', '?org=acme');
 		open();
-		expect(await screen.findByRole('heading', { name: 'Acme research' })).toBeTruthy();
+		expect(await screen.findByText('Acme research', { selector: '.title' })).toBeTruthy();
 		expect(orgSelection.selected?.slug).toBe('acme');
 		cleanup();
 		orgSelection.select(acme.id);
 		at('research');
 		open();
-		expect(await screen.findByRole('heading', { name: 'Acme research' })).toBeTruthy();
+		expect(await screen.findByText('Acme research', { selector: '.title' })).toBeTruthy();
 		cleanup();
 		orgSelection.select(defaultOrg.id);
 		at('research');
 		open();
-		expect(await screen.findByRole('heading', { name: 'Research' })).toBeTruthy();
+		expect(await screen.findByText('Research', { selector: '.title' })).toBeTruthy();
 	});
 
 	it('ignores an org that is not one of the caller\'s', async () => {
 		at('research', '?org=stranger');
 		open();
-		expect(await screen.findByRole('heading', { name: 'Research' })).toBeTruthy();
+		expect(await screen.findByText('Research', { selector: '.title' })).toBeTruthy();
 		expect(orgSelection.selected?.slug).toBe('default');
 	});
 
 	it('resolves the slug again when the menu\'s organization changes', async () => {
 		at('research');
 		open();
-		await screen.findByRole('heading', { name: 'Research' });
+		await screen.findByText('Research', { selector: '.title' });
 		orgSelection.select(acme.id);
-		expect(await screen.findByRole('heading', { name: 'Acme research' }, { timeout: 4000 })).toBeTruthy();
+		expect(await screen.findByText('Acme research', { selector: '.title' }, { timeout: 4000 })).toBeTruthy();
 	});
 
 	it('does not let the link\'s org override the menu after the person changes it', async () => {
 		at('research', '?org=acme');
 		open();
-		await screen.findByRole('heading', { name: 'Acme research' });
+		await screen.findByText('Acme research', { selector: '.title' });
 		orgSelection.select(defaultOrg.id);
-		expect(await screen.findByRole('heading', { name: 'Research' }, { timeout: 4000 })).toBeTruthy();
+		expect(await screen.findByText('Research', { selector: '.title' }, { timeout: 4000 })).toBeTruthy();
 	});
 
 	it('says not found for an old id nobody can see', async () => {
@@ -207,53 +210,11 @@ describe('slug resolution (IMM-2779, IMM-3310)', () => {
 	});
 });
 
-describe('the Edit project link (IMM-2703)', () => {
-	const header = async () => {
+describe('the breadcrumb (IMM-2797, IMM-3311)', () => {
+	it('is not on a loaded page: the project side menu is the way back', async () => {
 		open();
-		await screen.findByRole('heading', { name: 'Research' });
-		return screen.getByRole('banner', { hidden: true }) as HTMLElement;
-	};
-
-	it('shows to an editor, to the project edit page', async () => {
-		vi.mocked(getMe).mockResolvedValue(as('Organization Manager', mine.id));
-		const h = await header();
-		expect(within(h).getByRole('link', { name: 'Edit project' }).getAttribute('href')).toBe('/projects/research/general?org=default');
-	});
-
-	it('shows to an editor by their organization role', async () => {
-		vi.mocked(getMe).mockResolvedValue(as('Organization Owner', `org:${defaultOrg.id}`));
-		expect(within(await header()).getByRole('link', { name: 'Edit project' })).toBeTruthy();
-	});
-
-	it('is hidden from a caller who may not edit, and when /me failed', async () => {
-		const h = await header();
-		expect(within(h).queryByRole('link', { name: 'Edit project' })).toBeNull();
-		cleanup();
-		vi.mocked(getMe).mockRejectedValue(new Error('down'));
-		expect(within(await header()).queryByRole('link', { name: 'Edit project' })).toBeNull();
-	});
-});
-
-describe('the breadcrumb (IMM-2797)', () => {
-	const trail = async () => {
-		open();
-		await screen.findByRole('heading', { name: 'Research' });
-		return screen.getByRole('navigation', { name: 'Breadcrumb' });
-	};
-
-	it('is Projects / the project, the project being the current page, with no other back link', async () => {
-		const nav = await trail();
-		expect([...nav.querySelectorAll('li')].map((li) => li.textContent?.trim())).toEqual(['Projects', 'Research']);
-		expect(within(nav).getByRole('link', { name: 'Projects' }).getAttribute('href')).toBe('/projects');
-		expect(nav.querySelector('[aria-current="page"]')?.textContent).toBe('Research');
-		expect(screen.queryByRole('link', { name: 'Back to projects' })).toBeNull();
-	});
-
-	it('leads with the organization when there are several', async () => {
-		vi.mocked(getMe).mockResolvedValue({ ...as('Contributor', mine.id), multiple_organizations: true } as Me);
-		orgSelection.load('u', [{ ...defaultOrg, name: 'Default Org' }, acme]);
-		const nav = await trail();
-		expect(within(nav).getAllByRole('link').map((a) => [a.textContent?.trim(), a.getAttribute('href')])).toEqual([['Default Org', '/orgs/default'], ['Projects', '/projects']]);
+		await menuTitle('Research');
+		expect(screen.queryByRole('navigation', { name: 'Breadcrumb' })).toBeNull();
 	});
 
 	it('is the one back on a failed load too', async () => {
@@ -270,23 +231,23 @@ describe('the title in the phone bar (IMM-3066)', () => {
 	const renderIt = () => open();
 	const inBar = () => within(screen.getByTestId('phone-title'));
 
-	it('registers the name in the bar on a phone and hides the in-page h1 from sight, not from screen readers', async () => {
+	it('registers the name in the bar on a phone and hides the h1, the page name, from sight, not from screen readers', async () => {
 		narrow.current = true;
 		vi.mocked(getProject).mockResolvedValue(mine);
 		renderIt();
-		const h1 = await screen.findByRole('heading', { level: 1, name: 'Research' });
+		const h1 = await screen.findByRole('heading', { level: 1, name: 'Sessions' });
 		expect(inBar().getByTestId('bar-name').textContent).toBe('Research');
 		expect(h1.classList.contains('visually-hidden')).toBe(true);
 	});
 
-	it('registers nothing on desktop and keeps the h1 visible', async () => {
+	it('registers nothing on desktop, and the h1 is the page name for screen readers only', async () => {
 		narrow.current = false;
 		vi.mocked(getProject).mockResolvedValue(mine);
 		renderIt();
-		const h1 = await screen.findByRole('heading', { level: 1, name: 'Research' });
+		const h1 = await screen.findByRole('heading', { level: 1, name: 'Sessions' });
 		expect(inBar().queryByTestId('bar-name')).toBeNull();
 		expect(barTitle.current).toBeNull();
-		expect(h1.classList.contains('visually-hidden')).toBe(false);
+		expect(h1.classList.contains('visually-hidden')).toBe(true);
 	});
 });
 
@@ -299,23 +260,21 @@ describe('the Edit project button beside the name in the phone bar (IMM-3067)', 
 		vi.mocked(getMe).mockResolvedValue(as('Organization Manager', mine.id));
 		vi.mocked(getProject).mockResolvedValue(mine);
 		renderIt();
-		await screen.findByRole('heading', { level: 1, name: 'Research' });
+		await screen.findByRole('heading', { level: 1, name: 'Sessions' });
 		const link = await inBar().findByRole('link', { name: 'Edit project' });
 		expect(link.getAttribute('href')).toBe('/projects/research/general?org=default');
 		const name = inBar().getByTestId('bar-name');
 		expect(name.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 		expect(screen.getAllByRole('link', { name: 'Edit project' })).toHaveLength(1);
-		expect(within(screen.getByRole('banner', { hidden: true })).queryByRole('link', { name: 'Edit project' })).toBeNull();
 	});
 
-	it('on desktop is in the page body and not in the bar', async () => {
+	it('on desktop is nowhere on the page: General is in the side menu (IMM-3311)', async () => {
 		narrow.current = false;
 		vi.mocked(getMe).mockResolvedValue(as('Organization Manager', mine.id));
 		vi.mocked(getProject).mockResolvedValue(mine);
 		renderIt();
-		await screen.findByRole('heading', { level: 1, name: 'Research' });
-		expect(within(screen.getByRole('banner', { hidden: true })).getByRole('link', { name: 'Edit project' })).toBeTruthy();
-		expect(screen.getAllByRole('link', { name: 'Edit project' })).toHaveLength(1);
+		await menuTitle('Research');
+		expect(screen.queryByRole('link', { name: 'Edit project' })).toBeNull();
 		expect(inBar().queryByRole('link', { name: 'Edit project' })).toBeNull();
 	});
 
@@ -323,7 +282,7 @@ describe('the Edit project button beside the name in the phone bar (IMM-3067)', 
 		narrow.current = true;
 		vi.mocked(getProject).mockResolvedValue(mine);
 		renderIt();
-		await screen.findByRole('heading', { level: 1, name: 'Research' });
+		await screen.findByRole('heading', { level: 1, name: 'Sessions' });
 		expect(inBar().getByTestId('bar-name')).toBeTruthy();
 		expect(screen.queryByRole('link', { name: 'Edit project' })).toBeNull();
 	});
@@ -373,7 +332,7 @@ describe('no signed-in user (IMM-3078)', () => {
 describe('the project menu in the left pane (IMM-3310, IMM-2941)', () => {
 	it('is the project\'s menu while a page shows, with the open page marked and Back to the owning organization', async () => {
 		open();
-		await screen.findByRole('heading', { name: 'Research' });
+		await screen.findByText('Research', { selector: '.title' });
 		await waitFor(() => expect(leftPane.current?.label).toBe('Project'));
 		expect(leftPane.current?.level).toBe('section');
 		const menu = await screen.findByRole('navigation', { name: 'Project sections' });
@@ -475,7 +434,7 @@ describe('the Workflows page (IMM-3036, IMM-3310)', () => {
 	it('is shown to a Contributor and opens the Run list and the runs', async () => {
 		at('research', '', 'workflows');
 		open(WorkflowsPage);
-		await screen.findByRole('heading', { name: 'Research' });
+		await screen.findByText('Research', { selector: '.title' });
 		expect(await screen.findByRole('button', { name: /^Run Issue flow/ })).toBeTruthy();
 		expect(await screen.findByText('No runs yet.')).toBeTruthy();
 		expect(within(await screen.findByRole('navigation', { name: 'Project sections' })).getByRole('link', { name: 'Workflows' }).getAttribute('href')).toBe('/projects/research/workflows?org=default');
@@ -485,7 +444,7 @@ describe('the Workflows page (IMM-3036, IMM-3310)', () => {
 		vi.mocked(getMe).mockResolvedValue(as('Workflow Manager', `org:${defaultOrg.id}`));
 		at('research', '', 'workflows');
 		open(WorkflowsPage);
-		await screen.findByRole('heading', { name: 'Research' });
+		await screen.findByText('Research', { selector: '.title' });
 		expect(await screen.findByText(/do not have permission to view the workflows/)).toBeTruthy();
 		expect(screen.queryByRole('button', { name: /^Run / })).toBeNull();
 		expect(screen.queryByRole('link', { name: 'Workflows' })).toBeNull();
@@ -535,34 +494,49 @@ describe('a load overtaken by another (IMM-3310)', () => {
 		open();
 		await waitFor(() => expect(listProjects).toHaveBeenCalledTimes(1));
 		orgSelection.select(acme.id);
-		expect(await screen.findByRole('heading', { name: 'Acme research' })).toBeTruthy();
+		expect(await screen.findByText('Acme research', { selector: '.title' })).toBeTruthy();
 		// The first load settles late, with the default organization's project: it must not replace what is on screen.
 		first.resolve([theirs, mine, acmeOnly]);
 		await new Promise((r) => setTimeout(r, 30));
-		expect(screen.getByRole('heading', { name: 'Acme research' })).toBeTruthy();
-		expect(screen.queryByRole('heading', { name: 'Research' })).toBeNull();
+		expect(screen.getByText('Acme research', { selector: '.title' })).toBeTruthy();
+		expect(screen.queryByText('Research', { selector: '.title' })).toBeNull();
 	});
 
 	it('keeps the page mounted through a reload for another organization, so unsaved edits survive', async () => {
 		open();
-		expect(await screen.findByRole('heading', { name: 'Research' })).toBeTruthy();
+		expect(await screen.findByText('Research', { selector: '.title' })).toBeTruthy();
 		const pending = deferred<Project[]>();
 		vi.mocked(listProjects).mockReset().mockReturnValue(pending.promise);
 		orgSelection.select(acme.id);
 		await waitFor(() => expect(listProjects).toHaveBeenCalled());
 		expect(screen.queryByText('Loading the project…')).toBeNull();
-		expect(screen.getByRole('heading', { name: 'Research' })).toBeTruthy();
+		expect(screen.getByText('Research', { selector: '.title' })).toBeTruthy();
 		pending.resolve([theirs, mine, acmeOnly]);
-		expect(await screen.findByRole('heading', { name: 'Acme research' })).toBeTruthy();
+		expect(await screen.findByText('Acme research', { selector: '.title' })).toBeTruthy();
 	});
 });
 
 describe('the header links are touch targets (IMM-3310)', () => {
-	it('gives the Edit project link and the bar edit button 44px (read from the source: no layout engine here)', () => {
+	it('gives the bar edit button 44px (read from the source: no layout engine here)', () => {
 		const css = layoutSource.slice(layoutSource.indexOf('<style>'));
 		const block = (sel: string) => css.slice(css.indexOf(sel), css.indexOf('}', css.indexOf(sel)));
-		expect(block('.lede a {')).toContain('min-height: var(--touch, 44px)');
 		expect(block('.bar-edit {')).toContain('min-width: var(--touch, 44px)');
 		expect(block('.bar-edit {')).toContain('min-height: var(--touch, 44px)');
+	});
+});
+
+describe('the page name (IMM-3311)', () => {
+	it.each([
+		['general', 'General'],
+		['providers', 'Providers'],
+		['instructions', 'Instructions'],
+		['images', 'Images'],
+		['tokens', 'Tokens']
+	])('is the h1 of the %s page, for screen readers, with no other page heading', async (section, name) => {
+		at('research', '', section);
+		open(Marker);
+		expect(await screen.findByRole('heading', { level: 1, name })).toBeTruthy();
+		expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+		expect(screen.queryByRole('link', { name: 'Back to projects' })).toBeNull();
 	});
 });

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/svelte';
+import { cleanup, render, screen, fireEvent, waitFor, within } from '@testing-library/svelte';
 import ProjectTokens from './ProjectTokens.svelte';
 import {
 	listProjectTokens,
@@ -297,5 +297,16 @@ describe('ProjectTokens', () => {
 		render(ProjectTokens, { props: { projectID: PROJECT, slug: SLUG } });
 
 		expect((await screen.findByRole('alert')).textContent).toMatch(/permission to manage this project’s tokens/);
+	});
+});
+
+describe('ProjectTokens heading (IMM-3311)', () => {
+	it('shows its Tokens heading by default, and not with heading={false} (the project page names it)', () => {
+		render(ProjectTokens, { projectID: PROJECT, slug: SLUG });
+		expect(screen.getByRole('heading', { name: 'Tokens' })).toBeTruthy();
+		cleanup();
+		render(ProjectTokens, { projectID: PROJECT, slug: SLUG, heading: false });
+		expect(screen.queryByRole('heading', { name: 'Tokens' })).toBeNull();
+		expect(screen.getByRole('region', { name: 'Tokens' })).toBeTruthy();
 	});
 });
