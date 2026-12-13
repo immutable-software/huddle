@@ -3,7 +3,7 @@ import { ApiError } from '$lib/api';
 import type { Label, LabelsClient } from '$lib/api/labels';
 
 /** A project's label, as GET .../labels returns it. */
-export const label = (o: Partial<Label> = {}): Label => ({ id: 'l-1', name: 'bug', color: 'red', project_id: 'p-1', ...o });
+export const label = (o: Partial<Label> = {}): Label => ({ id: 'l-1', name: 'bug', color: 'amber', project_id: 'p-1', ...o });
 
 /** A labels client whose calls all succeed, as mocks to assert on; no network. */
 export function fakeLabelsApi(o: Partial<LabelsClient> = {}) {
