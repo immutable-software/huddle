@@ -1,5 +1,7 @@
 # Credential files kept beside the checkout (IMM-2226). Never commit them.
 secrets/
+# The project Secrets settings page is a route, not credentials (IMM-3334).
+!/ui/src/routes/projects/\[slug\]/secrets/
 # macOS metadata files.
 ._*
 # The go build output at the repo root (committed by mistake in #176).

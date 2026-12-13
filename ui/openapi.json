@@ -19041,6 +19041,51 @@
         ]
       }
     },
+    "/api/v1/orgs/{orgID}/integrations/volumes/storage-classes": {
+      "get": {
+        "description": "The same list as the admin route, for the organization's volumes form: an Organization Admin or Owner is not an install admin and would be refused there. Needs OrganizationIntegrations: Read in the organization. Every token (project, organization and install) is refused. 502 when the cluster cannot be asked.",
+        "operationId": "list-organization-volume-storage-classes",
+        "parameters": [
+          {
+            "description": "The organization's id or its slug.",
+            "in": "path",
+            "name": "orgID",
+            "required": true,
+            "schema": {
+              "description": "The organization's id or its slug.",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminStorageClassesOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List the cluster's storage classes for an organization's volumes settings",
+        "tags": [
+          "organizations",
+          "integrations"
+        ]
+      }
+    },
     "/api/v1/orgs/{orgID}/integrations/{kind}": {
       "delete": {
         "description": "Deletes the integration, its stored secrets and every project link to it. 404 while it is not installed. Needs OrganizationIntegrations: Delete in the organization (an Organization Admin or Owner). Writes an audit event (kind integration, action delete). Every token (project, organization and install) is refused.",

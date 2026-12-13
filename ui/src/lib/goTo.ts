@@ -1,5 +1,5 @@
 /**
- * The go-to registry (IMM-2938): the footer's magnifier and Ctrl+K both ask for the quick switcher through
+ * The go-to registry (IMM-2938): the go-to buttons and Ctrl+K both ask for the quick switcher through
  * `openGoTo()`, and whichever component hosts the switcher registers itself with `registerGoTo`. The shell never
  * imports the switcher, so step E replaces the host without touching the footer. Until something registers,
  * `openGoTo()` does nothing and says so.

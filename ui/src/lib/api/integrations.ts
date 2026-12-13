@@ -181,6 +181,8 @@ export async function listVolumeClasses(client: ApiClient = createApiClient(), p
 }
 
 export const ADMIN_STORAGE_CLASSES_PATH = '/api/v1/admin/integrations/volumes/storage-classes';
+/** The same list for an organization's owners, who are not install admins. */
+export const ORG_STORAGE_CLASSES_PATH = '/api/v1/orgs/{orgID}/integrations/volumes/storage-classes';
 
 /** One choice in an option-source select (a schema property with `x-options`). */
 export type OptionItem = {
@@ -210,7 +212,7 @@ type StorageClassWire = {
 
 /**
  * GET a storage class list: the admin route (/admin/integrations/volumes/storage-classes)
- * for the global and organization forms, the project's classes route for a
+ * for the global form, the organization's own route for the organization form, the project's classes route for a
  * project form. Both answer {"classes":[...]}; a field an older server leaves
  * out (admitted, reclaim_policy) is read as "admitted" and "unknown". Throws
  * ApiError on a refusal or a body that is not a class list.
@@ -240,12 +242,17 @@ export async function fetchStorageClasses(url: string, fetchFn: typeof fetch = (
 		});
 }
 
-/** The loader a form passes to SchemaForm: admin scope (global and organization forms) or one project's. */
-export function optionLoader(scope: { projectID?: string }, fetchFn?: typeof fetch): OptionLoader {
+/** The loader a form passes to SchemaForm: the admin scope (global form), an organization's, or one project's. */
+export function optionLoader(scope: { projectID?: string; orgID?: string }, fetchFn?: typeof fetch): OptionLoader {
 	return async (source) => {
 		if (source !== 'storage-classes') throw new Error(`unknown option source ${source}`);
-		const url = scope.projectID ? PROJECT_VOLUME_CLASSES_PATH.replace('{projectID}', encodeURIComponent(scope.projectID)) : ADMIN_STORAGE_CLASSES_PATH;
-		return fetchStorageClasses(url, fetchFn);
+		if (!scope.projectID) return fetchStorageClasses(scope.orgID ? ORG_STORAGE_CLASSES_PATH.replace('{orgID}', encodeURIComponent(scope.orgID)) : ADMIN_STORAGE_CLASSES_PATH, fetchFn);
+		const items = await fetchStorageClasses(PROJECT_VOLUME_CLASSES_PATH.replace('{projectID}', encodeURIComponent(scope.projectID)), fetchFn);
+		// The project schema takes class "default" (the cluster's default class);
+		// the route lists real classes only, so offer it as its own entry.
+		const def = items.find((c) => c.isDefault);
+		if (!def) return items;
+		return [{ value: 'default', hint: `the cluster default, now ${def.value}`, disabled: false, reason: '', isDefault: false }, ...items];
 	};
 }
 

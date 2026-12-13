@@ -7,6 +7,8 @@
 	import { rowReason, type BulkPermissions, type RowOutcome } from '$lib/bulkActions';
 	import type { Me } from '$lib/api';
 	import { MENU_ICONS } from '$lib/menuIcons';
+	import { openGoTo } from '$lib/goTo';
+	import { isMacPlatform } from '$lib/commandPalette';
 	import { MenuButton } from '$lib/menuButton.svelte';
 	import AvatarPopout from '$lib/components/AvatarPopout.svelte';
 	import { SESSION_SORTS, SESSION_SORT_LABELS, type SessionSort } from '$lib/sessionSort';
@@ -30,6 +32,7 @@
 	 * - The filter button shows a glyph and how many filters are in force, with an x that clears them. Clicking the
 	 *   glyph or the count shows the panel (the old Sessions page's smart filter, TupleFilter: state, organization,
 	 *   project, model, updated), and clicking again hides it. Each change is one history entry in the URL.
+	 * - Go to... (IMM-3325) is the compass between + and the gear: the same quick switcher as Ctrl/Cmd-K.
 	 * - View options is a down-arrow menu: the sort (in the URL; the choice is also remembered per user as the default),
 	 *   the details each row shows on its second line (remembered per user), Group by date (IMM-3130, remembered too), and Select items, which puts a checkbox on
 	 *   each row and shows the bar of bulk actions (BulkActions: Stop, Cancel turn and Delete, the per-session actions
@@ -288,6 +291,10 @@
 		</div>
 
 		<NewMenu {runnable} initialProject={projectID} />
+
+		<button type="button" class="icon" aria-label="Go to..." aria-haspopup="dialog" aria-keyshortcuts={isMacPlatform() ? 'Meta+K' : 'Control+K'} title={isMacPlatform() ? 'Go to... (Cmd+K)' : 'Go to... (Ctrl+K)'} data-testid="go-to" onclick={() => openGoTo()}>
+			<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">{@html MENU_ICONS['Go to']}</svg>
+		</button>
 
 		<a class="icon" href={settingsHref} aria-label="Settings" title="Settings">
 			<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">{@html MENU_ICONS.Settings}</svg>

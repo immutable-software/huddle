@@ -150,6 +150,7 @@ var installGuardedRoutes = []string{
 	"GET /api/v1/orgs/{orgID}/email",
 	"GET /api/v1/orgs/{orgID}/instructions",
 	"GET /api/v1/orgs/{orgID}/integrations",
+	"GET /api/v1/orgs/{orgID}/integrations/volumes/storage-classes",
 	"GET /api/v1/orgs/{orgID}/integrations/{kind}",
 	"GET /api/v1/orgs/{orgID}/invitations",
 	"GET /api/v1/orgs/{orgID}/mcp-servers",

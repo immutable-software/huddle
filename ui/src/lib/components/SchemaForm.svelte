@@ -127,7 +127,11 @@
 				if (asJson[f.name]) {
 					const bad = validateRowsText(f, String(values[f.name] ?? ''));
 					if (bad) throw new SchemaFormError(bad);
-				} else values[f.name] = JSON.stringify(rowsFromDrafts(f, drafts[f.name] ?? []));
+				} else {
+					const rows = rowsFromDrafts(f, drafts[f.name] ?? []);
+					// An optional list with no rows is left out, not sent as [].
+					values[f.name] = rows.length === 0 && !f.required ? '' : JSON.stringify(rows);
+				}
 			}
 			onsave(toBody(fields, values, secrets));
 		} catch (err) {

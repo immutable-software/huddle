@@ -16,16 +16,16 @@ describe('projects tab (IMM-2365)', () => {
 		limitMock.mockResolvedValue({ project_count: 3, project_limit: 50, custom: false });
 	});
 
-	it("lists the organization's projects, each linked to its sessions list (IMM-2554)", async () => {
+	it("lists the organization's projects, each linked to its General page (IMM-3329)", async () => {
 		renderTab(Page);
 		expect(screen.getByRole('region', { name: 'Projects' })).toBeTruthy();
 		expect(screen.getByRole('list', { name: 'Projects in Acme' })).toBeTruthy();
-		expect(screen.getByRole('link', { name: 'Research' }).getAttribute('href')).toBe(`/projects/${research.slug}/sessions?org=${research.organization_slug}`);
+		expect(screen.getByRole('link', { name: 'Research' }).getAttribute('href')).toBe(`/projects/${research.slug}/general?org=${research.organization_slug}`);
 	});
 
 	it('links by project id whatever the form of the instance', () => {
 		renderTab(Page, { me: user(acmeAdmin.roles, false), multiOrg: false });
-		expect(screen.getByRole('link', { name: 'Research' }).getAttribute('href')).toBe(`/projects/${research.slug}/sessions?org=${research.organization_slug}`);
+		expect(screen.getByRole('link', { name: 'Research' }).getAttribute('href')).toBe(`/projects/${research.slug}/general?org=${research.organization_slug}`);
 	});
 
 	it('says so when there are none', () => {

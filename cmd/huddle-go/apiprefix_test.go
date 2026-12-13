@@ -287,7 +287,7 @@ func TestOpenAPISpecPathsCarryThePrefix(t *testing.T) {
 		"/api/v1/orgs/{orgID}/workflows/{workflowID}/steps/layout": true,
 		// An organization's integrations (IMM-2995).
 		"/api/v1/orgs/{orgID}/integrations": true, "/api/v1/orgs/{orgID}/integrations/{kind}": true,
-		"/api/v1/orgs/{orgID}/integrations/kinds": true,
+		"/api/v1/orgs/{orgID}/integrations/kinds": true, "/api/v1/orgs/{orgID}/integrations/volumes/storage-classes": true,
 		// The GitHub App install flow (IMM-2981): start, and the App's Setup URL.
 		"/api/v1/orgs/{orgID}/integrations/github/install": true, "/api/v1/integrations/github/setup": true,
 		// The install tier of an integration's config and the GitHub App manifest flow (IMM-3040).

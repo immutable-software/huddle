@@ -1774,6 +1774,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/orgs/{orgID}/integrations/volumes/storage-classes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the cluster's storage classes for an organization's volumes settings
+         * @description The same list as the admin route, for the organization's volumes form: an Organization Admin or Owner is not an install admin and would be refused there. Needs OrganizationIntegrations: Read in the organization. Every token (project, organization and install) is refused. 502 when the cluster cannot be asked.
+         */
+        get: operations["list-organization-volume-storage-classes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/orgs/{orgID}/integrations/{kind}": {
         parameters: {
             query?: never;
@@ -15061,6 +15081,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["IntegrationKindsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-organization-volume-storage-classes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The organization's id or its slug. */
+                orgID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminStorageClassesOutputBody"];
                 };
             };
             /** @description Error */
