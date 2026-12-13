@@ -85,6 +85,11 @@ func (s *pinRunStore) ListPinned(_ context.Context, user string, ids []pgtype.UU
 	return out, nil
 }
 
+// ListHidden: this store hides nothing (IMM-3326); hideRunStore does.
+func (s *pinRunStore) ListHidden(context.Context, string, []pgtype.UUID) ([]pgtype.UUID, error) {
+	return nil, nil
+}
+
 func TestWorkflowRunPinsArePerPerson(t *testing.T) {
 	proj, other := mustUUID(t, "a0000000-0000-4000-8000-000000000001"), mustUUID(t, "a0000000-0000-4000-8000-000000000002")
 	r1, r2, foreign := mustUUID(t, "b0000000-0000-4000-8000-000000000001"), mustUUID(t, "b0000000-0000-4000-8000-000000000002"), mustUUID(t, "b0000000-0000-4000-8000-000000000003")

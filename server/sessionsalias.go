@@ -155,6 +155,18 @@ var sessionAliases = map[string]sessionAlias{
 	"DELETE " + ConversationPinPath: {"unpin-session", func(r *Router, a *SessionAPI, op Operation) error {
 		return Register(r, op, sessionInOut[SessionsRouteSessionInput, SessionPinOutput](a.UnpinSession))
 	}},
+	"PUT " + ConversationHidePath: {"hide-session", func(r *Router, a *SessionAPI, op Operation) error {
+		return Register(r, op, sessionInOut[SessionsRouteSessionInput, SessionHideOutput](a.HideSession))
+	}},
+	"DELETE " + ConversationHidePath: {"unhide-session", func(r *Router, a *SessionAPI, op Operation) error {
+		return Register(r, op, sessionInOut[SessionsRouteSessionInput, SessionHideOutput](a.UnhideSession))
+	}},
+	"PUT " + ConversationArchivePath: {"archive-session", func(r *Router, a *SessionAPI, op Operation) error {
+		return Register(r, op, sessionInOut[SessionsRouteSessionInput, SessionArchiveOutput](a.ArchiveSession))
+	}},
+	"DELETE " + ConversationArchivePath: {"unarchive-session", func(r *Router, a *SessionAPI, op Operation) error {
+		return Register(r, op, sessionInOut[SessionsRouteSessionInput, SessionArchiveOutput](a.UnarchiveSession))
+	}},
 	"GET " + ConversationEventsStreamPath: {"stream-session-events", func(r *Router, a *SessionAPI, op Operation) error {
 		return Register(r, op, a.streamSessionEvents)
 	}},

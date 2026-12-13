@@ -73,7 +73,7 @@ const cancelWorkflowRun = `-- name: CancelWorkflowRun :one
 UPDATE workflow_runs SET status = 'cancelled', cancelled_by = $1,
     finished_at = now(), updated_at = now()
 WHERE id = $2 AND project_id = $3 AND status IN ('pending', 'running', 'waiting')
-RETURNING id, project_id, workflow_id, workflow_name, status, inputs, snapshot, error, started_by, cancelled_by, created_at, updated_at, finished_at, parent_run_id, parent_step_execution_id, root_run_id, depth, item_index, output, item, permission_mode
+RETURNING id, project_id, workflow_id, workflow_name, status, inputs, snapshot, error, started_by, cancelled_by, created_at, updated_at, finished_at, parent_run_id, parent_step_execution_id, root_run_id, depth, item_index, output, item, permission_mode, archived_at, archived_by
 `
 
 type CancelWorkflowRunParams struct {
@@ -109,6 +109,8 @@ func (q *Queries) CancelWorkflowRun(ctx context.Context, arg CancelWorkflowRunPa
 		&i.Output,
 		&i.Item,
 		&i.PermissionMode,
+		&i.ArchivedAt,
+		&i.ArchivedBy,
 	)
 	return i, err
 }
@@ -239,7 +241,7 @@ func (q *Queries) GetWorkflowForProject(ctx context.Context, arg GetWorkflowForP
 }
 
 const getWorkflowRun = `-- name: GetWorkflowRun :one
-SELECT id, project_id, workflow_id, workflow_name, status, inputs, snapshot, error, started_by, cancelled_by, created_at, updated_at, finished_at, parent_run_id, parent_step_execution_id, root_run_id, depth, item_index, output, item, permission_mode FROM workflow_runs
+SELECT id, project_id, workflow_id, workflow_name, status, inputs, snapshot, error, started_by, cancelled_by, created_at, updated_at, finished_at, parent_run_id, parent_step_execution_id, root_run_id, depth, item_index, output, item, permission_mode, archived_at, archived_by FROM workflow_runs
 WHERE id = $1 AND project_id = $2
 `
 
@@ -273,6 +275,8 @@ func (q *Queries) GetWorkflowRun(ctx context.Context, arg GetWorkflowRunParams) 
 		&i.Output,
 		&i.Item,
 		&i.PermissionMode,
+		&i.ArchivedAt,
+		&i.ArchivedBy,
 	)
 	return i, err
 }
@@ -323,7 +327,7 @@ INSERT INTO workflow_runs (id, project_id, workflow_id, workflow_name, inputs, s
 SELECT $1, p.id, w.id, w.name, $2::jsonb, $3::jsonb, $4, $5::text
 FROM workflows w JOIN projects p ON p.organization_id = w.organization_id
 WHERE w.id = $6 AND p.id = $7
-RETURNING id, project_id, workflow_id, workflow_name, status, inputs, snapshot, error, started_by, cancelled_by, created_at, updated_at, finished_at, parent_run_id, parent_step_execution_id, root_run_id, depth, item_index, output, item, permission_mode
+RETURNING id, project_id, workflow_id, workflow_name, status, inputs, snapshot, error, started_by, cancelled_by, created_at, updated_at, finished_at, parent_run_id, parent_step_execution_id, root_run_id, depth, item_index, output, item, permission_mode, archived_at, archived_by
 `
 
 type InsertWorkflowRunParams struct {
@@ -372,6 +376,8 @@ func (q *Queries) InsertWorkflowRun(ctx context.Context, arg InsertWorkflowRunPa
 		&i.Output,
 		&i.Item,
 		&i.PermissionMode,
+		&i.ArchivedAt,
+		&i.ArchivedBy,
 	)
 	return i, err
 }
@@ -497,10 +503,10 @@ func (q *Queries) ListOrganizationProjectRefs(ctx context.Context, organizationI
 }
 
 const listOrganizationWorkflowRuns = `-- name: ListOrganizationWorkflowRuns :many
-SELECT t.id, t.project_id, t.workflow_id, t.workflow_name, t.status, t.created_at, t.finished_at,
+SELECT t.id, t.project_id, t.workflow_id, t.workflow_name, t.status, t.created_at, t.finished_at, t.archived_at,
     t.step_name, t.step_status, t.last_activity_at
 FROM (
-    SELECT r.id, r.project_id, r.workflow_id, r.workflow_name, r.status, r.created_at, r.finished_at,
+    SELECT r.id, r.project_id, r.workflow_id, r.workflow_name, r.status, r.created_at, r.finished_at, r.archived_at,
         COALESCE(cur.step_name, '')::text AS step_name, COALESCE(cur.status, '')::text AS step_status,
         GREATEST(r.created_at, r.updated_at, cur.created_at, cur.started_at, cur.finished_at)::timestamptz AS last_activity_at
     FROM workflow_runs r
@@ -513,17 +519,22 @@ FROM (
     ) cur ON true
     WHERE r.project_id = ANY($1::uuid[])
       AND r.parent_run_id IS NULL
-      AND ($2::text IS NULL OR r.status = $2::text)
+      AND ($2::bool OR r.archived_at IS NULL)
+      AND ($3::bool OR NOT EXISTS (SELECT 1 FROM workflow_run_hidden h WHERE h.user_id = $4::text AND h.workflow_run_id = r.id))
+      AND ($5::text IS NULL OR r.status = $5::text)
 ) t
-WHERE ($3::timestamptz IS NULL
-       OR t.last_activity_at < $3::timestamptz
-       OR (t.last_activity_at = $3::timestamptz AND t.id > $4::uuid))
+WHERE ($6::timestamptz IS NULL
+       OR t.last_activity_at < $6::timestamptz
+       OR (t.last_activity_at = $6::timestamptz AND t.id > $7::uuid))
 ORDER BY t.last_activity_at DESC, t.id
-LIMIT $5
+LIMIT $8
 `
 
 type ListOrganizationWorkflowRunsParams struct {
 	ProjectIds       []pgtype.UUID
+	IncludeArchived  bool
+	IncludeHidden    bool
+	Viewer           string
 	Status           pgtype.Text
 	BeforeActivityAt pgtype.Timestamptz
 	BeforeID         pgtype.UUID
@@ -538,6 +549,7 @@ type ListOrganizationWorkflowRunsRow struct {
 	Status         string
 	CreatedAt      pgtype.Timestamptz
 	FinishedAt     pgtype.Timestamptz
+	ArchivedAt     pgtype.Timestamptz
 	StepName       string
 	StepStatus     string
 	LastActivityAt pgtype.Timestamptz
@@ -557,6 +569,9 @@ type ListOrganizationWorkflowRunsRow struct {
 func (q *Queries) ListOrganizationWorkflowRuns(ctx context.Context, arg ListOrganizationWorkflowRunsParams) ([]ListOrganizationWorkflowRunsRow, error) {
 	rows, err := q.db.Query(ctx, listOrganizationWorkflowRuns,
 		arg.ProjectIds,
+		arg.IncludeArchived,
+		arg.IncludeHidden,
+		arg.Viewer,
 		arg.Status,
 		arg.BeforeActivityAt,
 		arg.BeforeID,
@@ -577,6 +592,7 @@ func (q *Queries) ListOrganizationWorkflowRuns(ctx context.Context, arg ListOrga
 			&i.Status,
 			&i.CreatedAt,
 			&i.FinishedAt,
+			&i.ArchivedAt,
 			&i.StepName,
 			&i.StepStatus,
 			&i.LastActivityAt,
@@ -711,22 +727,27 @@ func (q *Queries) ListWorkflowRunSteps(ctx context.Context, arg ListWorkflowRunS
 const listWorkflowRuns = `-- name: ListWorkflowRuns :many
 SELECT r.id, r.project_id, r.workflow_id, r.workflow_name, r.status, r.inputs, r.error, r.started_by,
     r.cancelled_by, r.created_at, r.updated_at, r.finished_at,
-    r.parent_run_id, r.parent_step_execution_id, r.root_run_id, r.depth, r.item_index, r.permission_mode,
+    r.parent_run_id, r.parent_step_execution_id, r.root_run_id, r.depth, r.item_index, r.permission_mode, r.archived_at,
     (SELECT count(*) FROM workflow_run_steps g WHERE g.status = 'waiting' AND g.run_id IN (SELECT w.id FROM workflow_runs w WHERE w.id = r.id OR w.root_run_id = r.id))::int AS waiting_gates
 FROM workflow_runs r
 WHERE r.project_id = $1
   AND r.parent_run_id IS NULL
-  AND ($2::uuid IS NULL OR r.workflow_id = $2::uuid)
-  AND ($3::text IS NULL OR r.status = $3::text)
-  AND ($4::timestamptz IS NULL
-       OR r.created_at < $4::timestamptz
-       OR (r.created_at = $4::timestamptz AND r.id > $5::uuid))
+  AND ($2::bool OR r.archived_at IS NULL)
+  AND ($3::bool OR NOT EXISTS (SELECT 1 FROM workflow_run_hidden h WHERE h.user_id = $4::text AND h.workflow_run_id = r.id))
+  AND ($5::uuid IS NULL OR r.workflow_id = $5::uuid)
+  AND ($6::text IS NULL OR r.status = $6::text)
+  AND ($7::timestamptz IS NULL
+       OR r.created_at < $7::timestamptz
+       OR (r.created_at = $7::timestamptz AND r.id > $8::uuid))
 ORDER BY r.created_at DESC, r.id
-LIMIT $6
+LIMIT $9
 `
 
 type ListWorkflowRunsParams struct {
 	ProjectID       pgtype.UUID
+	IncludeArchived bool
+	IncludeHidden   bool
+	Viewer          string
 	WorkflowID      pgtype.UUID
 	Status          pgtype.Text
 	BeforeCreatedAt pgtype.Timestamptz
@@ -753,6 +774,7 @@ type ListWorkflowRunsRow struct {
 	Depth                 int32
 	ItemIndex             pgtype.Int4
 	PermissionMode        pgtype.Text
+	ArchivedAt            pgtype.Timestamptz
 	WaitingGates          int32
 }
 
@@ -762,9 +784,14 @@ type ListWorkflowRunsRow struct {
 // before_* NULL is the first page. It walks workflow_runs_project_created.
 // Top runs only (IMM-3166): the child runs of sub-workflow steps are found
 // through their parent's children.
+// include_archived and include_hidden (IMM-3326): an archived run (everyone's) and one
+// the viewer hid are left out unless asked for.
 func (q *Queries) ListWorkflowRuns(ctx context.Context, arg ListWorkflowRunsParams) ([]ListWorkflowRunsRow, error) {
 	rows, err := q.db.Query(ctx, listWorkflowRuns,
 		arg.ProjectID,
+		arg.IncludeArchived,
+		arg.IncludeHidden,
+		arg.Viewer,
 		arg.WorkflowID,
 		arg.Status,
 		arg.BeforeCreatedAt,
@@ -797,6 +824,7 @@ func (q *Queries) ListWorkflowRuns(ctx context.Context, arg ListWorkflowRunsPara
 			&i.Depth,
 			&i.ItemIndex,
 			&i.PermissionMode,
+			&i.ArchivedAt,
 			&i.WaitingGates,
 		); err != nil {
 			return nil, err

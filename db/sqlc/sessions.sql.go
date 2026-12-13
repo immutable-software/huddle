@@ -459,6 +459,7 @@ LEFT JOIN projects p ON p.organization_id = o.id
      AND NOT (p.id = ANY ($1::uuid[]))
 LEFT JOIN sessions c ON c.project_id = p.id
      AND (c.status IN ('running', 'queued', 'idle') OR c.updated_at >= $2::timestamptz)
+     AND NOT EXISTS (SELECT 1 FROM session_archives sa WHERE sa.session_id = c.id)
 WHERE NOT o.is_install
   AND NOT $3::bool
   AND NOT (o.id = ANY ($4::uuid[]))
@@ -537,7 +538,9 @@ WHERE c.project_id IN (
   AND ($6::text IS NULL OR c.model = $6::text)
   AND ($7::timestamptz IS NULL OR c.updated_at >= $7::timestamptz)
   AND (NOT $8::bool OR EXISTS (SELECT 1 FROM session_participants cp WHERE cp.session_id = c.id AND cp.user_id = $9::text AND cp.state = 'joined'))
-  AND ($10::bool IS NULL OR $10::bool = EXISTS (
+  AND ($10::bool OR NOT EXISTS (SELECT 1 FROM session_archives sa WHERE sa.session_id = c.id))
+  AND ($11::bool OR NOT EXISTS (SELECT 1 FROM session_hidden sh WHERE sh.user_id = $9::text AND sh.session_id = c.id))
+  AND ($12::bool IS NULL OR $12::bool = EXISTS (
            SELECT 1 FROM session_dismissals dm
            WHERE dm.session_id = c.id AND dm.dismissed_at >= c.updated_at))
 GROUP BY c.status
@@ -553,6 +556,8 @@ type CountActivityByStatusParams struct {
 	UpdatedSince            pgtype.Timestamptz
 	Mine                    bool
 	Viewer                  string
+	IncludeArchived         bool
+	IncludeHidden           bool
 	Dismissed               pgtype.Bool
 }
 
@@ -587,6 +592,8 @@ func (q *Queries) CountActivityByStatus(ctx context.Context, arg CountActivityBy
 		arg.UpdatedSince,
 		arg.Mine,
 		arg.Viewer,
+		arg.IncludeArchived,
+		arg.IncludeHidden,
 		arg.Dismissed,
 	)
 	if err != nil {
@@ -1288,12 +1295,14 @@ WHERE c.status = ANY ($2::text[])
   AND ($9::text IS NULL OR c.model = $9::text)
   AND ($10::timestamptz IS NULL OR c.updated_at >= $10::timestamptz)
   AND (NOT $11::bool OR EXISTS (SELECT 1 FROM session_participants cp WHERE cp.session_id = c.id AND cp.user_id = $1::text AND cp.state = 'joined'))
-  AND ($12::bool IS NULL OR $12::bool = EXISTS (
+  AND ($12::bool OR NOT EXISTS (SELECT 1 FROM session_archives sa WHERE sa.session_id = c.id))
+  AND ($13::bool OR NOT EXISTS (SELECT 1 FROM session_hidden sh WHERE sh.user_id = $1::text AND sh.session_id = c.id))
+  AND ($14::bool IS NULL OR $14::bool = EXISTS (
            SELECT 1 FROM session_dismissals dm
            WHERE dm.session_id = c.id AND dm.dismissed_at >= c.updated_at))
 ORDER BY c.updated_at DESC, c.id
-LIMIT $14
-OFFSET $13
+LIMIT $16
+OFFSET $15
 `
 
 type ListActivityParams struct {
@@ -1308,6 +1317,8 @@ type ListActivityParams struct {
 	Model                   pgtype.Text
 	UpdatedSince            pgtype.Timestamptz
 	Mine                    bool
+	IncludeArchived         bool
+	IncludeHidden           bool
 	Dismissed               pgtype.Bool
 	RowOffset               int32
 	RowLimit                int32
@@ -1412,6 +1423,8 @@ func (q *Queries) ListActivity(ctx context.Context, arg ListActivityParams) ([]L
 		arg.Model,
 		arg.UpdatedSince,
 		arg.Mine,
+		arg.IncludeArchived,
+		arg.IncludeHidden,
 		arg.Dismissed,
 		arg.RowOffset,
 		arg.RowLimit,
@@ -1564,7 +1577,9 @@ WHERE c.status IN ('running', 'queued', 'idle')
   AND ($6::text IS NULL OR c.model = $6::text)
   AND ($7::timestamptz IS NULL OR c.updated_at >= $7::timestamptz)
   AND (NOT $8::bool OR EXISTS (SELECT 1 FROM session_participants cp WHERE cp.session_id = c.id AND cp.user_id = $9::text AND cp.state = 'joined'))
-  AND ($10::bool IS NULL OR $10::bool = EXISTS (
+  AND ($10::bool OR NOT EXISTS (SELECT 1 FROM session_archives sa WHERE sa.session_id = c.id))
+  AND ($11::bool OR NOT EXISTS (SELECT 1 FROM session_hidden sh WHERE sh.user_id = $9::text AND sh.session_id = c.id))
+  AND ($12::bool IS NULL OR $12::bool = EXISTS (
            SELECT 1 FROM session_dismissals dm
            WHERE dm.session_id = c.id AND dm.dismissed_at >= c.updated_at))
 `
@@ -1579,6 +1594,8 @@ type ListLiveActivityIDsParams struct {
 	UpdatedSince            pgtype.Timestamptz
 	Mine                    bool
 	Viewer                  string
+	IncludeArchived         bool
+	IncludeHidden           bool
 	Dismissed               pgtype.Bool
 }
 
@@ -1596,6 +1613,8 @@ func (q *Queries) ListLiveActivityIDs(ctx context.Context, arg ListLiveActivityI
 		arg.UpdatedSince,
 		arg.Mine,
 		arg.Viewer,
+		arg.IncludeArchived,
+		arg.IncludeHidden,
 		arg.Dismissed,
 	)
 	if err != nil {
@@ -1622,6 +1641,7 @@ FROM sessions c
 JOIN projects p ON p.id = c.project_id
 WHERE c.status IN ('running', 'queued', 'idle')
   AND NOT $1::bool
+  AND NOT EXISTS (SELECT 1 FROM session_archives sa WHERE sa.session_id = c.id)
   AND NOT (p.organization_id = ANY ($2::uuid[]))
   AND NOT (c.project_id = ANY ($3::uuid[]))
   AND ($4::uuid IS NULL OR p.organization_id = $4::uuid)
@@ -1687,6 +1707,8 @@ WITH live AS (
       AND ($10::text IS NULL OR c.model = $10::text)
       AND ($11::timestamptz IS NULL OR c.updated_at >= $11::timestamptz)
       AND (NOT $12::bool OR EXISTS (SELECT 1 FROM session_participants cp WHERE cp.session_id = c.id AND cp.user_id = $1::text AND cp.state = 'joined'))
+      AND ($13::bool OR NOT EXISTS (SELECT 1 FROM session_archives sa WHERE sa.session_id = c.id))
+      AND ($14::bool OR NOT EXISTS (SELECT 1 FROM session_hidden sh WHERE sh.user_id = $1::text AND sh.session_id = c.id))
     ORDER BY c.updated_at DESC, c.id
     LIMIT 1000
 ),
@@ -1705,6 +1727,8 @@ idle AS (
           AND ($10::text IS NULL OR c.model = $10::text)
           AND ($11::timestamptz IS NULL OR c.updated_at >= $11::timestamptz)
           AND (NOT $12::bool OR EXISTS (SELECT 1 FROM session_participants cp WHERE cp.session_id = c.id AND cp.user_id = $1::text AND cp.state = 'joined'))
+          AND ($13::bool OR NOT EXISTS (SELECT 1 FROM session_archives sa WHERE sa.session_id = c.id))
+          AND ($14::bool OR NOT EXISTS (SELECT 1 FROM session_hidden sh WHERE sh.user_id = $1::text AND sh.session_id = c.id))
         ORDER BY c.updated_at DESC, c.id
         LIMIT 200
     ) c
@@ -1767,6 +1791,8 @@ type ListOpenActivityParams struct {
 	Model                   pgtype.Text
 	UpdatedSince            pgtype.Timestamptz
 	Mine                    bool
+	IncludeArchived         bool
+	IncludeHidden           bool
 }
 
 type ListOpenActivityRow struct {
@@ -1838,6 +1864,8 @@ func (q *Queries) ListOpenActivity(ctx context.Context, arg ListOpenActivityPara
 		arg.Model,
 		arg.UpdatedSince,
 		arg.Mine,
+		arg.IncludeArchived,
+		arg.IncludeHidden,
 	)
 	if err != nil {
 		return nil, err
@@ -2121,9 +2149,11 @@ WHERE c.status IN ('running', 'queued')
   AND ($8::text IS NULL OR c.model = $8::text)
   AND ($9::timestamptz IS NULL OR c.updated_at >= $9::timestamptz)
   AND (NOT $10::bool OR EXISTS (SELECT 1 FROM session_participants cp WHERE cp.session_id = c.id AND cp.user_id = $1::text AND cp.state = 'joined'))
+  AND ($11::bool OR NOT EXISTS (SELECT 1 FROM session_archives sa WHERE sa.session_id = c.id))
+  AND ($12::bool OR NOT EXISTS (SELECT 1 FROM session_hidden sh WHERE sh.user_id = $1::text AND sh.session_id = c.id))
 ORDER BY c.updated_at DESC, c.id
-LIMIT $12
-OFFSET $11
+LIMIT $14
+OFFSET $13
 `
 
 type ListRunningActivityParams struct {
@@ -2137,6 +2167,8 @@ type ListRunningActivityParams struct {
 	Model                   pgtype.Text
 	UpdatedSince            pgtype.Timestamptz
 	Mine                    bool
+	IncludeArchived         bool
+	IncludeHidden           bool
 	RowOffset               int32
 	RowLimit                int32
 }
@@ -2193,6 +2225,8 @@ func (q *Queries) ListRunningActivity(ctx context.Context, arg ListRunningActivi
 		arg.Model,
 		arg.UpdatedSince,
 		arg.Mine,
+		arg.IncludeArchived,
+		arg.IncludeHidden,
 		arg.RowOffset,
 		arg.RowLimit,
 	)
@@ -2834,12 +2868,14 @@ WHERE project_id = $1
   AND ($3::text IS NULL OR EXISTS (SELECT 1 FROM session_participants cp WHERE cp.session_id = sessions.id AND cp.user_id = $3::text AND cp.state = 'joined'))
   AND ($4::text IS NULL OR status = $4::text)
   AND (NOT $5::boolean OR parent_session_id IS NULL)
-  AND ($6::timestamptz IS NULL
-       OR updated_at < $6::timestamptz
-       OR (updated_at = $6::timestamptz AND id > $7::uuid))
+  AND ($6::bool OR NOT EXISTS (SELECT 1 FROM session_archives sa WHERE sa.session_id = sessions.id))
+  AND ($7::bool OR NOT EXISTS (SELECT 1 FROM session_hidden sh WHERE sh.user_id = $8::text AND sh.session_id = sessions.id))
+  AND ($9::timestamptz IS NULL
+       OR updated_at < $9::timestamptz
+       OR (updated_at = $9::timestamptz AND id > $10::uuid))
 ORDER BY updated_at DESC, id
-LIMIT $9
-OFFSET $8
+LIMIT $12
+OFFSET $11
 `
 
 type ListSessionsByProjectParams struct {
@@ -2848,6 +2884,9 @@ type ListSessionsByProjectParams struct {
 	Participant     pgtype.Text
 	Status          pgtype.Text
 	TopLevel        bool
+	IncludeArchived bool
+	IncludeHidden   bool
+	Viewer          string
 	BeforeUpdatedAt pgtype.Timestamptz
 	BeforeID        pgtype.UUID
 	RowOffset       int32
@@ -2892,6 +2931,8 @@ type ListSessionsByProjectRow struct {
 // A non-null status lists only sessions in that status (IMM-2406).
 // top_level (IMM-2899) lists only sessions no parent started, so a sub-agent
 // dispatched into its own pod is not a row of its own.
+// include_archived and include_hidden (IMM-3326): an archived session (everyone's,
+// session_archives) and one the viewer hid (session_hidden) are left out unless asked for.
 // A non-null before_updated_at and before_id is the keyset cursor: the rows
 // strictly after that (updated_at, id) in this order. A walk of pages
 // through it never returns a row twice, but a row whose updated_at moves
@@ -2909,6 +2950,9 @@ func (q *Queries) ListSessionsByProject(ctx context.Context, arg ListSessionsByP
 		arg.Participant,
 		arg.Status,
 		arg.TopLevel,
+		arg.IncludeArchived,
+		arg.IncludeHidden,
+		arg.Viewer,
 		arg.BeforeUpdatedAt,
 		arg.BeforeID,
 		arg.RowOffset,

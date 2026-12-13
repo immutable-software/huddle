@@ -75,6 +75,8 @@ WHERE id = sqlc.arg(id);
 -- A non-null status lists only sessions in that status (IMM-2406).
 -- top_level (IMM-2899) lists only sessions no parent started, so a sub-agent
 -- dispatched into its own pod is not a row of its own.
+-- include_archived and include_hidden (IMM-3326): an archived session (everyone's,
+-- session_archives) and one the viewer hid (session_hidden) are left out unless asked for.
 -- A non-null before_updated_at and before_id is the keyset cursor: the rows
 -- strictly after that (updated_at, id) in this order. A walk of pages
 -- through it never returns a row twice, but a row whose updated_at moves
@@ -105,6 +107,8 @@ WHERE project_id = sqlc.arg(project_id)
   AND (sqlc.narg(participant)::text IS NULL OR EXISTS (SELECT 1 FROM session_participants cp WHERE cp.session_id = sessions.id AND cp.user_id = sqlc.narg(participant)::text AND cp.state = 'joined'))
   AND (sqlc.narg(status)::text IS NULL OR status = sqlc.narg(status)::text)
   AND (NOT sqlc.arg(top_level)::boolean OR parent_session_id IS NULL)
+  AND (sqlc.arg(include_archived)::bool OR NOT EXISTS (SELECT 1 FROM session_archives sa WHERE sa.session_id = sessions.id))
+  AND (sqlc.arg(include_hidden)::bool OR NOT EXISTS (SELECT 1 FROM session_hidden sh WHERE sh.user_id = sqlc.arg(viewer)::text AND sh.session_id = sessions.id))
   AND (sqlc.narg(before_updated_at)::timestamptz IS NULL
        OR updated_at < sqlc.narg(before_updated_at)::timestamptz
        OR (updated_at = sqlc.narg(before_updated_at)::timestamptz AND id > sqlc.narg(before_id)::uuid))
@@ -668,6 +672,8 @@ WHERE c.status = ANY (sqlc.arg(statuses)::text[])
   AND (sqlc.narg(model)::text IS NULL OR c.model = sqlc.narg(model)::text)
   AND (sqlc.narg(updated_since)::timestamptz IS NULL OR c.updated_at >= sqlc.narg(updated_since)::timestamptz)
   AND (NOT sqlc.arg(mine)::bool OR EXISTS (SELECT 1 FROM session_participants cp WHERE cp.session_id = c.id AND cp.user_id = sqlc.arg(viewer)::text AND cp.state = 'joined'))
+  AND (sqlc.arg(include_archived)::bool OR NOT EXISTS (SELECT 1 FROM session_archives sa WHERE sa.session_id = c.id))
+  AND (sqlc.arg(include_hidden)::bool OR NOT EXISTS (SELECT 1 FROM session_hidden sh WHERE sh.user_id = sqlc.arg(viewer)::text AND sh.session_id = c.id))
   AND (sqlc.narg(dismissed)::bool IS NULL OR sqlc.narg(dismissed)::bool = EXISTS (
            SELECT 1 FROM session_dismissals dm
            WHERE dm.session_id = c.id AND dm.dismissed_at >= c.updated_at))
@@ -727,6 +733,8 @@ WHERE c.status IN ('running', 'queued')
   AND (sqlc.narg(model)::text IS NULL OR c.model = sqlc.narg(model)::text)
   AND (sqlc.narg(updated_since)::timestamptz IS NULL OR c.updated_at >= sqlc.narg(updated_since)::timestamptz)
   AND (NOT sqlc.arg(mine)::bool OR EXISTS (SELECT 1 FROM session_participants cp WHERE cp.session_id = c.id AND cp.user_id = sqlc.arg(viewer)::text AND cp.state = 'joined'))
+  AND (sqlc.arg(include_archived)::bool OR NOT EXISTS (SELECT 1 FROM session_archives sa WHERE sa.session_id = c.id))
+  AND (sqlc.arg(include_hidden)::bool OR NOT EXISTS (SELECT 1 FROM session_hidden sh WHERE sh.user_id = sqlc.arg(viewer)::text AND sh.session_id = c.id))
 ORDER BY c.updated_at DESC, c.id
 LIMIT sqlc.arg(row_limit)
 OFFSET sqlc.arg(row_offset);
@@ -775,6 +783,8 @@ WITH live AS (
       AND (sqlc.narg(model)::text IS NULL OR c.model = sqlc.narg(model)::text)
       AND (sqlc.narg(updated_since)::timestamptz IS NULL OR c.updated_at >= sqlc.narg(updated_since)::timestamptz)
       AND (NOT sqlc.arg(mine)::bool OR EXISTS (SELECT 1 FROM session_participants cp WHERE cp.session_id = c.id AND cp.user_id = sqlc.arg(viewer)::text AND cp.state = 'joined'))
+      AND (sqlc.arg(include_archived)::bool OR NOT EXISTS (SELECT 1 FROM session_archives sa WHERE sa.session_id = c.id))
+      AND (sqlc.arg(include_hidden)::bool OR NOT EXISTS (SELECT 1 FROM session_hidden sh WHERE sh.user_id = sqlc.arg(viewer)::text AND sh.session_id = c.id))
     ORDER BY c.updated_at DESC, c.id
     LIMIT 1000
 ),
@@ -793,6 +803,8 @@ idle AS (
           AND (sqlc.narg(model)::text IS NULL OR c.model = sqlc.narg(model)::text)
           AND (sqlc.narg(updated_since)::timestamptz IS NULL OR c.updated_at >= sqlc.narg(updated_since)::timestamptz)
           AND (NOT sqlc.arg(mine)::bool OR EXISTS (SELECT 1 FROM session_participants cp WHERE cp.session_id = c.id AND cp.user_id = sqlc.arg(viewer)::text AND cp.state = 'joined'))
+          AND (sqlc.arg(include_archived)::bool OR NOT EXISTS (SELECT 1 FROM session_archives sa WHERE sa.session_id = c.id))
+          AND (sqlc.arg(include_hidden)::bool OR NOT EXISTS (SELECT 1 FROM session_hidden sh WHERE sh.user_id = sqlc.arg(viewer)::text AND sh.session_id = c.id))
         ORDER BY c.updated_at DESC, c.id
         LIMIT 200
     ) c
@@ -858,6 +870,7 @@ LEFT JOIN projects p ON p.organization_id = o.id
      AND NOT (p.id = ANY (sqlc.arg(readable_project_ids)::uuid[]))
 LEFT JOIN sessions c ON c.project_id = p.id
      AND (c.status IN ('running', 'queued', 'idle') OR c.updated_at >= sqlc.arg(updated_since)::timestamptz)
+     AND NOT EXISTS (SELECT 1 FROM session_archives sa WHERE sa.session_id = c.id)
 WHERE NOT o.is_install
   AND NOT sqlc.arg(all_projects)::bool
   AND NOT (o.id = ANY (sqlc.arg(readable_organization_ids)::uuid[]))
@@ -876,6 +889,7 @@ FROM sessions c
 JOIN projects p ON p.id = c.project_id
 WHERE c.status IN ('running', 'queued', 'idle')
   AND NOT sqlc.arg(all_projects)::bool
+  AND NOT EXISTS (SELECT 1 FROM session_archives sa WHERE sa.session_id = c.id)
   AND NOT (p.organization_id = ANY (sqlc.arg(readable_organization_ids)::uuid[]))
   AND NOT (c.project_id = ANY (sqlc.arg(readable_project_ids)::uuid[]))
   AND (sqlc.narg(organization_id)::uuid IS NULL OR p.organization_id = sqlc.narg(organization_id)::uuid);
@@ -908,6 +922,8 @@ WHERE c.project_id IN (
   AND (sqlc.narg(model)::text IS NULL OR c.model = sqlc.narg(model)::text)
   AND (sqlc.narg(updated_since)::timestamptz IS NULL OR c.updated_at >= sqlc.narg(updated_since)::timestamptz)
   AND (NOT sqlc.arg(mine)::bool OR EXISTS (SELECT 1 FROM session_participants cp WHERE cp.session_id = c.id AND cp.user_id = sqlc.arg(viewer)::text AND cp.state = 'joined'))
+  AND (sqlc.arg(include_archived)::bool OR NOT EXISTS (SELECT 1 FROM session_archives sa WHERE sa.session_id = c.id))
+  AND (sqlc.arg(include_hidden)::bool OR NOT EXISTS (SELECT 1 FROM session_hidden sh WHERE sh.user_id = sqlc.arg(viewer)::text AND sh.session_id = c.id))
   AND (sqlc.narg(dismissed)::bool IS NULL OR sqlc.narg(dismissed)::bool = EXISTS (
            SELECT 1 FROM session_dismissals dm
            WHERE dm.session_id = c.id AND dm.dismissed_at >= c.updated_at))
@@ -929,6 +945,8 @@ WHERE c.status IN ('running', 'queued', 'idle')
   AND (sqlc.narg(model)::text IS NULL OR c.model = sqlc.narg(model)::text)
   AND (sqlc.narg(updated_since)::timestamptz IS NULL OR c.updated_at >= sqlc.narg(updated_since)::timestamptz)
   AND (NOT sqlc.arg(mine)::bool OR EXISTS (SELECT 1 FROM session_participants cp WHERE cp.session_id = c.id AND cp.user_id = sqlc.arg(viewer)::text AND cp.state = 'joined'))
+  AND (sqlc.arg(include_archived)::bool OR NOT EXISTS (SELECT 1 FROM session_archives sa WHERE sa.session_id = c.id))
+  AND (sqlc.arg(include_hidden)::bool OR NOT EXISTS (SELECT 1 FROM session_hidden sh WHERE sh.user_id = sqlc.arg(viewer)::text AND sh.session_id = c.id))
   AND (sqlc.narg(dismissed)::bool IS NULL OR sqlc.narg(dismissed)::bool = EXISTS (
            SELECT 1 FROM session_dismissals dm
            WHERE dm.session_id = c.id AND dm.dismissed_at >= c.updated_at));

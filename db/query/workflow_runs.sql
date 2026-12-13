@@ -28,13 +28,17 @@ RETURNING *;
 -- before_* NULL is the first page. It walks workflow_runs_project_created.
 -- Top runs only (IMM-3166): the child runs of sub-workflow steps are found
 -- through their parent's children.
+-- include_archived and include_hidden (IMM-3326): an archived run (everyone's) and one
+-- the viewer hid are left out unless asked for.
 SELECT r.id, r.project_id, r.workflow_id, r.workflow_name, r.status, r.inputs, r.error, r.started_by,
     r.cancelled_by, r.created_at, r.updated_at, r.finished_at,
-    r.parent_run_id, r.parent_step_execution_id, r.root_run_id, r.depth, r.item_index, r.permission_mode,
+    r.parent_run_id, r.parent_step_execution_id, r.root_run_id, r.depth, r.item_index, r.permission_mode, r.archived_at,
     (SELECT count(*) FROM workflow_run_steps g WHERE g.status = 'waiting' AND g.run_id IN (SELECT w.id FROM workflow_runs w WHERE w.id = r.id OR w.root_run_id = r.id))::int AS waiting_gates
 FROM workflow_runs r
 WHERE r.project_id = sqlc.arg(project_id)
   AND r.parent_run_id IS NULL
+  AND (sqlc.arg(include_archived)::bool OR r.archived_at IS NULL)
+  AND (sqlc.arg(include_hidden)::bool OR NOT EXISTS (SELECT 1 FROM workflow_run_hidden h WHERE h.user_id = sqlc.arg(viewer)::text AND h.workflow_run_id = r.id))
   AND (sqlc.narg(workflow_id)::uuid IS NULL OR r.workflow_id = sqlc.narg(workflow_id)::uuid)
   AND (sqlc.narg(status)::text IS NULL OR r.status = sqlc.narg(status)::text)
   AND (sqlc.narg(before_created_at)::timestamptz IS NULL
@@ -163,10 +167,10 @@ WHERE g.status = 'waiting' AND g.run_id IN (SELECT id FROM tree);
 -- (created, started, finished). The keyset cursor is the (last_activity_at, id)
 -- of the last row of the previous page; both before_* NULL is the first page.
 -- The execution is found by the run's (run_id, seq) key, one probe per run.
-SELECT t.id, t.project_id, t.workflow_id, t.workflow_name, t.status, t.created_at, t.finished_at,
+SELECT t.id, t.project_id, t.workflow_id, t.workflow_name, t.status, t.created_at, t.finished_at, t.archived_at,
     t.step_name, t.step_status, t.last_activity_at
 FROM (
-    SELECT r.id, r.project_id, r.workflow_id, r.workflow_name, r.status, r.created_at, r.finished_at,
+    SELECT r.id, r.project_id, r.workflow_id, r.workflow_name, r.status, r.created_at, r.finished_at, r.archived_at,
         COALESCE(cur.step_name, '')::text AS step_name, COALESCE(cur.status, '')::text AS step_status,
         GREATEST(r.created_at, r.updated_at, cur.created_at, cur.started_at, cur.finished_at)::timestamptz AS last_activity_at
     FROM workflow_runs r
@@ -179,6 +183,8 @@ FROM (
     ) cur ON true
     WHERE r.project_id = ANY(sqlc.arg(project_ids)::uuid[])
       AND r.parent_run_id IS NULL
+      AND (sqlc.arg(include_archived)::bool OR r.archived_at IS NULL)
+      AND (sqlc.arg(include_hidden)::bool OR NOT EXISTS (SELECT 1 FROM workflow_run_hidden h WHERE h.user_id = sqlc.arg(viewer)::text AND h.workflow_run_id = r.id))
       AND (sqlc.narg(status)::text IS NULL OR r.status = sqlc.narg(status)::text)
 ) t
 WHERE (sqlc.narg(before_activity_at)::timestamptz IS NULL

@@ -237,7 +237,7 @@ func (q *Queries) FinishWorkflowRunStep(ctx context.Context, arg FinishWorkflowR
 }
 
 const getChildWorkflowRun = `-- name: GetChildWorkflowRun :one
-SELECT id, project_id, workflow_id, workflow_name, status, inputs, snapshot, error, started_by, cancelled_by, created_at, updated_at, finished_at, parent_run_id, parent_step_execution_id, root_run_id, depth, item_index, output, item, permission_mode FROM workflow_runs
+SELECT id, project_id, workflow_id, workflow_name, status, inputs, snapshot, error, started_by, cancelled_by, created_at, updated_at, finished_at, parent_run_id, parent_step_execution_id, root_run_id, depth, item_index, output, item, permission_mode, archived_at, archived_by FROM workflow_runs
 WHERE parent_step_execution_id = $1 AND item_index = $2
 `
 
@@ -271,12 +271,14 @@ func (q *Queries) GetChildWorkflowRun(ctx context.Context, arg GetChildWorkflowR
 		&i.Output,
 		&i.Item,
 		&i.PermissionMode,
+		&i.ArchivedAt,
+		&i.ArchivedBy,
 	)
 	return i, err
 }
 
 const getWorkflowRunForEngine = `-- name: GetWorkflowRunForEngine :one
-SELECT id, project_id, workflow_id, workflow_name, status, inputs, snapshot, error, started_by, cancelled_by, created_at, updated_at, finished_at, parent_run_id, parent_step_execution_id, root_run_id, depth, item_index, output, item, permission_mode FROM workflow_runs WHERE id = $1
+SELECT id, project_id, workflow_id, workflow_name, status, inputs, snapshot, error, started_by, cancelled_by, created_at, updated_at, finished_at, parent_run_id, parent_step_execution_id, root_run_id, depth, item_index, output, item, permission_mode, archived_at, archived_by FROM workflow_runs WHERE id = $1
 `
 
 func (q *Queries) GetWorkflowRunForEngine(ctx context.Context, id pgtype.UUID) (WorkflowRun, error) {
@@ -304,6 +306,8 @@ func (q *Queries) GetWorkflowRunForEngine(ctx context.Context, id pgtype.UUID) (
 		&i.Output,
 		&i.Item,
 		&i.PermissionMode,
+		&i.ArchivedAt,
+		&i.ArchivedBy,
 	)
 	return i, err
 }
@@ -332,7 +336,7 @@ FROM workflow_runs p
 WHERE p.id = $9 AND p.status IN ('pending', 'running', 'waiting')
   AND (SELECT count(*) FROM workflow_runs c WHERE c.root_run_id = COALESCE(p.root_run_id, p.id)) < $10::int
 ON CONFLICT (parent_step_execution_id, item_index) DO NOTHING
-RETURNING id, project_id, workflow_id, workflow_name, status, inputs, snapshot, error, started_by, cancelled_by, created_at, updated_at, finished_at, parent_run_id, parent_step_execution_id, root_run_id, depth, item_index, output, item, permission_mode
+RETURNING id, project_id, workflow_id, workflow_name, status, inputs, snapshot, error, started_by, cancelled_by, created_at, updated_at, finished_at, parent_run_id, parent_step_execution_id, root_run_id, depth, item_index, output, item, permission_mode, archived_at, archived_by
 `
 
 type InsertChildWorkflowRunParams struct {
@@ -392,6 +396,8 @@ func (q *Queries) InsertChildWorkflowRun(ctx context.Context, arg InsertChildWor
 		&i.Output,
 		&i.Item,
 		&i.PermissionMode,
+		&i.ArchivedAt,
+		&i.ArchivedBy,
 	)
 	return i, err
 }
@@ -646,7 +652,7 @@ func (q *Queries) ListChildWorkflowRunsOfStep(ctx context.Context, parentStepExe
 
 const listOpenWorkflowRuns = `-- name: ListOpenWorkflowRuns :many
 
-SELECT id, project_id, workflow_id, workflow_name, status, inputs, snapshot, error, started_by, cancelled_by, created_at, updated_at, finished_at, parent_run_id, parent_step_execution_id, root_run_id, depth, item_index, output, item, permission_mode FROM workflow_runs WHERE status IN ('pending', 'running', 'waiting') ORDER BY created_at, id
+SELECT id, project_id, workflow_id, workflow_name, status, inputs, snapshot, error, started_by, cancelled_by, created_at, updated_at, finished_at, parent_run_id, parent_step_execution_id, root_run_id, depth, item_index, output, item, permission_mode, archived_at, archived_by FROM workflow_runs WHERE status IN ('pending', 'running', 'waiting') ORDER BY created_at, id
 `
 
 // IMM-3035: the workflow run engine. Unlike the run API's queries these are not
@@ -685,6 +691,8 @@ func (q *Queries) ListOpenWorkflowRuns(ctx context.Context) ([]WorkflowRun, erro
 			&i.Output,
 			&i.Item,
 			&i.PermissionMode,
+			&i.ArchivedAt,
+			&i.ArchivedBy,
 		); err != nil {
 			return nil, err
 		}

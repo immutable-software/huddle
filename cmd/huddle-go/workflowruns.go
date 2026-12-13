@@ -77,6 +77,30 @@ func registerWorkflowRuns(router *server.Router, a *server.WorkflowRunAPI) error
 			Tags:        tags, Permission: workflowRunsRead,
 		}, a.Unpin),
 		server.Register(router, server.Operation{
+			OperationID: "hide-workflow-run", Method: http.MethodPut, Path: server.ProjectWorkflowRunHidePath,
+			Summary:     "Hide a workflow run for the caller",
+			Description: "IMM-3326. A hide is the caller's own and private: the run leaves the caller's run lists and nobody else's, and DELETE brings it back. The lists show hidden runs again with hidden=true, each with `hidden`. Idempotent. 200 with {\"hidden\": true}. 404 for a run of another project. Every project, organization and install token answers 403, and a personal token is not let onto this route: a hide is a person's. Needs WorkflowRuns: Read" + workflowRunReadNeeds,
+			Tags:        tags, Permission: workflowRunsRead,
+		}, a.Hide),
+		server.Register(router, server.Operation{
+			OperationID: "unhide-workflow-run", Method: http.MethodDelete, Path: server.ProjectWorkflowRunHidePath,
+			Summary:     "Unhide a workflow run for the caller",
+			Description: "IMM-3326. Removes the caller's own hide. Idempotent: a run that is not hidden answers the same. 200 with {\"hidden\": false}. Same permission and refusals as PUT.",
+			Tags:        tags, Permission: workflowRunsRead,
+		}, a.Unhide),
+		server.Register(router, server.Operation{
+			OperationID: "archive-workflow-run", Method: http.MethodPut, Path: server.ProjectWorkflowRunArchivePath,
+			Summary:     "Archive a workflow run for everyone",
+			Description: "IMM-3326. An archived run leaves every run list (the project's and the organization's) for everybody until it is unarchived; the lists show it again with archived=true, each with `archived`. It is still read by id, and archiving does not stop a run in flight. Idempotent: archiving an archived run keeps the first archive. 200 with {\"archived\": true}. 404 for a run of another project. Needs AgentConversations: Delete in the project (a Project Manager and every role above one, the owners of the project; a Contributor answers 403, as it does for deleting a session). Every project, organization and install token answers 403: an archive is a person's.",
+			Tags:        tags, Permission: sessionsDelete,
+		}, a.Archive),
+		server.Register(router, server.Operation{
+			OperationID: "unarchive-workflow-run", Method: http.MethodDelete, Path: server.ProjectWorkflowRunArchivePath,
+			Summary:     "Unarchive a workflow run",
+			Description: "IMM-3326. Brings an archived run back into every list. Idempotent. 200 with {\"archived\": false}. Same permission and refusals as PUT.",
+			Tags:        tags, Permission: sessionsDelete,
+		}, a.Unarchive),
+		server.Register(router, server.Operation{
 			OperationID: "answer-workflow-gate", Method: http.MethodPost, Path: server.ProjectWorkflowGateAnswerPath,
 			Summary:     "Answer an approval gate of a workflow run",
 			Description: "Answers a waiting approval gate (step_kind approval, status waiting): answer_id picks one of the gate's declared answers, comment is feedback for the steps after it (at most 10000 characters), and output gives a value for each field the gate declares (a field left out is stored empty). The gate's stored output is {answer, output: {comment, <fields>}, answered_by}, and the branch follows the chosen answer's links. The first answer wins: 409 when the execution is not a waiting gate of a run that is still open, including a second answer. 422 for an answer that is not one of the gate's, a comment over 10000 characters, or a value that does not match its declared field. 404 for a run or execution of another project. Needs Workflows: Run" + workflowRunNeeds,

@@ -27,9 +27,10 @@ import (
 // inListingScope is ListActivity's WHERE without the status, session and page:
 // the readable set and the filters CountActivityByStatus and ListLiveActivityIDs
 // share. m.mu is held.
-func (m *memConvDB) inListingScope(c sqlc.Session, all bool, orgs, projects []pgtype.UUID, org, project pgtype.UUID, model pgtype.Text, since pgtype.Timestamptz, mine bool, viewer string, dismissed pgtype.Bool) bool {
+func (m *memConvDB) inListingScope(c sqlc.Session, all bool, orgs, projects []pgtype.UUID, org, project pgtype.UUID, model pgtype.Text, since pgtype.Timestamptz, mine bool, viewer string, dismissed pgtype.Bool, includeArchived, includeHidden bool) bool {
 	p := m.projects[c.ProjectID]
-	return !((!all && !slicesContainsUUID(orgs, p.OrganizationID) && !slicesContainsUUID(projects, c.ProjectID)) ||
+	return !((!includeArchived && m.archivedLocked(c.ID)) || (!includeHidden && m.hiddenLocked(viewer, c.ID)) ||
+		(!all && !slicesContainsUUID(orgs, p.OrganizationID) && !slicesContainsUUID(projects, c.ProjectID)) ||
 		(org.Valid && p.OrganizationID != org) ||
 		(project.Valid && c.ProjectID != project) ||
 		(model.Valid && c.Model != model.String) ||
@@ -48,7 +49,7 @@ func (m *memConvDB) CountActivityByStatus(_ context.Context, a sqlc.CountActivit
 	}
 	totals := map[string]int64{}
 	for _, c := range m.convs {
-		if m.inListingScope(c, a.AllProjects, a.ReadableOrganizationIds, a.ReadableProjectIds, a.OrganizationID, a.ProjectID, a.Model, a.UpdatedSince, a.Mine, a.Viewer, a.Dismissed) {
+		if m.inListingScope(c, a.AllProjects, a.ReadableOrganizationIds, a.ReadableProjectIds, a.OrganizationID, a.ProjectID, a.Model, a.UpdatedSince, a.Mine, a.Viewer, a.Dismissed, a.IncludeArchived, a.IncludeHidden) {
 			totals[c.Status]++
 		}
 	}
@@ -72,7 +73,7 @@ func (m *memConvDB) ListLiveActivityIDs(_ context.Context, a sqlc.ListLiveActivi
 		if c.Status != SessionRunning && c.Status != SessionQueued && c.Status != SessionIdle {
 			continue
 		}
-		if m.inListingScope(c, a.AllProjects, a.ReadableOrganizationIds, a.ReadableProjectIds, a.OrganizationID, a.ProjectID, a.Model, a.UpdatedSince, a.Mine, a.Viewer, a.Dismissed) {
+		if m.inListingScope(c, a.AllProjects, a.ReadableOrganizationIds, a.ReadableProjectIds, a.OrganizationID, a.ProjectID, a.Model, a.UpdatedSince, a.Mine, a.Viewer, a.Dismissed, a.IncludeArchived, a.IncludeHidden) {
 			out = append(out, c.ID)
 		}
 	}

@@ -69,8 +69,8 @@ func TestWorkflowRunRoutesPermissionMatrix(t *testing.T) {
 			routes[r.OperationID] = r
 		}
 	}
-	if len(routes) != 8 {
-		t.Fatalf("%d run routes, want 8: the control is broken", len(routes))
+	if len(routes) != 12 {
+		t.Fatalf("%d run routes, want 12: the control is broken", len(routes))
 	}
 	// Each route is at its path with exactly the permission its verb names, in the project.
 	wantPerm := map[string]struct {
@@ -85,6 +85,11 @@ func TestWorkflowRunRoutesPermissionMatrix(t *testing.T) {
 		"cancel-workflow-run":    {"POST", "/api/v1/projects/{projectID}/workflow-runs/{runID}/cancel", server.Workflows, server.Run},
 		"pin-workflow-run":       {"PUT", "/api/v1/projects/{projectID}/workflow-runs/{runID}/pin", server.WorkflowRuns, server.Read},
 		"unpin-workflow-run":     {"DELETE", "/api/v1/projects/{projectID}/workflow-runs/{runID}/pin", server.WorkflowRuns, server.Read},
+		"hide-workflow-run":      {"PUT", "/api/v1/projects/{projectID}/workflow-runs/{runID}/hide", server.WorkflowRuns, server.Read},
+		"unhide-workflow-run":    {"DELETE", "/api/v1/projects/{projectID}/workflow-runs/{runID}/hide", server.WorkflowRuns, server.Read},
+		// Archive hides a run for everybody, so it is a project owner's: the right that deletes a session (IMM-3326).
+		"archive-workflow-run":   {"PUT", "/api/v1/projects/{projectID}/workflow-runs/{runID}/archive", server.AgentConversations, server.Delete},
+		"unarchive-workflow-run": {"DELETE", "/api/v1/projects/{projectID}/workflow-runs/{runID}/archive", server.AgentConversations, server.Delete},
 		"answer-workflow-gate":   {"POST", "/api/v1/projects/{projectID}/workflow-runs/{runID}/steps/{executionID}/answer", server.Workflows, server.Run},
 	}
 	for id, w := range wantPerm {
@@ -103,8 +108,10 @@ func TestWorkflowRunRoutesPermissionMatrix(t *testing.T) {
 			t.Errorf("%s is not project-scoped", id)
 		}
 	}
-	reads := []string{"list-workflow-runs", "get-workflow-run", "pin-workflow-run", "unpin-workflow-run"}
-	all := append(append([]string{}, reads...), "start-workflow-run", "cancel-workflow-run", "answer-workflow-gate", "list-project-workflows")
+	reads := []string{"list-workflow-runs", "get-workflow-run", "pin-workflow-run", "unpin-workflow-run", "hide-workflow-run", "unhide-workflow-run"}
+	// A Contributor reads, runs and hides; only a Project Manager and above archive.
+	contributor := append(append([]string{}, reads...), "start-workflow-run", "cancel-workflow-run", "answer-workflow-gate", "list-project-workflows")
+	all := append(append([]string{}, contributor...), "archive-workflow-run", "unarchive-workflow-run")
 	// Everyone who is a member of the project, or an organization role that
 	// inherits Contributor, reads and runs. The Workflow Manager holds
 	// Workflows: Read at the organization, which reaches every project of it,
@@ -113,7 +120,7 @@ func TestWorkflowRunRoutesPermissionMatrix(t *testing.T) {
 	// none of these routes, and it cannot start or cancel either. A Provider
 	// Manager and the install Admin reach none.
 	want := map[string][]string{
-		"contributor": all,
+		"contributor": contributor,
 		"pm":          all,
 		// The Workflow Manager holds Workflows: Read, which reaches the project's
 		// workflow list (names and inputs, its own content) and nothing else here.

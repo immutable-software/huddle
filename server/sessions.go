@@ -166,6 +166,13 @@ type sessionQueries interface {
 	PinSession(ctx context.Context, arg sqlc.PinSessionParams) error
 	UnpinSession(ctx context.Context, arg sqlc.UnpinSessionParams) error
 	ListPinnedSessionIDs(ctx context.Context, arg sqlc.ListPinnedSessionIDsParams) ([]pgtype.UUID, error)
+	// IMM-3326, sessionhide.go: the caller's own hides and everyone's archive.
+	HideSession(ctx context.Context, arg sqlc.HideSessionParams) error
+	UnhideSession(ctx context.Context, arg sqlc.UnhideSessionParams) error
+	ListHiddenSessionIDs(ctx context.Context, arg sqlc.ListHiddenSessionIDsParams) ([]pgtype.UUID, error)
+	ArchiveSession(ctx context.Context, arg sqlc.ArchiveSessionParams) error
+	UnarchiveSession(ctx context.Context, sessionID pgtype.UUID) error
+	ListArchivedSessionIDs(ctx context.Context, ids []pgtype.UUID) ([]pgtype.UUID, error)
 	// IMM-3300, the Activity listing's pins on its workflow runs (activity.go).
 	ListPinnedWorkflowRunIDs(ctx context.Context, arg sqlc.ListPinnedWorkflowRunIDsParams) ([]pgtype.UUID, error)
 	// IMM-2747.
@@ -1699,6 +1706,10 @@ func (a *SessionAPI) List(ctx context.Context, in *ListSessionsInput) (*ListConv
 		params.Status = pgtype.Text{String: in.Status, Valid: true}
 	}
 	params.TopLevel = in.TopLevel
+	params.IncludeArchived, params.IncludeHidden = in.Archived, in.Hidden
+	if s, ok := SessionFromContext(ctx); ok {
+		params.Viewer = s.UserID
+	}
 	if in.Cursor != "" {
 		if in.Offset != 0 {
 			return nil, huma.Error422UnprocessableEntity("offset cannot be used with cursor: pass one or the other")
@@ -1771,9 +1782,15 @@ func (a *SessionAPI) List(ctx context.Context, in *ListSessionsInput) (*ListConv
 	if err != nil {
 		return nil, a.internal(ctx, "read pins", err)
 	}
+	hidden, archived, err := a.hideArchiveFlags(ctx, out.Body.Sessions)
+	if err != nil {
+		return nil, err
+	}
 	for i := range out.Body.Sessions {
 		out.Body.Sessions[i].Dismissed = dismissed[out.Body.Sessions[i].ID]
 		out.Body.Sessions[i].Pinned = pinned[out.Body.Sessions[i].ID]
+		out.Body.Sessions[i].Hidden = hidden[out.Body.Sessions[i].ID]
+		out.Body.Sessions[i].Archived = archived[out.Body.Sessions[i].ID]
 	}
 	return out, nil
 }
@@ -1965,6 +1982,12 @@ func (a *SessionAPI) detailMessages(ctx context.Context, row sqlc.Session, since
 		return nil, a.internal(ctx, "read pins", err)
 	}
 	out.Body.Conversation.Pinned = pinned[out.Body.Conversation.ID]
+	hidden, archived, err := a.hideArchiveFlags(ctx, []Conversation{out.Body.Conversation})
+	if err != nil {
+		return nil, err
+	}
+	out.Body.Conversation.Hidden = hidden[out.Body.Conversation.ID]
+	out.Body.Conversation.Archived = archived[out.Body.Conversation.ID]
 	out.Body.Conversation.MCPServers = a.sessionMCPServers(ctx, row, r)
 	if rec, err := a.harnessCLI.Recorded(ctx, row.ID); err != nil {
 		// A display field: the read goes on without it.
@@ -3295,7 +3318,9 @@ type Conversation struct {
 	SettingsChanged      bool   `json:"settings_changed,omitempty" required:"false" doc:"Absent unless true (IMM-2641). A project secret, the project's or its organization's agent instructions, the project's network rules (allow-list, custom CIDRs, internet access) or the session's image resources changed after the running harness launched, so it still runs on the old ones: Restart (POST .../restart) applies them. Only on the session read of a session whose harness runs on this server; the next launch of any other reads everything as it is. Compared by recorded change time, never by value."`
 	Dismissed            bool   `json:"dismissed,omitempty" required:"false" doc:"Absent unless true (IMM-2618). A person moved this failed or interrupted session to History with POST .../dismiss, so the Sessions dashboard's active list no longer shows it. Ends when its status next changes. On the session read and its list."`
 	// IMM-3299.
-	Pinned bool `json:"pinned,omitempty" required:"false" doc:"Absent unless true. Whether the caller pinned this session (PUT .../pin). Personal: another person's pins never show. Always false for a project token and on a response that is not the caller's (the Activity listing and the state stream do not fill it). On the session read and its list."`
+	Pinned   bool `json:"pinned,omitempty" required:"false" doc:"Absent unless true. Whether the caller pinned this session (PUT .../pin). Personal: another person's pins never show. Always false for a project token and on a response that is not the caller's (the Activity listing and the state stream do not fill it). On the session read and its list."`
+	Hidden   bool `json:"hidden,omitempty" required:"false" doc:"Absent unless true (IMM-3326). Whether the caller hid this session (PUT .../hide). Personal: another person's hides never show. On the session read, and on the list when it was asked for hidden=true."`
+	Archived bool `json:"archived,omitempty" required:"false" doc:"Absent unless true (IMM-3326). Whether a project owner archived this session (PUT .../archive). On the session read, and on the list when it was asked for archived=true. Archiving does not stop a running session."`
 	// IMM-2899.
 	ParentSessionID  *string `json:"parent_session_id,omitempty" required:"false" format:"uuid" doc:"The session that started this one (IMM-2899): this is a sub-agent it dispatched with dispatch_agent, which runs in its own pod but is shown inside its parent, so a client nests it there and a direct link to it can say whose it is. Absent on a session a person or token started. On the session read and its list."`
 	ParentToolCallID *string `json:"parent_tool_call_id,omitempty" required:"false" doc:"With parent_session_id (IMM-2899): the parent's dispatch_agent tool call that started this one, which is where a client opens it from. Absent on a root session, and on a child whose starter recorded none."`
@@ -3421,6 +3446,8 @@ type ListSessionsInput struct {
 	Status    string `query:"status" enum:"running,queued,idle,stopped,failed,interrupted" required:"false" doc:"Only sessions whose stored status is this one. Omit for every status."`
 	TopLevel  bool   `query:"top_level" doc:"Only sessions no parent started (IMM-2899): a sub-agent dispatched with dispatch_agent runs as a session of its own but belongs inside its parent, so a client that nests it there lists with top_level. Filtered in SQL before the page is cut. Default false, which lists every session, children included (each carries parent_session_id)."`
 	Mine      bool   `query:"mine" doc:"Only the caller's own sessions (IMM-2606): the ones they started and the ones they joined. Filtered in SQL before the page is cut. A project token is refused with 422: a token is never a participant. Default false."`
+	Archived  bool   `query:"archived" doc:"IMM-3326. true also lists the sessions a project owner archived (each has archived: true). Default false: an archived session is left out for everyone."`
+	Hidden    bool   `query:"hidden" doc:"IMM-3326. true also lists the sessions the caller hid (each has hidden: true). Default false: a hidden session is left out for the caller only."`
 	Cursor    string `query:"cursor" required:"false" doc:"The next_cursor of the previous page, to continue after its last row. Omit for the first page. Opaque; a value this list did not return is a 422. A row whose updated_at moves while it sits on a later page can be skipped by the walk (never repeated); a non-zero offset with cursor is a 422."`
 }
 

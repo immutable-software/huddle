@@ -116,6 +116,10 @@ type memConvDB struct {
 	dismissals map[pgtype.UUID]time.Time
 	// pins is session_pins (IMM-3299): the sessions each person pinned.
 	pins map[string]map[pgtype.UUID]bool
+	// hides is session_hidden and archives is session_archives (IMM-3326): the
+	// sessions each person hid, and who archived each archived session.
+	hides    map[string]map[pgtype.UUID]bool
+	archives map[pgtype.UUID]string
 	// failRulesList makes only ListProjectPermissionRules fail.
 	failRulesList bool
 	// Rules above the project, as ListEffectivePermissionRules reads them
@@ -450,6 +454,9 @@ func (m *memConvDB) ListSessionsByProject(_ context.Context, a sqlc.ListSessions
 			continue
 		}
 		if a.TopLevel && c.ParentSessionID.Valid {
+			continue
+		}
+		if (!a.IncludeArchived && m.archivedLocked(c.ID)) || (!a.IncludeHidden && m.hiddenLocked(a.Viewer, c.ID)) {
 			continue
 		}
 		// The keyset cursor: strictly after (updated_at, id) in the sort order.
@@ -1396,6 +1403,10 @@ func newConvAPIRigWith(t *testing.T, plan *sessionPlan, launcher LabLauncher) *c
 		Register(r, op(http.MethodPut, ConversationReadPath, InProject(convRead)), rig.api.MarkRead),
 		Register(r, op(http.MethodPut, ConversationPinPath, InProject(convRead)), rig.api.PinSession),
 		Register(r, op(http.MethodDelete, ConversationPinPath, InProject(convRead)), rig.api.UnpinSession),
+		Register(r, op(http.MethodPut, ConversationHidePath, InProject(convRead)), rig.api.HideSession),
+		Register(r, op(http.MethodDelete, ConversationHidePath, InProject(convRead)), rig.api.UnhideSession),
+		Register(r, op(http.MethodPut, ConversationArchivePath, InProject(convRead)), rig.api.ArchiveSession),
+		Register(r, op(http.MethodDelete, ConversationArchivePath, InProject(convRead)), rig.api.UnarchiveSession),
 		Register(r, Operation{OperationID: "stream", Method: http.MethodGet, Path: ConversationEventsStreamPath, Permission: InProject(msgRead), EventStream: true}, rig.api.StreamEvents),
 		Register(r, op(http.MethodPost, ConversationStopPath, InProject(msgCreate)), rig.api.Stop),
 		Register(r, op(http.MethodPost, ConversationResumePath, InProject(msgCreate)), rig.api.Resume),

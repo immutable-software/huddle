@@ -238,6 +238,9 @@ type WorkflowRun struct {
 	PermissionMode *string `json:"permission_mode" nullable:"true" enum:"ask,accept_edits,auto" doc:"The permission mode every step session of the run, and of the runs under it, starts in, as chosen when the top run started (a child run copies its parent's). Null means inherit: each step session takes the project's effective default, as a new session does."`
 	// Pinned is the caller's own pin (IMM-3299).
 	Pinned bool `json:"pinned" doc:"Whether the caller pinned this run (PUT .../pin). Personal: another person's pins never show. Set on the run list and the run read; false elsewhere."`
+	// Hidden and Archived are IMM-3326.
+	Hidden   bool `json:"hidden" doc:"Whether the caller hid this run (PUT .../hide). Personal: another person's hides never show. Set on the run list and the run read, where it is true only when the list was asked to include hidden runs (hidden=true); false elsewhere."`
+	Archived bool `json:"archived" doc:"Whether a project owner archived this run (PUT .../archive). An archived run is left out of every run list unless the list asks for archived=true, and is still read by id. Archiving does not stop a run in flight."`
 }
 
 // WorkflowRunChild is a child run as its parent's detail lists it, so the run view can draw it.
@@ -315,6 +318,7 @@ func runOut(r sqlc.WorkflowRun) WorkflowRun {
 	out := withTree(runFields(r.ID, r.ProjectID, r.WorkflowID, r.WorkflowName, r.Status, r.Inputs, r.Error, r.StartedBy, r.CancelledBy, r.CreatedAt, r.UpdatedAt, r.FinishedAt, 0),
 		r.ParentRunID, r.ParentStepExecutionID, r.RootRunID, r.Depth, r.ItemIndex)
 	out.PermissionMode = runPermissionModeOut(r.PermissionMode)
+	out.Archived = r.ArchivedAt.Valid
 	return out
 }
 
@@ -742,6 +746,11 @@ type workflowRunStore interface {
 	// errRunNotFound for a run that is not the project's.
 	Pin(ctx context.Context, project, id pgtype.UUID, user string, pinned bool) error
 	ListPinned(ctx context.Context, user string, ids []pgtype.UUID) ([]pgtype.UUID, error)
+	// IMM-3326, workflow_run_hide.go: a person's hides and the project owners' archive.
+	// Hide, Unhide, Archive and Unarchive answer errRunNotFound for a run that is not the project's.
+	Hide(ctx context.Context, project, id pgtype.UUID, user string, hidden bool) error
+	ListHidden(ctx context.Context, user string, ids []pgtype.UUID) ([]pgtype.UUID, error)
+	Archive(ctx context.Context, project, id pgtype.UUID, by string, archived bool) error
 }
 
 type pgWorkflowRunStore struct {
@@ -965,6 +974,8 @@ type WorkflowRunsInput struct {
 	Status     string `query:"status" required:"false" enum:"pending,running,waiting,finished,failed,cancelled" doc:"Only the runs in this status."`
 	Limit      int    `query:"limit" required:"false" minimum:"1" maximum:"200" default:"50" doc:"At most this many runs, newest first."`
 	Before     string `query:"before" required:"false" doc:"The next_before of the previous page: only runs older than it. An opaque value; 422 if it is not one this API returned."`
+	Archived   bool   `query:"archived" required:"false" doc:"IMM-3326. true also lists the runs a project owner archived (each has archived: true). Default false: they are left out for everyone."`
+	Hidden     bool   `query:"hidden" required:"false" doc:"IMM-3326. true also lists the runs the caller hid (each has hidden: true). Default false: they are left out for the caller only."`
 }
 
 // WorkflowRunInput names one run.
@@ -1065,7 +1076,8 @@ func (a *WorkflowRunAPI) List(ctx context.Context, in *WorkflowRunsInput) (*List
 	} else if limit > maxRunListLimit {
 		limit = maxRunListLimit
 	}
-	p := sqlc.ListWorkflowRunsParams{ProjectID: project, WorkflowID: workflow, RowLimit: int32(limit) + 1}
+	p := sqlc.ListWorkflowRunsParams{ProjectID: project, WorkflowID: workflow, RowLimit: int32(limit) + 1,
+		IncludeArchived: in.Archived, IncludeHidden: in.Hidden, Viewer: runViewer(ctx)}
 	if in.Status != "" {
 		p.Status = pgtype.Text{String: in.Status, Valid: true}
 	}
@@ -1094,11 +1106,17 @@ func (a *WorkflowRunAPI) List(ctx context.Context, in *WorkflowRunsInput) (*List
 	if err != nil {
 		return nil, a.internal(ctx, "read pins", err)
 	}
+	hidden, err := a.hiddenRuns(ctx, ids)
+	if err != nil {
+		return nil, a.internal(ctx, "read hides", err)
+	}
 	for _, r := range rows {
 		run := withTree(runFields(r.ID, r.ProjectID, r.WorkflowID, r.WorkflowName, r.Status, r.Inputs, r.Error, r.StartedBy, r.CancelledBy, r.CreatedAt, r.UpdatedAt, r.FinishedAt, int(r.WaitingGates)),
 			r.ParentRunID, r.ParentStepExecutionID, r.RootRunID, r.Depth, r.ItemIndex)
 		run.PermissionMode = runPermissionModeOut(r.PermissionMode)
 		run.Pinned = pinned[uuidString(r.ID)]
+		run.Hidden = hidden[uuidString(r.ID)]
+		run.Archived = r.ArchivedAt.Valid
 		out.Body.Runs = append(out.Body.Runs, run)
 	}
 	return out, nil
@@ -1130,6 +1148,11 @@ func (a *WorkflowRunAPI) Get(ctx context.Context, in *WorkflowRunInput) (*Workfl
 		return nil, a.internal(ctx, "read pins", err)
 	}
 	out.Body.Run.Pinned = pinned[uuidString(id)]
+	hidden, err := a.hiddenRuns(ctx, []pgtype.UUID{id})
+	if err != nil {
+		return nil, a.internal(ctx, "read hides", err)
+	}
+	out.Body.Run.Hidden = hidden[uuidString(id)]
 	return out, nil
 }
 

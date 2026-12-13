@@ -2091,6 +2091,50 @@ func registerSessions(router *server.Router, c *server.SessionAPI, sessions serv
 		},
 		func() error {
 			return server.Register(router, server.Operation{
+				OperationID: "hide-conversation",
+				Method:      http.MethodPut,
+				Path:        server.ConversationHidePath,
+				Summary:     "Hide a conversation for the caller",
+				Description: "IMM-3326. Replaces Delete in the UI. A hide is the caller's own and private: the conversation leaves the caller's lists (GET .../conversations and GET /activity) and nobody else's, and DELETE brings it back. Those lists show it again with hidden=true, each with `hidden`. Idempotent. 200 with {\"hidden\": true}. Needs AgentConversations: Read in the project (a ReadOwn caller only for its own conversations; another's, or one of another project, answers 404). A project token answers 403: a hide is a person's. Not the dismissal of failed sessions (POST .../dismiss), which is shared.",
+				Tags:        []string{"conversations"},
+				Permission:  sessionsRead,
+			}, c.HideSession)
+		},
+		func() error {
+			return server.Register(router, server.Operation{
+				OperationID: "unhide-conversation",
+				Method:      http.MethodDelete,
+				Path:        server.ConversationHidePath,
+				Summary:     "Unhide a conversation for the caller",
+				Description: "IMM-3326. Removes the caller's own hide. Idempotent: a conversation that is not hidden answers the same. 200 with {\"hidden\": false}. Same permission and refusals as PUT.",
+				Tags:        []string{"conversations"},
+				Permission:  sessionsRead,
+			}, c.UnhideSession)
+		},
+		func() error {
+			return server.Register(router, server.Operation{
+				OperationID: "archive-conversation",
+				Method:      http.MethodPut,
+				Path:        server.ConversationArchivePath,
+				Summary:     "Archive a conversation for everyone",
+				Description: "IMM-3326. Replaces Delete in the UI. An archived conversation leaves every list (GET .../conversations and GET /activity, with its counts) for everybody until it is unarchived; those lists show it again with archived=true, each with `archived`. GET .../conversations/{id} still reads it, and archiving does not stop a running conversation. Idempotent: archiving an archived conversation keeps the first archive. 200 with {\"archived\": true}. Needs AgentConversations: Delete in the project (a Project Manager and every role above one, the owners of the project; a Contributor answers 403). A project token answers 403: an archive is a person's.",
+				Tags:        []string{"conversations"},
+				Permission:  sessionsDelete,
+			}, c.ArchiveSession)
+		},
+		func() error {
+			return server.Register(router, server.Operation{
+				OperationID: "unarchive-conversation",
+				Method:      http.MethodDelete,
+				Path:        server.ConversationArchivePath,
+				Summary:     "Unarchive a conversation",
+				Description: "IMM-3326. Brings an archived conversation back into every list. Idempotent. 200 with {\"archived\": false}. Same permission and refusals as PUT.",
+				Tags:        []string{"conversations"},
+				Permission:  sessionsDelete,
+			}, c.UnarchiveSession)
+		},
+		func() error {
+			return server.Register(router, server.Operation{
 				OperationID: "stream-conversation-events",
 				Method:      http.MethodGet,
 				Path:        server.ConversationEventsStreamPath,
