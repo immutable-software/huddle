@@ -175,6 +175,15 @@ describe('the footer', () => {
 		stop();
 	});
 
+	it('keeps only go to under the sessions pane, whose header holds the gear and the avatar (IMM-3307)', async () => {
+		render(LeftPaneHost, { sessions: true });
+		const footer = (await screen.findByTestId('shell-footer')) as HTMLElement;
+		expect(within(left()).getByTestId('sessions-list')).toBeTruthy();
+		expect(within(footer).queryByRole('link', { name: 'Settings' })).toBeNull();
+		expect(within(footer).queryByRole('button', { name: 'Account menu' })).toBeNull();
+		expect(within(footer).getByTestId('go-to')).toBeTruthy();
+	});
+
 	it('is absent while signed out, and stays under a registered left pane', async () => {
 		api.getMe.mockResolvedValue(null);
 		const { unmount } = render(Shell);
@@ -283,6 +292,32 @@ describe('the Sessions entry badge', () => {
 	});
 });
 
+describe('the collapse and expand handle (IMM-3307)', () => {
+	it('is a labelled button on the edge that collapses the pane to the rail and opens it again', async () => {
+		render(Shell);
+		await ready();
+		const handle = screen.getByTestId('shell-edge');
+		expect(handle.tagName).toBe('BUTTON');
+		expect(screen.getByRole('button', { name: 'Collapse menu' })).toBe(handle);
+		await fireEvent.click(handle);
+		expect(shell.collapsed).toBe(true);
+		expect(stored()).toEqual({ width: LEFT_DEFAULT_WIDTH, collapsed: true });
+		expect(screen.getByTestId('shell-rail')).toBeTruthy();
+		await fireEvent.click(screen.getByRole('button', { name: 'Expand menu' }));
+		expect(shell.collapsed).toBe(false);
+		expect(stored()).toEqual({ width: LEFT_DEFAULT_WIDTH, collapsed: false });
+		expect(screen.queryByTestId('shell-rail')).toBeNull();
+		expect(screen.getByRole('button', { name: 'Collapse menu' })).toBeTruthy();
+	});
+
+	it('is not drawn on a phone, where the menu button shows the pane', async () => {
+		viewport(true);
+		render(Shell);
+		await screen.findByTestId('shell-show-left');
+		expect(screen.queryByTestId('shell-edge')).toBeNull();
+	});
+});
+
 describe('the divider', () => {
 	const drag = async (from: number, to: number) => {
 		await fireEvent.pointerDown(divider(), { clientX: from, pointerId: 1 });
@@ -377,13 +412,12 @@ describe('the divider', () => {
 		await fireEvent.pointerUp(divider(), { clientX: 200, pointerId: 1 });
 		expect(stored()).toEqual({ width: 420, collapsed: true });
 		const rail = screen.getByTestId('shell-rail');
-		const glyphs = within(rail).getAllByRole('link').map((a) => [a.getAttribute('aria-label'), a.getAttribute('href')]);
-		expect(glyphs).toEqual([
-			['Sessions', '/'],
-			['Settings', '/account/appearance'],
-			['Account', '/account']
+		const links = within(rail).getAllByRole('link').map((a) => [a.getAttribute('aria-label'), a.getAttribute('href')]);
+		expect(links).toEqual([
+			['New session', '/?new=1'],
+			['Settings', '/account/appearance']
 		]);
-		expect(within(rail).getByRole('button', { name: 'Expand the sidebar' })).toBeTruthy();
+		expect(screen.getByRole('button', { name: 'Expand menu' })).toBe(screen.getByTestId('shell-edge'));
 		expect(screen.queryByTestId('shell-footer')).toBeNull();
 		expect(screen.queryByTestId('left-body')).toBeNull();
 	});
@@ -411,10 +445,10 @@ describe('the divider', () => {
 		expect(stored()).toEqual({ width: 352, collapsed: false });
 	});
 
-	it('opens again with the rail\'s chevron, at the width it had', async () => {
+	it('opens again with the handle on the rail\'s edge, at the width it had', async () => {
 		localStorage.setItem(SHELL_KEY, JSON.stringify({ width: 380, collapsed: true }));
 		render(Shell);
-		await fireEvent.click(await screen.findByTestId('shell-expand'));
+		await fireEvent.click(await screen.findByRole('button', { name: 'Expand menu' }));
 		expect(screen.queryByTestId('shell-rail')).toBeNull();
 		expect(widthVar()).toBe('380px');
 		expect(stored()).toEqual({ width: 380, collapsed: false });
@@ -468,32 +502,36 @@ describe('the divider', () => {
 		await waitFor(() => expect(within(screen.getByTestId('shell-rail')).getByRole('link', { name: 'Settings' }).getAttribute('href')).toBe('/settings'));
 	});
 
-	it('marks Account, not Settings, in the rail on Account > Appearance, where the gear leads a non-Admin (IMM-2941)', async () => {
+	it('puts New at the top of the rail, and Settings and the avatar at the bottom (IMM-3307)', async () => {
+		localStorage.setItem(SHELL_KEY, JSON.stringify({ width: 420, collapsed: true }));
+		render(Shell);
+		const rail = await screen.findByTestId('shell-rail');
+		await waitFor(() => expect(within(rail).getByRole('button', { name: 'Account menu' })).toBeTruthy());
+		const [top, bottom] = Array.from(rail.children) as HTMLElement[];
+		expect(within(top).getByRole('link', { name: 'New session' })).toBeTruthy();
+		expect(within(top).queryByRole('button', { name: 'Account menu' })).toBeNull();
+		expect(within(bottom).getByRole('link', { name: 'Settings' })).toBeTruthy();
+		expect(within(bottom).getByRole('button', { name: 'Account menu' })).toBeTruthy();
+	});
+
+	it('marks Settings in the rail on Account > Appearance, where the gear leads a non-Admin (IMM-2941)', async () => {
 		localStorage.setItem(SHELL_KEY, JSON.stringify({ width: 420, collapsed: true }));
 		fakeRoute.reset('https://huddle.test/account/appearance');
 		render(Shell);
 		const rail = await screen.findByTestId('shell-rail');
-		await waitFor(() => expect(within(rail).getAllByRole('link')).toHaveLength(3));
-		const current = within(rail).getAllByRole('link').filter((a) => a.getAttribute('aria-current') === 'page').map((a) => a.getAttribute('aria-label'));
-		expect(current).toEqual(['Account']);
+		await waitFor(() => expect(within(rail).getByRole('link', { name: 'Settings' }).getAttribute('aria-current')).toBe('page'));
+		expect(within(rail).getByRole('link', { name: 'New session' }).getAttribute('aria-current')).toBeNull();
 	});
 
-	it('shows only Sessions in the rail while signed out', async () => {
+	it('shows only New in the rail while signed out', async () => {
 		api.getMe.mockResolvedValue(null);
 		localStorage.setItem(SHELL_KEY, JSON.stringify({ width: 420, collapsed: true }));
 		render(Shell);
 		await waitFor(() => expect(api.getMe).toHaveBeenCalled());
 		await tick();
-		expect(within(screen.getByTestId('shell-rail')).getAllByRole('link').map((a) => a.getAttribute('aria-label'))).toEqual(['Sessions']);
-	});
-
-	it('marks the open page in the rail', async () => {
-		fakeRoute.reset('https://huddle.test/account');
-		localStorage.setItem(SHELL_KEY, JSON.stringify({ width: 420, collapsed: true }));
-		render(Shell);
-		const rail = await screen.findByTestId('shell-rail');
-		await waitFor(() => expect(within(rail).getByRole('link', { name: 'Account' }).getAttribute('aria-current')).toBe('page'));
-		expect(within(rail).getByRole('link', { name: 'Sessions' }).getAttribute('aria-current')).toBeNull();
+		const rail = screen.getByTestId('shell-rail');
+		expect(within(rail).getAllByRole('link').map((a) => a.getAttribute('aria-label'))).toEqual(['New session']);
+		expect(within(rail).queryByRole('button')).toBeNull();
 	});
 });
 
@@ -777,11 +815,6 @@ describe('the toasts', () => {
 		const named = within(left()).getByRole('link', { name: 'Sessions, 1 invitation' });
 		expect(named.getAttribute('href')).toBe('/');
 		expect(within(named).getByTestId('invitations-badge').textContent).toBe('1');
-		// And on the rail's Sessions glyph.
-		shell.collapse();
-		const glyph = await within(await screen.findByTestId('shell-rail')).findByRole('link', { name: 'Sessions, 1 invitation' });
-		expect(within(glyph).getByTestId('invitations-badge').textContent).toBe('1');
-		shell.expand();
 		await screen.findByTestId('left-body');
 		await fireEvent.click(within(toast).getByRole('button', { name: 'View' }));
 		// This test's page is not the home page, so View goes there.
