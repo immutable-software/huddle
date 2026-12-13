@@ -1,0 +1,159 @@
+{{- if .Values.egressProxy.enabled }}
+{{- $ns := .Release.Namespace -}}
+{{- $agents := .Values.agentsNamespace -}}
+{{- $p := .Values.egressProxy -}}
+{{- $hostIP := required "hostIP is required (HUDDLE_HOST_IP)" .Values.hostIP -}}
+{{- $nodes := required "nodeCIDRs is required (HUDDLE_NODE_CIDRS)" (join "," .Values.nodeCIDRs) -}}
+# The provider egress proxy (cmd/huddle-egress-proxy, IMM-3317): a stateless
+# forward proxy in the app namespace. It dials a provider only for a request
+# that carries an HMAC-signed Proxy-Authorization token minted by the API (the
+# destinations, the private CIDRs it may reach, an expiry), and refuses nodes,
+# the control host, loopback, link-local and metadata addresses and the cluster
+# ranges unless the token names them. It resolves DNS itself and dials the IP
+# it checked. It reads no database and has no Kubernetes API access: no
+# ServiceAccount token is mounted and none is rendered.
+#
+# Nothing uses it yet: the API's provider fetches move onto it in IMM-3318 and
+# the harnesses in IMM-3319.
+#
+# Off by default. The key is the Secret named by secrets.egressProxy (key `key`,
+# at least 32 bytes, shared with the API); create it before enabling. Until it
+# exists the container stays in CreateContainerConfigError.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: huddle-egress-proxy
+  namespace: {{ $ns }}
+  labels: { app.kubernetes.io/name: huddle-egress-proxy, app.kubernetes.io/component: egress-proxy, {{ include "huddle.partOf" . }} }
+spec:
+  replicas: {{ $p.replicas }}
+  selector: { matchLabels: { app.kubernetes.io/name: huddle-egress-proxy } }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: huddle-egress-proxy, app.kubernetes.io/component: egress-proxy, {{ include "huddle.partOf" . }} }
+    spec:
+      automountServiceAccountToken: false
+      # ndots 1 so a name with a dot is looked up as written; the proxy also
+      # asks for the fully qualified name, so cluster search domains never
+      # turn a provider hostname into a cluster Service.
+      dnsConfig:
+        options:
+          - { name: ndots, value: "1" }
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: proxy
+          image: {{ include "huddle.image" (dict "root" . "image" $p.image) }}
+          env:
+            - { name: HUDDLE_EGRESS_PROXY_ADDR, value: ":{{ $p.port }}" }
+            - { name: HUDDLE_EGRESS_PROXY_LOG_LEVEL, value: {{ $p.logLevel | quote }} }
+            # Never reachable, whatever a token says: the control host and every node.
+            - { name: HUDDLE_EGRESS_PROXY_NEVER_CIDRS, value: {{ printf "%s/32,%s" $hostIP $nodes | quote }} }
+            # Reachable only when the token's private CIDRs name them.
+            - { name: HUDDLE_EGRESS_PROXY_DENY_CIDRS, value: {{ join "," $p.clusterCIDRs | quote }} }
+            - { name: HUDDLE_EGRESS_PROXY_MAX_CONNS, value: {{ $p.maxConns | quote }} }
+            - { name: HUDDLE_EGRESS_PROXY_IDLE_TUNNEL, value: {{ $p.idleTunnel | quote }} }
+            - { name: HUDDLE_EGRESS_PROXY_MAX_BODY, value: {{ $p.maxBody | int64 | quote }} }
+            - name: HUDDLE_EGRESS_PROXY_KEY
+              valueFrom: { secretKeyRef: { name: {{ .Values.secrets.egressProxy.name }}, key: key } }
+          ports:
+            - { name: proxy, containerPort: {{ $p.port }} }
+          readinessProbe:
+            httpGet: { path: /healthz, port: proxy }
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /healthz, port: proxy }
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            failureThreshold: 3
+          resources:
+            {{- toYaml $p.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: huddle-egress-proxy
+  namespace: {{ $ns }}
+  labels: { app.kubernetes.io/name: huddle-egress-proxy, {{ include "huddle.partOf" . }} }
+spec:
+  selector: { app.kubernetes.io/name: huddle-egress-proxy }
+  ports:
+    - { name: proxy, port: {{ $p.port }}, targetPort: proxy }
+---
+# Ingress only from the API's pods (this namespace) and the harness pods (the
+# agents namespace), on the proxy port. Egress only to cluster DNS, the public
+# internet (every private, CGNAT, link-local and loopback block excepted, and
+# the control host and nodes) and the private ranges the install lists in
+# egressProxy.privateCIDRs. The proxy's own guard enforces the same rules; this
+# is the second layer, so a bug in the proxy still cannot reach the nodes or
+# the Kubernetes API. The excepts cannot be loosened by a token.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: huddle-egress-proxy
+  namespace: {{ $ns }}
+  labels: { {{ include "huddle.partOf" . }} }
+spec:
+  podSelector: { matchLabels: { app.kubernetes.io/name: huddle-egress-proxy } }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector: { matchLabels: { app.kubernetes.io/name: huddle-go-api } }
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: {{ $agents }} } }
+          podSelector: { matchLabels: { app.kubernetes.io/component: harness } }
+      ports:
+        - { protocol: TCP, port: {{ $p.port }} }
+  egress:
+    - to:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } }
+          podSelector: { matchLabels: { k8s-app: kube-dns } }
+      ports:
+        - { protocol: UDP, port: 53 }
+        - { protocol: TCP, port: 53 }
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 0.0.0.0/8
+              - 10.0.0.0/8
+              - 100.64.0.0/10
+              - 127.0.0.0/8
+              - 169.254.0.0/16
+              - 172.16.0.0/12
+              - 192.168.0.0/16
+              - 224.0.0.0/4
+              - 192.0.0.0/24
+              - 192.0.2.0/24
+              - 198.18.0.0/15
+              - 198.51.100.0/24
+              - 203.0.113.0/24
+              - 240.0.0.0/4
+              - {{ $hostIP }}/32
+              {{- range $.Values.nodeCIDRs }}
+              - {{ . }}
+              {{- end }}
+        - ipBlock:
+            cidr: ::/0
+            except:
+              - ::/96
+              - ::1/128
+              - 64:ff9b:1::/48
+              - 100::/64
+              - 2001::/32
+              - fc00::/7
+              - fe80::/10
+              - ff00::/8
+    {{- with $p.privateCIDRs }}
+    - to:
+        {{- range . }}
+        - ipBlock: { cidr: {{ . }} }
+        {{- end }}
+    {{- end }}
+{{- end }}

@@ -38,7 +38,7 @@ helm install huddle charts/huddle -n huddle-go-dev -f charts/huddle/values-dev.y
   --set 'attachmentOrigins={https://attachments.example.com}' \
   --set api.image.digest=$D --set ui.image.digest=$D \
   --set harnessClaude.image.digest=$D --set harnessCli.image.digest=$D \
-  --set filesBroker.image.digest=$D \
+  --set filesBroker.image.digest=$D --set egressProxy.image.digest=$D \
   --set 'catalogImages[0].digest='$D --set 'catalogImages[1].digest='$D \
   --set 'catalogImages[2].digest='$D --set 'catalogImages[3].digest='$D
 

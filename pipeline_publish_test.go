@@ -24,7 +24,7 @@ func TestPublishChartsStep(t *testing.T) {
 	if len(s.When) != 1 || s.When[0]["event"] != "push" || s.When[0]["branch"] != "main" {
 		t.Errorf("publish-charts when = %v, want exactly one entry: push on main (never manual)", s.When)
 	}
-	for _, b := range []string{"build-api", "build-ui", "build-harness-claude", "build-harness-cli", "build-files"} {
+	for _, b := range []string{"build-api", "build-ui", "build-harness-claude", "build-harness-cli", "build-files", "build-egress-proxy"} {
 		found := false
 		for _, d := range s.DependsOn {
 			found = found || d == b
@@ -91,11 +91,12 @@ func TestPublishChartsDryRun(t *testing.T) {
 	}
 	hex := func(c string) string { return "sha256:" + strings.Repeat(c, 64) }
 	files := map[string]string{
-		".api-image-digest":         hex("1"),
-		".ui-image-digest":          hex("2"),
-		".harness-image-digest":     hex("3"),
-		".harness-cli-image-digest": hex("4"),
-		".files-image-digest":       hex("5"),
+		".api-image-digest":          hex("1"),
+		".ui-image-digest":           hex("2"),
+		".harness-image-digest":      hex("3"),
+		".harness-cli-image-digest":  hex("4"),
+		".files-image-digest":        hex("5"),
+		".egress-proxy-image-digest": hex("6"),
 	}
 	types := map[string]string{"browser": hex("a"), "coding": hex("b"), "media": hex("c"), "ops": hex("d")}
 
@@ -147,7 +148,7 @@ func TestPublishChartsDryRun(t *testing.T) {
 			t.Errorf("packaged values.yaml still has a placeholder")
 		}
 		// Each digest on the line of its own key, not just somewhere.
-		for key, d := range map[string]string{"api": files[".api-image-digest"], "ui": files[".ui-image-digest"], "harnessClaude": files[".harness-image-digest"], "harnessCli": files[".harness-cli-image-digest"], "filesBroker": files[".files-image-digest"]} {
+		for key, d := range map[string]string{"api": files[".api-image-digest"], "ui": files[".ui-image-digest"], "harnessClaude": files[".harness-image-digest"], "harnessCli": files[".harness-cli-image-digest"], "filesBroker": files[".files-image-digest"], "egressProxy": files[".egress-proxy-image-digest"]} {
 			re := regexp.MustCompile(`(?m)^` + key + `:\n(?:  .*\n)*?    digest: ` + d + `$`)
 			if !re.MatchString(vals) {
 				t.Errorf("packaged values.yaml has no %s.image.digest = %s", key, d)
@@ -298,7 +299,7 @@ func TestPublishChartsPush(t *testing.T) {
 		if o, err := exec.Command("cp", "-R", charts, ws).CombinedOutput(); err != nil {
 			t.Fatalf("copy charts: %v\n%s", err, o)
 		}
-		for _, n := range []string{".api-image-digest", ".ui-image-digest", ".harness-image-digest", ".harness-cli-image-digest", ".files-image-digest"} {
+		for _, n := range []string{".api-image-digest", ".ui-image-digest", ".harness-image-digest", ".harness-cli-image-digest", ".files-image-digest", ".egress-proxy-image-digest"} {
 			_ = os.WriteFile(filepath.Join(ws, n), []byte("sha256:"+strings.Repeat("9", 64)+"\n"), 0o644)
 		}
 		cmd := exec.Command("sh", script)
