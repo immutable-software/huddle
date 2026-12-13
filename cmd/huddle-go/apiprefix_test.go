@@ -160,7 +160,7 @@ func TestOpenAPISpecPathsCarryThePrefix(t *testing.T) {
 		// The live listing stream (IMM-2563).
 		"/api/v1/projects/{projectID}/files/stream": true,
 		// The zip routes (IMM-2428).
-		"/api/v1/projects/{projectID}/files/zip": true, "/api/v1/projects/{projectID}/files/zip/preflight": true,
+		"/api/v1/projects/{projectID}/files/volumes": true, "/api/v1/projects/{projectID}/files/zip": true, "/api/v1/projects/{projectID}/files/zip/preflight": true,
 		// The project secrets routes (IMM-2461).
 		"/api/v1/projects/{projectID}/secrets": true, "/api/v1/projects/{projectID}/secrets/{name}": true,
 		"/api/v1/projects/{projectID}/audit-events": true,

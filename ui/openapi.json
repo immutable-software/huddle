@@ -3583,6 +3583,72 @@
         },
         "type": "object"
       },
+      "FilesVolume": {
+        "additionalProperties": false,
+        "properties": {
+          "access_modes": {
+            "description": "The claim's access modes, such as ReadWriteMany.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "browsable": {
+            "description": "True when the files routes can serve it: the project files volume and extra volumes of class nfs. Naming any other volume is a 409.",
+            "type": "boolean"
+          },
+          "class": {
+            "description": "The claim's storage class; empty when it asked for none.",
+            "type": "string"
+          },
+          "default": {
+            "description": "True for the project files volume, which the files routes serve when volume is omitted.",
+            "type": "boolean"
+          },
+          "name": {
+            "description": "The name to send as volume. The project files volume is \"files\"; an extra volume has its own name.",
+            "type": "string"
+          },
+          "read_only": {
+            "description": "True when the claim's access modes are read-only only (ReadOnlyMany). Writes to it are refused with 403.",
+            "type": "boolean"
+          },
+          "reason": {
+            "description": "Why the volume is not browsable; empty when it is.",
+            "type": "string"
+          },
+          "size": {
+            "description": "The size the claim asked for, such as 5Gi; empty when the claim does not exist yet.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "size",
+          "class",
+          "access_modes",
+          "read_only",
+          "default",
+          "browsable"
+        ],
+        "type": "object"
+      },
+      "FilesVolumesOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "volumes": {
+            "description": "The project files volume first, then the project's extra volumes by name.",
+            "items": {
+              "$ref": "#/components/schemas/FilesVolume"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "volumes"
+        ],
+        "type": "object"
+      },
       "FloorNamespaceView": {
         "additionalProperties": false,
         "properties": {
@@ -26709,6 +26775,16 @@
             }
           },
           {
+            "description": "A volume from the volumes list, resolved to the project's own claim; omitted is the project files volume. 404 for an unknown volume, 409 when it cannot be browsed.",
+            "explode": false,
+            "in": "query",
+            "name": "volume",
+            "schema": {
+              "description": "A volume from the volumes list, resolved to the project's own claim; omitted is the project files volume. 404 for an unknown volume, 409 when it cannot be browsed.",
+              "type": "string"
+            }
+          },
+          {
             "description": "A directory relative to the project's folder, with no leading or trailing slash; empty is the root.",
             "explode": false,
             "in": "query",
@@ -26771,6 +26847,16 @@
             }
           },
           {
+            "description": "A volume from the volumes list, resolved to the project's own claim; omitted is the project files volume. 404 for an unknown volume, 409 when it cannot be browsed.",
+            "explode": false,
+            "in": "query",
+            "name": "volume",
+            "schema": {
+              "description": "A volume from the volumes list, resolved to the project's own claim; omitted is the project files volume. 404 for an unknown volume, 409 when it cannot be browsed.",
+              "type": "string"
+            }
+          },
+          {
             "description": "The file, relative to the project's folder, with no leading or trailing slash.",
             "explode": false,
             "in": "query",
@@ -26820,7 +26906,7 @@
         ]
       },
       "post": {
-        "description": "The request body is the file, streamed to the files broker and never held by the API (send a Content-Length, or a chunked body the broker cuts at 25 MiB). Answers 201 with the stored entry and its sha256. Never replaces: an existing file or directory at the path is 409 (use PUT with expected_sha256 or overwrite=true). parents=true creates missing directories. Needs ProjectFiles: Create in the project. 503 when the files broker is not configured or is busy (a busy one sends Retry-After), 408 when an upload stalls, 413 over 25 MiB, 403 when the entry's own permissions refuse, 404 when the project's files are not provisioned.",
+        "description": "The request body is the file, streamed to the files broker and never held by the API (send a Content-Length, or a chunked body the broker cuts at 25 MiB). Answers 201 with the stored entry and its sha256. Never replaces: an existing file or directory at the path is 409 (use PUT with expected_sha256 or overwrite=true). parents=true creates missing directories. Needs ProjectFiles: Create in the project. 503 when the files broker is not configured or is busy (a busy one sends Retry-After), 408 when an upload stalls, 413 over 25 MiB, 403 when the entry's own permissions refuse, 404 when the project's files are not provisioned. volume=\u003cname\u003e (see the volumes list) writes to that volume instead: 404 unknown, 409 not browsable, 403 \"this volume is read-only\" when its claim is read-only.",
         "operationId": "upload-project-file",
         "parameters": [
           {
@@ -26838,6 +26924,16 @@
             "required": true,
             "schema": {
               "description": "The project's id or its slug.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "A volume from the volumes list, resolved to the project's own claim; omitted is the project files volume. 404 for an unknown volume, 409 when it cannot be browsed.",
+            "explode": false,
+            "in": "query",
+            "name": "volume",
+            "schema": {
+              "description": "A volume from the volumes list, resolved to the project's own claim; omitted is the project files volume. 404 for an unknown volume, 409 when it cannot be browsed.",
               "type": "string"
             }
           },
@@ -26986,7 +27082,7 @@
         ]
       },
       "put": {
-        "description": "The request body is the new content, streamed as for POST. Needs expected_sha256 (the file is replaced only if it still has that hash, else 409; a missing file is 409 too) or overwrite=true (replaced whatever it holds, created if missing, answering 201 then); with neither it is 422. A directory at the path is 409. A reader sees the old file or the whole new one. Needs ProjectFiles: Patch in the project. 503 when the files broker is not configured or is busy (a busy one sends Retry-After), 408 when an upload stalls, 413 over 25 MiB, 403 when the entry's own permissions refuse, 404 when the project's files are not provisioned.",
+        "description": "The request body is the new content, streamed as for POST. Needs expected_sha256 (the file is replaced only if it still has that hash, else 409; a missing file is 409 too) or overwrite=true (replaced whatever it holds, created if missing, answering 201 then); with neither it is 422. A directory at the path is 409. A reader sees the old file or the whole new one. Needs ProjectFiles: Patch in the project. 503 when the files broker is not configured or is busy (a busy one sends Retry-After), 408 when an upload stalls, 413 over 25 MiB, 403 when the entry's own permissions refuse, 404 when the project's files are not provisioned. volume=\u003cname\u003e (see the volumes list) writes to that volume instead: 404 unknown, 409 not browsable, 403 \"this volume is read-only\" when its claim is read-only.",
         "operationId": "replace-project-file",
         "parameters": [
           {
@@ -27004,6 +27100,16 @@
             "required": true,
             "schema": {
               "description": "The project's id or its slug.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "A volume from the volumes list, resolved to the project's own claim; omitted is the project files volume. 404 for an unknown volume, 409 when it cannot be browsed.",
+            "explode": false,
+            "in": "query",
+            "name": "volume",
+            "schema": {
+              "description": "A volume from the volumes list, resolved to the project's own claim; omitted is the project files volume. 404 for an unknown volume, 409 when it cannot be browsed.",
               "type": "string"
             }
           },
@@ -27187,6 +27293,16 @@
             }
           },
           {
+            "description": "A volume from the volumes list, resolved to the project's own claim; omitted is the project files volume. 404 for an unknown volume, 409 when it cannot be browsed.",
+            "explode": false,
+            "in": "query",
+            "name": "volume",
+            "schema": {
+              "description": "A volume from the volumes list, resolved to the project's own claim; omitted is the project files volume. 404 for an unknown volume, 409 when it cannot be browsed.",
+              "type": "string"
+            }
+          },
+          {
             "description": "The file, relative to the project's folder, with no leading or trailing slash.",
             "explode": false,
             "in": "query",
@@ -27238,7 +27354,7 @@
     },
     "/api/v1/projects/{projectID}/files/entry": {
       "delete": {
-        "description": "Answers 204. A directory needs recursive=true, even an empty one (409 otherwise); a symlink is unlinked, never followed. A recursive delete can complete partly. Needs ProjectFiles: Delete in the project. 503 when the files broker is not configured or is busy (a busy one sends Retry-After), 408 when an upload stalls, 413 over 25 MiB, 403 when the entry's own permissions refuse, 404 when the project's files are not provisioned.",
+        "description": "Answers 204. A directory needs recursive=true, even an empty one (409 otherwise); a symlink is unlinked, never followed. A recursive delete can complete partly. Needs ProjectFiles: Delete in the project. 503 when the files broker is not configured or is busy (a busy one sends Retry-After), 408 when an upload stalls, 413 over 25 MiB, 403 when the entry's own permissions refuse, 404 when the project's files are not provisioned. volume=\u003cname\u003e (see the volumes list) writes to that volume instead: 404 unknown, 409 not browsable, 403 \"this volume is read-only\" when its claim is read-only.",
         "operationId": "delete-project-file",
         "parameters": [
           {
@@ -27256,6 +27372,16 @@
             "required": true,
             "schema": {
               "description": "The project's id or its slug.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "A volume from the volumes list, resolved to the project's own claim; omitted is the project files volume. 404 for an unknown volume, 409 when it cannot be browsed.",
+            "explode": false,
+            "in": "query",
+            "name": "volume",
+            "schema": {
+              "description": "A volume from the volumes list, resolved to the project's own claim; omitted is the project files volume. 404 for an unknown volume, 409 when it cannot be browsed.",
               "type": "string"
             }
           },
@@ -27305,7 +27431,7 @@
     },
     "/api/v1/projects/{projectID}/files/mkdir": {
       "post": {
-        "description": "An existing directory is success (200 with its entry); a file or anything else at the path is 409; a missing parent is 404 unless parents=true. Needs ProjectFiles: Create in the project. 503 when the files broker is not configured or is busy (a busy one sends Retry-After), 408 when an upload stalls, 413 over 25 MiB, 403 when the entry's own permissions refuse, 404 when the project's files are not provisioned.",
+        "description": "An existing directory is success (200 with its entry); a file or anything else at the path is 409; a missing parent is 404 unless parents=true. Needs ProjectFiles: Create in the project. 503 when the files broker is not configured or is busy (a busy one sends Retry-After), 408 when an upload stalls, 413 over 25 MiB, 403 when the entry's own permissions refuse, 404 when the project's files are not provisioned. volume=\u003cname\u003e (see the volumes list) writes to that volume instead: 404 unknown, 409 not browsable, 403 \"this volume is read-only\" when its claim is read-only.",
         "operationId": "make-project-directory",
         "parameters": [
           {
@@ -27323,6 +27449,16 @@
             "required": true,
             "schema": {
               "description": "The project's id or its slug.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "A volume from the volumes list, resolved to the project's own claim; omitted is the project files volume. 404 for an unknown volume, 409 when it cannot be browsed.",
+            "explode": false,
+            "in": "query",
+            "name": "volume",
+            "schema": {
+              "description": "A volume from the volumes list, resolved to the project's own claim; omitted is the project files volume. 404 for an unknown volume, 409 when it cannot be browsed.",
               "type": "string"
             }
           },
@@ -27379,7 +27515,7 @@
     },
     "/api/v1/projects/{projectID}/files/move": {
       "post": {
-        "description": "A rename inside the project; answers 204. 409 when to exists and overwrite is not true, when to is a directory, or when a directory would replace a file; 400 for the same path, a path into itself or the root. Needs ProjectFiles: Patch in the project. 503 when the files broker is not configured or is busy (a busy one sends Retry-After), 408 when an upload stalls, 413 over 25 MiB, 403 when the entry's own permissions refuse, 404 when the project's files are not provisioned.",
+        "description": "A rename inside the project; answers 204. 409 when to exists and overwrite is not true, when to is a directory, or when a directory would replace a file; 400 for the same path, a path into itself or the root. Needs ProjectFiles: Patch in the project. 503 when the files broker is not configured or is busy (a busy one sends Retry-After), 408 when an upload stalls, 413 over 25 MiB, 403 when the entry's own permissions refuse, 404 when the project's files are not provisioned. volume=\u003cname\u003e (see the volumes list) writes to that volume instead: 404 unknown, 409 not browsable, 403 \"this volume is read-only\" when its claim is read-only.",
         "operationId": "move-project-file",
         "parameters": [
           {
@@ -27397,6 +27533,16 @@
             "required": true,
             "schema": {
               "description": "The project's id or its slug.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "A volume from the volumes list, resolved to the project's own claim; omitted is the project files volume. 404 for an unknown volume, 409 when it cannot be browsed.",
+            "explode": false,
+            "in": "query",
+            "name": "volume",
+            "schema": {
+              "description": "A volume from the volumes list, resolved to the project's own claim; omitted is the project files volume. 404 for an unknown volume, 409 when it cannot be browsed.",
               "type": "string"
             }
           },
@@ -27480,6 +27626,16 @@
             }
           },
           {
+            "description": "A volume from the volumes list, resolved to the project's own claim; omitted is the project files volume. 404 for an unknown volume, 409 when it cannot be browsed.",
+            "explode": false,
+            "in": "query",
+            "name": "volume",
+            "schema": {
+              "description": "A volume from the volumes list, resolved to the project's own claim; omitted is the project files volume. 404 for an unknown volume, 409 when it cannot be browsed.",
+              "type": "string"
+            }
+          },
+          {
             "description": "A directory relative to the project's folder, with no leading or trailing slash; empty is the root.",
             "explode": false,
             "in": "query",
@@ -27542,6 +27698,16 @@
             }
           },
           {
+            "description": "A volume from the volumes list; omitted is the project files volume.",
+            "explode": false,
+            "in": "query",
+            "name": "volume",
+            "schema": {
+              "description": "A volume from the volumes list; omitted is the project files volume.",
+              "type": "string"
+            }
+          },
+          {
             "description": "The image, relative to the project's folder, with no leading or trailing slash.",
             "explode": false,
             "in": "query",
@@ -27596,6 +27762,58 @@
         ]
       }
     },
+    "/api/v1/projects/{projectID}/files/volumes": {
+      "get": {
+        "description": "The project files volume (default: true, always browsable) and the project's extra volumes, each with its size, class, access modes, read_only (the claim's access modes are read-only only) and browsable. Only extra volumes of class nfs are browsable, because the files service reaches one export; the others are listed with a reason. Send a name as volume on the files routes (list, stream, content, download, thumb, zip and the write routes); omitted is the project files volume. 502 when the cluster cannot be asked. Needs ProjectFiles: Read in the project.",
+        "operationId": "list-project-files-volumes",
+        "parameters": [
+          {
+            "description": "The organization a project slug in the path is resolved in, by id or slug. Without it, a project token's own organization, else the signed-in caller's only one (400 when there is more than one). A project id works without it; an id outside the named organization is not found. A project token should not send it.",
+            "in": "header",
+            "name": "Huddle-Organization",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The project's id or its slug.",
+            "in": "path",
+            "name": "projectID",
+            "required": true,
+            "schema": {
+              "description": "The project's id or its slug.",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FilesVolumesOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List the volumes the files routes can browse",
+        "tags": [
+          "files"
+        ]
+      }
+    },
     "/api/v1/projects/{projectID}/files/zip": {
       "get": {
         "description": "Repeat path for each item (1 to 100; the empty value is the whole project; a directory brings everything below it). Streamed from the files broker, never held by the API, always an attachment. Symlinks and special files met inside a directory are left out; entry names are relative to the project root. 413 before the first byte when the selection is over the size or entry limit (see the preflight); a failure after the stream starts cuts the connection, so the download fails instead of ending as a truncated zip. Needs ProjectFiles: Read in the project. 503 while the files broker is not configured or is busy or unreachable; 404 for a missing path; 422 when the entry is the wrong kind; 502 when the files service itself fails.",
@@ -27616,6 +27834,16 @@
             "required": true,
             "schema": {
               "description": "The project's id or its slug.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "A volume from the volumes list, resolved to the project's own claim; omitted is the project files volume. 404 for an unknown volume, 409 when it cannot be browsed.",
+            "explode": false,
+            "in": "query",
+            "name": "volume",
+            "schema": {
+              "description": "A volume from the volumes list, resolved to the project's own claim; omitted is the project files volume. 404 for an unknown volume, 409 when it cannot be browsed.",
               "type": "string"
             }
           },
@@ -27677,6 +27905,16 @@
             "required": true,
             "schema": {
               "description": "The project's id or its slug.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "A volume from the volumes list, resolved to the project's own claim; omitted is the project files volume. 404 for an unknown volume, 409 when it cannot be browsed.",
+            "explode": false,
+            "in": "query",
+            "name": "volume",
+            "schema": {
+              "description": "A volume from the volumes list, resolved to the project's own claim; omitted is the project files volume. 404 for an unknown volume, 409 when it cannot be browsed.",
               "type": "string"
             }
           },

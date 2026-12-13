@@ -84,6 +84,7 @@ const (
 // ThumbInput is the request of GET .../files/thumb.
 type ThumbInput struct {
 	ProjectID   string `path:"projectID" doc:"The project's id or its slug."`
+	Volume      string `query:"volume" required:"false" doc:"A volume from the volumes list; omitted is the project files volume."`
 	Path        string `query:"path" doc:"The image, relative to the project's folder, with no leading or trailing slash."`
 	W           int    `query:"w" required:"false" default:"800" minimum:"16" maximum:"800" doc:"The longest side of the thumbnail in pixels, rounded up to 200, 400 or 800 (so at most three variants of a file exist); an image smaller than that is not enlarged."`
 	IfNoneMatch string `header:"If-None-Match" required:"false" doc:"The ETag of an earlier answer: while the image is unchanged the answer is 304 with no body."`
@@ -207,7 +208,11 @@ func (a *ProjectFilesAPI) ThumbFile(ctx context.Context, in *ThumbInput) (*huma.
 	w := thumbWidth(in.W) // in.W has the schema's default (800) and bounds (16 to 800) applied
 	// The same read as the content route's, whole file: the broker confines
 	// the path to the project's folder and answers 400/404/422 as it does there.
-	c, err := r.Content(ctx, in.ProjectID, in.Path, brokerclient.ReadOptions{})
+	project, err := a.target(ctx, in.ProjectID, in.Volume)
+	if err != nil {
+		return nil, err
+	}
+	c, err := r.Content(ctx, project, in.Path, brokerclient.ReadOptions{})
 	if err != nil {
 		return nil, a.brokerError(ctx, "read project file", err)
 	}
@@ -215,7 +220,7 @@ func (a *ProjectFilesAPI) ThumbFile(ctx context.Context, in *ThumbInput) (*huma.
 	if c.Size > maxThumbSourceBytes {
 		return nil, huma.NewError(http.StatusRequestEntityTooLarge, "the image is too large to thumbnail")
 	}
-	key := thumbKey(in.ProjectID, in.Path, c.Header.Get("Last-Modified"), c.Size, w)
+	key := thumbKey(project, in.Path, c.Header.Get("Last-Modified"), c.Size, w)
 	etag := thumbETag(key)
 	if hit, ok := a.thumbs().get(key); ok {
 		if hit.fail != nil {

@@ -42,9 +42,10 @@ var _ ProjectFileReader = (*brokerclient.Client)(nil)
 
 // ProjectFilesAPI serves the project files read routes.
 type ProjectFilesAPI struct {
-	reader ProjectFileReader
-	zipper ProjectFileZipper
-	log    *zap.Logger
+	reader  ProjectFileReader
+	zipper  ProjectFileZipper
+	volumes FilesVolumeResolver
+	log     *zap.Logger
 
 	// Stream timings (projectfiles_stream.go); zero means the default.
 	streamPoll, streamHeartbeat, streamLifetime time.Duration
@@ -80,9 +81,21 @@ func NewProjectFilesAPI(reader ProjectFileReader, log *zap.Logger) *ProjectFiles
 	return &ProjectFilesAPI{reader: reader, log: log, streams: newEventBroker()}
 }
 
+// WithVolumes lets the routes take volume=<name> (IMM-3316).
+func (a *ProjectFilesAPI) WithVolumes(v FilesVolumeResolver) *ProjectFilesAPI {
+	a.volumes = v
+	return a
+}
+
+// target is the broker's project key for a route's project and volume.
+func (a *ProjectFilesAPI) target(ctx context.Context, project, volume string) (string, error) {
+	return resolveFilesVolume(ctx, a.volumes, project, volume, false)
+}
+
 // ListProjectFilesInput is the request of GET .../files.
 type ListProjectFilesInput struct {
 	ProjectID string `path:"projectID" doc:"The project's id or its slug."`
+	Volume    string `query:"volume" required:"false" doc:"A volume from the volumes list, resolved to the project's own claim; omitted is the project files volume. 404 for an unknown volume, 409 when it cannot be browsed."`
 	Path      string `query:"path" required:"false" doc:"A directory relative to the project's folder, with no leading or trailing slash; empty is the root."`
 }
 
@@ -98,6 +111,7 @@ type ListProjectFilesOutput struct {
 // FileContentInput is the request of GET .../files/content and .../files/download.
 type FileContentInput struct {
 	ProjectID string `path:"projectID" doc:"The project's id or its slug."`
+	Volume    string `query:"volume" required:"false" doc:"A volume from the volumes list, resolved to the project's own claim; omitted is the project files volume. 404 for an unknown volume, 409 when it cannot be browsed."`
 	Path      string `query:"path" doc:"The file, relative to the project's folder, with no leading or trailing slash."`
 	Range     string `header:"Range" required:"false" doc:"A single byte range, forwarded to the file: the answer is 206 with Content-Range, or 416 when it is outside the file. A Range of several ranges is ignored and the whole file answered 200."`
 	IfRange   string `header:"If-Range" required:"false" doc:"An HTTP date (the Last-Modified of an earlier answer): the range is honoured only while the file has not changed since, else the whole file is sent."`
@@ -121,7 +135,11 @@ func (a *ProjectFilesAPI) ListFiles(ctx context.Context, in *ListProjectFilesInp
 	if err != nil {
 		return nil, err
 	}
-	resp, err := r.List(ctx, in.ProjectID, in.Path)
+	project, err := a.target(ctx, in.ProjectID, in.Volume)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := r.List(ctx, project, in.Path)
 	out := &ListProjectFilesOutput{}
 	out.Body.Path = in.Path
 	out.Body.Entries = []ProjectFileEntry{}
@@ -167,7 +185,11 @@ const (
 )
 
 func (a *ProjectFilesAPI) serveFile(ctx context.Context, in *FileContentInput, forceDownload bool) (*huma.StreamResponse, error) {
-	f, err := a.openFile(ctx, in.ProjectID, in.Path, in.Range, in.IfRange, forceDownload)
+	project, err := a.target(ctx, in.ProjectID, in.Volume)
+	if err != nil {
+		return nil, err
+	}
+	f, err := a.openFile(ctx, project, in.Path, in.Range, in.IfRange, forceDownload)
 	if err != nil {
 		return nil, err
 	}
