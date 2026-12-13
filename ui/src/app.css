@@ -194,11 +194,6 @@ samp {
 	pointer-events: none;
 }
 
-.toast-region.org-notice {
-	/* Below the invitation toast's slot, so the two never overlap (IMM-2796). */
-	top: calc(8px + 4.5rem);
-}
-
 .toast-region .toast {
 	pointer-events: auto;
 	display: flex;
@@ -488,11 +483,6 @@ main {
 	.toast-region {
 		top: auto;
 		bottom: calc(8px + env(safe-area-inset-bottom, 0px));
-	}
-
-	.toast-region.org-notice {
-		top: auto;
-		bottom: calc(8px + 4.5rem + env(safe-area-inset-bottom, 0px));
 	}
 }
 
