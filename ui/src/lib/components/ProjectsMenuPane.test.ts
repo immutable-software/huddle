@@ -35,11 +35,11 @@ describe('the project pages in the Organizations section (IMM-2941)', () => {
 		expect(leftPane.current).toBeNull();
 	});
 
-	it('is still a menu of Details and Projects when /me cannot be read', async () => {
+	it('is still a menu of General and Projects when /me cannot be read', async () => {
 		vi.mocked(getMe).mockRejectedValue(new Error('503'));
 		orgSelection.load('u-1', [acme]);
 		render(Host, { layout: Probe, children: (() => {}) as never });
 		const menu = await screen.findByRole('navigation', { name: 'Organization sections' });
-		expect(within(menu).getAllByRole('link').map((a) => a.textContent)).toEqual(['Details', 'Projects']);
+		expect(within(menu).getAllByRole('link').map((a) => a.textContent)).toEqual(['General', 'Projects']);
 	});
 });
