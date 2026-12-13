@@ -11,7 +11,7 @@
 	import type { SessionInvitation } from '$lib/api';
 	import DeleteQueued from '$lib/components/DeleteQueued.svelte';
 	import SharedGlyph from '$lib/components/SharedGlyph.svelte';
-	import PullRequestChip from '$lib/components/PullRequestChip.svelte';
+	import RowChips from '$lib/components/RowChips.svelte';
 	import SessionRow from '$lib/components/SessionRow.svelte';
 	import StateIcon from '$lib/components/StateIcon.svelte';
 	import { DEFAULT_ROW_FIELDS, type RowField } from '$lib/sessionViewOptions.svelte';
@@ -191,13 +191,15 @@
 					<span class="pip" role="img" aria-label={sessionStateText(r)}>{#if sessionState(r) === 'working' || sessionState(r) === 'starting'}<StateIcon state="running" size={12} stroke={3} />{/if}</span>
 				{/snippet}
 				{#snippet meta()}
-					{#if line2 || branch || r.workflow_run?.step_workflow_name}
+					{#if line2 || r.workflow_run?.step_workflow_name}
 						<span class="line2">
 							{#if line2}<span class="orgname" data-testid="row-details">{line2}</span>{/if}
 							{#if r.workflow_run?.step_workflow_name}<span class="orgname" data-testid="row-child-workflow">{r.workflow_run.step_workflow_name}: {r.workflow_run.step_name}</span>{/if}
-							{#if branch}<span class="branch" data-testid="row-branch" title={branch}>{branch}</span>{/if}
 						</span>
 					{/if}
+				{/snippet}
+				{#snippet chips()}
+					<RowChips pr={r.pull_request} {branch} labels={(r as { labels?: { name: string; color?: string }[] }).labels ?? []} />
 				{/snippet}
 				{#snippet trailing()}
 					<span class="when" data-testid="row-time">{formatSince(r.updated_at, now)}</span>
@@ -209,7 +211,6 @@
 				{@const parent = rows.find((x) => x.id === r.parent_session_id)}
 				<span class="prline subof" data-testid="row-sub-agent-of">sub-agent of <a href={hrefOf(r.parent_session_id)}>{parent ? parent.title || 'Untitled' : 'its parent session'}</a></span>
 			{/if}
-			{#if r.pull_request}<span class="prline"><PullRequestChip pr={r.pull_request} /></span>{/if}
 		</li>
 	{/snippet}
 	{#if !loaded}
@@ -399,28 +400,12 @@
 		background: var(--tone-red);
 	}
 
-	/* Line 2: the details, then the branch chip. Chips (the PR's, later) join this row. */
+	/* Line 2: the details. The chips (PR, branch, issue, labels) are RowChips, at the row's right edge. */
 	.line2 {
 		display: flex;
 		gap: 0.4rem;
 		align-items: center;
 		min-width: 0;
-	}
-
-	/* The branch: a compact chip, cropped with an ellipsis; the full name is its title. Text only, never HTML. */
-	.branch {
-		flex: 0 1 auto;
-		min-width: 0;
-		max-width: 60%;
-		overflow: hidden;
-		white-space: nowrap;
-		text-overflow: ellipsis;
-		font-size: 0.7rem;
-		font-family: var(--mono, ui-monospace, monospace);
-		padding: 0 0.4rem;
-		border: var(--edge-control, 1px) solid var(--border);
-		border-radius: 0.6rem;
-		color: var(--ink-dim);
 	}
 
 	/* Organization, project and model, under the name. */
