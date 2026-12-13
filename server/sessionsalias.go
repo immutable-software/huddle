@@ -149,6 +149,12 @@ var sessionAliases = map[string]sessionAlias{
 	"PUT " + ConversationReadPath: {"mark-session-read", func(r *Router, a *SessionAPI, op Operation) error {
 		return Register(r, op, sessionIn[SessionsRouteMarkConversationReadInput](a.MarkRead))
 	}},
+	"PUT " + ConversationPinPath: {"pin-session", func(r *Router, a *SessionAPI, op Operation) error {
+		return Register(r, op, sessionInOut[SessionsRouteSessionInput, SessionPinOutput](a.PinSession))
+	}},
+	"DELETE " + ConversationPinPath: {"unpin-session", func(r *Router, a *SessionAPI, op Operation) error {
+		return Register(r, op, sessionInOut[SessionsRouteSessionInput, SessionPinOutput](a.UnpinSession))
+	}},
 	"GET " + ConversationEventsStreamPath: {"stream-session-events", func(r *Router, a *SessionAPI, op Operation) error {
 		return Register(r, op, a.streamSessionEvents)
 	}},

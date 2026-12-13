@@ -87,6 +87,7 @@
 
 <style>
 	.srow {
+		position: relative;
 		display: flex;
 		align-items: center;
 		min-width: 0;
@@ -158,6 +159,11 @@
 	.name {
 		font-weight: 600;
 		overflow-wrap: anywhere;
+	}
+
+	.chips {
+		position: relative;
+		z-index: 1;
 	}
 
 	.chips,

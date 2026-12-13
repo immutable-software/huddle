@@ -1,0 +1,94 @@
+package huddle
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+)
+
+// These tests pin the provider egress proxy's objects (IMM-3317) in both
+// environments: the pod is stateless and unprivileged with no API access, the
+// Service is the only way in, and the NetworkPolicy admits only the API and
+// the harness pods and lets the pod reach only DNS, the internet and the
+// private ranges the install lists.
+
+func TestEgressProxyChartObjects(t *testing.T) {
+	appRequireHelm(t)
+	for _, e := range appEnvs {
+		objs := appParse(t, e.name, appTemplate(t, e, "--set", "egressProxy.enabled=true", "--set", "egressProxy.privateCIDRs={192.168.77.29/32}"))
+		dep := objs["apps/v1 Deployment "+e.namespace+"/huddle-egress-proxy"]
+		if dep == nil {
+			t.Fatalf("%s: no egress proxy Deployment", e.name)
+		}
+		for _, k := range []string{"v1 Service " + e.namespace + "/huddle-egress-proxy", "networking.k8s.io/v1 NetworkPolicy " + e.namespace + "/huddle-egress-proxy"} {
+			if objs[k] == nil {
+				t.Errorf("%s: chart does not render %q", e.name, k)
+			}
+		}
+		for _, k := range []string{"v1 ServiceAccount", "rbac.authorization.k8s.io/v1 Role", "rbac.authorization.k8s.io/v1 RoleBinding"} {
+			for key := range objs {
+				if strings.HasPrefix(key, k+" ") && strings.Contains(key, "egress-proxy") {
+					t.Errorf("%s: the proxy needs no API access, but the chart renders %s", e.name, key)
+				}
+			}
+		}
+		spec := dep["spec"].(map[string]any)["template"].(map[string]any)["spec"].(map[string]any)
+		if spec["automountServiceAccountToken"] != false {
+			t.Errorf("%s: the proxy must not mount a ServiceAccount token", e.name)
+		}
+		c := spec["containers"].([]any)[0].(map[string]any)
+		txt := fmt.Sprint(c) + fmt.Sprint(spec["dnsConfig"])
+		for _, w := range []string{"huddle-go-egress-proxy@sha256:", "HUDDLE_EGRESS_PROXY_KEY", "huddle-go-egress-proxy", "readOnlyRootFilesystem:true", "allowPrivilegeEscalation:false", "requests:map", "ndots", "HUDDLE_EGRESS_PROXY_MAX_CONNS", "HUDDLE_EGRESS_PROXY_IDLE_TUNNEL", "HUDDLE_EGRESS_PROXY_MAX_BODY"} {
+			if !strings.Contains(txt, w) {
+				t.Errorf("%s: proxy container lacks %q: %s", e.name, w, txt)
+			}
+		}
+		for _, bad := range []string{"DATABASE", "POSTGRES", "KUBECONFIG"} {
+			if strings.Contains(txt, bad) {
+				t.Errorf("%s: the proxy must have no database or cluster access, container mentions %s", e.name, bad)
+			}
+		}
+		// The control host and every node are in the never list.
+		for _, w := range []string{deployFixture["HUDDLE_HOST_IP"] + "/32"} {
+			if !strings.Contains(txt, w) {
+				t.Errorf("%s: NEVER_CIDRS lacks %s: %s", e.name, w, txt)
+			}
+		}
+
+		np := fmt.Sprint(objs["networking.k8s.io/v1 NetworkPolicy "+e.namespace+"/huddle-egress-proxy"]["spec"])
+		for _, w := range []string{
+			"huddle-go-api", "kubernetes.io/metadata.name:" + e.agents, "app.kubernetes.io/component:harness", "port:3128",
+			"cidr:0.0.0.0/0", "169.254.0.0/16", "127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "cidr:::/0", "fe80::/10", "fc00::/7",
+			"cidr:192.168.77.29/32", "k8s-app:kube-dns",
+			"192.0.0.0/24", "192.0.2.0/24", "198.18.0.0/15", "198.51.100.0/24", "203.0.113.0/24", "240.0.0.0/4",
+			"::/96", "64:ff9b:1::/48", "100::/64", "2001::/32",
+		} {
+			if !strings.Contains(np, w) {
+				t.Errorf("%s: proxy NetworkPolicy lacks %q: %s", e.name, w, np)
+			}
+		}
+		// The internet rule excepts the nodes and the control host too.
+		for _, n := range strings.Split(deployFixture["HUDDLE_NODE_CIDRS"], ",") {
+			if !strings.Contains(np, n) {
+				t.Errorf("%s: proxy NetworkPolicy does not except node %s", e.name, n)
+			}
+		}
+	}
+}
+
+// With the proxy off nothing of it renders, and with no private CIDRs the
+// policy has no private egress rule.
+func TestEgressProxyChartSwitches(t *testing.T) {
+	appRequireHelm(t)
+	e := appEnvs[1]
+	for _, env := range appEnvs {
+		if out := string(appTemplate(t, env)); strings.Contains(out, "huddle-egress-proxy") {
+			t.Errorf("%s: the proxy must render nothing by default (no Secret exists until it is enabled)", env.name)
+		}
+	}
+	objs := appParse(t, e.name, appTemplate(t, e, "--set", "egressProxy.enabled=true"))
+	np := objs["networking.k8s.io/v1 NetworkPolicy "+e.namespace+"/huddle-egress-proxy"]["spec"].(map[string]any)
+	if n := len(np["egress"].([]any)); n != 2 {
+		t.Errorf("default egress rules = %d, want 2 (DNS, the internet) with no private CIDRs", n)
+	}
+}

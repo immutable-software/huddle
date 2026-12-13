@@ -59,6 +59,18 @@ func registerWorkflowRuns(router *server.Router, a *server.WorkflowRunAPI) error
 			Tags:        tags, Permission: workflowsRunInProject,
 		}, a.Cancel),
 		server.Register(router, server.Operation{
+			OperationID: "pin-workflow-run", Method: http.MethodPut, Path: server.ProjectWorkflowRunPinPath,
+			Summary:     "Pin a workflow run for the caller",
+			Description: "IMM-3299. A pin is the caller's own and private: nobody else sees it. It shows as `pinned` on the run list and the run read. Idempotent. 200 with {\"pinned\": true}. 404 for a run of another project. Every project, organization and install token answers 403, and a personal token is not let onto this route: a pin is a person's. Needs WorkflowRuns: Read" + workflowRunReadNeeds,
+			Tags:        tags, Permission: workflowRunsRead,
+		}, a.Pin),
+		server.Register(router, server.Operation{
+			OperationID: "unpin-workflow-run", Method: http.MethodDelete, Path: server.ProjectWorkflowRunPinPath,
+			Summary:     "Unpin a workflow run for the caller",
+			Description: "IMM-3299. Removes the caller's own pin. Idempotent: a run that is not pinned answers the same. 200 with {\"pinned\": false}. Same permission and refusals as PUT.",
+			Tags:        tags, Permission: workflowRunsRead,
+		}, a.Unpin),
+		server.Register(router, server.Operation{
 			OperationID: "answer-workflow-gate", Method: http.MethodPost, Path: server.ProjectWorkflowGateAnswerPath,
 			Summary:     "Answer an approval gate of a workflow run",
 			Description: "Answers a waiting approval gate (step_kind approval, status waiting): answer_id picks one of the gate's declared answers, comment is feedback for the steps after it (at most 10000 characters), and output gives a value for each field the gate declares (a field left out is stored empty). The gate's stored output is {answer, output: {comment, <fields>}, answered_by}, and the branch follows the chosen answer's links. The first answer wins: 409 when the execution is not a waiting gate of a run that is still open, including a second answer. 422 for an answer that is not one of the gate's, a comment over 10000 characters, or a value that does not match its declared field. 404 for a run or execution of another project. Needs Workflows: Run" + workflowRunNeeds,

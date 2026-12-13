@@ -26,7 +26,7 @@ Each item below was read from the charts, not assumed.
 | Kubernetes 1.30 or newer | The platform chart renders `ValidatingAdmissionPolicy` and `ValidatingAdmissionPolicyBinding` as `admissionregistration.k8s.io/v1`, which is GA from 1.30. The charts set no `kubeVersion`, so Helm will not stop an older cluster for you. |
 | Helm 3 | The charts are `apiVersion: v2`. The checks on this page ran with Helm 3.20. |
 | A CNI that enforces NetworkPolicy, and Cilium | The agents namespace is deny-all (`default-deny`) and every allowance is a `NetworkPolicy`, so a CNI that ignores NetworkPolicy leaves agents unfenced. The platform chart also renders one `CiliumNetworkPolicy` (`harness-apiserver-egress`, which lets harness pods reach the Kubernetes API server through the `kube-apiserver` entity). There is no switch to leave it out. Without the Cilium CRDs, `helm install huddle-platform` fails on that object with an unknown kind error and installs nothing. Cilium is therefore required today. Running on another CNI is **unverified** and would need that template removed. |
-| An image registry the cluster can pull from | The charts build every image reference as `<registry>/<repository>@<digest>`. `registry` is `host:port`. The images are `huddle-go-api`, `huddle-go-ui`, `huddle-go-files`, `huddle-go-harness-claude`, `huddle-go-harness-cli` and one `huddle-go-harness-<type>` per catalog image (`browser`, `coding`, `media`, `ops`). Postgres and Redis come from the public images named in `postgres.image` and `redis.image`. |
+| An image registry the cluster can pull from | The charts build every image reference as `<registry>/<repository>@<digest>`. `registry` is `host:port`. The images are `huddle-go-api`, `huddle-go-ui`, `huddle-go-files`, `huddle-go-egress-proxy`, `huddle-go-harness-claude`, `huddle-go-harness-cli` and one `huddle-go-harness-<type>` per catalog image (`browser`, `coding`, `media`, `ops`). Postgres and Redis come from the public images named in `postgres.image` and `redis.image`. |
 | The harness image prefix | The api sets `HUDDLE_RUNTIME_KUBERNETES_IMAGE_PREFIX` to `<registry>/<api.harnessImagePrefix>`. The admission policy hardcodes `<registry>/huddle-go-harness-` for the same thing, and admits a catalog image only if it starts with that prefix, then one lowercase name, then `@sha256:<digest>` (never a tag). Leave `api.harnessImagePrefix` at its default, and push every catalog image as `<registry>/huddle-go-harness-<type>`. Changing the value in the app chart alone makes the policy refuse every catalog pod. |
 | StorageClasses | Three names appear. `fast` is Postgres's volume (`postgres.persistence.storageClass`). `longhorn` is also the default class of each project's sessions claim (`api.volumes.sessionsStorageClass`, created ReadWriteMany so the sessions of one project can run on different nodes) and of each session's repository workspace (`api.volumes.repoWorkspaceClass`). `nfs` is the class of each project's files claim (`api.volumes.filesStorageClass`). Only `longhorn` is admitted for a Claude subscription's auth claim (hardcoded in the admission policy); a project's sessions claim, a session's repository workspace and extra project volumes are admitted for the classes in the platform value `admittedStorageClasses` (default `[longhorn, nfs]`, see "Admitting another volume class"); the files claim is admitted in any class. The sessions and repository workspace classes (`api.volumes.sessionsStorageClass`, `api.volumes.repoWorkspaceClass`) must name a class: the admission policy refuses a claim with no class, so the api refuses to start when either is empty while volumes are on. `nfs` has reclaim policy `Retain`, so choosing it for sessions or repos leaves the released PersistentVolume and its data behind after a claim is deleted, and an admin must clean it up. Either create classes with these names or change the values, and change the `longhorn` literal in the policy templates if you do not run Longhorn. The files claim must be ReadWriteMany. |
 | An NFS server for the files volume | The platform chart renders one static PersistentVolume, `<agentsNamespace>-files-root`: 1Ti label (NFS enforces no quota), ReadWriteMany, reclaim policy `Retain`, mount options `nfsvers=4.2,hard,noatime`, server `hostIP`, path `<nfsRoot>/<agentsNamespace>`. It is pinned to the claim `huddle-files-root` in the agents namespace. That folder must exist and be writable on the NFS server before the files broker starts, and the broker runs as uid and gid 10001. |
@@ -421,6 +421,8 @@ differences and are not needed for an install.
 | `policyPrefix` | empty | Prefix of every cluster-scoped policy and role name. |
 | `filesGuardName` | empty | Name of the files guard policy. |
 | `providerEndpointLabel` | `llama-swap` | How the netpols policy's message names the provider. |
+| `agentsObservers` | `[]` | ServiceAccount names in `agentsNamespace` that may read harness pods, logs and events there (Role `huddle-agents-observer`). Grants nothing when empty; logs can contain anything a command printed, so list only trusted projects' accounts. |
+
 | `admittedStorageClasses` | `[longhorn, nfs]` | The platform cap: the StorageClasses a project's sessions claim (`project-<uuid>-sessions`), a session's repository workspace (`session-<uuid>-repos`) and an extra project volume (`project-<uuid>-vol-<name>`) may use, checked on CREATE only. The files claim (any class) and the Claude auth claim (`longhorn`) keep their own rules. Both claim admission policies allow exactly these, and the list is published in the `huddle-go-platform` ConfigMap (also under the old key `projectVolumeClasses` for one release) so the API can mark a class admitted and refuse a volumes config that names any other. Replaces `projectVolumeClasses` (default `[longhorn]`). `nfs` is admitted by default but retains volumes: a sessions or repos claim on `nfs` leaves its released PV and data behind when the claim is deleted. |
 
 #### Admitting another volume class
@@ -506,6 +508,18 @@ The admin's class list (`GET /api/v1/admin/integrations/volumes/storage-classes`
 | `filesBroker.volumeName` | empty | PersistentVolume the claim names. Empty means `<agentsNamespace>-files-root`, the one the platform chart renders. |
 | `filesBroker.resources` | requests 50m, 64Mi; limits 500m, 256Mi | Broker container resources. |
 | `filesBroker.external.url` | empty | URL of an existing broker. Required when disabled. |
+| `egressProxy.enabled` | `false` | Render the provider egress proxy in the app namespace (IMM-3317, `docs/egress-proxy.md`). Create the `secrets.egressProxy` Secret first, then enable; IMM-3318 turns it on. |
+| `egressProxy.image.repository` | `huddle-go-egress-proxy` | Proxy image path under `registry`. |
+| `egressProxy.image.digest` | `sha256:set-by-pipeline` | Proxy image digest. |
+| `egressProxy.replicas` | `2` | Proxy pods. |
+| `egressProxy.port` | `3128` | Proxy listen and Service port. |
+| `egressProxy.logLevel` | `info` (dev `debug`) | Proxy log level. |
+| `egressProxy.clusterCIDRs` | `10.0.0.0/8`, `10.96.0.0/12`, `172.16.0.0/12` | Ranges a token must name before the proxy dials them: set the real Service and pod ranges. |
+| `egressProxy.privateCIDRs` | empty | Private ranges the proxy's NetworkPolicy lets it reach (private providers). Empty means the public internet only. |
+| `egressProxy.maxConns` | `512` | Most simultaneous client connections to the proxy. |
+| `egressProxy.idleTunnel` | `5m` | Close a CONNECT tunnel after this long with no bytes either way. |
+| `egressProxy.maxBody` | `33554432` | Largest plain-HTTP request body the proxy forwards, in bytes. |
+| `egressProxy.resources` | requests 25m, 32Mi; limits 500m, 128Mi | Proxy container resources. |
 | `ui.image.repository` | `huddle-go-ui` | UI image path under `registry`. |
 | `ui.image.digest` | `sha256:set-by-pipeline` | UI image digest. |
 | `ui.replicas` | `1` | UI replica count. |
@@ -520,6 +534,7 @@ The admin's class list (`GET /api/v1/admin/integrations/volumes/storage-classes`
 | `secrets.credentialsKey.name` | `huddle-go-credentials-key` | Secret with `key`. |
 | `secrets.ses.name` | `huddle-go-ses-invitations` | Optional Secret with `access-key-id` and `secret-access-key`. |
 | `secrets.filesToken.name` | `huddle-files-token` | Secret with `token`, in the app and agents namespaces. |
+| `secrets.egressProxy.name` | `huddle-go-egress-proxy` | Secret with `key` (at least 32 bytes), the HMAC key shared by the API and the egress proxy, in the app namespace. |
 | `secrets.githubApp.name` | `huddle-go-github-app` | Optional Secret with `config` and `secrets`. |
 | `ingress.className` | `nginx` | IngressClass of both Ingresses. |
 | `ingress.upload.enabled` | `true` | Render the second Ingress with larger limits for file upload and zip download paths. |
