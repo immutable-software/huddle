@@ -186,31 +186,33 @@ export function selectedSessionID(q: URLSearchParams): string {
 
 /** The query parameter of the open session's tab (IMM-2557): absent is Chat. */
 export const TAB_PARAM = 'tab';
-/** A session's own tabs. Files is not one (IMM-2779): files live on the project's page, so a file link never names a session. */
-export type SessionTab = 'chat' | 'participants';
+/** A session's own tabs: Files (IMM-3286) swaps the stream for the project's file browser in the same frame. */
+export type SessionTab = 'chat' | 'files' | 'participants';
 
-/** The open session's tab from a URL's query: Participants only when it says so, else Chat. */
+/** The open session's tab from a URL's query: Files or Participants only when it says so, else Chat. */
 export function selectedTab(q: URLSearchParams): SessionTab {
-	return q.get(TAB_PARAM) === 'participants' ? 'participants' : 'chat';
+	const t = q.get(TAB_PARAM);
+	return t === 'participants' || t === 'files' ? t : 'chat';
+}
+
+/** The folder and file a Files tab URL names (`path`, and `file` as a path from the project's root, as in projectFilesHref). */
+export function filesAt(q: URLSearchParams): { path: string; file: string } {
+	return { path: q.get('path') ?? '', file: q.get('file') ?? '' };
 }
 
 /**
- * The folder and file of an old session Files URL, `/?session=<id>&tab=files[&path=][&file=]` (IMM-2557), or null
- * when the query is no such URL. The dashboard redirects these to the project's own Files tab (IMM-2779), so a link
- * shared before then keeps working.
+ * The path of a session's tab (IMM-2557): `/?session=<id>` for Chat, `&tab=participants` for Participants, and
+ * `&tab=files[&path=<folder>][&file=<path>]` for Files (IMM-3286).
  */
-export function legacyFilesLink(q: URLSearchParams): { path: string; file: string } | null {
-	if (q.get(TAB_PARAM) !== 'files' || selectedSessionID(q) === '') return null;
-	// The old `file` was a name in `path`'s folder; the canonical one is the file's path from the root.
-	const path = folderPath(q.get('path') ?? '');
-	const name = q.get('file') ?? '';
-	return { path, file: name === '' ? '' : joinPath(path, name) };
-}
-
-/** The path of a session's tab (IMM-2557): `/?session=<id>` for Chat, `&tab=participants` for Participants. */
-export function sessionTabHref(id: string, tab: SessionTab): string {
+export function sessionTabHref(id: string, tab: SessionTab, at: { path?: string; file?: string } = {}): string {
 	const base = sessionHref(id);
-	return tab === 'participants' && id ? `${base}&${TAB_PARAM}=participants` : base;
+	if (!id || tab === 'chat') return base;
+	let h = `${base}&${TAB_PARAM}=${tab}`;
+	if (tab === 'files') {
+		if (at.path) h += `&path=${encodeURIComponent(at.path)}`;
+		if (at.file) h += `&file=${encodeURIComponent(at.file)}`;
+	}
+	return h;
 }
 
 /**

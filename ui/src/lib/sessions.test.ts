@@ -15,7 +15,7 @@ import {
 	sessionNote,
 	sessionState,
 	sessionTabHref,
-	legacyFilesLink,
+	filesAt,
 	sessionStateText,
 	waitingOnBackground,
 	backgroundWaitText,
@@ -265,7 +265,7 @@ describe('the selection in the URL', () => {
 describe('the open tab in the URL (IMM-2607, IMM-2779)', () => {
 	it('reads participants, and anything else is chat: files is no session tab', () => {
 		expect(selectedTab(new URLSearchParams('tab=participants'))).toBe('participants');
-		expect(selectedTab(new URLSearchParams('tab=files'))).toBe('chat');
+		expect(selectedTab(new URLSearchParams('tab=files'))).toBe('files');
 		expect(selectedTab(new URLSearchParams('tab=nonsense'))).toBe('chat');
 		expect(selectedTab(new URLSearchParams(''))).toBe('chat');
 	});
@@ -281,20 +281,25 @@ describe('the open tab in the URL (IMM-2607, IMM-2779)', () => {
 	});
 });
 
-describe('an old session Files URL (IMM-2779)', () => {
+describe('the session Files tab (IMM-3286)', () => {
 	const q = (s: string) => new URLSearchParams(s);
-	it('names its folder and file, the file as a path from the root', () => {
-		expect(legacyFilesLink(q(`session=${ID}&tab=files`))).toEqual({ path: '', file: '' });
-		expect(legacyFilesLink(q(`session=${ID}&tab=files&path=docs%2Fa%20b`))).toEqual({ path: 'docs/a b', file: '' });
-		expect(legacyFilesLink(q(`session=${ID}&tab=files&path=docs&file=n.md`))).toEqual({ path: 'docs', file: 'docs/n.md' });
-		expect(legacyFilesLink(q(`session=${ID}&tab=files&file=n.md`))).toEqual({ path: '', file: 'n.md' });
+	it('is selected by tab=files and round-trips its folder and file', () => {
+		expect(selectedTab(q(`session=${ID}&tab=files`))).toBe('files');
+		expect(sessionTabHref(ID, 'files')).toBe(`/?session=${ID}&tab=files`);
+		const h = sessionTabHref(ID, 'files', { path: 'docs/a b', file: 'docs/a b/n.md' });
+		expect(h).toBe(`/?session=${ID}&tab=files&path=docs%2Fa%20b&file=docs%2Fa%20b%2Fn.md`);
+		expect(filesAt(new URL(h, 'https://x.test').searchParams)).toEqual({ path: 'docs/a b', file: 'docs/a b/n.md' });
 	});
 
-	it('is no such URL without the files tab or without a session id', () => {
-		expect(legacyFilesLink(q(`session=${ID}`))).toBeNull();
-		expect(legacyFilesLink(q(`session=${ID}&tab=participants&path=docs`))).toBeNull();
-		expect(legacyFilesLink(q('tab=files&path=docs'))).toBeNull();
-		expect(legacyFilesLink(q('session=nope&tab=files'))).toBeNull();
+	it('round-trips a %-encoded and spaced file name through the URL', () => {
+		const at = { path: 'my docs/100% done', file: 'my docs/100% done/a+b #1 %20.md' };
+		const h = sessionTabHref(ID, 'files', at);
+		expect(filesAt(new URL(h, 'https://x.test').searchParams)).toEqual(at);
+	});
+
+	it('names no folder or file by default, and Chat drops them', () => {
+		expect(filesAt(q(`session=${ID}&tab=files`))).toEqual({ path: '', file: '' });
+		expect(sessionTabHref(ID, 'chat', { path: 'docs' })).toBe(`/?session=${ID}`);
 	});
 });
 

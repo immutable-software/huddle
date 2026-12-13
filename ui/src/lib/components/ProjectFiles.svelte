@@ -37,10 +37,14 @@
 		slug,
 		organization,
 		path = '',
-		file = ''
+		file = '',
+		hrefOf
 	}: {
 		projectID: string;
-		/** The project's slug: every folder and file link is `/projects/<slug>?tab=files...` (projectFilesHref, IMM-2779). */
+		/**
+		 * The project's slug, for the project's Files page links (projectFilesHref, IMM-2779). Folder, breadcrumb and file
+		 * links use `hrefOf` when it is given; without it they are `/projects/<slug>?tab=files...`.
+		 */
 		slug: string;
 		organization?: string;
 		/** The folder, relative to the project's folder; '' is the root. Tidied by folderPath. */
@@ -50,6 +54,8 @@
 		 * link), whose folder then wins over `path`, or a bare name in `path`'s folder (the older form).
 		 */
 		file?: string;
+		/** Where a folder or a file links (IMM-3286); the session's Files tab links its own URL. Default: the project's Files page. */
+		hrefOf?: (at: { path?: string; file?: string }) => string;
 	} = $props();
 
 	type State =
@@ -77,10 +83,11 @@
 	const crumbs = $derived(folderCrumbs(dir));
 
 	/** The link to a folder of this tab ('' is the root, the tab's own path). */
-	const folderHref = (p: string) => projectFilesHref({ slug, organization_slug: organization }, { path: p });
+	const linkTo = (at: { path?: string; file?: string }) => (hrefOf ? hrefOf(at) : projectFilesHref({ slug, organization_slug: organization }, at));
+	const folderHref = (p: string) => linkTo({ path: p });
 
 	/** The link to the viewer of a file: its folder's link plus the file's name. */
-	const fileHref = (folder: string, name: string) => projectFilesHref({ slug, organization_slug: organization }, { path: folder, file: joinPath(folder, name) });
+	const fileHref = (folder: string, name: string) => linkTo({ path: folder, file: joinPath(folder, name) });
 	const viewing = $derived(target ? target.name : '');
 
 	/** The folder the ready list on screen is of: a reload of the same folder keeps the list (IMM-2563). */
@@ -467,6 +474,7 @@
 
 	{#if viewing !== ''}
 		<p><a class="back" href={folderHref(dir)}>Back to {dir === '' ? 'all files' : dir}</a></p>
+		<!-- The viewer's Copy link is always the project's Files page at this file, even inside a session (IMM-3286): it is shared with people who cannot see the session. -->
 		<FileViewer {projectID} path={joinPath(dir, viewing)} name={viewing} link={projectFilesHref({ slug, organization_slug: organization }, { path: dir, file: joinPath(dir, viewing) })} />
 	{:else if view.kind === 'loading'}
 		<p role="status">Loading files…</p>
