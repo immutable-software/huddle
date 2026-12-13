@@ -6,7 +6,7 @@ import { untrack, type Snippet } from 'svelte';
  * right of the button, so the button and the title share one row instead of the button standing alone above the page.
  * The newest registration wins; the one under it returns when it goes away. Wider than a phone nothing is drawn.
  */
-type Entry = { id: number; content: Snippet<[]> };
+type Entry = { id: number; content: Snippet<[]>; back: boolean };
 
 class BarTitle {
 	private entries = $state<Entry[]>([]);
@@ -16,9 +16,14 @@ class BarTitle {
 		return this.entries.length ? this.entries[this.entries.length - 1].content : null;
 	}
 
-	register(content: Snippet<[]>): () => void {
+	/** The newest registration asked for a back control in place of the menu button (IMM-3313). */
+	get back(): boolean {
+		return this.entries.length ? this.entries[this.entries.length - 1].back : false;
+	}
+
+	register(content: Snippet<[]>, back = false): () => void {
 		const id = this.next++;
-		untrack(() => (this.entries = [...this.entries, { id, content }]));
+		untrack(() => (this.entries = [...this.entries, { id, content, back }]));
 		return () => {
 			this.entries = this.entries.filter((e) => e.id !== id);
 		};

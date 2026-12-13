@@ -15,6 +15,7 @@
 		projectAccess,
 		SIGN_IN_PATH,
 		type Me,
+		type Session,
 		type Organization,
 		type Project
 	} from '$lib/api';
@@ -24,8 +25,8 @@
 	import OrganizationForm from '$lib/components/OrganizationForm.svelte';
 	import ProjectTabs from '$lib/components/ProjectTabs.svelte';
 	import BarTitle from '$lib/components/BarTitle.svelte';
-	import AgentSwitcher from '$lib/components/sessions/AgentSwitcher.svelte';
-	import PeopleMenu from '$lib/components/sessions/PeopleMenu.svelte';
+	import SessionBarActions from '$lib/components/sessions/SessionBarActions.svelte';
+	import SessionChipRow from '$lib/components/SessionChipRow.svelte';
 	import SessionTitle from '$lib/components/sessions/SessionTitle.svelte';
 	import Breadcrumb, { type Crumb } from '$lib/components/Breadcrumb.svelte';
 	import type { SessionController } from '$lib/components/sessions/sessionController.svelte';
@@ -372,6 +373,11 @@
 	// The Files tab's folder and file links stay in the session (IMM-3286), keeping the list's filters.
 	const filesLink = (at: { path?: string; file?: string; volume?: string }) => withFilterParams(sessionTabHref(selectedID, 'files', at), page.url.searchParams);
 
+	// The chips under the bar (IMM-3313): the session read has the pull request, branch and issue; its labels are on the list's row.
+	const chipRow = $derived(selectedID ? (pane.rowOf(selectedID) ?? sessions.rowOf(selectedID)) : null) as { labels?: { name: string; color?: string }[] } | null;
+	const chipSession = $derived((ctrlNow()?.session?.id === selectedID ? ctrlNow()?.session?.session : null) ?? (chipRow as Session | null));
+	const chipIssue = $derived(((chipSession ?? {}) as { linked_issue?: { key: string; url: string } }).linked_issue ?? null);
+
 	// The tab title says whether the open session is working or waiting (IMM-2577), from its row in the list.
 	const title = $derived(tabTitle(tabActivity(selectedID ? sessions.rowOf(selectedID) : null), undefined, invitationsIn(sessions.invitations, orgSelection.selectedID).length));
 
@@ -483,25 +489,15 @@
 {/snippet}
 
 {#if view.kind === 'signed-in' && merged && barTarget && ctrl?.session}
-	<!-- The one row above a phone's stream (IMM-3104): menu button (the shell's), name with its agent switcher, Edit project,
-	     New session, Chat and Files, and the people and agents control. The snippet is drawn by the shell and can outlive this branch by a tick, so it checks again. -->
-	<BarTitle>
+	<!-- The one row above a phone's stream (IMM-3104, IMM-3313): Back (the shell's button), the name, then New, Communication,
+	     Files and More (Edit project, Participants, Copy link, the agents). The snippet is drawn by the shell and can outlive this branch by a tick, so it checks again. -->
+	<BarTitle back>
 		{#if barTarget && ctrl?.session}
 			<div class="bar-row" data-testid="session-bar">
 				<div class="bar-title" data-testid="bar-title">
 					<SessionTitle title={ctrl.session.session.title} projectName={barTarget.projectName} canRename={canRenameAnyIn(barTarget.projectID) || (!!me?.id && ctrl.session.session.created_by === me.id)} save={ctrl.rename} />
 				</div>
-				<AgentSwitcher />
-				{#if canEditProject(barTarget.projectID)}
-					{@render editLink({ slug: barTarget.projectSlug, organization: barTarget.organization })}
-				{/if}
-				<a class="bar-edit" href={newSessionHref(barTarget.projectID)} aria-label="New session" title="New session" data-testid="bar-new-session">
-					<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
-				</a>
-				<div class="bar-tabs" data-testid="bar-tabs">
-					<ProjectTabs glyphs tabs={['chat', 'files']} current={tab} hrefOf={tabHref} />
-				</div>
-				<PeopleMenu current={tab === 'participants'} people={participants ?? undefined} meID={me?.id} href={tabHref('participants')} />
+				<SessionBarActions {tab} hrefOf={tabHref} {runnable} projectID={barTarget.projectID} editHref={canEditProject(barTarget.projectID) ? projectEditHref({ slug: barTarget.projectSlug, organization_slug: barTarget.organization }) : ''} peopleCount={participants?.loaded ? participants.count : undefined} />
 			</div>
 		{/if}
 	</BarTitle>
@@ -609,6 +605,7 @@
 				{@const t = targetOf(selectedID)!}
 				<!-- IMM-2791, IMM-2797: the first line of the page, above the session: its trail (organization, project, the session), the one breadcrumb. Not in the bar, which stays 44px. -->
 				<Breadcrumb items={sessionTrail(t)} />
+				<SessionChipRow pr={chipSession?.pull_request} branch={chipSession?.branch ?? ''} issue={chipIssue} labels={chipRow?.labels ?? []} />
 				<SessionView
 					id={t.id}
 					projectID={t.projectID}
