@@ -226,7 +226,7 @@ describe('the palette in the main menu (IMM-2800)', () => {
 
 	it('opens on Ctrl-K off a Mac, and Ctrl-K again closes it', async () => {
 		render(ShellHarness);
-		await screen.findByRole('button', { name: 'Go to' });
+		await screen.findByRole('button', { name: 'Go to...' });
 		await fire({ ctrlKey: true });
 		expect(await screen.findByRole('dialog', { name: 'Go to' })).toBeTruthy();
 		await fire({ ctrlKey: true });
@@ -236,7 +236,7 @@ describe('the palette in the main menu (IMM-2800)', () => {
 	it('is Cmd-K only on a Mac: Ctrl-K is not taken', async () => {
 		const spy = vi.spyOn(navigator, 'platform', 'get').mockReturnValue('MacIntel');
 		render(ShellHarness);
-		await screen.findByRole('button', { name: 'Go to' });
+		await screen.findByRole('button', { name: 'Go to...' });
 		expect(await fire({ ctrlKey: true })).toBe(true);
 		expect(screen.queryByRole('dialog', { name: 'Go to' })).toBeNull();
 		expect(await fire({ metaKey: true })).toBe(false);
@@ -246,7 +246,7 @@ describe('the palette in the main menu (IMM-2800)', () => {
 
 	it('takes the key from the browser (defaultPrevented), also while typing in a text field', async () => {
 		render(ShellHarness);
-		await screen.findByRole('button', { name: 'Go to' });
+		await screen.findByRole('button', { name: 'Go to...' });
 		const ta = document.body.appendChild(document.createElement('textarea'));
 		ta.focus();
 		const notPrevented = await fireEvent.keyDown(ta, { key: 'k', ctrlKey: true });
@@ -257,14 +257,14 @@ describe('the palette in the main menu (IMM-2800)', () => {
 
 	it('ignores a held Ctrl-K and leaves it to the browser', async () => {
 		render(ShellHarness);
-		await screen.findByRole('button', { name: 'Go to' });
+		await screen.findByRole('button', { name: 'Go to...' });
 		expect(await fire({ ctrlKey: true, repeat: true })).toBe(true);
 		expect(screen.queryByRole('dialog', { name: 'Go to' })).toBeNull();
 	});
 
 	it('ignores a bare k and Ctrl-Shift-K, and leaves them to the browser', async () => {
 		render(ShellHarness);
-		await screen.findByRole('button', { name: 'Go to' });
+		await screen.findByRole('button', { name: 'Go to...' });
 		expect(await fire({})).toBe(true);
 		expect(await fire({ ctrlKey: true, shiftKey: true })).toBe(true);
 		expect(screen.queryByRole('dialog', { name: 'Go to' })).toBeNull();
@@ -276,12 +276,12 @@ describe('the palette in the main menu (IMM-2800)', () => {
 		await waitFor(() => expect(api.getMe).toHaveBeenCalled());
 		expect(await fire({ ctrlKey: true })).toBe(true);
 		expect(screen.queryByRole('dialog', { name: 'Go to' })).toBeNull();
-		expect(screen.queryByRole('button', { name: 'Go to' })).toBeNull();
+		expect(screen.queryByRole('button', { name: 'Go to...' })).toBeNull();
 	});
 
 	it('lists the sessions of every organization and the menu pages, and a row opens in another organization', async () => {
 		render(ShellHarness);
-		const open = await screen.findByRole('button', { name: 'Go to' });
+		const open = await screen.findByRole('button', { name: 'Go to...' });
 		await fireEvent.click(open);
 		const dialog = await screen.findByRole('dialog', { name: 'Go to' });
 		await waitFor(() => expect(within(dialog).getAllByRole('option').length).toBeGreaterThan(4));
@@ -296,7 +296,7 @@ describe('the palette in the main menu (IMM-2800)', () => {
 
 	it('Escape closes it and focus goes back to the button that opened it', async () => {
 		render(ShellHarness);
-		const open = await screen.findByRole('button', { name: 'Go to' });
+		const open = await screen.findByRole('button', { name: 'Go to...' });
 		open.focus();
 		await fireEvent.click(open);
 		const dialog = await screen.findByRole('dialog', { name: 'Go to' });
@@ -312,19 +312,19 @@ describe('the palette in the main menu (IMM-2800)', () => {
 		// A phone at the bare Sessions address starts on the left pane.
 		await screen.findByRole('button', { name: 'Close menu' });
 		await waitFor(() => expect(api.getMe).toHaveBeenCalled());
-		expect(screen.queryByRole('button', { name: 'Go to' })).toBeNull();
+		expect(screen.queryByRole('button', { name: 'Go to...' })).toBeNull();
 	});
 
 	it('is a footer button in the left pane, on a phone and on a desktop alike, naming its shortcut', async () => {
 		vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === NARROW_QUERY, addEventListener: () => {}, removeEventListener: () => {} }));
 		const { unmount } = render(ShellHarness);
-		const b = await screen.findByRole('button', { name: 'Go to' });
+		const b = await screen.findByRole('button', { name: 'Go to...' });
 		expect(b.closest('footer')!.classList.contains('shell-footer')).toBe(true);
 		expect(b.closest('aside')).toBe(screen.getByTestId('left-pane'));
 		unmount();
 		vi.stubGlobal('matchMedia', (q: string) => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }));
 		render(ShellHarness);
-		const r = await screen.findByRole('button', { name: 'Go to' });
+		const r = await screen.findByRole('button', { name: 'Go to...' });
 		expect(r.closest('footer')!.classList.contains('shell-footer')).toBe(true);
 		expect(r.getAttribute('aria-keyshortcuts')).toBe('Control+K');
 	});
@@ -333,7 +333,7 @@ describe('the palette in the main menu (IMM-2800)', () => {
 describe('the page list in the switcher (IMM-2942)', () => {
 	async function open() {
 		render(ShellHarness);
-		await fireEvent.click(await screen.findByRole('button', { name: 'Go to' }));
+		await fireEvent.click(await screen.findByRole('button', { name: 'Go to...' }));
 		const dialog = await screen.findByRole('dialog', { name: 'Go to' });
 		await waitFor(() => expect(within(dialog).getAllByRole('option').length).toBeGreaterThan(4));
 		return dialog;
@@ -385,7 +385,7 @@ describe('the switcher with no organization selected, and its row cap (IMM-2942)
 		api.listActivity.mockResolvedValue([]);
 		orgSelection.clear();
 		render(ShellHarness);
-		await fireEvent.click(await screen.findByRole('button', { name: 'Go to' }));
+		await fireEvent.click(await screen.findByRole('button', { name: 'Go to...' }));
 		const dialog = await screen.findByRole('dialog', { name: 'Go to' });
 		await waitFor(() => expect(within(dialog).getAllByRole('option').length).toBeGreaterThan(0));
 		const names = within(dialog).getAllByRole('option').map((o) => o.querySelector('.palette-label')!.textContent);

@@ -141,11 +141,11 @@ describe('the two panes (IMM-2938)', () => {
 });
 
 describe('the footer', () => {
-	it('has the avatar on the left, which opens the popout (IMM-2940), then the gear and the magnifier on the right', async () => {
+	it('has the avatar on the left, which opens the popout (IMM-2940), then the gear and the go-to compass on the right', async () => {
 		render(Shell);
 		const footer = (await screen.findByTestId('shell-footer')) as HTMLElement;
 		const kids = Array.from(footer.children).map((c) => c.getAttribute('aria-label') ?? c.tagName);
-		expect(kids).toEqual(['DIV', 'SPAN', 'Settings', 'Go to']);
+		expect(kids).toEqual(['DIV', 'SPAN', 'Settings', 'Go to...']);
 		const avatar = within(footer).getByRole('button', { name: 'Account menu' });
 		expect(avatar.getAttribute('aria-expanded')).toBe('false');
 		// The avatar shows the initials of the signed-in user.
@@ -170,19 +170,43 @@ describe('the footer', () => {
 		// Registered after the palette's own, which the shell's services put there, so this one is called.
 		const opened = vi.fn();
 		const stop = registerGoTo(opened);
-		expect(button.getAttribute('aria-label')).toBe('Go to');
+		expect(button.getAttribute('aria-label')).toBe('Go to...');
+		// The compass (IMM-3325), not the magnifier the search field at the top uses.
+		expect(button.querySelector('svg')!.innerHTML).not.toContain('cx="11"');
+		expect(button.getAttribute('title')).toMatch(/Go to\.\.\. \((Ctrl|Cmd)\+K\)/);
 		await fireEvent.click(button);
 		expect(opened).toHaveBeenCalledTimes(1);
 		stop();
 	});
 
-	it('keeps only go to under a pane whose header holds the gear and the avatar (IMM-3307)', async () => {
+	it('draws no footer under a pane whose header holds the gear, the avatar and go to (IMM-3307, IMM-3325)', async () => {
 		render(LeftPaneHost, { sessions: true, headerHasAccount: true });
-		const footer = (await screen.findByTestId('shell-footer')) as HTMLElement;
+		await waitFor(() => expect(api.getMe).toHaveBeenCalled());
+		await tick();
 		expect(within(left()).getByTestId('sessions-list')).toBeTruthy();
-		expect(within(footer).queryByRole('link', { name: 'Settings' })).toBeNull();
-		expect(within(footer).queryByRole('button', { name: 'Account menu' })).toBeNull();
-		expect(within(footer).getByTestId('go-to')).toBeTruthy();
+		expect(screen.queryByTestId('shell-footer')).toBeNull();
+	});
+
+	it('still offers go to in the footer under any other pane (a section menu, a page list)', async () => {
+		render(LeftPaneHost, { second: true, secondLevel: 'section' });
+		const footer = (await screen.findByTestId('shell-footer')) as HTMLElement;
+		expect(within(left()).getByTestId('second-list')).toBeTruthy();
+		expect(within(footer).getByRole('button', { name: 'Go to...' })).toBeTruthy();
+	});
+
+	it('puts go to above the gear in the rail, with the compass glyph (IMM-3325)', async () => {
+		localStorage.setItem(SHELL_KEY, JSON.stringify({ width: 420, collapsed: true }));
+		render(Shell);
+		const rail = await screen.findByTestId('shell-rail');
+		const goTo = await waitFor(() => within(rail).getByRole('button', { name: 'Go to...' }));
+		const settings = within(rail).getByRole('link', { name: 'Settings' });
+		expect(goTo.compareDocumentPosition(settings) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+		expect(goTo.querySelector('svg')!.innerHTML).not.toContain('cx="11"');
+		const opened = vi.fn();
+		const stop = registerGoTo(opened);
+		await fireEvent.click(goTo);
+		expect(opened).toHaveBeenCalledTimes(1);
+		stop();
 	});
 
 	it('keeps the gear and the avatar under a pane named Sessions that does not say its header holds them (IMM-3307)', async () => {

@@ -16,8 +16,8 @@
 	 * The app shell (IMM-2938): a left pane and a main pane with a draggable divider between them.
 	 *
 	 * - The left pane holds whatever a page registers with `<LeftPane>` (lib/leftPane.svelte.ts), or the plain
-	 *   navigation list until then, and the footer under it (avatar, settings, go to; the sessions pane's header holds
-	 *   the avatar and settings, so its footer has only go to, IMM-3307).
+	 *   navigation list until then, and the footer under it (avatar, settings, go to). The sessions pane's header holds
+	 *   the avatar, settings and go to, so it has no footer (IMM-3307, IMM-3325).
 	 * - The divider resizes the pane: 420px by default, 560px at most; dragged below 240px the pane snaps to a rail
 	 *   (New at the top, settings and the avatar at the bottom), and the handle on the pane's edge, or the arrow keys,
 	 *   collapses or opens it. The layout is kept per browser.
@@ -35,7 +35,7 @@
 	// settings are their own appearance, Account > Appearance, so the gear never leads to a page that refuses them.
 	const settingsHref = $derived(isGlobalAdmin(me) ? '/settings' : '/account/appearance');
 	const entry = $derived(leftPane.current);
-	// A pane whose header holds the gear and the avatar (the sessions pane, IMM-3306) leaves them out of the footer (IMM-3307).
+	// A pane whose header holds the gear, the avatar and go to (the sessions pane, IMM-3306) has no footer (IMM-3307, IMM-3325).
 	const headerHasAccount = $derived(entry?.headerHasAccount ?? false);
 	const titleContent = $derived(barTitle.current);
 	const backButton = $derived(barTitle.back);
@@ -158,8 +158,8 @@
 			<div class="left-body" data-testid="left-body">
 				{#if entry}{@render entry.content()}{:else}<ShellNav {me} />{/if}
 			</div>
-			<!-- Signed out there is nothing to open: no account, no settings, no go to. -->
-			{#if me}<ShellFooter {me} {settingsHref} account={!headerHasAccount} />{/if}
+			<!-- Signed out there is nothing to open: no account, no settings, no go to. A pane whose header holds them draws no footer. -->
+			{#if me && !headerHasAccount}<ShellFooter {me} {settingsHref} />{/if}
 		{/if}
 		{#if !phone}
 			<!-- The handle on the pane's right edge, vertically centred: collapses the pane to the rail, or opens it again (IMM-3307). -->
