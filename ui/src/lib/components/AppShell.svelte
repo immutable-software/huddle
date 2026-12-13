@@ -38,6 +38,7 @@
 	// A pane whose header holds the gear and the avatar (the sessions pane, IMM-3306) leaves them out of the footer (IMM-3307).
 	const headerHasAccount = $derived(entry?.headerHasAccount ?? false);
 	const titleContent = $derived(barTitle.current);
+	const backButton = $derived(barTitle.back);
 
 	// Focus follows the control the person used (IMM-3065): opening the menu moves it to the close control, closing puts it
 	// back on the opener. Set only by those paths, so the shell's own flips (the first paint, a followed link) leave it alone.
@@ -187,8 +188,12 @@
 	<div class="main" data-testid="main-pane" hidden={phone && shell.pane !== 'main'}>
 		{#if phone}
 			<div class="phone-bar" data-testid="phone-bar">
-				<button type="button" class="menu-button" bind:this={opener} aria-label="Open menu" aria-expanded={shell.pane === 'left'} data-testid="shell-show-left" onclick={openMenu}>
-					<SideMenuIcon />
+				<button type="button" class="menu-button" bind:this={opener} aria-label={backButton ? 'Back to sessions' : 'Open menu'} aria-expanded={shell.pane === 'left'} data-testid="shell-show-left" onclick={openMenu}>
+					{#if backButton}
+						<svg data-testid="back-icon" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M15 5l-7 7 7 7" /></svg>
+					{:else}
+						<SideMenuIcon />
+					{/if}
 				</button>
 				{#if titleContent}<div class="phone-title" data-testid="phone-title">{@render titleContent()}</div>{/if}
 			</div>

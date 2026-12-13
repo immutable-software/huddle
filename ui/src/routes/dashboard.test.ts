@@ -837,20 +837,25 @@ describe('the dashboard bar Edit project link (IMM-2703)', () => {
 		viewport(true);
 		await open(owner);
 		const phoneBar = screen.getByTestId('phone-bar');
-		const link = await within(phoneBar).findByRole('link', { name: 'Edit project' });
+		// IMM-3313: Edit project is in the More menu, after the name.
+		const title = await within(phoneBar).findByTestId('bar-title');
+		const more = within(phoneBar).getByRole('button', { name: 'More' });
+		expect(title.compareDocumentPosition(more) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+		await fireEvent.click(more);
+		const link = within(phoneBar).getByRole('menuitem', { name: 'Edit project' });
 		expect(link.getAttribute('href')).toBe('/projects?edit=p-1');
-		const title = within(phoneBar).getByTestId('bar-title');
-		expect(title.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 		// The page draws no bar of its own on a phone (IMM-3104), so the link is not in a second place.
 		expect(document.querySelector('header.topbar')).toBeNull();
-		expect(screen.getAllByRole('link', { name: 'Edit project' })).toHaveLength(1);
+		expect(screen.getAllByRole('menuitem', { name: 'Edit project' })).toHaveLength(1);
 	});
 
 	it('on a phone is not in the shell bar for a caller who may not edit (IMM-3067)', async () => {
 		viewport(true);
 		await open(me);
 		await within(screen.getByTestId('phone-bar')).findByTestId('bar-title');
-		expect(screen.queryByRole('link', { name: 'Edit project' })).toBeNull();
+		await fireEvent.click(screen.getByRole('button', { name: 'More' }));
+		expect(screen.getByRole('menuitem', { name: 'Copy link' })).toBeTruthy();
+		expect(screen.queryByRole('menuitem', { name: 'Edit project' })).toBeNull();
 	});
 
 	it('is a 44px target', () => {
@@ -870,7 +875,7 @@ describe('the dashboard header at each width (IMM-2551)', () => {
 	};
 	const bar = () => document.querySelector('header.topbar') as HTMLElement;
 
-	it('on a phone is one row: the Chat and Files tabs and the people control, and no Sessions toggle or avatar (IMM-2600, IMM-3104)', async () => {
+	it('on a phone is one row: back, the name, and New, Communication, Files and More, and no Sessions toggle or avatar (IMM-2600, IMM-3313)', async () => {
 		viewport(true);
 		await open();
 		await screen.findByTestId('bar-title');
@@ -878,18 +883,16 @@ describe('the dashboard header at each width (IMM-2551)', () => {
 		expect(document.querySelector('header.topbar')).toBeNull();
 		const phoneBar = screen.getByTestId('phone-bar');
 		expect(phoneBar.querySelector('button.toggle')).toBeNull();
-		const tabs = within(phoneBar).getByRole('navigation', { name: 'Project' });
-		const links = within(tabs).getAllByRole('link');
-		expect(links.map((a) => a.textContent?.trim())).toEqual(['Chat', 'Files']);
-		// Glyphs on a phone (IMM-2667): the label is hidden but stays the name and the tooltip.
-		expect(links.map((a) => a.getAttribute('title'))).toEqual(['Chat', 'Files']);
-		expect(links.every((a) => a.querySelector('svg') && a.querySelector('span.visually-hidden'))).toBe(true);
-		// The Participants tab is the people control (IMM-3104).
-		expect(within(phoneBar).getByTestId('people-menu-button')).toBeTruthy();
-		expect(within(tabs).queryByRole('link', { name: /Participants/ })).toBeNull();
+		const actions = within(phoneBar).getByTestId('bar-actions');
+		const names = Array.from(actions.querySelectorAll('a[aria-label], button[aria-label]')).map((e) => e.getAttribute('aria-label'));
+		expect(names).toEqual(['New', 'Communication', 'Files', 'More']);
+		// Glyph buttons: no visible label, the name is the aria-label and the tooltip.
+		expect(Array.from(actions.querySelectorAll('a[aria-label], button[aria-label]')).every((e) => e.querySelector('svg') && e.getAttribute('title') === e.getAttribute('aria-label'))).toBe(true);
+		expect(within(phoneBar).queryByTestId('people-menu-button')).toBeNull();
+		expect(within(phoneBar).queryByRole('navigation', { name: 'Project' })).toBeNull();
 	});
 
-	it('on a phone puts the title beside the menu button in one bar with the tabs, with no title row or second tab bar or pip in the thread (IMM-3065, IMM-3104)', async () => {
+	it('on a phone puts the title beside the back button in one bar with the actions, with no title row or second tab bar or pip in the thread (IMM-3065, IMM-3313)', async () => {
 		viewport(true);
 		await open();
 		const thread = screen.getByRole('region', { name: 'Session' });
@@ -901,19 +904,18 @@ describe('the dashboard header at each width (IMM-2551)', () => {
 		expect(title.querySelector('h2')?.textContent?.trim()).toBe('Conv 33');
 		// One row: the menu button, then the title, then the tabs, all in the same bar (not a bar of its own above the title).
 		const button = within(phoneBar).getByTestId('shell-show-left');
-		const tabs = within(phoneBar).getByTestId('bar-tabs');
+		const actions = within(phoneBar).getByTestId('bar-actions');
+		expect(button.getAttribute('aria-label')).toBe('Back to sessions');
 		expect(Array.from(phoneBar.children)[0]).toBe(button);
 		expect(button.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-		expect(title.compareDocumentPosition(tabs) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+		expect(title.compareDocumentPosition(actions) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 		expect(phoneBar.querySelector('[data-testid="phone-title"]')?.contains(title)).toBe(true);
-		// The title is not inside the tabs, and the tabs are not inside the title.
-		expect(tabs.contains(title)).toBe(false);
-		expect(title.contains(tabs)).toBe(false);
-		// The tabs are in the same bar, and there is no second tab bar or page bar (IMM-3104).
+		expect(actions.contains(title)).toBe(false);
+		expect(title.contains(actions)).toBe(false);
+		// No second tab bar or page bar (IMM-3104).
 		expect(document.querySelector('header.topbar')).toBeNull();
-		expect(screen.getAllByTestId('bar-tabs')).toHaveLength(1);
-		expect(phoneBar.contains(tabs)).toBe(true);
-		expect(screen.getAllByRole('navigation', { name: 'Project' })).toHaveLength(1);
+		expect(screen.queryByTestId('bar-tabs')).toBeNull();
+		expect(screen.queryAllByRole('navigation', { name: 'Project' })).toHaveLength(0);
 	});
 
 	it('on a desktop keeps the title in the page bar, left of the tabs, and draws no phone bar', async () => {
@@ -1201,19 +1203,14 @@ describe('the Participants tab in the session view (IMM-2607)', () => {
 		await waitFor(() => expect(api.listParticipants).toHaveBeenCalledTimes(2));
 	});
 
-	it('on a phone, the bar\'s people control carries the participant count (IMM-2607, IMM-3104)', async () => {
+	it('on a phone, the More menu carries the participant count and links to the Participants tab (IMM-2607, IMM-3313)', async () => {
 		viewport(true);
 		await open('&tab=participants');
 		const phoneBar = screen.getByTestId('phone-bar');
-		const button = within(phoneBar).getByTestId('people-menu-button');
-		expect(button.getAttribute('aria-current')).toBe('page');
-		await waitFor(() => expect(button.getAttribute('aria-label')).toMatch(/^Participants: 2 people/));
-		// The counts span is "humans · agents"; this fixture has two joined people and no running agents (view is null).
-		const counts = within(button).getByTestId('people-counts');
-		await waitFor(() => expect(counts.textContent?.replace(/\s+/g, ' ').trim()).toBe('2 · 0'));
-		await fireEvent.click(button);
-		const manage = await within(phoneBar).findByRole('link', { name: 'Manage people' });
-		expect(manage.getAttribute('href')).toBe(`/?session=${C}&tab=participants`);
+		await fireEvent.click(within(phoneBar).getByRole('button', { name: 'More' }));
+		const item = await within(phoneBar).findByRole('menuitem', { name: /^Participants \(2\)/ });
+		expect(item.getAttribute('aria-current')).toBe('page');
+		expect(item.getAttribute('href')).toBe(`/?session=${C}&tab=participants`);
 	});
 });
 
