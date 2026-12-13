@@ -162,6 +162,28 @@ filesBroker:
   external:
     url: ""
 
+# ---- provider egress proxy (IMM-3317, rendered into the release namespace) ----
+# Stateless: it verifies a signed token from the API and holds no database or
+# Kubernetes access. Nothing sends traffic through it until IMM-3318.
+egressProxy:
+  enabled: true
+  image:
+    repository: huddle-go-egress-proxy
+    digest: sha256:set-by-pipeline
+  replicas: 2
+  port: 3128
+  logLevel: info
+  # Ranges a token must name in its private CIDRs before the proxy dials them
+  # (the Service and pod ranges). The control host and the nodes are never
+  # reachable and come from hostIP and nodeCIDRs.
+  clusterCIDRs: [10.0.0.0/8, 10.96.0.0/12, 172.16.0.0/12]
+  # Private ranges the NetworkPolicy lets the proxy reach, for private
+  # providers (a LAN model server). Empty reaches the public internet only.
+  privateCIDRs: []
+  resources:
+    requests: { cpu: 25m, memory: 32Mi }
+    limits: { cpu: 500m, memory: 128Mi }
+
 ui:
   image:
     repository: huddle-go-ui
@@ -199,6 +221,7 @@ secrets:
   credentialsKey: { name: huddle-go-credentials-key }  # key key
   ses: { name: huddle-go-ses-invitations }       # keys access-key-id, secret-access-key (optional)
   filesToken: { name: huddle-files-token }       # key token (optional)
+  egressProxy: { name: huddle-go-egress-proxy }  # key key, at least 32 bytes, shared with the API
   githubApp: { name: huddle-go-github-app }      # keys config, secrets (optional)
 
 # ---- ingress ----

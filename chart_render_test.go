@@ -192,6 +192,7 @@ var chartFiles = map[string][]chartItem{
 		{"Service", "huddle-files", "{agents}"}, {"NetworkPolicy", "huddle-files-broker", "{agents}"},
 	},
 	"files-broker.yaml": {{"Deployment", "huddle-files", "{agents}"}},
+	"egress-proxy.yaml": {{"Deployment", "huddle-egress-proxy", "{ns}"}, {"Service", "huddle-egress-proxy", "{ns}"}, {"NetworkPolicy", "huddle-egress-proxy", "{ns}"}},
 	"api.yaml":          {{"Deployment", "huddle-go-api", "{ns}"}, {"Service", "huddle-go-api", "{ns}"}},
 	"ui.yaml":           {{"Deployment", "huddle-go-ui", "{ns}"}, {"Service", "huddle-go-ui", "{ns}"}},
 	"postgres.yaml": {
