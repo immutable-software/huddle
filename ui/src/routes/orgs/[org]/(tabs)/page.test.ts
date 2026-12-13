@@ -36,7 +36,7 @@ beforeEach(() => {
 describe("details tab (IMM-2365)", () => {
   it("shows the name, the slug and when the organization was created", () => {
     renderTab(Page);
-    expect(screen.getByRole("heading", { name: "Details" })).toBeTruthy();
+    expect(screen.getByRole("region", { name: "General" })).toBeTruthy();
     const terms = screen.getAllByRole("term").map((t) => t.textContent);
     expect(terms).toEqual(["Name", "Slug", "Created"]);
     const defs = screen.getAllByRole("definition").map((d) => d.textContent);

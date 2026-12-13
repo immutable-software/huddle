@@ -1,7 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { orgSelection, orgFromPath, STORAGE_PREFIX } from './orgSelection.svelte';
 import type { Organization } from '$lib/api';
-import { orgNotice, ORG_NOTICE_MS } from './orgNotice.svelte';
 
 const org = (id: string, slug: string): Organization => ({ id, slug, name: slug, created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z' });
 const a = org('a', 'acme');
@@ -170,39 +169,11 @@ describe('the organization filter on a main menu change (IMM-2715)', () => {
 	});
 });
 
-describe('the notice for an implicit change (IMM-2796)', () => {
-	beforeEach(() => orgNotice.clear());
-
-	it('selectBySlug to another organization says so; select, the same organization and a first pick do not', () => {
-		orgSelection.load('u1', [a, b]);
-		orgSelection.selectBySlug('acme');
-		expect(orgNotice.message).toBeNull();
-		orgSelection.select('b');
-		orgSelection.selectBySlug('bolt');
-		expect(orgNotice.message).toBeNull();
-		orgSelection.selectBySlug('acme');
-		expect(orgNotice.message).toBe('Switched to acme');
-	});
-
-	it('is cleared when the person then picks an organization', () => {
+describe('an implicit change (IMM-2796, IMM-3279)', () => {
+	it('selectBySlug switches to another organization without a notice', () => {
 		orgSelection.load('u1', [a, b]);
 		orgSelection.select('b');
 		orgSelection.selectBySlug('acme');
-		expect(orgNotice.message).toBe('Switched to acme');
-		orgSelection.select('b');
-		expect(orgNotice.message).toBeNull();
-	});
-
-	it('goes by itself after a while', () => {
-		vi.useFakeTimers();
-		try {
-			orgNotice.show('x');
-			vi.advanceTimersByTime(ORG_NOTICE_MS - 1);
-			expect(orgNotice.message).toBe('x');
-			vi.advanceTimersByTime(1);
-			expect(orgNotice.message).toBeNull();
-		} finally {
-			vi.useRealTimers();
-		}
+		expect(orgSelection.selectedID).toBe('a');
 	});
 });

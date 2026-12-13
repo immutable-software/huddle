@@ -5,16 +5,16 @@
 	/**
 	 * A section's side menu (IMM-2941, step D of IMM-2937): a `<- Back` button with an `Esc` hint over the section's
 	 * menu. A section's layout mounts it inside `<LeftPane level="section">`, so it shows on every page below the
-	 * layout that has no menu of its own. Back goes to the Sessions page; `Esc` does the same unless the key was
+	 * layout that has no menu of its own. Back goes to `backHref` (the Sessions page by default); `Esc` does the same unless the key was
 	 * already used, the person is typing, or a dialog is open (`escMeansBack`). The entries are links, the open one
 	 * marked `aria-current="page"`, so the selected entry lives in the URL.
 	 */
-	let { title, label, items }: { title: string; label: string; items: SectionMenuItem[] } = $props();
+	let { title, label, items, backHref = BACK_HREF }: { title: string; label: string; items: SectionMenuItem[]; backHref?: string } = $props();
 
 	const uid = $props.id();
 
 	function back() {
-		void goto(BACK_HREF);
+		void goto(backHref);
 	}
 
 	function onKey(e: KeyboardEvent) {

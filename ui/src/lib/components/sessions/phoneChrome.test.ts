@@ -158,40 +158,38 @@ describe('the agent switcher folds finished sub-agents (IMM-3115)', () => {
 });
 
 describe('the toolbar folds into the composer (IMM-3104)', () => {
-	it('shows Stop in the ringed action slot while a turn runs and the field is empty', () => {
+	it('shows Stop in the action slot while a turn runs and the field is empty, with the context ring beside the field', () => {
 		const ctrl = session();
 		ctrl.session!.messages = [running];
-		render(FollowUpBox, { ctrl, s: ctrl.session!, compact: true });
+		render(FollowUpBox, { ctrl, s: ctrl.session!, compact: true, oncontext: vi.fn() });
 		const slot = screen.getByTestId('composer-action');
 		expect(within(slot).getByRole('button', { name: 'Stop turn' })).toBeTruthy();
-		expect(slot.classList.contains('ringed')).toBe(true);
-		expect(slot.style.getPropertyValue('--ring')).toBe('180deg');
+		const donut = within(screen.getByTestId('composer-row-tools')).getByTestId('context-button').querySelector('.donut') as HTMLElement;
+		expect(donut.style.getPropertyValue('--ring')).toBe('180deg');
 		ctrl.destroy();
 	});
 
-	it('shows Send, still ringed, once text is typed during a turn, and it queues', async () => {
+	it('shows Send once text is typed during a turn, and it queues', async () => {
 		const ctrl = session();
 		ctrl.session!.messages = [running];
 		const send = vi.spyOn(ctrl, 'sendFollowUp').mockResolvedValue(undefined as never);
 		ctrl.followUp = 'and then this';
 		render(FollowUpBox, { ctrl, s: ctrl.session!, compact: true });
-		const slot = screen.getByTestId('composer-action');
-		expect(slot.classList.contains('ringed')).toBe(true);
-		expect(within(slot).queryByRole('button', { name: 'Stop turn' })).toBeNull();
-		await fireEvent.click(within(slot).getByRole('button', { name: 'Send' }));
+		expect(screen.queryByRole('button', { name: 'Stop turn' })).toBeNull();
+		await fireEvent.click(screen.getByRole('button', { name: 'Send' }));
 		expect(send).toHaveBeenCalledOnce();
 		ctrl.destroy();
 	});
 
-	it('shows Send, still ringed, when the agent is idle', () => {
+	it('shows Send when the agent is idle', () => {
 		const ctrl = session({ status: 'idle' });
 		render(FollowUpBox, { ctrl, s: ctrl.session!, compact: true });
-		expect(within(screen.getByTestId('composer-action')).getByRole('button', { name: 'Send' })).toBeTruthy();
+		expect(screen.getByRole('button', { name: 'Send' })).toBeTruthy();
 		expect(screen.queryByRole('button', { name: 'Stop turn' })).toBeNull();
 		ctrl.destroy();
 	});
 
-	it('keeps the image, goal, permissions, filters and context reachable from the gear, each with its name', async () => {
+	it('keeps the image and filters in the gear, and the permission mode and context beside the field (IMM-3314)', async () => {
 		const ctrl = session({ status: 'idle', permission_mode: 'manual' });
 		const filters = vi.fn();
 		const context = vi.fn();
@@ -202,10 +200,12 @@ describe('the toolbar folds into the composer (IMM-3104)', () => {
 		expect(gear.getAttribute('aria-expanded')).toBe('true');
 		const tools = screen.getByTestId('composer-tools');
 		expect(within(tools).getByTestId('image-link')).toBeTruthy();
-		expect(within(tools).getByRole('button', { name: /Permission mode/ })).toBeTruthy();
+		expect(within(tools).queryByRole('button', { name: /Permission mode/ })).toBeNull();
 		await fireEvent.click(within(tools).getByRole('button', { name: 'Filters' }));
 		expect(filters).toHaveBeenCalledOnce();
-		const ctx = within(tools).getByTestId('context-button');
+		const row = screen.getByTestId('composer-row-tools');
+		expect(within(row).getByRole('button', { name: /Permission mode/ })).toBeTruthy();
+		const ctx = within(row).getByTestId('context-button');
 		expect(ctx.textContent).toContain('50%');
 		await fireEvent.click(ctx);
 		expect(context).toHaveBeenCalledOnce();

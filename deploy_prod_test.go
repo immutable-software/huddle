@@ -89,8 +89,9 @@ var prodFileSubstitutions = map[string][]struct{ dev, prod string }{}
 
 // prodOnly are prod manifests dev has no counterpart for: the guard that
 // no pod runs as the prod deployer (it also guards huddle-deployer, which
-// is cluster-wide). Dev's own guard is devOnly.
-var prodOnly = []string{"deployer-guard-policy.yaml"}
+// is cluster-wide). Dev's own guard is devOnly. The agents observer (IMM-3141)
+// is prod's too: dev lists none.
+var prodOnly = []string{"deployer-guard-policy.yaml", "agents-observer-rbac.yaml"}
 
 // devOnly are dev manifests prod has no counterpart for (IMM-2444): dev's
 // deployer guard, and the digest record ConfigMap with the Roles that let

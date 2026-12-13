@@ -7,7 +7,7 @@
 
 	/**
 	 * The Organizations section's menu in the left pane (IMM-2941): today's organization tabs as entries, with Back to
-	 * Sessions. The organization's pages mount it from their layout; the project pages (/projects, /projects/<slug>),
+	 * the Organizations list (IMM-3298). The organization's pages mount it from their layout; the project pages (/projects, /projects/<slug>),
 	 * which belong to the section too, mount it for the selected organization with `current` set to their own entry.
 	 */
 	let { org, me, current }: { org: Pick<Organization, 'id' | 'slug' | 'name'>; me: Me | null; current: OrgTabKey | null } = $props();
@@ -15,4 +15,4 @@
 	const items: SectionMenuItem[] = $derived(orgTabs(org, me).map((t) => ({ key: t.key, label: t.label, href: t.href, current: t.key === current })));
 </script>
 
-<LeftPane level="section" label="Organization"><SectionMenu title={org.name} label="Organization sections" {items} /></LeftPane>
+<LeftPane level="section" label="Organization"><SectionMenu title={org.name} label="Organization sections" backHref="/orgs" {items} /></LeftPane>

@@ -215,9 +215,6 @@
 	<p role="status">Loading providers…</p>
 {:else if phase.kind === 'forbidden'}
 	<div class="stack">
-		<header>
-			<h2>Model providers</h2>
-		</header>
 		<p class="error" role="alert">You do not have permission to view providers in this organization.</p>
 	</div>
 {:else if phase.kind === 'error'}
@@ -225,16 +222,9 @@
 {:else}
 	{@const org = phase.org}
 	{@const canWrite = phase.canWrite}
-	<div class="stack">
-		<header>
-			<h2 tabindex="-1" bind:this={headingEl}>Model providers</h2>
-			<p class="lede">
-				{canWrite
-					? `Add, edit and remove the LLM providers ${org.name} uses. Its projects can use only these.`
-					: `The LLM providers ${org.name} uses. Its projects can use only these.`}
-			</p>
-		</header>
-
+	<!-- Focus lands here after an action: the page has no heading of its own. -->
+	<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+	<div class="stack" role="region" aria-label="Model providers" tabindex="-1" bind:this={headingEl}>
 		{#if view === 'list'}
 			{#if actionError}
 				<p class="error" role="alert" tabindex="-1" bind:this={actionErrorEl}>{actionError}</p>

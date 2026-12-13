@@ -155,6 +155,10 @@ type sessionQueries interface {
 	// DismissSession and ListDismissedSessionIDs: IMM-2618.
 	DismissSession(ctx context.Context, id pgtype.UUID) (pgtype.UUID, error)
 	ListDismissedSessionIDs(ctx context.Context, ids []pgtype.UUID) ([]pgtype.UUID, error)
+	// IMM-3299, sessionpin.go: the caller's own pins.
+	PinSession(ctx context.Context, arg sqlc.PinSessionParams) error
+	UnpinSession(ctx context.Context, arg sqlc.UnpinSessionParams) error
+	ListPinnedSessionIDs(ctx context.Context, arg sqlc.ListPinnedSessionIDsParams) ([]pgtype.UUID, error)
 	// IMM-2747.
 	// IMM-2749, personalmcpswitches.go.
 	GetProjectPersonalMCPSwitches(ctx context.Context, projectID pgtype.UUID) (sqlc.GetProjectPersonalMCPSwitchesRow, error)
@@ -1740,8 +1744,13 @@ func (a *SessionAPI) List(ctx context.Context, in *ListSessionsInput) (*ListConv
 	if err != nil {
 		return nil, a.internal(ctx, "read dismissals", err)
 	}
+	pinned, err := a.pinnedIDs(ctx, out.Body.Sessions)
+	if err != nil {
+		return nil, a.internal(ctx, "read pins", err)
+	}
 	for i := range out.Body.Sessions {
 		out.Body.Sessions[i].Dismissed = dismissed[out.Body.Sessions[i].ID]
+		out.Body.Sessions[i].Pinned = pinned[out.Body.Sessions[i].ID]
 	}
 	return out, nil
 }
@@ -1923,6 +1932,11 @@ func (a *SessionAPI) detailMessages(ctx context.Context, row sqlc.Session, since
 		return nil, a.internal(ctx, "read dismissals", err)
 	}
 	out.Body.Conversation.Dismissed = dismissed[out.Body.Conversation.ID]
+	pinned, err := a.pinnedIDs(ctx, []Conversation{out.Body.Conversation})
+	if err != nil {
+		return nil, a.internal(ctx, "read pins", err)
+	}
+	out.Body.Conversation.Pinned = pinned[out.Body.Conversation.ID]
 	out.Body.Conversation.MCPServers = a.sessionMCPServers(ctx, row, r)
 	if rec, err := a.harnessCLI.Recorded(ctx, row.ID); err != nil {
 		// A display field: the read goes on without it.
@@ -3246,6 +3260,8 @@ type Conversation struct {
 	PermissionMode       string `json:"permission_mode,omitempty" required:"false" enum:"ask,accept_edits,auto" doc:"ask, accept_edits (file edits inside the working directory run without a prompt, IMM-2579) or auto (IMM-2581): in auto every tool call the agent is held on is allowed at once, recorded as allowed by Auto mode. On the session read only (absent from the list). Set with PUT .../permission-mode."`
 	SettingsChanged      bool   `json:"settings_changed,omitempty" required:"false" doc:"Absent unless true (IMM-2641). A project secret, the project's or its organization's agent instructions, the project's network rules (allow-list, custom CIDRs, internet access) or the session's image resources changed after the running harness launched, so it still runs on the old ones: Restart (POST .../restart) applies them. Only on the session read of a session whose harness runs on this server; the next launch of any other reads everything as it is. Compared by recorded change time, never by value."`
 	Dismissed            bool   `json:"dismissed,omitempty" required:"false" doc:"Absent unless true (IMM-2618). A person moved this failed or interrupted session to History with POST .../dismiss, so the Sessions dashboard's active list no longer shows it. Ends when its status next changes. On the session read and its list."`
+	// IMM-3299.
+	Pinned bool `json:"pinned,omitempty" required:"false" doc:"Absent unless true. Whether the caller pinned this session (PUT .../pin). Personal: another person's pins never show. Always false for a project token and on a response that is not the caller's (the Activity listing and the state stream do not fill it). On the session read and its list."`
 	// IMM-2899.
 	ParentSessionID  *string `json:"parent_session_id,omitempty" required:"false" format:"uuid" doc:"The session that started this one (IMM-2899): this is a sub-agent it dispatched with dispatch_agent, which runs in its own pod but is shown inside its parent, so a client nests it there and a direct link to it can say whose it is. Absent on a session a person or token started. On the session read and its list."`
 	ParentToolCallID *string `json:"parent_tool_call_id,omitempty" required:"false" doc:"With parent_session_id (IMM-2899): the parent's dispatch_agent tool call that started this one, which is where a client opens it from. Absent on a root session, and on a child whose starter recorded none."`
@@ -3285,7 +3301,7 @@ type ConversationSummary struct {
 	Errors      []string `json:"errors" nullable:"false"`
 	FinalAnswer string   `json:"final_answer" doc:"The root agent's last message."`
 	Events      int64    `json:"events" doc:"Events received."`
-	EndReason   string   `json:"end_reason" enum:",stopped,idle_timeout,deadline,interrupted,lost,run_cap,no_hello,out_of_memory,rollout,restart" doc:"What ended the harness, once something has: stopped (the user, or a single-reply session's own stop), idle_timeout (legacy: no longer written since IMM-2638; stored rows carry it), interrupted (a single-reply session the server's shutdown ended before its turn completed, which ends failed), lost (the harness stopped responding and was stopped: failed mid-turn, idle between turns; IMM-2201), run_cap (work for a message ran past its provider's run_cap_seconds and was stopped, failed; IMM-2201), no_hello (a new session's harness did not say Hello within the start deadline plus a minute, failed; IMM-2201), out_of_memory (the harness's container was killed for using more than its memory limit, OOMKilled; the summary's errors say so; IMM-2619), rollout (the server's restart ended it: the startup sweep marked it interrupted, or the server shutting down stopped it; a relaunch then keeps the permission mode; IMM-2635), or restart (a person restarted the session with POST .../restart so the next launch reads the current secrets and settings; a relaunch then keeps the permission mode; IMM-2641). deadline is only on sessions stored before IMM-2201 removed the 2-hour max run. Empty while in flight and for any other ending."`
+	EndReason   string   `json:"end_reason" enum:",stopped,idle_timeout,deadline,interrupted,lost,run_cap,no_hello,out_of_memory,evicted,preempted,rollout,restart" doc:"What ended the harness, once something has: stopped (the user, or a single-reply session's own stop), idle_timeout (legacy: no longer written since IMM-2638; stored rows carry it), interrupted (a single-reply session the server's shutdown ended before its turn completed, which ends failed), lost (the harness stopped responding and was stopped: failed mid-turn, idle between turns; IMM-2201), run_cap (work for a message ran past its provider's run_cap_seconds and was stopped, failed; IMM-2201), no_hello (a new session's harness did not say Hello within the start deadline plus a minute, failed; IMM-2201), out_of_memory (the harness's container was killed for using more than its memory limit, OOMKilled; the summary's errors say so; IMM-2619), evicted (the kubelet evicted the harness pod, or preempted (the scheduler preempted it), and it could not be resumed: a single-reply sub-agent, or a pod lost before Hello; the summary's errors say why; IMM-3133), rollout (the server's restart ended it: the startup sweep marked it interrupted, or the server shutting down stopped it; a relaunch then keeps the permission mode; IMM-2635), or restart (a person restarted the session with POST .../restart so the next launch reads the current secrets and settings; a relaunch then keeps the permission mode; IMM-2641). deadline is only on sessions stored before IMM-2201 removed the 2-hour max run. Empty while in flight and for any other ending."`
 }
 
 // ConversationMessage is one message sent in a session.

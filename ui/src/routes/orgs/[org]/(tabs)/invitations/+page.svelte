@@ -189,11 +189,7 @@
 </script>
 
 {#if allowed}
-	<section aria-labelledby="org-invitations">
-		<h2 id="org-invitations">Invitations</h2>
-		<p class="lede">
-			Invite someone who has not signed in yet by their email. We email them, and they sign in with Google using exactly that address, and the organization appears after their next sign-in. An invitation expires after 14 days.
-		</p>
+	<section aria-label="Invitations">
 		{#if revokeError}
 			<p class="error" role="alert" tabindex="-1" bind:this={revokeErrorEl}>{revokeError}</p>
 		{/if}

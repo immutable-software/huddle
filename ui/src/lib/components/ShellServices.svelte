@@ -9,7 +9,6 @@
 	import { userDirectory } from '$lib/userDirectory.svelte';
 	import { goToPages } from '$lib/goToPages';
 	import { orgSelection, orgFromPath } from '$lib/orgSelection.svelte';
-	import { orgNotice } from '$lib/orgNotice.svelte';
 	import { isMultiOrg } from '$lib/routing';
 	import { openGoTo, registerGoTo } from '$lib/goTo';
 	import { shell } from '$lib/shell.svelte';
@@ -176,12 +175,3 @@
 {#if paletteOpen && me}
 	<CommandPalette sessions={sessions?.rows ?? []} pages={items} {me} onclose={closePalette} />
 {/if}
-<!-- The organization changed without the person choosing it (IMM-2796). Its own region: the invitation toast's stays about invitations. -->
-<div class="toast-region org-notice" role="status">
-	{#if orgNotice.message}
-		<div class="toast" data-testid="org-toast">
-			<span class="toast-text">{orgNotice.message}</span>
-			<button type="button" class="toast-close" aria-label="Close the notice" onclick={() => orgNotice.clear()}>×</button>
-		</div>
-	{/if}
-</div>

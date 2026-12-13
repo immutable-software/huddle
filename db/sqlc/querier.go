@@ -1215,6 +1215,10 @@ type Querier interface {
 	// project_mcp_overrides trigger does not re-check inheritance when a server's
 	// tier columns change (IMM-2741), so a server never moves between tiers.
 	ListPersonalMCPServers(ctx context.Context, ownerUserID pgtype.Text) ([]ListPersonalMCPServersRow, error)
+	// Which of ids the person pinned, for one page of a listing.
+	ListPinnedSessionIDs(ctx context.Context, arg ListPinnedSessionIDsParams) ([]pgtype.UUID, error)
+	// Which of ids the person pinned, for one page of a listing.
+	ListPinnedWorkflowRunIDs(ctx context.Context, arg ListPinnedWorkflowRunIDsParams) ([]pgtype.UUID, error)
 	// IMM-2890: named sub-agent profiles at the install, organization and project
 	// tiers. A "realm" is the owner of a profile's row, as in skills.sql:
 	// project_id set is the project tier, organization_id set the organization
@@ -1670,6 +1674,12 @@ type Querier interface {
 	// means "not sent", so it keeps the stored value, or the column default
 	// for a user with no row yet. Every call sets updated_at.
 	PatchUserSettings(ctx context.Context, arg PatchUserSettingsParams) (UserSetting, error)
+	// IMM-3299: per-person pins on sessions and workflow runs (migration 000132).
+	// A pin is the caller's own; every query names the user.
+	// Pins a session for a person. Pinning twice changes nothing.
+	PinSession(ctx context.Context, arg PinSessionParams) error
+	// Pins a run for a person. Pinning twice changes nothing.
+	PinWorkflowRun(ctx context.Context, arg PinWorkflowRunParams) error
 	// "Process next" for a session no run on this server holds (IMM-2025):
 	// an idle or interrupted one that waits to resume with its messages
 	// queued. The message goes above every queued message of the session.
@@ -1974,6 +1984,10 @@ type Querier interface {
 	// before the claim. Only the claim's own generation is given back; 0 rows
 	// means something claimed or swept the row since.
 	UnclaimSession(ctx context.Context, arg UnclaimSessionParams) (int64, error)
+	// Removes the person's pin. No pin is not an error.
+	UnpinSession(ctx context.Context, arg UnpinSessionParams) error
+	// Removes the person's pin. No pin is not an error.
+	UnpinWorkflowRun(ctx context.Context, arg UnpinWorkflowRunParams) error
 	// A session a person stopped, or one that failed, sends nothing more
 	// (IMM-2209): its messages still queued are no longer, and show as never
 	// sent. Fenced like AppendSessionEvents.
