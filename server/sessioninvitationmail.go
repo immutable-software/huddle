@@ -103,10 +103,34 @@ func (a *SessionAPI) WithInviteConfirmations(senders HuddleMailSenders, publicUR
 // A failed send is logged. Links to the session as the UI does
 // (sessionHref in ui/src/lib/sessions.ts); with no public address the
 // message has no link.
+//
+// The send runs in the background, so a stalled backend cannot delay the
+// reply to the invite or the message that mentioned them. It is tracked by
+// the runner (SessionAPI.Wait), as the goal kick is, and it gets copies of
+// what it reads: nothing from the request is used after this returns.
 func (a *SessionAPI) confirmInvites(ctx context.Context, row sqlc.Session, by string, targets []string) {
 	if a.inviteSenders == nil || len(targets) == 0 {
 		return
 	}
+	bg := context.WithoutCancel(ctx)
+	targets = append([]string(nil), targets...)
+	a.runner.wg.Add(1)
+	go func() {
+		defer a.runner.wg.Done()
+		defer func() {
+			if r := recover(); r != nil {
+				a.log.Error("session invitation email: the send panicked", zap.String("session_id", uuidString(row.ID)), zap.Any("panic", r))
+			}
+			if a.inviteSendDone != nil {
+				a.inviteSendDone()
+			}
+		}()
+		a.sendInviteConfirmation(bg, row, by, targets)
+	}()
+}
+
+// sendInviteConfirmation builds and sends the confirmation of confirmInvites.
+func (a *SessionAPI) sendInviteConfirmation(ctx context.Context, row sqlc.Session, by string, targets []string) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), invitationEmailTimeout)
 	defer cancel()
 	sid := zap.String("session_id", uuidString(row.ID))

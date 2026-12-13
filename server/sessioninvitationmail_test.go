@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -152,8 +153,45 @@ func newSessionInviteRig(t *testing.T, found, enabled bool, sender huddlemail.Se
 	rig.api.WithInviteConfirmations(func(context.Context, pgtype.UUID) (huddlemail.Sender, huddlemail.Identity, []string, bool, bool, error) {
 		return sender, huddlemail.Identity{Address: "huddle@mail.example.org"}, []string{"sekrit-key"}, found, enabled, nil
 	}, "https://huddle.example.org/")
+	rig.inviteDone = make(chan struct{}, 64)
+	rig.api.inviteSendDone = func() { rig.inviteDone <- struct{}{} }
 	return rig
 }
+
+// awaitInviteEmails waits until n invite confirmations have been attempted.
+// The sends run in the background, so a test waits here before it reads what
+// was sent; the timeout only bounds a test that is wrong.
+func (rig *partRig) awaitInviteEmails(t *testing.T, n int) {
+	t.Helper()
+	for range n {
+		select {
+		case <-rig.inviteDone:
+		case <-time.After(10 * time.Second):
+			t.Fatal("the invite confirmation was never attempted")
+		}
+	}
+}
+
+// gatedSender holds every Send until release is called, and says when a Send
+// has been reached. It is how a test shows a stalled backend.
+type gatedSender struct {
+	inner   huddlemail.Sender
+	entered chan struct{}
+	gate    chan struct{}
+	once    sync.Once
+}
+
+func newGatedSender(inner huddlemail.Sender) *gatedSender {
+	return &gatedSender{inner: inner, entered: make(chan struct{}, 8), gate: make(chan struct{})}
+}
+
+func (s *gatedSender) Send(ctx context.Context, m huddlemail.Message) (string, error) {
+	s.entered <- struct{}{}
+	<-s.gate
+	return s.inner.Send(ctx, m)
+}
+
+func (s *gatedSender) release() { s.once.Do(func() { close(s.gate) }) }
 
 // GetUsersBySubject is the fake's people, the ones a test sets.
 func (m *memConvDB) GetUsersBySubject(_ context.Context, subjects []string) ([]sqlc.User, error) {
@@ -176,6 +214,7 @@ func TestInviteEmailsTheInviterOnce(t *testing.T) {
 	if rec := rig.invite(t, alice, id, bob); rec.Code != http.StatusCreated {
 		t.Fatalf("invite = %d: %s", rec.Code, rec.Body)
 	}
+	rig.awaitInviteEmails(t, 1)
 	sent := fake.Sent()
 	if len(sent) != 1 {
 		t.Fatalf("sent %d emails, want 1 to the inviter", len(sent))
@@ -228,6 +267,7 @@ func TestInviteWithoutAMailBackendSendsNothing(t *testing.T) {
 			if got := states(rig.participants(t, alice, id)); !slices.Contains(got, bob+":invited") {
 				t.Errorf("participants = %v: bob is not invited", got)
 			}
+			rig.awaitInviteEmails(t, 1)
 			if n := len(fake.Sent()); n != 0 {
 				t.Errorf("sent %d emails, want none", n)
 			}
@@ -243,6 +283,7 @@ func TestFailedSendStillInvites(t *testing.T) {
 	if rec := rig.invite(t, alice, id, bob); rec.Code != http.StatusCreated {
 		t.Fatalf("invite = %d, want 201 though the email failed: %s", rec.Code, rec.Body)
 	}
+	rig.awaitInviteEmails(t, 1)
 	if got := states(rig.participants(t, alice, id)); !slices.Contains(got, bob+":invited") {
 		t.Errorf("participants = %v: the invitation was not stored", got)
 	}
@@ -276,6 +317,7 @@ func TestInviteEmailIsSentAfterTheInvitationIsStored(t *testing.T) {
 	if rec := rig.invite(t, alice, id, bob); rec.Code != http.StatusCreated {
 		t.Fatalf("invite = %d: %s", rec.Code, rec.Body)
 	}
+	rig.awaitInviteEmails(t, 1)
 	if len(sender.sent) != 1 {
 		t.Fatalf("sent %d emails, want 1", len(sender.sent))
 	}
@@ -293,6 +335,7 @@ func TestMentionsEmailOneConfirmationForAllNewInvitees(t *testing.T) {
 	if rec := rig.sendAs(t, alice, id, string(b)); rec.Code != http.StatusAccepted {
 		t.Fatalf("send with mentions = %d: %s", rec.Code, rec.Body)
 	}
+	rig.awaitInviteEmails(t, 1)
 	sent := fake.Sent()
 	if len(sent) != 1 {
 		t.Fatalf("sent %d emails, want one for both mentions", len(sent))
@@ -306,5 +349,49 @@ func TestMentionsEmailOneConfirmationForAllNewInvitees(t *testing.T) {
 	}
 	if !slices.Equal(m.To, []string{"alice@example.org"}) {
 		t.Errorf("to = %v, want the sender of the message", m.To)
+	}
+}
+
+// A stalled email backend must not delay the reply: the invite, and the
+// message that mentions a person, return while the send is still held.
+func TestSlowSendDoesNotDelayTheReply(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		do   func(t *testing.T, rig *partRig, id string) int
+		want int
+	}{
+		{"invite", func(t *testing.T, rig *partRig, id string) int {
+			return rig.invite(t, alice, id, bob).Code
+		}, http.StatusCreated},
+		{"message with a mention", func(t *testing.T, rig *partRig, id string) int {
+			b, _ := json.Marshal(map[string]any{"message": "hi @bob", "mentions": []string{bob}})
+			return rig.sendAs(t, alice, id, string(b)).Code
+		}, http.StatusAccepted},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			fake := &huddlemail.Fake{}
+			gate := newGatedSender(fake)
+			rig := newSessionInviteRig(t, true, true, gate)
+			t.Cleanup(gate.release) // runs before the rig waits for the sends
+			id := rig.started(t)
+			if code := tc.do(t, rig, id); code != tc.want {
+				t.Fatalf("status = %d, want %d", code, tc.want)
+			}
+			select {
+			case <-gate.entered:
+			case <-time.After(10 * time.Second):
+				t.Fatal("the email was never sent")
+			}
+			if n := len(fake.Sent()); n != 0 {
+				t.Fatalf("sent %d emails before the backend was released, want 0", n)
+			}
+			gate.release()
+			rig.awaitInviteEmails(t, 1)
+			if n := len(fake.Sent()); n != 1 {
+				t.Errorf("sent %d emails, want 1 once released", n)
+			}
+		})
 	}
 }

@@ -237,6 +237,9 @@ type SessionAPI struct {
 	// publicURL the instance's address for its link; nil senders send none.
 	inviteSenders HuddleMailSenders
 	publicURL     string
+	// inviteSendDone, when set, runs after each invite confirmation is
+	// attempted, sent or not (tests wait on it).
+	inviteSendDone func()
 	// instructions composes the agent instructions of a launch, the
 	// organization's and the project's
 	// (ProjectInstructionAPI.LaunchInstructions, IMM-2566); nil launches with
