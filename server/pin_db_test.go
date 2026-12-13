@@ -21,7 +21,7 @@ func TestPinsOverPostgres(t *testing.T) {
 	if _, err := f.q.CreateSession(ctx, sqlc.CreateSessionParams{ID: sid, ProjectID: f.project, CreatedBy: "u", HarnessKind: LabHarnessClaude, ProviderName: "p", Model: "m", Status: "idle"}); err != nil {
 		t.Fatal(err)
 	}
-	run := f.insertRun(f.snapshot(flowSpec{names: []string{"A"}}), nil, RunFinished)
+	run := f.insertRun(f.snapshot(flowSpec{names: []string{"A"}}), nil, RunPending)
 	store := pgWorkflowRunStore{pool: f.pool, Queries: f.q}
 
 	pinnedSessions := func(user string) int {
