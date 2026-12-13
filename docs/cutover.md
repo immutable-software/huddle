@@ -102,7 +102,7 @@ Where the values come from:
 - The provider mirrors acme-app's production provider ("Llama.cpp", model
   `qwen38-27b-general`, `acme-app/docs/model-backends.md`). Dev's manifests
   already allow that egress (`HUDDLE_RUNTIME_KUBERNETES_PRIVATE_PROVIDER_EGRESS`
-  and `HUDDLE_ORG_PROVIDER_PRIVATE_CIDRS` name `192.168.77.11`; the cutover provider is an organization row, so the org list is the one that applies, IMM-2732), so a private
+  and the organization private provider allowlist (an install-admin setting) name `192.168.77.11`; the cutover provider is an organization row, so the org list is the one that applies, IMM-2732), so a private
   llama-swap provider is reachable. The `base_url` path `/v1` and an empty
   credential are **unverified guesses**; use whatever provider you know
   answers on dev. Any provider works for the check, but a local model keeps

@@ -380,7 +380,7 @@
 					{/if}
 				{/snippet}
 				{#snippet chips()}
-					<RowChips offset pr={r.pull_request} {branch} labels={(r as { labels?: { name: string; color?: string }[] }).labels ?? []} />
+					<RowChips offset pr={r.pull_request} {branch} issue={r.linked_issue ? { key: r.linked_issue.key, url: r.linked_issue.url ?? '' } : null} labels={(r as { labels?: { name: string; color?: string }[] }).labels ?? []} />
 				{/snippet}
 				{#snippet trailing()}
 					{#if isPinnedRow(r)}<span class="pinmark" role="img" aria-label="Pinned" data-testid="row-pinned"><svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true" focusable="false"><path d={ROW_ICONS.pin} /></svg></span>{/if}

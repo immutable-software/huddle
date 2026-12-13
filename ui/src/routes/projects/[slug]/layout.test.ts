@@ -540,3 +540,200 @@ describe('the page name (IMM-3311)', () => {
 		expect(screen.queryByRole('link', { name: 'Back to projects' })).toBeNull();
 	});
 });
+
+describe('the project menu in the left pane (IMM-3310, IMM-2941)', () => {
+	it('is the project\'s menu while a page shows, with the open page marked and Back to the owning organization', async () => {
+		open();
+		await screen.findByRole('heading', { name: 'Research' });
+		await waitFor(() => expect(leftPane.current?.label).toBe('Project'));
+		expect(leftPane.current?.level).toBe('section');
+		const menu = await screen.findByRole('navigation', { name: 'Project sections' });
+		expect(within(menu).getAllByRole('link').filter((a) => a.getAttribute('aria-current') === 'page').map((a) => a.textContent)).toEqual(['Sessions']);
+		await fireEvent.click(within(menu).getByRole('button', { name: /Back/ }));
+		expect(goto).toHaveBeenCalledWith('/orgs/default');
+		cleanup();
+		expect(leftPane.current).toBeNull();
+	});
+
+	it('marks the page the path names', async () => {
+		at('research', '', 'files');
+		vi.mocked(getMe).mockResolvedValue(as('Organization Admin', 'org:o-default'));
+		open(FilesPage);
+		const menu = await screen.findByRole('navigation', { name: 'Project sections' });
+		await waitFor(() => expect(within(menu).getAllByRole('link').length).toBeGreaterThan(3));
+		expect(within(menu).getAllByRole('link').filter((a) => a.getAttribute('aria-current') === 'page').map((a) => a.textContent)).toEqual(['Files']);
+	});
+});
+
+describe('the Sessions page (IMM-3310)', () => {
+	it('lists the project\'s sessions and reads no files', async () => {
+		open();
+		await screen.findByRole('region', { name: 'Active sessions' }, { timeout: 4000 });
+		expect(listProjectFiles).not.toHaveBeenCalled();
+	});
+});
+
+describe('the Files page, URL and no session (IMM-2760, IMM-2779, IMM-3310)', () => {
+	const asAdmin = () => vi.mocked(getMe).mockResolvedValue(as('Organization Admin', 'org:o-default'));
+
+	it('shows the folders without reading any session', async () => {
+		at('research', '', 'files');
+		open(FilesPage);
+		const list = await screen.findByRole('list', { name: 'Files' }, { timeout: 4000 });
+		expect(within(list).getByRole('link', { name: /docs/ }).getAttribute('href')).toBe('/projects/research/files?path=docs&org=default');
+		expect(listSessionPage).not.toHaveBeenCalled();
+		expect(createSession).not.toHaveBeenCalled();
+		expect(listProjectFiles).toHaveBeenCalledWith(expect.anything(), mine.id, '', '');
+	});
+
+	it('keeps working for a caller who may not read sessions', async () => {
+		vi.mocked(listSessionPage).mockRejectedValue(new ApiError(403, 'GET', undefined));
+		at('research', '', 'files');
+		open(FilesPage);
+		await screen.findByRole('list', { name: 'Files' }, { timeout: 4000 });
+		expect(screen.queryByRole('alert')).toBeNull();
+	});
+
+	it('says so inside the page when the API refuses the files', async () => {
+		vi.mocked(listProjectFiles).mockRejectedValue(new ApiError(403, 'GET', undefined));
+		at('research', '', 'files');
+		open(FilesPage);
+		expect((await screen.findByRole('alert')).textContent).toContain('You do not have access to this project\'s files');
+	});
+
+	it('opens a folder from the deep link', async () => {
+		at('research', '?path=docs', 'files');
+		open(FilesPage);
+		await screen.findByRole('list', { name: 'Files in docs' }, { timeout: 4000 });
+		expect(listProjectFiles).toHaveBeenCalledWith(expect.anything(), mine.id, 'docs', '');
+	});
+
+	it('opens a file from the deep link by its path from the root, with its folder\'s Back link', async () => {
+		const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(new Response('hi', { status: 206, headers: { 'Content-Range': 'bytes 0-1/2' } }));
+		vi.stubGlobal('fetch', fetchMock);
+		at('research', '?file=docs%2Fa%20b%2Fn.txt', 'files');
+		open(FilesPage);
+		expect(await screen.findByTitle('Rendered n.txt')).toBeTruthy();
+		expect(screen.getByRole('link', { name: 'Back to docs/a b' }).getAttribute('href')).toBe('/projects/research/files?path=docs%2Fa%20b&org=default');
+		expect(String(fetchMock.mock.calls[0][0])).toBe(`/api/v1/projects/${mine.id}/files/content?path=docs%2Fa%20b%2Fn.txt`);
+		vi.unstubAllGlobals();
+	});
+
+	it('offers no Files entry, and lists no files, to a caller without ProjectFiles: Read', async () => {
+		vi.mocked(getMe).mockResolvedValue(as('Provider Manager', 'org:o-default'));
+		at('research', '', 'files');
+		open(FilesPage);
+		await waitFor(() => expect(getMe).toHaveBeenCalled());
+		expect((await screen.findByText(/do not have permission to view the files/)).textContent).toBeTruthy();
+		expect(listProjectFiles).not.toHaveBeenCalled();
+		expect(within(screen.getByRole('navigation', { name: 'Project sections' })).queryByRole('link', { name: 'Files' })).toBeNull();
+	});
+
+	it('offers the Files entry for a role bound in the organization, and not when /me failed', async () => {
+		asAdmin();
+		open();
+		const menu = await screen.findByRole('navigation', { name: 'Project sections' });
+		expect(await within(menu).findByRole('link', { name: 'Files' })).toBeTruthy();
+		cleanup();
+		vi.mocked(getMe).mockRejectedValue(new ApiError(500, 'GET', undefined));
+		open();
+		await screen.findByRole('region', { name: 'Active sessions' }, { timeout: 4000 });
+		expect(screen.queryByRole('link', { name: 'Files' })).toBeNull();
+	});
+});
+
+describe('the Workflows page (IMM-3036, IMM-3310)', () => {
+	it('is shown to a Contributor and opens the Run list and the runs', async () => {
+		at('research', '', 'workflows');
+		open(WorkflowsPage);
+		await screen.findByRole('heading', { name: 'Research' });
+		expect(await screen.findByRole('button', { name: /^Run Issue flow/ })).toBeTruthy();
+		expect(await screen.findByText('No runs yet.')).toBeTruthy();
+		expect(within(await screen.findByRole('navigation', { name: 'Project sections' })).getByRole('link', { name: 'Workflows' }).getAttribute('href')).toBe('/projects/research/workflows?org=default');
+	});
+
+	it('is not offered to a Workflow Manager, who holds neither right in the project', async () => {
+		vi.mocked(getMe).mockResolvedValue(as('Workflow Manager', `org:${defaultOrg.id}`));
+		at('research', '', 'workflows');
+		open(WorkflowsPage);
+		await screen.findByRole('heading', { name: 'Research' });
+		expect(await screen.findByText(/do not have permission to view the workflows/)).toBeTruthy();
+		expect(screen.queryByRole('button', { name: /^Run / })).toBeNull();
+		expect(screen.queryByRole('link', { name: 'Workflows' })).toBeNull();
+	});
+});
+
+describe('the Run form’s Permission mode on the Workflows page (IMM-3242)', () => {
+	const modeSelect = async () => {
+		at('research', '', 'workflows');
+		open(WorkflowsPage);
+		await fireEvent.click(await screen.findByRole('button', { name: /^Run Issue flow/ }));
+		return (await screen.findByLabelText('Permission mode')) as HTMLSelectElement;
+	};
+	const disabled = (s: HTMLSelectElement) => [...s.options].filter((o) => o.disabled).map((o) => o.value);
+
+	afterEach(async () => {
+		const actual = (await vi.importActual('$lib/api')) as typeof import('$lib/api');
+		vi.mocked(projectAccess).mockImplementation(actual.projectAccess);
+	});
+
+	it('offers Auto and Auto-accept edits to a Contributor, who holds PermissionRules: Create', async () => {
+		const actual = (await vi.importActual('$lib/api')) as typeof import('$lib/api');
+		vi.mocked(projectAccess).mockImplementation((me) => ({ ...actual.projectAccess(me), canReadPermissionRules: () => false }));
+		expect(disabled(await modeSelect())).toEqual([]);
+	});
+
+	it('disables Auto and Auto-accept edits without PermissionRules: Create', async () => {
+		const actual = (await vi.importActual('$lib/api')) as typeof import('$lib/api');
+		vi.mocked(projectAccess).mockImplementation((me) => ({ ...actual.projectAccess(me), canReadPermissionRules: () => false, canCreatePermissionRules: () => false }));
+		const select = await modeSelect();
+		expect(disabled(select)).toEqual(['accept_edits', 'auto']);
+		expect(select.querySelector('option[value="auto"]')?.textContent).toBe('Auto (Needs the right to add always-allow rules)');
+	});
+});
+
+
+describe('a load overtaken by another (IMM-3310)', () => {
+	const deferred = <T,>() => {
+		let resolve!: (v: T) => void;
+		const promise = new Promise<T>((r) => (resolve = r));
+		return { promise, resolve };
+	};
+
+	it('drops the answer of a load the person switched organization away from', async () => {
+		const first = deferred<Project[]>();
+		vi.mocked(listProjects).mockReset().mockReturnValueOnce(first.promise).mockResolvedValue([theirs, mine, acmeOnly]);
+		open();
+		await waitFor(() => expect(listProjects).toHaveBeenCalledTimes(1));
+		orgSelection.select(acme.id);
+		expect(await screen.findByRole('heading', { name: 'Acme research' })).toBeTruthy();
+		// The first load settles late, with the default organization's project: it must not replace what is on screen.
+		first.resolve([theirs, mine, acmeOnly]);
+		await new Promise((r) => setTimeout(r, 30));
+		expect(screen.getByRole('heading', { name: 'Acme research' })).toBeTruthy();
+		expect(screen.queryByRole('heading', { name: 'Research' })).toBeNull();
+	});
+
+	it('keeps the page mounted through a reload for another organization, so unsaved edits survive', async () => {
+		open();
+		expect(await screen.findByRole('heading', { name: 'Research' })).toBeTruthy();
+		const pending = deferred<Project[]>();
+		vi.mocked(listProjects).mockReset().mockReturnValue(pending.promise);
+		orgSelection.select(acme.id);
+		await waitFor(() => expect(listProjects).toHaveBeenCalled());
+		expect(screen.queryByText('Loading the project…')).toBeNull();
+		expect(screen.getByRole('heading', { name: 'Research' })).toBeTruthy();
+		pending.resolve([theirs, mine, acmeOnly]);
+		expect(await screen.findByRole('heading', { name: 'Acme research' })).toBeTruthy();
+	});
+});
+
+describe('the header links are touch targets (IMM-3310)', () => {
+	it('gives the Edit project link and the bar edit button 44px (read from the source: no layout engine here)', () => {
+		const css = layoutSource.slice(layoutSource.indexOf('<style>'));
+		const block = (sel: string) => css.slice(css.indexOf(sel), css.indexOf('}', css.indexOf(sel)));
+		expect(block('.lede a {')).toContain('min-height: var(--touch, 44px)');
+		expect(block('.bar-edit {')).toContain('min-width: var(--touch, 44px)');
+		expect(block('.bar-edit {')).toContain('min-height: var(--touch, 44px)');
+	});
+});

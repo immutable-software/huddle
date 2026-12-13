@@ -92,8 +92,8 @@ func TestEveryKeyIsDeclaredOnce(t *testing.T) {
 	}
 	// 34 settings before the files access mode (IMM-2422); a new key is a
 	// deliberate change here and in the deploy manifests' checks.
-	if len(want) != 61 {
-		t.Errorf("%d keys, want the 61 settings (35, runtime_kubernetes_memory_request and runtime_kubernetes_preferred_nodes, IMM-3205, runtime_kubernetes_env, IMM-3203, sessions_access_mode, IMM-3134, sessions_child_retention, IMM-3115, sessions_repos_retention, IMM-3136, repo_workspace_class and repo_workspace_size, IMM-3134, runtime_kubernetes_harness_cli_image, IMM-3087, runtime_kubernetes_type_images, IMM-3053, claude_auth_storage_class, IMM-2956, public_url, invite_email_from and the three ses_* keys, IMM-2690, runtime_kubernetes_image_registry_scheme, IMM-2924, runtime_kubernetes_apiserver_egress, IMM-2763, files_broker_url and files_token, IMM-2425, runtime_kubernetes_egress_discovery, IMM-2462, and runtime_kubernetes_image_prefix, IMM-2482, and mcp_oauth_callback_url, IMM-2674, and org_provider_private_cidrs, IMM-2732, and runtime_kubernetes_egress_floor_cidrs, IMM-2762)", len(want))
+	if len(want) != 63 {
+		t.Errorf("%d keys, want the 63 settings (egress_proxy_url and egress_proxy_key, IMM-3318, 35, runtime_kubernetes_memory_request and runtime_kubernetes_preferred_nodes, IMM-3205, runtime_kubernetes_env, IMM-3203, sessions_access_mode, IMM-3134, sessions_child_retention, IMM-3115, sessions_repos_retention, IMM-3136, repo_workspace_class and repo_workspace_size, IMM-3134, runtime_kubernetes_harness_cli_image, IMM-3087, runtime_kubernetes_type_images, IMM-3053, claude_auth_storage_class, IMM-2956, public_url, invite_email_from and the three ses_* keys, IMM-2690, runtime_kubernetes_image_registry_scheme, IMM-2924, runtime_kubernetes_apiserver_egress, IMM-2763, files_broker_url and files_token, IMM-2425, runtime_kubernetes_egress_discovery, IMM-2462, and runtime_kubernetes_image_prefix, IMM-2482, and mcp_oauth_callback_url, IMM-2674, and org_provider_private_cidrs, IMM-2732, and runtime_kubernetes_egress_floor_cidrs, IMM-2762)", len(want))
 	}
 	for k := range want {
 		flag := strings.ReplaceAll(k, "_", "-")
@@ -744,5 +744,32 @@ func TestEmptySessionsOrRepoClassIsRefused(t *testing.T) {
 		if _, err := load(t, "--volumes-enabled=false", flag); err != nil {
 			t.Errorf("%s empty with volumes off: %v, want accepted", key, err)
 		}
+	}
+}
+
+// TestEgressProxyConfig (IMM-3318): the proxy is off by default, and a URL
+// needs a valid address and a key of at least MinEgressProxyKeyBytes.
+func TestEgressProxyConfig(t *testing.T) {
+	clearEnv(t, EgressProxyURLKey, EgressProxyKeyKey)
+	if cfg := mustLoad(t); cfg.EgressProxyURL != "" || cfg.EgressProxyKey != "" {
+		t.Errorf("default = %+v, want the proxy off", cfg)
+	}
+	// A key with no URL is harmless.
+	t.Setenv("HUDDLE_EGRESS_PROXY_KEY", "short")
+	mustLoad(t)
+	for _, bad := range []string{"huddle-egress-proxy:3128", "ftp://x:3128", "http://u:p@x:3128"} {
+		t.Setenv("HUDDLE_EGRESS_PROXY_URL", bad)
+		if _, err := load(t); err == nil {
+			t.Errorf("%q accepted", bad)
+		}
+	}
+	t.Setenv("HUDDLE_EGRESS_PROXY_URL", "http://huddle-egress-proxy.huddle.svc.cluster.local:3128")
+	if _, err := load(t); err == nil {
+		t.Error("a short key was accepted")
+	}
+	t.Setenv("HUDDLE_EGRESS_PROXY_KEY", " 0123456789abcdef0123456789abcdef\n")
+	cfg := mustLoad(t)
+	if cfg.EgressProxyURL == "" || cfg.EgressProxyKey != "0123456789abcdef0123456789abcdef" {
+		t.Errorf("cfg = %+v", cfg)
 	}
 }

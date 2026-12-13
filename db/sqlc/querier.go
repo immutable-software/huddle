@@ -688,6 +688,9 @@ type Querier interface {
 	// Session create takes a provider's name in place of its id
 	// (IMM-2179); names are unique within an organization.
 	GetProviderIDByName(ctx context.Context, arg GetProviderIDByNameParams) (pgtype.UUID, error)
+	// The private provider allowlist (IMM-3318): each column is NULL when never
+	// set, and there are no rows when install_settings has no row.
+	GetProviderPrivateCIDRs(ctx context.Context) (GetProviderPrivateCIDRsRow, error)
 	// A project write reads the providers it lists with a share lock, so a
 	// concurrent PATCH of a provider's allowed_models cannot slip in between the
 	// narrowing check and the commit.
@@ -1449,6 +1452,15 @@ type Querier interface {
 	// when it is the very pull request the branch names. Its state is '' when no
 	// webhook has delivered it.
 	ListSessionPullRequests(ctx context.Context, ids []pgtype.UUID) ([]ListSessionPullRequestsRow, error)
+	// What a session list row shows beyond the session itself (IMM-3303): the
+	// text of the last message a person sent (not a sub-agent's result card,
+	// created_by subagent:...; cut to 1000 characters here, the API trims it
+	// further) and the ids of the joined participants, the owner first, then by
+	// when they joined, at most 5. One row per id, in one read for a page; the
+	// last message is an index range scan back from the end of
+	// session_messages_pkey (session_id, n). Scoping is the caller's: it passes
+	// the ids of rows it was already allowed to read.
+	ListSessionRowData(ctx context.Context, ids []pgtype.UUID) ([]ListSessionRowDataRow, error)
 	// IMM-3173: the workflow run each of ids is a step session of, one row at most
 	// per session (the newest run's latest execution that used it), for the sessions lists.
 	// IMM-3181: the line is the TOP run's (a child run's step sessions group under it); the run the
@@ -1849,6 +1861,9 @@ type Querier interface {
 	// The first start's seed from the environment: only when no row exists (zero
 	// rows affected means one does, and it wins).
 	SeedInstallIntegration(ctx context.Context, arg SeedInstallIntegrationParams) (int64, error)
+	// Fills a list that was never set (NULL) and leaves one that was set, even to
+	// empty, alone: the one-time import of the deprecated environment variables.
+	SeedProviderPrivateCIDRs(ctx context.Context, arg SeedProviderPrivateCIDRsParams) (int64, error)
 	// The bytes of the attachments one session keeps (IMM-2220): those of
 	// messages still queued, and any not deleted yet. A send is refused while
 	// they exceed the per-session cap, since a run holds a queued
@@ -1908,6 +1923,9 @@ type Querier interface {
 	// previous_mode column is only the placeholder 'ask').
 	SetProjectPermissionMode(ctx context.Context, arg SetProjectPermissionModeParams) (SetProjectPermissionModeRow, error)
 	SetProjectPersonalMCPSwitch(ctx context.Context, arg SetProjectPersonalMCPSwitchParams) error
+	// Replaces both lists. Writes only these columns, so the install default
+	// provider, permission mode and resource ceiling (the same row) are kept.
+	SetProviderPrivateCIDRs(ctx context.Context, arg SetProviderPrivateCIDRsParams) error
 	// The branch a session's harness reports (IMM-2952), fenced like
 	// AppendSessionEvents: 0 rows when the run has been superseded or the session
 	// deleted. An empty branch is stored as it is: the harness has none now.

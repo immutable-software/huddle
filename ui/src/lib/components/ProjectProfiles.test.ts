@@ -476,3 +476,14 @@ describe('the Advanced limits (IMM-3094)', () => {
 		await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('cpu limit is over the most'));
 	});
 });
+
+describe('ProjectProfiles heading (IMM-3312)', () => {
+	it('shows its own heading by default, and with heading={false} leaves it out while the section keeps its name', async () => {
+		const { unmount } = render(ProjectProfiles, { projectID: PROJECT, canManage: true });
+		expect(await screen.findByRole('heading', { name: 'Profiles' })).toBeTruthy();
+		unmount();
+		render(ProjectProfiles, { projectID: PROJECT, canManage: true, heading: false });
+		await screen.findByRole('region', { name: 'Profiles' });
+		expect(screen.queryByRole('heading', { name: 'Profiles' })).toBeNull();
+	});
+});

@@ -257,16 +257,22 @@ Loopback, private, link-local (the metadata address 169.254.169.254
 included), CGNAT, unspecified, multicast and IPv6 forms that embed an IPv4
 address are refused, redirects are never followed and no proxy is used. A
 refusal answers 502 "the provider's address is not allowed" and never names
-the address. The check is tier-aware (IMM-2732). `HUDDLE_PROVIDER_PRIVATE_CIDRS`
-(comma separated CIDRs, empty by default) lists the private networks an
-**install** provider (one the Admin registers) may use: homelab lists
-llama-swap's `192.168.77.11/32`. `HUDDLE_ORG_PROVIDER_PRIVATE_CIDRS` (same
-form, empty by default) is the list for an **organization's** providers. A
-cloud install sets the first and leaves the second empty, so the Admin can use
-a private address and no organization can. Homelab organization providers that
-point at llama-swap need the second list too, as dev and prod set it. The
-lists are separate: neither opens the other tier. Set them before a private
-provider is used, and before any install sets `HUDDLE_SIGNUP=open`.
+the address. The check is tier-aware (IMM-2732). The private networks a
+provider may use are an install-admin setting (IMM-3318: Settings, Providers,
+"Private provider networks", or `GET`/`PUT /api/v1/admin/provider-private-cidrs`),
+not environment variables: one list of CIDRs for **install** providers (one the
+Admin registers; homelab lists llama-swap's `192.168.77.11/32`) and one for an
+**organization's** providers, both empty by default. A cloud install lists the
+first and leaves the second empty, so the Admin can use a private address and no
+organization can. The lists are separate: neither opens the other tier. An entry
+must be a CIDR and may not be `0.0.0.0/0`, loopback, link-local or the metadata
+range. The old `HUDDLE_PROVIDER_PRIVATE_CIDRS` and
+`HUDDLE_ORG_PROVIDER_PRIVATE_CIDRS` are deprecated: at startup their values
+seed a list that was never set (once), a warning is logged, and they are
+ignored from then on. With `egressProxy.enabled`, every provider request the
+API makes goes through the egress proxy (`docs/egress-proxy.md`) and this check
+runs first as defence in depth. Set the lists before a private provider is
+used, and before any install sets `HUDDLE_SIGNUP=open`.
 
 **Anthropic: API key or your own Claude subscription.** An API key remains
 supported: add it as an `anthropic_api_key` provider. A Claude plan can still

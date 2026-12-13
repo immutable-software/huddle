@@ -760,6 +760,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/provider-private-cidrs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read the private provider allowlist
+         * @description The non-public networks a provider's base URL may point into: install_cidrs for install providers, organization_cidrs for an organization's. An empty list refuses every non-public address. Needs InstallProviders: Read (global Admin; an install token may hold it, a project token and an organization token are refused).
+         */
+        get: operations["get-provider-private-cidrs"];
+        /**
+         * Set the private provider allowlist
+         * @description Replaces both lists; an omitted or empty one clears it. Every entry must be a CIDR (192.168.77.11/32); 0.0.0.0/0 and any range containing loopback, link-local, the cloud metadata addresses, the unspecified address or multicast space is 422, as is more than 64 entries. The API checks a provider URL against it and the egress proxy enforces it. Needs InstallProviders: Patch (global Admin).
+         */
+        put: operations["set-provider-private-cidrs"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/providers": {
         parameters: {
             query?: never;
@@ -5923,10 +5947,14 @@ export interface components {
             image_id?: string;
             /** @description The name of that image in the catalog (IMM-2495): the stock image's name when image_id is absent. Absent when the image has since been deleted from the catalog (the conversation keeps running it, and image_id is still given). */
             image_name?: string;
+            /** @description IMM-3303. The text of the last message a person sent in the session, as on the session read. */
+            last_message?: string;
             /** @description With last_turn_failed, why that turn failed: its stored error, redacted when it was stored, at most 500 characters. Absent when the turn recorded none. */
             last_turn_error?: string;
             /** @description Absent unless true (IMM-2867). The session is idle and its latest completed turn failed: it did not succeed and was not a person's stop or cancel (failure stopped, cancelled or turn_interrupted). A later turn that succeeds clears it. The session is still resumable: the next message runs a new turn. A failed session (status failed) is not this: it cannot be resumed. */
             last_turn_failed?: boolean;
+            /** @description IMM-3303. The issue the session is for, derived from its branch, as on the session read. */
+            linked_issue?: components["schemas"]["SessionIssue"];
             /** @description Not responding: nothing has arrived from the harness for longer than the liveness timeout (the live view's lost). Only a conversation in flight on this server can be lost. */
             lost: boolean;
             model: string;
@@ -5949,6 +5977,8 @@ export interface components {
              * @description IMM-2713. Absent when 0. The people in the session, its starter included: the participants in state invited or joined, so a pending invitation counts and one who left does not. A session a project token started has no owner row, so the token counts as its starter. More than one means the session is shared, which the lists mark with the participants glyph.
              */
             participant_count?: number;
+            /** @description IMM-3303. The ids of the people who joined the session, its owner first, at most 5, as on the session read. Absent when the starter is the only one. */
+            participant_ids?: string[];
             /** @description Absent unless true (IMM-3300). Whether the caller pinned this session (PUT .../pin). Personal: another person's pins never show; a token never has one. */
             pinned?: boolean;
             project: components["schemas"]["ActivityRef"];
@@ -6462,6 +6492,8 @@ export interface components {
             image_reference?: string;
             /** @description IMM-3301. The project's labels on the session, by name (ignoring case). On the project listing only, and absent when the session has none. */
             labels?: components["schemas"]["SessionLabel"][];
+            /** @description IMM-3303. The text of the last message a person sent in the session (a sub-agent's result card is not one), its whitespace collapsed to single spaces and cut to 200 characters. Absent when no person has sent one. On the project listing and the session read, and the Activity listing. */
+            last_message?: string;
             /**
              * Format: int64
              * @description The highest seq of the session's stored events, 0 when it has none (IMM-2467). On the session read only, with since as without it. A client that follows the event stream opens it with after_seq set to this, instead of replaying the history; an event stored after the read is still sent, since the stream sends every stored event after its cursor. Absent from the list, and from a server older than this field.
@@ -6471,6 +6503,8 @@ export interface components {
             last_turn_error?: string;
             /** @description Absent unless true (IMM-2867). The session is idle and its latest completed turn failed: it did not succeed and was not a person's stop or cancel (failure stopped, cancelled or turn_interrupted). A later turn that succeeds clears it. The session is still resumable: the next message runs a new turn. */
             last_turn_failed?: boolean;
+            /** @description IMM-3303. The issue the session is for, derived from its branch: the first path segment after the type prefix starts with a key (fix/imm-1234-slug is IMM-1234). Absent when the branch names none. On the project listing and the session read, and the Activity listing. */
+            linked_issue?: components["schemas"]["SessionIssue"];
             /** @description The MCP servers the session has (IMM-2678), each with its status now: the ones its running harness launched with, or, for a session not running on this server, the ones its next launch will list. Absent when it has none and for an unattended session. On the session read only (absent from the list). */
             mcp_servers?: components["schemas"]["ConversationMCPServer"][];
             model: string;
@@ -6481,6 +6515,8 @@ export interface components {
             parent_session_id?: string;
             /** @description With parent_session_id (IMM-2899): the parent's dispatch_agent tool call that started this one, which is where a client opens it from. Absent on a root session, and on a child whose starter recorded none. */
             parent_tool_call_id?: string;
+            /** @description IMM-3303. The ids of the people who joined the session, its owner first and then in the order they joined, at most 5 (participant_count says how many there are in all). Absent when the starter is the only one (created_by says who), and for a session a project token started, which has no owner row. On the project listing and the session read, and the Activity listing. */
+            participant_ids?: string[];
             /**
              * @description ask, accept_edits (file edits inside the working directory run without a prompt, IMM-2579) or auto (IMM-2581): in auto every tool call the agent is held on is allowed at once, recorded as allowed by Auto mode. On the session read only (absent from the list). Set with PUT .../permission-mode.
              * @enum {string}
@@ -9563,6 +9599,12 @@ export interface components {
             /** Format: date-time */
             updated_at: string;
         };
+        ProviderPrivateCIDRsBody: {
+            /** @description Private networks an install provider's base URL may point into, as CIDRs such as 192.168.77.11/32. Empty refuses every non-public address. */
+            install_cidrs: string[] | null;
+            /** @description The same for an organization's providers. Empty (the default) refuses every non-public address. */
+            organization_cidrs: string[] | null;
+        };
         PutProjectBuiltinMCPToolsInputBody: {
             /** @description true: every tool of the server (removes the stored selection). false: only the tools in tools. */
             all: boolean;
@@ -9843,6 +9885,12 @@ export interface components {
             /** @description The session's stored status. */
             status: string;
             title: string;
+        };
+        SessionIssue: {
+            /** @description The issue key in upper case, for example IMM-1234. */
+            key: string;
+            /** @description A link to the issue. Absent today: the key is derived from the branch name and no issue tracker is linked, so there is no address to give. */
+            url?: string;
         };
         SessionLabel: {
             /** @description A colour of the UI's tone palette: gray, blue, green, amber, red, orange, purple, teal or pink. */
@@ -10165,6 +10213,12 @@ export interface components {
             created: boolean;
             /** @description The secret as stored. Never its value. */
             secret: components["schemas"]["ProjectSecret"];
+        };
+        SetProviderPrivateCIDRsInputBody: {
+            /** @description Omitted or empty clears the install providers' list. */
+            install_cidrs?: string[] | null;
+            /** @description Omitted or empty clears the organization providers' list. */
+            organization_cidrs?: string[] | null;
         };
         SetResourceCeilingInputBody: {
             /** @description Omitted or empty clears the ceiling for cpu limit. */
@@ -12696,6 +12750,68 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["InstallDefault"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-provider-private-cidrs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProviderPrivateCIDRsBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "set-provider-private-cidrs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetProviderPrivateCIDRsInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProviderPrivateCIDRsBody"];
                 };
             };
             /** @description Error */

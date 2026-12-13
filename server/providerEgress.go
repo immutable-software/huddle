@@ -46,11 +46,15 @@ type HostResolver interface {
 type LaunchEgress struct {
 	Resolver HostResolver
 	// Private are the networks an INSTALL provider may sit in although they
-	// are not public (HUDDLE_PROVIDER_PRIVATE_CIDRS).
+	// are not public.
 	Private []netip.Prefix
-	// OrgPrivate is the same for an organization's provider
-	// (HUDDLE_ORG_PROVIDER_PRIVATE_CIDRS); empty by default (IMM-2732).
+	// OrgPrivate is the same for an organization's provider; empty by
+	// default (IMM-2732).
 	OrgPrivate []netip.Prefix
+	// Allowlist, when set, supplies both lists from the install-admin
+	// setting (IMM-3318) at each launch, and Private and OrgPrivate are not
+	// used.
+	Allowlist *ProviderAllowlist
 	// Log records the detail of a failed lookup; nil logs nothing.
 	Log *zap.Logger
 }
@@ -84,6 +88,9 @@ func (e *LaunchEgress) Endpoints(ctx context.Context, p sqlc.Provider) ([]runtim
 	private := e.OrgPrivate
 	if isInstallProvider(p.OrganizationID) {
 		private = e.Private
+	}
+	if e.Allowlist != nil {
+		private = e.Allowlist.For(ctx, isInstallProvider(p.OrganizationID))
 	}
 	return e.resolveHost(ctx, host, port, private)
 }

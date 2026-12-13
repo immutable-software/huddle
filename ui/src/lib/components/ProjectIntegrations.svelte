@@ -40,7 +40,8 @@
 	 * Until the organization installs an integration there is nothing to link;
 	 * the tab says so and who can change that.
 	 */
-	let { projectID, canManage = false }: { projectID: string; canManage?: boolean } = $props();
+	// heading: the section's own "Integrations" heading; off where the page's name is already shown (the project's menu).
+	let { projectID, canManage = false, heading = true }: { projectID: string; canManage?: boolean; heading?: boolean } = $props();
 
 	let loading = $state(true);
 	// The storage class list for a form's x-options pickers: the project's own route; a text input when it fails.
@@ -168,8 +169,8 @@
 	}
 </script>
 
-<section class="integrations" aria-labelledby="pint-heading">
-	<h3 id="pint-heading">Integrations</h3>
+<section class="integrations" aria-labelledby={heading ? 'pint-heading' : undefined} aria-label={heading ? undefined : 'Integrations'}>
+	{#if heading}<h3 id="pint-heading">Integrations</h3>{/if}
 	<p class="lede">
 		The repositories, channels and other resources this project uses from its organization's integrations.
 		{#if canManage}Link one to let this project's agents use it; unlinking stops them on their next call.{:else}Only a Project Manager can change them.{/if}

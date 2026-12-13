@@ -136,16 +136,17 @@
 				{orgEmailHref}
 				callback={mcpCallback}
 				onCallbackHandled={onMcpCallbackHandled}
+				heading={false}
 			/>
 			{#if canEdit}
 				<PersonalMcpSwitch scope="project" id={project.id} />
 			{/if}
 		{:else if shown === 'skills'}
-			<ProjectSkills projectID={project.id} canManage={canManageSkills} />
+			<ProjectSkills projectID={project.id} canManage={canManageSkills} heading={false} />
 		{:else if shown === 'profiles'}
-			<ProjectProfiles projectID={project.id} canManage={canManageProfiles} />
+			<ProjectProfiles projectID={project.id} canManage={canManageProfiles} heading={false} />
 		{:else if shown === 'integrations'}
-			<ProjectIntegrations projectID={project.id} canManage={canManageIntegrations} />
+			<ProjectIntegrations projectID={project.id} canManage={canManageIntegrations} heading={false} />
 		{:else if shown === 'instructions'}
 			<ProjectInstructions projectID={project.id} />
 		{:else if shown === 'tokens'}
@@ -158,9 +159,9 @@
 			<DefaultPermissionMode scope={{ tier: 'project', id: project.id }} />
 			<ProjectPermissionRules projectID={project.id} />
 		{:else if shown === 'secrets'}
-			<ProjectSecrets projectID={project.id} />
+			<ProjectSecrets projectID={project.id} heading={false} />
 		{:else if shown === 'network'}
-			<ProjectNetwork projectID={project.id} canEdit={canEditEgress} {isGlobalAdmin} />
+			<ProjectNetwork projectID={project.id} canEdit={canEditEgress} {isGlobalAdmin} heading={false} />
 		{/if}
 	{/key}
 </div>

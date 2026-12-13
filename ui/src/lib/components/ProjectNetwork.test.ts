@@ -531,3 +531,14 @@ describe('ProjectNetwork custom CIDR rules (IMM-2762)', () => {
 		expect(css).toMatch(/\.rule \.button \{\s*min-height: 44px/);
 	});
 });
+
+describe('ProjectNetwork heading (IMM-3312)', () => {
+	it('shows its own heading by default, and with heading={false} leaves it out while the section keeps its name', async () => {
+		const { unmount } = render(ProjectNetwork, { projectID: PROJECT, canEdit: false });
+		expect(await screen.findByRole('heading', { name: 'Network' })).toBeTruthy();
+		unmount();
+		render(ProjectNetwork, { projectID: PROJECT, canEdit: false, heading: false });
+		await screen.findByRole('region', { name: 'Network' });
+		expect(screen.queryByRole('heading', { name: 'Network' })).toBeNull();
+	});
+});

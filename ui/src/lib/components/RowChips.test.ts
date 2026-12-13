@@ -35,6 +35,14 @@ describe('RowChips (IMM-3308)', () => {
 		expect(labels[1].dataset.tone).toBe('gray');
 	});
 
+	it('shows an issue with no link as a plain named chip (IMM-3303)', () => {
+		render(RowChips, { mobile: false, issue: { key: 'IMM-9', url: '' } });
+		const c = screen.getByTestId('issue-chip');
+		expect(c.textContent).toBe('IMM-9');
+		expect(c.getAttribute('href')).toBeNull();
+		expect(c.getAttribute('aria-label')).toBe('Issue IMM-9');
+	});
+
 	it('makes the PR and the issue separate focusable links with names', () => {
 		render(RowChips, { mobile: false, ...all });
 		const links = screen.getAllByRole('link');
