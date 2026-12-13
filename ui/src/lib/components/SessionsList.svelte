@@ -280,7 +280,7 @@
 					{/if}
 				{/snippet}
 				{#snippet chips()}
-					<RowChips offset pr={r.pull_request} {branch} labels={(r as { labels?: { name: string; color?: string }[] }).labels ?? []} />
+					<RowChips offset pr={r.pull_request} {branch} issue={r.linked_issue ? { key: r.linked_issue.key, url: r.linked_issue.url ?? '' } : null} labels={(r as { labels?: { name: string; color?: string }[] }).labels ?? []} />
 				{/snippet}
 				{#snippet trailing()}
 					<span class="when" data-testid="row-time">{formatSince(r.updated_at, now)}</span>

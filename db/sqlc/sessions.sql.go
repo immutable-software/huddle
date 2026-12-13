@@ -2757,6 +2757,62 @@ func (q *Queries) ListSessionParentLinks(ctx context.Context, ids []pgtype.UUID)
 	return items, nil
 }
 
+const listSessionRowData = `-- name: ListSessionRowData :many
+SELECT s.id::uuid AS session_id,
+       COALESCE((
+           SELECT left(m.prompt, 1000)
+           FROM session_messages m
+           WHERE m.session_id = s.id AND m.created_by NOT LIKE 'subagent:%' AND m.prompt <> ''
+           ORDER BY m.n DESC
+           LIMIT 1
+       ), '')::text AS last_message,
+       COALESCE((
+           SELECT array_agg(p.user_id ORDER BY p.is_owner DESC, p.joined_at, p.user_id)
+           FROM (
+               SELECT sp.user_id, (sp.role = 'owner') AS is_owner, sp.joined_at
+               FROM session_participants sp
+               WHERE sp.session_id = s.id AND sp.state = 'joined'
+               ORDER BY (sp.role = 'owner') DESC, sp.joined_at, sp.user_id
+               LIMIT 5
+           ) p
+       ), '{}')::text[] AS participant_ids
+FROM unnest($1::uuid[]) AS s(id)
+`
+
+type ListSessionRowDataRow struct {
+	SessionID      pgtype.UUID
+	LastMessage    string
+	ParticipantIds []string
+}
+
+// What a session list row shows beyond the session itself (IMM-3303): the
+// text of the last message a person sent (not a sub-agent's result card,
+// created_by subagent:...; cut to 1000 characters here, the API trims it
+// further) and the ids of the joined participants, the owner first, then by
+// when they joined, at most 5. One row per id, in one read for a page; the
+// last message is an index range scan back from the end of
+// session_messages_pkey (session_id, n). Scoping is the caller's: it passes
+// the ids of rows it was already allowed to read.
+func (q *Queries) ListSessionRowData(ctx context.Context, ids []pgtype.UUID) ([]ListSessionRowDataRow, error) {
+	rows, err := q.db.Query(ctx, listSessionRowData, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListSessionRowDataRow
+	for rows.Next() {
+		var i ListSessionRowDataRow
+		if err := rows.Scan(&i.SessionID, &i.LastMessage, &i.ParticipantIds); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listSessionsByProject = `-- name: ListSessionsByProject :many
 SELECT sessions.id, sessions.project_id, sessions.created_by, sessions.title, sessions.harness_kind, sessions.provider_id, sessions.provider_name, sessions.model, sessions.status, sessions.summary, sessions.created_at, sessions.updated_at, sessions.generation, sessions.single_reply, sessions.unattended, sessions.idempotency_key, sessions.request_hash, sessions.image_id, sessions.image_reference, sessions.parent_session_id, sessions.parent_tool_call_id, sessions.depth, sessions.subscription_id,
        (lt.ended IS NOT NULL)::boolean AS last_turn_ended, lt.success AS last_turn_success,
