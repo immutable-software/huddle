@@ -3718,12 +3718,12 @@ export interface paths {
         get: operations["view-project-file"];
         /**
          * Replace a file in a project
-         * @description The request body is the new content, streamed as for POST. Needs expected_sha256 (the file is replaced only if it still has that hash, else 409; a missing file is 409 too) or overwrite=true (replaced whatever it holds, created if missing, answering 201 then); with neither it is 422. A directory at the path is 409. A reader sees the old file or the whole new one. Needs ProjectFiles: Patch in the project. 503 when the files broker is not configured or is busy (a busy one sends Retry-After), 408 when an upload stalls, 413 over 25 MiB, 403 when the entry's own permissions refuse, 404 when the project's files are not provisioned.
+         * @description The request body is the new content, streamed as for POST. Needs expected_sha256 (the file is replaced only if it still has that hash, else 409; a missing file is 409 too) or overwrite=true (replaced whatever it holds, created if missing, answering 201 then); with neither it is 422. A directory at the path is 409. A reader sees the old file or the whole new one. Needs ProjectFiles: Patch in the project. 503 when the files broker is not configured or is busy (a busy one sends Retry-After), 408 when an upload stalls, 413 over 25 MiB, 403 when the entry's own permissions refuse, 404 when the project's files are not provisioned. volume=<name> (see the volumes list) writes to that volume instead: 404 unknown, 409 not browsable, 403 "this volume is read-only" when its claim is read-only.
          */
         put: operations["replace-project-file"];
         /**
          * Upload a new file to a project
-         * @description The request body is the file, streamed to the files broker and never held by the API (send a Content-Length, or a chunked body the broker cuts at 25 MiB). Answers 201 with the stored entry and its sha256. Never replaces: an existing file or directory at the path is 409 (use PUT with expected_sha256 or overwrite=true). parents=true creates missing directories. Needs ProjectFiles: Create in the project. 503 when the files broker is not configured or is busy (a busy one sends Retry-After), 408 when an upload stalls, 413 over 25 MiB, 403 when the entry's own permissions refuse, 404 when the project's files are not provisioned.
+         * @description The request body is the file, streamed to the files broker and never held by the API (send a Content-Length, or a chunked body the broker cuts at 25 MiB). Answers 201 with the stored entry and its sha256. Never replaces: an existing file or directory at the path is 409 (use PUT with expected_sha256 or overwrite=true). parents=true creates missing directories. Needs ProjectFiles: Create in the project. 503 when the files broker is not configured or is busy (a busy one sends Retry-After), 408 when an upload stalls, 413 over 25 MiB, 403 when the entry's own permissions refuse, 404 when the project's files are not provisioned. volume=<name> (see the volumes list) writes to that volume instead: 404 unknown, 409 not browsable, 403 "this volume is read-only" when its claim is read-only.
          */
         post: operations["upload-project-file"];
         delete?: never;
@@ -3764,7 +3764,7 @@ export interface paths {
         post?: never;
         /**
          * Delete a file or directory in a project
-         * @description Answers 204. A directory needs recursive=true, even an empty one (409 otherwise); a symlink is unlinked, never followed. A recursive delete can complete partly. Needs ProjectFiles: Delete in the project. 503 when the files broker is not configured or is busy (a busy one sends Retry-After), 408 when an upload stalls, 413 over 25 MiB, 403 when the entry's own permissions refuse, 404 when the project's files are not provisioned.
+         * @description Answers 204. A directory needs recursive=true, even an empty one (409 otherwise); a symlink is unlinked, never followed. A recursive delete can complete partly. Needs ProjectFiles: Delete in the project. 503 when the files broker is not configured or is busy (a busy one sends Retry-After), 408 when an upload stalls, 413 over 25 MiB, 403 when the entry's own permissions refuse, 404 when the project's files are not provisioned. volume=<name> (see the volumes list) writes to that volume instead: 404 unknown, 409 not browsable, 403 "this volume is read-only" when its claim is read-only.
          */
         delete: operations["delete-project-file"];
         options?: never;
@@ -3783,7 +3783,7 @@ export interface paths {
         put?: never;
         /**
          * Make a directory in a project
-         * @description An existing directory is success (200 with its entry); a file or anything else at the path is 409; a missing parent is 404 unless parents=true. Needs ProjectFiles: Create in the project. 503 when the files broker is not configured or is busy (a busy one sends Retry-After), 408 when an upload stalls, 413 over 25 MiB, 403 when the entry's own permissions refuse, 404 when the project's files are not provisioned.
+         * @description An existing directory is success (200 with its entry); a file or anything else at the path is 409; a missing parent is 404 unless parents=true. Needs ProjectFiles: Create in the project. 503 when the files broker is not configured or is busy (a busy one sends Retry-After), 408 when an upload stalls, 413 over 25 MiB, 403 when the entry's own permissions refuse, 404 when the project's files are not provisioned. volume=<name> (see the volumes list) writes to that volume instead: 404 unknown, 409 not browsable, 403 "this volume is read-only" when its claim is read-only.
          */
         post: operations["make-project-directory"];
         delete?: never;
@@ -3803,7 +3803,7 @@ export interface paths {
         put?: never;
         /**
          * Move or rename a file or directory in a project
-         * @description A rename inside the project; answers 204. 409 when to exists and overwrite is not true, when to is a directory, or when a directory would replace a file; 400 for the same path, a path into itself or the root. Needs ProjectFiles: Patch in the project. 503 when the files broker is not configured or is busy (a busy one sends Retry-After), 408 when an upload stalls, 413 over 25 MiB, 403 when the entry's own permissions refuse, 404 when the project's files are not provisioned.
+         * @description A rename inside the project; answers 204. 409 when to exists and overwrite is not true, when to is a directory, or when a directory would replace a file; 400 for the same path, a path into itself or the root. Needs ProjectFiles: Patch in the project. 503 when the files broker is not configured or is busy (a busy one sends Retry-After), 408 when an upload stalls, 413 over 25 MiB, 403 when the entry's own permissions refuse, 404 when the project's files are not provisioned. volume=<name> (see the volumes list) writes to that volume instead: 404 unknown, 409 not browsable, 403 "this volume is read-only" when its claim is read-only.
          */
         post: operations["move-project-file"];
         delete?: never;
@@ -3844,6 +3844,26 @@ export interface paths {
          * @description IMM-2852: a PNG, JPEG, GIF or WebP, scaled to at most w pixels on its longest side (w is 16 to 800, default 800, rounded up to 200, 400 or 800; never enlarged), turned upright by its EXIF orientation, answered as image/jpeg or, when it has transparency, image/png (a GIF is its first frame). The type is decided by the bytes: SVG, AVIF and anything else is 415. Authorization, path rules and headers are those of the content route (the file is opened through the same broker read first; nosniff and the sandbox CSP). 413 for an original over 20 MiB, 422 for a JPEG over 16 million pixels or 64 MiB of planes and (progressive) coefficient buffers worked out from its header, or any other type over 6 million (the headers are read before any pixel, for a WebP every frame's too) or that does not decode, 503 at once when 8 requests already wait for the single decode slot (and after 15 seconds of waiting), 504 when the decode takes over 15 seconds. A decode failure or timeout is remembered for a minute. The answer has an ETag of the file's identity (path, Last-Modified, size) and the width: If-None-Match answers 304. Thumbnails are cached in memory per API process (32 MiB, least recently used); a file that is replaced or moved is a different cache key. Needs ProjectFiles: Read in the project. 503 while the files broker is not configured or is busy or unreachable; 404 for a missing path; 422 when the entry is the wrong kind; 502 when the files service itself fails.
          */
         get: operations["thumb-project-file"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectID}/files/volumes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the volumes the files routes can browse
+         * @description The project files volume (default: true, always browsable) and the project's extra volumes, each with its size, class, access modes, read_only (the claim's access modes are read-only only) and browsable. Only extra volumes of class nfs are browsable, because the files service reaches one export; the others are listed with a reason. Send a name as volume on the files routes (list, stream, content, download, thumb, zip and the write routes); omitted is the project files volume. 502 when the cluster cannot be asked. Needs ProjectFiles: Read in the project.
+         */
+        get: operations["list-project-files-volumes"];
         put?: never;
         post?: never;
         delete?: never;
@@ -7209,6 +7229,28 @@ export interface components {
              * @example https://example.com/errors/example
              */
             type: string;
+        };
+        FilesVolume: {
+            /** @description The claim's access modes, such as ReadWriteMany. */
+            access_modes: string[];
+            /** @description True when the files routes can serve it: the project files volume and extra volumes of class nfs. Naming any other volume is a 409. */
+            browsable: boolean;
+            /** @description The claim's storage class; empty when it asked for none. */
+            class: string;
+            /** @description True for the project files volume, which the files routes serve when volume is omitted. */
+            default: boolean;
+            /** @description The name to send as volume. The project files volume is "files"; an extra volume has its own name. */
+            name: string;
+            /** @description True when the claim's access modes are read-only only (ReadOnlyMany). Writes to it are refused with 403. */
+            read_only: boolean;
+            /** @description Why the volume is not browsable; empty when it is. */
+            reason?: string;
+            /** @description The size the claim asked for, such as 5Gi; empty when the claim does not exist yet. */
+            size: string;
+        };
+        FilesVolumesOutputBody: {
+            /** @description The project files volume first, then the project's extra volumes by name. */
+            volumes: components["schemas"]["FilesVolume"][];
         };
         FloorNamespaceView: {
             /** @description True for the core (a namespace starting huddle-go or proj-, ingress-nginx, cilium-secrets, common-secrets): never grantable, by anyone. */
@@ -19390,6 +19432,8 @@ export interface operations {
     "list-project-files": {
         parameters: {
             query?: {
+                /** @description A volume from the volumes list, resolved to the project's own claim; omitted is the project files volume. 404 for an unknown volume, 409 when it cannot be browsed. */
+                volume?: string;
                 /** @description A directory relative to the project's folder, with no leading or trailing slash; empty is the root. */
                 path?: string;
             };
@@ -19428,6 +19472,8 @@ export interface operations {
     "view-project-file": {
         parameters: {
             query?: {
+                /** @description A volume from the volumes list, resolved to the project's own claim; omitted is the project files volume. 404 for an unknown volume, 409 when it cannot be browsed. */
+                volume?: string;
                 /** @description The file, relative to the project's folder, with no leading or trailing slash. */
                 path?: string;
             };
@@ -19468,6 +19514,8 @@ export interface operations {
     "replace-project-file": {
         parameters: {
             query?: {
+                /** @description A volume from the volumes list, resolved to the project's own claim; omitted is the project files volume. 404 for an unknown volume, 409 when it cannot be browsed. */
+                volume?: string;
                 /** @description The file's path inside the project. */
                 path?: string;
                 /** @description Replace the file whatever it holds, creating it if it is missing. */
@@ -19546,6 +19594,8 @@ export interface operations {
     "upload-project-file": {
         parameters: {
             query?: {
+                /** @description A volume from the volumes list, resolved to the project's own claim; omitted is the project files volume. 404 for an unknown volume, 409 when it cannot be browsed. */
+                volume?: string;
                 /** @description The new file's path inside the project, no leading or trailing slash. */
                 path?: string;
                 /** @description Create missing parent directories; otherwise a missing parent is a 404. */
@@ -19622,6 +19672,8 @@ export interface operations {
     "download-project-file": {
         parameters: {
             query?: {
+                /** @description A volume from the volumes list, resolved to the project's own claim; omitted is the project files volume. 404 for an unknown volume, 409 when it cannot be browsed. */
+                volume?: string;
                 /** @description The file, relative to the project's folder, with no leading or trailing slash. */
                 path?: string;
             };
@@ -19662,6 +19714,8 @@ export interface operations {
     "delete-project-file": {
         parameters: {
             query?: {
+                /** @description A volume from the volumes list, resolved to the project's own claim; omitted is the project files volume. 404 for an unknown volume, 409 when it cannot be browsed. */
+                volume?: string;
                 /** @description The file or directory to delete. */
                 path?: string;
                 /** @description Needed for a directory, even an empty one (409 without it). A partly failed recursive delete may leave part of the tree gone. */
@@ -19700,6 +19754,8 @@ export interface operations {
     "make-project-directory": {
         parameters: {
             query?: {
+                /** @description A volume from the volumes list, resolved to the project's own claim; omitted is the project files volume. 404 for an unknown volume, 409 when it cannot be browsed. */
+                volume?: string;
                 /** @description The directory's path inside the project. */
                 path?: string;
                 /** @description Create missing parent directories too. */
@@ -19740,6 +19796,8 @@ export interface operations {
     "move-project-file": {
         parameters: {
             query?: {
+                /** @description A volume from the volumes list, resolved to the project's own claim; omitted is the project files volume. 404 for an unknown volume, 409 when it cannot be browsed. */
+                volume?: string;
                 /** @description The path to move. */
                 from?: string;
                 /** @description Where it goes; its parent must exist. */
@@ -19780,6 +19838,8 @@ export interface operations {
     "stream-project-files": {
         parameters: {
             query?: {
+                /** @description A volume from the volumes list, resolved to the project's own claim; omitted is the project files volume. 404 for an unknown volume, 409 when it cannot be browsed. */
+                volume?: string;
                 /** @description A directory relative to the project's folder, with no leading or trailing slash; empty is the root. */
                 path?: string;
             };
@@ -19818,6 +19878,8 @@ export interface operations {
     "thumb-project-file": {
         parameters: {
             query?: {
+                /** @description A volume from the volumes list; omitted is the project files volume. */
+                volume?: string;
                 /** @description The image, relative to the project's folder, with no leading or trailing slash. */
                 path?: string;
                 /** @description The longest side of the thumbnail in pixels, rounded up to 200, 400 or 800 (so at most three variants of a file exist); an image smaller than that is not enlarged. */
@@ -19855,9 +19917,46 @@ export interface operations {
             };
         };
     };
+    "list-project-files-volumes": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The organization a project slug in the path is resolved in, by id or slug. Without it, a project token's own organization, else the signed-in caller's only one (400 when there is more than one). A project id works without it; an id outside the named organization is not found. A project token should not send it. */
+                "Huddle-Organization"?: string;
+            };
+            path: {
+                /** @description The project's id or its slug. */
+                projectID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilesVolumesOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "zip-project-files": {
         parameters: {
             query?: {
+                /** @description A volume from the volumes list, resolved to the project's own claim; omitted is the project files volume. 404 for an unknown volume, 409 when it cannot be browsed. */
+                volume?: string;
                 /** @description A file or directory, relative to the project's folder, with no leading or trailing slash; repeat the parameter for several (at most 100). A lone dot is the whole project. A directory is included with everything below it. */
                 path?: string[] | null;
             };
@@ -19894,6 +19993,8 @@ export interface operations {
     "zip-project-files-preflight": {
         parameters: {
             query?: {
+                /** @description A volume from the volumes list, resolved to the project's own claim; omitted is the project files volume. 404 for an unknown volume, 409 when it cannot be browsed. */
+                volume?: string;
                 /** @description A file or directory, relative to the project's folder, with no leading or trailing slash; repeat the parameter for several (at most 100). A lone dot is the whole project. A directory is included with everything below it. */
                 path?: string[] | null;
             };

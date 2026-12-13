@@ -40,6 +40,7 @@ const ProjectFilesStreamPath = ProjectFilesPath + "/stream"
 // StreamProjectFilesInput is the request of GET .../files/stream.
 type StreamProjectFilesInput struct {
 	ProjectID string `path:"projectID" doc:"The project's id or its slug."`
+	Volume    string `query:"volume" required:"false" doc:"A volume from the volumes list, resolved to the project's own claim; omitted is the project files volume. 404 for an unknown volume, 409 when it cannot be browsed."`
 	Path      string `query:"path" required:"false" doc:"A directory relative to the project's folder, with no leading or trailing slash; empty is the root."`
 }
 
@@ -50,7 +51,7 @@ func (a *ProjectFilesAPI) StreamFiles(ctx context.Context, in *StreamProjectFile
 	}
 	// The first listing is read before the stream opens, so a missing path,
 	// a busy broker or a bad path is a plain error status, as for the list route.
-	first, err := a.ListFiles(ctx, &ListProjectFilesInput{ProjectID: in.ProjectID, Path: in.Path})
+	first, err := a.ListFiles(ctx, &ListProjectFilesInput{ProjectID: in.ProjectID, Volume: in.Volume, Path: in.Path})
 	if err != nil {
 		return nil, err
 	}
@@ -148,7 +149,7 @@ func (a *ProjectFilesAPI) serveFilesStream(ctx context.Context, w io.Writer, flu
 			}
 			flush()
 		case <-pt.C:
-			out, err := a.ListFiles(ctx, &ListProjectFilesInput{ProjectID: in.ProjectID, Path: in.Path})
+			out, err := a.ListFiles(ctx, &ListProjectFilesInput{ProjectID: in.ProjectID, Volume: in.Volume, Path: in.Path})
 			if err != nil {
 				var he huma.StatusError
 				if errors.As(err, &he) && he.GetStatus() == http.StatusNotFound {

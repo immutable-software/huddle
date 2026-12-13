@@ -22,6 +22,35 @@ import (
 // name is built.
 func ProjectFolder(projectID string) string { return "project-" + projectID + "-files" }
 
+// VolumeFolder is the directory of a project's extra volume under the export
+// root: the csi-driver-nfs layout for the PVC project-<id>-vol-<name>
+// (volumes.ExtraClaim), served only when the volume's class is nfs (IMM-3316).
+func VolumeFolder(projectID, name string) string { return "project-" + projectID + "-vol-" + name }
+
+// VolumeKey is the project key a request names an extra volume with:
+// <project id>~<volume name>. The plain project id keeps meaning the project
+// files volume. The key is the only place the volume reaches the broker.
+func VolumeKey(projectID, name string) string { return projectID + "~" + name }
+
+// volumeNameRe is a DNS label of at most 14 characters (volumes.ValidVolumeName).
+var volumeNameRe = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]{0,12}[a-z0-9])?$`)
+
+// FolderOf maps a project key to its folder under the export root: a
+// project id is project-<id>-files, <id>~<name> is project-<id>-vol-<name>.
+func FolderOf(key string) (string, error) {
+	id, vol, isVol := strings.Cut(key, "~")
+	if !projectIDRe.MatchString(id) {
+		return "", ErrBadProject
+	}
+	if !isVol {
+		return ProjectFolder(id), nil
+	}
+	if !volumeNameRe.MatchString(vol) {
+		return "", ErrBadProject
+	}
+	return VolumeFolder(id, vol), nil
+}
+
 // projectIDRe is a lowercase UUID, the shape of the API's project ids (and
 // of the id inside volumes.FilesClaim).
 var projectIDRe = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
@@ -188,13 +217,14 @@ func openNB(r *os.Root, p string, dir bool) (*os.File, error) {
 // project opens the project's folder, confined to the export root. It never
 // creates the folder.
 func (s *Store) project(id string) (*os.Root, error) {
-	if !projectIDRe.MatchString(id) {
-		return nil, ErrBadProject
+	folder, err := FolderOf(id)
+	if err != nil {
+		return nil, err
 	}
 	if err := s.fault("project"); err != nil {
 		return nil, mapErr(err)
 	}
-	r, err := s.root.OpenRoot(ProjectFolder(id))
+	r, err := s.root.OpenRoot(folder)
 	if err != nil {
 		return nil, mapErr(err)
 	}

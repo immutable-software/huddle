@@ -192,9 +192,21 @@ The Files tab (`ui/src/lib/components/ProjectFiles.svelte`) drives the write and
 - **Errors**: 403 (no permission), 404, 409, 413, 422 and 503 each have their own sentence; a 503 uses `Retry-After` when sent and the failed upload offers Retry. The UI does not know the caller's role, so the write actions are always shown and a caller without the permission is told by the 403.
 - **Accessibility**: dialogs are `role="dialog"` with `aria-modal`, labelled by their title, move focus in, trap Tab, close on Escape, return focus, and make the rest of the page inert. Targets are at least 44px, including at 375px, where the row's checkbox sits beside the name and the actions wrap under it.
 
-## Browsing other volumes (IMM-3316, design only, not built)
+## Browsing other volumes (IMM-3316, built: option 2)
 
-Status: blocked on a platform decision. The files API cannot reach a volume other than the project files volume with changes the API can make.
+Status: built as option 2 below (option 3's API shape, backend 2). Option 1 (a per-volume broker pod) is the owner's decision and is not built; the API shape does not change when it is.
+
+What is built.
+
+- `GET /api/v1/projects/{id}/files/volumes` lists the project files volume (`files`, `default`) and the project's extra volumes: `name`, `size`, `class`, `access_modes`, `read_only`, `default`, `browsable` and, when not browsable, a `reason`. It reads the same claim list as the storage view (`volumes.StorageInspector`); no new Kubernetes call, RBAC or pod.
+- `volume=<name>` on the files routes (list, stream, content, download, thumb, zip and its preflight, upload, replace, mkdir, move, delete). Omitted is the project files volume, unchanged. The API resolves the name only against the project's own claims (`server/filesvolumes.go`), never a claim name from the caller: an unknown name is 404, a volume that is not browsable is 409 with the reason, a write to a `read_only` volume is 403 `this volume is read-only` (refused before the broker is called), and `volume=files` is the default volume.
+- Browsable means the project files volume, and extra volumes whose class is `nfs` and that are Bound, which csi-driver-nfs puts under the broker's `/data` export as `project-<id>-vol-<name>` (`volumes.ExtraClaim`), beside `project-<id>-files`. A `longhorn` volume is listed and marked not browsable. An extra volume named `files` is not browsable (the name is the default volume's).
+- To the broker the volume is part of the project key: `<project id>~<volume name>` (`broker.VolumeKey`, `broker.FolderOf`) in the `/v1/projects/{project}` path. A plain id is `project-<id>-files`; the key maps to `project-<id>-vol-<name>`, the name checked as a DNS label of at most 14 characters, and the confinement of `os.Root` and the path rules are unchanged. Project ensure and delete take a plain id only, so a volume folder is never created or removed by the files API.
+- `read_only` comes from the claim's access modes only (ReadOnlyMany alone). The broker's mount is read-write, so the API is the only thing that holds a read-only volume: an agent pod that mounts the claim read-write is not stopped by it. No project volume setting declares read-only today, so there is nothing else to read.
+
+The design as it was written follows.
+
+Status (at the design): blocked on a platform decision for options 1 and 3. The files API cannot reach a volume other than the project files volume with changes the API can make.
 
 Why. The broker pod mounts exactly one claim, the static NFS export `huddle-files-root` at `/data`, and serves `project-<id>-files` folders beneath it. A project's extra volumes (`project-<id>-vol-<name>`, `volumes/extra.go`) and a session's `session-<id>-repos` claim are separate PVCs. They appear under `/data` only when their class is `nfs` and csi-driver-nfs puts them under the same export; a `longhorn` volume (the default for extras, often ReadWriteOnce) is not there at all. A pod cannot gain a volume at runtime, the files guard policy admits exactly one claim on the broker, and the API has no RBAC to create pods that mount claims. This is the same constraint as "Files broker rework" in `docs/adr/0004-organization-integrations.md`.
 
@@ -204,4 +216,4 @@ Options.
 2. Mount the nfs-class extras through the existing broker (no K8s change). Add `volume=<name>` to the files routes; the API resolves it to `project-<id>-vol-<name>` only for a claim the project owns, and the broker (new `ProjectFolder`-style helper) serves that folder. Covers `nfs` volumes only; `longhorn` volumes would be listed but not browsable. Read-only could come only from the claim's access modes, not a mount, because the broker's mount is read-write. Cheap, partial.
 3. Both: ship 2 now behind the same API shape (`volume` parameter, `GET .../files/volumes` listing name, size, class, access_modes, read_only, default), and swap the backend for 1 later with no API change.
 
-API shape for any option (not built): `GET /api/v1/projects/{id}/files/volumes` and an optional `volume` query parameter on every `/files/*` route, resolved server side from the project's own claims (never a caller-supplied claim name), a write to a read-only volume answered 403 with a message, path validation unchanged.
+API shape for any option (built for option 2): `GET /api/v1/projects/{id}/files/volumes` and an optional `volume` query parameter on every `/files/*` route, resolved server side from the project's own claims (never a caller-supplied claim name), a write to a read-only volume answered 403 with a message, path validation unchanged.

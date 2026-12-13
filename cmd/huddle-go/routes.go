@@ -218,6 +218,8 @@ type deps struct {
 	// is nil when the files broker is not configured, and every route then
 	// answers 503.
 	filesWrite *server.FilesWriteAPI
+	// filesVolumes lists the volumes the files routes can browse (IMM-3316).
+	filesVolumes *server.FilesVolumesAPI
 	// log is where handlers log; nil logs nothing.
 	log *zap.Logger
 	// runtime is the harness runtime driver HUDDLE_RUNTIME_DRIVER selects.
@@ -318,6 +320,7 @@ func registerRoutes(router *server.Router, d deps) error {
 		{d.images != nil, func() error { return registerHarnessImages(router, d.images) }},
 		{d.resourceCeiling != nil, func() error { return registerResourceCeiling(router, d.resourceCeiling) }},
 		{d.projectFiles != nil, func() error { return registerProjectFilesRead(router, d.projectFiles, d.sessions) }},
+		{d.filesVolumes != nil, func() error { return registerFilesVolumes(router, d.filesVolumes) }},
 		{d.projectFiles != nil, func() error { return registerProjectFileLink(router, d.projectFiles) }},
 		{d.projectFiles != nil, func() error { return registerProjectFileView(router, d.projectFiles) }},
 		{d.users != nil, func() error { return registerUsers(router, d.users) }},
