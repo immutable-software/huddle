@@ -33,9 +33,9 @@
 	import { acquireSessions, newSessionAsk, releaseSessions } from '$lib/sessionsStore.svelte';
 	import { tabActivity, tabTitle } from '$lib/tabTitle';
 	import { invitationsIn } from '$lib/invitations';
-	import { isMultiOrg, organizationHref, projectEditHref, projectFilesHref, projectPageHref, type ProjectPage } from '$lib/routing';
+	import { isMultiOrg, organizationHref, projectEditHref, projectPageHref, type ProjectPage } from '$lib/routing';
 	import { forgetLastSession, readLastSession, writeLastSession } from '$lib/lastSession';
-	import { legacyFilesLink, newSessionHref, NEW_PARAM, PROJECT_PARAM, selectedSessionID, selectedTab, sessionHref, sessionTabHref } from '$lib/sessions';
+	import { filesAt, newSessionHref, NEW_PARAM, PROJECT_PARAM, selectedSessionID, selectedTab, sessionHref, sessionTabHref } from '$lib/sessions';
 	import { userDirectory } from '$lib/userDirectory.svelte';
 	import { orgSelection } from '$lib/orgSelection.svelte';
 	import { takeSignInReturn } from '$lib/signInReturn';
@@ -239,14 +239,6 @@
 		});
 	});
 
-	// An old session Files URL, /?session=<id>&tab=files[&path=][&file=] (IMM-2557), moves to the project's Files tab (IMM-2779):
-	// file links never name a session. The folder and file go across; the project is known once the session's row is.
-	$effect(() => {
-		const link = legacyFilesLink(page.url.searchParams);
-		const slug = targetOf(selectedID)?.projectSlug;
-		if (link && slug) untrack(() => void goto(projectFilesHref({ slug, organization_slug: targetOf(selectedID)?.organization }, link), { replaceState: true }));
-	});
-
 	// A session of another organization switches the selected organization to it (IMM-2599).
 	$effect(() => {
 		const slug = target?.organization;
@@ -334,7 +326,9 @@
 	// tabs, so the page draws no bar of its own once the session is open.
 	const ctrlNow = (): SessionController | null => ctrl;
 	const merged = $derived(phone && !!barTarget && ctrlNow()?.session?.id === selectedID);
-	const tabHref = (t: ProjectPage) => (t === 'files' ? projectFilesHref({ slug: barTarget!.projectSlug, organization_slug: barTarget!.organization }) : withFilterParams(sessionTabHref(selectedID, t === 'participants' ? 'participants' : 'chat'), page.url.searchParams));
+	const tabHref = (t: ProjectPage) => withFilterParams(sessionTabHref(selectedID, t === 'participants' ? 'participants' : t === 'files' ? 'files' : 'chat'), page.url.searchParams);
+	// The Files tab's folder and file links stay in the session (IMM-3286), keeping the list's filters.
+	const filesLink = (at: { path?: string; file?: string }) => withFilterParams(sessionTabHref(selectedID, 'files', at), page.url.searchParams);
 
 	// The tab title says whether the open session is working or waiting (IMM-2577), from its row in the list.
 	const title = $derived(tabTitle(tabActivity(selectedID ? sessions.rowOf(selectedID) : null), undefined, invitationsIn(sessions.invitations, orgSelection.selectedID).length));
@@ -574,6 +568,8 @@
 					{me}
 					onrenamed={refreshLists}
 					{tab}
+					filesAt={filesAt(page.url.searchParams)}
+					filesHref={filesLink}
 					bind:ctrl
 					bind:participants
 				/>

@@ -37,7 +37,8 @@
 		slug,
 		organization,
 		path = '',
-		file = ''
+		file = '',
+		hrefOf
 	}: {
 		projectID: string;
 		/** The project's slug: every folder and file link is `/projects/<slug>?tab=files...` (projectFilesHref, IMM-2779). */
@@ -50,6 +51,8 @@
 		 * link), whose folder then wins over `path`, or a bare name in `path`'s folder (the older form).
 		 */
 		file?: string;
+		/** Where a folder or a file links (IMM-3286); the session's Files tab links its own URL. Default: the project's Files page. */
+		hrefOf?: (at: { path?: string; file?: string }) => string;
 	} = $props();
 
 	type State =
@@ -77,10 +80,11 @@
 	const crumbs = $derived(folderCrumbs(dir));
 
 	/** The link to a folder of this tab ('' is the root, the tab's own path). */
-	const folderHref = (p: string) => projectFilesHref({ slug, organization_slug: organization }, { path: p });
+	const linkTo = (at: { path?: string; file?: string }) => (hrefOf ? hrefOf(at) : projectFilesHref({ slug, organization_slug: organization }, at));
+	const folderHref = (p: string) => linkTo({ path: p });
 
 	/** The link to the viewer of a file: its folder's link plus the file's name. */
-	const fileHref = (folder: string, name: string) => projectFilesHref({ slug, organization_slug: organization }, { path: folder, file: joinPath(folder, name) });
+	const fileHref = (folder: string, name: string) => linkTo({ path: folder, file: joinPath(folder, name) });
 	const viewing = $derived(target ? target.name : '');
 
 	/** The folder the ready list on screen is of: a reload of the same folder keeps the list (IMM-2563). */
