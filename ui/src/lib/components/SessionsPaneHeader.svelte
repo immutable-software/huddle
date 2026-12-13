@@ -33,7 +33,7 @@
 	 *   glyph or the count shows the panel (the old Sessions page's smart filter, TupleFilter: state, organization,
 	 *   project, model, updated), and clicking again hides it. Each change is one history entry in the URL.
 	 * - View options is a down-arrow menu: the sort (in the URL; the choice is also remembered per user as the default),
-	 *   the details each row shows on its second line (remembered per user), and Select items, which puts a checkbox on
+	 *   the details each row shows on its second line (remembered per user), Group by date (IMM-3130, remembered too), and Select items, which puts a checkbox on
 	 *   each row and shows the bar of bulk actions (BulkActions: Stop, Cancel turn and Delete, the per-session actions
 	 *   that exist).
 	 *
@@ -288,6 +288,8 @@
 					{#each ROW_FIELDS as f (f)}
 						<button type="button" role="menuitemcheckbox" aria-checked={sessionViewOptions.has(f)} onclick={() => sessionViewOptions.toggle(f)}><span class="tick" aria-hidden="true">{sessionViewOptions.has(f) ? '✓' : ''}</span>{ROW_FIELD_LABELS[f]}</button>
 					{/each}
+					<hr />
+					<button type="button" role="menuitemcheckbox" aria-checked={sessionViewOptions.groupByDate()} onclick={() => sessionViewOptions.toggleGroupByDate()}><span class="tick" aria-hidden="true">{sessionViewOptions.groupByDate() ? '✓' : ''}</span>Group by date</button>
 					<hr />
 					<button type="button" role="menuitemcheckbox" aria-checked={selection.on} onclick={toggleSelect}><span class="tick" aria-hidden="true">{selection.on ? '✓' : ''}</span>Select items</button>
 				</div>
