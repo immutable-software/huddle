@@ -92,3 +92,32 @@ func TestEgressProxyChartSwitches(t *testing.T) {
 		t.Errorf("default egress rules = %d, want 2 (DNS, the internet) with no private CIDRs", n)
 	}
 }
+
+// IMM-3318: with the proxy on the API gets its address and the shared key from
+// the same Secret the proxy reads; with it off the API has neither and dials
+// providers directly. Either way the two retired private-CIDR variables are
+// gone: the allowlist is an install-admin setting now.
+func TestEgressProxyChartWiresTheAPI(t *testing.T) {
+	appRequireHelm(t)
+	for _, e := range appEnvs {
+		off := string(appTemplate(t, e))
+		on := string(appTemplate(t, e, "--set", "egressProxy.enabled=true"))
+		for name, out := range map[string]string{"off": off, "on": on} {
+			for _, gone := range []string{"HUDDLE_PROVIDER_PRIVATE_CIDRS", "HUDDLE_ORG_PROVIDER_PRIVATE_CIDRS"} {
+				if strings.Contains(out, gone) {
+					t.Errorf("%s (proxy %s): %s must no longer render", e.name, name, gone)
+				}
+			}
+		}
+		if strings.Contains(off, "HUDDLE_EGRESS_PROXY_URL") || strings.Contains(off, "HUDDLE_EGRESS_PROXY_KEY") {
+			t.Errorf("%s: the API must not get proxy settings while the proxy is off", e.name)
+		}
+		objs := appParse(t, e.name, []byte(on))
+		api := fmt.Sprint(objs["apps/v1 Deployment "+e.namespace+"/huddle-go-api"])
+		for _, w := range []string{"HUDDLE_EGRESS_PROXY_URL", "http://huddle-egress-proxy." + e.namespace + ".svc.cluster.local:3128", "HUDDLE_EGRESS_PROXY_KEY", "huddle-go-egress-proxy"} {
+			if !strings.Contains(api, w) {
+				t.Errorf("%s: API Deployment lacks %q with the proxy on", e.name, w)
+			}
+		}
+	}
+}

@@ -9314,6 +9314,36 @@
         ],
         "type": "object"
       },
+      "ProviderPrivateCIDRsBody": {
+        "additionalProperties": false,
+        "properties": {
+          "install_cidrs": {
+            "description": "Private networks an install provider's base URL may point into, as CIDRs such as 192.168.77.11/32. Empty refuses every non-public address.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "organization_cidrs": {
+            "description": "The same for an organization's providers. Empty (the default) refuses every non-public address.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "install_cidrs",
+          "organization_cidrs"
+        ],
+        "type": "object"
+      },
       "PutProjectBuiltinMCPToolsInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -10813,6 +10843,34 @@
           "secret",
           "created"
         ],
+        "type": "object"
+      },
+      "SetProviderPrivateCIDRsInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "install_cidrs": {
+            "description": "Omitted or empty clears the install providers' list.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 64,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "organization_cidrs": {
+            "description": "Omitted or empty clears the organization providers' list.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 64,
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
         "type": "object"
       },
       "SetResourceCeilingInputBody": {
@@ -15423,6 +15481,80 @@
           }
         },
         "summary": "Set the install-wide default provider and model",
+        "tags": [
+          "admin",
+          "providers"
+        ]
+      }
+    },
+    "/api/v1/admin/provider-private-cidrs": {
+      "get": {
+        "description": "The non-public networks a provider's base URL may point into: install_cidrs for install providers, organization_cidrs for an organization's. An empty list refuses every non-public address. Needs InstallProviders: Read (global Admin; an install token may hold it, a project token and an organization token are refused).",
+        "operationId": "get-provider-private-cidrs",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderPrivateCIDRsBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Read the private provider allowlist",
+        "tags": [
+          "admin",
+          "providers"
+        ]
+      },
+      "put": {
+        "description": "Replaces both lists; an omitted or empty one clears it. Every entry must be a CIDR (192.168.77.11/32); 0.0.0.0/0 and any range containing loopback, link-local, the cloud metadata addresses, the unspecified address or multicast space is 422, as is more than 64 entries. The API checks a provider URL against it and the egress proxy enforces it. Needs InstallProviders: Patch (global Admin).",
+        "operationId": "set-provider-private-cidrs",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetProviderPrivateCIDRsInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderPrivateCIDRsBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Set the private provider allowlist",
         "tags": [
           "admin",
           "providers"

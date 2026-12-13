@@ -746,3 +746,30 @@ func TestEmptySessionsOrRepoClassIsRefused(t *testing.T) {
 		}
 	}
 }
+
+// TestEgressProxyConfig (IMM-3318): the proxy is off by default, and a URL
+// needs a valid address and a key of at least MinEgressProxyKeyBytes.
+func TestEgressProxyConfig(t *testing.T) {
+	clearEnv(t, EgressProxyURLKey, EgressProxyKeyKey)
+	if cfg := mustLoad(t); cfg.EgressProxyURL != "" || cfg.EgressProxyKey != "" {
+		t.Errorf("default = %+v, want the proxy off", cfg)
+	}
+	// A key with no URL is harmless.
+	t.Setenv("HUDDLE_EGRESS_PROXY_KEY", "short")
+	mustLoad(t)
+	for _, bad := range []string{"huddle-egress-proxy:3128", "ftp://x:3128", "http://u:p@x:3128"} {
+		t.Setenv("HUDDLE_EGRESS_PROXY_URL", bad)
+		if _, err := load(t); err == nil {
+			t.Errorf("%q accepted", bad)
+		}
+	}
+	t.Setenv("HUDDLE_EGRESS_PROXY_URL", "http://huddle-egress-proxy.huddle.svc.cluster.local:3128")
+	if _, err := load(t); err == nil {
+		t.Error("a short key was accepted")
+	}
+	t.Setenv("HUDDLE_EGRESS_PROXY_KEY", " 0123456789abcdef0123456789abcdef\n")
+	cfg := mustLoad(t)
+	if cfg.EgressProxyURL == "" || cfg.EgressProxyKey != "0123456789abcdef0123456789abcdef" {
+		t.Errorf("cfg = %+v", cfg)
+	}
+}

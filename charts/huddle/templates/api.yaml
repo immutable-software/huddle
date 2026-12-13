@@ -128,8 +128,12 @@ spec:
             - { name: HUDDLE_RUNTIME_KUBERNETES_APISERVER_EGRESS, value: {{ printf "%s/32:6443" $hostIP | quote }} }
             # The cluster's own ranges; a custom CIDR rule may never open them. agents-policy's floorCIDRs must agree.
             - { name: HUDDLE_RUNTIME_KUBERNETES_EGRESS_FLOOR_CIDRS, value: {{ printf "%s,%s" $a.egressFloorCIDRs $nodes | quote }} }
-            - { name: HUDDLE_PROVIDER_PRIVATE_CIDRS, value: {{ printf "%s/32" $provider | quote }} }
-            - { name: HUDDLE_ORG_PROVIDER_PRIVATE_CIDRS, value: {{ printf "%s/32" $provider | quote }} }
+            {{- if .Values.egressProxy.enabled }}
+            # Every provider request the API makes goes through the egress proxy (IMM-3318).
+            - { name: HUDDLE_EGRESS_PROXY_URL, value: {{ printf "http://huddle-egress-proxy.%s.svc.cluster.local:%v" $ns .Values.egressProxy.port | quote }} }
+            - name: HUDDLE_EGRESS_PROXY_KEY
+              valueFrom: { secretKeyRef: { name: {{ $s.egressProxy.name }}, key: key } }
+            {{- end }}
             - { name: HUDDLE_ATTACHMENT_ORIGINS, value: {{ $origins | quote }} }
             - { name: HUDDLE_ATTACHMENT_PRIVATE_CIDRS, value: {{ $a.attachmentPrivateCIDRs | quote }} }
             - { name: HUDDLE_PERSONAL_ORG_BACKFILL, value: {{ $a.personalOrgBackfill | quote }} }

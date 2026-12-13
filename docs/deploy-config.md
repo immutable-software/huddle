@@ -101,6 +101,16 @@ Application's `helm.valuesObject` (`docs/install.md` lists them). The catalog
 image list is `catalogImages` and the harness CLI image is `harnessCli.image` in
 `charts/huddle/values.yaml`; `publish-charts` bakes in their digests.
 
+The private provider allowlist is not a deploy-time value (IMM-3318): the
+networks a provider's base URL may point into are an install-admin setting
+(Settings, Providers, "Private provider networks"). `HUDDLE_PROVIDER_PRIVATE_CIDRS`
+and `HUDDLE_ORG_PROVIDER_PRIVATE_CIDRS` are retired and no longer rendered by the
+chart; if either is still set on the API it seeds a never-set list once at
+startup, is logged as deprecated, and is ignored afterwards. With
+`egressProxy.enabled` the chart also gives the API `HUDDLE_EGRESS_PROXY_URL` and
+`HUDDLE_EGRESS_PROXY_KEY` (the `secrets.egressProxy` Secret), and every provider
+request the API makes goes through the proxy (`docs/egress-proxy.md`).
+
 ## Woodpecker repo secrets
 
 Create each with the events in the last column, never `pull_request` (a fork's pull

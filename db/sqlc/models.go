@@ -125,6 +125,8 @@ type InstallSetting struct {
 	ResourceCeilingMemoryLimit   pgtype.Text
 	ResourceCeilingMemoryRequest pgtype.Text
 	ResourceCeilingCpuLimit      pgtype.Text
+	ProviderPrivateCidrs         []string
+	OrgProviderPrivateCidrs      []string
 }
 
 type InstanceAuditEvent struct {

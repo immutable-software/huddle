@@ -760,6 +760,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/provider-private-cidrs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read the private provider allowlist
+         * @description The non-public networks a provider's base URL may point into: install_cidrs for install providers, organization_cidrs for an organization's. An empty list refuses every non-public address. Needs InstallProviders: Read (global Admin; an install token may hold it, a project token and an organization token are refused).
+         */
+        get: operations["get-provider-private-cidrs"];
+        /**
+         * Set the private provider allowlist
+         * @description Replaces both lists; an omitted or empty one clears it. Every entry must be a CIDR (192.168.77.11/32); 0.0.0.0/0 and any range containing loopback, link-local, the cloud metadata addresses, the unspecified address or multicast space is 422, as is more than 64 entries. The API checks a provider URL against it and the egress proxy enforces it. Needs InstallProviders: Patch (global Admin).
+         */
+        put: operations["set-provider-private-cidrs"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/providers": {
         parameters: {
             query?: never;
@@ -9319,6 +9343,12 @@ export interface components {
             /** Format: date-time */
             updated_at: string;
         };
+        ProviderPrivateCIDRsBody: {
+            /** @description Private networks an install provider's base URL may point into, as CIDRs such as 192.168.77.11/32. Empty refuses every non-public address. */
+            install_cidrs: string[] | null;
+            /** @description The same for an organization's providers. Empty (the default) refuses every non-public address. */
+            organization_cidrs: string[] | null;
+        };
         PutProjectBuiltinMCPToolsInputBody: {
             /** @description true: every tool of the server (removes the stored selection). false: only the tools in tools. */
             all: boolean;
@@ -9911,6 +9941,12 @@ export interface components {
             created: boolean;
             /** @description The secret as stored. Never its value. */
             secret: components["schemas"]["ProjectSecret"];
+        };
+        SetProviderPrivateCIDRsInputBody: {
+            /** @description Omitted or empty clears the install providers' list. */
+            install_cidrs?: string[] | null;
+            /** @description Omitted or empty clears the organization providers' list. */
+            organization_cidrs?: string[] | null;
         };
         SetResourceCeilingInputBody: {
             /** @description Omitted or empty clears the ceiling for cpu limit. */
@@ -12442,6 +12478,68 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["InstallDefault"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-provider-private-cidrs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProviderPrivateCIDRsBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "set-provider-private-cidrs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetProviderPrivateCIDRsInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProviderPrivateCIDRsBody"];
                 };
             };
             /** @description Error */

@@ -3288,6 +3288,24 @@ export async function setResourceCeiling(client: ApiClient = createApiClient(), 
 	return { memory_limit: data.memory_limit, memory_request: data.memory_request, cpu_limit: data.cpu_limit };
 }
 
+/** The private provider allowlist (IMM-3318): the non-public networks a provider's base URL may point into. */
+export type ProviderPrivateCIDRs = { install_cidrs: string[]; organization_cidrs: string[] };
+export const ADMIN_PROVIDER_PRIVATE_CIDRS_PATH = '/api/v1/admin/provider-private-cidrs' satisfies keyof paths;
+
+/** Read the allowlist: GET /api/v1/admin/provider-private-cidrs (InstallProviders: Read, the global Admin; 403 for anyone else). */
+export async function getProviderPrivateCIDRs(client: ApiClient = createApiClient()): Promise<ProviderPrivateCIDRs> {
+	const { data, error, response } = await client.GET(ADMIN_PROVIDER_PRIVATE_CIDRS_PATH);
+	if (!response.ok || !data) throw new ApiError(response.status, `GET ${ADMIN_PROVIDER_PRIVATE_CIDRS_PATH}`, asProblem(error));
+	return { install_cidrs: data.install_cidrs ?? [], organization_cidrs: data.organization_cidrs ?? [] };
+}
+
+/** Set the allowlist: PUT /api/v1/admin/provider-private-cidrs. Replaces both lists. 422 for a bad CIDR, 0.0.0.0/0, loopback, link-local or metadata. */
+export async function setProviderPrivateCIDRs(client: ApiClient = createApiClient(), input: ProviderPrivateCIDRs): Promise<ProviderPrivateCIDRs> {
+	const { data, error, response } = await client.PUT(ADMIN_PROVIDER_PRIVATE_CIDRS_PATH, { body: input });
+	if (!response.ok || !data) throw new ApiError(response.status, `PUT ${ADMIN_PROVIDER_PRIVATE_CIDRS_PATH}`, asProblem(error));
+	return { install_cidrs: data.install_cidrs ?? [], organization_cidrs: data.organization_cidrs ?? [] };
+}
+
 /** The catalog's changes, newest first, at most 100: GET /api/v1/admin/images/audit-events. */
 export async function listHarnessImageAudit(client: ApiClient = createApiClient()): Promise<InstanceAuditEvent[]> {
 	const { data, error, response } = await client.GET(ADMIN_IMAGES_AUDIT_PATH);

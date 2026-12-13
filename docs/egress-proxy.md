@@ -1,6 +1,6 @@
 # Provider egress proxy
 
-`cmd/huddle-egress-proxy` and the `egressproxy` package (IMM-3317, part of IMM-2985). Phase 1 of three: the proxy exists in the `huddle` chart but is off by default (`egressProxy.enabled: false`), and nothing sends traffic through it yet. The API's provider fetches move onto it, with the private allowlist as an install-admin setting, in IMM-3318; harness egress to private providers and the removal of `HUDDLE_PROVIDER_IP` and the `/32:9100` pin follow in IMM-3319.
+`cmd/huddle-egress-proxy` and the `egressproxy` package (IMM-3317, part of IMM-2985). Phase 1 built the proxy, off by default (`egressProxy.enabled: false`). Phase 2 (IMM-3318) sends the API's own provider requests through it and moves the private allowlist into an install-admin setting; see "The API's provider requests" below. Harness egress to private providers and the removal of `HUDDLE_PROVIDER_IP` and the `/32:9100` pin follow in IMM-3319.
 
 ## Why
 
@@ -26,11 +26,11 @@ A forward proxy: `CONNECT host:port` for HTTPS and an absolute-URI request for p
 - `Deployment huddle-egress-proxy` (image `huddle-go-egress-proxy@<digest>`, built by the `build-egress-proxy` step from `deploy/egress-proxy.Dockerfile`, filled into `egressProxy.image.digest` by `scripts/publish-charts.sh`), uid 10001, read-only root, all capabilities dropped, no ServiceAccount token, requests 25m CPU and 32Mi.
 - `Service huddle-egress-proxy` on port 3128: `huddle-egress-proxy.<namespace>.svc.cluster.local:3128`.
 - `NetworkPolicy huddle-egress-proxy`. Ingress: TCP 3128 from the API pods in this namespace and from pods labelled `app.kubernetes.io/component=harness` in the agents namespace. Egress: cluster DNS; `0.0.0.0/0` and `::/0` excepting the private, CGNAT, link-local, loopback and multicast blocks, the control host and the nodes; and each CIDR in `egressProxy.privateCIDRs` (empty by default, so the public internet only). The proxy's own check enforces the same, so a bug in one layer is not enough.
-- The key is Secret `huddle-go-egress-proxy` (name in `secrets.egressProxy.name`), key `key`, at least 32 bytes, shared with the API (IMM-3318 reads the same Secret). Like every secret in these charts it is created outside the chart; until it exists the pod stays in `CreateContainerConfigError`, which is why the chart ships disabled.
+- The key is Secret `huddle-go-egress-proxy` (name in `secrets.egressProxy.name`), key `key`, at least 32 bytes, shared with the API: with `egressProxy.enabled` the API Deployment reads the same Secret key as `HUDDLE_EGRESS_PROXY_KEY` and gets `HUDDLE_EGRESS_PROXY_URL` (`http://huddle-egress-proxy.<namespace>.svc.cluster.local:<port>`). Like every secret in these charts it is created outside the chart; until it exists the pod stays in `CreateContainerConfigError`, which is why the chart ships disabled.
 
 ### Enabling it
 
-Create the Secret in the app namespace first, then switch the chart on (IMM-3318 turns it on for the API):
+Create the Secret in the app namespace first, then switch the chart on (this turns the proxy on for the API too):
 
 ```sh
 kubectl -n <app-namespace> create secret generic huddle-go-egress-proxy --from-literal=key="$(openssl rand -base64 48)"
@@ -40,6 +40,23 @@ kubectl -n <app-namespace> create secret generic huddle-go-egress-proxy --from-l
 The CI kind install leaves it disabled.
 
 `egressProxy.clusterCIDRs` (default `10.0.0.0/8,10.96.0.0/12,172.16.0.0/12`) feeds `HUDDLE_EGRESS_PROXY_DENY_CIDRS`: set it to the install's real Service and pod ranges. The nodes and control host come from the existing `nodeCIDRs` and `hostIP` values.
+
+## The API's provider requests (IMM-3318)
+
+With `HUDDLE_EGRESS_PROXY_URL` and `HUDDLE_EGRESS_PROXY_KEY` set (the chart does this when `egressProxy.enabled`), every provider HTTP request the API makes itself leaves through the proxy: the models listing, the model capability and context window lookups, and any test call (they all use `ProviderAPI.clientFor`). With them unset the API dials directly, behind the same address check as before, so the proxy can be merged and left off.
+
+- **Transport.** An `http.Transport` with `Proxy` set to the Service URL. An HTTPS provider opens a `CONNECT` tunnel and the token goes on the CONNECT (`GetProxyConnectHeader`); a plain HTTP provider is sent as an absolute-URI request with `Proxy-Authorization: Bearer <token>`. The token is minted per request (per tunnel for HTTPS), valid for one minute, naming exactly the destination `host:port` and the private allowlist of the provider's tier (install providers get the install list, an organization's the organization list, so a request can never use the other tier's). The proxy URL is plain http inside the cluster: the token is short lived and names one destination.
+- **The API check stays.** Before a request is sent the API checks the destination with the same rule the direct dialer applies: a literal address, or every address the name resolves to (looked up fully qualified, as the proxy does), must be public or inside the allowlist; otherwise the request is refused (502, "the provider's address is not allowed") and never reaches the proxy. It is defence in depth, using the database allowlist: the proxy resolves again and enforces the token's list and its own deny ranges, so a name that changes between the two lookups is still stopped by the proxy.
+- **Direct mode.** With the proxy off the dialer's `Control` hook checks the address actually connected to, as before.
+- **Fail closed.** A failed read of the allowlist counts as an empty list.
+
+### The private provider allowlist
+
+An install-admin setting (`install_settings.provider_private_cidrs` for install providers, `org_provider_private_cidrs` for an organization's; migration `000133`), edited under Settings, Providers, "Private provider networks", or with `GET`/`PUT /api/v1/admin/provider-private-cidrs` (body `{install_cidrs, organization_cidrs}`; `InstallProviders: Read` and `Patch`, so the global Admin or an install token holding them; every other token is refused). The PUT replaces both lists. Each entry must be a CIDR; the server refuses (422) `0.0.0.0/0` and `::/0`, any range that contains loopback, link-local (169.254.0.0/16 and fe80::/10, the metadata address 169.254.169.254 included), `fd00:ec2::/32`, the unspecified range or multicast space, an IPv4-mapped range, and more than 64 entries. Replicas cache it for five seconds; the replica that took a change applies it at once.
+
+`HUDDLE_PROVIDER_PRIVATE_CIDRS` and `HUDDLE_ORG_PROVIDER_PRIVATE_CIDRS` are retired. At startup, a list that was never set (NULL, not merely empty) is seeded once from them, a warning says they are deprecated, and from then on they are ignored; a list an admin has set, even to empty, is never overwritten. A value that does not validate is logged and not imported. The chart no longer sets them: an install that relied on the chart's `providerIP` for them must add the network in the UI after deploying.
+
+The allowlist also feeds per-launch harness egress (`LaunchEgress`); the harness side otherwise stays as it is until IMM-3319.
 
 ## Details worth knowing
 
@@ -72,8 +89,8 @@ This repo's CNI is Cilium. Cilium may not match pod or node IPs against `ipBlock
 
 ## Tests
 
-`egressproxy/token_test.go` (sign, verify, expiry, tamper, wrong key, malformed claims), `egressproxy/proxy_test.go` (metadata, loopback, cluster ranges, a name resolving to a private IP, mixed answers, IPv4-mapped, NAT64 and 6to4 forms, decimal and octal literals, a CONNECT to an unlisted port or host, an allowlisted private range passing, no second lookup, redirects not followed), and the chart tests in `chart_egressproxy_test.go`.
+`egressproxy/token_test.go` (sign, verify, expiry, tamper, wrong key, malformed claims), `server/providerproxy_test.go` (the transport uses the proxy with a token `egressproxy.Verify` accepts, for HTTP and HTTPS, and goes direct when it is off; a provider URL at a cluster, loopback or metadata range is refused before the proxy), `server/providerallowlist_test.go` (validation, the routes' handlers, the one-time env seed, fail closed), `egressproxy/proxy_test.go` (metadata, loopback, cluster ranges, a name resolving to a private IP, mixed answers, IPv4-mapped, NAT64 and 6to4 forms, decimal and octal literals, a CONNECT to an unlisted port or host, an allowlisted private range passing, no second lookup, redirects not followed), and the chart tests in `chart_egressproxy_test.go`.
 
 ## Not yet
 
-Cilium deny rules that make the node, control host and cluster-range refusal a baseline the API cannot loosen are homelab work (IMM-3139). Until IMM-3318 and IMM-3319 land, the API and the harnesses still dial providers directly.
+Cilium deny rules that make the node, control host and cluster-range refusal a baseline the API cannot loosen are homelab work (IMM-3139). Until IMM-3319 lands the harnesses still dial providers directly.

@@ -170,6 +170,12 @@ func checkAPIRunsTheKubernetesDriverAndHub(t *testing.T, d deployEnv) {
 		// types-set-by-pipeline (IMM-3053) and the harness CLI image's
 		// @sha256:set-by-pipeline (IMM-3086) are placeholders the pipeline
 		// renders; the settings refuse them as they stand.
+		// HUDDLE_EGRESS_PROXY_URL is set with the proxy on, and then needs
+		// the key, which comes from a Secret this loader does not read
+		// (IMM-3318); the chart tests cover the pair.
+		if k == settings.Env(settings.EgressProxyURLKey) {
+			continue
+		}
 		if strings.HasPrefix(k, settings.EnvPrefix+"_") && !strings.Contains(v, "$(") && v != "types-set-by-pipeline" && !strings.HasSuffix(v, "@sha256:set-by-pipeline") {
 			t.Setenv(k, v)
 		}

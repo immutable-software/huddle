@@ -259,6 +259,9 @@ const (
 	// AdminResourceCeilingPath reads and sets the most a profile or workflow
 	// step may raise a pod's resources to (IMM-3094).
 	AdminResourceCeilingPath = APIPrefix + "/admin/resource-ceiling"
+	// AdminProviderPrivateCIDRsPath reads and sets the private provider
+	// allowlist (IMM-3318).
+	AdminProviderPrivateCIDRsPath = APIPrefix + "/admin/provider-private-cidrs"
 	// ProjectAuditEventsPath lists the changes to a project's secrets and
 	// egress (IMM-2461).
 	ProjectAuditEventsPath = ProjectPath + "/audit-events"

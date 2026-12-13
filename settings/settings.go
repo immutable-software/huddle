@@ -265,7 +265,21 @@ const (
 	// llama-swap address without opening it to every organization. Empty
 	// (the default) refuses every non-public address for organization
 	// providers. Environment HUDDLE_ORG_PROVIDER_PRIVATE_CIDRS.
+	//
+	// Deprecated (IMM-3318): both lists are install-admin settings in the
+	// database now. The environment values are read only to seed an empty
+	// setting once at startup, then ignored.
 	OrgProviderPrivateCIDRsKey = "org_provider_private_cidrs"
+	// EgressProxyURLKey is the provider egress proxy's address (IMM-3318),
+	// such as http://huddle-egress-proxy.<namespace>.svc.cluster.local:3128.
+	// Empty (the default) leaves the API dialing providers directly, behind
+	// its own URL check. Environment HUDDLE_EGRESS_PROXY_URL.
+	EgressProxyURLKey = "egress_proxy_url"
+	// EgressProxyKeyKey is the key the API signs the proxy's tokens with, the
+	// same Secret value the proxy verifies with (at least
+	// egressproxy.MinKeyLen bytes). Read from HUDDLE_EGRESS_PROXY_KEY only,
+	// never a flag; required when the URL is set.
+	EgressProxyKeyKey = "egress_proxy_key"
 	// FilesBrokerURLKey is the base URL of the files broker (huddle-files,
 	// IMM-2425), http or https. Empty disables the broker: project create
 	// and delete skip it and the files routes have nothing to talk to.
@@ -311,6 +325,10 @@ const DefaultInviteEmailFrom = "rik@immutablesoftware.dev"
 // refuses to start with a shorter one too.
 const MinFilesTokenBytes = 32
 
+// MinEgressProxyKeyBytes is the shortest egress proxy key accepted
+// (egressproxy.MinKeyLen; the proxy refuses a shorter one too).
+const MinEgressProxyKeyBytes = 32
+
 // CoreKeys are the settings core declares.
 var CoreKeys = []string{
 	AddrKey, LogLevelKey, RedisAddrKey, RedisPasswordKey, DatabaseDSNKey, AdminSubKey,
@@ -324,14 +342,14 @@ var AppKeys = []string{
 	KubeHubNamespaceKey, KubeHubPodLabelsKey, KubeHubPortKey, KubeEnvKey, KubeMemoryRequestKey, KubePreferredNodesKey, HubListenAddrKey, HubAdvertiseAddrKey,
 	KubeProviderEgressKey, KubePrivateProviderEgressKey, KubeAPIServerEgressKey, KubeEgressFloorCIDRsKey, KubeStartDeadlineKey, KubeLaunchEgressKey,
 	KubeEgressDiscoveryKey, LabClaudeImageKey, LabClaudeCommandKey, PermissionTimeoutKey, SessionsChildRetentionKey, AttachmentOriginsKey,
-	AttachmentPrivateCIDRsKey, ProviderPrivateCIDRsKey, OrgProviderPrivateCIDRsKey, FilesBrokerURLKey, FilesTokenKey,
+	AttachmentPrivateCIDRsKey, ProviderPrivateCIDRsKey, OrgProviderPrivateCIDRsKey, FilesBrokerURLKey, FilesTokenKey, EgressProxyURLKey, EgressProxyKeyKey,
 	MCPOAuthCallbackURLKey, PersonalOrgBackfillKey,
 	PublicURLKey, InviteEmailFromKey, SESRegionKey, SESAccessKeyIDKey, SESSecretAccessKeyKey,
 	SessionsReposRetentionKey,
 }
 
 // Secrets are the keys read from the environment only: no flag.
-var Secrets = []string{RedisPasswordKey, GoogleClientSecretKey, CredentialsKeyKey, FilesTokenKey, SESAccessKeyIDKey, SESSecretAccessKeyKey}
+var Secrets = []string{RedisPasswordKey, GoogleClientSecretKey, CredentialsKeyKey, FilesTokenKey, EgressProxyKeyKey, SESAccessKeyIDKey, SESSecretAccessKeyKey}
 
 // DefaultKubeImageRepo is the Claude SDK harness image repository (built by
 // IMM-2086), the first of one image per SDK.
@@ -513,6 +531,10 @@ type Config struct {
 	SESRegion          string
 	SESAccessKeyID     string
 	SESSecretAccessKey string
+	// EgressProxyURL is the provider egress proxy's URL; empty dials providers
+	// directly. EgressProxyKey signs its tokens, trimmed. Never log it.
+	EgressProxyURL string
+	EgressProxyKey string
 	// FilesBrokerURL is the files broker's base URL; empty disables it.
 	FilesBrokerURL string
 	// FilesToken is the broker's bearer token, trimmed. Never log it.
@@ -601,14 +623,17 @@ func (st *Set) Declare(i *app.Installer) error {
 		{SessionsChildRetentionKey, d.SessionsChildRetention.String(), "how long an ended (stopped or failed) sub-agent session is kept before it is deleted, as a Go duration; 0 keeps them"},
 		{AttachmentOriginsKey, d.AttachmentOrigins, "origins message attachments may be fetched from, comma separated"},
 		{AttachmentPrivateCIDRsKey, d.AttachmentPrivateCIDRs, "private networks an attachment fetch may connect into, comma separated CIDRs"},
-		{ProviderPrivateCIDRsKey, d.ProviderPrivateCIDRs, "private networks an install provider's base URL may point into, comma separated CIDRs"},
-		{OrgProviderPrivateCIDRsKey, d.OrgProviderPrivateCIDRs, "private networks an organization provider's base URL may point into, comma separated CIDRs"},
+		{ProviderPrivateCIDRsKey, d.ProviderPrivateCIDRs, "DEPRECATED (IMM-3318), read once to seed the install-admin setting, then ignored: private networks an install provider's base URL may point into, comma separated CIDRs"},
+		{OrgProviderPrivateCIDRsKey, d.OrgProviderPrivateCIDRs, "DEPRECATED (IMM-3318), read once to seed the install-admin setting, then ignored: private networks an organization provider's base URL may point into, comma separated CIDRs"},
 	} {
 		if err := i.String(def.key, def.val, def.help); err != nil {
 			return err
 		}
 	}
 	if err := i.String(FilesBrokerURLKey, d.FilesBrokerURL, "base URL of the files broker (http or https); empty disables project files"); err != nil {
+		return err
+	}
+	if err := i.String(EgressProxyURLKey, d.EgressProxyURL, "address of the provider egress proxy (http://host:port); the API sends every provider request through it; empty dials providers directly"); err != nil {
 		return err
 	}
 	if err := i.String(MCPOAuthCallbackURLKey, d.MCPOAuthCallbackURL, "public url of the MCP OAuth callback (https://<host>/api/v1/mcp/oauth/callback); empty disables connecting MCP servers"); err != nil {
@@ -633,6 +658,9 @@ func (st *Set) Declare(i *app.Installer) error {
 		return err
 	}
 	if err := i.Secret(FilesTokenKey); err != nil {
+		return err
+	}
+	if err := i.Secret(EgressProxyKeyKey); err != nil {
 		return err
 	}
 	st.s = i.Settings()
@@ -689,6 +717,8 @@ func (st *Set) Load() (Config, error) {
 		MCPOAuthCallbackURL:       strings.TrimSpace(s.String(MCPOAuthCallbackURLKey)),
 		FilesBrokerURL:            strings.TrimSpace(s.String(FilesBrokerURLKey)),
 		FilesToken:                strings.TrimSpace(s.String(FilesTokenKey)),
+		EgressProxyURL:            strings.TrimSpace(s.String(EgressProxyURLKey)),
+		EgressProxyKey:            strings.TrimSpace(s.String(EgressProxyKeyKey)),
 		PublicURL:                 strings.TrimRight(strings.TrimSpace(s.String(PublicURLKey)), "/"),
 		InviteEmailFrom:           strings.TrimSpace(s.String(InviteEmailFromKey)),
 		SESRegion:                 strings.TrimSpace(s.String(SESRegionKey)),
@@ -769,6 +799,15 @@ func (cfg *Config) validate() error {
 		u, err := url.Parse(cfg.PublicURL)
 		if err != nil || u.Host == "" || u.User != nil || (u.Scheme != "http" && u.Scheme != "https") || u.RawQuery != "" || u.Fragment != "" {
 			return fmt.Errorf("load config: %s is not an http or https URL with a host and no query", Env(PublicURLKey))
+		}
+	}
+	if cfg.EgressProxyURL != "" {
+		u, err := url.Parse(cfg.EgressProxyURL)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.User != nil {
+			return fmt.Errorf("load config: %s is not an http or https URL with a host and no user info", Env(EgressProxyURLKey))
+		}
+		if len(cfg.EgressProxyKey) < MinEgressProxyKeyBytes {
+			return fmt.Errorf("load config: %s is set, so %s must hold at least %d bytes", Env(EgressProxyURLKey), Env(EgressProxyKeyKey), MinEgressProxyKeyBytes)
 		}
 	}
 	if cfg.FilesBrokerURL != "" {
