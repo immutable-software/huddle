@@ -95,6 +95,18 @@ func IsOutOfMemory(err error) bool {
 	return strings.Contains(s, "OOMKilled") && !strings.Contains(s, "failed: init ")
 }
 
+// IsEvicted reports whether err says the kubelet evicted the harness's pod
+// (the kube driver words it "... pod failed: Evicted: ...", IMM-3133).
+func IsEvicted(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "pod failed: Evicted")
+}
+
+// IsPreempted reports whether err says the scheduler preempted the harness's
+// pod to place a higher-priority one (IMM-3133).
+func IsPreempted(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "pod failed: Preempted")
+}
+
 // ErrInfraKilled marks a harness exit the cluster caused rather than the
 // agent or a person (IMM-3202): the pod was evicted, its container was
 // OOM-killed or SIGKILLed (exit 137) with no stop asked for, or the pod was

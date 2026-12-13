@@ -23,8 +23,7 @@
 	});
 </script>
 
-<section aria-labelledby="org-projects">
-	<h2 id="org-projects">Projects</h2>
+<section aria-label="Projects">
 	{#if limit}
 		<p class="limit" class:full={atLimit} data-testid="project-limit">
 			{limit.project_count} of {limit.project_limit} projects{#if atLimit}. New projects are refused until one is deleted or the install Admin raises the limit.{/if}

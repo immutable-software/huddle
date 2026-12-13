@@ -1883,7 +1883,17 @@ it as its own `ConversationSummary`: `prompts` is called `messages`, and
 ended before its turn completed, `lost`, `run_cap` and `no_hello`
 (IMM-2201), `out_of_memory` (IMM-2619: the harness's container was killed at its
 memory limit, `OOMKilled`; the summary's `errors` say the agent ran out of
-memory), and `deadline` on rows stored before IMM-2201).
+memory), `evicted` and `preempted` (IMM-3133: the kubelet evicted the harness's
+pod, usually for node memory pressure, or the scheduler preempted it, and the
+session could not be resumed: a single-reply sub-agent, or a pod lost before
+Hello; the summary's `errors` and a notice say why, e.g. "its node ran out of
+memory (it was using 3.4 GiB against a 512 MiB request)", and a dispatched
+child's error result to its parent says the pod was evicted and its work is
+lost; a resumable session keeps `infra_killed`), and `deadline` on rows stored
+before IMM-2201). A dispatched child that ends abnormally for any other reason
+also gets a `subagent_ended` notice. The kube driver's `harness pod failed:`
+reason is never empty: it falls back to the containers' waiting or terminated
+reasons, the pod's message and conditions, and the pod's latest events.
 
 **Startup.** `serve` starts the API after the hub; starting first marks every
 session a previous server left `running` as `interrupted` (or `failed`

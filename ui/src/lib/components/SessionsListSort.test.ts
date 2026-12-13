@@ -109,7 +109,7 @@ describe('the list across organizations', () => {
 	});
 
 	it('crops the one line with an ellipsis', async () => {
-		const text = await (await import('node:fs/promises')).readFile('src/lib/components/SessionsList.svelte', 'utf8');
+		const text = await (await import('node:fs/promises')).readFile('src/lib/components/SessionRow.svelte', 'utf8');
 		const line = /\.line1 \{([^}]*)\}/.exec(text)![1];
 		expect(line).toMatch(/white-space: nowrap;/);
 		expect(line).toMatch(/text-overflow: ellipsis;/);

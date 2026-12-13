@@ -36,7 +36,7 @@ export function orgTabs(org: Pick<Organization, 'id' | 'slug'>, me: Me | null): 
 	const base = organizationHref(org);
 	const href = (k: OrgTabKey) => (SEGMENT[k] ? `${base}/${SEGMENT[k]}` : base);
 	const tabs: OrgTab[] = [
-		{ key: 'details', label: 'Details', href: href('details') },
+		{ key: 'details', label: 'General', href: href('details') },
 		{ key: 'projects', label: 'Projects', href: href('projects') }
 	];
 	if (providerAccess(me).canRead(org.id)) tabs.push({ key: 'providers', label: 'Providers', href: href('providers') });
@@ -45,7 +45,7 @@ export function orgTabs(org: Pick<Organization, 'id' | 'slug'>, me: Me | null): 
 	// Organizations: Patch (a test in index.test.ts pins that).
 	if (organizationAccess(me).canRename(org.id)) tabs.push({ key: 'email', label: 'Email', href: href('email') });
 	// The MCP servers tab needs OrganizationMCPServers: Read (IMM-2745), held by the same roles as Organizations: Patch.
-	if (organizationAccess(me).canManageMcp(org.id)) tabs.push({ key: 'mcp', label: 'MCP servers', href: href('mcp') });
+	if (organizationAccess(me).canManageMcp(org.id)) tabs.push({ key: 'mcp', label: 'MCP Servers', href: href('mcp') });
 	// The Skills tab needs OrganizationSkills: Read (IMM-2880), held by the same roles as Organizations: Patch.
 	if (organizationAccess(me).canManageSkills(org.id)) tabs.push({ key: 'skills', label: 'Skills', href: href('skills') });
 	// The Profiles tab needs OrganizationProfiles: Read (IMM-2894), held by the same roles as OrganizationSkills.
