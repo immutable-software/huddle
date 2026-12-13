@@ -24,7 +24,7 @@
 		pr?: SessionPullRequest | null;
 		/** The branch name, copied on a click (the row has no repository of its own). */
 		branch?: string;
-		/** The linked issue: its key and an https link. */
+		/** The linked issue: its key and an https link; with no link (url empty) the chip is the key alone. */
 		issue?: { key: string; url: string } | null;
 		/** The labels of the session (IMM-3301) with the name of their colour token (blue, green, ...). */
 		labels?: readonly { name: string; color?: string }[];
@@ -37,8 +37,9 @@
 	const TONES = ['blue', 'green', 'amber', 'purple', 'teal', 'pink', 'gray', 'red', 'orange'];
 	const tone = (c?: string) => (c && TONES.includes(c) ? c : 'gray');
 	const issueSafe = $derived(!!issue && /^https:\/\/[^/\s]+\/\S*$/.test(issue.url));
+	const issueShown = $derived(!!issue && (issueSafe || issue.url === ''));
 	const prSafe = $derived(!!pr && /^https:\/\/github\.com\/[^/\s]+\/[^/\s]+\/pull\/\d+$/.test(pr.url));
-	const count = $derived((prSafe ? 1 : 0) + (branch ? 1 : 0) + (issueSafe ? 1 : 0) + labels.length);
+	const count = $derived((prSafe ? 1 : 0) + (branch ? 1 : 0) + (issueShown ? 1 : 0) + labels.length);
 
 	let root = $state<HTMLElement>();
 	let fanned = $state(false);
@@ -108,8 +109,14 @@
 					<button type="button" class="chip branch" data-testid="row-branch" title={branch} aria-label="Branch {branch}, copy the name" onclick={copy}>{copied ? 'Copied' : branch}</button>
 				</span>
 			{/if}
-			{#if issue && issueSafe}
-				<span class="item" data-kind="issue"><a class="chip issue" data-testid="issue-chip" href={issue.url} target="_blank" rel="noopener noreferrer" title="Issue {issue.key}">{issue.key}</a></span>
+			{#if issue && issueShown}
+				<span class="item" data-kind="issue">
+					{#if issueSafe}
+						<a class="chip issue" data-testid="issue-chip" href={issue.url} target="_blank" rel="noopener noreferrer" title="Issue {issue.key}">{issue.key}</a>
+					{:else}
+						<span class="chip issue" data-testid="issue-chip" role="img" aria-label="Issue {issue.key}" title="Issue {issue.key}">{issue.key}</span>
+					{/if}
+				</span>
 			{/if}
 			{#each labels as l (l.name)}
 				<span class="item" data-kind="label"><span class="chip label" data-testid="label-chip" data-tone={tone(l.color)} title="Label {l.name}">{l.name}</span></span>

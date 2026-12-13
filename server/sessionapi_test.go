@@ -70,6 +70,9 @@ type memConvDB struct {
 	// branches are the stored branches (IMM-2952); failBranches fails the read.
 	branches     map[pgtype.UUID]string
 	failBranches bool
+	// rowDataReads counts ListSessionRowData calls and failRowData fails them (IMM-3303).
+	rowDataReads int
+	failRowData  bool
 	// pullRequests are what ListSessionPullRequests answers by session (IMM-2954).
 	pullRequests map[pgtype.UUID]sqlc.ListSessionPullRequestsRow
 	// labels and sessionLabels are the label tables (IMM-3301), see labels_test.go.
