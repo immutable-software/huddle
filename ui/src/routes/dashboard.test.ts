@@ -1106,7 +1106,7 @@ describe('the Files tab in the session view (IMM-3286)', () => {
 
 	it('shows the file browser in place of the stream, keeping the stream mounted and the session on the page', async () => {
 		const thread = await open('&tab=files');
-		expect(await within(thread).findByRole('link', { name: 'docs' })).toBeTruthy();
+		expect(await within(thread).findByRole('link', { name: 'docs (folder)' })).toBeTruthy();
 		expect((within(thread).getByTestId('session-chat') as HTMLElement).hidden).toBe(true);
 		expect(api.listProjectFiles).toHaveBeenCalled();
 		expect(fakeRoute.href).toBe(`https://huddle.test/?session=${C}&tab=files`);
@@ -1117,7 +1117,7 @@ describe('the Files tab in the session view (IMM-3286)', () => {
 		const chat = within(thread).getByTestId('session-chat');
 		expect(api.listProjectFiles).not.toHaveBeenCalled();
 		await fakeRoute.goto(`/?session=${C}&tab=files`);
-		const docs = (await within(thread).findByRole('link', { name: 'docs' })) as HTMLAnchorElement;
+		const docs = (await within(thread).findByRole('link', { name: 'docs (folder)' })) as HTMLAnchorElement;
 		expect(within(document.body).getByRole('region', { name: 'Session' })).toBe(thread);
 		expect(within(thread).getByTestId('session-chat')).toBe(chat);
 		expect(docs.getAttribute('href')).toBe(`/?session=${C}&tab=files&path=docs`);
@@ -1127,7 +1127,7 @@ describe('the Files tab in the session view (IMM-3286)', () => {
 		const thread = await open();
 		const chat = within(thread).getByTestId('session-chat') as HTMLElement;
 		await fakeRoute.goto(`/?session=${C}&tab=files`);
-		await within(thread).findByRole('link', { name: 'docs' });
+		await within(thread).findByRole('link', { name: 'docs (folder)' });
 		expect(chat.hidden).toBe(true);
 		fakeRoute.back();
 		await waitFor(() => expect(chat.hidden).toBe(false));
