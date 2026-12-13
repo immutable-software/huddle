@@ -222,7 +222,7 @@ describe('the tabs (IMM-2779)', () => {
 		expect(within(list).getByRole('link', { name: /docs/ }).getAttribute('href')).toBe('/projects/research?tab=files&path=docs&org=default');
 		expect(within(screen.getByRole('navigation', { name: 'Project' })).getByRole('link', { name: 'Files' }).getAttribute('aria-current')).toBe('page');
 		expect(listSessionPage).not.toHaveBeenCalled();
-		expect(listProjectFiles).toHaveBeenCalledWith(expect.anything(), mine.id, '');
+		expect(listProjectFiles).toHaveBeenCalledWith(expect.anything(), mine.id, '', '');
 	});
 
 	it('keeps Files working for a caller who may not read sessions', async () => {
@@ -245,7 +245,7 @@ describe('the tabs (IMM-2779)', () => {
 		at('research', '?tab=files&path=docs');
 		render(Page);
 		await screen.findByRole('list', { name: 'Files in docs' }, { timeout: 4000 });
-		expect(listProjectFiles).toHaveBeenCalledWith(expect.anything(), mine.id, 'docs');
+		expect(listProjectFiles).toHaveBeenCalledWith(expect.anything(), mine.id, 'docs', '');
 	});
 
 	it('opens a file from the deep link by its path from the root, with its folder\'s Back link', async () => {
