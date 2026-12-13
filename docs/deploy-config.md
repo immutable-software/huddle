@@ -75,19 +75,23 @@ pipeline runs on, so for a rollback run it on the `main` commit of that version
 1. Create the `deploy` branch with the pin paths: it must exist before the
    homelab Applications are changed. It is created from the output of
    `scripts/bump-prod-pins.sh` at the versions prod runs (it holds nothing else).
-2. Generate a key with no passphrase and no use elsewhere:
-   `ssh-keygen -t ed25519 -N '' -C huddle-go-prod-pins -f deploy_key`.
-3. In the repository's *Settings, Deploy keys*, add `deploy_key.pub` with
-   *Allow write access*. A deploy key is scoped to this one repository.
-4. In Woodpecker, add the repo secret `huddle_go_deploy_key` with the contents of
-   `deploy_key`, event `manual` only (never `push` or `pull_request`), then delete
-   the local key files.
-5. Optional: protect `deploy` against force pushes and deletion. Do not require
+2. Use a GitHub App installed on the repository's owner with *Contents: read
+   and write* on this repository (the project's App works; a dedicated App with
+   only that permission, installed on this repository alone, is narrower).
+   The step asks GitHub for a token limited to this one repository and to
+   contents write, whatever else the App may do, and the token expires within
+   an hour. A write deploy key is not used: an organization on GitHub's free
+   plan cannot enable deploy keys.
+3. In Woodpecker, add three repo secrets, event `manual` only (never `push` or
+   `pull_request`): `huddle_go_pins_app_client_id` (the App's client ID),
+   `huddle_go_pins_app_installation_id` (its installation ID on the owner) and
+   `huddle_go_pins_app_key` (the App's private key, the whole PEM).
+4. Optional: protect `deploy` against force pushes and deletion. Do not require
    pull requests on it: the pipeline pushes directly.
 
-The deploy key can push to any branch of this repository, including `main` if
-`main` is not protected by a branch ruleset. Keep main's protection on and
-bypass-free for deploy keys; the step itself only ever pushes `HEAD:deploy`.
+The token can push to any branch of this repository, including `main` if
+`main` is not protected by a branch ruleset. Keep main's protection on, with
+no bypass for the App; the step itself only ever pushes `HEAD:deploy`.
 
 ## Deploy-time values
 
@@ -106,12 +110,15 @@ step runs on a PR).
 | secret | variable | read by | events |
 |---|---|---|---|
 | `huddle_go_registry` | `REGISTRY` (`HUDDLE_REGISTRY`) | `build-api`, `build-ui`, `build-harness-claude`, `build-harness-cli`, `build-files`, `publish-charts` | push |
-| `huddle_go_deploy_key` | `DEPLOY_KEY` | `bump-prod-pins` | manual |
+| `huddle_go_pins_app_client_id` | `PINS_APP_CLIENT_ID` | `bump-prod-pins` | manual |
+| `huddle_go_pins_app_installation_id` | `PINS_APP_INSTALLATION_ID` | `bump-prod-pins` | manual |
+| `huddle_go_pins_app_key` | `PINS_APP_KEY` | `bump-prod-pins` | manual |
 
 Every other secret the old deploy steps read is read by no step now and can be
 deleted in Woodpecker: `huddle_go_host_ip`, `huddle_go_node_cidrs`,
 `huddle_go_provider_ip`, `huddle_go_admin_sub`, `huddle_go_attachment_origins`,
-and the dev and prod deployer and files-deployer tokens. Without the registry
+the dev and prod deployer and files-deployer tokens, and `huddle_go_deploy_key`
+(the write deploy key `bump-prod-pins` used before the App token). Without the registry
 secret a build step stops with `REGISTRY is empty or the placeholder unset`.
 
 ## Session and project volume storage class (IMM-3134)

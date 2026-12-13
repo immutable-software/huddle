@@ -780,10 +780,13 @@ steps:
   # nothing pushed, if a version is not published or was built from another
   # commit. Optional pipeline variables PIN_HUDDLE_VERSION and
   # PIN_PLATFORM_VERSION name exact versions instead (a rollback).
-  # The push credential is a write deploy key for this repository only, repo
-  # secret huddle_go_deploy_key (docs/deploy-config.md, "Deploying prod"). The
-  # push is to `deploy`, never main, and the workflow runs on main only, so
-  # the bump triggers no pipeline.
+  # The push credential is a GitHub App installation token minted per run by
+  # cmd/huddle-pins-token, narrowed to this one repository and contents:
+  # write. It replaced a write deploy key, which an organization on GitHub's
+  # free plan cannot enable. Repo secrets huddle_go_pins_app_client_id,
+  # huddle_go_pins_app_installation_id and huddle_go_pins_app_key, manual only
+  # (docs/deploy-config.md, "Deploying prod"). The push is to `deploy`, never
+  # main, and the workflow runs on main only, so the bump triggers no pipeline.
   - name: bump-prod-pins
     image: registry.registry.svc.cluster.local:5000/ci-mirror/golang:1.26@sha256:5f240956f965ebed294243ca174e775f8357e25d3a7bce8923d69c0909b08f7f
     depends_on: []
@@ -794,30 +797,34 @@ steps:
       kubernetes:
         resources:
           requests:
-            cpu: "50m"
-            memory: 64Mi
-          limits:
-            cpu: "500m"
+            cpu: "100m"
             memory: 256Mi
+          limits:
+            cpu: "2"
+            memory: 1Gi
     environment:
-      DEPLOY_KEY:
-        from_secret: huddle_go_deploy_key
+      PINS_APP_CLIENT_ID:
+        from_secret: huddle_go_pins_app_client_id
+      PINS_APP_INSTALLATION_ID:
+        from_secret: huddle_go_pins_app_installation_id
+      PINS_APP_KEY:
+        from_secret: huddle_go_pins_app_key
+      PINS_REPO: immutable-software/huddle
     commands:
       - |
         set -eu
-        if [ -z "$${DEPLOY_KEY:-}" ]; then
-          echo "bump-prod-pins: repo secret huddle_go_deploy_key is empty or missing: add the write deploy key, manual events only (docs/deploy-config.md, Deploying prod)" >&2
+        # Mint the token (stdlib only, so this compiles in seconds). It lives in
+        # an environment variable that only the credential helper reads, so it
+        # is never part of a URL, a remote or the log.
+        if ! PINS_TOKEN="$$(go run ./cmd/huddle-pins-token)"; then
+          echo "bump-prod-pins: could not mint the push token: check the huddle_go_pins_app_* repo secrets, manual events only (docs/deploy-config.md, Deploying prod)" >&2
           exit 1
         fi
-        install -d -m 700 "$HOME/.ssh"
-        printf '%s\n' "$${DEPLOY_KEY}" > "$HOME/.ssh/deploy_key"
-        chmod 600 "$HOME/.ssh/deploy_key"
-        # GitHub's published ssh-ed25519 host key (api.github.com/meta), so the
-        # push never trusts a key learned on the wire.
-        echo 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' > "$HOME/.ssh/known_hosts"
-        export GIT_SSH_COMMAND="ssh -i $HOME/.ssh/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$HOME/.ssh/known_hosts"
-        if ! git clone --quiet --branch deploy --single-branch git@github.com:immutable-software/huddle.git /tmp/deploy; then
-          echo "bump-prod-pins: could not clone the deploy branch: it must exist and the deploy key must be added to the repository (docs/deploy-config.md, Deploying prod)" >&2
+        export PINS_TOKEN
+        unset PINS_APP_KEY
+        git config --global credential.helper '!f() { echo username=x-access-token; echo "password=$${PINS_TOKEN}"; }; f'
+        if ! git clone --quiet --branch deploy --single-branch https://github.com/immutable-software/huddle.git /tmp/deploy; then
+          echo "bump-prod-pins: could not clone the deploy branch: it must exist and the App must be installed on the repository (docs/deploy-config.md, Deploying prod)" >&2
           exit 1
         fi
         sh scripts/bump-prod-pins.sh /tmp/deploy
