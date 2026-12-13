@@ -8,7 +8,7 @@ import { MAX_IMAGES_PER_MESSAGE, externalImage, resolveImageSource } from '$lib/
  * with marked and then ALWAYS passed through DOMPurify: no raw HTML from the
  * model reaches the DOM unsanitised. External links open in a new tab with
  * rel="noopener noreferrer"; a link to this app's own origin (a relative path such
- * as a project file link, `/projects/<slug>?tab=files&file=...`, IMM-2779) opens in
+ * as a project file link, `/projects/<slug>/files?file=...`, IMM-2779) opens in
  * place, so the router takes it and the reader keeps one tab. DOMPurify drops
  * javascript: and other script URLs from href.
  */

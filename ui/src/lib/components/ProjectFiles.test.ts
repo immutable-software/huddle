@@ -9,6 +9,11 @@ vi.mock('$lib/api', async (importOriginal) => {
 	const original = await importOriginal<typeof import('$lib/api')>();
 	return { ...original, listProjectFiles: vi.fn() };
 });
+// The volume list (IMM-3315) is not under test here: the project files volume alone, so no call goes through fetch.
+vi.mock('$lib/api/storage', async (importOriginal) => {
+	const original = await importOriginal<typeof import('$lib/api/storage')>();
+	return { ...original, listFilesVolumes: vi.fn().mockResolvedValue([{ name: 'files', default: true, browsable: true, read_only: false, class: 'nfs', access_modes: ['ReadWriteMany'], size: '5Gi' }]) };
+});
 const listMock = vi.mocked(listProjectFiles);
 const fetchMock = vi.fn<typeof fetch>();
 vi.stubGlobal('fetch', fetchMock);
@@ -35,9 +40,9 @@ describe('the listing', () => {
 		expect(items).toHaveLength(2);
 		// folder first
 		const folder = within(items[0]).getByRole('link', { name: /docs/ });
-		expect(folder.getAttribute('href')).toBe('/projects/research?tab=files&path=docs');
+		expect(folder.getAttribute('href')).toBe('/projects/research/files?path=docs');
 		const file = within(items[1]).getByRole('link', { name: /^a\.txt/ });
-		expect(file.getAttribute('href')).toBe('/projects/research?tab=files&file=a.txt');
+		expect(file.getAttribute('href')).toBe('/projects/research/files?file=a.txt');
 		expect(file.getAttribute('target')).toBeNull();
 		expect(within(items[1]).getByRole('link', { name: 'Download a.txt' }).getAttribute('href')).toBe('/api/v1/projects/p-1/files/download?path=a.txt');
 		expect(items[1].textContent).toContain('1.5 KB');
@@ -50,8 +55,8 @@ describe('the listing', () => {
 		show({ path: '/docs/a b/' });
 		const list = await screen.findByRole('list', { name: 'Files in docs/a b' });
 		expect(listMock.mock.calls[0][2]).toBe('docs/a b');
-		expect(within(list).getByRole('link', { name: /sub/ }).getAttribute('href')).toBe('/projects/research?tab=files&path=docs%2Fa%20b%2Fsub');
-		expect(within(list).getByRole('link', { name: /^x#\.md/ }).getAttribute('href')).toBe('/projects/research?tab=files&path=docs%2Fa%20b&file=docs%2Fa%20b%2Fx%23.md');
+		expect(within(list).getByRole('link', { name: /sub/ }).getAttribute('href')).toBe('/projects/research/files?path=docs%2Fa%20b%2Fsub');
+		expect(within(list).getByRole('link', { name: /^x#\.md/ }).getAttribute('href')).toBe('/projects/research/files?path=docs%2Fa%20b&file=docs%2Fa%20b%2Fx%23.md');
 	});
 
 	it('does not link a symlink or other entry', async () => {
@@ -74,9 +79,9 @@ describe('links carry the organization (IMM-2779)', () => {
 		listMock.mockResolvedValue({ path: 'docs', truncated: false, entries: [entry('n.md', 'file'), entry('sub', 'dir')] });
 		show({ path: 'docs', organization: 'acme' });
 		const list = await screen.findByRole('list', { name: 'Files in docs' });
-		expect(within(list).getByRole('link', { name: /sub/ }).getAttribute('href')).toBe('/projects/research?tab=files&path=docs%2Fsub&org=acme');
-		expect(within(list).getByRole('link', { name: /^n\.md/ }).getAttribute('href')).toBe('/projects/research?tab=files&path=docs&file=docs%2Fn.md&org=acme');
-		expect(within(screen.getByRole('navigation', { name: 'Folder' })).getAllByRole('link')[0].getAttribute('href')).toBe('/projects/research?tab=files&org=acme');
+		expect(within(list).getByRole('link', { name: /sub/ }).getAttribute('href')).toBe('/projects/research/files?path=docs%2Fsub&org=acme');
+		expect(within(list).getByRole('link', { name: /^n\.md/ }).getAttribute('href')).toBe('/projects/research/files?path=docs&file=docs%2Fn.md&org=acme');
+		expect(within(screen.getByRole('navigation', { name: 'Folder' })).getAllByRole('link')[0].getAttribute('href')).toBe('/projects/research/files?org=acme');
 	});
 });
 
@@ -85,7 +90,7 @@ describe('the viewer route', () => {
 		fetchMock.mockResolvedValue(new Response('hello', { status: 206, headers: { 'Content-Range': 'bytes 0-4/5' } }));
 		show({ path: 'docs', file: 'n.txt' });
 		expect(await screen.findByTitle('Rendered n.txt')).toBeTruthy();
-		expect(screen.getByRole('link', { name: 'Back to docs' }).getAttribute('href')).toBe('/projects/research?tab=files&path=docs');
+		expect(screen.getByRole('link', { name: 'Back to docs' }).getAttribute('href')).toBe('/projects/research/files?path=docs');
 		expect(listMock).not.toHaveBeenCalled();
 		expect(String(fetchMock.mock.calls[0][0])).toBe('/api/v1/projects/p-1/files/content?path=docs%2Fn.txt');
 	});
@@ -93,7 +98,7 @@ describe('the viewer route', () => {
 	it('Back from a file at the root goes to all files', async () => {
 		fetchMock.mockResolvedValue(new Response('x', { status: 200 }));
 		show({ file: 'n.txt' });
-		expect(screen.getByRole('link', { name: 'Back to all files' }).getAttribute('href')).toBe('/projects/research?tab=files');
+		expect(screen.getByRole('link', { name: 'Back to all files' }).getAttribute('href')).toBe('/projects/research/files');
 		await screen.findByTitle('Rendered n.txt');
 	});
 
@@ -120,8 +125,8 @@ describe('the breadcrumb', () => {
 		show({ path: 'a/b' });
 		const nav = screen.getByRole('navigation', { name: 'Folder' });
 		expect(within(nav).getAllByRole('link').map((l) => [l.textContent, l.getAttribute('href')])).toEqual([
-			['All files', '/projects/research?tab=files'],
-			['a', '/projects/research?tab=files&path=a']
+			['All files', '/projects/research/files'],
+			['a', '/projects/research/files?path=a']
 		]);
 		expect(within(nav).getByText('b').getAttribute('aria-current')).toBe('page');
 		await screen.findByText('This folder is empty.');
@@ -164,7 +169,7 @@ describe('the other states', () => {
 		listMock.mockRejectedValue(new ApiError(404, 'GET files'));
 		show({ path: 'gone' });
 		expect((await screen.findByRole('alert')).textContent).toBe('There is no such folder.');
-		expect(screen.getByRole('link', { name: 'Back to all files' }).getAttribute('href')).toBe('/projects/research?tab=files');
+		expect(screen.getByRole('link', { name: 'Back to all files' }).getAttribute('href')).toBe('/projects/research/files');
 	});
 
 	it('403 says the caller has no access', async () => {

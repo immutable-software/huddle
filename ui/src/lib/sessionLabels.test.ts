@@ -5,27 +5,34 @@ import { fakeLabelsApi, label, refused } from '$lib/testing/labelsFixtures';
 // IMM-3302: the labels store of the sessions pane: what it reads, and the optimistic changes with their rollback.
 const bug = label();
 const row = (id: string, labels?: { id: string; name: string; color: string }[]) => ({ id, project: { id: 'p-1' }, labels });
-const page = (rows: Record<string, { id: string; name: string; color: string }[]>) => vi.fn(async () => ({ sessions: Object.entries(rows).map(([id, labels]) => ({ id, labels })) as never, next_cursor: undefined }));
 
 describe('reading labels', () => {
-	it('reads the project catalog and which listed sessions carry which', async () => {
+	it('reads the catalogue of each project once, and takes the chips from the rows', async () => {
 		const api = fakeLabelsApi({ list: vi.fn(async () => [bug]) });
-		const store = new SessionLabels({ api, readSessions: page({ a: [{ id: 'l-1', name: 'bug', color: 'red' }], b: [] }) });
-		await store.sync([row('a'), row('b')]);
+		const store = new SessionLabels({ api });
+		const a = row('a', [{ id: 'l-1', name: 'bug', color: 'red' }]);
+		await store.sync([a, row('b')]);
+		await store.sync([a, row('b'), row('c')]);
+		expect(api.list).toHaveBeenCalledTimes(1);
 		expect(store.projectLabels('p-1')).toEqual([bug]);
-		expect(store.labelsOf(row('a')).map((l) => l.name)).toEqual(['bug']);
+		expect(store.labelsOf(a).map((l) => l.name)).toEqual(['bug']);
 		expect(store.labelsOf(row('b'))).toEqual([]);
 		expect(store.all.map((l) => l.id)).toEqual(['l-1']);
 	});
 
-	it('does not read the sessions of a project with no labels, nor read a settled project twice', async () => {
-		const none = fakeLabelsApi();
-		const read = page({});
-		const store = new SessionLabels({ api: none, readSessions: read });
+	it('reads a catalogue again on load', async () => {
+		const api = fakeLabelsApi();
+		const store = new SessionLabels({ api });
 		await store.sync([row('a')]);
-		await store.sync([row('a')]);
-		expect(read).not.toHaveBeenCalled();
-		expect(none.list).toHaveBeenCalledTimes(1);
+		await store.load('p-1');
+		expect(api.list).toHaveBeenCalledTimes(2);
+	});
+
+	it('shows a change the server accepted until a refresh brings other labels', async () => {
+		const store = new SessionLabels({ api: fakeLabelsApi() });
+		await store.toggle(row('a'), bug, true);
+		expect(store.labelsOf(row('a')).map((l) => l.id)).toEqual(['l-1']);
+		expect(store.labelsOf(row('a', [{ id: 'l-2', name: 'idea', color: 'blue' }])).map((l) => l.id)).toEqual(['l-2']);
 	});
 
 	it('trusts the labels a row already carries', () => {

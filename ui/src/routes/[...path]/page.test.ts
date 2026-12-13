@@ -115,7 +115,7 @@ afterEach(() => {
 //   project root, /files, /history, /conversations  ->  /projects/{slug}
 //   conversations/{id}                              ->  /?session={id}
 //   anything else under a project                   ->  Not found
-const sessionsOf = (p: Project) => `/projects/${p.slug}?org=${p.organization_slug}`;
+const sessionsOf = (p: Project) => `/projects/${p.slug}/sessions?org=${p.organization_slug}`;
 const S1 = 'cccccccc-0000-4000-8000-000000000001';
 
 describe('the old project page redirects (IMM-2554)', () => {

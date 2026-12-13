@@ -61,7 +61,7 @@ describe('Run a workflow', () => {
 		await fireEvent.input(within(dialog).getByLabelText(/Issue id/), { target: { value: 'IMM-7' } });
 		await fireEvent.click(within(dialog).getByRole('button', { name: 'Start run' }));
 		await waitFor(() => expect(runs.start).toHaveBeenCalledWith('w-1', { issue: 'IMM-7' }));
-		await waitFor(() => expect(goto).toHaveBeenCalledWith('/projects/research?tab=workflows&run=r-9&org=acme'));
+		await waitFor(() => expect(goto).toHaveBeenCalledWith('/projects/research/workflows?run=r-9&org=acme'));
 	});
 
 	it('shows a 422 in the server’s words and stays open', async () => {
@@ -91,7 +91,7 @@ describe('the runs list', () => {
 			.mockResolvedValue({ runs: [], nextBefore: undefined });
 		show();
 		const list = await screen.findByRole('list', { name: 'Workflow runs' });
-		expect(within(list).getByRole('link', { name: /Newest/ }).getAttribute('href')).toBe('/projects/research?tab=workflows&run=r-2&org=acme');
+		expect(within(list).getByRole('link', { name: /Newest/ }).getAttribute('href')).toBe('/projects/research/workflows?run=r-2&org=acme');
 		expect(list.textContent).toContain('Started by andrew');
 		await fireEvent.click(screen.getByRole('button', { name: 'Older runs' }));
 		await waitFor(() => expect(runs.page).toHaveBeenLastCalledWith({ before: 'cur1' }));

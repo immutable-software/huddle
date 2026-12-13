@@ -15,8 +15,6 @@ import type { ActivitySession, BackgroundTask } from '$lib/api';
  */
 export type DashboardSession = ActivitySession & {
 	unread?: boolean;
-	/** The project's labels on the session (IMM-3301). The Activity listing does not send them yet: SessionLabels reads them from the project listing, and a row that has them is trusted. */
-	labels?: { id: string; name: string; color: string }[];
 };
 
 /**
@@ -198,19 +196,20 @@ export function selectedTab(q: URLSearchParams): SessionTab {
 }
 
 /** The folder and file a Files tab URL names (`path`, and `file` as a path from the project's root, as in projectFilesHref). */
-export function filesAt(q: URLSearchParams): { path: string; file: string } {
-	return { path: q.get('path') ?? '', file: q.get('file') ?? '' };
+export function filesAt(q: URLSearchParams): { path: string; file: string; volume?: string } {
+	return { path: q.get('path') ?? '', file: q.get('file') ?? '', volume: q.get('volume') ?? undefined };
 }
 
 /**
  * The path of a session's tab (IMM-2557): `/?session=<id>` for Chat, `&tab=participants` for Participants, and
  * `&tab=files[&path=<folder>][&file=<path>]` for Files (IMM-3286).
  */
-export function sessionTabHref(id: string, tab: SessionTab, at: { path?: string; file?: string } = {}): string {
+export function sessionTabHref(id: string, tab: SessionTab, at: { path?: string; file?: string; volume?: string } = {}): string {
 	const base = sessionHref(id);
 	if (!id || tab === 'chat') return base;
 	let h = `${base}&${TAB_PARAM}=${tab}`;
 	if (tab === 'files') {
+		if (at.volume) h += `&volume=${encodeURIComponent(at.volume)}`;
 		if (at.path) h += `&path=${encodeURIComponent(at.path)}`;
 		if (at.file) h += `&file=${encodeURIComponent(at.file)}`;
 	}

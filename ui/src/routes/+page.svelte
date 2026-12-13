@@ -46,6 +46,8 @@
 	import { SessionLabels } from '$lib/sessionLabels.svelte';
 	import SessionsPaneHeader from '$lib/components/SessionsPaneHeader.svelte';
 	import { orderSessions } from '$lib/sessionSort';
+	import { listOrganizationWorkflowRuns, workflowRunsRegistry, type OrganizationWorkflowRun } from '$lib/api/workflowRuns';
+	import { filterRuns } from '$lib/workflowSessionGroups';
 	import { SessionsPaneList, type PaneSpec } from '$lib/sessionsPaneList.svelte';
 	import { sessionSort } from '$lib/sessionSortState.svelte';
 	import { filterRows, parseListFilters, resolveListRefs, withFilterParams, withListFilters } from '$lib/sessionFilters';
@@ -94,7 +96,7 @@
 	/** A session's address with the pane's search, filters and sort kept, so choosing one does not reset the list. */
 	const hrefOf = (id: string) => withFilterParams(sessionHref(id), page.url.searchParams);
 	const selection = new SessionSelection();
-	// The labels of the listed sessions (IMM-3302): read per project, for the chips, the picker and the label filter.
+	// The labels of the listed sessions (IMM-3302): the chips come from the rows; each project's label catalogue is read once, for the picker and the label filter.
 	const sessionLabels = new SessionLabels();
 	$effect(() => {
 		void sessionLabels.sync(allListed);
@@ -103,8 +105,9 @@
 	function refreshLists() {
 		sessions.refresh();
 		pane.refresh();
-		sessionLabels.invalidate();
+		runTick++;
 	}
+	let runTick = $state(0);
 	const bulkPerms = {
 		canStop: (projectID: string, organizationID: string) => canStopSession(me, projectID, organizationID),
 		canDelete: (projectID: string, organizationID: string) => canDeleteSession(me, projectID, organizationID),
@@ -182,6 +185,28 @@
 		me && !refs.pending ? { mine: filters.scope === 'mine', chips: filters.state, orgID: refs.orgID, projectID: refs.projectID, model: filters.model, updated: filters.updated } : null
 	);
 	$effect(() => pane.configure(spec));
+	// The organization's workflow runs among the rows (IMM-3309): the organization the filter names, else the selected
+	// one, and the project filter; read again with the lists and on a slow poll, since a run moves between steps.
+	let runList = $state<OrganizationWorkflowRun[]>([]);
+	const runOrg = $derived(organizations.find((o) => o.id === (refs.orgID || orgSelection.selectedID)) ?? null);
+	$effect(() => {
+		const org = runOrg?.id;
+		const project = refs.projectID;
+		void runTick;
+		if (!me || !org || refs.pending) return;
+		let live = true;
+		listOrganizationWorkflowRuns(org, project ? { project } : {})
+			.then((r) => live && (runList = r.runs))
+			.catch(() => live && (runList = []));
+		return () => (live = false);
+	});
+	$effect(() => {
+		const t = setInterval(() => runTick++, 20_000);
+		return () => clearInterval(t);
+	});
+	// A state or model filter is about sessions: it leaves the runs out. The search and project narrow them.
+	const shownRuns = $derived(filters.state || filters.model ? [] : filterRuns(runList, { search: filters.search, project: refs.projectID || filters.project }));
+	const loadRun = (projectID: string, runID: string) => workflowRunsRegistry(projectID).get(runID);
 	// A filter the address names that cannot apply (a slug nothing is called) is dropped, with a note saying why. The note
 	// shows only while the filters are those the drop left, so any later change of them clears it.
 	// What the note is shown for: the filters in the address (the selected session, which a bare `/` fills in, is not one).
@@ -345,7 +370,7 @@
 	const merged = $derived(phone && !!barTarget && ctrlNow()?.session?.id === selectedID);
 	const tabHref = (t: ProjectPage) => withFilterParams(sessionTabHref(selectedID, t === 'participants' ? 'participants' : t === 'files' ? 'files' : 'chat'), page.url.searchParams);
 	// The Files tab's folder and file links stay in the session (IMM-3286), keeping the list's filters.
-	const filesLink = (at: { path?: string; file?: string }) => withFilterParams(sessionTabHref(selectedID, 'files', at), page.url.searchParams);
+	const filesLink = (at: { path?: string; file?: string; volume?: string }) => withFilterParams(sessionTabHref(selectedID, 'files', at), page.url.searchParams);
 
 	// The tab title says whether the open session is working or waiting (IMM-2577), from its row in the list.
 	const title = $derived(tabTitle(tabActivity(selectedID ? sessions.rowOf(selectedID) : null), undefined, invitationsIn(sessions.invitations, orgSelection.selectedID).length));
@@ -451,8 +476,8 @@
 <svelte:head><title>{title}</title></svelte:head>
 <svelte:window onkeydown={onWindowKey} />
 
-{#snippet editLink(projectID: string)}
-	<a class="bar-edit" href={projectEditHref({ id: projectID })} aria-label="Edit project" title="Edit project">
+{#snippet editLink(project: { slug: string; organization: string })}
+	<a class="bar-edit" href={projectEditHref({ slug: project.slug, organization_slug: project.organization })} aria-label="Edit project" title="Edit project">
 		<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" /></svg>
 	</a>
 {/snippet}
@@ -468,7 +493,7 @@
 				</div>
 				<AgentSwitcher />
 				{#if canEditProject(barTarget.projectID)}
-					{@render editLink(barTarget.projectID)}
+					{@render editLink({ slug: barTarget.projectSlug, organization: barTarget.organization })}
 				{/if}
 				<a class="bar-edit" href={newSessionHref(barTarget.projectID)} aria-label="New session" title="New session" data-testid="bar-new-session">
 					<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
@@ -493,7 +518,7 @@
 				<span class="grow"></span>
 			{/if}
 			{#if canEditProject(barTarget.projectID)}
-				{@render editLink(barTarget.projectID)}
+				{@render editLink({ slug: barTarget.projectSlug, organization: barTarget.organization })}
 			{/if}
 			<div class="bar-tabs" data-testid="bar-tabs">
 				<ProjectTabs glyphs={phone} tabs={['chat', 'files', 'participants']} current={tab} hrefOf={tabHref} counts={participants?.loaded ? { participants: participants.count } : {}} />
@@ -556,6 +581,9 @@
 			notice={droppedNote}
 			canDelete={bulkPerms.canDelete}
 			ondeleted={refreshLists}
+			runs={shownRuns}
+			runOrganization={runOrg?.slug ?? ''}
+			{loadRun}
 			canStop={bulkPerms.canStop}
 			labels={sessionLabels}
 			canLabel={bulkPerms.canLabel}
@@ -565,6 +593,7 @@
 			{hrefOf}
 			fields={sessionViewOptions.fields()}
 			groupDate={sessionViewOptions.groupByDate()}
+			pinned={(r) => r.pinned === true}
 			{selection}
 			reasonFor={(r) => rowReason(bulkPerms, r)}
 			empty={allListed.length > 0 ? 'No sessions match the search and filters.' : filters.state || filters.scope === 'all' || filters.updated || filters.org || filters.project || filters.model || filters.labels.length > 0 ? 'No sessions match the filters.' : 'No active sessions.'}

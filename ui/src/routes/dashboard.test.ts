@@ -810,7 +810,7 @@ describe('the dashboard bar Edit project link (IMM-2703)', () => {
 	it('shows the link to an editor, to the project edit page, between the title and the tabs', async () => {
 		await open(owner);
 		const link = await within(bar()).findByRole('link', { name: 'Edit project' });
-		expect(link.getAttribute('href')).toBe('/projects?edit=p-1');
+		expect(link.getAttribute('href')).toBe('/projects/web/general?org=acme');
 		const kids = Array.from(bar().children);
 		expect(kids.indexOf(link)).toBe(kids.findIndex((c) => c.matches('[data-testid="bar-title"]')) + 1);
 		expect(kids[kids.indexOf(link) + 1].matches('[data-testid="bar-tabs"]')).toBe(true);
@@ -838,7 +838,7 @@ describe('the dashboard bar Edit project link (IMM-2703)', () => {
 		await open(owner);
 		const phoneBar = screen.getByTestId('phone-bar');
 		const link = await within(phoneBar).findByRole('link', { name: 'Edit project' });
-		expect(link.getAttribute('href')).toBe('/projects?edit=p-1');
+		expect(link.getAttribute('href')).toBe('/projects/web/general?org=acme');
 		const title = within(phoneBar).getByTestId('bar-title');
 		expect(title.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 		// The page draws no bar of its own on a phone (IMM-3104), so the link is not in a second place.
@@ -1161,7 +1161,7 @@ describe('the Files tab in the session view (IMM-3286)', () => {
 		const thread = await open('&tab=files&path=docs&file=docs%2Fnotes.md');
 		expect(within(thread).getByRole('link', { name: 'Back to docs' }).getAttribute('href')).toBe(`/?session=${C}&tab=files&path=docs`);
 		await fireEvent.click(within(thread).getByRole('button', { name: 'Copy link' }));
-		await waitFor(() => expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/projects/web?tab=files&path=docs&file=docs%2Fnotes.md&org=acme`));
+		await waitFor(() => expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/projects/web/files?path=docs&file=docs%2Fnotes.md&org=acme`));
 		writeText.mockRestore();
 	});
 });
@@ -1233,7 +1233,7 @@ describe('the dashboard breadcrumb (IMM-2791, IMM-2797)', () => {
 	it('links to the project page as the first line of the session stage, not in the bar', async () => {
 		const nav = await open(me);
 		const link = within(nav).getByRole('link');
-		expect(link.getAttribute('href')).toBe('/projects/web?org=acme');
+		expect(link.getAttribute('href')).toBe('/projects/web/sessions?org=acme');
 		expect(bar().contains(nav)).toBe(false);
 		expect(nav.closest('section[aria-label="Selected session"]')?.firstElementChild).toBe(nav);
 		expect(nav.getAttribute('aria-label')).toBe('Breadcrumb');

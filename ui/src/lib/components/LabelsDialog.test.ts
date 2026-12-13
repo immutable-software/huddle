@@ -13,7 +13,7 @@ const row = (id: string, labels?: { id: string; name: string; color: string }[])
 
 async function open(o: { rows?: ReturnType<typeof row>[]; bulk?: boolean; canManage?: boolean; api?: ReturnType<typeof fakeLabelsApi> } = {}) {
 	const api = o.api ?? fakeLabelsApi({ list: vi.fn(async () => [bug, idea]) });
-	const store = new SessionLabels({ api, readSessions: vi.fn(async () => ({ sessions: (o.rows ?? [row('a')]) as never })) });
+	const store = new SessionLabels({ api });
 	await store.sync(o.rows ?? [row('a')]);
 	const onclose = vi.fn();
 	render(LabelsDialog, { store, rows: o.rows ?? [row('a')], projectID: 'p-1', bulk: o.bulk ?? false, canManage: o.canManage ?? false, onclose });

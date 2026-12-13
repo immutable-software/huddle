@@ -1,5 +1,6 @@
 import { projectWorkflowsHref } from './routing';
 import type { components } from './api/openapi';
+import type { OrganizationWorkflowRun } from './api/workflowRuns';
 
 /** The run a workflow step session belongs to, as the sessions lists return it (IMM-3173). */
 export type SessionRun = components['schemas']['SessionWorkflowRun'];
@@ -69,4 +70,38 @@ export function groupByRun<T extends { workflow_run?: SessionRun }>(rows: readon
 	}
 	for (const entry of at.values()) entry.rows.sort((a, b) => byStart(a.workflow_run, b.workflow_run));
 	return out;
+}
+
+/** One entry of the side menu's list (IMM-3309): an ordinary session, or a workflow run from the organization's run list. */
+export type ListEntry<T> = { kind: 'session'; row: T } | { kind: 'run'; run: OrganizationWorkflowRun };
+
+/**
+ * The list's rows with the organization's workflow runs among them (IMM-3309). A run is one entry: the step sessions of
+ * a run in `runs` are left out here, since they are the run's steps when it expands. A step session whose run is not in
+ * `runs` (the list has not answered, or the run is of another organization) stays a plain row. Each run goes before the
+ * first session last active before it, so a run sits by its last activity in a list ordered by recency; the runs keep
+ * their own order (the server's, most recent first). With another sort the runs still follow their activity.
+ */
+export function mergeRuns<T extends { updated_at: string; workflow_run?: SessionRun }>(rows: readonly T[], runs: readonly OrganizationWorkflowRun[]): ListEntry<T>[] {
+	const ids = new Set(runs.map((r) => r.run_id));
+	const sessions = rows.filter((r) => !r.workflow_run || !ids.has(r.workflow_run.run_id));
+	const out: ListEntry<T>[] = [];
+	let next = 0;
+	const time = (v: string) => Date.parse(v) || 0;
+	for (const row of sessions) {
+		while (next < runs.length && time(runs[next].last_activity_at) >= time(row.updated_at)) out.push({ kind: 'run', run: runs[next++] });
+		out.push({ kind: 'session', row });
+	}
+	while (next < runs.length) out.push({ kind: 'run', run: runs[next++] });
+	return out;
+}
+
+/** The runs a search and the project filter let through: by workflow or step name (the project is the caller's `project` id or slug). */
+export function filterRuns(runs: readonly OrganizationWorkflowRun[], f: { search: string; project: string }): OrganizationWorkflowRun[] {
+	const words = f.search.toLocaleLowerCase().split(/\s+/).filter((w) => w !== '');
+	return runs.filter((r) => {
+		if (f.project && r.project_id !== f.project && r.project_slug !== f.project) return false;
+		const text = `${r.workflow_name}\n${r.step_name ?? ''}\n${r.project_slug}`.toLocaleLowerCase();
+		return words.every((w) => text.includes(w));
+	});
 }

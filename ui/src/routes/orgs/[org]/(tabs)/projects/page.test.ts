@@ -20,12 +20,12 @@ describe('projects tab (IMM-2365)', () => {
 		renderTab(Page);
 		expect(screen.getByRole('region', { name: 'Projects' })).toBeTruthy();
 		expect(screen.getByRole('list', { name: 'Projects in Acme' })).toBeTruthy();
-		expect(screen.getByRole('link', { name: 'Research' }).getAttribute('href')).toBe(`/projects/${research.slug}?org=${research.organization_slug}`);
+		expect(screen.getByRole('link', { name: 'Research' }).getAttribute('href')).toBe(`/projects/${research.slug}/sessions?org=${research.organization_slug}`);
 	});
 
 	it('links by project id whatever the form of the instance', () => {
 		renderTab(Page, { me: user(acmeAdmin.roles, false), multiOrg: false });
-		expect(screen.getByRole('link', { name: 'Research' }).getAttribute('href')).toBe(`/projects/${research.slug}?org=${research.organization_slug}`);
+		expect(screen.getByRole('link', { name: 'Research' }).getAttribute('href')).toBe(`/projects/${research.slug}/sessions?org=${research.organization_slug}`);
 	});
 
 	it('says so when there are none', () => {

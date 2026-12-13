@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { tick } from 'svelte';
+	import { onMount, tick } from 'svelte';
 	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
 	import { LABEL_COLORS, type Label, type LabelColor } from '$lib/api/labels';
 	import type { LabelRow, SessionLabels } from '$lib/sessionLabels.svelte';
@@ -46,6 +46,11 @@
 	let confirming = $state<string | null>(null);
 	let searchEl = $state<HTMLInputElement>();
 	let nameEl = $state<HTMLInputElement>();
+
+	// The catalogue is read again as the picker opens: labels made or changed elsewhere since the page loaded.
+	onMount(() => {
+		void store.load(projectID);
+	});
 
 	const labels = $derived(store.projectLabels(projectID));
 	const shown = $derived(labels.filter((l) => l.name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())));

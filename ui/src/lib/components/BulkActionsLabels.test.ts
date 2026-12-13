@@ -12,7 +12,7 @@ const bug = label();
 
 async function show(rows: unknown[], perms: Record<string, unknown>, withStore = true) {
 	const api = fakeLabelsApi({ list: vi.fn(async () => [bug]) });
-	const labels = new SessionLabels({ api, readSessions: vi.fn(async () => ({ sessions: [] })) });
+	const labels = new SessionLabels({ api });
 	await labels.sync([{ id: 'a', project: { id: 'p-1' } }]);
 	render(BulkActions, { rows: rows as never, perms, ...(withStore ? { labels } : {}) });
 	await fireEvent.click(screen.getByRole('button', { name: 'Actions' }));

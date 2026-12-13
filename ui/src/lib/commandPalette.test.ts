@@ -71,7 +71,7 @@ describe('buildEntries order (IMM-2800)', () => {
 
 	it('links a project with its organization and an organization to its page', () => {
 		const es = buildEntries(input());
-		expect(es.find((e) => e.key === 'project:p-1')).toMatchObject({ href: '/projects/alpha?org=bolt', organizationID: 'o-2', detail: 'Bolt' });
+		expect(es.find((e) => e.key === 'project:p-1')).toMatchObject({ href: '/projects/alpha/sessions?org=bolt', organizationID: 'o-2', detail: 'Bolt' });
 		expect(es.find((e) => e.key === 'org:o-1')).toMatchObject({ href: '/orgs/acme', organizationID: 'o-1' });
 		expect(es.find((e) => e.key === 'page:/')!.organizationID).toBeUndefined();
 	});

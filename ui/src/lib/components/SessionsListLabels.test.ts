@@ -14,17 +14,17 @@ const props = (rows: ReturnType<typeof sessionRow>[], o: Record<string, unknown>
 const li = (id: string) => document.querySelector(`li[data-id="${id}"]`) as HTMLElement;
 const bug = label();
 
-async function store(on: Record<string, { id: string; name: string; color: string }[]> = {}) {
+async function store() {
 	const api = fakeLabelsApi({ list: vi.fn(async () => [bug]) });
-	const s = new SessionLabels({ api, readSessions: vi.fn(async () => ({ sessions: Object.entries(on).map(([id, labels]) => ({ id, labels })) as never })) });
+	const s = new SessionLabels({ api });
 	await s.sync([{ id: 'a', project: { id: 'p-1' } }, { id: 'b', project: { id: 'p-1' } }]);
 	return { api, s };
 }
 
 describe('label chips in the row chip stack', () => {
-	it('shows the labels the store read, beside the branch chip, with the colour of their tone', async () => {
-		const { s } = await store({ a: [{ id: 'l-1', name: 'bug', color: 'red' }] });
-		render(SessionsList, props([sessionRow({ id: 'a', branch: 'feat/x' }), sessionRow({ id: 'b' })], { labels: s }));
+	it('shows the labels of the rows, beside the branch chip, with the colour of their tone', async () => {
+		const { s } = await store();
+		render(SessionsList, props([sessionRow({ id: 'a', branch: 'feat/x', labels: [{ id: 'l-1', name: 'bug', color: 'red' }] }), sessionRow({ id: 'b' })], { labels: s }));
 		const chips = li('a').querySelectorAll('[data-testid="row-chip-stack"] .item');
 		expect([...chips].map((c) => c.getAttribute('data-kind'))).toEqual(['branch', 'label']);
 		const chip = li('a').querySelector('[data-testid="label-chip"]')!;
@@ -39,8 +39,8 @@ describe('label chips in the row chip stack', () => {
 	});
 
 	it('keeps exactly one link named after the session', async () => {
-		const { s } = await store({ a: [{ id: 'l-1', name: 'bug', color: 'red' }] });
-		render(SessionsList, props([sessionRow({ id: 'a', title: 'Fix it' })], { labels: s }));
+		const { s } = await store();
+		render(SessionsList, props([sessionRow({ id: 'a', title: 'Fix it', labels: [{ id: 'l-1', name: 'bug', color: 'red' }] })], { labels: s }));
 		expect(screen.getAllByRole('link', { name: /Fix it/ })).toHaveLength(1);
 	});
 });

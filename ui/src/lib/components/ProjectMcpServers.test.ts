@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
+import { projectSectionHref } from '$lib/routing';
 import ProjectMcpServers from './ProjectMcpServers.svelte';
 import { ApiError, listProjectSecrets } from '$lib/api';
 import {
@@ -90,7 +91,7 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-const mount = (props: Record<string, unknown> = {}) => render(ProjectMcpServers, { projectID: PROJECT, canManage: true, ...props });
+const mount = (props: Record<string, unknown> = {}) => render(ProjectMcpServers, { projectID: PROJECT, project: { slug: 'research', organization_slug: 'acme' }, canManage: true, ...props });
 
 // Every button on a row but the Tools button, which only shows the project's choice of tools (IMM-2870).
 const controls = (el: HTMLElement) => within(el).queryAllByRole('button').map((b) => b.textContent?.trim()).filter((t) => !t?.startsWith('Tools'));
@@ -321,7 +322,7 @@ describe('the add form', () => {
 		await row('monarch');
 		await fireEvent.click(within(form()).getByLabelText('A secret in a request header'));
 		await waitFor(() => expect(document.querySelector('#mcp-secret-names option')?.getAttribute('value')).toBe('MONARCH_KEY'));
-		expect(within(form()).getByRole('link', { name: 'Open the Secrets tab' }).getAttribute('href')).toBe(`/projects?edit=${PROJECT}&tab=secrets`);
+		expect(within(form()).getByRole('link', { name: 'Open the Secrets page' }).getAttribute('href')).toBe(projectSectionHref({ slug: 'research', organization_slug: 'acme' }, 'secrets'));
 		await fireEvent.input(within(form()).getByLabelText('Server address'), { target: { value: 'https://k.example/mcp' } });
 		await fireEvent.input(within(form()).getByLabelText('Server name'), { target: { value: 'keyed' } });
 		await fireEvent.submit(form());
@@ -335,7 +336,7 @@ describe('the add form', () => {
 		expect(createMock.mock.calls[0][2]).toMatchObject({ auth_kind: 'header', header_name: 'X-Api-Key', header_secret_name: 'MONARCH_KEY' });
 	});
 
-	it('does not link the Secrets tab to a caller who cannot open it, and still works when secrets cannot be listed', async () => {
+	it('does not link the Secrets page to a caller who cannot open it, and still works when secrets cannot be listed', async () => {
 		secretsMock.mockRejectedValue(new ApiError(403, 'GET x'));
 		mount({ canLinkSecrets: false });
 		await row('monarch');

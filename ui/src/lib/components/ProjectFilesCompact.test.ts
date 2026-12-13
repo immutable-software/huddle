@@ -12,6 +12,11 @@ vi.mock('$lib/api', async (importOriginal) => {
 	const original = await importOriginal<typeof import('$lib/api')>();
 	return { ...original, listProjectFiles: vi.fn() };
 });
+// The volume list (IMM-3315) is not under test here: the project files volume alone, so no call goes through fetch.
+vi.mock('$lib/api/storage', async (importOriginal) => {
+	const original = await importOriginal<typeof import('$lib/api/storage')>();
+	return { ...original, listFilesVolumes: vi.fn().mockResolvedValue([{ name: 'files', default: true, browsable: true, read_only: false, class: 'nfs', access_modes: ['ReadWriteMany'], size: '5Gi' }]) };
+});
 const listMock = vi.mocked(listProjectFiles);
 const fetchMock = vi.fn<typeof fetch>();
 vi.stubGlobal('fetch', fetchMock);

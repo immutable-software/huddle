@@ -1,11 +1,10 @@
-import { listSessionPage, problemText, ApiError } from '$lib/api';
+import { problemText, ApiError } from '$lib/api';
 import { labelsClient, LABEL_BULK_MAX, type Label, type LabelColor, type LabelsClient, type SessionLabel } from '$lib/api/labels';
 
 /**
- * The labels of the sessions pane (IMM-3302, the UI of IMM-3131). The Activity listing the pane reads does not carry
- * labels (only a project's own listing does), so this store reads, for each project the rows are of: the project's
- * labels (the catalog the picker and the filter list) and, when the project has any, which of the listed sessions
- * carry which. A row that carries `labels` and has not been read is trusted as it is.
+ * The labels of the sessions pane (IMM-3302, the UI of IMM-3131). The chips come from the rows themselves (the
+ * Activity listing carries each session's `labels`). What the rows do not carry is each project's label catalogue
+ * (the picker, the filter and the colours), which is read once per project, and again when the dialog opens (`load`).
  *
  * Changes are optimistic: the chips and the pickers show the change at once, and a failed call puts the old state
  * back and says why (`notice`). A label's own edits (rename, recolour, delete) wait for the server, since they are
@@ -13,9 +12,7 @@ import { labelsClient, LABEL_BULK_MAX, type Label, type LabelColor, type LabelsC
  */
 export type LabelRow = { id: string; project: { id: string }; labels?: readonly SessionLabel[] };
 
-/** How many pages of a project's sessions are read to learn which carry a label: the newest ones are what the pane shows. */
-const MAX_PAGES = 4;
-const PAGE = 100;
+const key = (ls: readonly SessionLabel[] | undefined): string => (ls ?? []).map((l) => l.id).join(',');
 
 const messageOf = (e: unknown, what: string): string => {
 	if (e instanceof ApiError) {
@@ -29,76 +26,62 @@ const messageOf = (e: unknown, what: string): string => {
 export class SessionLabels {
 	/** Each project's labels, by name ignoring case; a project not read yet is absent. */
 	catalog: Record<string, Label[]> = $state({});
-	/** Which labels each read session carries (the project listings'), by session id. */
-	private assigned: Record<string, readonly SessionLabel[]> = $state({});
-	/** Changes not yet answered, by session id: they win over what was read. */
+	/** A change the server accepted, by session id, with the row's own labels it was made on: it shows until a refresh brings other labels. */
+	private committed: Record<string, { labels: readonly SessionLabel[]; base: string }> = $state({});
+	/** Changes not yet answered, by session id: they win over everything. */
 	private pending: Record<string, readonly SessionLabel[]> = $state({});
+	/** A label's edits since the page loaded, by label id (null: deleted): shown on chips of rows read before the edit. */
+	private edits: Record<string, SessionLabel | null> = $state({});
 	/** The last failure, in words; '' when there is none. */
 	notice = $state('');
 
 	private readonly api: LabelsClient;
-	private readonly readSessions: typeof listSessionPage;
 	private reading = new Set<string>();
 	private gen = 0;
-	/** The version of the data each project was last read at; `invalidate` makes every project read again. */
-	private readAt = new Map<string, number>();
-	private version = 0;
 
-	constructor(opts: { api?: LabelsClient; readSessions?: typeof listSessionPage } = {}) {
+	constructor(opts: { api?: LabelsClient } = {}) {
 		this.api = opts.api ?? labelsClient();
-		this.readSessions = opts.readSessions ?? listSessionPage;
 	}
 
 	/** Every label of every read project, for the filter. */
 	all = $derived(Object.entries(this.catalog).flatMap(([projectID, ls]) => ls.map((l) => ({ ...l, project_id: l.project_id || projectID }))));
 
 	labelsOf(row: LabelRow): readonly SessionLabel[] {
-		return this.pending[row.id] ?? this.assigned[row.id] ?? row.labels ?? [];
+		const own = row.labels ?? [];
+		const done = this.committed[row.id];
+		const shown = this.pending[row.id] ?? (done && done.base === key(own) ? done.labels : own);
+		return this.edited(shown);
+	}
+
+	private edited(ls: readonly SessionLabel[]): readonly SessionLabel[] {
+		if (ls.length === 0 || Object.keys(this.edits).length === 0) return ls;
+		return ls.flatMap((l) => {
+			const e = this.edits[l.id];
+			return e === undefined ? [l] : e === null ? [] : [{ ...l, name: e.name, color: e.color }];
+		});
 	}
 
 	projectLabels(projectID: string): readonly Label[] {
 		return this.catalog[projectID] ?? [];
 	}
 
-	/** Reads the labels of the projects `rows` are of, and which of the rows carry them. One read per project at a time. */
+	/** Reads the label catalogue of each project `rows` are of that has not been read. The rows' chips need no read. */
 	async sync(rows: readonly LabelRow[]): Promise<void> {
-		const byProject = new Map<string, Map<string, readonly SessionLabel[] | undefined>>();
-		for (const r of rows) {
-			if (!byProject.has(r.project.id)) byProject.set(r.project.id, new Map());
-			byProject.get(r.project.id)!.set(r.id, r.labels);
-		}
-		await Promise.all([...byProject].map(([projectID, ids]) => this.syncProject(projectID, ids)));
+		const projects = new Set(rows.map((r) => r.project.id));
+		await Promise.all([...projects].filter((p) => !(p in this.catalog)).map((p) => this.load(p)));
 	}
 
-	private async syncProject(projectID: string, own: Map<string, readonly SessionLabel[] | undefined>): Promise<void> {
+	/** Reads a project's label catalogue (again, if it was read). One read per project at a time. */
+	async load(projectID: string): Promise<void> {
 		if (this.reading.has(projectID)) return;
-		const ids = [...own.keys()];
-		// Read once per version; read again only for a session the last read had not seen (a poll that brought a new row).
-		const known = this.catalog[projectID];
-		if (known && this.readAt.get(projectID) === this.version && (known.length === 0 || ids.every((id) => id in this.assigned))) return;
 		this.reading.add(projectID);
 		const gen = this.gen;
-		const version = this.version;
 		try {
 			const labels = await this.api.list(projectID);
 			if (gen !== this.gen) return;
 			this.catalog = { ...this.catalog, [projectID]: labels };
-			this.readAt.set(projectID, version);
-			if (labels.length === 0) return;
-			const found: Record<string, readonly SessionLabel[]> = {};
-			let cursor: string | undefined;
-			for (let page = 0; page < MAX_PAGES; page++) {
-				const got = await this.readSessions(undefined, projectID, { limit: PAGE, ...(cursor ? { cursor } : {}) });
-				for (const s of got.sessions) found[s.id] = s.labels ?? [];
-				cursor = got.next_cursor;
-				if (!cursor || ids.every((id) => id in found)) break;
-			}
-			if (gen !== this.gen) return;
-			const next = { ...this.assigned };
-			for (const id of ids) next[id] = found[id] ?? own.get(id) ?? next[id] ?? [];
-			this.assigned = next;
 		} catch {
-			// The chips and the filter stay as they were; a project that cannot be read has no labels to show.
+			// The filter and the picker stay as they were; a project that cannot be read has no labels to show.
 		} finally {
 			this.reading.delete(projectID);
 		}
@@ -111,9 +94,9 @@ export class SessionLabels {
 		this.pending = next;
 	}
 
-	private commit(id: string, labels: readonly SessionLabel[]) {
-		this.assigned = { ...this.assigned, [id]: labels };
-		this.setPending(id, null);
+	private commit(row: LabelRow, labels: readonly SessionLabel[]) {
+		this.committed = { ...this.committed, [row.id]: { labels, base: key(row.labels) } };
+		this.setPending(row.id, null);
 	}
 
 	/** Puts `label` on one session, or takes it off. Optimistic; false (and `notice`) when the server refused, and the row is as it was. */
@@ -128,12 +111,11 @@ export class SessionLabels {
 		try {
 			if (on) await this.api.attach(row.project.id, label.id, row.id);
 			else await this.api.detach(row.project.id, label.id, row.id);
-			this.commit(row.id, after);
+			this.commit(row, after);
 			return true;
 		} catch (e) {
 			this.setPending(row.id, null);
-			this.assigned = { ...this.assigned, [row.id]: before };
-			this.notice = messageOf(e, on ? `add the label ${label.name}` : `remove the label ${label.name}`);
+						this.notice = messageOf(e, on ? `add the label ${label.name}` : `remove the label ${label.name}`);
 			return false;
 		}
 	}
@@ -153,12 +135,11 @@ export class SessionLabels {
 			const chunk = rows.slice(i, i + LABEL_BULK_MAX);
 			try {
 				await this.api.attachMany(chunk[0].project.id, label.id, chunk.map((r) => r.id));
-				for (const r of chunk) this.commit(r.id, add(before.get(r.id)!));
+				for (const r of chunk) this.commit(r, add(before.get(r.id)!));
 				done += chunk.length;
 			} catch (e) {
 				for (const r of rows.slice(i)) {
 					this.setPending(r.id, null);
-					this.assigned = { ...this.assigned, [r.id]: before.get(r.id)! };
 				}
 				this.notice = messageOf(e, `add the label ${label.name}`);
 				break;
@@ -186,8 +167,7 @@ export class SessionLabels {
 		try {
 			const made = await this.api.patch(projectID, label.id, change);
 			this.catalog = { ...this.catalog, [projectID]: this.sorted(this.projectLabels(projectID).map((l) => (l.id === label.id ? made : l))) };
-			const restyle = (ls: readonly SessionLabel[]) => ls.map((l) => (l.id === label.id ? { ...l, name: made.name, color: made.color } : l));
-			this.assigned = Object.fromEntries(Object.entries(this.assigned).map(([id, ls]) => [id, restyle(ls)]));
+			this.edits = { ...this.edits, [label.id]: { id: label.id, name: made.name, color: made.color } };
 			return true;
 		} catch (e) {
 			this.notice = e instanceof ApiError && e.status === 409 ? `A label called ${change.name?.trim()} exists already.` : messageOf(e, 'change the label');
@@ -201,8 +181,7 @@ export class SessionLabels {
 		try {
 			await this.api.remove(projectID, label.id);
 			this.catalog = { ...this.catalog, [projectID]: this.projectLabels(projectID).filter((l) => l.id !== label.id) };
-			const drop = (ls: readonly SessionLabel[]) => ls.filter((l) => l.id !== label.id);
-			this.assigned = Object.fromEntries(Object.entries(this.assigned).map(([id, ls]) => [id, drop(ls)]));
+			this.edits = { ...this.edits, [label.id]: null };
 			return true;
 		} catch (e) {
 			this.notice = messageOf(e, 'delete the label');
@@ -214,17 +193,12 @@ export class SessionLabels {
 		return ls.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
 	}
 
-	/** The next `sync` reads every project again (after a bulk action, or other changes the page was told of). */
-	invalidate(): void {
-		this.version++;
-	}
-
 	/** Forgets everything read (a sign-out, or a test). */
 	reset(): void {
 		this.gen++;
-		this.readAt.clear();
 		this.catalog = {};
-		this.assigned = {};
+		this.committed = {};
+		this.edits = {};
 		this.pending = {};
 		this.notice = '';
 	}
