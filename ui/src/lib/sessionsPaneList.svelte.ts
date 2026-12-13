@@ -41,6 +41,10 @@ export type PaneSpec = {
 	model: string;
 	/** An UPDATED_WINDOWS value; empty for any time. */
 	updated: string;
+	/** Also read the sessions the caller hid (IMM-3327). */
+	hidden?: boolean;
+	/** Also read the sessions a project owner archived (IMM-3327). */
+	archived?: boolean;
 };
 
 const OPEN: readonly ActivityStatus[] = ['running', 'queued', 'idle'];
@@ -52,7 +56,9 @@ function baseQuery(spec: PaneSpec): ActivityQuery {
 		...(spec.mine ? { mine: true } : {}),
 		...(spec.orgID ? { organization_id: spec.orgID } : {}),
 		...(spec.projectID ? { project_id: spec.projectID } : {}),
-		...(spec.model ? { model: spec.model } : {})
+		...(spec.model ? { model: spec.model } : {}),
+		...(spec.hidden ? { hidden: true } : {}),
+		...(spec.archived ? { archived: true } : {})
 	};
 }
 
@@ -92,7 +98,7 @@ export function paneCountsQuery(spec: PaneSpec, now: number): Omit<ActivityQuery
 }
 
 /** The state of the spec as a string, so a change of any term is one comparison. */
-const specKey = (s: PaneSpec) => JSON.stringify([s.mine, s.chips ? [...s.chips].sort() : null, s.orgID, s.projectID, s.model, s.updated]);
+const specKey = (s: PaneSpec) => JSON.stringify([s.mine, s.chips ? [...s.chips].sort() : null, s.orgID, s.projectID, s.model, s.updated, !!s.hidden, !!s.archived]);
 
 export class SessionsPaneList {
 	/** Every session the last read gave, open ones first; the page sorts them. */

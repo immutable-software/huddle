@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, cleanup, within } from '@testing-library/svelte';
 import ProjectSessions from './ProjectSessions.svelte';
-import { getMe, listSessionPage, resumeSession, dismissSession, ApiError, type Session, type Me, type Project } from '$lib/api';
+import { getMe, listSessionPage, resumeSession, dismissSession, setSessionHidden, setSessionArchived, ApiError, type Session, type Me, type Project } from '$lib/api';
 import { goto } from '$app/navigation';
 import { projectPageHref } from '$lib/routing';
 
@@ -12,7 +12,9 @@ vi.mock('$lib/api', async (importOriginal) => ({
 	getMe: vi.fn(),
 	listSessionPage: vi.fn(),
 	resumeSession: vi.fn(),
-	dismissSession: vi.fn()
+	dismissSession: vi.fn(),
+	setSessionHidden: vi.fn(),
+	setSessionArchived: vi.fn()
 }));
 
 const ORG = '22222222-2222-4222-8222-222222222222';
@@ -35,6 +37,8 @@ beforeEach(() => {
 	vi.mocked(listSessionPage).mockReset();
 	vi.mocked(resumeSession).mockReset();
 	vi.mocked(dismissSession).mockReset();
+	vi.mocked(setSessionHidden).mockReset().mockResolvedValue(undefined);
+	vi.mocked(setSessionArchived).mockReset().mockResolvedValue(undefined);
 });
 
 describe('project sessions list (IMM-2553)', () => {
@@ -57,7 +61,7 @@ describe('project sessions list (IMM-2553)', () => {
 	it('opening an active session goes to the Sessions page with it selected', async () => {
 		vi.mocked(listSessionPage).mockResolvedValue({ sessions: [conv(A, 'running', 'Alpha')] });
 		render(ProjectSessions, { project });
-		await fireEvent.click(await screen.findByRole('button', { name: /Alpha/ }));
+		await fireEvent.click(await screen.findByRole('button', { name: /^Alpha/ }));
 		await waitFor(() => expect(goto).toHaveBeenCalledWith(`/?session=${A}`));
 	});
 
@@ -72,7 +76,7 @@ describe('project sessions list (IMM-2553)', () => {
 			expect(resumed).toBe(true);
 		});
 		render(ProjectSessions, { project });
-		await fireEvent.click(await screen.findByRole('button', { name: /Beta/ }));
+		await fireEvent.click(await screen.findByRole('button', { name: /^Beta/ }));
 		await waitFor(() => expect(goto).toHaveBeenCalledWith(`/?session=${B}`));
 		expect(resumeSession).toHaveBeenCalledWith(expect.anything(), PID, B);
 	});
@@ -80,7 +84,7 @@ describe('project sessions list (IMM-2553)', () => {
 	it('an active session is opened without a resume', async () => {
 		vi.mocked(listSessionPage).mockResolvedValue({ sessions: [conv(A, 'idle', 'Alpha')] });
 		render(ProjectSessions, { project });
-		await fireEvent.click(await screen.findByRole('button', { name: /Alpha/ }));
+		await fireEvent.click(await screen.findByRole('button', { name: /^Alpha/ }));
 		await waitFor(() => expect(goto).toHaveBeenCalled());
 		expect(resumeSession).not.toHaveBeenCalled();
 	});
@@ -89,7 +93,7 @@ describe('project sessions list (IMM-2553)', () => {
 		vi.mocked(listSessionPage).mockResolvedValue({ sessions: [conv(B, 'stopped', 'Beta')] });
 		vi.mocked(resumeSession).mockRejectedValue(new ApiError(409, 'POST', { detail: 'single-reply session cannot be resumed' } as never));
 		render(ProjectSessions, { project });
-		await fireEvent.click(await screen.findByRole('button', { name: /Beta/ }));
+		await fireEvent.click(await screen.findByRole('button', { name: /^Beta/ }));
 		expect((await screen.findByRole('alert')).textContent).toContain('cannot be resumed');
 		expect(goto).not.toHaveBeenCalled();
 	});
@@ -281,12 +285,12 @@ describe('who may resume (IMM-2554, the #300 review)', () => {
 		vi.mocked(getMe).mockResolvedValue(as('Reader'));
 		vi.mocked(listSessionPage).mockResolvedValue({ sessions: [conv(A, 'idle', 'Alpha'), conv(B, 'stopped', 'Beta')] });
 		render(ProjectSessions, { project });
-		const closed = (await screen.findByRole('button', { name: /Beta/ })) as HTMLButtonElement;
+		const closed = (await screen.findByRole('button', { name: /^Beta/ })) as HTMLButtonElement;
 		expect(closed.disabled).toBe(true);
 		expect(closed.textContent).toContain('you cannot resume sessions here');
 		await fireEvent.click(closed);
 		expect(resumeSession).not.toHaveBeenCalled();
-		const active = (screen.getByRole('button', { name: /Alpha/ })) as HTMLButtonElement;
+		const active = (screen.getByRole('button', { name: /^Alpha/ })) as HTMLButtonElement;
 		expect(active.disabled).toBe(false);
 		await fireEvent.click(active);
 		await waitFor(() => expect(goto).toHaveBeenCalledWith(`/?session=${A}`));
@@ -295,29 +299,29 @@ describe('who may resume (IMM-2554, the #300 review)', () => {
 	it('leaves a closed row enabled for a Contributor, and when /me cannot be read', async () => {
 		vi.mocked(listSessionPage).mockResolvedValue({ sessions: [conv(B, 'stopped', 'Beta')] });
 		render(ProjectSessions, { project });
-		expect(((await screen.findByRole('button', { name: /Beta/ })) as HTMLButtonElement).disabled).toBe(false);
+		expect(((await screen.findByRole('button', { name: /^Beta/ })) as HTMLButtonElement).disabled).toBe(false);
 		cleanup();
 		vi.mocked(getMe).mockRejectedValue(new ApiError(500, 'GET', undefined));
 		render(ProjectSessions, { project });
-		expect(((await screen.findByRole('button', { name: /Beta/ })) as HTMLButtonElement).disabled).toBe(false);
+		expect(((await screen.findByRole('button', { name: /^Beta/ })) as HTMLButtonElement).disabled).toBe(false);
 	});
 
 	it('counts a role held on the whole organization, and not one held on another organization', async () => {
 		vi.mocked(listSessionPage).mockResolvedValue({ sessions: [conv(B, 'stopped', 'Beta')] });
 		vi.mocked(getMe).mockResolvedValue(as('Organization Manager', `org:${ORG}`));
 		render(ProjectSessions, { project });
-		expect(((await screen.findByRole('button', { name: /Beta/ })) as HTMLButtonElement).disabled).toBe(false);
+		expect(((await screen.findByRole('button', { name: /^Beta/ })) as HTMLButtonElement).disabled).toBe(false);
 		cleanup();
 		vi.mocked(getMe).mockResolvedValue(as('Organization Manager', 'org:99999999-9999-4999-8999-999999999999'));
 		render(ProjectSessions, { project });
-		expect(((await screen.findByRole('button', { name: /Beta/ })) as HTMLButtonElement).disabled).toBe(true);
+		expect(((await screen.findByRole('button', { name: /^Beta/ })) as HTMLButtonElement).disabled).toBe(true);
 	});
 
 	it('says "You cannot resume this session." for a 403 the server still answers (a stale /me)', async () => {
 		vi.mocked(listSessionPage).mockResolvedValue({ sessions: [conv(B, 'stopped', 'Beta')] });
 		vi.mocked(resumeSession).mockRejectedValue(new ApiError(403, 'POST', undefined));
 		render(ProjectSessions, { project });
-		await fireEvent.click(await screen.findByRole('button', { name: /Beta/ }));
+		await fireEvent.click(await screen.findByRole('button', { name: /^Beta/ }));
 		expect((await screen.findByRole('alert')).textContent).toBe('You cannot resume this session.');
 		expect(goto).not.toHaveBeenCalled();
 	});
@@ -387,5 +391,70 @@ describe('workflow step sessions (IMM-3173)', () => {
 		render(ProjectSessions, { project });
 		await screen.findByText('Alpha');
 		expect(screen.queryByTestId('run-heading')).toBeNull();
+	});
+});
+
+// IMM-3327: Hide and Archive replace Delete on a row; Show hidden and Show archived read the list again.
+describe('hide and archive in the project sessions list (IMM-3327)', () => {
+	it('has no Delete; Hide removes the row and calls the hide route, and Undo brings it back', async () => {
+		vi.mocked(listSessionPage).mockResolvedValue({ sessions: [conv(A, 'idle', 'Alpha'), conv(B, 'idle', 'Beta')] });
+		render(ProjectSessions, { project });
+		await screen.findByText('Alpha');
+		expect(screen.queryByRole('button', { name: /Delete/ })).toBeNull();
+		await fireEvent.click(screen.getByRole('button', { name: 'Hide Alpha' }));
+		expect(screen.queryByText('Alpha')).toBeNull();
+		await waitFor(() => expect(setSessionHidden).toHaveBeenCalledWith(expect.anything(), PID, A, true));
+		await fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+		await waitFor(() => expect(setSessionHidden).toHaveBeenLastCalledWith(expect.anything(), PID, A, false));
+		await screen.findByText('Alpha');
+	});
+
+	it('puts the row back with a message when the hide fails', async () => {
+		vi.mocked(setSessionHidden).mockRejectedValue(new Error('offline'));
+		vi.mocked(listSessionPage).mockResolvedValue({ sessions: [conv(A, 'idle', 'Alpha')] });
+		render(ProjectSessions, { project });
+		await fireEvent.click(await screen.findByRole('button', { name: 'Hide Alpha' }));
+		expect((await screen.findByTestId('hide-error')).textContent).toMatch(/Could not change Alpha/);
+		expect(screen.getByText('Alpha')).toBeTruthy();
+	});
+
+	it('offers Archive only to a Project Manager, after a confirm', async () => {
+		vi.mocked(listSessionPage).mockResolvedValue({ sessions: [conv(A, 'idle', 'Alpha')] });
+		render(ProjectSessions, { project });
+		await screen.findByText('Alpha');
+		expect(screen.queryByRole('button', { name: 'Archive Alpha' })).toBeNull();
+		cleanup();
+		vi.mocked(getMe).mockResolvedValue(as('Project Manager'));
+		render(ProjectSessions, { project });
+		await fireEvent.click(await screen.findByRole('button', { name: 'Archive Alpha' }));
+		const dialog = within(await screen.findByRole('alertdialog'));
+		expect(dialog.getByText(/Archive for everyone in the project\?/)).toBeTruthy();
+		expect(setSessionArchived).not.toHaveBeenCalled();
+		await fireEvent.click(dialog.getByRole('button', { name: 'Archive' }));
+		await waitFor(() => expect(setSessionArchived).toHaveBeenCalledWith(expect.anything(), PID, A, true));
+		expect(screen.queryByText('Alpha')).toBeNull();
+	});
+
+	it('Show hidden and Show archived read the list with hidden and archived, mark the rows and offer Unhide and Unarchive', async () => {
+		vi.mocked(getMe).mockResolvedValue(as('Project Manager'));
+		vi.mocked(listSessionPage).mockResolvedValueOnce({ sessions: [conv(A, 'idle', 'Alpha')] });
+		render(ProjectSessions, { project });
+		await screen.findByText('Alpha');
+		vi.mocked(listSessionPage).mockResolvedValue({ sessions: [conv(A, 'idle', 'Alpha'), { ...conv(B, 'idle', 'Beta'), hidden: true } as never, { ...conv(C, 'idle', 'Gamma'), archived: true } as never] });
+		await fireEvent.click(screen.getByRole('checkbox', { name: 'Show hidden' }));
+		await fireEvent.click(screen.getByRole('checkbox', { name: 'Show archived' }));
+		await waitFor(() => expect(listSessionPage).toHaveBeenLastCalledWith(undefined, PID, { hidden: true, archived: true }));
+		await screen.findByText('Beta');
+		expect(screen.getAllByTestId('row-flag').map((f) => f.textContent)).toEqual(['Hidden', 'Archived']);
+		await fireEvent.click(screen.getByRole('button', { name: 'Unhide Beta' }));
+		await waitFor(() => expect(setSessionHidden).toHaveBeenCalledWith(expect.anything(), PID, B, false));
+		await fireEvent.click(screen.getByRole('button', { name: 'Unarchive Gamma' }));
+		await waitFor(() => expect(setSessionArchived).toHaveBeenCalledWith(expect.anything(), PID, C, false));
+	});
+
+	it('keeps Dismiss for a failed session', async () => {
+		vi.mocked(listSessionPage).mockResolvedValue({ sessions: [conv(A, 'failed', 'Broken')] });
+		render(ProjectSessions, { project });
+		expect(await screen.findByRole('button', { name: 'Dismiss Broken' })).toBeTruthy();
 	});
 });

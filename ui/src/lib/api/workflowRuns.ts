@@ -111,7 +111,7 @@ export function workflowRunsRegistry(projectID: string, client?: ApiClient): Wor
  */
 export async function listOrganizationWorkflowRuns(
 	organization: string,
-	opts: { project?: string; state?: OrganizationWorkflowRun['state']; limit?: number; cursor?: string } = {},
+	opts: { project?: string; state?: OrganizationWorkflowRun['state']; limit?: number; cursor?: string; hidden?: boolean; archived?: boolean } = {},
 	client?: ApiClient
 ): Promise<{ runs: OrganizationWorkflowRun[]; nextCursor?: string }> {
 	// eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -121,7 +121,9 @@ export async function listOrganizationWorkflowRuns(
 		...(opts.project ? { project: opts.project } : {}),
 		...(opts.state ? { state: opts.state } : {}),
 		...(opts.limit ? { limit: opts.limit } : {}),
-		...(opts.cursor ? { cursor: opts.cursor } : {})
+		...(opts.cursor ? { cursor: opts.cursor } : {}),
+		...(opts.hidden ? { hidden: true } : {}),
+		...(opts.archived ? { archived: true } : {})
 	};
 	const { data, error, response } = await c.GET(ORGANIZATION_WORKFLOW_RUNS_PATH, { params: { query } });
 	if (!response.ok || !data) throw new ApiError(response.status, `GET ${ORGANIZATION_WORKFLOW_RUNS_PATH}`, problemOf(error));

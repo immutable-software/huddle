@@ -1109,7 +1109,7 @@ export type SessionPage = { sessions: Session[]; next_cursor?: string };
 export async function listSessionPage(
 	client: ApiClient = createApiClient(),
 	projectID: string,
-	query: { limit?: number; offset?: number; status?: SessionStatusFilter; cursor?: string; top_level?: boolean } = {}
+	query: { limit?: number; offset?: number; status?: SessionStatusFilter; cursor?: string; top_level?: boolean; hidden?: boolean; archived?: boolean } = {}
 ): Promise<SessionPage> {
 	// A dispatched sub-agent (IMM-2899) is shown inside its parent, not as a row of its own: top_level leaves it out
 	// unless the caller asks for every session with top_level: false.
@@ -1292,6 +1292,42 @@ export async function setWorkflowRunPinned(client: ApiClient = createApiClient()
 		? await client.PUT('/api/v1/projects/{projectID}/workflow-runs/{runID}/pin', path)
 		: await client.DELETE('/api/v1/projects/{projectID}/workflow-runs/{runID}/pin', path);
 	if (!response.ok) throw new ApiError(response.status, `${pinned ? 'PUT' : 'DELETE'} /api/v1/projects/${projectID}/workflow-runs/${runID}/pin`, asProblem(error));
+}
+
+/** Hide (PUT) or unhide (DELETE) a session for the caller (IMM-3326). Idempotent. A person's own: it leaves nobody else's list. */
+export async function setSessionHidden(client: ApiClient = createApiClient(), projectID: string, sessionID: string, hidden: boolean): Promise<void> {
+	const path = { params: { path: { projectID, sessionID } } };
+	const { error, response } = hidden
+		? await client.PUT('/api/v1/projects/{projectID}/sessions/{sessionID}/hide', path)
+		: await client.DELETE('/api/v1/projects/{projectID}/sessions/{sessionID}/hide', path);
+	if (!response.ok) throw new ApiError(response.status, `${hidden ? 'PUT' : 'DELETE'} ${sessionPath(projectID, sessionID)}/hide`, asProblem(error));
+}
+
+/** Archive (PUT) or unarchive (DELETE) a session for everyone (IMM-3326). Needs AgentConversations: Delete. Idempotent. */
+export async function setSessionArchived(client: ApiClient = createApiClient(), projectID: string, sessionID: string, archived: boolean): Promise<void> {
+	const path = { params: { path: { projectID, sessionID } } };
+	const { error, response } = archived
+		? await client.PUT('/api/v1/projects/{projectID}/sessions/{sessionID}/archive', path)
+		: await client.DELETE('/api/v1/projects/{projectID}/sessions/{sessionID}/archive', path);
+	if (!response.ok) throw new ApiError(response.status, `${archived ? 'PUT' : 'DELETE'} ${sessionPath(projectID, sessionID)}/archive`, asProblem(error));
+}
+
+/** Hide (PUT) or unhide (DELETE) a workflow run for the caller (IMM-3326). Idempotent. */
+export async function setWorkflowRunHidden(client: ApiClient = createApiClient(), projectID: string, runID: string, hidden: boolean): Promise<void> {
+	const path = { params: { path: { projectID, runID } } };
+	const { error, response } = hidden
+		? await client.PUT('/api/v1/projects/{projectID}/workflow-runs/{runID}/hide', path)
+		: await client.DELETE('/api/v1/projects/{projectID}/workflow-runs/{runID}/hide', path);
+	if (!response.ok) throw new ApiError(response.status, `${hidden ? 'PUT' : 'DELETE'} /api/v1/projects/${projectID}/workflow-runs/${runID}/hide`, asProblem(error));
+}
+
+/** Archive (PUT) or unarchive (DELETE) a workflow run for everyone (IMM-3326). Needs AgentConversations: Delete. Idempotent. */
+export async function setWorkflowRunArchived(client: ApiClient = createApiClient(), projectID: string, runID: string, archived: boolean): Promise<void> {
+	const path = { params: { path: { projectID, runID } } };
+	const { error, response } = archived
+		? await client.PUT('/api/v1/projects/{projectID}/workflow-runs/{runID}/archive', path)
+		: await client.DELETE('/api/v1/projects/{projectID}/workflow-runs/{runID}/archive', path);
+	if (!response.ok) throw new ApiError(response.status, `${archived ? 'PUT' : 'DELETE'} /api/v1/projects/${projectID}/workflow-runs/${runID}/archive`, asProblem(error));
 }
 
 /**
@@ -2532,6 +2568,10 @@ export type ActivityQuery = {
 	mine?: boolean;
 	/** IMM-2618: 'false' leaves out failed and interrupted sessions a person moved to History; 'true' lists only those. */
 	dismissed?: 'true' | 'false';
+	/** IMM-3326: true also lists the sessions the caller hid (each has `hidden`). */
+	hidden?: boolean;
+	/** IMM-3326: true also lists the sessions a project owner archived (each has `archived`). */
+	archived?: boolean;
 	/** IMM-2947: ask for the per-state counts under the filters above (getActivityCounts reads them). */
 	counts?: boolean;
 	limit?: number;

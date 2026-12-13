@@ -1,11 +1,12 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
-	import { canCreateSession, canStopSession, createApiClient, dismissSession, getMe, listSessionPage, resumeSession, ApiError, type Session, type Me, type Project } from '$lib/api';
+	import { canCreateSession, canDeleteSession, canStopSession, createApiClient, dismissSession, getMe, listSessionPage, resumeSession, setSessionArchived, setSessionHidden, problemText, ApiError, type Session, type Me, type Project } from '$lib/api';
 	import { statusLabel } from '$lib/components/sessions/sessionState';
 	import { resumeFailureText } from '$lib/sessionsController.svelte';
 	import { isDismissable, isListedStatus, openProjectSession } from '$lib/projectSessions';
 	import { failureReason, inFailedWindow, lastTurnFailedSuffix, newSessionHref } from '$lib/sessions';
+	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
 	import DismissAllConfirm from '$lib/components/DismissAllConfirm.svelte';
 	import { dismissFailureText } from '$lib/sessionsController.svelte';
 	import { groupByRun, runHeading, runHref } from '$lib/workflowSessionGroups';
@@ -33,10 +34,15 @@
 		return 'Could not load the sessions. Please try again.';
 	}
 
+	// Show hidden and Show archived (IMM-3327): the list is read again with `hidden=true` and `archived=true`.
+	let showHidden = $state(false);
+	let showArchived = $state(false);
+	const listQuery = () => ({ ...(showHidden ? { hidden: true } : {}), ...(showArchived ? { archived: true } : {}) });
+
 	onMount(async () => {
 		try {
 			const [first, who] = await Promise.all([
-				listSessionPage(undefined, projectID),
+				listSessionPage(undefined, projectID, ...(showHidden || showArchived ? [listQuery()] : [])),
 				// A failed /me leaves the rows enabled: the API decides, and says 403 on the row.
 				getMe().catch(() => null)
 			]);
@@ -54,7 +60,7 @@
 		if (!cursor) return;
 		more = true;
 		try {
-			const next = await listSessionPage(undefined, projectID, { cursor });
+			const next = await listSessionPage(undefined, projectID, { cursor, ...listQuery() });
 			rows = [...rows, ...next.sessions];
 			cursor = next.next_cursor;
 		} catch (e) {
@@ -62,6 +68,55 @@
 		} finally {
 			more = false;
 		}
+	}
+
+	async function reload() {
+		try {
+			const first = await listSessionPage(undefined, projectID, ...(showHidden || showArchived ? [listQuery()] : []));
+			rows = first.sessions;
+			cursor = first.next_cursor;
+			error = null;
+		} catch (e) {
+			error = failure(e);
+		}
+	}
+	function toggle(which: 'hidden' | 'archived', on: boolean) {
+		if (which === 'hidden') showHidden = on;
+		else showArchived = on;
+		void reload();
+	}
+
+	// Hide (the caller's own) and Archive (everyone's, with the right and a confirm) replace Delete (IMM-3327). The row
+	// changes at once and is put back, with the reason, when the server refuses.
+	const mayArchive = $derived.by(() => {
+		const p: Project = project;
+		return me === null || canDeleteSession(me, p.id, p.organization_id);
+	});
+	let flagErrors: Record<string, string> = $state({});
+	let archiving: Session | null = $state(null);
+	let undo: { id: string; text: string; flags: { hidden?: boolean; archived?: boolean } } | null = $state(null);
+	const leftOut = (c: Session) => (c.hidden === true && !showHidden) || (c.archived === true && !showArchived);
+	async function setFlag(c: Session, flags: { hidden?: boolean; archived?: boolean }) {
+		flagErrors = Object.fromEntries(Object.entries(flagErrors).filter(([id]) => id !== c.id));
+		undo = null;
+		const before = { hidden: c.hidden, archived: c.archived };
+		rows = rows.map((r) => (r.id === c.id ? { ...r, ...flags } : r));
+		try {
+			const client = createApiClient({ organization: project.organization_slug });
+			if (flags.hidden !== undefined) await setSessionHidden(client, projectID, c.id, flags.hidden);
+			else await setSessionArchived(client, projectID, c.id, flags.archived === true);
+			const on = flags.hidden ?? flags.archived;
+			if (on) undo = { id: c.id, text: `${flags.hidden !== undefined ? 'Hid' : 'Archived'} ${label(c)}.`, flags: flags.hidden !== undefined ? { hidden: false } : { archived: false } };
+		} catch (e) {
+			rows = rows.map((r) => (r.id === c.id ? { ...r, ...before } : r));
+			const why = e instanceof ApiError ? problemText(e.problem as never) || 'It did not work; try again.' : 'Could not reach the server.';
+			flagErrors = { ...flagErrors, [c.id]: `Could not change ${label(c)}. ${why}` };
+		}
+	}
+	async function confirmArchive() {
+		const c = archiving;
+		archiving = null;
+		if (c) await setFlag(c, { archived: true });
 	}
 
 	async function open(c: Session) {
@@ -130,8 +185,9 @@
 	};
 
 	const label = (c: Session) => (c.title.trim() !== '' ? c.title : 'Untitled session');
-	const active = $derived(rows.filter(listed));
-	const closed = $derived(rows.filter((c) => !listed(c)));
+	const shown = $derived(rows.filter((c) => !leftOut(c)));
+	const active = $derived(shown.filter(listed));
+	const closed = $derived(shown.filter((c) => !listed(c)));
 
 	// Dismiss all (IMM-2647): the Active failed and interrupted rows, through the same route as one Dismiss. The
 	// permission is the project's, so a caller who may dismiss one may dismiss them all.
@@ -163,6 +219,18 @@
 				{dismissing.includes(c.id) ? 'Dismissing…' : 'Dismiss'}
 			</button>
 		{/if}
+		<span class="flags">
+			{#if c.archived}<span class="flagmark" data-testid="row-flag">Archived</span>{:else if c.hidden}<span class="flagmark" data-testid="row-flag">Hidden</span>{/if}
+			<button type="button" class="button dismiss" aria-label="{c.hidden ? 'Unhide' : 'Hide'} {label(c)}" title={c.hidden ? 'Show in my lists again' : 'Hide from my view'} onclick={() => setFlag(c, { hidden: !c.hidden })}>{c.hidden ? 'Unhide' : 'Hide'}</button>
+			{#if mayArchive}
+				{#if c.archived}
+					<button type="button" class="button dismiss" aria-label="Unarchive {label(c)}" onclick={() => setFlag(c, { archived: false })}>Unarchive</button>
+				{:else}
+					<button type="button" class="button dismiss" aria-label="Archive {label(c)}" title="Hide from everyone in the project" onclick={() => (archiving = c)}>Archive</button>
+				{/if}
+			{/if}
+		</span>
+		{#if flagErrors[c.id]}<p class="error" role="alert" data-testid="hide-error">{flagErrors[c.id]}</p>{/if}
 		{#if dismissErrors[c.id]}<p class="error" role="alert">{dismissErrors[c.id]}</p>{/if}
 		{#if openErrors[c.id]}<p class="error" role="alert">{openErrors[c.id]}</p>{/if}
 	</li>
@@ -177,9 +245,19 @@
 		<p role="status">Loading sessions…</p>
 	{:else if error}
 		<p class="error" role="alert">{error}</p>
-	{:else if rows.length === 0}
-		<p class="empty">This project has no sessions yet.</p>
 	{:else}
+		<div class="showfilter" role="group" aria-label="Hidden and archived" data-testid="show-filter">
+			<label><input type="checkbox" checked={showHidden} onchange={(e) => toggle('hidden', e.currentTarget.checked)} /> Show hidden</label>
+			<label><input type="checkbox" checked={showArchived} onchange={(e) => toggle('archived', e.currentTarget.checked)} /> Show archived</label>
+		</div>
+		{#if undo}
+			{@const u = undo}
+			<p role="status" data-testid="hide-undo">{u.text} <button type="button" class="undo" onclick={() => { const c = rows.find((r) => r.id === u.id); if (c) void setFlag(c, u.flags); }}>Undo</button></p>
+		{/if}
+	{/if}
+	{#if !loading && !error && rows.length === 0}
+		<p class="empty">This project has no sessions yet.</p>
+	{:else if !loading && !error}
 		{#each [{ name: 'Active', list: active }, { name: 'Closed', list: closed }] as g (g.name)}
 			<section aria-label="{g.name} sessions">
 				<h2>{g.name}</h2>
@@ -214,6 +292,12 @@
 		{/if}
 	{/if}
 </div>
+
+{#if archiving}
+	<ConfirmDialog title="Archive {label(archiving)}?" confirmLabel="Archive" busyLabel="Archiving…" busy={false} oncancel={() => (archiving = null)} onconfirm={confirmArchive}>
+		<p>Archive for everyone in the project? It leaves every list until it is unarchived.</p>
+	</ConfirmDialog>
+{/if}
 
 <style>
 	.stack {
@@ -283,6 +367,30 @@
 	.dismiss[disabled] {
 		opacity: 0.5;
 		cursor: not-allowed;
+	}
+	.flags {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: var(--space-xs);
+	}
+	.flagmark {
+		font-size: var(--text-s);
+		color: var(--ink-dim);
+	}
+	.showfilter {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--space-m);
+	}
+	.undo {
+		font: inherit;
+		color: var(--ink);
+		background: none;
+		border: 0;
+		padding: 0;
+		text-decoration: underline;
+		cursor: pointer;
 	}
 	.title {
 		font-weight: var(--font-semibold);

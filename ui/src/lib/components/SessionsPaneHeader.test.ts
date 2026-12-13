@@ -251,3 +251,26 @@ describe('the label filter', () => {
 		expect(screen.queryByTestId('label-filter')).toBeNull();
 	});
 });
+
+// IMM-3327: Show hidden and Show archived bring hidden and archived rows back, through the address like the other filters.
+describe('the hidden and archived filters', () => {
+	afterEach(() => {
+		(page as { url: URL }).url = new URL('https://huddle.test/');
+	});
+
+	it('are under the Filter button, write hidden and archived to the address and count as filters', async () => {
+		const view = show();
+		await fireEvent.click(screen.getByRole('button', { name: 'Filters' }));
+		const group = within(screen.getByTestId('show-filter'));
+		await fireEvent.click(group.getByRole('checkbox', { name: 'Show hidden' }));
+		expect(goto).toHaveBeenCalledWith('/?hidden=1', expect.anything());
+		(page as { url: URL }).url = new URL('https://huddle.test/?hidden=1');
+		await view.rerender({ filters: parseListFilters(new URLSearchParams('hidden=1')) } as never);
+		expect((group.getByRole('checkbox', { name: 'Show hidden' }) as HTMLInputElement).checked).toBe(true);
+		expect(screen.getByRole('button', { name: 'Filters, 1 active' })).toBeTruthy();
+		await fireEvent.click(group.getByRole('checkbox', { name: 'Show archived' }));
+		expect(goto).toHaveBeenLastCalledWith('/?hidden=1&archived=1', expect.anything());
+		await fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+		expect(goto).toHaveBeenLastCalledWith('/', expect.anything());
+	});
+});
