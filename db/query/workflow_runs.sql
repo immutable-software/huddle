@@ -23,7 +23,10 @@ RETURNING *;
 
 -- name: ListWorkflowRuns :many
 -- Newest first, at most row_limit, without the snapshot (it is large and the
--- list does not show it). workflow_id and status NULL mean every one. The keyset
+-- list does not show it). workflow_id and started_by NULL mean every one; statuses
+-- empty means every status, else any of them. step_* are the run's current
+-- execution (IMM-3304 rule): the newest one still open, else the last one that
+-- ran; empty when the run has none yet. The keyset
 -- cursor is the (created_at, id) of the last row of the previous page: both
 -- before_* NULL is the first page. It walks workflow_runs_project_created.
 -- Top runs only (IMM-3166): the child runs of sub-workflow steps are found
@@ -31,12 +34,21 @@ RETURNING *;
 SELECT r.id, r.project_id, r.workflow_id, r.workflow_name, r.status, r.inputs, r.error, r.started_by,
     r.cancelled_by, r.created_at, r.updated_at, r.finished_at,
     r.parent_run_id, r.parent_step_execution_id, r.root_run_id, r.depth, r.item_index, r.permission_mode,
-    (SELECT count(*) FROM workflow_run_steps g WHERE g.status = 'waiting' AND g.run_id IN (SELECT w.id FROM workflow_runs w WHERE w.id = r.id OR w.root_run_id = r.id))::int AS waiting_gates
+    (SELECT count(*) FROM workflow_run_steps g WHERE g.status = 'waiting' AND g.run_id IN (SELECT w.id FROM workflow_runs w WHERE w.id = r.id OR w.root_run_id = r.id))::int AS waiting_gates,
+    COALESCE(cur.step_name, '')::text AS step_name, COALESCE(cur.status, '')::text AS step_status
 FROM workflow_runs r
+LEFT JOIN LATERAL (
+    SELECT s.step_name, s.status
+    FROM workflow_run_steps s
+    WHERE s.run_id = r.id
+    ORDER BY (s.status IN ('pending', 'running', 'waiting')) DESC, s.seq DESC
+    LIMIT 1
+) cur ON true
 WHERE r.project_id = sqlc.arg(project_id)
   AND r.parent_run_id IS NULL
   AND (sqlc.narg(workflow_id)::uuid IS NULL OR r.workflow_id = sqlc.narg(workflow_id)::uuid)
-  AND (sqlc.narg(status)::text IS NULL OR r.status = sqlc.narg(status)::text)
+  AND (COALESCE(cardinality(sqlc.arg(statuses)::text[]), 0) = 0 OR r.status = ANY(sqlc.arg(statuses)::text[]))
+  AND (sqlc.narg(started_by)::text IS NULL OR r.started_by = sqlc.narg(started_by)::text)
   AND (sqlc.narg(before_created_at)::timestamptz IS NULL
        OR r.created_at < sqlc.narg(before_created_at)::timestamptz
        OR (r.created_at = sqlc.narg(before_created_at)::timestamptz AND r.id > sqlc.narg(before_id)::uuid))

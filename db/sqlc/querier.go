@@ -1530,7 +1530,10 @@ type Querier interface {
 	// Served by workflow_runs_parent.
 	ListWorkflowRunTreeToCancel(ctx context.Context, runID pgtype.UUID) ([]pgtype.UUID, error)
 	// Newest first, at most row_limit, without the snapshot (it is large and the
-	// list does not show it). workflow_id and status NULL mean every one. The keyset
+	// list does not show it). workflow_id and started_by NULL mean every one; statuses
+	// empty means every status, else any of them. step_* are the run's current
+	// execution (IMM-3304 rule): the newest one still open, else the last one that
+	// ran; empty when the run has none yet. The keyset
 	// cursor is the (created_at, id) of the last row of the previous page: both
 	// before_* NULL is the first page. It walks workflow_runs_project_created.
 	// Top runs only (IMM-3166): the child runs of sub-workflow steps are found

@@ -12558,6 +12558,22 @@
             ],
             "type": "string"
           },
+          "step_name": {
+            "description": "The run's current step: the newest step still open, or the last one that ran when none is. Set on the run list only; absent for a run with no step yet.",
+            "type": "string"
+          },
+          "step_status": {
+            "description": "The status of step_name; absent when it is.",
+            "enum": [
+              "pending",
+              "running",
+              "waiting",
+              "finished",
+              "failed",
+              "cancelled"
+            ],
+            "type": "string"
+          },
           "updated_at": {
             "format": "date-time",
             "type": "string"
@@ -12762,6 +12778,22 @@
           },
           "status": {
             "description": "pending until the engine picks the run up. waiting while at least one approval gate waits for a person (the run is still open: it can be cancelled). finished, failed and cancelled are final.",
+            "enum": [
+              "pending",
+              "running",
+              "waiting",
+              "finished",
+              "failed",
+              "cancelled"
+            ],
+            "type": "string"
+          },
+          "step_name": {
+            "description": "The run's current step: the newest step still open, or the last one that ran when none is. Set on the run list only; absent for a run with no step yet.",
+            "type": "string"
+          },
+          "step_status": {
+            "description": "The status of step_name; absent when it is.",
             "enum": [
               "pending",
               "running",
@@ -36046,20 +36078,36 @@
             }
           },
           {
-            "description": "Only the runs in this status.",
+            "description": "Only the runs in this status. Repeat it to take any of several (status=failed\u0026status=cancelled).",
             "explode": false,
             "in": "query",
             "name": "status",
             "schema": {
-              "description": "Only the runs in this status.",
-              "enum": [
-                "pending",
-                "running",
-                "waiting",
-                "finished",
-                "failed",
-                "cancelled"
-              ],
+              "description": "Only the runs in this status. Repeat it to take any of several (status=failed\u0026status=cancelled).",
+              "items": {
+                "enum": [
+                  "pending",
+                  "running",
+                  "waiting",
+                  "finished",
+                  "failed",
+                  "cancelled"
+                ],
+                "type": "string"
+              },
+              "type": [
+                "array",
+                "null"
+              ]
+            }
+          },
+          {
+            "description": "Only the runs started by this person: the exact OIDC subject, as started_by of a run.",
+            "explode": false,
+            "in": "query",
+            "name": "started_by",
+            "schema": {
+              "description": "Only the runs started by this person: the exact OIDC subject, as started_by of a run.",
               "type": "string"
             }
           },

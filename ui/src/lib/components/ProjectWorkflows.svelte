@@ -3,7 +3,7 @@
 	import { goto } from '$app/navigation';
 	import { ApiError } from '$lib/api';
 	import { workflowRunErrorText, workflowRunsRegistry, type ProjectWorkflow, type WorkflowRunDetail } from '$lib/api/workflowRuns';
-	import { projectWorkflowsHref } from '$lib/routing';
+	import { projectWorkflowHistoryHref, projectWorkflowsHref } from '$lib/routing';
 	import WorkflowRunForm from '$lib/components/WorkflowRunForm.svelte';
 	import WorkflowRunsList from '$lib/components/WorkflowRunsList.svelte';
 	import WorkflowRunView from '$lib/components/WorkflowRunView.svelte';
@@ -60,8 +60,8 @@
 		<WorkflowRunView projectID={project.id} runID={run} {canRun} back={projectWorkflowsHref(project)} runHref={(id) => projectWorkflowsHref(project, { run: id })} />
 	{:else}
 		{#if canRun}
-			<section class="available" aria-labelledby="run-a-workflow-heading">
-				<h2 id="run-a-workflow-heading">Run a workflow</h2>
+			<section class="available" aria-labelledby="workflows-heading">
+				<h2 id="workflows-heading">Workflows</h2>
 				{#if loadError}
 					<p class="error" role="alert">{loadError}</p>
 				{:else if !loaded}
@@ -69,14 +69,26 @@
 				{:else if workflows.length === 0}
 					<p>The organization has no workflows yet.</p>
 				{:else}
-					<ul aria-label="Workflows">
-						{#each workflows as w (w.id)}
-							<li>
-								<span class="name">{w.name}</span>
-								<button type="button" class="button" onclick={() => (running = w)}>Run<span class="sr-only"> {w.name}</span></button>
-							</li>
-						{/each}
-					</ul>
+					<div class="scroll">
+						<table aria-label="Workflows">
+							<thead>
+								<tr><th scope="col">Name</th><th scope="col">Description</th><th scope="col">Inputs</th><th scope="col"><span class="sr-only">Actions</span></th></tr>
+							</thead>
+							<tbody>
+								{#each workflows as w (w.id)}
+									<tr>
+										<td class="name">{w.name}</td>
+										<td>{w.description}</td>
+										<td>{(w.inputs ?? []).length}</td>
+										<td class="actions">
+											<button type="button" class="button" onclick={() => (running = w)}>Run...<span class="sr-only"> {w.name}</span></button>
+											{#if canRead}<a class="button" href={projectWorkflowHistoryHref(project, { workflow: w.id })}>History<span class="sr-only"> of {w.name}</span></a>{/if}
+										</td>
+									</tr>
+								{/each}
+							</tbody>
+						</table>
+					</div>
 				{/if}
 			</section>
 		{/if}
@@ -101,25 +113,33 @@
 	p {
 		margin: 0;
 	}
-	ul {
-		list-style: none;
-		margin: 0;
-		padding: 0;
-		display: grid;
-		gap: var(--space-xs, 0.25rem);
+	.scroll {
+		overflow-x: auto;
+		max-width: 100%;
 	}
-	li {
+	table {
+		border-collapse: collapse;
+		width: 100%;
+	}
+	th,
+	td {
+		text-align: left;
+		padding: var(--space-xs, 0.25rem) var(--space-s, 0.5rem);
+		border-bottom: var(--edge-width) solid var(--border);
+		vertical-align: middle;
+	}
+	.actions {
 		display: flex;
-		align-items: center;
-		justify-content: space-between;
 		gap: var(--space-s, 0.5rem);
-		min-width: 0;
+		white-space: nowrap;
 	}
 	.name {
 		overflow-wrap: anywhere;
 		min-width: 0;
 	}
 	.button {
+		display: inline-flex;
+		align-items: center;
 		min-height: 44px;
 		min-width: 44px;
 	}
