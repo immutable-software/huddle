@@ -123,6 +123,8 @@ describe('ProjectNetwork (IMM-2465)', () => {
 		fireEvent.click(await box('Service media / tv'));
 		await waitFor(() => expect(addMock).toHaveBeenCalledWith(undefined, PROJECT, { kind: 'service', namespace: 'media', service: 'tv' }));
 		expect(await screen.findByRole('status')).toBeTruthy();
+		// A change closes the picker (IMM-3335): wait for it before opening it again, or the close lands on the new filter.
+		await waitFor(() => expect(screen.queryByLabelText('Filter by namespace or service')).toBeNull());
 		await pick('tools');
 		fireEvent.click(await box('Namespace tools'));
 		await waitFor(() => expect(addMock).toHaveBeenCalledWith(undefined, PROJECT, { kind: 'namespace', namespace: 'tools' }));
