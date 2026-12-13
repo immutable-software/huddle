@@ -87,6 +87,8 @@
 
 <style>
 	.srow {
+		/* The width the quick actions take at the right edge; the chips move left by it (RowChips offset). */
+		--actions-w: 8.5rem;
 		position: relative;
 		display: flex;
 		align-items: center;
@@ -173,6 +175,15 @@
 		align-items: center;
 		gap: 0.25rem;
 		padding-right: 0.5rem;
+	}
+
+	/* The quick actions overlay the row's right edge, so showing them never reflows the row. */
+	.actions {
+		position: absolute;
+		top: 50%;
+		right: 0;
+		z-index: 2;
+		transform: translateY(-50%);
 	}
 
 	.open {

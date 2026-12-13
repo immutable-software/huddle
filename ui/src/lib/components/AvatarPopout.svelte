@@ -4,6 +4,7 @@
 	import { signOut, type Me } from '$lib/api';
 	import { themeStore } from '$lib/theme.svelte';
 	import { onGoToOpening } from '$lib/goTo';
+	import { badgeText, invitationCount } from '$lib/invitations';
 	import type { Theme } from '$lib/theme';
 	import PalettePicker from './PalettePicker.svelte';
 
@@ -19,8 +20,16 @@
 	let {
 		me,
 		afterLogout = (href: string) => window.location.assign(href),
-		placement = 'above'
-	}: { me: Me; afterLogout?: (href: string) => void; /** Which side of the avatar the popout opens on: above in the footer, below (right-aligned) in the pane header. */ placement?: 'above' | 'below' } = $props();
+		placement = 'above',
+		invitations = 0
+	}: {
+		me: Me;
+		afterLogout?: (href: string) => void;
+		/** Which side of the avatar the popout opens on: above in the footer, below (right-aligned) in the pane header. */
+		placement?: 'above' | 'below';
+		/** Open invitations to show as a badge on the avatar (IMM-3307, the collapsed rail); the name carries the count. */
+		invitations?: number;
+	} = $props();
 
 	/** Where a signed-out browser lands: the app's root, which shows the sign-in button. */
 	const SIGNED_OUT_HREF = '/';
@@ -120,7 +129,7 @@
 		bind:this={trigger}
 		type="button"
 		class="trigger"
-		aria-label="Account menu"
+		aria-label={invitations > 0 ? `Account menu, ${invitationCount(invitations)}` : 'Account menu'}
 		aria-haspopup="dialog"
 		aria-expanded={open}
 		aria-controls={open ? 'avatar-panel' : undefined}
@@ -130,6 +139,7 @@
 	>
 		<Avatar name={me.name || me.email || '?'} avatar={me.avatar} size={32} />
 	</button>
+	{#if invitations > 0}<span class="badge" data-testid="invitations-badge" aria-hidden="true">{badgeText(invitations)}</span>{/if}
 	{#if open}
 		<div bind:this={panel} id="avatar-panel" class="panel" class:below={placement === 'below'} role="dialog" aria-label="Account" data-testid="avatar-panel">
 			<div class="who">
@@ -179,6 +189,24 @@
 
 	.trigger:hover {
 		background: var(--hover);
+	}
+
+	.badge {
+		position: absolute;
+		top: 2px;
+		right: 2px;
+		min-width: 1.1rem;
+		height: 1.1rem;
+		padding: 0 0.25rem;
+		box-sizing: border-box;
+		border-radius: 999px;
+		background: var(--red-solid);
+		color: var(--text-on-red);
+		font-size: 0.7rem;
+		font-weight: 700;
+		line-height: 1.1rem;
+		text-align: center;
+		pointer-events: none;
 	}
 
 	.panel.below {

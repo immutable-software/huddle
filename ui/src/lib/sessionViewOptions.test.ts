@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { sessionViewOptions, storedRowFields, DEFAULT_ROW_FIELDS } from './sessionViewOptions.svelte';
+import { sessionViewOptions, storedRowFields, storedGroupByDate, DEFAULT_ROW_FIELDS } from './sessionViewOptions.svelte';
 import { SessionSelection } from './sessionSelection.svelte';
 import { orgSelection } from './orgSelection.svelte';
 import type { Organization } from '$lib/api';
@@ -62,6 +62,47 @@ describe('the row fields (view options)', () => {
 		expect(storedRowFields(null)).toBeNull();
 		localStorage.setItem('huddle.sessions.fields.u-1', '["model","bogus"]');
 		expect(storedRowFields('u-1')).toEqual(['model']);
+	});
+});
+
+// IMM-3130: "Group by date" is off by default and persisted per viewer, as the other view options are.
+describe('the group by date view option', () => {
+	it('is off until the viewer turns it on', () => {
+		expect(sessionViewOptions.groupByDate()).toBe(false);
+	});
+
+	it('toggles on and off, and remembers the choice per user in its own key', () => {
+		orgSelection.load('u-1', [org]);
+		sessionViewOptions.toggleGroupByDate();
+		expect(sessionViewOptions.groupByDate()).toBe(true);
+		expect(localStorage.getItem('huddle.sessions.groupDate.u-1')).toBe('true');
+		expect(sessionViewOptions.fields()).toEqual(DEFAULT_ROW_FIELDS);
+		sessionViewOptions.toggleGroupByDate();
+		expect(sessionViewOptions.groupByDate()).toBe(false);
+		expect(localStorage.getItem('huddle.sessions.groupDate.u-1')).toBe('false');
+	});
+
+	it('applies a stored choice on load, and does not leak it to another user', () => {
+		localStorage.setItem('huddle.sessions.groupDate.u-1', 'true');
+		expect(storedGroupByDate('u-1')).toBe(true);
+		orgSelection.load('u-1', [org]);
+		expect(sessionViewOptions.groupByDate()).toBe(true);
+		orgSelection.load('u-2', [org]);
+		expect(sessionViewOptions.groupByDate()).toBe(false);
+	});
+
+	it('keeps a choice made before the viewer is known, and stores it only under a known id', () => {
+		sessionViewOptions.toggleGroupByDate();
+		expect(sessionViewOptions.groupByDate()).toBe(true);
+		expect(localStorage.length).toBe(0);
+		orgSelection.load('u-1', [org]);
+		expect(sessionViewOptions.groupByDate()).toBe(true);
+	});
+
+	it('ignores an unreadable or blocked store', () => {
+		localStorage.setItem('huddle.sessions.groupDate.u-1', 'yes please');
+		expect(storedGroupByDate('u-1')).toBeNull();
+		expect(storedGroupByDate(null)).toBeNull();
 	});
 });
 

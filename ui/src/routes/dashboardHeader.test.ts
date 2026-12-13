@@ -412,7 +412,8 @@ describe('the row fields (view options, IMM-2943)', () => {
 		await setup();
 		expect(line2(A)).toBe('Acme · Web · claude-3-opus');
 		const menu = await viewMenu();
-		expect(within(menu).getAllByRole('menuitemcheckbox').map((m) => m.getAttribute('aria-checked'))).toEqual(['true', 'true', 'true', 'true', 'false']);
+		// The four fields, then Group by date (IMM-3130, off), then Select items (off).
+		expect(within(menu).getAllByRole('menuitemcheckbox').map((m) => m.getAttribute('aria-checked'))).toEqual(['true', 'true', 'true', 'true', 'false', 'false']);
 		await fireEvent.click(within(menu).getByRole('menuitemcheckbox', { name: 'Project' }));
 		await waitFor(() => expect(line2(A)).toBe('Acme · claude-3-opus'));
 		expect(localStorage.getItem('huddle.sessions.fields.u-1')).toBe('["organization","model","branch"]');

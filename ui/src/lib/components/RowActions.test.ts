@@ -1,0 +1,85 @@
+import { describe, it, expect, afterEach, vi } from 'vitest';
+import { cleanup, render, screen, fireEvent } from '@testing-library/svelte';
+import { createRawSnippet } from 'svelte';
+
+import Harness from '$lib/testing/RowActionsHarness.svelte';
+import RowActions from './RowActions.svelte';
+import WorkflowRunRow from './WorkflowRunRow.svelte';
+import type { RowAction } from './rowActions';
+
+// IMM-3128: the hover toolbar of a row, and the chips making room for it.
+afterEach(cleanup);
+
+const acts = (run = vi.fn()): RowAction[] => [
+	{ id: 'open', label: 'Open in new tab', icon: 'M0 0', toolbar: true, run },
+	{ id: 'delete', label: 'Delete', icon: 'M0 0', toolbar: true, danger: true, run },
+	{ id: 'copy-link', label: 'Copy link', run }
+];
+
+describe('RowActions (IMM-3128)', () => {
+	it('is hidden at rest and shown on row hover and on focus within, and hides again on leave', async () => {
+		const actions = acts();
+		const { container } = render(Harness, { list: actions });
+		const bar = () => screen.getByTestId('row-toolbar');
+		expect(bar().getAttribute('data-shown')).toBe('false');
+		const r = container.querySelector('[data-testid="session-row"]') as HTMLElement;
+		await fireEvent.pointerEnter(r, { pointerType: 'mouse' });
+		expect(bar().getAttribute('data-shown')).toBe('true');
+		await fireEvent.pointerLeave(r, { pointerType: 'mouse' });
+		expect(bar().getAttribute('data-shown')).toBe('false');
+		await fireEvent.focusIn(screen.getByRole('link', { name: /Fix the avatar/ }));
+		expect(bar().getAttribute('data-shown')).toBe('true');
+	});
+
+	it('shows only the toolbar entries, as named buttons, each calling its handler', async () => {
+		const run = vi.fn();
+		render(RowActions, { actions: acts(run), label: 'Fix the avatar' });
+		expect(screen.getByRole('group', { name: 'Actions for Fix the avatar' })).toBeTruthy();
+		expect(screen.queryByRole('button', { name: 'Copy link' })).toBeNull();
+		await fireEvent.click(screen.getByRole('button', { name: 'Open in new tab' }));
+		await fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+		expect(run).toHaveBeenCalledTimes(2);
+	});
+
+	it('renders nothing on a phone', () => {
+		render(RowActions, { actions: acts(), mobile: true });
+		expect(screen.queryByTestId('row-toolbar')).toBeNull();
+	});
+
+	it('does not show for a touch pointer', async () => {
+		const { container } = render(Harness, { list: acts() });
+		await fireEvent.pointerEnter(container.querySelector('[data-testid="session-row"]')!, { pointerType: 'touch' });
+		expect(screen.getByTestId('row-toolbar').getAttribute('data-shown')).toBe('false');
+	});
+
+	it('moves the chip stack left while the row is hovered, and back on leave', async () => {
+		const { container } = render(Harness, { list: acts(), offset: true });
+		const stack = () => screen.getByTestId('row-chip-stack');
+		expect(stack().getAttribute('data-shifted')).toBe('false');
+		const r = container.querySelector('[data-testid="session-row"]') as HTMLElement;
+		await fireEvent.pointerEnter(r, { pointerType: 'mouse' });
+		expect(stack().getAttribute('data-shifted')).toBe('true');
+		expect(stack().classList.contains('shifted')).toBe(true);
+		expect(stack().getAttribute('data-fanned')).toBe('true');
+		await fireEvent.pointerLeave(r, { pointerType: 'mouse' });
+		expect(stack().getAttribute('data-shifted')).toBe('false');
+	});
+
+	it('does not shift the chips when the row has no toolbar', async () => {
+		const { container } = render(Harness, { list: acts(), offset: false });
+		await fireEvent.pointerEnter(container.querySelector('[data-testid="session-row"]')!, { pointerType: 'mouse' });
+		expect(screen.getByTestId('row-chip-stack').getAttribute('data-shifted')).toBe('false');
+	});
+
+	it('keeps a workflow row\'s state icon and > link visible beside the actions', async () => {
+		render(WorkflowRunRow, {
+			name: 'Workflow X',
+			href: '/runs/r1',
+			state: createRawSnippet(() => ({ render: () => '<span data-testid="stub-state">running</span>' })),
+			actions: createRawSnippet(() => ({ render: () => '<span data-testid="stub-bar">bar</span>' }))
+		});
+		expect(screen.getByTestId('run-state')).toBeTruthy();
+		expect(screen.getByTestId('run-open')).toBeTruthy();
+		expect(screen.getByTestId('row-actions')).toBeTruthy();
+	});
+});
