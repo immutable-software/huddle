@@ -12,7 +12,7 @@ import { untrack, type Snippet } from 'svelte';
  * back when it goes away.
  */
 export type LeftPaneLevel = 'section' | 'page';
-export type LeftPaneEntry = { id: number; content: Snippet<[]>; label: string; level: LeftPaneLevel };
+export type LeftPaneEntry = { id: number; content: Snippet<[]>; label: string; level: LeftPaneLevel; headerHasAccount: boolean };
 
 class LeftPane {
 	private entries = $state<LeftPaneEntry[]>([]);
@@ -25,11 +25,14 @@ class LeftPane {
 		return best;
 	}
 
-	/** Register a snippet; `label` names the pane for assistive technology. Returns the function that removes it. */
-	register(content: Snippet<[]>, label = 'Navigation', level: LeftPaneLevel = 'page'): () => void {
+	/**
+	 * Register a snippet; `label` names the pane for assistive technology. `headerHasAccount` says the pane's own header holds
+	 * the avatar and settings, so the shell's footer leaves them out (IMM-3307). Returns the function that removes it.
+	 */
+	register(content: Snippet<[]>, label = 'Navigation', level: LeftPaneLevel = 'page', headerHasAccount = false): () => void {
 		const id = this.next++;
 		// Untracked: registering from an $effect must not make that effect depend on the list it writes.
-		untrack(() => (this.entries = [...this.entries, { id, content, label, level }]));
+		untrack(() => (this.entries = [...this.entries, { id, content, label, level, headerHasAccount }]));
 		return () => {
 			this.entries = this.entries.filter((e) => e.id !== id);
 		};

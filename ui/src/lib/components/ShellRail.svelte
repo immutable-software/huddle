@@ -1,10 +1,11 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import type { Me } from '$lib/api';
-	import { newSessionHref } from '$lib/sessions';
-	import { newSessionAsk } from '$lib/sessionsStore.svelte';
+	import { shell } from '$lib/shell.svelte';
+	import { runnableProjects } from '$lib/sessionsStore.svelte';
 	import { MENU_ICONS } from '$lib/menuIcons';
 	import AvatarPopout from './AvatarPopout.svelte';
+	import NewMenu from './NewMenu.svelte';
 
 	/**
 	 * The collapsed left pane (IMM-2938, IMM-3307): a narrow rail with New (+) at the top, and Settings (the gear, the
@@ -18,16 +19,14 @@
 
 <nav class="rail" aria-label="Main (collapsed)" data-testid="shell-rail">
 	<div class="group">
-		<a class="rail-button" href={newSessionHref()} aria-label="New session" title="New session" data-testid="rail-new" onclick={() => void (newSessionAsk.pending = true)}>
-			<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 5v14M5 12h14" /></svg>
-		</a>
+		<NewMenu runnable={runnableProjects.list} side="beside" />
 	</div>
 	{#if me}
 		<div class="group">
 			<a class="rail-button" href={settingsHref} aria-label="Settings" title="Settings" aria-current={path.startsWith(settingsHref) ? 'page' : undefined}>
 				<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">{@html MENU_ICONS.Settings}</svg>
 			</a>
-			<AvatarPopout {me} />
+			<AvatarPopout {me} invitations={shell.invitations} />
 		</div>
 	{/if}
 </nav>

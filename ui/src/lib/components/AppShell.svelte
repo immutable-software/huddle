@@ -35,8 +35,8 @@
 	// settings are their own appearance, Account > Appearance, so the gear never leads to a page that refuses them.
 	const settingsHref = $derived(isGlobalAdmin(me) ? '/settings' : '/account/appearance');
 	const entry = $derived(leftPane.current);
-	// The sessions pane's header holds the gear and the avatar (IMM-3306), so the footer leaves them out there (IMM-3307).
-	const headerHasAccount = $derived(entry?.label === 'Sessions');
+	// A pane whose header holds the gear and the avatar (the sessions pane, IMM-3306) leaves them out of the footer (IMM-3307).
+	const headerHasAccount = $derived(entry?.headerHasAccount ?? false);
 	const titleContent = $derived(barTitle.current);
 
 	// Focus follows the control the person used (IMM-3065): opening the menu moves it to the close control, closing puts it

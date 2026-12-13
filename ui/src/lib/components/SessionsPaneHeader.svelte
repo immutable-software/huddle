@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { tick, untrack } from 'svelte';
+	import { untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { CHIPS, STATE_LABELS, UPDATED_WINDOWS, type Chip } from '$lib/activity';
@@ -7,19 +7,16 @@
 	import { rowReason, type BulkPermissions, type RowOutcome } from '$lib/bulkActions';
 	import type { Me } from '$lib/api';
 	import { MENU_ICONS } from '$lib/menuIcons';
-	import AvatarPopout from '$lib/components/AvatarPopout.svelte';
 	import { MenuButton } from '$lib/menuButton.svelte';
+	import AvatarPopout from '$lib/components/AvatarPopout.svelte';
 	import { SESSION_SORTS, SESSION_SORT_LABELS, type SessionSort } from '$lib/sessionSort';
 	import { sessionSort } from '$lib/sessionSortState.svelte';
 	import { activeCount, changeOf, filterChoices, tuplesOf, withListFilters, type ListScope, type ListFilters, type OrgChoice } from '$lib/sessionFilters';
 	import { ROW_FIELDS, ROW_FIELD_LABELS, sessionViewOptions } from '$lib/sessionViewOptions.svelte';
 	import type { SessionSelection } from '$lib/sessionSelection.svelte';
-	import { newSessionHref, type DashboardSession } from '$lib/sessions';
-	import { newSessionAsk } from '$lib/sessionsStore.svelte';
-	import type { ProjectWorkflow, WorkflowRunDetail } from '$lib/api/workflowRuns';
-	import { projectWorkflowsHref } from '$lib/routing';
-	import RunWorkflowDialog, { type RunnableProject } from '$lib/components/RunWorkflowDialog.svelte';
-	import WorkflowRunForm from '$lib/components/WorkflowRunForm.svelte';
+	import type { DashboardSession } from '$lib/sessions';
+	import type { RunnableProject } from '$lib/components/RunWorkflowDialog.svelte';
+	import NewMenu from '$lib/components/NewMenu.svelte';
 	import BulkActions from '$lib/components/BulkActions.svelte';
 	import TupleFilter, { type ValueOption } from '$lib/components/TupleFilter.svelte';
 
@@ -193,29 +190,6 @@
 		selection.toggle();
 	}
 
-	// ---- The + menu and Run workflow (IMM-3172) ----
-	const add = new MenuButton();
-	let picking = $state(false);
-	let running = $state<{ project: RunnableProject; workflow: ProjectWorkflow } | null>(null);
-	function newSession() {
-		add.close(false);
-		newSessionAsk.pending = true;
-	}
-	function runWorkflow() {
-		add.close(false);
-		picking = true;
-	}
-	/** The run form closed without a run: focus goes back to the + button, as the dialogs do. */
-	async function backToPlus() {
-		await tick();
-		add.trigger?.focus();
-	}
-	function started(r: WorkflowRunDetail) {
-		const p = running?.project;
-		running = null;
-		if (p) void goto(projectWorkflowsHref(p, { run: r.id }));
-	}
-
 	// ---- Select items ----
 	const reasonFor = (s: DashboardSession) => rowReason(perms, s);
 	const pickable = $derived(shown.filter((s) => !reasonFor(s)));
@@ -294,34 +268,7 @@
 			{/if}
 		</div>
 
-		{#if runnable.length === 0}
-			<a class="icon new" href={newSessionHref()} aria-label="New session" title="New session" onclick={() => void (newSessionAsk.pending = true)}>
-				<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 5v14M5 12h14" /></svg>
-			</a>
-		{:else}
-			<div class="viewwrap">
-				<button
-					type="button"
-					class="icon new"
-					bind:this={add.trigger}
-					aria-haspopup="menu"
-					aria-expanded={add.open}
-					aria-controls="{uid}-add"
-					aria-label="New"
-					title="New"
-					onclick={(e) => add.toggle('first', e.currentTarget)}
-					onkeydown={(e) => add.onTriggerKey(e)}
-				>
-					<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 5v14M5 12h14" /></svg>
-				</button>
-				{#if add.open}
-					<div bind:this={add.menu} class="menu" id="{uid}-add" role="menu" tabindex="-1" aria-label="New" onkeydown={add.onMenuKey}>
-						<a role="menuitem" href={newSessionHref()} onclick={newSession}>New session</a>
-						<button type="button" role="menuitem" onclick={runWorkflow}>Run workflow</button>
-					</div>
-				{/if}
-			</div>
-		{/if}
+		<NewMenu {runnable} initialProject={projectID} />
 
 		<a class="icon" href={settingsHref} aria-label="Settings" title="Settings">
 			<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">{@html MENU_ICONS.Settings}</svg>
@@ -359,22 +306,6 @@
 		</div>
 	{/if}
 </div>
-
-{#if runnable.length > 0}
-	<RunWorkflowDialog
-		bind:open={picking}
-		opener={add.trigger}
-		projects={runnable}
-		initialProject={projectID}
-		onpick={(project, workflow) => {
-			picking = false;
-			running = { project, workflow };
-		}}
-	/>
-{/if}
-{#if running}
-	<WorkflowRunForm projectID={running.project.id} workflow={running.workflow} canReadMode={running.project.canReadMode} canChooseMode={running.project.canChooseMode} onstarted={started} oncancel={() => ((running = null), void backToPlus())} />
-{/if}
 
 <style>
 	.head {
@@ -517,8 +448,7 @@
 		box-shadow: 0 6px 20px var(--shadow);
 	}
 
-	.menu button,
-	.menu a {
+	.menu button {
 		display: flex;
 		align-items: center;
 		gap: 0.5rem;
@@ -534,9 +464,7 @@
 	}
 
 	.menu button:hover,
-	.menu button:focus-visible,
-	.menu a:hover,
-	.menu a:focus-visible {
+	.menu button:focus-visible {
 		background: var(--selected);
 	}
 
@@ -559,15 +487,6 @@
 		display: inline-block;
 		width: 1rem;
 		color: var(--accent-text, var(--accent));
-	}
-
-	.new {
-		color: var(--ink-dim);
-		text-decoration: none;
-	}
-
-	.menu a {
-		text-decoration: none;
 	}
 
 	.panel {

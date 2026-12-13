@@ -30,7 +30,7 @@
 	import Breadcrumb, { type Crumb } from '$lib/components/Breadcrumb.svelte';
 	import type { SessionController } from '$lib/components/sessions/sessionController.svelte';
 	import SessionView from '$lib/components/SessionView.svelte';
-	import { acquireSessions, newSessionAsk, releaseSessions } from '$lib/sessionsStore.svelte';
+	import { acquireSessions, newSessionAsk, releaseSessions, runnableProjects } from '$lib/sessionsStore.svelte';
 	import { tabActivity, tabTitle } from '$lib/tabTitle';
 	import { invitationsIn } from '$lib/invitations';
 	import { isMultiOrg, organizationHref, projectEditHref, projectFilesHref, projectPageHref, type ProjectPage } from '$lib/routing';
@@ -209,6 +209,14 @@
 			.map((p) => ({ ...p, canReadMode: access.canReadPermissionRules(p.id, p.organization_id), canChooseMode: access.canCreatePermissionRules(p.id, p.organization_id) }));
 	});
 	const eligible = $derived((projects ?? []).filter((p) => canCreateSession(me, p.id, p.organization_id)));
+	// The collapsed rail's New offers the same Run workflow (IMM-3307), so it reads the list from the store while this page is up.
+	$effect(() => {
+		const list = runnable;
+		runnableProjects.list = list;
+		return () => {
+			runnableProjects.list = [];
+		};
+	});
 
 	// ---- Selection: the URL leads. ----
 	const selectedID = $derived(selectedSessionID(page.url.searchParams));
@@ -533,7 +541,7 @@
 		</section>
 	</main>
 {:else}
-	<LeftPane label="Sessions">
+	<LeftPane label="Sessions" headerHasAccount>
 		<SessionsPaneHeader {filters} {sort} rows={allListed} shown={listed} orgs={organizations} projects={projects ?? []} multiOrg={isMultiOrg(me)} counts={pane.counts ?? undefined} {selection} perms={bulkPerms} {runnable} {me} settingsHref={isGlobalAdmin(me) ? '/settings' : '/account/appearance'} onbulkdone={refreshLists} onpanelchange={(open) => pane.setWantCounts(open)} />
 		<SessionsList
 			controller={sessions}

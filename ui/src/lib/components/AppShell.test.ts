@@ -29,7 +29,7 @@ import { leftPane } from '$lib/leftPane.svelte';
 import { registerGoTo, openGoTo } from '$lib/goTo';
 import { orgSelection } from '$lib/orgSelection.svelte';
 import { NARROW_QUERY, narrow } from '$lib/narrow.svelte';
-import { dropSessions } from '$lib/sessionsStore.svelte';
+import { dropSessions, runnableProjects } from '$lib/sessionsStore.svelte';
 import { setSharedListingFeed, type ListingFeed, type ListingReason } from '$lib/listingFeed';
 import type { Me } from '$lib/api';
 
@@ -56,6 +56,7 @@ beforeEach(() => {
 	api.listOrganizations.mockReset().mockResolvedValue([acme]);
 	api.listUsers.mockReset().mockResolvedValue([]);
 	api.listSessionInvitations.mockReset().mockResolvedValue([]);
+	runnableProjects.list = [];
 });
 afterEach(() => {
 	cleanup();
@@ -175,12 +176,20 @@ describe('the footer', () => {
 		stop();
 	});
 
-	it('keeps only go to under the sessions pane, whose header holds the gear and the avatar (IMM-3307)', async () => {
-		render(LeftPaneHost, { sessions: true });
+	it('keeps only go to under a pane whose header holds the gear and the avatar (IMM-3307)', async () => {
+		render(LeftPaneHost, { sessions: true, headerHasAccount: true });
 		const footer = (await screen.findByTestId('shell-footer')) as HTMLElement;
 		expect(within(left()).getByTestId('sessions-list')).toBeTruthy();
 		expect(within(footer).queryByRole('link', { name: 'Settings' })).toBeNull();
 		expect(within(footer).queryByRole('button', { name: 'Account menu' })).toBeNull();
+		expect(within(footer).getByTestId('go-to')).toBeTruthy();
+	});
+
+	it('keeps the gear and the avatar under a pane named Sessions that does not say its header holds them (IMM-3307)', async () => {
+		render(LeftPaneHost, { sessions: true });
+		const footer = (await screen.findByTestId('shell-footer')) as HTMLElement;
+		expect(within(footer).getByRole('link', { name: 'Settings' })).toBeTruthy();
+		expect(within(footer).getByRole('button', { name: 'Account menu' })).toBeTruthy();
 		expect(within(footer).getByTestId('go-to')).toBeTruthy();
 	});
 
@@ -289,6 +298,21 @@ describe('the Sessions entry badge', () => {
 		render(Shell);
 		await ready();
 		expect(screen.queryByTestId('invitations-badge')).toBeNull();
+	});
+
+	it('draws the badge on the rail\'s avatar when the pane is collapsed, with the count in the avatar\'s name (IMM-3307)', async () => {
+		localStorage.setItem('huddle.organization.u-1', 'o-1');
+		localStorage.setItem(SHELL_KEY, JSON.stringify({ width: 420, collapsed: true }));
+		api.listSessionInvitations.mockResolvedValue([
+			{ session_id: 'i-1', title: 'Fresh invite', project: { id: 'p-1', slug: 'web', name: 'Web' }, organization: acme, invited_by: 'u-2', invited_at: '2026-11-20T10:00:00Z', participant_count: 2 }
+		]);
+		render(Shell);
+		const rail = await screen.findByTestId('shell-rail');
+		const avatar = await waitFor(() => within(rail).getByRole('button', { name: 'Account menu, 1 invitation' }));
+		// The badge sits on the avatar's corner, beside its button, so it is found from the rail.
+		expect(within(rail).getByTestId('invitations-badge').textContent).toBe('1');
+		// The rail has no Sessions glyph any more, so nothing else carries the count.
+		expect(within(rail).queryByRole('link', { name: /Sessions/ })).toBeNull();
 	});
 });
 
@@ -512,6 +536,16 @@ describe('the divider', () => {
 		expect(within(top).queryByRole('button', { name: 'Account menu' })).toBeNull();
 		expect(within(bottom).getByRole('link', { name: 'Settings' })).toBeTruthy();
 		expect(within(bottom).getByRole('button', { name: 'Account menu' })).toBeTruthy();
+	});
+
+	it('opens the same New menu from the rail, with Run workflow where the viewer may run one (IMM-3307)', async () => {
+		localStorage.setItem(SHELL_KEY, JSON.stringify({ width: 420, collapsed: true }));
+		runnableProjects.list = [{ id: 'p-1', name: 'Web', slug: 'web' }];
+		render(Shell);
+		const rail = await screen.findByTestId('shell-rail');
+		await fireEvent.click(within(rail).getByRole('button', { name: 'New' }));
+		const menu = screen.getByRole('menu', { name: 'New' });
+		expect(within(menu).getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['New session', 'Run workflow']);
 	});
 
 	it('marks Settings in the rail on Account > Appearance, where the gear leads a non-Admin (IMM-2941)', async () => {
