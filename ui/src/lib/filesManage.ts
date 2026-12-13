@@ -38,6 +38,8 @@ async function check(res: Response, operation: string): Promise<Response> {
 }
 
 const files = (projectID: string) => `${projectPath(projectID)}/files`;
+/** `&volume=<name>` for a volume other than the project files volume ('' is that one), else nothing. */
+const vol = (volume?: string) => (volume ? `&volume=${encodeURIComponent(volume)}` : '');
 const q = (params: Record<string, string>) =>
 	Object.entries(params)
 		.map(([k, v]) => `${k}=${encodeURIComponent(v)}`)
@@ -49,10 +51,10 @@ const q = (params: Record<string, string>) =>
  * A file over the cap is refused here, before anything is sent. `parents` creates missing folders (IMM-2433). `replace`
  * uses PUT with overwrite=true; without it a name that exists is a 409.
  */
-export async function uploadProjectFile(projectID: string, path: string, file: File, opts: { replace?: boolean; parents?: boolean; fetch?: F; signal?: AbortSignal } = {}): Promise<void> {
+export async function uploadProjectFile(projectID: string, path: string, file: File, opts: { replace?: boolean; parents?: boolean; volume?: string; fetch?: F; signal?: AbortSignal } = {}): Promise<void> {
 	const op = `${opts.replace ? 'PUT' : 'POST'} ${files(projectID)}/content`;
 	if (file.size > MAX_UPLOAD_BYTES) throw new FileActionError(413, op, undefined, null);
-	const query = (opts.replace ? q({ path, overwrite: 'true' }) : q({ path })) + (opts.parents ? '&parents=true' : '');
+	const query = (opts.replace ? q({ path, overwrite: 'true' }) : q({ path })) + (opts.parents ? '&parents=true' : '') + vol(opts.volume);
 	const res = await (opts.fetch ?? globalThis.fetch)(`${files(projectID)}/content?${query}`, {
 		method: opts.replace ? 'PUT' : 'POST',
 		body: file,
@@ -62,21 +64,21 @@ export async function uploadProjectFile(projectID: string, path: string, file: F
 	await check(res, op);
 }
 
-export async function makeProjectFolder(projectID: string, path: string, opts: { fetch?: F } = {}): Promise<void> {
+export async function makeProjectFolder(projectID: string, path: string, opts: { volume?: string; fetch?: F } = {}): Promise<void> {
 	const op = `POST ${files(projectID)}/mkdir`;
-	await check(await (opts.fetch ?? globalThis.fetch)(`${files(projectID)}/mkdir?${q({ path })}`, { method: 'POST' }), op);
+	await check(await (opts.fetch ?? globalThis.fetch)(`${files(projectID)}/mkdir?${q({ path })}${vol(opts.volume)}`, { method: 'POST' }), op);
 }
 
-export async function moveProjectFile(projectID: string, from: string, to: string, opts: { fetch?: F; signal?: AbortSignal } = {}): Promise<void> {
+export async function moveProjectFile(projectID: string, from: string, to: string, opts: { volume?: string; fetch?: F; signal?: AbortSignal } = {}): Promise<void> {
 	const op = `POST ${files(projectID)}/move`;
-	await check(await (opts.fetch ?? globalThis.fetch)(`${files(projectID)}/move?${q({ from, to })}`, { method: 'POST', signal: opts.signal }), op);
+	await check(await (opts.fetch ?? globalThis.fetch)(`${files(projectID)}/move?${q({ from, to })}${vol(opts.volume)}`, { method: 'POST', signal: opts.signal }), op);
 }
 
 /** Deletes an entry; a folder (with everything in it) needs `recursive`. */
-export async function deleteProjectEntry(projectID: string, path: string, recursive: boolean, opts: { fetch?: F; signal?: AbortSignal } = {}): Promise<void> {
+export async function deleteProjectEntry(projectID: string, path: string, recursive: boolean, opts: { volume?: string; fetch?: F; signal?: AbortSignal } = {}): Promise<void> {
 	const op = `DELETE ${files(projectID)}/entry`;
 	const query = recursive ? q({ path, recursive: 'true' }) : q({ path });
-	await check(await (opts.fetch ?? globalThis.fetch)(`${files(projectID)}/entry?${query}`, { method: 'DELETE', signal: opts.signal }), op);
+	await check(await (opts.fetch ?? globalThis.fetch)(`${files(projectID)}/entry?${query}${vol(opts.volume)}`, { method: 'DELETE', signal: opts.signal }), op);
 }
 
 export type ZipPreflight = { files: number; dirs: number; bytes: number; skipped: number; exceeded: boolean; max_bytes: number; max_entries: number };
@@ -84,15 +86,15 @@ export type ZipPreflight = { files: number; dirs: number; bytes: number; skipped
 const pathsQuery = (paths: readonly string[]) => paths.map((p) => `path=${encodeURIComponent(p)}`).join('&');
 
 /** What a zip of these paths ('.' is the whole project) would hold. 200 also when over a cap: see `exceeded`. */
-export async function zipPreflight(projectID: string, paths: readonly string[], opts: { fetch?: F; signal?: AbortSignal } = {}): Promise<ZipPreflight> {
+export async function zipPreflight(projectID: string, paths: readonly string[], opts: { volume?: string; fetch?: F; signal?: AbortSignal } = {}): Promise<ZipPreflight> {
 	const op = `GET ${files(projectID)}/zip/preflight`;
-	const res = await check(await (opts.fetch ?? globalThis.fetch)(`${files(projectID)}/zip/preflight?${pathsQuery(paths)}`, { signal: opts.signal }), op);
+	const res = await check(await (opts.fetch ?? globalThis.fetch)(`${files(projectID)}/zip/preflight?${pathsQuery(paths)}${vol(opts.volume)}`, { signal: opts.signal }), op);
 	return (await res.json()) as ZipPreflight;
 }
 
 /** The zip's URL; navigating to it downloads (an attachment). */
-export function zipUrl(projectID: string, paths: readonly string[]): string {
-	return `${files(projectID)}/zip?${pathsQuery(paths)}`;
+export function zipUrl(projectID: string, paths: readonly string[], volume = ''): string {
+	return `${files(projectID)}/zip?${pathsQuery(paths)}${vol(volume)}`;
 }
 
 /** The last segment of a path, and its folder. */

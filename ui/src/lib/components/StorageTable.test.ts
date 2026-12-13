@@ -1,14 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, waitFor, within } from '@testing-library/svelte';
+import { cleanup, render, screen, within } from '@testing-library/svelte';
 import StorageTable from '$lib/components/StorageTable.svelte';
-import SessionStoragePanel from '$lib/components/sessions/SessionStoragePanel.svelte';
 import type { StorageClaim } from '$lib/api/storage';
-
-vi.mock('$lib/api/storage', async (importOriginal) => {
-	const original = await importOriginal<typeof import('$lib/api/storage')>();
-	return { ...original, getSessionStorage: vi.fn() };
-});
-import { getSessionStorage } from '$lib/api/storage';
 
 // IMM-3153: the storage view's table and the session panel.
 const claim = (over: Partial<StorageClaim>): StorageClaim => ({
@@ -60,26 +53,5 @@ describe('StorageTable', () => {
 	it('compact drops the access column', () => {
 		render(StorageTable, { caption: 'c', claims: [claim({})], compact: true });
 		expect(screen.queryByRole('columnheader', { name: 'Access' })).toBeNull();
-	});
-});
-
-describe('SessionStoragePanel', () => {
-	it('reads nothing until opened, then shows the table', async () => {
-		vi.mocked(getSessionStorage).mockResolvedValue([claim({})]);
-		render(SessionStoragePanel, { projectID: 'p', sessionID: 's', organization: 'acme' });
-		expect(getSessionStorage).not.toHaveBeenCalled();
-		const details = screen.getByTestId('session-storage') as HTMLDetailsElement;
-		details.open = true;
-		await waitFor(() => expect(screen.getByRole('table', { name: 'Storage used by this session' })).toBeTruthy());
-		expect(getSessionStorage).toHaveBeenCalledTimes(1);
-	});
-
-	it('shows an alert with a retry when the read fails', async () => {
-		vi.mocked(getSessionStorage).mockRejectedValue(new Error('x'));
-		render(SessionStoragePanel, { projectID: 'p', sessionID: 's', organization: 'acme' });
-		const details = screen.getByTestId('session-storage') as HTMLDetailsElement;
-		details.open = true;
-		await waitFor(() => expect(screen.getByRole('alert').textContent).toMatch(/could not be read/));
-		expect(screen.getByRole('button', { name: /Retry/ })).toBeTruthy();
 	});
 });

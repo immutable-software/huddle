@@ -328,7 +328,7 @@
 	const merged = $derived(phone && !!barTarget && ctrlNow()?.session?.id === selectedID);
 	const tabHref = (t: ProjectPage) => withFilterParams(sessionTabHref(selectedID, t === 'participants' ? 'participants' : t === 'files' ? 'files' : 'chat'), page.url.searchParams);
 	// The Files tab's folder and file links stay in the session (IMM-3286), keeping the list's filters.
-	const filesLink = (at: { path?: string; file?: string }) => withFilterParams(sessionTabHref(selectedID, 'files', at), page.url.searchParams);
+	const filesLink = (at: { path?: string; file?: string; volume?: string }) => withFilterParams(sessionTabHref(selectedID, 'files', at), page.url.searchParams);
 
 	// The tab title says whether the open session is working or waiting (IMM-2577), from its row in the list.
 	const title = $derived(tabTitle(tabActivity(selectedID ? sessions.rowOf(selectedID) : null), undefined, invitationsIn(sessions.invitations, orgSelection.selectedID).length));
