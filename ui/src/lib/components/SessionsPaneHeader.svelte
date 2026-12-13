@@ -5,6 +5,9 @@
 	import { CHIPS, STATE_LABELS, UPDATED_WINDOWS, type Chip } from '$lib/activity';
 	import type { Tuple, TupleField } from '$lib/activityTuples';
 	import { rowReason, type BulkPermissions, type RowOutcome } from '$lib/bulkActions';
+	import type { Me } from '$lib/api';
+	import { MENU_ICONS } from '$lib/menuIcons';
+	import AvatarPopout from '$lib/components/AvatarPopout.svelte';
 	import { MenuButton } from '$lib/menuButton.svelte';
 	import { SESSION_SORTS, SESSION_SORT_LABELS, type SessionSort } from '$lib/sessionSort';
 	import { sessionSort } from '$lib/sessionSortState.svelte';
@@ -48,6 +51,8 @@
 		selection,
 		perms,
 		runnable = [],
+		me = null,
+		settingsHref = '/account/appearance',
 		onbulkdone,
 		onpanelchange
 	}: {
@@ -68,6 +73,10 @@
 		perms: BulkPermissions;
 		/** The projects where the viewer holds Workflows: Run (IMM-3172). Any, and + is a menu with Run workflow; none, and it is the plain New session link. */
 		runnable?: readonly RunnableProject[];
+		/** The signed-in user, for the avatar at the right of the row (the footer's popout, reused). */
+		me?: Me | null;
+		/** Where the gear leads: the shell footer's target. */
+		settingsHref?: string;
 		/** After a bulk run, so the page reads the list again. */
 		onbulkdone?: () => void;
 		/** The filter panel opened or closed: the page reads the per-state counts only while it is open. */
@@ -100,6 +109,15 @@
 		text = v;
 		sent = v;
 		go({ search: v }, true);
+	}
+
+	// ---- Search focus (IMM-3306): the field widens over the row and the buttons step aside until it loses focus ----
+	let searching = $state(false);
+	function onSearchKey(e: KeyboardEvent) {
+		if (e.key !== 'Escape') return;
+		e.preventDefault();
+		e.stopPropagation();
+		e.currentTarget instanceof HTMLElement && e.currentTarget.blur();
 	}
 
 	// ---- Filters ----
@@ -216,13 +234,14 @@
 </script>
 
 <div class="head" data-testid="sessions-pane-header">
-	<div class="bar">
+	<div class="bar" class:searching>
 		<label class="search">
 			<span class="visually-hidden">Search sessions</span>
 			<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
-			<input type="search" placeholder="Search..." autocomplete="off" value={text} oninput={(e) => onSearch(e.currentTarget.value)} />
+			<input type="search" placeholder="Search..." autocomplete="off" value={text} oninput={(e) => onSearch(e.currentTarget.value)} onfocus={() => (searching = true)} onblur={() => (searching = false)} onkeydown={onSearchKey} />
 		</label>
 
+		<div class="tools" data-testid="header-tools">
 		<div class="filter" class:active={count > 0}>
 			<button
 				type="button"
@@ -252,11 +271,11 @@
 				aria-expanded={view.open}
 				aria-controls="{uid}-view"
 				aria-label="View options"
-				title="View options"
+				title="Sort and view options"
 				onclick={(e) => view.toggle('first', e.currentTarget)}
 				onkeydown={(e) => view.onTriggerKey(e)}
 			>
-				<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6 9l6 6 6-6" /></svg>
+				<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M7 4v16M7 20l-3-3M7 20l3-3M17 20V4M17 4l-3 3M17 4l3 3" /></svg>
 			</button>
 			{#if view.open}
 				<div bind:this={view.menu} class="menu" id="{uid}-view" role="menu" tabindex="-1" aria-label="View options" onkeydown={view.onMenuKey}>
@@ -303,6 +322,12 @@
 				{/if}
 			</div>
 		{/if}
+
+		<a class="icon" href={settingsHref} aria-label="Settings" title="Settings">
+			<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">{@html MENU_ICONS.Settings}</svg>
+		</a>
+		{#if me}<AvatarPopout {me} placement="below" />{/if}
+		</div>
 	</div>
 
 	{#if panelOpen}
@@ -390,6 +415,42 @@
 
 	.search:focus-within {
 		border-color: var(--accent);
+	}
+
+	.tools {
+		flex: none;
+		display: flex;
+		align-items: center;
+		gap: 0.25rem;
+		max-width: 20rem;
+		opacity: 1;
+		transition:
+			max-width 0.2s ease-in-out,
+			opacity 0.15s ease-in-out,
+			visibility 0s linear 0s;
+	}
+
+	/* The search has focus: the buttons shrink away and leave the tab order (visibility), the field takes the row. */
+	.searching .tools {
+		max-width: 0;
+		overflow: hidden;
+		opacity: 0;
+		visibility: hidden;
+		transition:
+			max-width 0.2s ease-in-out,
+			opacity 0.15s ease-in-out,
+			visibility 0s linear 0.2s;
+	}
+
+	.searching .search {
+		border-color: var(--accent);
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.tools,
+		.searching .tools {
+			transition: none;
+		}
 	}
 
 	.filter {
