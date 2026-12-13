@@ -312,6 +312,11 @@ func TestOpenAPISpecPathsCarryThePrefix(t *testing.T) {
 		"/api/v1/projects/{projectID}/workflow-runs/{runID}/steps/{executionID}/answer": true,
 		// Leave project (IMM-2764).
 		"/api/v1/projects/{projectID}/bindings/me": true,
+		// A project's labels and the labels on its sessions (IMM-3301).
+		"/api/v1/projects/{projectID}/labels":                                true,
+		"/api/v1/projects/{projectID}/labels/{labelID}":                      true,
+		"/api/v1/projects/{projectID}/labels/{labelID}/sessions":             true,
+		"/api/v1/projects/{projectID}/labels/{labelID}/sessions/{sessionID}": true,
 	}
 	// Every /conversations path is also served at /sessions (IMM-2661).
 	for p := range maps.Clone(want) {

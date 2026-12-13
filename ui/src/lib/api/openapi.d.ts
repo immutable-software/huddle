@@ -4218,6 +4218,98 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{projectID}/labels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List a project's labels
+         * @description IMM-3301. The project's labels (id, name, colour), by name ignoring case. Needs AgentConversations: Read in the project, a Contributor's.
+         */
+        get: operations["list-project-labels"];
+        put?: never;
+        /**
+         * Create a label
+         * @description IMM-3301. Body `{name, color}`. 201 with the label. The name is trimmed, 1 to 40 characters, and unique in the project ignoring case (409 when taken). The colour is a name of the UI's tone palette: gray, blue, green, amber, red, orange, purple, teal or pink (422 otherwise). Needs AgentConversations: Patch in the project (a Contributor's; neither project token role holds it, so a token is 403).
+         */
+        post: operations["create-project-label"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectID}/labels/{labelID}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete a label
+         * @description IMM-3301. Deletes the label and takes it off every session that has it. 204. 404 for an unknown label or one of another project. Needs AgentConversations: Patch in the project, as create does.
+         */
+        delete: operations["delete-project-label"];
+        options?: never;
+        head?: never;
+        /**
+         * Rename or recolour a label
+         * @description IMM-3301. Body `{name?, color?}`, each as on create; one left out is kept. 404 for an unknown label or one of another project; 409 when the new name is taken. Needs AgentConversations: Patch in the project, as create does.
+         */
+        patch: operations["update-project-label"];
+        trace?: never;
+    };
+    "/api/v1/projects/{projectID}/labels/{labelID}/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Put a label on several sessions
+         * @description IMM-3301. Body `{session_ids}`, 1 to 200 sessions of the project. Answers `attached`, how many did not carry the label yet. All or none: a session the caller cannot see or that is of another project fails the call with 404 and labels nothing. Needs AgentConversations: Patch in the project, as create does: anyone who may edit a session can label it.
+         */
+        post: operations["attach-labels-to-sessions"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectID}/labels/{labelID}/sessions/{sessionID}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put a label on a session
+         * @description IMM-3301. Idempotent. 204. 404 for an unknown session or label, or one of another project. Needs AgentConversations: Patch in the project: anyone who may edit the session can label it.
+         */
+        put: operations["attach-session-label"];
+        post?: never;
+        /**
+         * Take a label off a session
+         * @description IMM-3301. Idempotent. 204. 404 for an unknown session or label, or one of another project. Needs AgentConversations: Patch in the project, as attach does.
+         */
+        delete: operations["detach-session-label"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{projectID}/mcp-servers": {
         parameters: {
             query?: never;
@@ -6165,6 +6257,17 @@ export interface components {
                 [key: string]: unknown;
             };
         };
+        AttachLabelBulkInputBody: {
+            /** @description The sessions to label, 1 to 200. All or none: one the caller cannot see, or of another project, fails the call with 404 and labels nothing. */
+            session_ids: string[];
+        };
+        AttachLabelBulkOutputBody: {
+            /**
+             * Format: int64
+             * @description How many of the sessions did not carry the label yet.
+             */
+            attached: number;
+        };
         AttachmentInput: {
             /** @description The file's media type, if the caller knows it (parameters are dropped). The server sniffs the type from the bytes either way: for an image (PNG, JPEG, WebP, GIF) or a PDF the sniffed type wins, and a type given that disagrees with such bytes, or that names one of these types for other bytes, is refused. application/octet-stream claims nothing. */
             media_type?: string;
@@ -6355,6 +6458,8 @@ export interface components {
             image_id?: string;
             /** @description The image reference the session runs (IMM-2483): for a catalog image, the reference its first launch ran, which every resume runs again; for the stock image, the stock image's current reference (the deploy's), which is what each launch runs, so it changes with a deploy. Absent when image_id is. */
             image_reference?: string;
+            /** @description IMM-3301. The project's labels on the session, by name (ignoring case). On the project listing only, and absent when the session has none. */
+            labels?: components["schemas"]["SessionLabel"][];
             /**
              * Format: int64
              * @description The highest seq of the session's stored events, 0 when it has none (IMM-2467). On the session read only, with since as without it. A client that follows the event stream opens it with after_seq set to this, instead of replaying the history; an event stored after the read is still sent, since the stream sends every stored event after its cursor. Absent from the list, and from a server older than this field.
@@ -6720,6 +6825,12 @@ export interface components {
             project?: string;
             /** @description The role, under the same rules as a binding: the caller must hold RoleBindings: Create and every permission the role grants where it is made. */
             role: string;
+        };
+        CreateLabelInputBody: {
+            /** @description One of gray, blue, green, amber, red, orange, purple, teal or pink. */
+            color: string;
+            /** @description 1 to 40 characters once trimmed, no NUL character, newline or tab. Unique in the project, ignoring case: 409 when taken. */
+            name: string;
         };
         CreateOrganizationInputBody: {
             /** @description Display name. */
@@ -7866,6 +7977,19 @@ export interface components {
             /** @description A stop has been accepted and the run has not ended yet (IMM-2263): a person's stop, the run cap, a lost or superseded harness. A shutdown between turns never sets it. */
             stopping: boolean;
         };
+        Label: {
+            /** @description A colour of the UI's tone palette: gray, blue, green, amber, red, orange, purple, teal or pink. */
+            color: string;
+            /** Format: uuid */
+            id: string;
+            /** @description 1 to 40 characters, no leading or trailing space; unique in the project, ignoring case. */
+            name: string;
+            /** Format: uuid */
+            project_id: string;
+        };
+        LabelOutputBody: {
+            label: components["schemas"]["Label"];
+        };
         ListActivityOutputBody: {
             /** @description Present when counts=true: the sessions in each state, as ActivityStateCounts says, over the readable set and the request's filters. A session can be in two of them (a running one that waits), so the numbers are not a partition. */
             counts?: components["schemas"]["ActivityStateCounts"];
@@ -7958,6 +8082,10 @@ export interface components {
         ListInvitationsOutputBody: {
             /** @description The organization's pending invitations, its projects' included, newest first. Expired ones are not listed. */
             invitations: components["schemas"]["Invitation"][];
+        };
+        ListLabelsOutputBody: {
+            /** @description The project's labels, by name (ignoring case). */
+            labels: components["schemas"]["Label"][];
         };
         ListOrganizationTokensOutputBody: {
             /** @description Newest first, revoked and expired ones included. Never a secret. Only the organization's own tokens: its projects' tokens are listed under each project. */
@@ -8490,6 +8618,12 @@ export interface components {
             registry?: string;
             /** @description Omit to keep. Refused for the stock image. */
             tag?: string;
+        };
+        PatchLabelInputBody: {
+            /** @description The new colour, as on create. Omit to keep it. */
+            color?: string;
+            /** @description The new name, as on create. Omit to keep it. */
+            name?: string;
         };
         PatchOrganizationInputBody: {
             /** @description Omit to keep. Not null. */
@@ -9705,6 +9839,14 @@ export interface components {
             /** @description The session's stored status. */
             status: string;
             title: string;
+        };
+        SessionLabel: {
+            /** @description A colour of the UI's tone palette: gray, blue, green, amber, red, orange, purple, teal or pink. */
+            color: string;
+            /** Format: uuid */
+            id: string;
+            /** @description 1 to 40 characters. */
+            name: string;
         };
         SessionPinOutputBody: {
             /** @description Whether the caller has the session pinned after the call: true for PUT, false for DELETE. */
@@ -20903,6 +21045,271 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ProjectKubernetes"];
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-project-labels": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The organization a project slug in the path is resolved in, by id or slug. Without it, a project token's own organization, else the signed-in caller's only one (400 when there is more than one). A project id works without it; an id outside the named organization is not found. A project token should not send it. */
+                "Huddle-Organization"?: string;
+            };
+            path: {
+                /** @description The project's id or its slug. */
+                projectID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListLabelsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "create-project-label": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The organization a project slug in the path is resolved in, by id or slug. Without it, a project token's own organization, else the signed-in caller's only one (400 when there is more than one). A project id works without it; an id outside the named organization is not found. A project token should not send it. */
+                "Huddle-Organization"?: string;
+            };
+            path: {
+                /** @description The project's id or its slug. */
+                projectID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateLabelInputBody"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LabelOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "delete-project-label": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The organization a project slug in the path is resolved in, by id or slug. Without it, a project token's own organization, else the signed-in caller's only one (400 when there is more than one). A project id works without it; an id outside the named organization is not found. A project token should not send it. */
+                "Huddle-Organization"?: string;
+            };
+            path: {
+                /** @description The project's id or its slug. */
+                projectID: string;
+                /** @description Label id. */
+                labelID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "update-project-label": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The organization a project slug in the path is resolved in, by id or slug. Without it, a project token's own organization, else the signed-in caller's only one (400 when there is more than one). A project id works without it; an id outside the named organization is not found. A project token should not send it. */
+                "Huddle-Organization"?: string;
+            };
+            path: {
+                /** @description The project's id or its slug. */
+                projectID: string;
+                /** @description Label id. */
+                labelID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PatchLabelInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LabelOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "attach-labels-to-sessions": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The organization a project slug in the path is resolved in, by id or slug. Without it, a project token's own organization, else the signed-in caller's only one (400 when there is more than one). A project id works without it; an id outside the named organization is not found. A project token should not send it. */
+                "Huddle-Organization"?: string;
+            };
+            path: {
+                /** @description The project's id or its slug. */
+                projectID: string;
+                /** @description Label id. */
+                labelID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AttachLabelBulkInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AttachLabelBulkOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "attach-session-label": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The organization a project slug in the path is resolved in, by id or slug. Without it, a project token's own organization, else the signed-in caller's only one (400 when there is more than one). A project id works without it; an id outside the named organization is not found. A project token should not send it. */
+                "Huddle-Organization"?: string;
+            };
+            path: {
+                /** @description The project's id or its slug. */
+                projectID: string;
+                /** @description Session id. */
+                sessionID: string;
+                /** @description Label id. */
+                labelID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "detach-session-label": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The organization a project slug in the path is resolved in, by id or slug. Without it, a project token's own organization, else the signed-in caller's only one (400 when there is more than one). A project id works without it; an id outside the named organization is not found. A project token should not send it. */
+                "Huddle-Organization"?: string;
+            };
+            path: {
+                /** @description The project's id or its slug. */
+                projectID: string;
+                /** @description Session id. */
+                sessionID: string;
+                /** @description Label id. */
+                labelID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {
