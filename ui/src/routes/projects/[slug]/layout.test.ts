@@ -435,7 +435,7 @@ describe('the Workflows page (IMM-3036, IMM-3310)', () => {
 		at('research', '', 'workflows');
 		open(WorkflowsPage);
 		await screen.findByText('Research', { selector: '.title' });
-		expect(await screen.findByRole('button', { name: /^Run Issue flow/ })).toBeTruthy();
+		expect(await screen.findByRole('button', { name: /^Run\.\.\. Issue flow/ })).toBeTruthy();
 		expect(await screen.findByText('No runs yet.')).toBeTruthy();
 		expect(within(await screen.findByRole('navigation', { name: 'Project sections' })).getByRole('link', { name: 'Workflows' }).getAttribute('href')).toBe('/projects/research/workflows?org=default');
 	});
@@ -455,7 +455,7 @@ describe('the Run form’s Permission mode on the Workflows page (IMM-3242)', ()
 	const modeSelect = async () => {
 		at('research', '', 'workflows');
 		open(WorkflowsPage);
-		await fireEvent.click(await screen.findByRole('button', { name: /^Run Issue flow/ }));
+		await fireEvent.click(await screen.findByRole('button', { name: /^Run\.\.\. Issue flow/ }));
 		return (await screen.findByLabelText('Permission mode')) as HTMLSelectElement;
 	};
 	const disabled = (s: HTMLSelectElement) => [...s.options].filter((o) => o.disabled).map((o) => o.value);
@@ -647,7 +647,7 @@ describe('the Workflows page (IMM-3036, IMM-3310)', () => {
 		at('research', '', 'workflows');
 		open(WorkflowsPage);
 		await screen.findByText('Research', { selector: '.title' });
-		expect(await screen.findByRole('button', { name: /^Run Issue flow/ })).toBeTruthy();
+		expect(await screen.findByRole('button', { name: /^Run\.\.\. Issue flow/ })).toBeTruthy();
 		expect(await screen.findByText('No runs yet.')).toBeTruthy();
 		expect(within(await screen.findByRole('navigation', { name: 'Project sections' })).getByRole('link', { name: 'Workflows' }).getAttribute('href')).toBe('/projects/research/workflows?org=default');
 	});
@@ -667,7 +667,7 @@ describe('the Run form’s Permission mode on the Workflows page (IMM-3242)', ()
 	const modeSelect = async () => {
 		at('research', '', 'workflows');
 		open(WorkflowsPage);
-		await fireEvent.click(await screen.findByRole('button', { name: /^Run Issue flow/ }));
+		await fireEvent.click(await screen.findByRole('button', { name: /^Run\.\.\. Issue flow/ }));
 		return (await screen.findByLabelText('Permission mode')) as HTMLSelectElement;
 	};
 	const disabled = (s: HTMLSelectElement) => [...s.options].filter((o) => o.disabled).map((o) => o.value);

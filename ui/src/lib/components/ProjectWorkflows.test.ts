@@ -52,10 +52,18 @@ afterEach(() => {
 const show = (o: Record<string, unknown> = {}) => render(ProjectWorkflows, { props: { project, canRun: true, canRead: true, ...o } });
 
 describe('Run a workflow', () => {
+	it('lists the workflows in a table headed Workflows, each with Run... and a History link carrying the workflow', async () => {
+		show();
+		expect(await screen.findByRole('heading', { name: 'Workflows' })).toBeTruthy();
+		const row = within(await screen.findByRole('table', { name: 'Workflows' })).getByRole('row', { name: /Issue flow/ });
+		expect(within(row).getByRole('button', { name: /^Run\.\.\./ })).toBeTruthy();
+		expect(within(row).getByRole('link', { name: /^History/ }).getAttribute('href')).toBe('/projects/research/workflows/history?workflow=w-1&org=acme');
+	});
+
 	it('opens a form with the declared inputs (required marked) and starts with the values', async () => {
 		runs.start.mockResolvedValue(run({ id: 'r-9', status: 'pending' }));
 		show();
-		await fireEvent.click(await screen.findByRole('button', { name: /^Run Issue flow/ }));
+		await fireEvent.click(await screen.findByRole('button', { name: /^Run\.\.\. Issue flow/ }));
 		const dialog = screen.getByRole('alertdialog');
 		expect(within(dialog).getByText('(required)')).toBeTruthy();
 		await fireEvent.input(within(dialog).getByLabelText(/Issue id/), { target: { value: 'IMM-7' } });
@@ -67,7 +75,7 @@ describe('Run a workflow', () => {
 	it('shows a 422 in the server’s words and stays open', async () => {
 		runs.start.mockRejectedValue(new ApiError(422, 'POST x', { type: 'about:blank', detail: 'workflow cannot start', errors: [{ location: 'no_exit:s1', message: 'a loop with no way out' }] }));
 		show();
-		await fireEvent.click(await screen.findByRole('button', { name: /^Run Issue flow/ }));
+		await fireEvent.click(await screen.findByRole('button', { name: /^Run\.\.\. Issue flow/ }));
 		await fireEvent.click(screen.getByRole('button', { name: 'Start run' }));
 		const alert = await screen.findByRole('alert');
 		expect(alert.textContent).toContain('a loop with no way out');
@@ -79,7 +87,7 @@ describe('Run a workflow', () => {
 		show({ canRun: false });
 		await screen.findByRole('list', { name: 'Workflow runs' }).catch(() => {});
 		expect(screen.queryByRole('button', { name: /^Run/ })).toBeNull();
-		expect(screen.queryByText('Run a workflow')).toBeNull();
+		expect(screen.queryByRole('heading', { name: 'Workflows' })).toBeNull();
 	});
 });
 
