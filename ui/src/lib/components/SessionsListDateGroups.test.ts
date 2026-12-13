@@ -86,15 +86,17 @@ describe('the group by date view option in the sessions list (IMM-3130)', () => 
 		expect(idsIn(groupOf('Today'))).toEqual(['2']);
 	});
 
-	it('groups a workflow run by its newest step, with its line and steps together', () => {
-		const step = (id: string, runID: string, day: number, seq: number) =>
-			sessionRow({ id, title: `step ${seq}`, updated_at: at(day), workflow_run: { run_id: runID, workflow_name: 'Flow', status: 'running', step_name: `s${seq}`, seq } } as never);
-		// Run A's first step is old, its second is today: the run is listed under Today. Run B is all old.
-		render(SessionsList, props([step('a1', 'run-a', 1, 0), step('a2', 'run-a', 13, 1), step('b1', 'run-b', 2, 0)]));
+	it('groups a workflow run by its last activity, as one row (IMM-3309)', () => {
+		const run = (id: string, day: number) =>
+			({ run_id: id, project_id: 'p-1', project_slug: 'app', workflow_id: 'w-1', workflow_name: 'Flow', state: 'running', step_name: 's1', step_status: 'running', started_at: at(1), last_activity_at: at(day) }) as never;
+		const step = (id: string, runID: string, day: number) =>
+			sessionRow({ id, title: id, updated_at: at(day), workflow_run: { run_id: runID, workflow_name: 'Flow', status: 'running', step_name: 's1', seq: 0 } } as never);
+		// Run A was active today, run B long ago; their step sessions are not rows of their own.
+		render(SessionsList, props([step('a1', 'run-a', 13), step('b1', 'run-b', 2)], { runs: [run('run-a', 13), run('run-b', 2)], runOrganization: 'acme', loadRun: async () => ({}) as never }));
 		expect(headings()).toEqual(['Today', 'Older']);
-		expect(within(groupOf('Today')).getByTestId('run-heading').textContent).toBe('Flow - Running');
-		expect(idsIn(groupOf('Today'))).toEqual(['a1', 'a2']);
-		expect(idsIn(groupOf('Older'))).toEqual(['b1']);
+		expect(groupOf('Today').querySelector('[data-run="run-a"]')).not.toBeNull();
+		expect(groupOf('Older').querySelector('[data-run="run-b"]')).not.toBeNull();
+		expect(idsIn(groupOf('Today'))).toEqual([]);
 	});
 
 	it('shows the headings again when the option is turned off and on', async () => {

@@ -38,3 +38,12 @@ export function storageErrorText(e: unknown): string {
 	}
 	return 'The storage could not be read.';
 }
+
+export type FilesVolume = components['schemas']['FilesVolume'];
+
+/** GET .../projects/{projectID}/files/volumes (ProjectFiles: Read): the volumes the files routes can browse, the project files volume first. */
+export async function listFilesVolumes(client: ApiClient = createApiClient(), projectID: string): Promise<FilesVolume[]> {
+	const { data, error, response } = await client.GET('/api/v1/projects/{projectID}/files/volumes', { params: { path: { projectID } } });
+	if (!response.ok || !data) throw fail(`GET /api/v1/projects/${encodeURIComponent(projectID)}/files/volumes`, response, error);
+	return data.volumes ?? [];
+}

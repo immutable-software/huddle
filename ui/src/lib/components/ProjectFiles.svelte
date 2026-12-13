@@ -1,6 +1,9 @@
 <script lang="ts">
 	import { ApiError, createApiClient, listProjectFiles, problemText, projectFileUrl, type ProjectFileEntry } from '$lib/api';
 	import { onDestroy, tick, untrack } from 'svelte';
+	import { goto } from '$app/navigation';
+	import VolumeInfo from './VolumeInfo.svelte';
+	import { listFilesVolumes, type FilesVolume } from '$lib/api/storage';
 	import FileViewer from './FileViewer.svelte';
 	import FileDialog from './FileDialog.svelte';
 	import {
@@ -38,6 +41,8 @@
 		organization,
 		path = '',
 		file = '',
+		volume = '',
+		sessionID = '',
 		hrefOf
 	}: {
 		projectID: string;
@@ -54,8 +59,12 @@
 		 * link), whose folder then wins over `path`, or a bare name in `path`'s folder (the older form).
 		 */
 		file?: string;
-		/** Where a folder or a file links (IMM-3286); the session's Files tab links its own URL. Default: the project's Files page. */
-		hrefOf?: (at: { path?: string; file?: string }) => string;
+		/** The volume to browse (IMM-3315), the URL's `?volume=`; '' is the project files volume. */
+		volume?: string;
+		/** The open session, when the browser is in one: its storage claims, not only the project's, feed the Info panel. */
+		sessionID?: string;
+		/** Where a folder or a file links (IMM-3286); the session's Files tab links its own URL. Default: the project's Files page. A volume other than the default is given as `volume`. */
+		hrefOf?: (at: { path?: string; file?: string; volume?: string }) => string;
 	} = $props();
 
 	type State =
@@ -70,7 +79,36 @@
 
 	let view = $state<State>({ kind: 'loading' });
 	let run = 0;
+	let loadedVolume = '';
 	let retry = $state(0);
+
+	// ---- Volumes (IMM-3315) ----
+	let volumes = $state<FilesVolume[] | null>(null);
+	let infoOpen = $state(false);
+	const defaultName = $derived(volumes?.find((v) => v.default)?.name ?? 'files');
+	/** The volume on screen: the URL's, else the default. */
+	const current = $derived(volumes?.find((v) => v.name === (volume === '' ? defaultName : volume)) ?? null);
+	/** What the files calls and the links carry: nothing for the project files volume, else the volume's name. */
+	const qvol = $derived(volume === '' || volume === defaultName ? '' : volume);
+	const readOnly = $derived(current?.read_only === true);
+	const READ_ONLY_WHY = 'This volume is read-only.';
+
+	$effect(() => {
+		const id = projectID;
+		organization;
+		let alive = true;
+		volumes = null;
+		listFilesVolumes(createApiClient({ organization }), id).then(
+			(list) => alive && (volumes = list),
+			() => {} // the browser works without the list: no selector then
+		);
+		return () => (alive = false);
+	});
+
+	function chooseVolume(name: string) {
+		const d = volumes?.find((v) => v.default)?.name ?? 'files';
+		void goto(linkTo({ volume: name === d ? '' : name }), { noScroll: true });
+	}
 
 	/** The file to view, split into its folder and name; null when `file` names none (empty, or a `.` or `..` segment). */
 	const target = $derived.by(() => {
@@ -83,7 +121,10 @@
 	const crumbs = $derived(folderCrumbs(dir));
 
 	/** The link to a folder of this tab ('' is the root, the tab's own path). */
-	const linkTo = (at: { path?: string; file?: string }) => (hrefOf ? hrefOf(at) : projectFilesHref({ slug, organization_slug: organization }, at));
+	const linkTo = (at: { path?: string; file?: string; volume?: string }) => {
+		const withVolume = at.volume === undefined && qvol !== '' ? { ...at, volume: qvol } : at;
+		return hrefOf ? hrefOf(withVolume) : projectFilesHref({ slug, organization_slug: organization }, withVolume);
+	};
 	const folderHref = (p: string) => linkTo({ path: p });
 
 	/** The link to the viewer of a file: its folder's link plus the file's name. */
@@ -109,7 +150,7 @@
 		const quiet = view.kind === 'ready' && shownDir === folder;
 		if (!quiet) view = { kind: 'loading' };
 		try {
-			const listing = await listProjectFiles(createApiClient({ organization }), projectID, folder);
+			const listing = await listProjectFiles(createApiClient({ organization }), projectID, folder, qvol);
 			if (mine !== run) return;
 			apply(listing);
 			shownDir = folder;
@@ -127,10 +168,18 @@
 
 	$effect(() => {
 		const folder = dir;
+		const vol = qvol;
 		retry; // read, so Try again re-runs the load
 		organization; // read, so a change of project or organization loads again
 		projectID;
-		if (viewing === '') untrack(() => load(folder));
+		if (viewing === '') {
+			untrack(() => {
+				// Another volume's folder of the same name is not a reload: its list is not kept.
+				if (vol !== loadedVolume) shownDir = null;
+				loadedVolume = vol;
+				load(folder);
+			});
+		}
 	});
 
 	// Live updates (IMM-2563): while a folder's list is on screen the server pushes its listing
@@ -141,7 +190,9 @@
 		if (!live) return;
 		const folder = untrack(() => dir);
 		const id = untrack(() => projectID);
+		const vol = untrack(() => qvol);
 		const close = openFilesStream(id, folder, {
+			volume: vol,
 			onListing: (l) => apply(l),
 			onGone: () => (view = { kind: 'missing' }),
 			onStale: (v) => (liveDown = v),
@@ -155,7 +206,8 @@
 
 	// ---- Managing files (IMM-2431) ----
 	// The UI does not know the caller's role, so write actions are always shown
-	// and a caller without the permission is told so by the API's 403.
+	// and a caller without the permission is told so by the API's 403. A read-only volume
+	// (IMM-3315) is known: its write actions are disabled, with the reason as their tooltip.
 
 	type Dialog =
 		| { kind: 'mkdir' }
@@ -233,7 +285,7 @@
 				}
 				notice = `Uploading ${f.name}${list.length > 1 ? ` (${i + 1} of ${list.length})` : ''}…`;
 				try {
-					await uploadProjectFile(projectID, target, f, { signal: abort.signal });
+					await uploadProjectFile(projectID, target, f, { volume: qvol, signal: abort.signal });
 					done++;
 				} catch (e) {
 					if (e instanceof FileActionError && e.status === 409) {
@@ -241,7 +293,7 @@
 						if (!(await askReplace(f.name))) continue;
 						notice = `Replacing ${f.name}…`;
 						try {
-							await uploadProjectFile(projectID, target, f, { replace: true, signal: abort.signal });
+							await uploadProjectFile(projectID, target, f, { replace: true, volume: qvol, signal: abort.signal });
 							done++;
 						} catch (e2) {
 							if (abort.signal.aborted) break;
@@ -271,6 +323,7 @@
 		const input = e.currentTarget as HTMLInputElement;
 		const list = Array.from(input.files ?? []);
 		input.value = '';
+		if (readOnly) return;
 		if (list.length > 0) uploadAll(list);
 	}
 
@@ -281,6 +334,11 @@
 		e.preventDefault();
 		dragDepth = 0;
 		dragging = false;
+		if (readOnly) {
+			notice = '';
+			problem = `${READ_ONLY_WHY} Files cannot be dropped here.`;
+			return;
+		}
 		if (busy) {
 			problem = 'Wait for the upload in progress to finish, then drop the files again.';
 			return;
@@ -332,7 +390,7 @@
 			dialogError = bad;
 			return;
 		}
-		perform(`create the folder ${name}`, () => makeProjectFolder(projectID, joinPath(dir, name)), `Created the folder ${name}.`);
+		perform(`create the folder ${name}`, () => makeProjectFolder(projectID, joinPath(dir, name), { volume: qvol }), `Created the folder ${name}.`);
 	}
 
 	function submitMove(ev: Event) {
@@ -348,18 +406,19 @@
 			dialogError = 'That is where it already is.';
 			return;
 		}
-		perform(`move ${dialog.entry.name}`, () => moveProjectFile(projectID, from, to.path), `Moved ${dialog.entry.name} to ${to.path}.`);
+		perform(`move ${dialog.entry.name}`, () => moveProjectFile(projectID, from, to.path, { volume: qvol }), `Moved ${dialog.entry.name} to ${to.path}.`);
 	}
 
 	function confirmDelete() {
 		if (dialog?.kind !== 'delete') return;
 		const { entry } = dialog;
-		perform(`delete ${entry.name}`, () => deleteProjectEntry(projectID, joinPath(dir, entry.name), entry.kind === 'dir'), `Deleted ${entry.name}.`);
+		perform(`delete ${entry.name}`, () => deleteProjectEntry(projectID, joinPath(dir, entry.name), entry.kind === 'dir', { volume: qvol }), `Deleted ${entry.name}.`);
 	}
 
 	// Selection: names in the open folder; cleared when the folder changes.
 	$effect(() => {
 		dir;
+		qvol;
 		selected = [];
 	});
 	const selectable = $derived(view.kind === 'ready' ? view.entries.filter((e) => e.kind === 'file' || e.kind === 'dir').map((e) => e.name) : []);
@@ -375,7 +434,7 @@
 		const abort = new AbortController();
 		zipAbort = abort;
 		try {
-			const check = await zipPreflight(projectID, paths, { signal: abort.signal });
+			const check = await zipPreflight(projectID, paths, { volume: qvol, signal: abort.signal });
 			if (!abort.signal.aborted && dialog?.kind === 'zip') dialog = { kind: 'zip', paths, check, error: '' };
 		} catch (e) {
 			if (!abort.signal.aborted && dialog?.kind === 'zip') dialog = { kind: 'zip', paths, check: null, error: actionErrorText(e, 'prepare the zip') };
@@ -424,7 +483,7 @@
 	}}
 >
 	{#if dragging}
-		<div class="drop-overlay" aria-hidden="true">Drop to upload to {dir === '' ? 'All files' : dir}</div>
+		<div class="drop-overlay" aria-hidden="true">{readOnly ? 'This volume is read-only' : `Drop to upload to ${dir === '' ? 'All files' : dir}`}</div>
 	{/if}
 	<h1 class="visually-hidden" bind:this={heading} tabindex="-1" data-files-focus>Files</h1>
 
@@ -450,11 +509,27 @@
 		</ol>
 	</nav>
 
+	{#if volumes !== null && volumes.length > 0}
+		<div class="volumes">
+			<label for="files-volume">Volume</label>
+			<select id="files-volume" value={current?.name ?? ''} onchange={(e) => chooseVolume(e.currentTarget.value)}>
+				{#each volumes as v (v.name)}
+					<option value={v.name} disabled={!v.browsable} title={v.browsable ? undefined : v.reason}>{v.name}{v.read_only ? ' (read-only)' : ''}{v.browsable ? '' : ' (not browsable)'}</option>
+				{/each}
+			</select>
+			<button type="button" class="button" onclick={() => (infoOpen = true)} disabled={current === null} aria-haspopup="dialog">Info<span class="sr"> about the volume</span></button>
+		</div>
+		{#each volumes.filter((v) => !v.browsable) as v (v.name)}
+			<p class="calm hint">{v.name} cannot be browsed: {v.reason}</p>
+		{/each}
+		{#if readOnly}<p class="calm hint" role="status">This volume is read-only: files cannot be changed here.</p>{/if}
+	{/if}
+
 	{#if viewing === '' && view.kind === 'ready'}
 		<div class="toolbar" role="toolbar" aria-label="Manage files">
 			<input bind:this={fileInput} type="file" multiple class="picker" tabindex="-1" aria-hidden="true" onchange={onPick} />
-			<button type="button" class="button primary" onclick={() => fileInput?.click()} disabled={busy}>Upload</button>
-			<button type="button" class="button" onclick={() => openDialog({ kind: 'mkdir' })} disabled={busy}>New folder</button>
+			<button type="button" class="button primary" onclick={() => fileInput?.click()} disabled={busy || readOnly} title={readOnly ? `${READ_ONLY_WHY} Upload is not available.` : undefined}>Upload</button>
+			<button type="button" class="button" onclick={() => openDialog({ kind: 'mkdir' })} disabled={busy || readOnly} title={readOnly ? `${READ_ONLY_WHY} New folder is not available.` : undefined}>New folder</button>
 			<button type="button" class="button" onclick={() => startZip()} disabled={busy}>
 				{selected.length > 0 ? `Download ${selected.length} selected as zip` : dir === '' ? 'Download all as zip' : 'Download this folder as zip'}
 			</button>
@@ -475,7 +550,7 @@
 	{#if viewing !== ''}
 		<p><a class="back" href={folderHref(dir)}>Back to {dir === '' ? 'all files' : dir}</a></p>
 		<!-- The viewer's Copy link is always the project's Files page at this file, even inside a session (IMM-3286): it is shared with people who cannot see the session. -->
-		<FileViewer {projectID} path={joinPath(dir, viewing)} name={viewing} link={projectFilesHref({ slug, organization_slug: organization }, { path: dir, file: joinPath(dir, viewing) })} />
+		<FileViewer {projectID} path={joinPath(dir, viewing)} name={viewing} link={projectFilesHref({ slug, organization_slug: organization }, { path: dir, file: joinPath(dir, viewing), volume: qvol })} volume={qvol} />
 	{:else if view.kind === 'loading'}
 		<p role="status">Loading files…</p>
 	{:else if view.kind === 'unavailable'}
@@ -518,17 +593,20 @@
 					{#if e.kind === 'dir' || e.kind === 'file'}
 						<span class="actions">
 							{#if e.kind === 'file'}
-								<a class="act" href={projectFileUrl(projectID, p, 'download')} download aria-label={`Download ${e.name}`} title={`Download ${e.name}`}>{@render glyph(FILE_ICONS.download)}</a>
+								<a class="act" href={projectFileUrl(projectID, p, 'download', qvol)} download aria-label={`Download ${e.name}`} title={`Download ${e.name}`}>{@render glyph(FILE_ICONS.download)}</a>
 							{:else}
 								<button type="button" class="act" aria-label={`Download ${e.name} as zip`} title={`Download ${e.name} as zip`} onclick={() => startZip([p])} disabled={busy}>{@render glyph(FILE_ICONS.download)}</button>
 							{/if}
-							<button type="button" class="act" aria-label={`Rename or move ${e.name}`} title={`Rename or move ${e.name}`} onclick={() => openDialog({ kind: 'move', entry: e }, p)} disabled={busy}>{@render glyph(FILE_ICONS.rename)}</button>
-							<button type="button" class="act danger" aria-label={`Delete ${e.name}`} title={`Delete ${e.name}`} onclick={() => openDialog({ kind: 'delete', entry: e })} disabled={busy}>{@render glyph(FILE_ICONS.delete)}</button>
+							<button type="button" class="act" aria-label={`Rename or move ${e.name}`} title={readOnly ? `${READ_ONLY_WHY} Rename and move are not available.` : `Rename or move ${e.name}`} onclick={() => openDialog({ kind: 'move', entry: e }, p)} disabled={busy || readOnly}>{@render glyph(FILE_ICONS.rename)}</button>
+							<button type="button" class="act danger" aria-label={`Delete ${e.name}`} title={readOnly ? `${READ_ONLY_WHY} Delete is not available.` : `Delete ${e.name}`} onclick={() => openDialog({ kind: 'delete', entry: e })} disabled={busy || readOnly}>{@render glyph(FILE_ICONS.delete)}</button>
 						</span>
 					{/if}
 				</li>
 			{/each}
 		</ul>
+	{/if}
+	{#if infoOpen && current}
+		<VolumeInfo {projectID} {sessionID} {organization} volume={current} onclose={() => (infoOpen = false)} />
 	{/if}
 	{#if dialog?.kind === 'mkdir'}
 		<FileDialog title="New folder" onclose={closeDialog}>
@@ -598,7 +676,7 @@
 			<div class="dialog-actions">
 				<button type="button" class="button" data-autofocus onclick={closeDialog}>{z.check !== null && !z.check.exceeded ? 'Cancel' : 'Close'}</button>
 				{#if z.check !== null && !z.check.exceeded}
-					<a class="button primary" href={zipUrl(projectID, z.paths)} download onclick={() => (dialog = null)}>Download zip</a>
+					<a class="button primary" href={zipUrl(projectID, z.paths, qvol)} download onclick={() => (dialog = null)}>Download zip</a>
 				{/if}
 			</div>
 		</FileDialog>
@@ -742,6 +820,26 @@
 		width: 22px;
 		height: 22px;
 		margin: 0;
+	}
+
+	.volumes {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: var(--space-s, 0.5rem);
+		min-width: 0;
+	}
+
+	.volumes select {
+		flex: 1 1 10rem;
+		min-width: 0;
+		min-height: 44px;
+		font: inherit;
+		color: inherit;
+	}
+
+	.volumes .button {
+		min-height: 44px;
 	}
 
 	.toolbar {

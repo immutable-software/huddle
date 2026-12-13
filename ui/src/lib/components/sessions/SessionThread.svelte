@@ -67,8 +67,8 @@
 		 */
 		tab?: SessionTab;
 		/** Files tab (IMM-3286): the folder and file it shows, and where its folder and file links go (the page's URL). */
-		filesAt?: { path: string; file: string };
-		filesHref?: (at: { path?: string; file?: string }) => string;
+		filesAt?: { path: string; file: string; volume?: string };
+		filesHref?: (at: { path?: string; file?: string; volume?: string }) => string;
 		/** The session's people (IMM-2607): the Participants tab, and the count on it. Left out, there is no such tab. */
 		participants?: ParticipantsController;
 		/** The project's name, which the hidden heading shows for an untitled session (IMM-2669). */
@@ -499,7 +499,7 @@
 	{/if}
 	{#if onFiles && projectFiles}
 		<div class="files" data-testid="session-files">
-			<ProjectFiles projectID={projectFiles.projectID} slug={projectFiles.slug} organization={projectFiles.organization} path={filesAt?.path ?? ''} file={filesAt?.file ?? ''} hrefOf={filesHref} />
+			<ProjectFiles projectID={projectFiles.projectID} slug={projectFiles.slug} organization={projectFiles.organization} path={filesAt?.path ?? ''} file={filesAt?.file ?? ''} volume={filesAt?.volume ?? ''} sessionID={projectFiles.sessionID} hrefOf={filesHref} />
 		</div>
 	{/if}
 	<div class="chat" hidden={awayFromChat} data-testid="session-chat">
