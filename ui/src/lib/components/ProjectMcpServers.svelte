@@ -13,6 +13,7 @@
 	import ProjectHuddleMail from './ProjectHuddleMail.svelte';
 	import ProjectMcpTools from './ProjectMcpTools.svelte';
 	import { isSecureAddress, keepPastedAddress } from '$lib/mcpSignIn';
+	import { projectSectionHref } from '$lib/routing';
 	import { mcpCallbackText, type McpCallback } from '$lib/mcpCallback';
 	import { mcpHeaderProblem, mcpHost, mcpNameProblem, mcpUrlProblem, MCP_NAME_MAX } from '$lib/mcpRules';
 
@@ -41,6 +42,7 @@
 	 */
 	let {
 		projectID = '',
+		project = null,
 		scope = undefined,
 		canManage = false,
 		canLinkSecrets = false,
@@ -50,10 +52,12 @@
 		navigate = (url: string) => window.location.assign(url)
 	}: {
 		projectID?: string;
+		// The project's slug and organization, for the link to its Secrets page.
+		project?: { slug: string; organization_slug?: string } | null;
 		// Which registry to edit; omitted, the project's own and what it inherits.
 		scope?: McpScope;
 		canManage?: boolean;
-		// Whether the Secrets tab is on this page for the caller, so it can be linked.
+		// Whether the Secrets page is open to the caller, so it can be linked.
 		canLinkSecrets?: boolean;
 		// The organization's Email tab, for a caller who may manage the organization (Huddle Mail's row links to it).
 		orgEmailHref?: string | null;
@@ -774,10 +778,10 @@ const STATUS: Record<string, { icon: string; label: string }> = {
 					</datalist>
 					<p class="field-note" id="mcp-header-secret-note">
 						The name of a project secret whose value is sent as the header’s value. The value is never shown here.
-						{#if canLinkSecrets}
-							<a href="/projects?edit={encodeURIComponent(projectID)}&tab=secrets">Open the Secrets tab</a> to add one.
+						{#if canLinkSecrets && project}
+							<a href={projectSectionHref(project, 'secrets')}>Open the Secrets page</a> to add one.
 						{:else}
-							A secret is added in the project’s Secrets tab.
+							A secret is added on the project’s Secrets page.
 						{/if}
 					</p>
 					{#if secretProblem}<p class="field-error" id="mcp-header-secret-error">{secretProblem}</p>{/if}

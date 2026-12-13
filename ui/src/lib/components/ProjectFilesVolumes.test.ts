@@ -62,8 +62,8 @@ describe('the volume selector', () => {
 		const select = (await screen.findByLabelText('Volume')) as HTMLSelectElement;
 		await waitFor(() => expect(select.value).toBe('data'));
 		const list = screen.getByRole('list', { name: 'Files' });
-		expect(within(list).getByRole('link', { name: /docs/ }).getAttribute('href')).toBe('/projects/research?tab=files&volume=data&path=docs');
-		expect(within(list).getByRole('link', { name: /^a\.txt/ }).getAttribute('href')).toBe('/projects/research?tab=files&volume=data&file=a.txt');
+		expect(within(list).getByRole('link', { name: /docs/ }).getAttribute('href')).toBe('/projects/research/files?volume=data&path=docs');
+		expect(within(list).getByRole('link', { name: /^a\.txt/ }).getAttribute('href')).toBe('/projects/research/files?volume=data&file=a.txt');
 		expect(within(list).getByRole('link', { name: 'Download a.txt' }).getAttribute('href')).toBe('/api/v1/projects/p-1/files/download?path=a.txt&volume=data');
 	});
 
@@ -72,7 +72,7 @@ describe('the volume selector', () => {
 		const select = (await screen.findByLabelText('Volume')) as HTMLSelectElement;
 		await waitFor(() => expect(within(select).getAllByRole('option')).toHaveLength(3));
 		await fireEvent.change(select, { target: { value: 'data' } });
-		expect(vi.mocked(goto).mock.calls[0][0]).toBe('/projects/research?tab=files&volume=data');
+		expect(vi.mocked(goto).mock.calls[0][0]).toBe('/projects/research/files?volume=data');
 	});
 
 	it('the session tab links keep the session URL and carry the volume', async () => {

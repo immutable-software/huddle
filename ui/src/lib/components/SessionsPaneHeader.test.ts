@@ -81,7 +81,7 @@ describe('the + button', () => {
 		await fireEvent.input(within(form).getByLabelText(/Issue id/), { target: { value: 'IMM-7' } });
 		await fireEvent.click(within(form).getByRole('button', { name: 'Start run' }));
 		await waitFor(() => expect(runs.start).toHaveBeenCalledWith('w-1', { issue: 'IMM-7' }));
-		await waitFor(() => expect(goto).toHaveBeenCalledWith('/projects/web?tab=workflows&run=r-9&org=acme'));
+		await waitFor(() => expect(goto).toHaveBeenCalledWith('/projects/web/workflows?run=r-9&org=acme'));
 	});
 
 	it('asks for the project only when there are several', async () => {

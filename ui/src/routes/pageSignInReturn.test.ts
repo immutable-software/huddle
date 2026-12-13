@@ -14,7 +14,7 @@ import { orgSelection } from '$lib/orgSelection.svelte';
 import { rememberSignInReturn } from '$lib/signInReturn';
 
 const KEY = 'huddle.signInReturn';
-const LINK = '/projects/research?tab=files&file=docs%2Fa.md';
+const LINK = '/projects/research/files?file=docs%2Fa.md';
 const robin = { id: 'u-1', name: 'Robin', email: 'robin@example.com', avatar: '', roles: [] };
 const mine = { id: 'p1', slug: 'u-0123456789ab', name: 'Personal', personal: true, created_by: robin.id };
 

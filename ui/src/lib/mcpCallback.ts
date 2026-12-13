@@ -5,7 +5,8 @@
  *   /projects?edit=<id>&tab=mcp&mcp_server=<name>&mcp_result=connected
  *   /projects?edit=<id>&tab=mcp&mcp_result=error&mcp_server=<name>&mcp_error=<code>
  *
- * Matches the callback in server/mcpoauth.go. A flag is only a hint to show a
+ * Matches the callback in server/mcpoauth.go. Since IMM-3310 /projects redirects that address to
+ * /projects/<slug>/mcp-servers, keeping these parameters. A flag is only a hint to show a
  * message: the server list the tab then loads is the truth, and no value here
  * is ever shown unchecked (a name must fit the name rule, a code maps to fixed
  * text), so a crafted link cannot put its own words on the page.
