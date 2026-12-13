@@ -1109,11 +1109,27 @@ export type SessionPage = { sessions: Session[]; next_cursor?: string };
 export async function listSessionPage(
 	client: ApiClient = createApiClient(),
 	projectID: string,
-	query: { limit?: number; offset?: number; status?: SessionStatusFilter; cursor?: string; top_level?: boolean } = {}
+	query: {
+		limit?: number;
+		offset?: number;
+		status?: SessionStatusFilter;
+		/** Any of these statuses (IMM-3331); a closed session is stopped, failed or interrupted. */
+		statuses?: SessionStatusFilter[];
+		/** Only sessions this person started (a created_by). */
+		owner?: string;
+		/** Only sessions whose title or branch contains this text. */
+		q?: string;
+		cursor?: string;
+		top_level?: boolean;
+	} = {}
 ): Promise<SessionPage> {
 	// A dispatched sub-agent (IMM-2899) is shown inside its parent, not as a row of its own: top_level leaves it out
 	// unless the caller asks for every session with top_level: false.
-	const { data, error, response } = await client.GET(SESSIONS_PATH, { params: { path: { projectID }, query: { top_level: true, ...query } } });
+	const { data, error, response } = await client.GET(SESSIONS_PATH, {
+		params: { path: { projectID }, query: { top_level: true, ...query } },
+		// statuses goes comma separated, as the Activity listing's does.
+		querySerializer: { array: { style: 'form', explode: false } }
+	});
 	if (!response.ok || !data)
 		throw new ApiError(response.status, `GET /api/v1/projects/${projectID}/sessions`, asProblem(error));
 	return { sessions: data.sessions, next_cursor: data.next_cursor };
