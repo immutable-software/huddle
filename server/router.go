@@ -224,6 +224,9 @@ const (
 	// AdminVolumeStorageClassesPath lists (GET) the cluster's StorageClasses
 	// with whether the platform admits each for project volumes (IMM-3146).
 	AdminVolumeStorageClassesPath = APIPrefix + "/admin/integrations/volumes/storage-classes"
+	// OrganizationVolumeStorageClassesPath is the same list for an
+	// organization's owners and admins, who are not install admins (IMM-3323).
+	OrganizationVolumeStorageClassesPath = OrganizationIntegrationsPath + "/volumes/storage-classes"
 	// AdminProjectsPath lists every project, for the Admin's picker (IMM-2930).
 	AdminProjectsPath = APIPrefix + "/admin/projects"
 	// ProjectInstructionsPath reads (GET) and replaces (PUT) a project's agent
