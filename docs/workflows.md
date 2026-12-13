@@ -579,6 +579,10 @@ Built on ADR 0005 sections 5.3 to 5.5, 6.3 to 6.5 and 7 (`server/workflow_childr
 Tests: `server/workflow_childruns_test.go` (in memory: success, failure, answer branching, recursion depth cap, child cap, tree session cap, cancel cascade, restart in flight and before creation, idempotent creation, permission, mapping) and `workflow_childruns_db_test.go` (the same over Postgres, the table's CHECKs, the 409 and the list).
 
 
+## Pins on runs (IMM-3299, part of IMM-3129)
+
+`PUT` and `DELETE /api/v1/projects/{projectID}/workflow-runs/{runID}/pin` pin and unpin a run for the caller, as the session pins do (`docs/sessions.md`): personal, idempotent, answering `{"pinned": true|false}`. They need `WorkflowRuns: Read` in the project, and a run of another project answers 404. Every project, organization and install token answers 403, and a personal token is not let onto the routes. `pinned` (always present) is on each run of `GET .../workflow-runs` and on `GET .../workflow-runs/{runID}`; it is false on the start and cancel responses. Storage is `workflow_run_pins` (migration `000132`, primary key `(user_id, workflow_run_id)`, dropped with the run).
+
 ## Workflow outputs (IMM-3177)
 
 Built on ADR 0005 section 4.6 and D12 (`server/workflow_outputs.go`; migration 000124 adds `workflows.outputs jsonb NOT NULL DEFAULT '[]'`, an array of at most 64 KiB). A workflow declares **named outputs**, each taken from one field of one of its steps. They are what a run hands back and what a workflow that calls this one as a step reads.

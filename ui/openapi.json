@@ -1384,6 +1384,10 @@
             "description": "Absent unless true, on the session read only (IMM-2928). The caller lacks PermissionRules: Create in the project, so a switch to auto or accept_edits would be refused: a client offers only ask. Advisory; the API decides.",
             "type": "boolean"
           },
+          "pinned": {
+            "description": "Absent unless true. Whether the caller pinned this session (PUT .../pin). Personal: another person's pins never show. Always false for a project token and on a response that is not the caller's (the Activity listing and the state stream do not fill it). On the session read and its list.",
+            "type": "boolean"
+          },
           "project_id": {
             "format": "uuid",
             "type": "string"
@@ -10018,6 +10022,19 @@
         ],
         "type": "object"
       },
+      "SessionPinOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "pinned": {
+            "description": "Whether the caller has the session pinned after the call: true for PUT, false for DELETE.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "pinned"
+        ],
+        "type": "object"
+      },
       "SessionPullRequest": {
         "additionalProperties": false,
         "properties": {
@@ -12073,6 +12090,10 @@
               "null"
             ]
           },
+          "pinned": {
+            "description": "Whether the caller pinned this run (PUT .../pin). Personal: another person's pins never show. Set on the run list and the run read; false elsewhere.",
+            "type": "boolean"
+          },
           "project_id": {
             "format": "uuid",
             "type": "string"
@@ -12129,7 +12150,8 @@
           "created_at",
           "updated_at",
           "depth",
-          "permission_mode"
+          "permission_mode",
+          "pinned"
         ],
         "type": "object"
       },
@@ -12279,6 +12301,10 @@
               "null"
             ]
           },
+          "pinned": {
+            "description": "Whether the caller pinned this run (PUT .../pin). Personal: another person's pins never show. Set on the run list and the run read; false elsewhere.",
+            "type": "boolean"
+          },
           "project_id": {
             "format": "uuid",
             "type": "string"
@@ -12351,7 +12377,8 @@
           "created_at",
           "updated_at",
           "depth",
-          "permission_mode"
+          "permission_mode",
+          "pinned"
         ],
         "type": "object"
       },
@@ -12364,6 +12391,19 @@
         },
         "required": [
           "run"
+        ],
+        "type": "object"
+      },
+      "WorkflowRunPinOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "pinned": {
+            "description": "Whether the caller has the run pinned after the call: true for PUT, false for DELETE.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "pinned"
         ],
         "type": "object"
       },
@@ -25229,6 +25269,132 @@
         ]
       }
     },
+    "/api/v1/projects/{projectID}/conversations/{conversationID}/pin": {
+      "delete": {
+        "deprecated": true,
+        "description": "IMM-3299. Removes the caller's own pin. Idempotent: a conversation that is not pinned answers the same. 200 with {\"pinned\": false}. Same permission and refusals as PUT.",
+        "operationId": "unpin-conversation",
+        "parameters": [
+          {
+            "description": "The organization a project slug in the path is resolved in, by id or slug. Without it, a project token's own organization, else the signed-in caller's only one (400 when there is more than one). A project id works without it; an id outside the named organization is not found. A project token should not send it.",
+            "in": "header",
+            "name": "Huddle-Organization",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The project's id or its slug.",
+            "in": "path",
+            "name": "projectID",
+            "required": true,
+            "schema": {
+              "description": "The project's id or its slug.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Session id.",
+            "in": "path",
+            "name": "conversationID",
+            "required": true,
+            "schema": {
+              "description": "Session id.",
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionPinOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Unpin a conversation for the caller",
+        "tags": [
+          "conversations"
+        ]
+      },
+      "put": {
+        "deprecated": true,
+        "description": "IMM-3299. A pin is the caller's own and private: nobody else sees it and it changes nothing for anyone else. It shows as `pinned` on GET .../conversations and GET .../conversations/{id}. Idempotent: pinning a pinned conversation changes nothing. 200 with {\"pinned\": true}. Needs AgentConversations: Read in the project (a ReadOwn caller only for its own conversations; another's, or one of another project, answers 404). A project token answers 403: a pin is a person's.",
+        "operationId": "pin-conversation",
+        "parameters": [
+          {
+            "description": "The organization a project slug in the path is resolved in, by id or slug. Without it, a project token's own organization, else the signed-in caller's only one (400 when there is more than one). A project id works without it; an id outside the named organization is not found. A project token should not send it.",
+            "in": "header",
+            "name": "Huddle-Organization",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The project's id or its slug.",
+            "in": "path",
+            "name": "projectID",
+            "required": true,
+            "schema": {
+              "description": "The project's id or its slug.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Session id.",
+            "in": "path",
+            "name": "conversationID",
+            "required": true,
+            "schema": {
+              "description": "Session id.",
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionPinOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Pin a conversation for the caller",
+        "tags": [
+          "conversations"
+        ]
+      }
+    },
     "/api/v1/projects/{projectID}/conversations/{conversationID}/questions/{requestID}": {
       "post": {
         "deprecated": true,
@@ -33203,6 +33369,130 @@
         ]
       }
     },
+    "/api/v1/projects/{projectID}/sessions/{sessionID}/pin": {
+      "delete": {
+        "description": "The /sessions form of unpin-conversation, which is deprecated: the same route and permission, with session where its JSON says conversation (sessionID in the path; session, sessions and undelivered_sessions in the body; `event: session` on the state stream). IMM-3299. Removes the caller's own pin. Idempotent: a conversation that is not pinned answers the same. 200 with {\"pinned\": false}. Same permission and refusals as PUT.",
+        "operationId": "unpin-session",
+        "parameters": [
+          {
+            "description": "The organization a project slug in the path is resolved in, by id or slug. Without it, a project token's own organization, else the signed-in caller's only one (400 when there is more than one). A project id works without it; an id outside the named organization is not found. A project token should not send it.",
+            "in": "header",
+            "name": "Huddle-Organization",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The project's id or its slug.",
+            "in": "path",
+            "name": "projectID",
+            "required": true,
+            "schema": {
+              "description": "The project's id or its slug.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Session id.",
+            "in": "path",
+            "name": "sessionID",
+            "required": true,
+            "schema": {
+              "description": "Session id.",
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionPinOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Unpin a session for the caller",
+        "tags": [
+          "sessions"
+        ]
+      },
+      "put": {
+        "description": "The /sessions form of pin-conversation, which is deprecated: the same route and permission, with session where its JSON says conversation (sessionID in the path; session, sessions and undelivered_sessions in the body; `event: session` on the state stream). IMM-3299. A pin is the caller's own and private: nobody else sees it and it changes nothing for anyone else. It shows as `pinned` on GET .../conversations and GET .../conversations/{id}. Idempotent: pinning a pinned conversation changes nothing. 200 with {\"pinned\": true}. Needs AgentConversations: Read in the project (a ReadOwn caller only for its own conversations; another's, or one of another project, answers 404). A project token answers 403: a pin is a person's.",
+        "operationId": "pin-session",
+        "parameters": [
+          {
+            "description": "The organization a project slug in the path is resolved in, by id or slug. Without it, a project token's own organization, else the signed-in caller's only one (400 when there is more than one). A project id works without it; an id outside the named organization is not found. A project token should not send it.",
+            "in": "header",
+            "name": "Huddle-Organization",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The project's id or its slug.",
+            "in": "path",
+            "name": "projectID",
+            "required": true,
+            "schema": {
+              "description": "The project's id or its slug.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Session id.",
+            "in": "path",
+            "name": "sessionID",
+            "required": true,
+            "schema": {
+              "description": "Session id.",
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionPinOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Pin a session for the caller",
+        "tags": [
+          "sessions"
+        ]
+      }
+    },
     "/api/v1/projects/{projectID}/sessions/{sessionID}/questions/{requestID}": {
       "post": {
         "description": "The /sessions form of answer-agent-question, which is deprecated: the same route and permission, with session where its JSON says conversation (sessionID in the path; session, sessions and undelivered_sessions in the body; `event: session` on the state stream). The question must be pending in the live view (its question_requests). One answer per question, in order: options it offers (one unless multi_select), your own answer, or None of these / discuss. 422 when the answer does not fit the question; 409 when it is not pending: already answered, its agent ended or lost contact, or the conversation is not in flight here. The answer goes straight to the held question, not through the message queue. The question_asked and question_answered events keep the question and its answer in the conversation log.",
@@ -34734,6 +35024,130 @@
           }
         },
         "summary": "Cancel a workflow run",
+        "tags": [
+          "workflows"
+        ]
+      }
+    },
+    "/api/v1/projects/{projectID}/workflow-runs/{runID}/pin": {
+      "delete": {
+        "description": "IMM-3299. Removes the caller's own pin. Idempotent: a run that is not pinned answers the same. 200 with {\"pinned\": false}. Same permission and refusals as PUT.",
+        "operationId": "unpin-workflow-run",
+        "parameters": [
+          {
+            "description": "The organization a project slug in the path is resolved in, by id or slug. Without it, a project token's own organization, else the signed-in caller's only one (400 when there is more than one). A project id works without it; an id outside the named organization is not found. A project token should not send it.",
+            "in": "header",
+            "name": "Huddle-Organization",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The project's id or its slug.",
+            "in": "path",
+            "name": "projectID",
+            "required": true,
+            "schema": {
+              "description": "The project's id or its slug.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The run's id.",
+            "in": "path",
+            "name": "runID",
+            "required": true,
+            "schema": {
+              "description": "The run's id.",
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowRunPinOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Unpin a workflow run for the caller",
+        "tags": [
+          "workflows"
+        ]
+      },
+      "put": {
+        "description": "IMM-3299. A pin is the caller's own and private: nobody else sees it. It shows as `pinned` on the run list and the run read. Idempotent. 200 with {\"pinned\": true}. 404 for a run of another project. Every project, organization and install token answers 403, and a personal token is not let onto this route: a pin is a person's. Needs WorkflowRuns: Read in the project (every member: a Contributor and above); every project, organization and install token is refused (a personal token with run_workflows is not, and is decided as its user).",
+        "operationId": "pin-workflow-run",
+        "parameters": [
+          {
+            "description": "The organization a project slug in the path is resolved in, by id or slug. Without it, a project token's own organization, else the signed-in caller's only one (400 when there is more than one). A project id works without it; an id outside the named organization is not found. A project token should not send it.",
+            "in": "header",
+            "name": "Huddle-Organization",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The project's id or its slug.",
+            "in": "path",
+            "name": "projectID",
+            "required": true,
+            "schema": {
+              "description": "The project's id or its slug.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The run's id.",
+            "in": "path",
+            "name": "runID",
+            "required": true,
+            "schema": {
+              "description": "The run's id.",
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowRunPinOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Pin a workflow run for the caller",
         "tags": [
           "workflows"
         ]

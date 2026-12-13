@@ -267,6 +267,10 @@ func TestTokenReachOverTheRealRouter(t *testing.T) {
 		for _, op := range []string{"list-project-workflows", "list-workflow-runs", "start-workflow-run", "get-workflow-run", "cancel-workflow-run", "answer-workflow-gate"} {
 			must(tok.name, op, isRun)
 		}
+		// Run pins (IMM-3299) are a person's: no token reaches them, a personal one included.
+		for _, op := range []string{"pin-workflow-run", "unpin-workflow-run"} {
+			must(tok.name, op, false)
+		}
 	}
 	must(installTok, "list-projects", false)
 	must(installTok, "list-organizations", false)
