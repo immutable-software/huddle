@@ -27,7 +27,7 @@ class LeftPane {
 
 	/**
 	 * Register a snippet; `label` names the pane for assistive technology. `headerHasAccount` says the pane's own header holds
-	 * the avatar and settings, so the shell's footer leaves them out (IMM-3307). Returns the function that removes it.
+	 * the avatar, settings and go to, so the shell draws no footer under it (IMM-3307, IMM-3325). Returns the function that removes it.
 	 */
 	register(content: Snippet<[]>, label = 'Navigation', level: LeftPaneLevel = 'page', headerHasAccount = false): () => void {
 		const id = this.next++;

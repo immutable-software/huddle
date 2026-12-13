@@ -1,7 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, cleanup, waitFor, within, fireEvent } from '@testing-library/svelte';
 import Layout from './+layout.svelte';
-import layoutSource from './+layout.svelte?raw';
 import SessionsPage from './sessions/+page.svelte';
 import FilesPage from './files/+page.svelte';
 import WorkflowsPage from './workflows/+page.svelte';
@@ -227,64 +226,30 @@ describe('the breadcrumb (IMM-2797, IMM-3311)', () => {
 	});
 });
 
-describe('the title in the phone bar (IMM-3066)', () => {
-	const renderIt = () => open();
-	const inBar = () => within(screen.getByTestId('phone-title'));
-
-	it('registers the name in the bar on a phone and hides the h1, the page name, from sight, not from screen readers', async () => {
+describe('no project heading or Edit project link on project pages (IMM-3330)', () => {
+	it('on a phone shows no project name in the bar and no Edit project link, even to a caller who may edit', async () => {
 		narrow.current = true;
+		vi.mocked(getMe).mockResolvedValue(as('Organization Manager', mine.id));
 		vi.mocked(getProject).mockResolvedValue(mine);
-		renderIt();
+		open();
 		const h1 = await screen.findByRole('heading', { level: 1, name: 'Sessions' });
-		expect(inBar().getByTestId('bar-name').textContent).toBe('Research');
 		expect(h1.classList.contains('visually-hidden')).toBe(true);
-	});
-
-	it('registers nothing on desktop, and the h1 is the page name for screen readers only', async () => {
-		narrow.current = false;
-		vi.mocked(getProject).mockResolvedValue(mine);
-		renderIt();
-		const h1 = await screen.findByRole('heading', { level: 1, name: 'Sessions' });
-		expect(inBar().queryByTestId('bar-name')).toBeNull();
+		expect(screen.queryByTestId('bar-name')).toBeNull();
+		expect(screen.queryByRole('link', { name: 'Edit project' })).toBeNull();
 		expect(barTitle.current).toBeNull();
-		expect(h1.classList.contains('visually-hidden')).toBe(true);
-	});
-});
-
-describe('the Edit project button beside the name in the phone bar (IMM-3067)', () => {
-	const renderIt = () => open();
-	const inBar = () => within(screen.getByTestId('phone-title'));
-
-	it('on a phone is in the bar after the name, absent from the page body, and opens the editor', async () => {
-		narrow.current = true;
-		vi.mocked(getMe).mockResolvedValue(as('Organization Manager', mine.id));
-		vi.mocked(getProject).mockResolvedValue(mine);
-		renderIt();
-		await screen.findByRole('heading', { level: 1, name: 'Sessions' });
-		const link = await inBar().findByRole('link', { name: 'Edit project' });
-		expect(link.getAttribute('href')).toBe('/projects/research/general?org=default');
-		const name = inBar().getByTestId('bar-name');
-		expect(name.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-		expect(screen.getAllByRole('link', { name: 'Edit project' })).toHaveLength(1);
 	});
 
-	it('on desktop is nowhere on the page: General is in the side menu (IMM-3311)', async () => {
+	it('on desktop shows no project name in the bar and no Edit project link, and the h1 is the page name for screen readers only', async () => {
 		narrow.current = false;
 		vi.mocked(getMe).mockResolvedValue(as('Organization Manager', mine.id));
 		vi.mocked(getProject).mockResolvedValue(mine);
-		renderIt();
+		open();
 		await menuTitle('Research');
+		const h1 = await screen.findByRole('heading', { level: 1, name: 'Sessions' });
+		expect(h1.classList.contains('visually-hidden')).toBe(true);
+		expect(screen.queryByTestId('bar-name')).toBeNull();
 		expect(screen.queryByRole('link', { name: 'Edit project' })).toBeNull();
-		expect(inBar().queryByRole('link', { name: 'Edit project' })).toBeNull();
-	});
-
-	it('on a phone is not shown to a caller who may not edit', async () => {
-		narrow.current = true;
-		vi.mocked(getProject).mockResolvedValue(mine);
-		renderIt();
-		await screen.findByRole('heading', { level: 1, name: 'Sessions' });
-		expect(inBar().getByTestId('bar-name')).toBeTruthy();
-		expect(screen.queryByRole('link', { name: 'Edit project' })).toBeNull();
+		expect(barTitle.current).toBeNull();
 	});
 });
 
@@ -516,15 +481,6 @@ describe('a load overtaken by another (IMM-3310)', () => {
 	});
 });
 
-describe('the header links are touch targets (IMM-3310)', () => {
-	it('gives the bar edit button 44px (read from the source: no layout engine here)', () => {
-		const css = layoutSource.slice(layoutSource.indexOf('<style>'));
-		const block = (sel: string) => css.slice(css.indexOf(sel), css.indexOf('}', css.indexOf(sel)));
-		expect(block('.bar-edit {')).toContain('min-width: var(--touch, 44px)');
-		expect(block('.bar-edit {')).toContain('min-height: var(--touch, 44px)');
-	});
-});
-
 describe('the page name (IMM-3311)', () => {
 	it.each([
 		['general', 'General'],
@@ -725,14 +681,5 @@ describe('a load overtaken by another (IMM-3310)', () => {
 		expect(screen.getByText('Research', { selector: '.title' })).toBeTruthy();
 		pending.resolve([theirs, mine, acmeOnly]);
 		expect(await screen.findByText('Acme research', { selector: '.title' })).toBeTruthy();
-	});
-});
-
-describe('the header links are touch targets (IMM-3310)', () => {
-	it('gives the bar edit button 44px (read from the source: no layout engine here)', () => {
-		const css = layoutSource.slice(layoutSource.indexOf('<style>'));
-		const block = (sel: string) => css.slice(css.indexOf(sel), css.indexOf('}', css.indexOf(sel)));
-		expect(block('.bar-edit {')).toContain('min-width: var(--touch, 44px)');
-		expect(block('.bar-edit {')).toContain('min-height: var(--touch, 44px)');
 	});
 });
