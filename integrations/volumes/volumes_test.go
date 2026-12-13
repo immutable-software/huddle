@@ -704,6 +704,29 @@ func TestSaveRefusesAClassThePlatformDoesNotAdmit(t *testing.T) {
 	}
 }
 
+// IMM-3323: a retained volume whose class the platform has since withdrawn is
+// refused at save, with the reason, and the kept record stays.
+func TestReattachRefusesAClassThePlatformNoLongerAdmits(t *testing.T) {
+	r := newRig(t, nil)
+	r.k.SetAdmission(fakeAdmission{classes: []string{"longhorn", "nfs"}, known: true})
+	first, err := r.save(nil, volList(v("a", "5Gi", "nfs")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	removed, _ := r.save(first, volList())
+	r.k.SetAdmission(fakeAdmission{classes: []string{"longhorn"}, known: true})
+	_, err = r.save(removed, volList(v("a", "5Gi", "nfs")))
+	refusal(t, err, `storage class "nfs", which the platform no longer admits`)
+	refusal(t, err, "admittedStorageClasses")
+	if got := names(t, removed, "retained"); len(got) != 1 {
+		t.Errorf("retained = %v, want the kept record", got)
+	}
+	r.k.SetAdmission(fakeAdmission{classes: []string{"longhorn", "nfs"}, known: true})
+	if _, err := r.save(removed, volList(v("a", "5Gi", "nfs"))); err != nil {
+		t.Errorf("reattach once admitted again: %v", err)
+	}
+}
+
 // An unpublished list (older platform) admits only longhorn and says so.
 func TestSaveWithAnUnpublishedAdmittedListTakesOnlyLonghorn(t *testing.T) {
 	r := newRig(t, nil)

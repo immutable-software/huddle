@@ -127,3 +127,22 @@ func TestClaimPoliciesAreCreateAndDeleteOnly(t *testing.T) {
 		}
 	}
 }
+
+// IMM-3323: a string value (--set admittedStorageClasses=longhorn) is read as a
+// comma separated list, never as a wrong list; a non-list, non-string value or
+// a bad name in a string fails the render.
+func TestAdmittedStorageClassesAcceptAStringAndRefuseAWrongType(t *testing.T) {
+	out, err := platformHelmWith(t, "dev", "admittedStorageClasses=longhorn")
+	if err != nil {
+		t.Fatalf("helm: %v\n%s", err, out)
+	}
+	a, b, p := volumeClassVars(t, "dev", platformSplit(t, out))
+	if a != "['longhorn']" || b != a || p != "longhorn" {
+		t.Errorf("agents policy %q, api policy %q, ConfigMap %q; want ['longhorn'] twice and longhorn", a, b, p)
+	}
+	for _, set := range []string{"admittedStorageClasses=", "admittedStorageClasses=Bad", "admittedStorageClasses=5", "admittedStorageClasses=true"} {
+		if out, err := platformHelmWith(t, "dev", set); err == nil {
+			t.Errorf("--set %s rendered; want a refusal:\n%.300s", set, out)
+		}
+	}
+}

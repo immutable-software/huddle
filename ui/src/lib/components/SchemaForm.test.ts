@@ -157,6 +157,41 @@ describe('storage class option source', () => {
 	});
 });
 
+describe('volumes settings follow-ups (IMM-3323)', () => {
+	const res = (b: unknown) => vi.fn(async (..._a: unknown[]) => new Response(JSON.stringify(b), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+	const classes = { classes: [{ name: 'longhorn', provisioner: 'p', default: true, largest: '1Gi', smallest: '1Gi' }] };
+
+	it('the organization form reads its own route, not the admin one', async () => {
+		const f = res(classes);
+		await optionLoader({ orgID: 'acme co' }, f as never)('storage-classes');
+		expect(f.mock.calls[0][0]).toBe('/api/v1/orgs/acme%20co/integrations/volumes/storage-classes');
+	});
+
+	it('a project form offers "default" as the cluster default, only when the cluster has one', async () => {
+		const got = await optionLoader({ projectID: 'p1' }, res(classes) as never)('storage-classes');
+		expect(got.map((c) => c.value)).toEqual(['default', 'longhorn']);
+		expect(got[0]).toMatchObject({ disabled: false, hint: 'the cluster default, now longhorn' });
+		const none = await optionLoader({ projectID: 'p1' }, res({ classes: [{ name: 'nfs', provisioner: 'p', default: false }] }) as never)('storage-classes');
+		expect(none.map((c) => c.value)).toEqual(['nfs']);
+	});
+
+	it('writes back an absent optional toggle as absent, and an empty optional list as omitted', async () => {
+		const toggleSchema = {
+			type: 'object',
+			properties: { rows: { type: 'array', items: { type: 'object', properties: { name: { type: 'string' }, on: { type: 'boolean' } } } } }
+		};
+		const onsave = vi.fn();
+		render(SchemaForm, { props: { schema: toggleSchema, idPrefix: 'c', label: 'Rows', config: { rows: [{ name: 'a' }, { name: 'b', on: false }, { name: 'c', on: true }] }, onsave } });
+		await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+		expect(onsave).toHaveBeenCalledWith({ config: { rows: [{ name: 'a' }, { name: 'b', on: false }, { name: 'c', on: true }] } });
+		cleanup();
+		const empty = vi.fn();
+		render(SchemaForm, { props: { schema: toggleSchema, idPrefix: 'c', label: 'Rows', config: { rows: [] }, onsave: empty } });
+		await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+		expect(empty).toHaveBeenCalledWith({ config: {} });
+	});
+});
+
 describe('SchemaForm nested objects (IMM-3151)', () => {
 	const builtinSchema = {
 		type: 'object',
