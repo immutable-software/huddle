@@ -68,6 +68,7 @@
 		slug = '',
 		organizationID = '',
 		active = true,
+		heading = true,
 		rowActions
 	}: {
 		scope?: 'project' | 'organization' | 'install';
@@ -81,6 +82,8 @@
 		 * next person to look over the user's shoulder.
 		 */
 		active?: boolean;
+		// Whether the section's own h2 shows. The project's Tokens page turns it off: the page's name is its heading (IMM-3311).
+		heading?: boolean;
 		rowActions?: Snippet<[ProjectToken | OrganizationToken | InstallToken, RowActionsApi]>;
 	} = $props();
 
@@ -305,8 +308,8 @@
 	const helpOf = (r: Role) => PROJECT_TOKEN_ROLES.find((x) => x.role === r)?.help ?? (r === 'Custom' ? 'Exactly the permissions listed.' : '');
 </script>
 
-<section class="tokens" aria-labelledby="tokens-heading">
-	<h2 id="tokens-heading">Tokens</h2>
+<section class="tokens" aria-labelledby={heading ? 'tokens-heading' : undefined} aria-label={heading ? undefined : 'Tokens'}>
+	{#if heading}<h2 id="tokens-heading">Tokens</h2>{/if}
 	{#if isInstall}
 		<p class="lede" data-testid="scope-lede">
 			An install token lets a service without a Google sign-in read the installation’s operator data: organizations,

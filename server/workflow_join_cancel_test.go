@@ -273,7 +273,7 @@ func TestJoinFirstKeepsALoserThatEndedAsItWasCancelled(t *testing.T) {
 		t.Fatalf("join output %+v", out.Output)
 	}
 	f.sess.mu.Lock()
-	d := f.sess.launches[len(f.sess.launches)-1]
+	d := f.sess.launchTitled("flow: D")
 	f.sess.mu.Unlock()
 	if d.Title != "flow: D" || !strings.Contains(d.Prompt, "### C (") {
 		t.Fatalf("D's prompt:\n%s", d.Prompt)
@@ -297,7 +297,7 @@ func TestRestartAfterAFirstJoinWithALateLoser(t *testing.T) {
 		t.Fatalf("run is %s: %q", r.Status, r.Error)
 	}
 	f.sess.mu.Lock()
-	d := f.sess.launches[len(f.sess.launches)-1]
+	d := f.sess.launchTitled("flow: D")
 	f.sess.mu.Unlock()
 	if d.Title != "flow: D" || !strings.Contains(d.Prompt, "### C (") {
 		t.Fatalf("D's prompt:\n%s", d.Prompt)

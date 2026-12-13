@@ -66,6 +66,8 @@ describe('organization MCP servers tab (IMM-2745)', () => {
 		const reg = stub();
 		renderTab(Page, { me });
 		const list = await screen.findByRole('list', { name: 'MCP servers' });
+		// The menu names the page, so the section has no heading of its own (IMM-3312).
+		expect(screen.queryByRole('heading', { name: 'MCP servers' })).toBeNull();
 		expect(within(list).getByText('wiki', { selector: 'code' })).toBeTruthy();
 		expect(registryMock).toHaveBeenCalledWith({ tier: 'organization', id: acme.id });
 		expect(reg.list).toHaveBeenCalled();

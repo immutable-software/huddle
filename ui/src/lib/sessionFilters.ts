@@ -27,7 +27,8 @@ export const FILTER_QUERY = {
 	model: 'model',
 	updated: 'updated',
 	sort: 'sort',
-	scope: 'scope'
+	scope: 'scope',
+	labels: 'label'
 } as const;
 
 /** Whose sessions the pane lists: the caller's own, or every one the caller may read (the old page's team view). */
@@ -49,6 +50,8 @@ export type ListFilters = {
 	sort: SessionSort | null;
 	/** Mine, the default, or `all` for everyone the caller may read (IMM-2947). */
 	scope: ListScope;
+	/** Label ids (IMM-3302): a session passes when it carries any of them. Empty for any. Checked in the browser, over the rows held. */
+	labels: string[];
 };
 
 const isChip = (v: string): v is Chip => (CHIPS as readonly string[]).includes(v);
@@ -72,7 +75,8 @@ export function parseListFilters(q: URLSearchParams): ListFilters {
 		model: q.get(FILTER_QUERY.model) ?? '',
 		updated: UPDATED_WINDOWS.some((w) => w.value === updated) ? updated : '',
 		sort: (SESSION_SORTS as readonly string[]).includes(sort) ? (sort as SessionSort) : null,
-		scope: q.get(FILTER_QUERY.scope) === 'all' ? 'all' : 'mine'
+		scope: q.get(FILTER_QUERY.scope) === 'all' ? 'all' : 'mine',
+		labels: [...new Set((q.get(FILTER_QUERY.labels) ?? '').split(',').map((l) => l.trim()).filter((l) => l !== ''))]
 	};
 }
 
@@ -93,6 +97,7 @@ export function withListFilters(url: URL, current: ListFilters, change: Partial<
 	if (f.updated) q.set(FILTER_QUERY.updated, f.updated);
 	if (f.sort) q.set(FILTER_QUERY.sort, f.sort);
 	if (f.scope === 'all') q.set(FILTER_QUERY.scope, 'all');
+	if (f.labels.length > 0) q.set(FILTER_QUERY.labels, f.labels.join(','));
 	const s = q.toString();
 	return `${url.pathname}${s ? `?${s}` : ''}`;
 }
@@ -123,7 +128,7 @@ export function changeOf(tuples: readonly Tuple[]): Pick<ListFilters, 'state' | 
 }
 
 /** How many filters are in force: the number the filter button shows. The scope counts when it is not the default. */
-export const activeCount = (f: ListFilters): number => tuplesOf(f).length + (f.scope === 'all' ? 1 : 0);
+export const activeCount = (f: ListFilters): number => tuplesOf(f).length + (f.scope === 'all' ? 1 : 0) + (f.labels.length > 0 ? 1 : 0);
 
 /** What the search matches against: the name and the details a row can show, whether or not the row shows them. */
 const haystack = (s: DashboardSession) => `${s.title || 'Untitled'}\n${s.organization.name}\n${s.project.name}\n${sessionLabel(s).model}`.toLocaleLowerCase();
@@ -139,21 +144,26 @@ export function matchesSearch(s: DashboardSession, search: string): boolean {
 /** Whether a session is in the organization or project a filter names (an id, or the slug a link may carry). */
 const named = (ref: { id: string; slug: string }, value: string) => ref.id === value || ref.slug === value;
 
+/** The labels a session carries (IMM-3302): the row's own, or what the page has read for it (SessionLabels.labelsOf). */
+export type LabelsOf = (s: DashboardSession) => readonly { id: string }[];
+const ownLabels: LabelsOf = (s) => s.labels ?? [];
+
 /** Whether a session passes the search and the filters (the scope is the server's: the rows read are already of it). */
-export function passes(s: DashboardSession, f: ListFilters, now: number): boolean {
+export function passes(s: DashboardSession, f: ListFilters, now: number, labelsOf: LabelsOf = ownLabels): boolean {
 	return (
 		matchesSearch(s, f.search) &&
 		(!f.state || passesChips(s, f.state)) &&
 		(!f.org || named(s.organization, f.org)) &&
 		(!f.project || named(s.project, f.project)) &&
 		(!f.model || s.model === f.model) &&
-		updatedWithin(s.updated_at, f.updated, now)
+		updatedWithin(s.updated_at, f.updated, now) &&
+		(f.labels.length === 0 || labelsOf(s).some((l) => f.labels.includes(l.id)))
 	);
 }
 
 /** The rows the search and filters let through, in the order given. */
-export function filterRows(rows: readonly DashboardSession[], f: ListFilters, now: number = Date.now()): DashboardSession[] {
-	return rows.filter((s) => passes(s, f, now));
+export function filterRows(rows: readonly DashboardSession[], f: ListFilters, now: number = Date.now(), labelsOf: LabelsOf = ownLabels): DashboardSession[] {
+	return rows.filter((s) => passes(s, f, now, labelsOf));
 }
 
 export type OrgChoice = { id: string; name: string; slug: string };

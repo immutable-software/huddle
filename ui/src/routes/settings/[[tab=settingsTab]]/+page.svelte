@@ -15,6 +15,7 @@
 	import AdminActivity from '$lib/components/AdminActivity.svelte';
 	import AdminDirectory from '$lib/components/AdminDirectory.svelte';
 	import AdminInstallProviders from '$lib/components/AdminInstallProviders.svelte';
+	import AdminProviderNetworks from '$lib/components/AdminProviderNetworks.svelte';
 	import AdminIntegrations from '$lib/components/AdminIntegrations.svelte';
 	import ProjectTokens from '$lib/components/ProjectTokens.svelte';
 	import TokenRotateAction from '$lib/components/TokenRotateAction.svelte';
@@ -404,6 +405,7 @@
 		{:else if tab === 'providers'}
 			<div id="panel-providers" role="region" aria-label="Providers" class="panel">
 				<AdminInstallProviders />
+				<AdminProviderNetworks />
 			</div>
 		{:else if tab === 'integrations'}
 			<div id="panel-integrations" role="region" aria-label="Integrations" class="panel">

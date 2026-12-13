@@ -121,8 +121,8 @@
 		act(() => removeProjectImage(undefined, projectID, img.id), `${img.name} is removed. Running sessions finish on it; new ones cannot choose it.`);
 </script>
 
-<section class="project-images" aria-labelledby="images-heading">
-	<h2 id="images-heading">Images</h2>
+<!-- The page's name is its heading (IMM-3311): the section is named for it. -->
+<section class="project-images" aria-label="Images">
 	<p class="lede">
 		The agent images this project’s sessions may run. A new session runs the default unless it chooses another.
 		Changes apply to new sessions; running ones keep their image.

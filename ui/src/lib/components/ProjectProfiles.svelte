@@ -35,12 +35,15 @@
 	let {
 		projectID = '',
 		scope = undefined,
-		canManage = false
+		canManage = false,
+		// The section's own "Profiles" heading; off where the page's name is already shown (the menu).
+		heading = true
 	}: {
 		projectID?: string;
 		// Which tier to edit; omitted, the project's own and what it inherits.
 		scope?: ProfileScope;
 		canManage?: boolean;
+		heading?: boolean;
 	} = $props();
 
 	const sc: ProfileScope = $derived(scope ?? { tier: 'project', id: projectID });
@@ -272,8 +275,8 @@
 	}
 </script>
 
-<section class="profiles" aria-labelledby="profiles-heading">
-	<h2 id="profiles-heading">Profiles</h2>
+<section class="profiles" aria-labelledby={heading ? 'profiles-heading' : undefined} aria-label={heading ? undefined : 'Profiles'}>
+	{#if heading}<h2 id="profiles-heading">Profiles</h2>{/if}
 	{#if tier === 'project'}
 		<p class="lede">
 			A profile names a sub-agent role, such as coder or reviewer, and sets the model, tools and system prompt it runs with. A skill

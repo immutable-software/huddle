@@ -283,6 +283,19 @@ func (a *SessionAPI) Activity(ctx context.Context, in *ListActivityInput) (*List
 				run.Pinned = pinnedRuns[run.RunID]
 			}
 		}
+		// The labels (IMM-3302): one read for the page.
+		labelRows, err := a.q.ListLabelsOfSessions(ctx, ids)
+		if err != nil {
+			return nil, a.internal(ctx, "list session labels", err)
+		}
+		byLabel := make(map[string][]SessionLabel, len(labelRows))
+		for _, r := range labelRows {
+			k := uuidString(r.SessionID)
+			byLabel[k] = append(byLabel[k], SessionLabel{ID: uuidString(r.ID), Name: r.Name, Color: r.Color})
+		}
+		for i := range out.Body.Sessions {
+			out.Body.Sessions[i].Labels = byLabel[out.Body.Sessions[i].ID]
+		}
 		links, err := a.q.ListSessionParentLinks(ctx, ids)
 		if err != nil {
 			return nil, a.internal(ctx, "list session parent links", err)
@@ -909,6 +922,7 @@ type ActivitySession struct {
 	LinkedIssue          *SessionIssue       `json:"linked_issue,omitempty" required:"false" doc:"IMM-3303. The issue the session is for, derived from its branch, as on the session read."`
 	ParticipantIDs       []string            `json:"participant_ids,omitempty" required:"false" nullable:"false" doc:"IMM-3303. The ids of the people who joined the session, its owner first, at most 5, as on the session read. Absent when the starter is the only one."`
 	Depth                int                 `json:"depth,omitempty" required:"false" doc:"IMM-2652. How many parents are above this session: absent (0) on a root, 1 on a child of a root, 2 on its child."`
+	Labels               []SessionLabel      `json:"labels,omitempty" required:"false" nullable:"false" doc:"IMM-3302. The project's labels on the session, by name (ignoring case), as on the project listing. Absent when the session has none."`
 	Pinned               bool                `json:"pinned,omitempty" required:"false" doc:"Absent unless true (IMM-3300). Whether the caller pinned this session (PUT .../pin). Personal: another person's pins never show; a token never has one."`
 }
 

@@ -91,7 +91,6 @@
 		firstLabel?: string;
 	} = $props();
 
-	const idBase = 'ps';
 	const active = $derived(parseTab(page));
 	// Without Projects: Patch only the member pages show (Images, read-only below a
 	// Project Manager): the form pages' Save would be refused, so they are not offered.
@@ -119,7 +118,6 @@
 			{busy}
 			{onSubmit}
 			tab={shown}
-			{idBase}
 			onDirtyChange={dirtyChanged}
 		/>
 	{/if}
@@ -138,20 +136,21 @@
 				{orgEmailHref}
 				callback={mcpCallback}
 				onCallbackHandled={onMcpCallbackHandled}
+				heading={false}
 			/>
 			{#if canEdit}
 				<PersonalMcpSwitch scope="project" id={project.id} />
 			{/if}
 		{:else if shown === 'skills'}
-			<ProjectSkills projectID={project.id} canManage={canManageSkills} />
+			<ProjectSkills projectID={project.id} canManage={canManageSkills} heading={false} />
 		{:else if shown === 'profiles'}
-			<ProjectProfiles projectID={project.id} canManage={canManageProfiles} />
+			<ProjectProfiles projectID={project.id} canManage={canManageProfiles} heading={false} />
 		{:else if shown === 'integrations'}
-			<ProjectIntegrations projectID={project.id} canManage={canManageIntegrations} />
+			<ProjectIntegrations projectID={project.id} canManage={canManageIntegrations} heading={false} />
 		{:else if shown === 'instructions'}
 			<ProjectInstructions projectID={project.id} />
 		{:else if shown === 'tokens'}
-			<ProjectTokens projectID={project.id} slug={project.slug} active>
+			<ProjectTokens projectID={project.id} slug={project.slug} active heading={false}>
 				{#snippet rowActions(t, actions)}
 					<TokenRotateAction token={t} rotate={actions.rotate} busy={actions.busy} />
 				{/snippet}
@@ -160,9 +159,9 @@
 			<DefaultPermissionMode scope={{ tier: 'project', id: project.id }} />
 			<ProjectPermissionRules projectID={project.id} />
 		{:else if shown === 'secrets'}
-			<ProjectSecrets projectID={project.id} />
+			<ProjectSecrets projectID={project.id} heading={false} />
 		{:else if shown === 'network'}
-			<ProjectNetwork projectID={project.id} canEdit={canEditEgress} {isGlobalAdmin} />
+			<ProjectNetwork projectID={project.id} canEdit={canEditEgress} {isGlobalAdmin} heading={false} />
 		{/if}
 	{/key}
 </div>

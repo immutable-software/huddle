@@ -35,12 +35,15 @@
 	let {
 		projectID = '',
 		scope = undefined,
-		canManage = false
+		canManage = false,
+		// The section's own "Skills" heading; off where the page's name is already shown (the menu).
+		heading = true
 	}: {
 		projectID?: string;
 		// Which tier to edit; omitted, the project's own and what it inherits.
 		scope?: SkillScope;
 		canManage?: boolean;
+		heading?: boolean;
 	} = $props();
 
 	const sc: SkillScope = $derived(scope ?? { tier: 'project', id: projectID });
@@ -196,8 +199,8 @@
 	}
 </script>
 
-<section class="skills" aria-labelledby="skills-heading">
-	<h2 id="skills-heading">Skills</h2>
+<section class="skills" aria-labelledby={heading ? 'skills-heading' : undefined} aria-label={heading ? undefined : 'Skills'}>
+	{#if heading}<h2 id="skills-heading">Skills</h2>{/if}
 	{#if tier === 'project'}
 		<p class="lede">
 			A skill is a folder with a SKILL.md that gives this project’s agents instructions and files for one kind of task. A session

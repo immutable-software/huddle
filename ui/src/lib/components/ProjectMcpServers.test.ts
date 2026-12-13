@@ -883,3 +883,14 @@ describe('the Huddle Mail row (IMM-2755)', () => {
 		expect(screen.getByText(/only Huddle users can receive mail/i)).toBeTruthy();
 	});
 });
+
+describe('ProjectMcpServers heading (IMM-3312)', () => {
+	it('shows its own heading by default, and with heading={false} leaves it out while the section keeps its name', async () => {
+		const { unmount } = mount();
+		expect(await screen.findByRole('heading', { name: 'MCP servers' })).toBeTruthy();
+		unmount();
+		mount({ heading: false });
+		await screen.findByRole('region', { name: 'MCP servers' });
+		expect(screen.queryByRole('heading', { name: 'MCP servers' })).toBeNull();
+	});
+});

@@ -190,3 +190,12 @@ describe('ProjectImages (IMM-2484)', () => {
 		expect((await screen.findByRole('alert')).textContent).toContain('You do not have permission to see');
 	});
 });
+
+describe('ProjectImages on the Images page (IMM-3311)', () => {
+	it('has no heading of its own: the section is named Images', async () => {
+		render(ProjectImages, { projectID: PROJECT, canEdit: false });
+		await list();
+		expect(screen.queryByRole('heading', { name: 'Images' })).toBeNull();
+		expect(screen.getByRole('region', { name: 'Images' })).toBeTruthy();
+	});
+});

@@ -252,3 +252,14 @@ describe('ProjectSecrets (IMM-2461)', () => {
 		expect(document.body.innerHTML).not.toContain(VALUE);
 	});
 });
+
+describe('ProjectSecrets heading (IMM-3312)', () => {
+	it('shows its own heading by default, and with heading={false} leaves it out while the section keeps its name', async () => {
+		const { unmount } = render(ProjectSecrets, { projectID: PROJECT });
+		expect(await screen.findByRole('heading', { name: 'Secrets' })).toBeTruthy();
+		unmount();
+		render(ProjectSecrets, { projectID: PROJECT, heading: false });
+		await screen.findByRole('region', { name: 'Secrets' });
+		expect(screen.queryByRole('heading', { name: 'Secrets' })).toBeNull();
+	});
+});

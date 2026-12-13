@@ -19,6 +19,6 @@
 	<p role="alert">Changing an organization’s skills needs an Organization Admin or Owner.</p>
 {:else}
 	{#key org.id}
-		<ProjectSkills scope={{ tier: 'organization', id: org.id }} canManage={true} />
+		<ProjectSkills scope={{ tier: 'organization', id: org.id }} canManage={true} heading={false} />
 	{/key}
 {/if}

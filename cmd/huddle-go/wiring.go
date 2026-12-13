@@ -257,6 +257,7 @@ func specDeps(cd app.Deps) deps {
 		userIntegrations:         server.NewUserIntegrationsAPI(nil, nil, nil, nil),
 		images:                   server.NewHarnessImageAPI(nil, "", "", "", nil),
 		resourceCeiling:          server.NewResourceCeilingAPI(nil, nil),
+		providerAllowlist:        server.NewProviderAllowlistAPI(nil, nil),
 		userSettings:             server.NewUserSettingsAPI(nil, nil),
 		projectFiles:             server.NewProjectFilesAPI(nil, nil),
 		users:                    server.NewUserAPI(nil, nil, nil, nil),
@@ -467,23 +468,24 @@ func (w *wiring) buildStores(d *deps, cd app.Deps, cfg settings.Config, box *sec
 	d.tokenRoles = authz
 	// Rows made before slugs were reserved (IMM-2185); only logged.
 	server.WarnReservedSlugs(ctx, d.orgSlugs, log)
-	d.providers, err = server.NewProviderAPI(pool, box, log).WithPrivateCIDRs(cfg.ProviderPrivateCIDRs)
-	if err != nil {
-		return fmt.Errorf("providers: %w", err)
+	// The private provider allowlist is an install-admin setting (IMM-3318).
+	// The two environment variables that used to hold it are read once to seed
+	// a list that was never set, then ignored.
+	d.providerAllowlist = server.NewProviderAllowlistAPI(pool, log)
+	if err := d.providerAllowlist.Allowlist().SeedFromEnv(ctx, cfg.ProviderPrivateCIDRs, cfg.OrgProviderPrivateCIDRs); err != nil {
+		log.Error("the deprecated provider private CIDR variables were not imported; set the allowlist in Settings", zap.Error(err))
 	}
-	if _, err = d.providers.WithOrganizationPrivateCIDRs(cfg.OrgProviderPrivateCIDRs); err != nil {
-		return fmt.Errorf("providers: %w", err)
+	d.providers = server.NewProviderAPI(pool, box, log).WithAllowlist(d.providerAllowlist.Allowlist())
+	if cfg.EgressProxyURL != "" {
+		px, err := server.NewProviderProxy(cfg.EgressProxyURL, cfg.EgressProxyKey)
+		if err != nil {
+			return fmt.Errorf("egress proxy: %w", err)
+		}
+		d.providers.WithEgressProxy(px)
+		log.Info("provider requests go through the egress proxy")
 	}
 	if cfg.KubeLaunchEgress {
-		private, err := server.ParseProviderPrivateCIDRs(cfg.ProviderPrivateCIDRs)
-		if err != nil {
-			return fmt.Errorf("providers: %w", err)
-		}
-		orgPrivate, err := server.ParseOrganizationProviderPrivateCIDRs(cfg.OrgProviderPrivateCIDRs)
-		if err != nil {
-			return fmt.Errorf("providers: %w", err)
-		}
-		d.providers.WithLaunchEgress(server.NewLaunchEgress(private, orgPrivate, log))
+		d.providers.WithLaunchEgress(server.NewLaunchEgress(nil, nil, log).WithAllowlist(d.providerAllowlist.Allowlist()))
 	}
 	d.projects = server.NewProjectAPI(pool, authz, authz, log).WithListedModels(d.providers.ListedModels)
 	d.organizations = server.NewOrganizationAPI(db.OrganizationStore{Queries: q, Pool: pool}, authz, authz, log).WithSignup(cfg.Signup).WithProjectDeleter(d.projects).WithPersonalOrganizations(db.OrganizationStore{Queries: q, Pool: pool})

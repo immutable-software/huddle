@@ -33,6 +33,8 @@ export type BulkRow = Pick<ActivitySession, 'id' | 'project' | 'organization' | 
 export type BulkPermissions = {
 	canStop?: (projectID: string, organizationID: string) => boolean;
 	canDelete?: (projectID: string, organizationID: string) => boolean;
+	/** Whether the caller may label the sessions of the project (IMM-3302): AgentConversations: Patch, a Contributor's. */
+	canLabel?: (projectID: string, organizationID: string) => boolean;
 };
 
 /**

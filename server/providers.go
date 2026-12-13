@@ -247,12 +247,20 @@ type ProviderAPI struct {
 	pool *pgxpool.Pool
 	box  *secretbox.Box
 	log  *zap.Logger
-	// client is the organization tier's client: its private list is
-	// HUDDLE_ORG_PROVIDER_PRIVATE_CIDRS, empty by default (IMM-2732).
-	// installClient is the install tier's, with HUDDLE_PROVIDER_PRIVATE_CIDRS.
-	// Pick one with clientFor, never by hand.
+	// client is the organization tier's client: its private list is the
+	// allowlist's organization list, empty by default (IMM-2732, IMM-3318).
+	// installClient is the install tier's, with the install list. Pick one
+	// with clientFor, never by hand.
 	client        *http.Client
 	installClient *http.Client
+	// allow is the install-admin private provider allowlist the two clients
+	// read at dial time; nil uses installStatic and orgStatic (a test).
+	allow         *ProviderAllowlist
+	installStatic []netip.Prefix
+	orgStatic     []netip.Prefix
+	// proxy, when set, carries every provider request through the egress
+	// proxy (IMM-3318); nil dials directly.
+	proxy *ProviderProxy
 	// slots enforce each provider's concurrency limit on turns, shared with
 	// the planner and session APIs (IMM-2017).
 	slots *providerSlots
@@ -352,25 +360,37 @@ var errProviderAddress = errors.New("the provider's address is not allowed")
 // base_url goes through (IMM-2259): Models and ListedModels. Any
 // Provider Manager can set a base_url, so the address actually being
 // connected to is checked, after DNS and on every connection, with the rule
-// attachments use (addrAllowed): a public address, or one inside private
-// (HUDDLE_PROVIDER_PRIVATE_CIDRS for install providers, HUDDLE_ORG_PROVIDER_PRIVATE_CIDRS for an organization's). A name that resolves to a public address
+// attachments use (addrAllowed): a public address, or one inside private (the
+// install-admin allowlist, IMM-3318). A name that resolves to a public address
 // when saved and a private one when dialled is refused here, which a check
 // at save time could not do. No proxy is used, since one would connect where
-// the check cannot see.
+// the check cannot see; the egress proxy is the exception, see
+// newProviderClientVia.
 func newProviderClient(private []netip.Prefix) *http.Client {
-	dialer := &net.Dialer{
-		Timeout: 10 * time.Second,
-		Control: func(_, address string, _ syscall.RawConn) error {
-			ap, err := netip.ParseAddrPort(address)
-			if err != nil || !addrAllowed(ap.Addr(), private) {
-				return errProviderAddress
-			}
-			return nil
-		},
-	}
-	return &http.Client{
-		Timeout: 15 * time.Second,
-		Transport: &http.Transport{
+	return newProviderClientVia(func() []netip.Prefix { return private }, nil)
+}
+
+// newProviderClientVia is newProviderClient with the private list read at
+// dial time and, when px is set, every request sent through the egress proxy
+// (IMM-3318) with a token for its destination and the list. The address check
+// then moves to the proxy, and the API's own check runs before the request
+// (checkProviderDestination).
+func newProviderClientVia(private func() []netip.Prefix, px *ProviderProxy) *http.Client {
+	var rt http.RoundTripper
+	if px != nil {
+		rt = newProxiedTransport(px, private)
+	} else {
+		dialer := &net.Dialer{
+			Timeout: 10 * time.Second,
+			Control: func(_, address string, _ syscall.RawConn) error {
+				ap, err := netip.ParseAddrPort(address)
+				if err != nil || !addrAllowed(ap.Addr(), private()) {
+					return errProviderAddress
+				}
+				return nil
+			},
+		}
+		rt = &http.Transport{
 			Proxy:                 nil,
 			DialContext:           dialer.DialContext,
 			TLSHandshakeTimeout:   10 * time.Second,
@@ -378,7 +398,11 @@ func newProviderClient(private []netip.Prefix) *http.Client {
 			ForceAttemptHTTP2:     true,
 			MaxIdleConns:          8,
 			IdleConnTimeout:       30 * time.Second,
-		},
+		}
+	}
+	return &http.Client{
+		Timeout:   15 * time.Second,
+		Transport: rt,
 		// Never follow a redirect: x-api-key (unlike Authorization) survives
 		// a cross-host redirect, so following one could hand the credential
 		// to another host. The 3xx is returned as is and becomes a 502.
@@ -386,30 +410,67 @@ func newProviderClient(private []netip.Prefix) *http.Client {
 	}
 }
 
-// WithPrivateCIDRs lets the INSTALL tier's provider fetches connect into the
-// comma separated networks although they are not public
-// (HUDDLE_PROVIDER_PRIVATE_CIDRS): homelab lists llama-swap's /32. Empty keeps
-// every private address refused. An organization's provider is not affected;
-// see WithOrganizationPrivateCIDRs (IMM-2732).
+// privateFor is the private list of the install tier or the organization
+// tier, read when a request is made: the allowlist's, or the static list a
+// test set.
+func (p *ProviderAPI) privateFor(install bool) func() []netip.Prefix {
+	return func() []netip.Prefix {
+		if p.allow != nil {
+			return p.allow.forDial(install)
+		}
+		if install {
+			return p.installStatic
+		}
+		return p.orgStatic
+	}
+}
+
+// rebuildClients makes the two tiers' clients from what is set.
+func (p *ProviderAPI) rebuildClients() {
+	p.installClient = newProviderClientVia(p.privateFor(true), p.proxy)
+	p.client = newProviderClientVia(p.privateFor(false), p.proxy)
+}
+
+// WithAllowlist has both tiers read their private networks from the
+// install-admin allowlist (IMM-3318), at each request.
+func (p *ProviderAPI) WithAllowlist(a *ProviderAllowlist) *ProviderAPI {
+	p.allow = a
+	p.rebuildClients()
+	return p
+}
+
+// WithEgressProxy sends every provider request through the egress proxy
+// (IMM-3318). nil dials directly, as before.
+func (p *ProviderAPI) WithEgressProxy(px *ProviderProxy) *ProviderAPI {
+	p.proxy = px
+	p.rebuildClients()
+	return p
+}
+
+// WithPrivateCIDRs gives the INSTALL tier a fixed list of networks its
+// provider fetches may connect into although they are not public. The server
+// reads the install-admin allowlist instead (WithAllowlist); this is for a
+// test. Empty keeps every private address refused. An organization's provider
+// is not affected; see WithOrganizationPrivateCIDRs (IMM-2732).
 func (p *ProviderAPI) WithPrivateCIDRs(raw string) (*ProviderAPI, error) {
 	private, err := ParseProviderPrivateCIDRs(raw)
 	if err != nil {
 		return nil, err
 	}
-	p.installClient = newProviderClient(private)
+	p.installStatic = private
+	p.rebuildClients()
 	return p, nil
 }
 
-// WithOrganizationPrivateCIDRs is the same for an ORGANIZATION's providers
-// (HUDDLE_ORG_PROVIDER_PRIVATE_CIDRS). Empty, the default, refuses every
-// private address, so a cloud operator can list a private address for the
-// Admin's install provider without opening it to every organization.
+// WithOrganizationPrivateCIDRs is the same for an ORGANIZATION's providers.
+// Empty, the default, refuses every private address.
 func (p *ProviderAPI) WithOrganizationPrivateCIDRs(raw string) (*ProviderAPI, error) {
 	private, err := ParseOrganizationProviderPrivateCIDRs(raw)
 	if err != nil {
 		return nil, err
 	}
-	p.client = newProviderClient(private)
+	p.orgStatic = private
+	p.rebuildClients()
 	return p, nil
 }
 
@@ -444,14 +505,14 @@ var refuseAllClient = &http.Client{Transport: &http.Transport{
 	},
 }}
 
-// ParseProviderPrivateCIDRs parses HUDDLE_PROVIDER_PRIVATE_CIDRS, the
-// install tier's list.
+// ParseProviderPrivateCIDRs parses a comma separated install tier list (the
+// deprecated HUDDLE_PROVIDER_PRIVATE_CIDRS form).
 func ParseProviderPrivateCIDRs(raw string) ([]netip.Prefix, error) {
 	return parsePrivateCIDRs("HUDDLE_PROVIDER_PRIVATE_CIDRS", raw)
 }
 
-// ParseOrganizationProviderPrivateCIDRs parses HUDDLE_ORG_PROVIDER_PRIVATE_CIDRS,
-// the organization tier's list.
+// ParseOrganizationProviderPrivateCIDRs parses a comma separated organization
+// tier list (the deprecated HUDDLE_ORG_PROVIDER_PRIVATE_CIDRS form).
 func ParseOrganizationProviderPrivateCIDRs(raw string) ([]netip.Prefix, error) {
 	return parsePrivateCIDRs("HUDDLE_ORG_PROVIDER_PRIVATE_CIDRS", raw)
 }
@@ -475,6 +536,13 @@ func parsePrivateCIDRs(name, raw string) ([]netip.Prefix, error) {
 // NewLaunchEgress is the per-launch egress check with the real resolver.
 func NewLaunchEgress(private, orgPrivate []netip.Prefix, log *zap.Logger) *LaunchEgress {
 	return &LaunchEgress{Resolver: netResolver(), Private: private, OrgPrivate: orgPrivate, Log: log}
+}
+
+// WithAllowlist has the launch's private list come from the install-admin
+// allowlist (IMM-3318) instead of the fixed lists.
+func (e *LaunchEgress) WithAllowlist(a *ProviderAllowlist) *LaunchEgress {
+	e.Allowlist = a
+	return e
 }
 
 // providerSlotsOf is p's slots, or new ones when p is nil (a test, or the

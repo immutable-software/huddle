@@ -3,7 +3,6 @@
 	import { ProjectFormModel, type ProvidersStatus } from './projectFormModel.svelte';
 	import ProjectGeneralFields from './ProjectGeneralFields.svelte';
 	import ProjectProvidersFields from './ProjectProvidersFields.svelte';
-	import { panelId, tabId } from './settingsTabs';
 
 	/**
 	 * A form for one project. In `add` mode it builds a CreateProjectInput; in
@@ -30,10 +29,9 @@
 	 * provider that allows every model offers what `loadModels` returns for
 	 * it, and falls back to typing an id when that fails or is not given.
 	 *
-	 * On the edit page (IMM-2459) the form is shown as two tab panels, General
-	 * and Providers (`tab` names the visible one). Both stay mounted and share
-	 * one model and one Save, so switching tabs never loses a typed value, and
-	 * the payload is exactly what the one-page form sent. `onDirtyChange`
+	 * On the edit page (IMM-2459, IMM-3311) the form is one page's pane, General
+	 * or Providers (`tab` names it), with no tab roles. Both panes share one
+	 * model and one Save, so the payload is exactly what the one-page form sent. `onDirtyChange`
 	 * reports whether there is an unsaved change.
 	 */
 	let {
@@ -48,7 +46,6 @@
 		onOrganizationChange,
 		preselectedOrganization,
 		tab,
-		idBase = 'ps',
 		onDirtyChange
 	}: {
 		mode: 'add' | 'edit';
@@ -76,10 +73,9 @@
 		// Add mode: the organization the form starts on, when it is one of
 		// `organizations` (IMM-2558). Read when the form is built.
 		preselectedOrganization?: string;
-		// Edit page only: which pane is visible ('general' or 'providers'), or
-		// another tab's key to hide the form. Absent: both panes, no tabs (add).
+		// Edit page only: which pane is shown ('general' or 'providers'), or
+		// another page's key to hide the form. Absent: both panes (add).
 		tab?: string;
-		idBase?: string;
 		onDirtyChange?: (dirty: boolean) => void;
 	} = $props();
 
@@ -118,12 +114,11 @@
 
 <form class="project-form" onsubmit={submit}>
 	{#if tabbed}
-		<div class="panel" role="tabpanel" id={panelId(idBase, 'general')} aria-labelledby={tabId(idBase, 'general')} hidden={tab !== 'general'}>
+		{#if tab === 'general'}
 			<ProjectGeneralFields {model} />
-		</div>
-		<div class="panel" role="tabpanel" id={panelId(idBase, 'providers')} aria-labelledby={tabId(idBase, 'providers')} hidden={tab !== 'providers'}>
+		{:else if tab === 'providers'}
 			<ProjectProvidersFields {model} />
-		</div>
+		{/if}
 	{:else}
 		<ProjectGeneralFields {model} />
 		<ProjectProvidersFields {model} />
@@ -177,16 +172,5 @@
 .form-busy {
 		margin: 0;
 		color: var(--ink-dim);
-	}
-
-	.panel {
-		display: flex;
-		flex-direction: column;
-		gap: 20px;
-		min-width: 0;
-	}
-
-	.panel[hidden] {
-		display: none;
 	}
 </style>

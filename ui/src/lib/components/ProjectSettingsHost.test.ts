@@ -691,3 +691,35 @@ describe('Protected namespaces on the Network tab (IMM-2915)', () => {
 	});
 });
 
+
+// IMM-3312: each page of the project's menu keeps only what was in its tab. The page's name is in the menu, so no heading repeats it.
+describe('project pages without a repeated heading (IMM-3312)', () => {
+	// Secrets and Network are own pages: a caller who may not edit the project is shown a refusal instead.
+	const orgAdmin: Me = { ...robin, roles: [{ role: 'Organization Admin', domain: `org:${research.organization_id}` }] };
+	const pages: [string, string, RegExp][] = [
+		['secrets', 'Secrets', /Each secret is an environment variable/],
+		['network', 'Network', /The services inside the cluster/],
+		['mcp', 'MCP servers', /Remote MCP servers give/],
+		['skills', 'Skills', /A skill is a folder/],
+		['profiles', 'Profiles', /A profile names a sub-agent role/],
+		['integrations', 'Integrations', /The repositories, channels/]
+	];
+
+	beforeEach(() => {
+		vi.mocked(skillsRegistry).mockReturnValue({ path: '/x', effective: vi.fn().mockResolvedValue([]) } as unknown as SkillsRegistry);
+		vi.mocked(profilesRegistry).mockReturnValue({ path: '/x', effective: vi.fn().mockResolvedValue([]) } as unknown as ProfilesRegistry);
+		vi.mocked(listProjectIntegrations).mockResolvedValue({ links: [], linkable: [], configurable: [] });
+		vi.mocked(listIntegrationCandidates).mockResolvedValue([]);
+		getMeMock.mockResolvedValue(orgAdmin);
+		listProjectsMock.mockResolvedValue([research]);
+	});
+
+	it.each(pages)('shows the %s page as its content only: no tab strip, no heading named for the page', async (page, name, lede) => {
+		await openPage(page);
+		expect(await screen.findByText(lede)).toBeTruthy();
+		expect(screen.queryByRole('tablist')).toBeNull();
+		expect(screen.queryByRole('heading', { name })).toBeNull();
+		expect(screen.getByRole('region', { name })).toBeTruthy();
+		expect(screen.queryByRole('button', { name: 'Back to projects' })).toBeNull();
+	});
+});

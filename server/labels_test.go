@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -500,5 +501,59 @@ func TestLabelsPerProjectAreCapped(t *testing.T) {
 	}
 	if c := rig.as(t, lena, http.MethodPost, rig.path(ProjectLabelsPath, "", ""), body).Code; c != http.StatusCreated {
 		t.Errorf("create after a delete = %d, want 201", c)
+	}
+}
+
+// TestActivityRowsCarryTheirLabels (IMM-3302): the Activity listing gives each
+// session's labels, from one read for the page, and omits them when empty.
+func TestActivityRowsCarryTheirLabels(t *testing.T) {
+	t.Parallel()
+	rig := newActivityRig(t, &sessionPlan{})
+	tagged := rig.stored(t, rig.project, SessionIdle, "claude-test", activityT0)
+	bare := rig.stored(t, rig.project, SessionIdle, "claude-test", activityT0.Add(time.Second))
+	p := mustUUID(t, rig.project)
+	zeta := mustUUID(t, "00000000-0000-4000-8000-0000000000a1")
+	alpha := mustUUID(t, "00000000-0000-4000-8000-0000000000a2")
+	rig.db.mu.Lock()
+	rig.db.labels = map[pgtype.UUID]sqlc.Label{
+		zeta:  {ID: zeta, ProjectID: p, Name: "zeta", Color: "red"},
+		alpha: {ID: alpha, ProjectID: p, Name: "Alpha", Color: "blue"},
+	}
+	rig.db.sessionLabels = map[[2]pgtype.UUID]bool{
+		{mustUUID(t, tagged), zeta}:  true,
+		{mustUUID(t, tagged), alpha}: true,
+	}
+	rig.db.mu.Unlock()
+
+	var got, none *ActivitySession
+	ss := rig.list(t, "?status=idle")
+	for i := range ss {
+		switch ss[i].ID {
+		case tagged:
+			got = &ss[i]
+		case bare:
+			none = &ss[i]
+		}
+	}
+	if got == nil || none == nil {
+		t.Fatalf("sessions missing: %+v", ss)
+	}
+	if len(got.Labels) != 2 || got.Labels[0].Name != "Alpha" || got.Labels[0].Color != "blue" || got.Labels[1].Name != "zeta" {
+		t.Errorf("labels = %+v, want Alpha then zeta", got.Labels)
+	}
+	if len(none.Labels) != 0 {
+		t.Errorf("a session with no label has %+v", none.Labels)
+	}
+	rec := rig.do(t, http.MethodGet, ActivityPath+"?status=idle", "")
+	var raw struct {
+		Sessions []map[string]any `json:"sessions"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &raw); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range raw.Sessions {
+		if _, has := s["labels"]; has != (s["id"] == tagged) {
+			t.Errorf("labels key on %v: present = %v", s["id"], has)
+		}
 	}
 }

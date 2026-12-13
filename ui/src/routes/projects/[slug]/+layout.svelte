@@ -7,20 +7,22 @@
 	import { narrow } from '$lib/narrow.svelte';
 	import Breadcrumb from '$lib/components/Breadcrumb.svelte';
 	import ProjectMenuPane from '$lib/components/ProjectMenuPane.svelte';
+	import { projectPageLabel } from '$lib/components/projectMenu';
 	import { setProjectContext } from '$lib/components/projectContext';
 	import { orgSelection } from '$lib/orgSelection.svelte';
 	import { rememberSignInReturn } from '$lib/signInReturn';
-	import { ORG_PARAM, isMultiOrg, isProjectID, organizationHref, projectEditHref, resolveProjectSlug, PROJECT_SEGMENTS, type ProjectSectionKey } from '$lib/routing';
+	import { ORG_PARAM, isProjectID, projectEditHref, resolveProjectSlug, PROJECT_SEGMENTS, type ProjectSectionKey } from '$lib/routing';
 
 	/**
 	 * A project's pages (IMM-2779, IMM-3310): `/projects/<slug>/<page>`, each its own route under this layout, with the
-	 * project's side menu (ProjectMenuPane). The slug is resolved in the selected organization; a slug only one other
+	 * project's side menu (ProjectMenuPane). Each page shows only its own content: the layout gives it the page's name
+	 * as the h1 for screen readers (IMM-3311), and on a phone the project's name in the shell's bar. The slug is resolved in the selected organization; a slug only one other
 	 * organization has switches to it. An old `/projects/<id>/...` link redirects to the slug. The layout loads the
 	 * project and the caller once and hands them to the page through context; the page below decides what it may show.
 	 */
 	let { children }: { children: Snippet } = $props();
 	const slug = $derived(page.params.slug ?? '');
-	/** On a phone the project's name sits in the shell's bar (IMM-3066) and the page's h1 stays for screen readers only. */
+	/** On a phone the project's name sits in the shell's bar (IMM-3066). */
 	const phone = $derived(narrow.current);
 	let project: Project | null = $state(null);
 	let me: Me | null = $state(null);
@@ -28,6 +30,12 @@
 	const current = $derived.by((): ProjectSectionKey | null => {
 		const seg = page.url.pathname.split('/').filter(Boolean)[2] ?? '';
 		return (Object.keys(PROJECT_SEGMENTS) as ProjectSectionKey[]).find((k) => PROJECT_SEGMENTS[k] === seg) ?? null;
+	});
+
+	/** The page's name, the h1 for screen readers: its menu label (the project's name when no page matches). */
+	const pageName = $derived.by(() => {
+		const p = project;
+		return (current && projectPageLabel(current)) || p?.name || '';
 	});
 
 	let loading = $state(true);
@@ -167,13 +175,6 @@
 		<Breadcrumb items={[{ label: 'Projects', href: '/projects' }, { label: 'Project' }]} />
 	{:else if project}
 		<ProjectMenuPane {project} {me} {current} />
-		<!-- IMM-2797: the one breadcrumb: the organization when there are several, the projects list, this project. -->
-		<Breadcrumb
-			items={[
-				...(isMultiOrg(me) ? [{ label: orgSelection.organizations.find((o) => o.slug === project?.organization_slug)?.name ?? project.organization_slug, href: organizationHref({ slug: project.organization_slug }) }] : []),
-				{ label: 'Projects', href: '/projects' },
-				{ label: project.name }
-			]} />
 		{#if phone}
 			<BarTitle>
 				<div class="bar-row">
@@ -187,15 +188,7 @@
 				</div>
 			</BarTitle>
 		{/if}
-		<header>
-			<h1 class:visually-hidden={phone}>{project.name}</h1>
-			<p class="lede">
-				<!-- IMM-2703: for a caller who may edit the project; the API still decides. -->
-				{#if !phone && projectAccess(me).canEdit(project.id, project.organization_id)}
-					<a class="edit-link" href={projectEditHref(project)}>Edit project</a>
-				{/if}
-			</p>
-		</header>
+		<h1 class="visually-hidden">{pageName}</h1>
 		{#key project.id}
 			{@render children()}
 		{/key}
@@ -208,26 +201,8 @@
 		gap: var(--space-l);
 		min-width: 0;
 	}
-	.error,
-	.lede {
-		color: var(--ink-dim);
-	}
 	.error {
 		color: var(--red);
-	}
-	.lede {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: var(--space-xs) var(--space-m);
-	}
-	.lede a {
-		display: inline-flex;
-		align-items: center;
-		min-height: var(--touch, 44px);
-	}
-	h1 {
-		overflow-wrap: anywhere;
 	}
 	.bar-row {
 		display: flex;
