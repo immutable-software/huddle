@@ -118,6 +118,7 @@ func TestOpenAPISpecPathsCarryThePrefix(t *testing.T) {
 		"/api/v1/projects/{projectID}/conversations/{conversationID}/agents/{agentID}/dismiss":             true,
 		"/api/v1/projects/{projectID}/conversations/{conversationID}/compact":                              true,
 		"/api/v1/projects/{projectID}/conversations/{conversationID}/read":                                 true,
+		"/api/v1/projects/{projectID}/conversations/{conversationID}/pin":                                  true,
 		"/api/v1/projects/{projectID}/conversations/{conversationID}/messages/{n}/process-next":            true,
 		"/api/v1/projects/{projectID}/conversations/{conversationID}/messages/{n}/cancel":                  true,
 		"/api/v1/projects/{projectID}/conversations/{conversationID}/messages/{n}/redirect":                true,
@@ -307,6 +308,7 @@ func TestOpenAPISpecPathsCarryThePrefix(t *testing.T) {
 		"/api/v1/projects/{projectID}/workflow-runs":                                    true,
 		"/api/v1/projects/{projectID}/workflow-runs/{runID}":                            true,
 		"/api/v1/projects/{projectID}/workflow-runs/{runID}/cancel":                     true,
+		"/api/v1/projects/{projectID}/workflow-runs/{runID}/pin":                        true,
 		"/api/v1/projects/{projectID}/workflow-runs/{runID}/steps/{executionID}/answer": true,
 		// Leave project (IMM-2764).
 		"/api/v1/projects/{projectID}/bindings/me": true,

@@ -69,8 +69,8 @@ func TestWorkflowRunRoutesPermissionMatrix(t *testing.T) {
 			routes[r.OperationID] = r
 		}
 	}
-	if len(routes) != 6 {
-		t.Fatalf("%d run routes, want 6: the control is broken", len(routes))
+	if len(routes) != 8 {
+		t.Fatalf("%d run routes, want 8: the control is broken", len(routes))
 	}
 	// Each route is at its path with exactly the permission its verb names, in the project.
 	wantPerm := map[string]struct {
@@ -83,6 +83,8 @@ func TestWorkflowRunRoutesPermissionMatrix(t *testing.T) {
 		"get-workflow-run":       {"GET", "/api/v1/projects/{projectID}/workflow-runs/{runID}", server.WorkflowRuns, server.Read},
 		"start-workflow-run":     {"POST", "/api/v1/projects/{projectID}/workflow-runs", server.Workflows, server.Run},
 		"cancel-workflow-run":    {"POST", "/api/v1/projects/{projectID}/workflow-runs/{runID}/cancel", server.Workflows, server.Run},
+		"pin-workflow-run":       {"PUT", "/api/v1/projects/{projectID}/workflow-runs/{runID}/pin", server.WorkflowRuns, server.Read},
+		"unpin-workflow-run":     {"DELETE", "/api/v1/projects/{projectID}/workflow-runs/{runID}/pin", server.WorkflowRuns, server.Read},
 		"answer-workflow-gate":   {"POST", "/api/v1/projects/{projectID}/workflow-runs/{runID}/steps/{executionID}/answer", server.Workflows, server.Run},
 	}
 	for id, w := range wantPerm {
@@ -101,7 +103,7 @@ func TestWorkflowRunRoutesPermissionMatrix(t *testing.T) {
 			t.Errorf("%s is not project-scoped", id)
 		}
 	}
-	reads := []string{"list-workflow-runs", "get-workflow-run"}
+	reads := []string{"list-workflow-runs", "get-workflow-run", "pin-workflow-run", "unpin-workflow-run"}
 	all := append(append([]string{}, reads...), "start-workflow-run", "cancel-workflow-run", "answer-workflow-gate", "list-project-workflows")
 	// Everyone who is a member of the project, or an organization role that
 	// inherits Contributor, reads and runs. The Workflow Manager holds

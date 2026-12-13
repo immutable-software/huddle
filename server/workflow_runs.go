@@ -236,6 +236,8 @@ type WorkflowRun struct {
 	ItemIndex             *int   `json:"item_index,omitempty" required:"false" doc:"0 for the child run of a sub-workflow step; absent on a top run."`
 	// PermissionMode is the mode the run's step sessions start in (IMM-3235); nil is inherit.
 	PermissionMode *string `json:"permission_mode" nullable:"true" enum:"ask,accept_edits,auto" doc:"The permission mode every step session of the run, and of the runs under it, starts in, as chosen when the top run started (a child run copies its parent's). Null means inherit: each step session takes the project's effective default, as a new session does."`
+	// Pinned is the caller's own pin (IMM-3299).
+	Pinned bool `json:"pinned" doc:"Whether the caller pinned this run (PUT .../pin). Personal: another person's pins never show. Set on the run list and the run read; false elsewhere."`
 }
 
 // WorkflowRunChild is a child run as its parent's detail lists it, so the run view can draw it.
@@ -736,6 +738,10 @@ type workflowRunStore interface {
 	GetOrganizationBySlug(ctx context.Context, slug string) (sqlc.Organization, error)
 	ListOrganizationProjectRefs(ctx context.Context, organizationID pgtype.UUID) ([]sqlc.ListOrganizationProjectRefsRow, error)
 	ListOrganizationWorkflowRuns(ctx context.Context, p sqlc.ListOrganizationWorkflowRunsParams) ([]sqlc.ListOrganizationWorkflowRunsRow, error)
+	// IMM-3299, workflow_run_pins.go: a person's pins. Pin and Unpin answer
+	// errRunNotFound for a run that is not the project's.
+	Pin(ctx context.Context, project, id pgtype.UUID, user string, pinned bool) error
+	ListPinned(ctx context.Context, user string, ids []pgtype.UUID) ([]pgtype.UUID, error)
 }
 
 type pgWorkflowRunStore struct {
@@ -1080,10 +1086,19 @@ func (a *WorkflowRunAPI) List(ctx context.Context, in *WorkflowRunsInput) (*List
 		out.Body.NextBefore = runCursor(last.CreatedAt.Time, last.ID)
 	}
 	out.Body.Runs = make([]WorkflowRun, 0, len(rows))
+	ids := make([]pgtype.UUID, 0, len(rows))
+	for _, r := range rows {
+		ids = append(ids, r.ID)
+	}
+	pinned, err := a.pinnedRuns(ctx, ids)
+	if err != nil {
+		return nil, a.internal(ctx, "read pins", err)
+	}
 	for _, r := range rows {
 		run := withTree(runFields(r.ID, r.ProjectID, r.WorkflowID, r.WorkflowName, r.Status, r.Inputs, r.Error, r.StartedBy, r.CancelledBy, r.CreatedAt, r.UpdatedAt, r.FinishedAt, int(r.WaitingGates)),
 			r.ParentRunID, r.ParentStepExecutionID, r.RootRunID, r.Depth, r.ItemIndex)
 		run.PermissionMode = runPermissionModeOut(r.PermissionMode)
+		run.Pinned = pinned[uuidString(r.ID)]
 		out.Body.Runs = append(out.Body.Runs, run)
 	}
 	return out, nil
@@ -1110,6 +1125,11 @@ func (a *WorkflowRunAPI) Get(ctx context.Context, in *WorkflowRunInput) (*Workfl
 	}
 	out := &WorkflowRunOutput{}
 	out.Body.Run = runDetailOut(r)
+	pinned, err := a.pinnedRuns(ctx, []pgtype.UUID{id})
+	if err != nil {
+		return nil, a.internal(ctx, "read pins", err)
+	}
+	out.Body.Run.Pinned = pinned[uuidString(id)]
 	return out, nil
 }
 
