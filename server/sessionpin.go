@@ -94,3 +94,34 @@ func (a *SessionAPI) pinnedIDs(ctx context.Context, cs []Conversation) (map[stri
 	}
 	return out, nil
 }
+
+// activityPins is which of the page's sessions, and which of its workflow runs
+// (runs are the runs the rows name), the caller pinned (IMM-3300): one query
+// each for the page, as the Activity listing fills them. Empty for a token, a
+// pin being a person's.
+func (a *SessionAPI) activityPins(ctx context.Context, sessions, runs []pgtype.UUID) (map[string]bool, map[string]bool, error) {
+	pinnedSessions, pinnedRuns := map[string]bool{}, map[string]bool{}
+	s, ok := SessionFromContext(ctx)
+	if !ok {
+		return pinnedSessions, pinnedRuns, nil
+	}
+	if len(sessions) > 0 {
+		found, err := a.q.ListPinnedSessionIDs(ctx, sqlc.ListPinnedSessionIDsParams{UserID: s.UserID, Ids: sessions})
+		if err != nil {
+			return nil, nil, err
+		}
+		for _, id := range found {
+			pinnedSessions[uuidString(id)] = true
+		}
+	}
+	if len(runs) > 0 {
+		found, err := a.q.ListPinnedWorkflowRunIDs(ctx, sqlc.ListPinnedWorkflowRunIDsParams{UserID: s.UserID, Ids: runs})
+		if err != nil {
+			return nil, nil, err
+		}
+		for _, id := range found {
+			pinnedRuns[uuidString(id)] = true
+		}
+	}
+	return pinnedSessions, pinnedRuns, nil
+}

@@ -541,10 +541,11 @@ export type ProjectFileListing = components['schemas']['ListProjectFilesOutputBo
 export async function listProjectFiles(
 	client: ApiClient = createApiClient(),
 	projectID: string,
-	path: string = ''
+	path: string = '',
+	volume: string = ''
 ): Promise<ProjectFileListing> {
 	const { data, error, response } = await client.GET('/api/v1/projects/{projectID}/files', {
-		params: { path: { projectID }, query: path === '' ? {} : { path } }
+		params: { path: { projectID }, query: { ...(path === '' ? {} : { path }), ...(volume === '' ? {} : { volume }) } }
 	});
 	if (!response.ok || !data) throw new ApiError(response.status, `GET ${projectPath(projectID)}/files`, asProblem(error));
 	return data;
@@ -556,8 +557,8 @@ export async function listProjectFiles(
  * A plain link, so the browser's own download and range handling apply; the
  * project is named by id, which needs no organization header.
  */
-export function projectFileUrl(projectID: string, path: string, kind: 'content' | 'download' | 'thumb'): string {
-	return `${projectPath(projectID)}/files/${kind}?path=${encodeURIComponent(path)}`;
+export function projectFileUrl(projectID: string, path: string, kind: 'content' | 'download' | 'thumb', volume: string = ''): string {
+	return `${projectPath(projectID)}/files/${kind}?path=${encodeURIComponent(path)}${volume === '' ? '' : `&volume=${encodeURIComponent(volume)}`}`;
 }
 
 /**
@@ -603,9 +604,9 @@ export async function readProjectFileHead(
 	projectID: string,
 	path: string,
 	cap: number,
-	opts: { fetch?: typeof globalThis.fetch; signal?: AbortSignal } = {}
+	opts: { fetch?: typeof globalThis.fetch; signal?: AbortSignal; volume?: string } = {}
 ): Promise<ProjectFileHead> {
-	const url = projectFileUrl(projectID, path, 'content');
+	const url = projectFileUrl(projectID, path, 'content', opts.volume ?? '');
 	const res = await (opts.fetch ?? globalThis.fetch)(url, { headers: { Range: `bytes=0-${cap}` }, signal: opts.signal });
 	if (res.status === 416) return { bytes: new Uint8Array(0), size: 0, tooLarge: false };
 	if (!res.ok) {
@@ -1270,6 +1271,27 @@ export async function dismissSession(
 	if (!response.ok || !data)
 		throw new ApiError(response.status, `POST ${sessionPath(projectID, sessionID)}/dismiss`, asProblem(error));
 	return data;
+}
+
+/**
+ * Pin (PUT) or unpin (DELETE) a session for the caller (IMM-3300). Idempotent. The session routes, as the rest of this
+ * file's session calls; the conversations form answers the same.
+ */
+export async function setSessionPinned(client: ApiClient = createApiClient(), projectID: string, sessionID: string, pinned: boolean): Promise<void> {
+	const path = { params: { path: { projectID, sessionID } } };
+	const { error, response } = pinned
+		? await client.PUT('/api/v1/projects/{projectID}/sessions/{sessionID}/pin', path)
+		: await client.DELETE('/api/v1/projects/{projectID}/sessions/{sessionID}/pin', path);
+	if (!response.ok) throw new ApiError(response.status, `${pinned ? 'PUT' : 'DELETE'} ${sessionPath(projectID, sessionID)}/pin`, asProblem(error));
+}
+
+/** Pin (PUT) or unpin (DELETE) a workflow run for the caller (IMM-3300). Idempotent. */
+export async function setWorkflowRunPinned(client: ApiClient = createApiClient(), projectID: string, runID: string, pinned: boolean): Promise<void> {
+	const path = { params: { path: { projectID, runID } } };
+	const { error, response } = pinned
+		? await client.PUT('/api/v1/projects/{projectID}/workflow-runs/{runID}/pin', path)
+		: await client.DELETE('/api/v1/projects/{projectID}/workflow-runs/{runID}/pin', path);
+	if (!response.ok) throw new ApiError(response.status, `${pinned ? 'PUT' : 'DELETE'} /api/v1/projects/${projectID}/workflow-runs/${runID}/pin`, asProblem(error));
 }
 
 /**

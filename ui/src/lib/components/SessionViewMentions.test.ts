@@ -106,3 +106,12 @@ describe('SessionView and a personal organization (IMM-2739)', () => {
 		expect(part.addToProjectIn).toBe('');
 	});
 });
+
+describe('SessionView and the Storage panel (IMM-3315)', () => {
+	it('no longer shows a Storage panel under the conversation: storage lives in the file browser', async () => {
+		render(SessionView, { props: { id: 'c1', projectID: 'p', projectSlug: 'research', organization: 'o', meID: 'u-me' } });
+		await waitFor(() => expect(listParticipants).toHaveBeenCalled());
+		expect(document.querySelector('[data-testid="session-storage"]')).toBeNull();
+		expect(Array.from(document.querySelectorAll('summary')).some((s) => s.textContent?.trim() === 'Storage')).toBe(false);
+	});
+});

@@ -163,6 +163,8 @@ type sessionQueries interface {
 	PinSession(ctx context.Context, arg sqlc.PinSessionParams) error
 	UnpinSession(ctx context.Context, arg sqlc.UnpinSessionParams) error
 	ListPinnedSessionIDs(ctx context.Context, arg sqlc.ListPinnedSessionIDsParams) ([]pgtype.UUID, error)
+	// IMM-3300, the Activity listing's pins on its workflow runs (activity.go).
+	ListPinnedWorkflowRunIDs(ctx context.Context, arg sqlc.ListPinnedWorkflowRunIDsParams) ([]pgtype.UUID, error)
 	// IMM-2747.
 	// IMM-2749, personalmcpswitches.go.
 	GetProjectPersonalMCPSwitches(ctx context.Context, projectID pgtype.UUID) (sqlc.GetProjectPersonalMCPSwitchesRow, error)

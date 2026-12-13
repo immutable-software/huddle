@@ -289,9 +289,10 @@ export const ORG_PARAM = 'org';
  */
 export function projectFilesHref(
 	project: Pick<Project, 'slug'> & { organization_slug?: string },
-	at: { path?: string; file?: string } = {}
+	at: { path?: string; file?: string; volume?: string } = {}
 ): string {
 	let h = `/projects/${encodeURIComponent(project.slug)}?tab=files`;
+	if (at.volume) h += `&volume=${encodeURIComponent(at.volume)}`;
 	if (at.path) h += `&path=${encodeURIComponent(at.path)}`;
 	if (at.file) h += `&file=${encodeURIComponent(at.file)}`;
 	if (project.organization_slug) h += `&${ORG_PARAM}=${encodeURIComponent(project.organization_slug)}`;

@@ -5955,6 +5955,8 @@ export interface components {
             participant_count?: number;
             /** @description IMM-3303. The ids of the people who joined the session, its owner first, at most 5, as on the session read. Absent when the starter is the only one. */
             participant_ids?: string[];
+            /** @description Absent unless true (IMM-3300). Whether the caller pinned this session (PUT .../pin). Personal: another person's pins never show; a token never has one. */
+            pinned?: boolean;
             project: components["schemas"]["ActivityRef"];
             /** @description The provider's name when the conversation started. */
             provider_name: string;
@@ -8490,6 +8492,8 @@ export interface components {
              * @description The latest change of the run or of its current step.
              */
             last_activity_at: string;
+            /** @description Whether the caller pinned this run (PUT .../pin). Personal: another person's pins never show. */
+            pinned: boolean;
             /** Format: uuid */
             project_id: string;
             project_slug: string;
@@ -9901,6 +9905,8 @@ export interface components {
              * @description When the step started, to order the steps of a run tree under one line (seq is per run).
              */
             at?: string;
+            /** @description Absent unless true (IMM-3300). Whether the caller pinned the run above (PUT .../workflow-runs/{runID}/pin): the top run, as run_id names it. Personal. */
+            pinned?: boolean;
             /**
              * Format: uuid
              * @description The run the session is a step of. Its page is the run's own.

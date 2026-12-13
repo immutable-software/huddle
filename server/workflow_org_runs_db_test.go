@@ -196,4 +196,34 @@ func TestOrganizationWorkflowRunsOverPostgres(t *testing.T) {
 	if got := ids(list(OrganizationWorkflowRunsInput{Organization: uuidString(otherOrg)})); len(got) != 0 {
 		t.Errorf("an organization with no readable project = %v, want none", got)
 	}
+
+	// pinned: only the caller's own pins show, on the rows of the page they pin.
+	if out := list(OrganizationWorkflowRunsInput{}); out.Body.Runs[0].Pinned || out.Body.Runs[1].Pinned {
+		t.Fatalf("runs pinned before any pin: %+v", out.Body.Runs)
+	}
+	if err := q.PinWorkflowRun(ctx, sqlc.PinWorkflowRunParams{UserID: testSub, WorkflowRunID: finished}); err != nil {
+		t.Fatal(err)
+	}
+	if err := q.PinWorkflowRun(ctx, sqlc.PinWorkflowRunParams{UserID: "someone-else", WorkflowRunID: failed}); err != nil {
+		t.Fatal(err)
+	}
+	pinnedOf := func(out *OrganizationWorkflowRunsOutput) map[string]bool {
+		got := map[string]bool{}
+		for _, r := range out.Body.Runs {
+			got[r.RunID] = r.Pinned
+		}
+		return got
+	}
+	got := pinnedOf(list(OrganizationWorkflowRunsInput{}))
+	if got[uuidString(running)] || !got[uuidString(finished)] || got[uuidString(failed)] {
+		t.Errorf("pinned flags = %v, want only the finished run pinned by the caller", got)
+	}
+	otherCtx := noteRequestSession(ctx, &Session{UserID: "someone-else"})
+	outOther, err := api.ListOrganizationRuns(otherCtx, &OrganizationWorkflowRunsInput{Organization: uuidString(org)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := pinnedOf(outOther); got[uuidString(finished)] || !got[uuidString(failed)] {
+		t.Errorf("another person's pins = %v, want only the failed run pinned by them", got)
+	}
 }

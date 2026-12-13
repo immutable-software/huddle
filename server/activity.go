@@ -264,6 +264,25 @@ func (a *SessionAPI) Activity(ctx context.Context, in *ListActivityInput) (*List
 		for i := range out.Body.Sessions {
 			out.Body.Sessions[i].WorkflowRun = runs[out.Body.Sessions[i].ID]
 		}
+		// The caller's pins (IMM-3300) of the rows and of their workflow runs.
+		var runIDs []pgtype.UUID
+		for _, s := range out.Body.Sessions {
+			if s.WorkflowRun != nil {
+				if id, err := parseUUID(s.WorkflowRun.RunID); err == nil {
+					runIDs = append(runIDs, id)
+				}
+			}
+		}
+		pinnedSessions, pinnedRuns, err := a.activityPins(ctx, ids, runIDs)
+		if err != nil {
+			return nil, a.internal(ctx, "read pins", err)
+		}
+		for i := range out.Body.Sessions {
+			out.Body.Sessions[i].Pinned = pinnedSessions[out.Body.Sessions[i].ID]
+			if run := out.Body.Sessions[i].WorkflowRun; run != nil {
+				run.Pinned = pinnedRuns[run.RunID]
+			}
+		}
 		links, err := a.q.ListSessionParentLinks(ctx, ids)
 		if err != nil {
 			return nil, a.internal(ctx, "list session parent links", err)
@@ -890,6 +909,7 @@ type ActivitySession struct {
 	LinkedIssue          *SessionIssue       `json:"linked_issue,omitempty" required:"false" doc:"IMM-3303. The issue the session is for, derived from its branch, as on the session read."`
 	ParticipantIDs       []string            `json:"participant_ids,omitempty" required:"false" nullable:"false" doc:"IMM-3303. The ids of the people who joined the session, its owner first, at most 5, as on the session read. Absent when the starter is the only one."`
 	Depth                int                 `json:"depth,omitempty" required:"false" doc:"IMM-2652. How many parents are above this session: absent (0) on a root, 1 on a child of a root, 2 on its child."`
+	Pinned               bool                `json:"pinned,omitempty" required:"false" doc:"Absent unless true (IMM-3300). Whether the caller pinned this session (PUT .../pin). Personal: another person's pins never show; a token never has one."`
 }
 
 // ActivitySubAgent is one sub-agent of an Activity row, from the live view.
