@@ -13,7 +13,8 @@
 		expanded = $bindable(false),
 		onopen,
 		state,
-		steps
+		steps,
+		actions
 	}: {
 		name: string;
 		/** The current or last step; the line is left out when empty. */
@@ -27,6 +28,8 @@
 		state?: Snippet;
 		/** The steps under the row, shown while expanded. */
 		steps?: Snippet;
+		/** The hover quick actions (IMM-3128), at the right edge beside the state icon and the > link, which stay visible. */
+		actions?: Snippet;
 	} = $props();
 	const uid = $props.id();
 </script>
@@ -43,12 +46,14 @@
 		<a class="open" data-testid="run-open" {href} aria-label="Open run {name}" onclick={(e) => onopen?.(e)}>
 			<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false"><path d="M9 6l6 6-6 6" /></svg>
 		</a>
+		{#if actions}<span class="actions" data-testid="row-actions">{@render actions()}</span>{/if}
 	</div>
 	{#if expanded}<div class="steps" id="{uid}-steps" data-testid="run-steps">{@render steps?.()}</div>{/if}
 </div>
 
 <style>
 	.head {
+		position: relative;
 		display: flex;
 		align-items: center;
 		min-width: 0;
@@ -115,6 +120,15 @@
 		stroke-width: 2;
 		stroke-linecap: round;
 		stroke-linejoin: round;
+	}
+
+	/* Over the row's text, to the left of the state icon and the > link, so both stay in view. */
+	.actions {
+		position: absolute;
+		top: 50%;
+		right: calc(var(--touch, 44px) + 2.25rem);
+		z-index: 2;
+		transform: translateY(-50%);
 	}
 
 	.steps {
