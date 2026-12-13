@@ -34,6 +34,7 @@ import (
 	"net/netip"
 	"regexp"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -1642,7 +1643,101 @@ func statusOf(pod *corev1.Pod) Status {
 		// An eviction's containers read "Error exit 137": name the eviction.
 		st.Reason = r + ": " + st.Reason
 	}
+	if m := strings.TrimSpace(pod.Status.Message); st.Infra && m != "" && !strings.Contains(st.Reason, m) {
+		// The kubelet's own words carry the numbers ("The node was low on
+		// resource: memory. Container harness was using 3591812Ki, request
+		// is 512Mi", IMM-3133).
+		st.Reason += ": " + m
+	}
+	if p := preemption(pod); p != "" && !strings.Contains(st.Reason, "Preempted") {
+		st.Reason = strings.TrimSuffix("Preempted: "+p+": "+st.Reason, ": ")
+		st.Infra = true
+	}
+	if st.Reason == "" && pod.Status.Phase == corev1.PodFailed {
+		st.Reason = failedFallback(pod)
+	}
 	return st
+}
+
+// noReasonText is the reason of a Failed pod that says nothing at all.
+const noReasonText = "no reason reported by the pod"
+
+// preemption is the message of a pod's DisruptionTarget condition when the
+// scheduler preempted it (IMM-3133), or "".
+func preemption(pod *corev1.Pod) string {
+	for _, c := range pod.Status.Conditions {
+		if c.Type == corev1.DisruptionTarget && c.Status == corev1.ConditionTrue && strings.HasPrefix(c.Reason, "Preemption") {
+			return strings.TrimSpace(c.Message)
+		}
+	}
+	return ""
+}
+
+// failedFallback is the reason of a Failed pod that no container terminated
+// in and whose own reason is empty (IMM-3133): a container's waiting or
+// terminated reason (init containers too), the pod's message or a
+// condition's. It is never empty.
+func failedFallback(pod *corev1.Pod) string {
+	join := func(parts ...string) string {
+		var out []string
+		for _, p := range parts {
+			if p = strings.TrimSpace(p); p != "" {
+				out = append(out, p)
+			}
+		}
+		return strings.Join(out, ": ")
+	}
+	all := append(append([]corev1.ContainerStatus{}, pod.Status.InitContainerStatuses...), pod.Status.ContainerStatuses...)
+	for _, cs := range all {
+		if w := cs.State.Waiting; w != nil && w.Reason != "" {
+			return join("container "+cs.Name+" waiting", w.Reason, w.Message)
+		}
+		if t := cs.State.Terminated; t != nil && t.Reason != "" {
+			return join("container "+cs.Name+" terminated", t.Reason, t.Message)
+		}
+	}
+	if m := join(pod.Status.Message); m != "" {
+		return m
+	}
+	for _, c := range pod.Status.Conditions {
+		if c.Status == corev1.ConditionFalse && (c.Reason != "" || c.Message != "") {
+			return join(string(c.Type)+" false", c.Reason, c.Message)
+		}
+	}
+	return noReasonText
+}
+
+// statusWithEvents is statusOf, with the pod's latest events as the reason
+// of a Failed pod whose status says nothing (IMM-3133).
+func (h *Handle) statusWithEvents(pod *corev1.Pod) Status {
+	st := statusOf(pod)
+	if st.Phase == corev1.PodFailed && st.Reason == noReasonText {
+		if ev := h.recentEvents(); ev != "" {
+			st.Reason = noReasonText + "; events: " + ev
+		}
+	}
+	return st
+}
+
+// recentEvents is the latest events of the pod, "Reason: message" joined;
+// "" when there are none or they cannot be read.
+func (h *Handle) recentEvents() string {
+	ctx, cancel := context.WithTimeout(context.Background(), h.d.timeout)
+	defer cancel()
+	list, err := h.d.client.CoreV1().Events(h.d.ns).List(ctx, metav1.ListOptions{FieldSelector: "involvedObject.name=" + h.name})
+	if err != nil || len(list.Items) == 0 {
+		return ""
+	}
+	ev := list.Items
+	sort.Slice(ev, func(i, j int) bool { return ev[i].LastTimestamp.Before(&ev[j].LastTimestamp) })
+	if len(ev) > 3 {
+		ev = ev[len(ev)-3:]
+	}
+	var parts []string
+	for _, e := range ev {
+		parts = append(parts, strings.TrimSpace(e.Reason+": "+e.Message))
+	}
+	return strings.Join(parts, "; ")
 }
 
 // infraKilled reports whether a pod that has ended was ended by the cluster
@@ -1763,7 +1858,7 @@ func (h *Handle) watch() {
 		pod, err := h.read()
 		if err != nil {
 			h.d.log.Warn("kube: read harness pod", zap.String("pod", h.name), zap.Error(err))
-		} else if e, terminal := exitOf(statusOf(pod)); terminal {
+		} else if e, terminal := exitOf(h.statusWithEvents(pod)); terminal {
 			exit = e
 			break
 		} else if running = running || pod.Status.Phase == corev1.PodRunning; !running && stop != nil && time.Since(started) >= h.d.deadline {

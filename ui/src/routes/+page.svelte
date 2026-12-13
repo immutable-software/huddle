@@ -30,12 +30,12 @@
 	import Breadcrumb, { type Crumb } from '$lib/components/Breadcrumb.svelte';
 	import type { SessionController } from '$lib/components/sessions/sessionController.svelte';
 	import SessionView from '$lib/components/SessionView.svelte';
-	import { acquireSessions, newSessionAsk, releaseSessions } from '$lib/sessionsStore.svelte';
+	import { acquireSessions, newSessionAsk, releaseSessions, runnableProjects } from '$lib/sessionsStore.svelte';
 	import { tabActivity, tabTitle } from '$lib/tabTitle';
 	import { invitationsIn } from '$lib/invitations';
-	import { isMultiOrg, organizationHref, projectEditHref, projectFilesHref, projectPageHref, type ProjectPage } from '$lib/routing';
+	import { isMultiOrg, organizationHref, projectEditHref, projectPageHref, type ProjectPage } from '$lib/routing';
 	import { forgetLastSession, readLastSession, writeLastSession } from '$lib/lastSession';
-	import { legacyFilesLink, newSessionHref, NEW_PARAM, PROJECT_PARAM, selectedSessionID, selectedTab, sessionHref, sessionTabHref } from '$lib/sessions';
+	import { filesAt, newSessionHref, NEW_PARAM, PROJECT_PARAM, selectedSessionID, selectedTab, sessionHref, sessionTabHref } from '$lib/sessions';
 	import { userDirectory } from '$lib/userDirectory.svelte';
 	import { orgSelection } from '$lib/orgSelection.svelte';
 	import { takeSignInReturn } from '$lib/signInReturn';
@@ -209,6 +209,14 @@
 			.map((p) => ({ ...p, canReadMode: access.canReadPermissionRules(p.id, p.organization_id), canChooseMode: access.canCreatePermissionRules(p.id, p.organization_id) }));
 	});
 	const eligible = $derived((projects ?? []).filter((p) => canCreateSession(me, p.id, p.organization_id)));
+	// The collapsed rail's New offers the same Run workflow (IMM-3307), so it reads the list from the store while this page is up.
+	$effect(() => {
+		const list = runnable;
+		runnableProjects.list = list;
+		return () => {
+			runnableProjects.list = [];
+		};
+	});
 
 	// ---- Selection: the URL leads. ----
 	const selectedID = $derived(selectedSessionID(page.url.searchParams));
@@ -237,14 +245,6 @@
 			if (row) target = { id, projectID: row.project.id, projectName: row.project.name, projectSlug: row.project.slug, organization: row.organization.slug, organizationName: row.organization.name };
 			else if (fresh) target = { id, projectID: fresh.id, projectName: fresh.name, projectSlug: fresh.slug, organization: fresh.organization_slug, organizationName: orgSelection.organizations.find((o) => o.slug === fresh.organization_slug)?.name ?? '' };
 		});
-	});
-
-	// An old session Files URL, /?session=<id>&tab=files[&path=][&file=] (IMM-2557), moves to the project's Files tab (IMM-2779):
-	// file links never name a session. The folder and file go across; the project is known once the session's row is.
-	$effect(() => {
-		const link = legacyFilesLink(page.url.searchParams);
-		const slug = targetOf(selectedID)?.projectSlug;
-		if (link && slug) untrack(() => void goto(projectFilesHref({ slug, organization_slug: targetOf(selectedID)?.organization }, link), { replaceState: true }));
 	});
 
 	// A session of another organization switches the selected organization to it (IMM-2599).
@@ -334,7 +334,9 @@
 	// tabs, so the page draws no bar of its own once the session is open.
 	const ctrlNow = (): SessionController | null => ctrl;
 	const merged = $derived(phone && !!barTarget && ctrlNow()?.session?.id === selectedID);
-	const tabHref = (t: ProjectPage) => (t === 'files' ? projectFilesHref({ slug: barTarget!.projectSlug, organization_slug: barTarget!.organization }) : withFilterParams(sessionTabHref(selectedID, t === 'participants' ? 'participants' : 'chat'), page.url.searchParams));
+	const tabHref = (t: ProjectPage) => withFilterParams(sessionTabHref(selectedID, t === 'participants' ? 'participants' : t === 'files' ? 'files' : 'chat'), page.url.searchParams);
+	// The Files tab's folder and file links stay in the session (IMM-3286), keeping the list's filters.
+	const filesLink = (at: { path?: string; file?: string }) => withFilterParams(sessionTabHref(selectedID, 'files', at), page.url.searchParams);
 
 	// The tab title says whether the open session is working or waiting (IMM-2577), from its row in the list.
 	const title = $derived(tabTitle(tabActivity(selectedID ? sessions.rowOf(selectedID) : null), undefined, invitationsIn(sessions.invitations, orgSelection.selectedID).length));
@@ -533,7 +535,7 @@
 		</section>
 	</main>
 {:else}
-	<LeftPane label="Sessions">
+	<LeftPane label="Sessions" headerHasAccount>
 		<SessionsPaneHeader {filters} {sort} rows={allListed} shown={listed} orgs={organizations} projects={projects ?? []} multiOrg={isMultiOrg(me)} counts={pane.counts ?? undefined} {selection} perms={bulkPerms} {runnable} {me} settingsHref={isGlobalAdmin(me) ? '/settings' : '/account/appearance'} onbulkdone={refreshLists} onpanelchange={(open) => pane.setWantCounts(open)} />
 		<SessionsList
 			controller={sessions}
@@ -545,10 +547,13 @@
 			notice={droppedNote}
 			canDelete={bulkPerms.canDelete}
 			ondeleted={refreshLists}
+			canStop={bulkPerms.canStop}
+			onchanged={refreshLists}
 			invites={invitationsIn(sessions.invitations, orgSelection.selectedID)}
 			{selectedID}
 			{hrefOf}
 			fields={sessionViewOptions.fields()}
+			groupDate={sessionViewOptions.groupByDate()}
 			{selection}
 			reasonFor={(r) => rowReason(bulkPerms, r)}
 			empty={allListed.length > 0 ? 'No sessions match the search and filters.' : filters.state || filters.scope === 'all' || filters.updated || filters.org || filters.project || filters.model ? 'No sessions match the filters.' : 'No active sessions.'}
@@ -574,6 +579,8 @@
 					{me}
 					onrenamed={refreshLists}
 					{tab}
+					filesAt={filesAt(page.url.searchParams)}
+					filesHref={filesLink}
 					bind:ctrl
 					bind:participants
 				/>

@@ -59,6 +59,9 @@ func deployFixtureValues() string {
 	// values.yaml (IMM-3121).
 	const ph = "sha256:set-by-pipeline"
 	fmt.Fprintf(&b, "api: { image: { digest: %s } }\nui: { image: { digest: %s } }\nfilesBroker: { image: { digest: %s } }\n", ph, ph, ph)
+	// The proxy is off by default (no Secret exists until an install makes one);
+	// these tests render it to pin its objects.
+	b.WriteString("egressProxy: { enabled: true }\n")
 	fmt.Fprintf(&b, "harnessClaude: { image: { digest: %s } }\nharnessCli: { image: { digest: %s } }\n", ph, ph)
 	return b.String()
 }
@@ -192,6 +195,7 @@ var chartFiles = map[string][]chartItem{
 		{"Service", "huddle-files", "{agents}"}, {"NetworkPolicy", "huddle-files-broker", "{agents}"},
 	},
 	"files-broker.yaml": {{"Deployment", "huddle-files", "{agents}"}},
+	"egress-proxy.yaml": {{"Deployment", "huddle-egress-proxy", "{ns}"}, {"Service", "huddle-egress-proxy", "{ns}"}, {"NetworkPolicy", "huddle-egress-proxy", "{ns}"}},
 	"api.yaml":          {{"Deployment", "huddle-go-api", "{ns}"}, {"Service", "huddle-go-api", "{ns}"}},
 	"ui.yaml":           {{"Deployment", "huddle-go-ui", "{ns}"}, {"Service", "huddle-go-ui", "{ns}"}},
 	"postgres.yaml": {
@@ -205,7 +209,10 @@ var chartFiles = map[string][]chartItem{
 // chartEnvFiles holds the files only one environment has. The deployer guard
 // policies and the digests Roles were the only such files; the charts no longer
 // render them (IMM-3126).
-var chartEnvFiles = map[string]map[string][]chartItem{}
+var chartEnvFiles = map[string]map[string][]chartItem{
+	// IMM-3141: only prod lists an observer; dev renders nothing for this file.
+	"prod": {"agents-observer-rbac.yaml": {{"Role", "huddle-agents-observer", "{agents}"}, {"RoleBinding", "huddle-agents-observer", "{agents}"}}},
+}
 
 // chartFileNames lists the logical files an environment has, sorted.
 func chartFileNames(env string) []string {

@@ -1077,63 +1077,92 @@ describe('the dashboard header at each width (IMM-2551)', () => {
 	});
 });
 
-// IMM-2779: a session has no Files tab of its own. The bar's Files links the project's page, and an old session
-// Files URL redirects there.
-describe('Files from the session view (IMM-2779)', () => {
+// IMM-3286: Files is a tab of the session view: the stream is swapped for the file browser in the same frame.
+describe('the Files tab in the session view (IMM-3286)', () => {
 	const open = async (query = '') => {
 		fakeRoute.reset(`https://huddle.test/?session=${C}${query}`);
 		api.listActivity.mockResolvedValue(fourRows());
 		render(Harness);
 		return screen.findByRole('region', { name: 'Session' });
 	};
-	// The redirect leaves the dashboard before its session view can be waited for, so these only start it.
-	const start = (query: string) => {
-		fakeRoute.reset(`https://huddle.test/?session=${C}${query}`);
-		api.listActivity.mockResolvedValue(fourRows());
-		render(Harness);
-	};
 	const link = (root: HTMLElement, name: string) => within(root).getByRole('link', { name }) as HTMLAnchorElement;
 	const bar = () => within(document.querySelector('header.topbar') as HTMLElement).getByRole('navigation', { name: 'Project' });
 
-	it('links Files to the project page, and keeps Chat the session; Files is never current here', async () => {
+	it('links Files to the session\'s own tab URL, and marks it current when open', async () => {
 		await open();
-		expect(link(bar(), 'Chat').getAttribute('href')).toBe(`/?session=${C}`);
-		expect(link(bar(), 'Files').getAttribute('href')).toBe('/projects/web/files?org=acme');
-		expect(link(bar(), 'Chat').getAttribute('aria-current')).toBe('page');
+		expect(link(bar(), 'Files').getAttribute('href')).toBe(`/?session=${C}&tab=files`);
 		expect(link(bar(), 'Files').getAttribute('aria-current')).toBeNull();
+		cleanup();
+		await open('&tab=files');
+		expect(link(bar(), 'Files').getAttribute('aria-current')).toBe('page');
+		expect(link(bar(), 'Chat').getAttribute('aria-current')).toBeNull();
 	});
 
-	it('on a phone, the bar links Files to the same project page', async () => {
+	it('on a phone, the bar links Files to the same tab', async () => {
 		viewport(true);
 		await open();
-		expect(link(screen.getByTestId('phone-bar'), 'Files').getAttribute('href')).toBe('/projects/web/files?org=acme');
+		expect(link(screen.getByTestId('phone-bar'), 'Files').getAttribute('href')).toBe(`/?session=${C}&tab=files`);
 	});
 
-	it('redirects an old session Files URL to the project page, carrying the folder and file across', async () => {
-		start('&tab=files&path=docs&file=notes.md');
-		await waitFor(() => expect(fakeRoute.href).toBe('https://huddle.test/projects/web/files?path=docs&file=docs%2Fnotes.md&org=acme'));
+	it('shows the file browser in place of the stream, keeping the stream mounted and the session on the page', async () => {
+		const thread = await open('&tab=files');
+		expect(await within(thread).findByRole('link', { name: 'docs (folder)' })).toBeTruthy();
+		expect((within(thread).getByTestId('session-chat') as HTMLElement).hidden).toBe(true);
+		expect(api.listProjectFiles).toHaveBeenCalled();
+		expect(fakeRoute.href).toBe(`https://huddle.test/?session=${C}&tab=files`);
 	});
 
-	it('redirects a bare old Files URL to the project\'s root files, and does not read the folder here', async () => {
-		start('&tab=files');
-		await waitFor(() => expect(fakeRoute.href).toBe('https://huddle.test/projects/web/files?org=acme'));
+	it('switches in place without leaving the session, and the folder lands in the URL', async () => {
+		const thread = await open();
+		const chat = within(thread).getByTestId('session-chat');
 		expect(api.listProjectFiles).not.toHaveBeenCalled();
+		await fakeRoute.goto(`/?session=${C}&tab=files`);
+		const docs = (await within(thread).findByRole('link', { name: 'docs (folder)' })) as HTMLAnchorElement;
+		expect(within(document.body).getByRole('region', { name: 'Session' })).toBe(thread);
+		expect(within(thread).getByTestId('session-chat')).toBe(chat);
+		expect(docs.getAttribute('href')).toBe(`/?session=${C}&tab=files&path=docs`);
 	});
 
-	it('replaces the old URL in history, so Back does not return to it', async () => {
-		start('&tab=files&path=docs');
-		await waitFor(() => expect(fakeRoute.href).toContain('/projects/web'));
+	it('Back returns to the stream, still mounted, and Forward to the files', async () => {
+		const thread = await open();
+		const chat = within(thread).getByTestId('session-chat') as HTMLElement;
+		await fakeRoute.goto(`/?session=${C}&tab=files`);
+		await within(thread).findByRole('link', { name: 'docs (folder)' });
+		expect(chat.hidden).toBe(true);
 		fakeRoute.back();
-		expect(fakeRoute.href).toContain('/projects/web');
+		await waitFor(() => expect(chat.hidden).toBe(false));
+		expect(within(document.body).getByRole('region', { name: 'Session' })).toBe(thread);
+		expect(thread.contains(chat)).toBe(true);
+		fakeRoute.forward();
+		await waitFor(() => expect(chat.hidden).toBe(true));
 	});
 
-	it('does not redirect a session with no tab, or with an unknown or participants tab', async () => {
-		for (const q of ['', '&tab=history', '&tab=participants']) {
-			cleanup();
-			await open(q);
-			await new Promise((r) => setTimeout(r, 20));
-			expect(fakeRoute.href).toContain('/?session=');
-		}
+	it('shows the chat for an unknown tab, with no redirect and no error', async () => {
+		const thread = await open('&tab=history');
+		expect((within(thread).getByTestId('session-chat') as HTMLElement).hidden).toBe(false);
+		expect(api.listProjectFiles).not.toHaveBeenCalled();
+		expect(fakeRoute.href).toBe(`https://huddle.test/?session=${C}&tab=history`);
+	});
+
+	it('refuses a dot segment in the folder as the project page does: it is dropped, so the folder is docs/secret', async () => {
+		await open('&tab=files&path=docs%2F..%2Fsecret');
+		await waitFor(() => expect(api.listProjectFiles.mock.calls.at(-1)?.[2]).toBe('docs/secret'));
+	});
+
+	it('shows the listing, not a viewer, for a file with a dot segment', async () => {
+		const thread = await open('&tab=files&file=..%2Fsecret.md');
+		await within(thread).findByRole('link', { name: 'docs (folder)' });
+		expect(within(thread).queryByRole('link', { name: /^Back to/ })).toBeNull();
+	});
+
+	it('copies the project Files link for an open file, while its folder links stay in the session', async () => {
+		// Spy on the clipboard, not the whole navigator: the composer's editor reads navigator.platform when it mounts.
+		const writeText = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined);
+		const thread = await open('&tab=files&path=docs&file=docs%2Fnotes.md');
+		expect(within(thread).getByRole('link', { name: 'Back to docs' }).getAttribute('href')).toBe(`/?session=${C}&tab=files&path=docs`);
+		await fireEvent.click(within(thread).getByRole('button', { name: 'Copy link' }));
+		await waitFor(() => expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/projects/web/files?path=docs&file=docs%2Fnotes.md&org=acme`));
+		writeText.mockRestore();
 	});
 });
 

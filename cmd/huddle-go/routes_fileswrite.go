@@ -17,7 +17,7 @@ var (
 
 // registerFilesWrite registers the project files write routes (IMM-2427).
 func registerFilesWrite(router *server.Router, a *server.FilesWriteAPI) error {
-	const tail = " 503 when the files broker is not configured or is busy (a busy one sends Retry-After), 408 when an upload stalls, 413 over 25 MiB, 403 when the entry's own permissions refuse, 404 when the project's files are not provisioned."
+	const tail = " 503 when the files broker is not configured or is busy (a busy one sends Retry-After), 408 when an upload stalls, 413 over 25 MiB, 403 when the entry's own permissions refuse, 404 when the project's files are not provisioned. volume=<name> (see the volumes list) writes to that volume instead: 404 unknown, 409 not browsable, 403 \"this volume is read-only\" when its claim is read-only."
 	for _, r := range []func() error{
 		func() error {
 			return server.Register(router, server.Operation{

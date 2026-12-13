@@ -51,7 +51,9 @@
 		canManageIntegrations = false,
 		orgEmailHref = null,
 		mcpCallback = null,
-		onMcpCallbackHandled
+		onMcpCallbackHandled,
+		firstHref = null,
+		firstLabel = ''
 	}: {
 		project: Project;
 		// Which settings page is showing (a key of PROJECT_SETTINGS_TABS).
@@ -84,6 +86,9 @@
 		// What the MCP OAuth callback sent the browser back with, if anything.
 		mcpCallback?: McpCallback | null;
 		onMcpCallbackHandled?: () => void;
+		// The first page the caller can open, linked when the address names a settings page they cannot use.
+		firstHref?: string | null;
+		firstLabel?: string;
 	} = $props();
 
 	const idBase = 'ps';
@@ -98,6 +103,12 @@
 </script>
 
 <div class="panels">
+	{#if shown === null}
+		<p role="alert">
+			You do not have permission to view this page of the project.
+			{#if firstHref}<a href={firstHref}>Go to {firstLabel}</a>{/if}
+		</p>
+	{/if}
 	{#if shown === 'general' || shown === 'providers'}
 		<ProjectForm
 			mode="edit"
@@ -121,6 +132,7 @@
 		{:else if shown === 'mcp'}
 			<ProjectMcpServers
 				projectID={project.id}
+				{project}
 				canManage={canManageMcp}
 				canLinkSecrets={canEdit}
 				{orgEmailHref}

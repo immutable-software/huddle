@@ -5,6 +5,7 @@ import { ApiError } from '$lib/api';
 import { goto } from '$app/navigation';
 import { parseListFilters } from '$lib/sessionFilters';
 import { SessionSelection } from '$lib/sessionSelection.svelte';
+import { sessionViewOptions } from '$lib/sessionViewOptions.svelte';
 import { newSessionAsk } from '$lib/sessionsStore.svelte';
 import { workflowRunsRegistry } from '$lib/api/workflowRuns';
 import SessionsPaneHeader from './SessionsPaneHeader.svelte';
@@ -180,5 +181,20 @@ describe('the header row', () => {
 		expect(newSessionAsk.pending).toBe(true);
 		await fireEvent.click(screen.getByRole('button', { name: /account|ada/i }));
 		expect(screen.getByTestId('avatar-panel')).toBeTruthy();
+	});
+
+	// IMM-3130: Group by date is a checkbox in the View options menu, off by default, and a click turns it on and off.
+	it('toggles Group by date from the View options menu', async () => {
+		sessionViewOptions.reset();
+		show({ me });
+		await fireEvent.click(screen.getByRole('button', { name: 'View options' }));
+		const item = screen.getByRole('menuitemcheckbox', { name: 'Group by date' });
+		expect(item.getAttribute('aria-checked')).toBe('false');
+		await fireEvent.click(item);
+		expect(screen.getByRole('menuitemcheckbox', { name: 'Group by date' }).getAttribute('aria-checked')).toBe('true');
+		expect(sessionViewOptions.groupByDate()).toBe(true);
+		await fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Group by date' }));
+		expect(sessionViewOptions.groupByDate()).toBe(false);
+		sessionViewOptions.reset();
 	});
 });

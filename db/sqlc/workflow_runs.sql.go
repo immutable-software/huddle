@@ -465,6 +465,132 @@ func (q *Queries) ListChildWorkflowRuns(ctx context.Context, arg ListChildWorkfl
 	return items, nil
 }
 
+const listOrganizationProjectRefs = `-- name: ListOrganizationProjectRefs :many
+SELECT id, slug FROM projects WHERE organization_id = $1 ORDER BY slug
+`
+
+type ListOrganizationProjectRefsRow struct {
+	ID   pgtype.UUID
+	Slug string
+}
+
+// IMM-3304: the id and slug of each project of an organization, for the
+// organization's run list to check the caller's rights project by project.
+func (q *Queries) ListOrganizationProjectRefs(ctx context.Context, organizationID pgtype.UUID) ([]ListOrganizationProjectRefsRow, error) {
+	rows, err := q.db.Query(ctx, listOrganizationProjectRefs, organizationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListOrganizationProjectRefsRow
+	for rows.Next() {
+		var i ListOrganizationProjectRefsRow
+		if err := rows.Scan(&i.ID, &i.Slug); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listOrganizationWorkflowRuns = `-- name: ListOrganizationWorkflowRuns :many
+SELECT t.id, t.project_id, t.workflow_id, t.workflow_name, t.status, t.created_at, t.finished_at,
+    t.step_name, t.step_status, t.last_activity_at
+FROM (
+    SELECT r.id, r.project_id, r.workflow_id, r.workflow_name, r.status, r.created_at, r.finished_at,
+        COALESCE(cur.step_name, '')::text AS step_name, COALESCE(cur.status, '')::text AS step_status,
+        GREATEST(r.created_at, r.updated_at, cur.created_at, cur.started_at, cur.finished_at)::timestamptz AS last_activity_at
+    FROM workflow_runs r
+    LEFT JOIN LATERAL (
+        SELECT s.step_name, s.status, s.created_at, s.started_at, s.finished_at
+        FROM workflow_run_steps s
+        WHERE s.run_id = r.id
+        ORDER BY (s.status IN ('pending', 'running', 'waiting')) DESC, s.seq DESC
+        LIMIT 1
+    ) cur ON true
+    WHERE r.project_id = ANY($1::uuid[])
+      AND r.parent_run_id IS NULL
+      AND ($2::text IS NULL OR r.status = $2::text)
+) t
+WHERE ($3::timestamptz IS NULL
+       OR t.last_activity_at < $3::timestamptz
+       OR (t.last_activity_at = $3::timestamptz AND t.id > $4::uuid))
+ORDER BY t.last_activity_at DESC, t.id
+LIMIT $5
+`
+
+type ListOrganizationWorkflowRunsParams struct {
+	ProjectIds       []pgtype.UUID
+	Status           pgtype.Text
+	BeforeActivityAt pgtype.Timestamptz
+	BeforeID         pgtype.UUID
+	RowLimit         int32
+}
+
+type ListOrganizationWorkflowRunsRow struct {
+	ID             pgtype.UUID
+	ProjectID      pgtype.UUID
+	WorkflowID     pgtype.UUID
+	WorkflowName   string
+	Status         string
+	CreatedAt      pgtype.Timestamptz
+	FinishedAt     pgtype.Timestamptz
+	StepName       string
+	StepStatus     string
+	LastActivityAt pgtype.Timestamptz
+}
+
+// IMM-3304: the top runs of the given projects (the ones the caller may read runs
+// in, and so of one organization: the handler picks them), newest activity
+// first, at most row_limit, without snapshot, inputs or steps. A project id not
+// in project_ids is never read, so a run of a project the caller cannot see
+// cannot appear. status NULL means every status. step_* are the run's current
+// execution (empty when the run has none yet): the newest one still open (pending, running, waiting) else the
+// last one that ran; no steps yet leaves them NULL. last_activity_at is the
+// later of the run's own change and the current execution's last change
+// (created, started, finished). The keyset cursor is the (last_activity_at, id)
+// of the last row of the previous page; both before_* NULL is the first page.
+// The execution is found by the run's (run_id, seq) key, one probe per run.
+func (q *Queries) ListOrganizationWorkflowRuns(ctx context.Context, arg ListOrganizationWorkflowRunsParams) ([]ListOrganizationWorkflowRunsRow, error) {
+	rows, err := q.db.Query(ctx, listOrganizationWorkflowRuns,
+		arg.ProjectIds,
+		arg.Status,
+		arg.BeforeActivityAt,
+		arg.BeforeID,
+		arg.RowLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListOrganizationWorkflowRunsRow
+	for rows.Next() {
+		var i ListOrganizationWorkflowRunsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ProjectID,
+			&i.WorkflowID,
+			&i.WorkflowName,
+			&i.Status,
+			&i.CreatedAt,
+			&i.FinishedAt,
+			&i.StepName,
+			&i.StepStatus,
+			&i.LastActivityAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listSessionWorkflowRuns = `-- name: ListSessionWorkflowRuns :many
 SELECT DISTINCT ON (st.session_id) st.session_id, s.project_id, top.id AS run_id, top.workflow_name,
     top.status AS run_status, st.step_name, st.seq, r.id AS step_run_id, r.workflow_name AS step_workflow_name,

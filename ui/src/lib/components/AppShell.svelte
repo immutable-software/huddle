@@ -16,9 +16,11 @@
 	 * The app shell (IMM-2938): a left pane and a main pane with a draggable divider between them.
 	 *
 	 * - The left pane holds whatever a page registers with `<LeftPane>` (lib/leftPane.svelte.ts), or the plain
-	 *   navigation list until then, and always the footer (avatar, settings, go to) under it.
+	 *   navigation list until then, and the footer under it (avatar, settings, go to; the sessions pane's header holds
+	 *   the avatar and settings, so its footer has only go to, IMM-3307).
 	 * - The divider resizes the pane: 420px by default, 560px at most; dragged below 240px the pane snaps to a rail
-	 *   of glyphs, and dragging it out, the rail's chevron or the arrow keys open it again. The layout is kept per browser.
+	 *   (New at the top, settings and the avatar at the bottom), and the handle on the pane's edge, or the arrow keys,
+	 *   collapses or opens it. The layout is kept per browser.
 	 * - At phone width (760px, narrow.svelte.ts) one pane shows at a time, `shell.pane`, chosen with
 	 *   `shell.showPane('left' | 'main')`. The main pane has a bar with a Menu button back to the left pane.
 	 *
@@ -33,6 +35,8 @@
 	// settings are their own appearance, Account > Appearance, so the gear never leads to a page that refuses them.
 	const settingsHref = $derived(isGlobalAdmin(me) ? '/settings' : '/account/appearance');
 	const entry = $derived(leftPane.current);
+	// A pane whose header holds the gear and the avatar (the sessions pane, IMM-3306) leaves them out of the footer (IMM-3307).
+	const headerHasAccount = $derived(entry?.headerHasAccount ?? false);
 	const titleContent = $derived(barTitle.current);
 
 	// Focus follows the control the person used (IMM-3065): opening the menu moves it to the close control, closing puts it
@@ -154,9 +158,13 @@
 				{#if entry}{@render entry.content()}{:else}<ShellNav {me} />{/if}
 			</div>
 			<!-- Signed out there is nothing to open: no account, no settings, no go to. -->
-			{#if me}<ShellFooter {me} {settingsHref} />{/if}
+			{#if me}<ShellFooter {me} {settingsHref} account={!headerHasAccount} />{/if}
 		{/if}
 		{#if !phone}
+			<!-- The handle on the pane's right edge, vertically centred: collapses the pane to the rail, or opens it again (IMM-3307). -->
+			<button type="button" class="edge" aria-label={railed ? 'Expand menu' : 'Collapse menu'} title={railed ? 'Expand menu' : 'Collapse menu'} data-testid="shell-edge" onclick={() => (railed ? shell.expand() : shell.collapse())}>
+				<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d={railed ? 'M9 6l6 6-6 6' : 'M15 6l-6 6 6 6'} /></svg>
+			</button>
 			<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
 			<div
 				class="divider"
@@ -235,6 +243,31 @@
 		touch-action: none;
 		user-select: none;
 		-webkit-user-drag: none;
+	}
+
+	/* The collapse and expand handle: a small pill straddling the right edge, at the middle of the pane's height. */
+	.edge {
+		position: absolute;
+		top: 50%;
+		right: -0.6rem;
+		z-index: 11;
+		transform: translateY(-50%);
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 1.2rem;
+		height: 2.5rem;
+		padding: 0;
+		border: 1px solid var(--divider);
+		border-radius: 999px;
+		background: var(--page);
+		color: inherit;
+		cursor: pointer;
+	}
+
+	.edge:hover,
+	.edge:focus-visible {
+		background: var(--hover);
 	}
 
 	/* While the divider is dragged nothing under the pointer is selected or starts a native drag. */

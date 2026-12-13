@@ -64,8 +64,25 @@ var _ FilesWriter = (*brokerclient.Client)(nil)
 
 // FilesWriteAPI serves the project files write routes.
 type FilesWriteAPI struct {
-	files FilesWriter
-	log   *zap.Logger
+	files   FilesWriter
+	volumes FilesVolumeResolver
+	log     *zap.Logger
+}
+
+// WithVolumes lets the routes take volume=<name> (IMM-3316); a write to a
+// read-only volume is a 403.
+func (a *FilesWriteAPI) WithVolumes(v FilesVolumeResolver) *FilesWriteAPI {
+	a.volumes = v
+	return a
+}
+
+// target is the broker's project key for a route's project and volume.
+func (a *FilesWriteAPI) target(ctx context.Context, id, volume string) (string, error) {
+	project, err := filesProject(id)
+	if err != nil {
+		return "", err
+	}
+	return resolveFilesVolume(ctx, a.volumes, project, volume, true)
 }
 
 // NewFilesWriteAPI returns the write routes over files. files is nil when
@@ -225,6 +242,7 @@ func (a *FilesWriteAPI) audit(ctx context.Context, op, project, path string) {
 // UploadProjectFileInput is the request of POST .../files/content.
 type UploadProjectFileInput struct {
 	ProjectID string `path:"projectID" doc:"The project's id or its slug."`
+	Volume    string `query:"volume" required:"false" doc:"A volume from the volumes list, resolved to the project's own claim; omitted is the project files volume. 404 for an unknown volume, 409 when it cannot be browsed."`
 	Path      string `query:"path" minLength:"1" maxLength:"4096" doc:"The new file's path inside the project, no leading or trailing slash."`
 	Parents   bool   `query:"parents" required:"false" doc:"Create missing parent directories; otherwise a missing parent is a 404."`
 }
@@ -232,6 +250,7 @@ type UploadProjectFileInput struct {
 // ReplaceProjectFileInput is the request of PUT .../files/content.
 type ReplaceProjectFileInput struct {
 	ProjectID      string `path:"projectID" doc:"The project's id or its slug."`
+	Volume         string `query:"volume" required:"false" doc:"A volume from the volumes list, resolved to the project's own claim; omitted is the project files volume. 404 for an unknown volume, 409 when it cannot be browsed."`
 	Path           string `query:"path" minLength:"1" maxLength:"4096" doc:"The file's path inside the project."`
 	Overwrite      bool   `query:"overwrite" required:"false" doc:"Replace the file whatever it holds, creating it if it is missing."`
 	ExpectedSHA256 string `query:"expected_sha256" required:"false" pattern:"^[0-9a-f]{64}$" doc:"Replace the file only if its current content has this SHA-256 (lowercase hex); 409 when it differs or the file is missing. It holds even with overwrite=true."`
@@ -244,7 +263,7 @@ func (a *FilesWriteAPI) Upload(ctx context.Context, in *UploadProjectFileInput) 
 	if err := a.ready(); err != nil {
 		return nil, err
 	}
-	project, err := filesProject(in.ProjectID)
+	project, err := a.target(ctx, in.ProjectID, in.Volume)
 	if err != nil {
 		return nil, err
 	}
@@ -257,7 +276,7 @@ func (a *FilesWriteAPI) Replace(ctx context.Context, in *ReplaceProjectFileInput
 	if err := a.ready(); err != nil {
 		return nil, err
 	}
-	project, err := filesProject(in.ProjectID)
+	project, err := a.target(ctx, in.ProjectID, in.Volume)
 	if err != nil {
 		return nil, err
 	}
@@ -361,6 +380,7 @@ func writeFileProblem(hctx huma.Context, status int, detail string) {
 // MkdirProjectDirInput is the request of POST .../files/mkdir.
 type MkdirProjectDirInput struct {
 	ProjectID string `path:"projectID" doc:"The project's id or its slug."`
+	Volume    string `query:"volume" required:"false" doc:"A volume from the volumes list, resolved to the project's own claim; omitted is the project files volume. 404 for an unknown volume, 409 when it cannot be browsed."`
 	Path      string `query:"path" minLength:"1" maxLength:"4096" doc:"The directory's path inside the project."`
 	Parents   bool   `query:"parents" required:"false" doc:"Create missing parent directories too."`
 }
@@ -376,7 +396,7 @@ func (a *FilesWriteAPI) Mkdir(ctx context.Context, in *MkdirProjectDirInput) (*M
 	if err := a.ready(); err != nil {
 		return nil, err
 	}
-	project, err := filesProject(in.ProjectID)
+	project, err := a.target(ctx, in.ProjectID, in.Volume)
 	if err != nil {
 		return nil, err
 	}
@@ -391,6 +411,7 @@ func (a *FilesWriteAPI) Mkdir(ctx context.Context, in *MkdirProjectDirInput) (*M
 // MoveProjectEntryInput is the request of POST .../files/move.
 type MoveProjectEntryInput struct {
 	ProjectID string `path:"projectID" doc:"The project's id or its slug."`
+	Volume    string `query:"volume" required:"false" doc:"A volume from the volumes list, resolved to the project's own claim; omitted is the project files volume. 404 for an unknown volume, 409 when it cannot be browsed."`
 	From      string `query:"from" minLength:"1" maxLength:"4096" doc:"The path to move."`
 	To        string `query:"to" minLength:"1" maxLength:"4096" doc:"Where it goes; its parent must exist."`
 	Overwrite bool   `query:"overwrite" required:"false" doc:"Replace a file already at to. A directory is never replaced, and a directory never replaces a file."`
@@ -408,7 +429,7 @@ func (a *FilesWriteAPI) Move(ctx context.Context, in *MoveProjectEntryInput) (*M
 	if err := a.ready(); err != nil {
 		return nil, err
 	}
-	project, err := filesProject(in.ProjectID)
+	project, err := a.target(ctx, in.ProjectID, in.Volume)
 	if err != nil {
 		return nil, err
 	}
@@ -422,6 +443,7 @@ func (a *FilesWriteAPI) Move(ctx context.Context, in *MoveProjectEntryInput) (*M
 // DeleteProjectEntryInput is the request of DELETE .../files/entry.
 type DeleteProjectEntryInput struct {
 	ProjectID string `path:"projectID" doc:"The project's id or its slug."`
+	Volume    string `query:"volume" required:"false" doc:"A volume from the volumes list, resolved to the project's own claim; omitted is the project files volume. 404 for an unknown volume, 409 when it cannot be browsed."`
 	Path      string `query:"path" minLength:"1" maxLength:"4096" doc:"The file or directory to delete."`
 	Recursive bool   `query:"recursive" required:"false" doc:"Needed for a directory, even an empty one (409 without it). A partly failed recursive delete may leave part of the tree gone."`
 }
@@ -437,7 +459,7 @@ func (a *FilesWriteAPI) DeleteEntry(ctx context.Context, in *DeleteProjectEntryI
 	if err := a.ready(); err != nil {
 		return nil, err
 	}
-	project, err := filesProject(in.ProjectID)
+	project, err := a.target(ctx, in.ProjectID, in.Volume)
 	if err != nil {
 		return nil, err
 	}

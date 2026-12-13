@@ -30,7 +30,7 @@
 #
 # Digest files, written by the build steps: .api-image-digest,
 # .ui-image-digest, .harness-image-digest, .harness-cli-image-digest,
-# .files-image-digest.
+# .files-image-digest, .egress-proxy-image-digest.
 
 set -eu
 
@@ -69,6 +69,7 @@ UI=$(read_digest .ui-image-digest)
 HARNESS=$(read_digest .harness-image-digest)
 CLI=$(read_digest .harness-cli-image-digest)
 FILES=$(read_digest .files-image-digest)
+EGRESS_PROXY=$(read_digest .egress-proxy-image-digest)
 
 # The catalog types are the names in values.yaml's catalogImages, so a new
 # type is added in one place.
@@ -85,6 +86,7 @@ MAP="$WORK/digests.txt"
   echo "harnessClaude $HARNESS"
   echo "harnessCli $CLI"
   echo "filesBroker $FILES"
+  echo "egressProxy $EGRESS_PROXY"
 } > "$MAP"
 
 MACCEPT='Accept: application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.docker.distribution.manifest.v2+json'

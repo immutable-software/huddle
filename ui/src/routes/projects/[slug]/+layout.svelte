@@ -40,16 +40,25 @@
 	const notFound = 'No such project, or you cannot see it.';
 	/** The link whose `org` has been applied: a later change of the menu's organization is the person's, and wins over the link's. */
 	let applied = '';
-	/** A load is running: its own selecting of an organization must not start another. */
-	let inFlight = false;
+	/** The newest load's number: a load that finds it changed was overtaken (another slug or organization) and drops its result. */
+	/** Set while the layout hands over to another address: the project on screen is not shown under it. */
+	let leaving = $state(false);
+	let seq = 0;
+	/** What the newest load was started for, so the effect starts another only when the slug, link or organization differs. */
+	let startedKey = '';
+	const keyOf = (ref: string) => `${ref}|${orgSelection.selectedID ?? ''}|${page.url.search}`;
 
 	async function load(ref: string) {
-		inFlight = true;
+		const mine = ++seq;
+		startedKey = keyOf(ref);
 		// A project was on screen: this load follows the person's change of organization, not a link (IMM-2796).
 		const hadProject = project !== null;
 		loading = true;
+		leaving = false;
 		error = null;
-		project = null;
+		// The same project stays mounted through a reload (an unsaved edit in it must survive an organization switch);
+		// another project's page is not left on screen under this address.
+		if (project && project.slug !== ref) project = null;
 		try {
 			// A generated link names the project's organization (slugs repeat across organizations): select it when it is
 			// one of the caller's. A link without it resolves in the selected organization.
@@ -57,34 +66,44 @@
 			const key = `${ref}${page.url.search}`;
 			if (linked && applied !== key) orgSelection.selectBySlug(linked);
 			applied = key;
+			// Selecting the link's organization changes the key this load answers for; it is not a new request.
+			startedKey = keyOf(ref);
 			const [all, who] = await Promise.all([listProjects(), getMe().catch(() => null)]);
+			if (mine !== seq) return;
 			const hit = resolveProjectSlug(all, ref, orgSelection.selected?.id ?? null);
 			if (hit.kind === 'not-found' && isProjectID(ref)) {
 				// An old link: the id works in any organization, and no project has it as a slug (a slug wins). Select the
 				// project's organization, then go to the slug, keeping the tab and folder.
 				const p = await getProject(undefined, ref);
+				if (mine !== seq) return;
 				orgSelection.selectBySlug(p.organization_slug);
 				const rest = page.url.search.replace(/([?&])org=[^&]*&?/, '$1').replace(/[?&]$/, '');
 				const org = `${ORG_PARAM}=${encodeURIComponent(p.organization_slug)}`;
 				const restPath = page.url.pathname.split('/').filter(Boolean).slice(2).join('/');
+				leaving = true;
 				await goto(`/projects/${encodeURIComponent(p.slug)}${restPath ? `/${restPath}` : ''}${rest === '' ? '?' : rest + '&'}${org}`, { replaceState: true });
 				return;
 			}
 			if (hit.kind === 'not-found') {
+				project = null;
 				error = notFound;
 				return;
 			}
 			// The person switched organization while a project was on screen and the chosen one has no such slug: their choice
 			// stands and they land on the project list. Switching back to the project's organization would be a ping-pong.
 			if (hadProject && hit.kind === 'switch') {
+				leaving = true;
 				await goto('/projects', { replaceState: true });
 				return;
 			}
 			// A project of another organization: the menu's organization becomes its (IMM-2599 does the same for a session).
 			if (hit.kind === 'switch' || orgSelection.selected === null) orgSelection.selectBySlug(hit.project.organization_slug);
+			startedKey = keyOf(ref);
 			me = who;
 			project = hit.project;
 		} catch (e) {
+			if (mine !== seq) return;
+			project = null;
 			error =
 				e instanceof ApiError && (e.status === 404 || e.status === 403)
 					? e.status === 403
@@ -92,8 +111,7 @@
 						: notFound
 					: 'Could not load the project. Please try again.';
 		} finally {
-			inFlight = false;
-			loading = false;
+			if (mine === seq) loading = false;
 		}
 	}
 
@@ -123,10 +141,13 @@
 		page.url.search;
 		const selected = orgSelection.selectedID;
 		if (!orgSelection.loaded && !orgSelection.failed) return;
-		if (untrack(() => inFlight)) return;
-		// A project already on screen from the selected organization stays as it is.
-		if (untrack(() => project?.organization_id === selected && project.slug === ref)) return;
-		untrack(() => void load(ref));
+		// A project already on screen from the selected organization stays as it is, and so does a load already running
+		// for this slug, link and organization. A load for anything else overtakes the running one.
+		untrack(() => {
+			if (project?.organization_id === selected && project.slug === ref) return;
+			if (startedKey === keyOf(ref)) return;
+			void load(ref);
+		});
 	});
 </script>
 
@@ -139,7 +160,7 @@
 	{:else if orgSelection.noUser === 'me-failed'}
 		<p class="error" role="alert">Could not reach Huddle. Try again.</p>
 		<button class="button" type="button" onclick={() => location.reload()}>Retry</button>
-	{:else if loading}
+	{:else if leaving || (loading && !project)}
 		<p role="status">Loading the project…</p>
 	{:else if error}
 		<p class="error" role="alert">{error}</p>

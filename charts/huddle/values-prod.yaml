@@ -8,5 +8,7 @@ api:
   agentMemoryRequest: 3Gi
   agentPreferredNodes: "node.immutablesoftware.dev/class NotIn laptop"
   logLevel: info
+egressProxy:
+  logLevel: info
 secrets:
   services: { name: prod-services }

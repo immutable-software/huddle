@@ -26,6 +26,10 @@ export const WORKFLOW_RUN_PATH = '/api/v1/projects/{projectID}/workflow-runs/{ru
 export const WORKFLOW_GATE_ANSWER_PATH = '/api/v1/projects/{projectID}/workflow-runs/{runID}/steps/{executionID}/answer' satisfies keyof paths;
 export const WORKFLOW_RUN_CANCEL_PATH = '/api/v1/projects/{projectID}/workflow-runs/{runID}/cancel' satisfies keyof paths;
 
+/** A row of the organization's run list (IMM-3304): the run and its current step, without the steps. */
+export type OrganizationWorkflowRun = components['schemas']['OrganizationWorkflowRun'];
+export const ORGANIZATION_WORKFLOW_RUNS_PATH = '/api/v1/workflow-runs' satisfies keyof paths;
+
 type Problem = ConstructorParameters<typeof ApiError>[2];
 const problemOf = (error: unknown): Problem => (error && typeof error === 'object' ? (error as Problem) : undefined);
 
@@ -97,6 +101,31 @@ export function workflowRunsRegistry(projectID: string, client?: ApiClient): Wor
 			return data.run as WorkflowRunDetail;
 		}
 	};
+}
+
+/**
+ * One page of the organization's runs the caller may read, most recent activity first (IMM-3304,
+ * GET /api/v1/workflow-runs). `organization` is an id or slug; `nextCursor` (absent on the last page)
+ * is passed back as `cursor`. A row's steps come from `workflowRunsRegistry(project_id).get(run_id)`
+ * when it expands.
+ */
+export async function listOrganizationWorkflowRuns(
+	organization: string,
+	opts: { project?: string; state?: OrganizationWorkflowRun['state']; limit?: number; cursor?: string } = {},
+	client?: ApiClient
+): Promise<{ runs: OrganizationWorkflowRun[]; nextCursor?: string }> {
+	// eslint-disable-next-line @typescript-eslint/no-explicit-any
+	const c = (client ?? createApiClient()) as any;
+	const query = {
+		organization,
+		...(opts.project ? { project: opts.project } : {}),
+		...(opts.state ? { state: opts.state } : {}),
+		...(opts.limit ? { limit: opts.limit } : {}),
+		...(opts.cursor ? { cursor: opts.cursor } : {})
+	};
+	const { data, error, response } = await c.GET(ORGANIZATION_WORKFLOW_RUNS_PATH, { params: { query } });
+	if (!response.ok || !data) throw new ApiError(response.status, `GET ${ORGANIZATION_WORKFLOW_RUNS_PATH}`, problemOf(error));
+	return { runs: (data.runs ?? []) as OrganizationWorkflowRun[], nextCursor: data.next_cursor || undefined };
 }
 
 /**

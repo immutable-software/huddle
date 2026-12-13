@@ -218,6 +218,8 @@ type deps struct {
 	// is nil when the files broker is not configured, and every route then
 	// answers 503.
 	filesWrite *server.FilesWriteAPI
+	// filesVolumes lists the volumes the files routes can browse (IMM-3316).
+	filesVolumes *server.FilesVolumesAPI
 	// log is where handlers log; nil logs nothing.
 	log *zap.Logger
 	// runtime is the harness runtime driver HUDDLE_RUNTIME_DRIVER selects.
@@ -318,6 +320,7 @@ func registerRoutes(router *server.Router, d deps) error {
 		{d.images != nil, func() error { return registerHarnessImages(router, d.images) }},
 		{d.resourceCeiling != nil, func() error { return registerResourceCeiling(router, d.resourceCeiling) }},
 		{d.projectFiles != nil, func() error { return registerProjectFilesRead(router, d.projectFiles, d.sessions) }},
+		{d.filesVolumes != nil, func() error { return registerFilesVolumes(router, d.filesVolumes) }},
 		{d.projectFiles != nil, func() error { return registerProjectFileLink(router, d.projectFiles) }},
 		{d.projectFiles != nil, func() error { return registerProjectFileView(router, d.projectFiles) }},
 		{d.users != nil, func() error { return registerUsers(router, d.users) }},
@@ -1882,6 +1885,87 @@ func registerSessions(router *server.Router, c *server.SessionAPI, sessions serv
 		},
 		func() error {
 			return server.Register(router, server.Operation{
+				OperationID: "list-project-labels",
+				Method:      http.MethodGet,
+				Path:        server.ProjectLabelsPath,
+				Summary:     "List a project's labels",
+				Description: "IMM-3301. The project's labels (id, name, colour), by name ignoring case. Needs AgentConversations: Read in the project, a Contributor's.",
+				Tags:        []string{"conversations", "labels"},
+				Permission:  sessionsRead,
+			}, c.ListLabels)
+		},
+		func() error {
+			return server.Register(router, server.Operation{
+				OperationID:   "create-project-label",
+				Method:        http.MethodPost,
+				Path:          server.ProjectLabelsPath,
+				Summary:       "Create a label",
+				Description:   "IMM-3301. Body `{name, color}`. 201 with the label. The name is trimmed, 1 to 40 characters, and unique in the project ignoring case (409 when taken). The colour is a name of the UI's tone palette: gray, blue, green, amber, red, orange, purple, teal or pink (422 otherwise). Needs AgentConversations: Patch in the project (a Contributor's; neither project token role holds it, so a token is 403).",
+				Tags:          []string{"conversations", "labels"},
+				Permission:    sessionsPatch,
+				DefaultStatus: http.StatusCreated,
+			}, c.CreateLabel)
+		},
+		func() error {
+			return server.Register(router, server.Operation{
+				OperationID: "update-project-label",
+				Method:      http.MethodPatch,
+				Path:        server.ProjectLabelPath,
+				Summary:     "Rename or recolour a label",
+				Description: "IMM-3301. Body `{name?, color?}`, each as on create; one left out is kept. 404 for an unknown label or one of another project; 409 when the new name is taken. Needs AgentConversations: Patch in the project, as create does.",
+				Tags:        []string{"conversations", "labels"},
+				Permission:  sessionsPatch,
+			}, c.PatchLabel)
+		},
+		func() error {
+			return server.Register(router, server.Operation{
+				OperationID:   "delete-project-label",
+				Method:        http.MethodDelete,
+				Path:          server.ProjectLabelPath,
+				Summary:       "Delete a label",
+				Description:   "IMM-3301. Deletes the label and takes it off every session that has it. 204. 404 for an unknown label or one of another project. Needs AgentConversations: Patch in the project, as create does.",
+				Tags:          []string{"conversations", "labels"},
+				Permission:    sessionsPatch,
+				DefaultStatus: http.StatusNoContent,
+			}, c.DeleteLabel)
+		},
+		func() error {
+			return server.Register(router, server.Operation{
+				OperationID: "attach-labels-to-sessions",
+				Method:      http.MethodPost,
+				Path:        server.ProjectLabelSessionsPath,
+				Summary:     "Put a label on several sessions",
+				Description: "IMM-3301. Body `{session_ids}`, 1 to 200 sessions of the project. Answers `attached`, how many did not carry the label yet. All or none: a session the caller cannot see or that is of another project fails the call with 404 and labels nothing. Needs AgentConversations: Patch in the project, as create does: anyone who may edit a session can label it.",
+				Tags:        []string{"conversations", "labels"},
+				Permission:  sessionsPatch,
+			}, c.AttachLabelBulk)
+		},
+		func() error {
+			return server.Register(router, server.Operation{
+				OperationID:   "attach-session-label",
+				Method:        http.MethodPut,
+				Path:          server.SessionLabelPath,
+				Summary:       "Put a label on a session",
+				Description:   "IMM-3301. Idempotent. 204. 404 for an unknown session or label, or one of another project. Needs AgentConversations: Patch in the project: anyone who may edit the session can label it.",
+				Tags:          []string{"conversations", "labels"},
+				Permission:    sessionsPatch,
+				DefaultStatus: http.StatusNoContent,
+			}, c.AttachLabel)
+		},
+		func() error {
+			return server.Register(router, server.Operation{
+				OperationID:   "detach-session-label",
+				Method:        http.MethodDelete,
+				Path:          server.SessionLabelPath,
+				Summary:       "Take a label off a session",
+				Description:   "IMM-3301. Idempotent. 204. 404 for an unknown session or label, or one of another project. Needs AgentConversations: Patch in the project, as attach does.",
+				Tags:          []string{"conversations", "labels"},
+				Permission:    sessionsPatch,
+				DefaultStatus: http.StatusNoContent,
+			}, c.DetachLabel)
+		},
+		func() error {
+			return server.Register(router, server.Operation{
 				OperationID: "list-conversation-participants",
 				Method:      http.MethodGet,
 				Path:        server.ConversationParticipantsPath,
@@ -1978,6 +2062,28 @@ func registerSessions(router *server.Router, c *server.SessionAPI, sessions serv
 				Tags:        []string{"conversations"},
 				Permission:  sessionsRead,
 			}, c.MarkRead)
+		},
+		func() error {
+			return server.Register(router, server.Operation{
+				OperationID: "pin-conversation",
+				Method:      http.MethodPut,
+				Path:        server.ConversationPinPath,
+				Summary:     "Pin a conversation for the caller",
+				Description: "IMM-3299. A pin is the caller's own and private: nobody else sees it and it changes nothing for anyone else. It shows as `pinned` on GET .../conversations and GET .../conversations/{id}. Idempotent: pinning a pinned conversation changes nothing. 200 with {\"pinned\": true}. Needs AgentConversations: Read in the project (a ReadOwn caller only for its own conversations; another's, or one of another project, answers 404). A project token answers 403: a pin is a person's.",
+				Tags:        []string{"conversations"},
+				Permission:  sessionsRead,
+			}, c.PinSession)
+		},
+		func() error {
+			return server.Register(router, server.Operation{
+				OperationID: "unpin-conversation",
+				Method:      http.MethodDelete,
+				Path:        server.ConversationPinPath,
+				Summary:     "Unpin a conversation for the caller",
+				Description: "IMM-3299. Removes the caller's own pin. Idempotent: a conversation that is not pinned answers the same. 200 with {\"pinned\": false}. Same permission and refusals as PUT.",
+				Tags:        []string{"conversations"},
+				Permission:  sessionsRead,
+			}, c.UnpinSession)
 		},
 		func() error {
 			return server.Register(router, server.Operation{

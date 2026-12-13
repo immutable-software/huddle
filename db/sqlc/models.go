@@ -188,6 +188,15 @@ type IntegrationOutbox struct {
 	DeadAt         pgtype.Timestamptz
 }
 
+type Label struct {
+	ID        pgtype.UUID
+	ProjectID pgtype.UUID
+	Name      string
+	Color     string
+	CreatedAt pgtype.Timestamptz
+	UpdatedAt pgtype.Timestamptz
+}
+
 type McpServerHeaderSecret struct {
 	ServerID        pgtype.UUID
 	ValueCiphertext []byte
@@ -641,6 +650,13 @@ type SessionHarnessCli struct {
 	RecordedAt pgtype.Timestamptz
 }
 
+type SessionLabel struct {
+	SessionID pgtype.UUID
+	LabelID   pgtype.UUID
+	ProjectID pgtype.UUID
+	CreatedAt pgtype.Timestamptz
+}
+
 type SessionMessage struct {
 	SessionID        pgtype.UUID
 	N                int32
@@ -696,6 +712,12 @@ type SessionPersonalMcp struct {
 	SessionID pgtype.UUID
 	SharedBy  string
 	SharedAt  pgtype.Timestamptz
+}
+
+type SessionPin struct {
+	UserID    string
+	SessionID pgtype.UUID
+	CreatedAt pgtype.Timestamptz
 }
 
 type SessionProfile struct {
@@ -864,6 +886,12 @@ type WorkflowRun struct {
 	Output                []byte
 	Item                  []byte
 	PermissionMode        pgtype.Text
+}
+
+type WorkflowRunPin struct {
+	UserID        string
+	WorkflowRunID pgtype.UUID
+	CreatedAt     pgtype.Timestamptz
 }
 
 type WorkflowRunStep struct {

@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, cleanup, waitFor, within, fireEvent } from '@testing-library/svelte';
 import Layout from './+layout.svelte';
+import layoutSource from './+layout.svelte?raw';
 import SessionsPage from './sessions/+page.svelte';
 import FilesPage from './files/+page.svelte';
 import WorkflowsPage from './workflows/+page.svelte';
@@ -517,5 +518,51 @@ describe('the Run form’s Permission mode on the Workflows page (IMM-3242)', ()
 		const select = await modeSelect();
 		expect(disabled(select)).toEqual(['accept_edits', 'auto']);
 		expect(select.querySelector('option[value="auto"]')?.textContent).toBe('Auto (Needs the right to add always-allow rules)');
+	});
+});
+
+
+describe('a load overtaken by another (IMM-3310)', () => {
+	const deferred = <T,>() => {
+		let resolve!: (v: T) => void;
+		const promise = new Promise<T>((r) => (resolve = r));
+		return { promise, resolve };
+	};
+
+	it('drops the answer of a load the person switched organization away from', async () => {
+		const first = deferred<Project[]>();
+		vi.mocked(listProjects).mockReset().mockReturnValueOnce(first.promise).mockResolvedValue([theirs, mine, acmeOnly]);
+		open();
+		await waitFor(() => expect(listProjects).toHaveBeenCalledTimes(1));
+		orgSelection.select(acme.id);
+		expect(await screen.findByRole('heading', { name: 'Acme research' })).toBeTruthy();
+		// The first load settles late, with the default organization's project: it must not replace what is on screen.
+		first.resolve([theirs, mine, acmeOnly]);
+		await new Promise((r) => setTimeout(r, 30));
+		expect(screen.getByRole('heading', { name: 'Acme research' })).toBeTruthy();
+		expect(screen.queryByRole('heading', { name: 'Research' })).toBeNull();
+	});
+
+	it('keeps the page mounted through a reload for another organization, so unsaved edits survive', async () => {
+		open();
+		expect(await screen.findByRole('heading', { name: 'Research' })).toBeTruthy();
+		const pending = deferred<Project[]>();
+		vi.mocked(listProjects).mockReset().mockReturnValue(pending.promise);
+		orgSelection.select(acme.id);
+		await waitFor(() => expect(listProjects).toHaveBeenCalled());
+		expect(screen.queryByText('Loading the project…')).toBeNull();
+		expect(screen.getByRole('heading', { name: 'Research' })).toBeTruthy();
+		pending.resolve([theirs, mine, acmeOnly]);
+		expect(await screen.findByRole('heading', { name: 'Acme research' })).toBeTruthy();
+	});
+});
+
+describe('the header links are touch targets (IMM-3310)', () => {
+	it('gives the Edit project link and the bar edit button 44px (read from the source: no layout engine here)', () => {
+		const css = layoutSource.slice(layoutSource.indexOf('<style>'));
+		const block = (sel: string) => css.slice(css.indexOf(sel), css.indexOf('}', css.indexOf(sel)));
+		expect(block('.lede a {')).toContain('min-height: var(--touch, 44px)');
+		expect(block('.bar-edit {')).toContain('min-width: var(--touch, 44px)');
+		expect(block('.bar-edit {')).toContain('min-height: var(--touch, 44px)');
 	});
 });

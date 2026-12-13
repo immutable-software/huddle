@@ -29,7 +29,7 @@
 	} from '$lib/api';
 	import ProjectForm from '$lib/components/ProjectForm.svelte';
 	import ProjectsMenuPane from '$lib/components/ProjectsMenuPane.svelte';
-	import { isMultiOrg, organizationHref, projectPageHref, projectSectionHref, projectSectionOfTab, type ProjectSectionKey } from '$lib/routing';
+	import { ORG_PARAM, isMultiOrg, organizationHref, projectPageHref, projectSectionHref, projectSectionOfTab, type ProjectSectionKey } from '$lib/routing';
 	import OrgFilter from '$lib/components/OrgFilter.svelte';
 	import { orgSelection } from '$lib/orgSelection.svelte';
 	import { orgFilter, ALL_ORGANIZATIONS } from '$lib/orgFilter.svelte';
@@ -204,6 +204,7 @@
 			const section: ProjectSectionKey = projectSectionOfTab(rest.get('tab'), 'general');
 			rest.delete('edit');
 			rest.delete('tab');
+			rest.delete(ORG_PARAM);
 			const base = projectSectionHref(p, section);
 			const extra = rest.toString();
 			void goto(extra ? `${base}${base.includes('?') ? '&' : '?'}${extra}` : base, { replaceState: true });

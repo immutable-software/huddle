@@ -25,6 +25,8 @@
 		meID,
 		onrenamed,
 		tab,
+		filesAt,
+		filesHref,
 		ctrl = $bindable(null),
 		participants = $bindable(null)
 	}: {
@@ -44,6 +46,9 @@
 		onrenamed?: () => void;
 		/** The open tab (IMM-2557): Participants shows the session's people in place of the stream. */
 		tab?: SessionTab;
+		/** The folder and file of the Files tab (IMM-3286), and where each folder or file links (the page's URL). */
+		filesAt?: { path: string; file: string };
+		filesHref?: (at: { path?: string; file?: string }) => string;
 		ctrl?: SessionController | null;
 		/** The session's people (IMM-2607), handed back so the page's phone bar can show the count on the tab. */
 		participants?: ParticipantsController | null;
@@ -125,7 +130,7 @@
 	{:else if c.session === null}
 		<p role="status">Loading the session…</p>
 	{:else}
-		<SessionThread ctrl={c} s={c.session} {meID} projectFiles={{ projectID, organization, slug: projectSlug, sessionID: id }} {tab} participants={people} {projectName} childCtrl={() => new SessionController(projectID, organization, meID)} />
+		<SessionThread ctrl={c} s={c.session} {meID} projectFiles={{ projectID, organization, slug: projectSlug, sessionID: id }} {tab} {filesAt} {filesHref} participants={people} {projectName} childCtrl={() => new SessionController(projectID, organization, meID)} />
 		<SessionStoragePanel {projectID} sessionID={id} {organization} />
 	{/if}
 </div>

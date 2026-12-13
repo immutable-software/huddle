@@ -274,7 +274,7 @@ func TestSharedCICache(t *testing.T) {
 			t.Errorf("step %s GOMODCACHE = %v, want /ci-cache/go-mod", name, got)
 		}
 	}
-	for _, name := range []string{"build-api", "build-ui", "build-harness-claude", "build-harness-cli", "build-files"} {
+	for _, name := range []string{"build-api", "build-ui", "build-harness-claude", "build-harness-cli", "build-files", "build-egress-proxy"} {
 		s := pipelineStepNamed(t, name)
 		if slices.Contains(s.Volumes, volume) {
 			t.Errorf("step %s volumes = %v, want no %q (buildctl client only)", name, s.Volumes, volume)
@@ -490,6 +490,72 @@ func TestFilesDockerfile(t *testing.T) {
 	}
 }
 
+// TestBuildEgressProxyStep pins the egress proxy image build (IMM-3317) the way
+// TestBuildAPIStep pins the API's: main only, after test and lint, pushed as
+// huddle-go-egress-proxy with the commit's tag from deploy/egress-proxy.Dockerfile, and
+// built to the runtime stage.
+func TestBuildEgressProxyStep(t *testing.T) {
+	step := pipelineStepNamed(t, "build-egress-proxy")
+
+	want := []map[string]any{{"event": "push", "branch": "main"}}
+	if !reflect.DeepEqual(step.When, want) {
+		t.Errorf("build-egress-proxy when = %v, want exactly %v (push to main only)", step.When, want)
+	}
+	wantDeploySecret(t, "build-egress-proxy", step, "REGISTRY", "huddle_go_registry")
+	cmds := strings.Join(step.Commands, "\n")
+	for _, w := range []string{
+		`IMAGE="$${REGISTRY}/huddle-go-egress-proxy:$${CI_COMMIT_SHA}"`,
+		"--opt filename=egress-proxy.Dockerfile",
+		"--opt target=runtime",
+		"push=true",
+	} {
+		if !strings.Contains(cmds, w) {
+			t.Errorf("build-egress-proxy commands are missing %q", w)
+		}
+	}
+}
+
+// TestEgressProxyDockerfile pins deploy/egress-proxy.Dockerfile: a static build of
+// ./cmd/huddle-egress-proxy, a distroless runtime stage named runtime, the proxy
+// port exposed, the numeric non-root user 10001:10001, no shell in the
+// runtime stage, and no credential-shaped line.
+func TestEgressProxyDockerfile(t *testing.T) {
+	data, err := os.ReadFile("deploy/egress-proxy.Dockerfile")
+	if err != nil {
+		t.Fatalf("read deploy/egress-proxy.Dockerfile: %v", err)
+	}
+	s := string(data)
+	cred := regexp.MustCompile(`(?i)(api_key|token|secret)=`)
+	for i, line := range strings.Split(s, "\n") {
+		if cred.MatchString(line) {
+			t.Errorf("dockerfile line %d looks like a baked-in credential: %q", i+1, line)
+		}
+	}
+	for _, want := range []string{
+		"FROM golang:1.26 AS build",
+		"CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags=\"-s -w\" -o /out/huddle-egress-proxy ./cmd/huddle-egress-proxy",
+		"FROM gcr.io/distroless/static-debian12:nonroot AS runtime",
+		"COPY --from=build /out/huddle-egress-proxy /usr/local/bin/huddle-egress-proxy",
+		"EXPOSE 3128",
+		`ENTRYPOINT ["/usr/local/bin/huddle-egress-proxy"]`,
+	} {
+		if !strings.Contains(s, want) {
+			t.Errorf("egress-proxy.Dockerfile is missing %q", want)
+		}
+	}
+	if !regexp.MustCompile(`(?m)^USER 10001:10001$`).MatchString(s) {
+		t.Errorf("egress-proxy.Dockerfile must set the line `USER 10001:10001`")
+	}
+	if _, after, ok := strings.Cut(s, "AS runtime"); !ok {
+		t.Errorf("egress-proxy.Dockerfile has no runtime stage")
+	} else if strings.Contains(after, "RUN ") {
+		t.Errorf("egress-proxy.Dockerfile runtime stage runs a RUN step; distroless has no shell")
+	}
+	if _, err := os.Stat("cmd/huddle-egress-proxy/main.go"); err != nil {
+		t.Errorf("egress-proxy.Dockerfile builds ./cmd/huddle-egress-proxy, which has no main.go: %v", err)
+	}
+}
+
 // TestDockerignoreHarnessClaude pins the harness's build outputs out of the
 // image build context. The harness-claude step leaves node_modules and dist
 // in the shared CI workspace before build-harness-claude runs, and
@@ -584,7 +650,7 @@ func (p *pipelineStep) UnmarshalYAML(n *yaml.Node) error {
 // build may depend on test, lint or any other check; deploy-dev (see
 // TestDeployDevStep) is the only step that waits for them.
 func TestBuildStepsDoNotWaitForTests(t *testing.T) {
-	for _, name := range []string{"build-api", "build-ui", "build-harness-claude", "build-files"} {
+	for _, name := range []string{"build-api", "build-ui", "build-harness-claude", "build-files", "build-egress-proxy"} {
 		s := pipelineStepNamed(t, name)
 		if !s.HasDependsOn || len(s.DependsOn) != 0 {
 			t.Errorf("%s depends_on = %v (key present %v), want an explicit []", name, s.DependsOn, s.HasDependsOn)

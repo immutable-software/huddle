@@ -278,6 +278,10 @@ describe('the General and Providers pages (IMM-3310)', () => {
 		getMeMock.mockResolvedValue({ ...robin, roles: [{ role: 'Contributor', domain: research.id }] });
 		await openPage('general');
 		expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+		// Not a blank page: the alert says why, and links the first page this caller can open (a Contributor's landing page).
+		const alert = screen.getByRole('alert');
+		expect(alert.textContent).toContain('You do not have permission');
+		expect(within(alert).getByRole('link').getAttribute('href')).toBe('/projects/research/sessions?org=default');
 	});
 });
 
@@ -317,6 +321,12 @@ describe('the other own pages (IMM-3310)', () => {
 });
 
 describe('leaving a settings page with an unsaved change (IMM-3310)', () => {
+	// The page counts as unsaved while closing the tab would warn.
+	const unsaved = () => {
+		const e = new Event('beforeunload', { cancelable: true });
+		window.dispatchEvent(e);
+		return e.defaultPrevented;
+	};
 	it('stops a navigation to another page and asks, then leaves on Discard changes', async () => {
 		let guard: ((n: { cancel: () => void; to: { url: URL } | null }) => void) | undefined;
 		vi.mocked(beforeNavigate).mockImplementation((fn) => {
@@ -335,6 +345,87 @@ describe('leaving a settings page with an unsaved change (IMM-3310)', () => {
 		expect(within(dialog).getByText(/changes that are not saved/)).toBeTruthy();
 		fireEvent.click(within(dialog).getByRole('button', { name: 'Discard changes' }));
 		await waitFor(() => expect(fakeRoute.href).toContain('/projects/research/sessions'));
+	});
+
+	it('does not stop a navigation to another site, or a reload or close (the browser asks for those)', async () => {
+		let guard: ((n: { cancel: () => void; to: { url: URL } | null; type?: string }) => void) | undefined;
+		vi.mocked(beforeNavigate).mockImplementation((fn) => {
+			guard = fn as typeof guard;
+		});
+		await openPage('general');
+		await fireEvent.input(screen.getByLabelText(/^Name/), { target: { value: 'Changed' } });
+		await waitFor(() => expect(unsaved()).toBe(true));
+		const other = { cancel: vi.fn(), to: { url: new URL('https://example.com/projects/research/sessions') }, type: 'link' };
+		guard?.(other);
+		expect(other.cancel).not.toHaveBeenCalled();
+		const close = { cancel: vi.fn(), to: { url: new URL('https://huddle.test/projects/research/sessions') }, type: 'leave' };
+		guard?.(close);
+		expect(close.cancel).not.toHaveBeenCalled();
+		expect(screen.queryByRole('alertdialog', { name: 'Discard unsaved changes?' })).toBeNull();
+	});
+
+	it('keeps editing on Keep editing and on Escape', async () => {
+		let guard: ((n: { cancel: () => void; to: { url: URL } | null }) => void) | undefined;
+		vi.mocked(beforeNavigate).mockImplementation((fn) => {
+			guard = fn as typeof guard;
+		});
+		await openPage('general');
+		const field = screen.getByLabelText(/^Name/) as HTMLInputElement;
+		await fireEvent.input(field, { target: { value: 'Changed' } });
+		await waitFor(() => expect(unsaved()).toBe(true));
+		for (const dismiss of ['button', 'escape']) {
+			guard?.({ cancel: vi.fn(), to: { url: new URL('https://huddle.test/projects/research/sessions') } });
+			const dialog = await screen.findByRole('alertdialog', { name: 'Discard unsaved changes?' });
+			if (dismiss === 'button') fireEvent.click(within(dialog).getByRole('button', { name: 'Keep editing' }));
+			else fireEvent.keyDown(dialog, { key: 'Escape' });
+			expect(screen.queryByRole('alertdialog')).toBeNull();
+			expect(field.value).toBe('Changed');
+			expect(fakeRoute.href).toContain('/projects/research/general');
+		}
+	});
+
+	it('counts a providers change alone as unsaved', async () => {
+		await openPage('providers');
+		await waitFor(() => expect((screen.getByLabelText('Choose providers') as HTMLInputElement).disabled).toBe(false));
+		fireEvent.click(screen.getByLabelText('Choose providers'));
+		await waitFor(() => expect(unsaved()).toBe(true));
+	});
+
+	describe('closing or reloading the tab', () => {
+		const ev = () => {
+			const e = new Event('beforeunload', { cancelable: true });
+			window.dispatchEvent(e);
+			return e.defaultPrevented;
+		};
+
+		it('warns only while there is a change', async () => {
+			await openPage('general');
+			expect(ev()).toBe(false);
+			fireEvent.input(screen.getByLabelText(/^Name/), { target: { value: 'Changed' } });
+			await waitFor(() => expect(ev()).toBe(true));
+			fireEvent.input(screen.getByLabelText(/^Name/), { target: { value: 'Research' } });
+			await waitFor(() => expect(ev()).toBe(false));
+		});
+
+		it('does not warn after the change was saved', async () => {
+			await openPage('general');
+			fireEvent.input(screen.getByLabelText(/^Name/), { target: { value: 'Changed' } });
+			await waitFor(() => expect(ev()).toBe(true));
+			fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+			await waitFor(() => expect(patchProjectMock).toHaveBeenCalledTimes(1));
+			await waitFor(() => expect(ev()).toBe(false));
+		});
+
+		it('says it saved when only the refresh failed, and is no longer unsaved', async () => {
+			reload.mockRejectedValueOnce(new Error('offline'));
+			await openPage('general');
+			fireEvent.input(screen.getByLabelText(/^Name/), { target: { value: 'Changed' } });
+			await waitFor(() => expect(ev()).toBe(true));
+			fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+			expect((await screen.findByRole('alert')).textContent).toContain('Saved, but could not refresh');
+			expect(patchProjectMock).toHaveBeenCalledTimes(1);
+			expect(ev()).toBe(false);
+		});
 	});
 
 	it('does not stop a clean page', async () => {
@@ -527,7 +618,7 @@ describe('project MCP servers tab', () => {
 		expect(within(mcpPanel()).getByRole('form', { name: 'Add an MCP server' })).toBeTruthy();
 	});
 
-	it('links the Secrets tab only to a caller who can open it', async () => {
+	it('links the Secrets page only to a caller who can open it', async () => {
 		listProjectsMock.mockResolvedValue([research]);
 		for (const [me, link] of [
 			[projectManager, false],
@@ -538,7 +629,7 @@ describe('project MCP servers tab', () => {
 			const form = await within(mcpPanel()).findByRole('form', { name: 'Add an MCP server' });
 			fireEvent.click(within(form).getByLabelText('A secret in a request header'));
 			await within(form).findByLabelText('Header name');
-			expect(within(form).queryByRole('link', { name: 'Open the Secrets tab' }) !== null).toBe(link);
+			expect(within(form).queryByRole('link', { name: 'Open the Secrets page' }) !== null).toBe(link);
 			cleanup();
 		}
 	});

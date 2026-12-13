@@ -16,7 +16,9 @@
 # deploy/harness-claude.Dockerfile, and waits for the harness-claude step
 # as well. build-files is the same for <registry>/huddle-go-files:<full
 # commit sha>, from deploy/files.Dockerfile (the cmd/huddle-files broker), and
-# waits for test and lint only, as build-api does.
+# waits for test and lint only, as build-api does. build-egress-proxy is the
+# same for <registry>/huddle-go-egress-proxy:<full commit sha>, from
+# deploy/egress-proxy.Dockerfile (the cmd/huddle-egress-proxy provider proxy).
 #
 # IMM-2543: db and server each run as two shard steps (scripts/ci-go-shard.sh),
 # split by the per-test seconds in scripts/ci-go-shard-costs.txt.
@@ -692,6 +694,56 @@ steps:
         printf '%s\n' "$${DIGEST}" > .files-image-digest
         echo "Pushed $${IMAGE} as $${REGISTRY}/huddle-go-files@$${DIGEST}"
 
+  # build-egress-proxy (IMM-3317) pushes the cmd/huddle-egress-proxy image, tagged
+  # with the commit like the other images, from deploy/egress-proxy.Dockerfile. Like
+  # the other build-* steps (IMM-2531) it has `depends_on: []` and runs beside
+  # the checks; publish-charts waits for it. Main only; pipeline_test.go pins the
+  # filter, the depends_on and the Dockerfile.
+  - name: build-egress-proxy
+    image: registry.registry.svc.cluster.local:5000/ci-mirror/buildkit:v0.28.1@sha256:a82d1ab899cda51aade6fe818d71e4b58c4079e047a0cf29dbb93b2b0465ea69
+    backend_options:
+      kubernetes:
+        resources:
+          requests:
+            cpu: "100m"
+            memory: 64Mi
+          limits:
+            cpu: "500m"
+            memory: 256Mi
+    depends_on: []
+    # Main only, like build-api; pipeline_test.go pins the filter.
+    when:
+      - event: push
+        branch: main
+    environment:
+      REGISTRY:
+        from_secret: huddle_go_registry
+      BUILDKIT_HOST: tcp://buildkitd.buildkit.svc.cluster.local:1234
+    commands:
+      - |
+        set -eu
+        case "$${REGISTRY:-}" in
+          ""|unset) echo "build-egress-proxy: REGISTRY is empty or the placeholder unset: set repo secret huddle_go_registry, push events only (docs/deploy-config.md)" >&2; exit 1 ;;
+        esac
+        IMAGE="$${REGISTRY}/huddle-go-egress-proxy:$${CI_COMMIT_SHA}"
+        buildctl --addr "$${BUILDKIT_HOST}" build \
+          --frontend dockerfile.v0 \
+          --local context=. \
+          --local dockerfile=deploy \
+          --opt filename=egress-proxy.Dockerfile \
+          --opt target=runtime \
+          --output type=image,name=$${IMAGE},push=true,registry.insecure=true \
+          --metadata-file /tmp/egress-proxy-image.json
+        # The digest buildkit pushed, measured here and handed to publish-charts
+        # through the workspace. Deploys use this digest, never the tag.
+        DIGEST=$(sed -n 's/.*"containerimage.digest": *"\(sha256:[0-9a-f]*\)".*/\1/p' /tmp/egress-proxy-image.json)
+        if ! printf '%s' "$${DIGEST}" | grep -Eq '^sha256:[0-9a-f]{64}$'; then
+          echo "build-egress-proxy: no image digest in the buildkit metadata ($${DIGEST:-empty})" >&2
+          exit 1
+        fi
+        printf '%s\n' "$${DIGEST}" > .egress-proxy-image-digest
+        echo "Pushed $${IMAGE} as $${REGISTRY}/huddle-go-egress-proxy@$${DIGEST}"
+
   # IMM-3210: copy the Woodpecker lines of ci/mirror-images.txt from Docker
   # Hub into the cluster registry (plain HTTP, no credential), so the step
   # images above need not reach Docker Hub. Main push only, and only when the
@@ -743,7 +795,7 @@ steps:
   # pipeline_test.go pins this step.
   - name: publish-charts
     image: registry.registry.svc.cluster.local:5000/ci-mirror/golang:1.26@sha256:5f240956f965ebed294243ca174e775f8357e25d3a7bce8923d69c0909b08f7f
-    depends_on: [test, test-db-1, test-db-2, test-server-1, test-server-2, test-race, lint, sqlc-drift, ui-test-1, ui-test-2, ui-check, harness-claude, build-api, build-ui, build-harness-claude, build-harness-cli, build-files]
+    depends_on: [test, test-db-1, test-db-2, test-server-1, test-server-2, test-race, lint, sqlc-drift, ui-test-1, ui-test-2, ui-check, harness-claude, build-api, build-ui, build-harness-claude, build-harness-cli, build-files, build-egress-proxy]
     when:
       - event: push
         branch: main

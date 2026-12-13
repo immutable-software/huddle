@@ -725,6 +725,13 @@ describe('the edit page moved to /projects/<slug>/<page> (IMM-3310)', () => {
 		await waitFor(() => expect(fakeRoute.href).toBe('https://huddle.test/projects/research/mcp-servers?org=default&mcp_result=connected&mcp_server=monarch'));
 	});
 
+	it('does not repeat org when the old link already has one', async () => {
+		listProjectsMock.mockResolvedValue([research]);
+		fakeRoute.reset('https://huddle.test/projects?edit=research&tab=mcp&org=default&mcp_result=connected');
+		render(Page);
+		await waitFor(() => expect(fakeRoute.href).toBe('https://huddle.test/projects/research/mcp-servers?org=default&mcp_result=connected'));
+	});
+
 	it('stays on the list for a project that is not there', async () => {
 		listProjectsMock.mockResolvedValue([research]);
 		fakeRoute.reset('https://huddle.test/projects?edit=no-such-project');

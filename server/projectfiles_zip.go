@@ -50,6 +50,7 @@ func (a *ProjectFilesAPI) WithZip(z ProjectFileZipper) *ProjectFilesAPI {
 // ZipInput is the request of the zip routes.
 type ZipInput struct {
 	ProjectID string   `path:"projectID" doc:"The project's id or its slug."`
+	Volume    string   `query:"volume" required:"false" doc:"A volume from the volumes list, resolved to the project's own claim; omitted is the project files volume. 404 for an unknown volume, 409 when it cannot be browsed."`
 	Paths     []string `query:"path,explode" doc:"A file or directory, relative to the project's folder, with no leading or trailing slash; repeat the parameter for several (at most 100). A lone dot is the whole project. A directory is included with everything below it."`
 }
 
@@ -102,7 +103,11 @@ func (a *ProjectFilesAPI) ZipPreflight(ctx context.Context, in *ZipInput) (*ZipP
 	if err != nil {
 		return nil, err
 	}
-	pf, err := z.ZipPreflight(ctx, in.ProjectID, in.Paths)
+	project, err := a.target(ctx, in.ProjectID, in.Volume)
+	if err != nil {
+		return nil, err
+	}
+	pf, err := z.ZipPreflight(ctx, project, in.Paths)
 	if err != nil {
 		return nil, a.zipError(ctx, "zip preflight", err)
 	}
@@ -123,7 +128,11 @@ func (a *ProjectFilesAPI) Zip(ctx context.Context, in *ZipInput) (*huma.StreamRe
 	if err != nil {
 		return nil, err
 	}
-	c, err := z.Zip(ctx, in.ProjectID, in.Paths)
+	project, err := a.target(ctx, in.ProjectID, in.Volume)
+	if err != nil {
+		return nil, err
+	}
+	c, err := z.Zip(ctx, project, in.Paths)
 	if err != nil {
 		return nil, a.zipError(ctx, "zip project files", err)
 	}

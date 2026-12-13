@@ -41,6 +41,12 @@ func registerWorkflowRuns(router *server.Router, a *server.WorkflowRunAPI) error
 			Tags:        tags, Permission: workflowRunsRead,
 		}, a.List),
 		server.Register(router, server.Operation{
+			OperationID: "list-organization-workflow-runs", Method: http.MethodGet, Path: server.WorkflowRunsPath,
+			Summary:     "List the workflow runs of an organization the caller may read",
+			Description: "IMM-3304, for the side menu: the top runs of the organization's projects in which the caller holds WorkflowRuns: Read, most recent activity first, without snapshots, inputs or steps (a row's steps come from get-workflow-run when it expands). Each run has its project, workflow name, state, its current step (the newest open one, else the last that ran) with that step's status, started_at and last_activity_at (the later of the run's and the current step's last change). organization (id or slug) is required; project narrows it to one project, state to one state, limit (1 to 200, default 50) bounds it, and cursor (the next_cursor of the last page) pages to older activity. A run of a project the caller may not read runs in is never in the list, and an organization that does not exist, or in which the caller reads no runs, is an empty list. Any signed-in person may call it; every project, organization and install token is refused (403).",
+			Tags:        tags, Permission: server.Authenticated,
+		}, a.ListOrganizationRuns),
+		server.Register(router, server.Operation{
 			OperationID: "start-workflow-run", Method: http.MethodPost, Path: server.ProjectWorkflowRunsPath,
 			Summary:     "Start a run of a workflow in the project",
 			Description: "Stores a pending run of one of the project's organization's workflows, with a snapshot of the workflow as it is now: later edits do not change the run. This does not execute anything yet: the run stays pending until the engine picks it up. 422 for a workflow with a no_exit warning (a loop with no way out) or no steps, with each warning as a detail of the error (location kind:step_id, and the message); an unreachable step does not stop a run. 422 for an input the workflow does not declare and for a required input that is missing or blank. 404 for a workflow another organization has. permission_mode (IMM-3235) starts every step session of the run and of its child runs in ask, accept_edits or auto; omitted, each takes the project's effective default. accept_edits and auto also need PermissionRules: Create in the project (403 otherwise; a personal token may name only ask), checked again as each step session starts, which caps a starter who lost it to ask. Needs Workflows: Run" + workflowRunNeeds,
@@ -58,6 +64,18 @@ func registerWorkflowRuns(router *server.Router, a *server.WorkflowRunAPI) error
 			Description: "Marks a pending or running run, and its unfinished step executions, cancelled, and tells the engine to stop the current step. 409 for a run that has already finished, failed or been cancelled. 404 for a run of another project. Needs Workflows: Run" + workflowRunNeeds,
 			Tags:        tags, Permission: workflowsRunInProject,
 		}, a.Cancel),
+		server.Register(router, server.Operation{
+			OperationID: "pin-workflow-run", Method: http.MethodPut, Path: server.ProjectWorkflowRunPinPath,
+			Summary:     "Pin a workflow run for the caller",
+			Description: "IMM-3299. A pin is the caller's own and private: nobody else sees it. It shows as `pinned` on the run list and the run read. Idempotent. 200 with {\"pinned\": true}. 404 for a run of another project. Every project, organization and install token answers 403, and a personal token is not let onto this route: a pin is a person's. Needs WorkflowRuns: Read" + workflowRunReadNeeds,
+			Tags:        tags, Permission: workflowRunsRead,
+		}, a.Pin),
+		server.Register(router, server.Operation{
+			OperationID: "unpin-workflow-run", Method: http.MethodDelete, Path: server.ProjectWorkflowRunPinPath,
+			Summary:     "Unpin a workflow run for the caller",
+			Description: "IMM-3299. Removes the caller's own pin. Idempotent: a run that is not pinned answers the same. 200 with {\"pinned\": false}. Same permission and refusals as PUT.",
+			Tags:        tags, Permission: workflowRunsRead,
+		}, a.Unpin),
 		server.Register(router, server.Operation{
 			OperationID: "answer-workflow-gate", Method: http.MethodPost, Path: server.ProjectWorkflowGateAnswerPath,
 			Summary:     "Answer an approval gate of a workflow run",

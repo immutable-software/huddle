@@ -94,6 +94,8 @@
 	const composerWord = $derived(composerState(s, ctrl.stopping));
 	const changeable = $derived(s.session.status !== 'failed' && launchChangeable(s));
 	const composerShown = $derived(!(s.session.status === 'failed' || s.session.single_reply || reopenable(s)));
+	// On a phone the model, mode and context ring sit beside the field (IMM-3314), so the options panel leaves them out.
+	const rowShown = $derived(compact && composerShown);
 	let toolsOpen = $state(false);
 
 	// Measured, not assumed: Cancel, an error line or a taller box all change it (IMM-2491 review).
@@ -112,6 +114,25 @@
 {#snippet stopButton()}
 	<StopTurn {ctrl} {s} />
 {/snippet}
+{#snippet rowControls()}
+	<!-- IMM-3314: beside the field on a phone, unfocused: the model, the permission mode and the context ring. The composer folds them while the field has focus. -->
+	<div class="row-tools" data-testid="composer-row-tools">
+		{#if changeable}<ChangeModel {ctrl} {s} {meID} />{/if}
+		<PermissionModeControl
+			mode={s.session.permission_mode}
+			locked={s.session.permission_mode_locked ?? false}
+			capped={s.session.permission_mode_capped ?? false}
+			title={s.session.title}
+			toggle={hasRunStatus(s.session.status)}
+			onset={ctrl.setPermissionMode} />
+		{#if oncontext}
+			<button type="button" class="ctx" data-testid="context-button" aria-haspopup="dialog" aria-expanded={contextOpen} onclick={(e) => oncontext(e.currentTarget)}>
+				<span class="visually-hidden">Context used{s.session.compacting ? ', compacting' : ''}: </span>
+				<span class="donut" style:--ring="{Math.round((percent ?? 0) * 3.6)}deg" aria-hidden="true"><span>{percent === null ? '-' : `${percent}%`}</span></span>
+			</button>
+		{/if}
+	</div>
+{/snippet}
 {#snippet tools()}
 	<!-- The status row's controls, folded into the options panel on a phone (IMM-3104): each keeps its own name. -->
 	<div class="tools" data-testid="composer-tools">
@@ -119,21 +140,21 @@
 		<div class="tool-row">
 			{#if changeable}
 				<div class="links" data-testid={reopenable(s) ? 'stopped-change' : 'session-links'}>
-					<ChangeModel {ctrl} {s} {meID} />
+					{#if !rowShown}<ChangeModel {ctrl} {s} {meID} />{/if}
 					<ChangeImage {ctrl} {s} />
 				</div>
 			{/if}
 		</div>
 		<div class="tool-row">
 			{@render goal?.()}
-			<PermissionModeControl
+			{#if !rowShown}<PermissionModeControl
 				mode={s.session.permission_mode}
 				locked={s.session.permission_mode_locked ?? false}
 				capped={s.session.permission_mode_capped ?? false}
 				title={s.session.title}
 				toggle={hasRunStatus(s.session.status)}
-				onset={ctrl.setPermissionMode} />
-			{#if oncontext}
+				onset={ctrl.setPermissionMode} />{/if}
+			{#if oncontext && !rowShown}
 				<button type="button" class="tool" data-testid="context-button" aria-haspopup="dialog" aria-expanded={contextOpen} onclick={(e) => oncontext(e.currentTarget)}>
 					{#if percent !== null}<span data-testid="context-fill"><span class="visually-hidden">Context used: </span>{percent}%{s.session.compacting ? ', compacting…' : ''}</span>{:else}Context{/if}
 				</button>
@@ -221,7 +242,7 @@
 		onaction={ctrl.sendFollowUp}
 		actionDisabled={!ctrl.canFollowUp}
 		showOptions={ctrl.followOpen || compact}
-		ring={compact ? (percent === null ? null : Math.min(percent, 100) / 100) : undefined}
+		controls={rowShown ? rowControls : undefined}
 		mentionCandidates={candidates}
 		mentionError={people?.membersError ? "Couldn't load project members" : ''}
 		bind:mentioned={ctrl.followMentions}
@@ -352,6 +373,52 @@
 		flex-wrap: wrap;
 		align-items: center;
 		gap: 0.25rem 0.5rem;
+	}
+
+	/* IMM-3314: the controls beside the field on a phone; the field folds them on focus (Composer). */
+	.row-tools {
+		display: flex;
+		align-items: center;
+		gap: 0.25rem;
+		min-width: 0;
+	}
+
+	.row-tools > :global(*) {
+		min-width: 0;
+	}
+
+	.ctx {
+		display: inline-flex;
+		flex: none;
+		align-items: center;
+		justify-content: center;
+		min-width: var(--touch, 44px);
+		min-height: var(--touch, 44px);
+		padding: 0;
+		border: none;
+		background: transparent;
+		color: inherit;
+		cursor: pointer;
+	}
+
+	.donut {
+		display: grid;
+		place-items: center;
+		width: 2.4rem;
+		height: 2.4rem;
+		border-radius: 50%;
+		background: conic-gradient(var(--accent) var(--ring), var(--divider) 0);
+		font-size: 0.6rem;
+		font-weight: 600;
+	}
+
+	.donut > span {
+		display: grid;
+		place-items: center;
+		width: calc(100% - 4px);
+		height: calc(100% - 4px);
+		border-radius: 50%;
+		background: var(--page);
 	}
 
 	.tool-row:empty {

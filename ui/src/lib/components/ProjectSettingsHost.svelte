@@ -20,6 +20,7 @@
 	import ProjectSettings from './ProjectSettings.svelte';
 	import { getProjectContext } from './projectContext';
 	import { parseMcpCallback } from '$lib/mcpCallback';
+	import { projectMenuItems } from './projectMenu';
 	import { organizationHref, projectSectionHref } from '$lib/routing';
 
 	/**
@@ -33,6 +34,8 @@
 	const project = $derived(ctx.project);
 	const access = $derived(projectAccess(ctx.me));
 	const providerPerms = $derived(providerAccess(ctx.me));
+	/** The first page this caller can open, offered when the address names one they cannot. */
+	const firstPage = $derived(projectMenuItems(project, ctx.me)[0] ?? null);
 	const orgPerms = $derived(organizationAccess(ctx.me));
 	// The MCP OAuth callback's result, while it is in the URL (IMM-2677); the page takes it out once shown.
 	const mcpCallback = $derived(parseMcpCallback(route.url.searchParams));
@@ -78,12 +81,19 @@
 		actionError = null;
 		try {
 			await patchProject(undefined, project.id, payload as PatchProjectInput);
-			await ctx.reload();
-			dirty = false;
-			saved++;
 		} catch (e) {
 			actionError = describe(e);
+			busy = false;
+			return;
+		}
+		// The change is saved: a failed refresh is its own notice, and the form is no longer unsaved.
+		dirty = false;
+		try {
+			await ctx.reload();
+		} catch {
+			actionError = 'Saved, but could not refresh the project. Reload the page to see it.';
 		} finally {
+			saved++;
 			busy = false;
 		}
 	}
@@ -95,11 +105,13 @@
 	}
 
 	// Leaving the page with a change unsaved (a menu link, Back): stop and ask.
-	beforeNavigate(({ cancel, to }) => {
-		if (!dirty || !to) return;
+	// Another site, and a reload or closing the tab ('leave'), are the browser's own prompt below, not this dialog.
+	beforeNavigate(({ cancel, to, type }) => {
+		if (!dirty || !to || type === 'leave') return;
+		if (to.url.origin !== route.url.origin) return;
 		if (to.url.pathname === route.url.pathname) return;
 		cancel();
-		pendingLeave = to.url.pathname + to.url.search;
+		pendingLeave = to.url.href;
 	});
 
 	// A reload or closing the tab with a change unsaved.
@@ -134,6 +146,8 @@
 		canManageProfiles={access.canManageProfiles(project.id, project.organization_id)}
 		canManageIntegrations={access.canManageIntegrations(project.id, project.organization_id)}
 		orgEmailHref={orgPerms.canManageEmail(project.organization_id) ? `${organizationHref({ slug: project.organization_slug })}/email` : null}
+		firstHref={firstPage ? projectSectionHref(project, firstPage.key) : null}
+		firstLabel={firstPage?.label ?? ''}
 		{mcpCallback}
 		onMcpCallbackHandled={() => void goto(projectSectionHref(project, 'mcp'), { replaceState: true })}
 	/>
