@@ -52,6 +52,7 @@ func (m *memConvDB) ListActivity(_ context.Context, a sqlc.ListActivityParams) (
 			(a.Model.Valid && c.Model != a.Model.String) ||
 			(a.UpdatedSince.Valid && c.UpdatedAt.Time.Before(a.UpdatedSince.Time)) ||
 			(a.Dismissed.Valid && a.Dismissed.Bool != m.dismissedLocked(c)) ||
+			(!a.IncludeArchived && m.archivedLocked(c.ID)) || (!a.IncludeHidden && m.hiddenLocked(a.Viewer, c.ID)) ||
 			(a.Mine && !m.joinedLocked(a.Viewer, c.ID)) {
 			continue
 		}
@@ -171,7 +172,8 @@ func (m *memConvDB) ListOpenActivity(ctx context.Context, a sqlc.ListOpenActivit
 	rows, err := m.ListActivity(ctx, sqlc.ListActivityParams{Statuses: []string{SessionRunning, SessionQueued, SessionIdle}, Viewer: a.Viewer,
 		AllProjects: a.AllProjects, ReadableOrganizationIds: a.ReadableOrganizationIds, ReadableProjectIds: a.ReadableProjectIds,
 		OrganizationID: a.OrganizationID, ProjectID: a.ProjectID, SessionID: a.SessionID, Model: a.Model,
-		UpdatedSince: a.UpdatedSince, Mine: a.Mine, RowOffset: 0, RowLimit: math.MaxInt32})
+		UpdatedSince: a.UpdatedSince, Mine: a.Mine, RowOffset: 0, RowLimit: math.MaxInt32,
+		IncludeArchived: a.IncludeArchived, IncludeHidden: a.IncludeHidden})
 	// What the handler asked for is recorded, not this unpaged read.
 	m.mu.Lock()
 	m.activity[len(m.activity)-1].RowOffset, m.activity[len(m.activity)-1].RowLimit = a.RowOffset, a.RowLimit
@@ -215,7 +217,8 @@ func (m *memConvDB) ListRunningActivity(ctx context.Context, a sqlc.ListRunningA
 	rows, err := m.ListActivity(ctx, sqlc.ListActivityParams{Statuses: []string{SessionRunning, SessionQueued}, Viewer: a.Viewer,
 		AllProjects: a.AllProjects, ReadableOrganizationIds: a.ReadableOrganizationIds, ReadableProjectIds: a.ReadableProjectIds,
 		OrganizationID: a.OrganizationID, ProjectID: a.ProjectID, SessionID: a.SessionID, Model: a.Model,
-		UpdatedSince: a.UpdatedSince, Mine: a.Mine, RowOffset: a.RowOffset, RowLimit: a.RowLimit})
+		UpdatedSince: a.UpdatedSince, Mine: a.Mine, RowOffset: a.RowOffset, RowLimit: a.RowLimit,
+		IncludeArchived: a.IncludeArchived, IncludeHidden: a.IncludeHidden})
 	out := make([]sqlc.ListRunningActivityRow, len(rows))
 	for i, r := range rows {
 		out[i] = sqlc.ListRunningActivityRow(r)

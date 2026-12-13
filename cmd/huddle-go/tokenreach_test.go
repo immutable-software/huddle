@@ -269,8 +269,8 @@ func TestTokenReachOverTheRealRouter(t *testing.T) {
 		}
 		// The organization's run list (IMM-3304) is for signed-in people: no token reaches it.
 		must(tok.name, "list-organization-workflow-runs", false)
-		// Run pins (IMM-3299) are a person's: no token reaches them, a personal one included.
-		for _, op := range []string{"pin-workflow-run", "unpin-workflow-run"} {
+		// Run pins (IMM-3299), hides and archives (IMM-3326) are a person's: no token reaches them, a personal one included.
+		for _, op := range []string{"pin-workflow-run", "unpin-workflow-run", "hide-workflow-run", "unhide-workflow-run", "archive-workflow-run", "unarchive-workflow-run"} {
 			must(tok.name, op, false)
 		}
 	}

@@ -213,6 +213,7 @@ func (a *SessionAPI) Activity(ctx context.Context, in *ListActivityInput) (*List
 	if in.Dismissed != "" {
 		params.Dismissed = pgtype.Bool{Bool: in.Dismissed == "true", Valid: true}
 	}
+	params.IncludeArchived, params.IncludeHidden = in.Archived, in.Hidden
 	rows, err := a.listActivity(ctx, params)
 	if err != nil {
 		return nil, a.internal(ctx, "list activity", err)
@@ -277,7 +278,17 @@ func (a *SessionAPI) Activity(ctx context.Context, in *ListActivityInput) (*List
 		if err != nil {
 			return nil, a.internal(ctx, "read pins", err)
 		}
+		hiddenSessions, err := a.hiddenIDs(ctx, ids)
+		if err != nil {
+			return nil, a.internal(ctx, "read hides", err)
+		}
+		archivedSessions, err := a.archivedIDs(ctx, ids)
+		if err != nil {
+			return nil, a.internal(ctx, "read archives", err)
+		}
 		for i := range out.Body.Sessions {
+			out.Body.Sessions[i].Hidden = hiddenSessions[out.Body.Sessions[i].ID]
+			out.Body.Sessions[i].Archived = archivedSessions[out.Body.Sessions[i].ID]
 			out.Body.Sessions[i].Pinned = pinnedSessions[out.Body.Sessions[i].ID]
 			if run := out.Body.Sessions[i].WorkflowRun; run != nil {
 				run.Pinned = pinnedRuns[run.RunID]
@@ -314,7 +325,7 @@ func (a *SessionAPI) Activity(ctx context.Context, in *ListActivityInput) (*List
 func (a *SessionAPI) activityStateCounts(ctx context.Context, p sqlc.ListActivityParams) (*ActivityStateCounts, error) {
 	rows, err := a.q.CountActivityByStatus(ctx, sqlc.CountActivityByStatusParams{
 		Viewer: p.Viewer, AllProjects: p.AllProjects, ReadableOrganizationIds: p.ReadableOrganizationIds, ReadableProjectIds: p.ReadableProjectIds,
-		OrganizationID: p.OrganizationID, ProjectID: p.ProjectID, Model: p.Model, UpdatedSince: p.UpdatedSince, Mine: p.Mine, Dismissed: p.Dismissed,
+		OrganizationID: p.OrganizationID, ProjectID: p.ProjectID, Model: p.Model, UpdatedSince: p.UpdatedSince, Mine: p.Mine, Dismissed: p.Dismissed, IncludeArchived: p.IncludeArchived, IncludeHidden: p.IncludeHidden,
 	})
 	if err != nil {
 		return nil, err
@@ -339,7 +350,7 @@ func (a *SessionAPI) activityStateCounts(ctx context.Context, p sqlc.ListActivit
 	}
 	live, err := a.q.ListLiveActivityIDs(ctx, sqlc.ListLiveActivityIDsParams{
 		Viewer: p.Viewer, AllProjects: p.AllProjects, ReadableOrganizationIds: p.ReadableOrganizationIds, ReadableProjectIds: p.ReadableProjectIds,
-		OrganizationID: p.OrganizationID, ProjectID: p.ProjectID, Model: p.Model, UpdatedSince: p.UpdatedSince, Mine: p.Mine, Dismissed: p.Dismissed,
+		OrganizationID: p.OrganizationID, ProjectID: p.ProjectID, Model: p.Model, UpdatedSince: p.UpdatedSince, Mine: p.Mine, Dismissed: p.Dismissed, IncludeArchived: p.IncludeArchived, IncludeHidden: p.IncludeHidden,
 	})
 	if err != nil {
 		return nil, err
@@ -432,6 +443,7 @@ func (a *SessionAPI) listActivity(ctx context.Context, p sqlc.ListActivityParams
 			Viewer: p.Viewer, AllProjects: p.AllProjects, ReadableOrganizationIds: p.ReadableOrganizationIds, ReadableProjectIds: p.ReadableProjectIds,
 			OrganizationID: p.OrganizationID, ProjectID: p.ProjectID, SessionID: p.SessionID, Model: p.Model, Mine: p.Mine,
 			UpdatedSince: p.UpdatedSince, RowOffset: p.RowOffset, RowLimit: p.RowLimit,
+			IncludeArchived: p.IncludeArchived, IncludeHidden: p.IncludeHidden,
 		})
 		if err != nil {
 			return nil, err
@@ -446,6 +458,7 @@ func (a *SessionAPI) listActivity(ctx context.Context, p sqlc.ListActivityParams
 			Viewer: p.Viewer, AllProjects: p.AllProjects, ReadableOrganizationIds: p.ReadableOrganizationIds, ReadableProjectIds: p.ReadableProjectIds,
 			OrganizationID: p.OrganizationID, ProjectID: p.ProjectID, SessionID: p.SessionID, Model: p.Model, Mine: p.Mine,
 			UpdatedSince: p.UpdatedSince, RowOffset: p.RowOffset, RowLimit: p.RowLimit,
+			IncludeArchived: p.IncludeArchived, IncludeHidden: p.IncludeHidden,
 		})
 		if err != nil {
 			return nil, err
@@ -923,6 +936,8 @@ type ActivitySession struct {
 	ParticipantIDs       []string            `json:"participant_ids,omitempty" required:"false" nullable:"false" doc:"IMM-3303. The ids of the people who joined the session, its owner first, at most 5, as on the session read. Absent when the starter is the only one."`
 	Depth                int                 `json:"depth,omitempty" required:"false" doc:"IMM-2652. How many parents are above this session: absent (0) on a root, 1 on a child of a root, 2 on its child."`
 	Labels               []SessionLabel      `json:"labels,omitempty" required:"false" nullable:"false" doc:"IMM-3302. The project's labels on the session, by name (ignoring case), as on the project listing. Absent when the session has none."`
+	Hidden               bool                `json:"hidden,omitempty" required:"false" doc:"Absent unless true (IMM-3326). Whether the caller hid this session (PUT .../hide). Personal. Only true when the listing asked for hidden=true."`
+	Archived             bool                `json:"archived,omitempty" required:"false" doc:"Absent unless true (IMM-3326). Whether a project owner archived this session (PUT .../archive). Only true when the listing asked for archived=true."`
 	Pinned               bool                `json:"pinned,omitempty" required:"false" doc:"Absent unless true (IMM-3300). Whether the caller pinned this session (PUT .../pin). Personal: another person's pins never show; a token never has one."`
 }
 
@@ -948,6 +963,8 @@ type ListActivityInput struct {
 	Mine           bool      `query:"mine" doc:"Only the caller's own sessions (IMM-2606): the ones they started and the ones they joined as a participant. A session a project token started is never the caller's, and one they were invited to and have not joined is not yet. The filter is in SQL, so a page is a page of them. Default false: every session of the projects the caller reads."`
 	UpdatedSince   time.Time `query:"updated_since" doc:"Only sessions whose updated_at is at or after this time."`
 	Dismissed      string    `query:"dismissed" enum:"true,false" doc:"IMM-2618. false lists only sessions a person has not moved to History: with failed and interrupted among the statuses, the Sessions dashboard's active list. true lists only the ones they moved (POST .../dismiss). Absent lists both. Only a failed or interrupted session can be dismissed, and a dismissal ends when its status next changes."`
+	Archived       bool      `query:"archived" doc:"IMM-3326. true also lists the sessions a project owner archived (each has archived: true) and counts them. Default false: an archived session is left out for everyone."`
+	Hidden         bool      `query:"hidden" doc:"IMM-3326. true also lists the sessions the caller hid (each has hidden: true) and counts them. Default false: a hidden session is left out for the caller only."`
 	Counts         bool      `query:"counts" doc:"IMM-2947. true adds counts to the answer: how many sessions the caller reads are in each state, under every filter above except status, session_id, limit and offset, so a state's count is the size of the list that state would show. Default false: no counts, and no extra read."`
 	Limit          int32     `query:"limit" default:"50" minimum:"1" maximum:"200"`
 	Offset         int32     `query:"offset" default:"0" minimum:"0"`

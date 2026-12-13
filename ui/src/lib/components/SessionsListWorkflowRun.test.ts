@@ -21,6 +21,8 @@ const run = (id: string, o: Partial<OrganizationWorkflowRun> = {}): Organization
 	started_at: '2026-12-13T10:00:00Z',
 	last_activity_at: '2026-12-13T10:30:00Z',
 	pinned: false,
+	hidden: false,
+	archived: false,
 	...o
 });
 const detail = (): WorkflowRunDetail =>

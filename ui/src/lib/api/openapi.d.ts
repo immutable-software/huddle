@@ -2900,6 +2900,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{projectID}/conversations/{conversationID}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Archive a conversation for everyone
+         * @deprecated
+         * @description IMM-3326. Replaces Delete in the UI. An archived conversation leaves every list (GET .../conversations and GET /activity, with its counts) for everybody until it is unarchived; those lists show it again with archived=true, each with `archived`. GET .../conversations/{id} still reads it, and archiving does not stop a running conversation. Idempotent: archiving an archived conversation keeps the first archive. 200 with {"archived": true}. Needs AgentConversations: Delete in the project (a Project Manager and every role above one, the owners of the project; a Contributor answers 403). A project token answers 403: an archive is a person's.
+         */
+        put: operations["archive-conversation"];
+        post?: never;
+        /**
+         * Unarchive a conversation
+         * @deprecated
+         * @description IMM-3326. Brings an archived conversation back into every list. Idempotent. 200 with {"archived": false}. Same permission and refusals as PUT.
+         */
+        delete: operations["unarchive-conversation"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{projectID}/conversations/{conversationID}/cancel-turn": {
         parameters: {
             query?: never;
@@ -3072,6 +3098,32 @@ export interface paths {
          */
         post: operations["reject-conversation-goal-proposal"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectID}/conversations/{conversationID}/hide": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Hide a conversation for the caller
+         * @deprecated
+         * @description IMM-3326. Replaces Delete in the UI. A hide is the caller's own and private: the conversation leaves the caller's lists (GET .../conversations and GET /activity) and nobody else's, and DELETE brings it back. Those lists show it again with hidden=true, each with `hidden`. Idempotent. 200 with {"hidden": true}. Needs AgentConversations: Read in the project (a ReadOwn caller only for its own conversations; another's, or one of another project, answers 404). A project token answers 403: a hide is a person's. Not the dismissal of failed sessions (POST .../dismiss), which is shared.
+         */
+        put: operations["hide-conversation"];
+        post?: never;
+        /**
+         * Unhide a conversation for the caller
+         * @deprecated
+         * @description IMM-3326. Removes the caller's own hide. Idempotent: a conversation that is not hidden answers the same. 200 with {"hidden": false}. Same permission and refusals as PUT.
+         */
+        delete: operations["unhide-conversation"];
         options?: never;
         head?: never;
         patch?: never;
@@ -4890,6 +4942,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{projectID}/sessions/{sessionID}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Archive a session for everyone
+         * @description The /sessions form of archive-conversation, which is deprecated: the same route and permission, with session where its JSON says conversation (sessionID in the path; session, sessions and undelivered_sessions in the body; `event: session` on the state stream). IMM-3326. Replaces Delete in the UI. An archived conversation leaves every list (GET .../conversations and GET /activity, with its counts) for everybody until it is unarchived; those lists show it again with archived=true, each with `archived`. GET .../conversations/{id} still reads it, and archiving does not stop a running conversation. Idempotent: archiving an archived conversation keeps the first archive. 200 with {"archived": true}. Needs AgentConversations: Delete in the project (a Project Manager and every role above one, the owners of the project; a Contributor answers 403). A project token answers 403: an archive is a person's.
+         */
+        put: operations["archive-session"];
+        post?: never;
+        /**
+         * Unarchive a session
+         * @description The /sessions form of unarchive-conversation, which is deprecated: the same route and permission, with session where its JSON says conversation (sessionID in the path; session, sessions and undelivered_sessions in the body; `event: session` on the state stream). IMM-3326. Brings an archived conversation back into every list. Idempotent. 200 with {"archived": false}. Same permission and refusals as PUT.
+         */
+        delete: operations["unarchive-session"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{projectID}/sessions/{sessionID}/cancel-turn": {
         parameters: {
             query?: never;
@@ -5053,6 +5129,30 @@ export interface paths {
          */
         post: operations["reject-session-goal-proposal"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectID}/sessions/{sessionID}/hide": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Hide a session for the caller
+         * @description The /sessions form of hide-conversation, which is deprecated: the same route and permission, with session where its JSON says conversation (sessionID in the path; session, sessions and undelivered_sessions in the body; `event: session` on the state stream). IMM-3326. Replaces Delete in the UI. A hide is the caller's own and private: the conversation leaves the caller's lists (GET .../conversations and GET /activity) and nobody else's, and DELETE brings it back. Those lists show it again with hidden=true, each with `hidden`. Idempotent. 200 with {"hidden": true}. Needs AgentConversations: Read in the project (a ReadOwn caller only for its own conversations; another's, or one of another project, answers 404). A project token answers 403: a hide is a person's. Not the dismissal of failed sessions (POST .../dismiss), which is shared.
+         */
+        put: operations["hide-session"];
+        post?: never;
+        /**
+         * Unhide a session for the caller
+         * @description The /sessions form of unhide-conversation, which is deprecated: the same route and permission, with session where its JSON says conversation (sessionID in the path; session, sessions and undelivered_sessions in the body; `event: session` on the state stream). IMM-3326. Removes the caller's own hide. Idempotent: a conversation that is not hidden answers the same. 200 with {"hidden": false}. Same permission and refusals as PUT.
+         */
+        delete: operations["unhide-session"];
         options?: never;
         head?: never;
         patch?: never;
@@ -5730,6 +5830,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{projectID}/workflow-runs/{runID}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Archive a workflow run for everyone
+         * @description IMM-3326. An archived run leaves every run list (the project's and the organization's) for everybody until it is unarchived; the lists show it again with archived=true, each with `archived`. It is still read by id, and archiving does not stop a run in flight. Idempotent: archiving an archived run keeps the first archive. 200 with {"archived": true}. 404 for a run of another project. Needs AgentConversations: Delete in the project (a Project Manager and every role above one, the owners of the project; a Contributor answers 403, as it does for deleting a session). Every project, organization and install token answers 403: an archive is a person's.
+         */
+        put: operations["archive-workflow-run"];
+        post?: never;
+        /**
+         * Unarchive a workflow run
+         * @description IMM-3326. Brings an archived run back into every list. Idempotent. 200 with {"archived": false}. Same permission and refusals as PUT.
+         */
+        delete: operations["unarchive-workflow-run"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{projectID}/workflow-runs/{runID}/cancel": {
         parameters: {
             query?: never;
@@ -5745,6 +5869,30 @@ export interface paths {
          */
         post: operations["cancel-workflow-run"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectID}/workflow-runs/{runID}/hide": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Hide a workflow run for the caller
+         * @description IMM-3326. A hide is the caller's own and private: the run leaves the caller's run lists and nobody else's, and DELETE brings it back. The lists show hidden runs again with hidden=true, each with `hidden`. Idempotent. 200 with {"hidden": true}. 404 for a run of another project. Every project, organization and install token answers 403, and a personal token is not let onto this route: a hide is a person's. Needs WorkflowRuns: Read in the project (every member: a Contributor and above); every project, organization and install token is refused (a personal token with run_workflows is not, and is decided as its user).
+         */
+        put: operations["hide-workflow-run"];
+        post?: never;
+        /**
+         * Unhide a workflow run for the caller
+         * @description IMM-3326. Removes the caller's own hide. Idempotent: a run that is not hidden answers the same. 200 with {"hidden": false}. Same permission and refusals as PUT.
+         */
+        delete: operations["unhide-workflow-run"];
         options?: never;
         head?: never;
         patch?: never;
@@ -5938,6 +6086,8 @@ export interface components {
             slug: string;
         };
         ActivitySession: {
+            /** @description Absent unless true (IMM-3326). Whether a project owner archived this session (PUT .../archive). Only true when the listing asked for archived=true. */
+            archived?: boolean;
             /** @description An unanswered permission prompt or question is open anywhere in the agent tree, the root agent or any sub-agent: what a Waiting filter should look for. Never while lost. */
             attention: boolean;
             /** @description IMM-2926. The root agent's live background tasks: shell commands, monitors, workflows and background sub-agents, with a kind each. Absent when none is live and while the session is lost, stopping or not in flight on this server. A session that is idle with some is waiting on them: the UI says so and sorts it with the working sessions. sub_agents still lists sub-agents only; a shell task is no openable session. */
@@ -5955,6 +6105,8 @@ export interface components {
             depth?: number;
             /** @description While waiting, what the root agent waits for: its earliest open request's tool and command (Bash: go test ./...), its tool and input, or a question's text. For a failed session, the first error its summary recorded that is not a note about storage. Empty otherwise. At most 500 characters, with the conversation's credential redacted. */
             detail: string;
+            /** @description Absent unless true (IMM-3326). Whether the caller hid this session (PUT .../hide). Personal. Only true when the listing asked for hidden=true. */
+            hidden?: boolean;
             /**
              * Format: uuid
              * @description The conversation's id.
@@ -6485,6 +6637,8 @@ export interface components {
             expires_in: number;
         };
         Conversation: {
+            /** @description Absent unless true (IMM-3326). Whether a project owner archived this session (PUT .../archive). On the session read, and on the list when it was asked for archived=true. Archiving does not stop a running session. */
+            archived?: boolean;
             /** @description The git branch the session's workspace is on, as its harness last reported it (IMM-2952, at start, on a workspace change and after each tool call). Absent when it has none or has not reported: not a repository, a repository with no commit yet, a detached HEAD, a harness that does not report one, or a session that never started. A dispatched child reports its own worktree's branch (huddle/<id>). Never a ref other than a local branch; at most 255 bytes. The same value on the project listing, the session read and the Activity listing. */
             branch?: string;
             /** @description Absent unless true: a compaction asked for with POST .../compact is running (IMM-2455). Messages sent meanwhile wait and go once it is over. On the session read only. */
@@ -6503,6 +6657,8 @@ export interface components {
             harness: string;
             /** @description The harness CLI image the session's first launch injected into its catalog image (IMM-3087, IMM-3112, digest-pinned); every resume injects the same one. Absent for a session on the stock image, which carries its own harness. On the session read only. */
             harness_cli_image?: string;
+            /** @description Absent unless true (IMM-3326). Whether the caller hid this session (PUT .../hide). Personal: another person's hides never show. On the session read, and on the list when it was asked for hidden=true. */
+            hidden?: boolean;
             /** Format: uuid */
             id: string;
             /**
@@ -8533,6 +8689,10 @@ export interface components {
             token: components["schemas"]["OrganizationToken"];
         };
         OrganizationWorkflowRun: {
+            /** @description Whether a project owner archived this run (PUT .../archive). True only when the list was asked for archived=true. */
+            archived: boolean;
+            /** @description Whether the caller hid this run (PUT .../hide). Personal. True only when the list was asked for hidden=true. */
+            hidden: boolean;
             /**
              * Format: date-time
              * @description The latest change of the run or of its current step.
@@ -9855,6 +10015,10 @@ export interface components {
             /** @description Absent unless true: the request repeated an earlier message's idempotency_key, so this is that message as it is now, and nothing was sent. */
             replayed?: boolean;
         };
+        SessionArchiveOutputBody: {
+            /** @description Whether the session is archived after the call: true for PUT, false for DELETE. */
+            archived: boolean;
+        };
         SessionGoal: {
             /** @description Free text that says when the objective is done. May be empty. */
             criteria: string;
@@ -9882,6 +10046,10 @@ export interface components {
             goal: components["schemas"]["SessionGoal"];
             /** @description The goal an agent proposed that no person has decided yet, or null (IMM-3060). It changes nothing until approved. */
             proposal: components["schemas"]["GoalProposal"];
+        };
+        SessionHideOutputBody: {
+            /** @description Whether the caller has the session hidden after the call: true for PUT, false for DELETE. */
+            hidden: boolean;
         };
         SessionInvitation: {
             /** Format: uuid */
@@ -10701,6 +10869,8 @@ export interface components {
             workflow: components["schemas"]["Workflow"];
         };
         WorkflowRun: {
+            /** @description Whether a project owner archived this run (PUT .../archive). An archived run is left out of every run list unless the list asks for archived=true, and is still read by id. Archiving does not stop a run in flight. */
+            archived: boolean;
             /** @description The OIDC subject of the person who cancelled it. */
             cancelled_by?: string;
             /** Format: date-time */
@@ -10717,6 +10887,8 @@ export interface components {
              * @description When it reached a final status.
              */
             finished_at?: string;
+            /** @description Whether the caller hid this run (PUT .../hide). Personal: another person's hides never show. Set on the run list and the run read, where it is true only when the list was asked to include hidden runs (hidden=true); false elsewhere. */
+            hidden: boolean;
             /** Format: uuid */
             id: string;
             /** @description The values the person gave, by input name. */
@@ -10781,6 +10953,10 @@ export interface components {
             /** @description The workflow's name when the run started. */
             workflow_name: string;
         };
+        WorkflowRunArchiveOutputBody: {
+            /** @description Whether the run is archived after the call: true for PUT, false for DELETE. */
+            archived: boolean;
+        };
         WorkflowRunChild: {
             /** Format: date-time */
             created_at: string;
@@ -10815,6 +10991,8 @@ export interface components {
             workflow_name: string;
         };
         WorkflowRunDetail: {
+            /** @description Whether a project owner archived this run (PUT .../archive). An archived run is left out of every run list unless the list asks for archived=true, and is still read by id. Archiving does not stop a run in flight. */
+            archived: boolean;
             /** @description The OIDC subject of the person who cancelled it. */
             cancelled_by?: string;
             /** @description The runs this run's sub-workflow steps started, in the order they began; empty when none. */
@@ -10833,6 +11011,8 @@ export interface components {
              * @description When it reached a final status.
              */
             finished_at?: string;
+            /** @description Whether the caller hid this run (PUT .../hide). Personal: another person's hides never show. Set on the run list and the run read, where it is true only when the list was asked to include hidden runs (hidden=true); false elsewhere. */
+            hidden: boolean;
             /** Format: uuid */
             id: string;
             /** @description The values the person gave, by input name. */
@@ -10901,6 +11081,10 @@ export interface components {
             workflow_id?: string;
             /** @description The workflow's name when the run started. */
             workflow_name: string;
+        };
+        WorkflowRunHideOutputBody: {
+            /** @description Whether the caller has the run hidden after the call: true for PUT, false for DELETE. */
+            hidden: boolean;
         };
         WorkflowRunOutputBody: {
             run: components["schemas"]["WorkflowRunDetail"];
@@ -11200,6 +11384,10 @@ export interface operations {
                 updated_since?: string;
                 /** @description IMM-2618. false lists only sessions a person has not moved to History: with failed and interrupted among the statuses, the Sessions dashboard's active list. true lists only the ones they moved (POST .../dismiss). Absent lists both. Only a failed or interrupted session can be dismissed, and a dismissal ends when its status next changes. */
                 dismissed?: "true" | "false";
+                /** @description IMM-3326. true also lists the sessions a project owner archived (each has archived: true) and counts them. Default false: an archived session is left out for everyone. */
+                archived?: boolean;
+                /** @description IMM-3326. true also lists the sessions the caller hid (each has hidden: true) and counts them. Default false: a hidden session is left out for the caller only. */
+                hidden?: boolean;
                 /** @description IMM-2947. true adds counts to the answer: how many sessions the caller reads are in each state, under every filter above except status, session_id, limit and offset, so a state's count is the size of the list that state would show. Default false: no counts, and no extra read. */
                 counts?: boolean;
                 limit?: number;
@@ -17832,6 +18020,10 @@ export interface operations {
                 top_level?: boolean;
                 /** @description Only the caller's own sessions (IMM-2606): the ones they started and the ones they joined. Filtered in SQL before the page is cut. A project token is refused with 422: a token is never a participant. Default false. */
                 mine?: boolean;
+                /** @description IMM-3326. true also lists the sessions a project owner archived (each has archived: true). Default false: an archived session is left out for everyone. */
+                archived?: boolean;
+                /** @description IMM-3326. true also lists the sessions the caller hid (each has hidden: true). Default false: a hidden session is left out for the caller only. */
+                hidden?: boolean;
                 /** @description The next_cursor of the previous page, to continue after its last row. Omit for the first page. Opaque; a value this list did not return is a 422. A row whose updated_at moves while it sits on a later page can be skipped by the walk (never repeated); a non-zero offset with cursor is a 422. */
                 cursor?: string;
             };
@@ -18091,6 +18283,80 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DismissAgentOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "archive-conversation": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The organization a project slug in the path is resolved in, by id or slug. Without it, a project token's own organization, else the signed-in caller's only one (400 when there is more than one). A project id works without it; an id outside the named organization is not found. A project token should not send it. */
+                "Huddle-Organization"?: string;
+            };
+            path: {
+                /** @description The project's id or its slug. */
+                projectID: string;
+                /** @description Session id. */
+                conversationID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionArchiveOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "unarchive-conversation": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The organization a project slug in the path is resolved in, by id or slug. Without it, a project token's own organization, else the signed-in caller's only one (400 when there is more than one). A project id works without it; an id outside the named organization is not found. A project token should not send it. */
+                "Huddle-Organization"?: string;
+            };
+            path: {
+                /** @description The project's id or its slug. */
+                projectID: string;
+                /** @description Session id. */
+                conversationID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionArchiveOutputBody"];
                 };
             };
             /** @description Error */
@@ -18493,6 +18759,80 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SessionGoalOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "hide-conversation": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The organization a project slug in the path is resolved in, by id or slug. Without it, a project token's own organization, else the signed-in caller's only one (400 when there is more than one). A project id works without it; an id outside the named organization is not found. A project token should not send it. */
+                "Huddle-Organization"?: string;
+            };
+            path: {
+                /** @description The project's id or its slug. */
+                projectID: string;
+                /** @description Session id. */
+                conversationID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionHideOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "unhide-conversation": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The organization a project slug in the path is resolved in, by id or slug. Without it, a project token's own organization, else the signed-in caller's only one (400 when there is more than one). A project id works without it; an id outside the named organization is not found. A project token should not send it. */
+                "Huddle-Organization"?: string;
+            };
+            path: {
+                /** @description The project's id or its slug. */
+                projectID: string;
+                /** @description Session id. */
+                conversationID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionHideOutputBody"];
                 };
             };
             /** @description Error */
@@ -22847,6 +23187,10 @@ export interface operations {
                 top_level?: boolean;
                 /** @description Only the caller's own sessions (IMM-2606): the ones they started and the ones they joined. Filtered in SQL before the page is cut. A project token is refused with 422: a token is never a participant. Default false. */
                 mine?: boolean;
+                /** @description IMM-3326. true also lists the sessions a project owner archived (each has archived: true). Default false: an archived session is left out for everyone. */
+                archived?: boolean;
+                /** @description IMM-3326. true also lists the sessions the caller hid (each has hidden: true). Default false: a hidden session is left out for the caller only. */
+                hidden?: boolean;
                 /** @description The next_cursor of the previous page, to continue after its last row. Omit for the first page. Opaque; a value this list did not return is a 422. A row whose updated_at moves while it sits on a later page can be skipped by the walk (never repeated); a non-zero offset with cursor is a 422. */
                 cursor?: string;
             };
@@ -23106,6 +23450,80 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DismissAgentOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "archive-session": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The organization a project slug in the path is resolved in, by id or slug. Without it, a project token's own organization, else the signed-in caller's only one (400 when there is more than one). A project id works without it; an id outside the named organization is not found. A project token should not send it. */
+                "Huddle-Organization"?: string;
+            };
+            path: {
+                /** @description The project's id or its slug. */
+                projectID: string;
+                /** @description Session id. */
+                sessionID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionArchiveOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "unarchive-session": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The organization a project slug in the path is resolved in, by id or slug. Without it, a project token's own organization, else the signed-in caller's only one (400 when there is more than one). A project id works without it; an id outside the named organization is not found. A project token should not send it. */
+                "Huddle-Organization"?: string;
+            };
+            path: {
+                /** @description The project's id or its slug. */
+                projectID: string;
+                /** @description Session id. */
+                sessionID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionArchiveOutputBody"];
                 };
             };
             /** @description Error */
@@ -23508,6 +23926,80 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SessionGoalOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "hide-session": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The organization a project slug in the path is resolved in, by id or slug. Without it, a project token's own organization, else the signed-in caller's only one (400 when there is more than one). A project id works without it; an id outside the named organization is not found. A project token should not send it. */
+                "Huddle-Organization"?: string;
+            };
+            path: {
+                /** @description The project's id or its slug. */
+                projectID: string;
+                /** @description Session id. */
+                sessionID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionHideOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "unhide-session": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The organization a project slug in the path is resolved in, by id or slug. Without it, a project token's own organization, else the signed-in caller's only one (400 when there is more than one). A project id works without it; an id outside the named organization is not found. A project token should not send it. */
+                "Huddle-Organization"?: string;
+            };
+            path: {
+                /** @description The project's id or its slug. */
+                projectID: string;
+                /** @description Session id. */
+                sessionID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionHideOutputBody"];
                 };
             };
             /** @description Error */
@@ -24970,6 +25462,10 @@ export interface operations {
                 status?: ("pending" | "running" | "waiting" | "finished" | "failed" | "cancelled")[] | null;
                 /** @description Only the runs started by this person: the exact OIDC subject, as started_by of a run. */
                 started_by?: string;
+                /** @description IMM-3326. true also lists the runs a project owner archived (each has archived: true). Default false: they are left out for everyone. */
+                archived?: boolean;
+                /** @description IMM-3326. true also lists the runs the caller hid (each has hidden: true). Default false: they are left out for the caller only. */
+                hidden?: boolean;
                 /** @description At most this many runs, newest first. */
                 limit?: number;
                 /** @description The next_before of the previous page: only runs older than it. An opaque value; 422 if it is not one this API returned. */
@@ -25083,6 +25579,80 @@ export interface operations {
             };
         };
     };
+    "archive-workflow-run": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The organization a project slug in the path is resolved in, by id or slug. Without it, a project token's own organization, else the signed-in caller's only one (400 when there is more than one). A project id works without it; an id outside the named organization is not found. A project token should not send it. */
+                "Huddle-Organization"?: string;
+            };
+            path: {
+                /** @description The project's id or its slug. */
+                projectID: string;
+                /** @description The run's id. */
+                runID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowRunArchiveOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "unarchive-workflow-run": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The organization a project slug in the path is resolved in, by id or slug. Without it, a project token's own organization, else the signed-in caller's only one (400 when there is more than one). A project id works without it; an id outside the named organization is not found. A project token should not send it. */
+                "Huddle-Organization"?: string;
+            };
+            path: {
+                /** @description The project's id or its slug. */
+                projectID: string;
+                /** @description The run's id. */
+                runID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowRunArchiveOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "cancel-workflow-run": {
         parameters: {
             query?: never;
@@ -25107,6 +25677,80 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WorkflowRunOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "hide-workflow-run": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The organization a project slug in the path is resolved in, by id or slug. Without it, a project token's own organization, else the signed-in caller's only one (400 when there is more than one). A project id works without it; an id outside the named organization is not found. A project token should not send it. */
+                "Huddle-Organization"?: string;
+            };
+            path: {
+                /** @description The project's id or its slug. */
+                projectID: string;
+                /** @description The run's id. */
+                runID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowRunHideOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "unhide-workflow-run": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The organization a project slug in the path is resolved in, by id or slug. Without it, a project token's own organization, else the signed-in caller's only one (400 when there is more than one). A project id works without it; an id outside the named organization is not found. A project token should not send it. */
+                "Huddle-Organization"?: string;
+            };
+            path: {
+                /** @description The project's id or its slug. */
+                projectID: string;
+                /** @description The run's id. */
+                runID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowRunHideOutputBody"];
                 };
             };
             /** @description Error */
@@ -25384,6 +26028,10 @@ export interface operations {
                 limit?: number;
                 /** @description The next_cursor of the previous page: only runs with older activity. An opaque value; 422 if it is not one this API returned. */
                 cursor?: string;
+                /** @description IMM-3326. true also lists the runs a project owner archived (each has archived: true). Default false: they are left out for everyone. */
+                archived?: boolean;
+                /** @description IMM-3326. true also lists the runs the caller hid (each has hidden: true). Default false: they are left out for the caller only. */
+                hidden?: boolean;
             };
             header?: never;
             path?: never;

@@ -22,6 +22,8 @@ type OrganizationWorkflowRunsInput struct {
 	State        string `query:"state" required:"false" enum:"pending,running,waiting,finished,failed,cancelled" doc:"Only the runs in this state."`
 	Limit        int    `query:"limit" required:"false" minimum:"1" maximum:"200" default:"50" doc:"At most this many runs, most recent activity first."`
 	Cursor       string `query:"cursor" required:"false" doc:"The next_cursor of the previous page: only runs with older activity. An opaque value; 422 if it is not one this API returned."`
+	Archived     bool   `query:"archived" required:"false" doc:"IMM-3326. true also lists the runs a project owner archived (each has archived: true). Default false: they are left out for everyone."`
+	Hidden       bool   `query:"hidden" required:"false" doc:"IMM-3326. true also lists the runs the caller hid (each has hidden: true). Default false: they are left out for the caller only."`
 }
 
 // OrganizationWorkflowRun is one row of the organization's run list: the run
@@ -38,6 +40,8 @@ type OrganizationWorkflowRun struct {
 	StartedAt      time.Time `json:"started_at" doc:"When the run was stored."`
 	LastActivityAt time.Time `json:"last_activity_at" doc:"The latest change of the run or of its current step."`
 	Pinned         bool      `json:"pinned" doc:"Whether the caller pinned this run (PUT .../pin). Personal: another person's pins never show."`
+	Hidden         bool      `json:"hidden" doc:"Whether the caller hid this run (PUT .../hide). Personal. True only when the list was asked for hidden=true."`
+	Archived       bool      `json:"archived" doc:"Whether a project owner archived this run (PUT .../archive). True only when the list was asked for archived=true."`
 }
 
 // OrganizationWorkflowRunsOutput is a page of the organization's runs.
@@ -71,7 +75,7 @@ func (a *WorkflowRunAPI) ListOrganizationRuns(ctx context.Context, in *Organizat
 	} else if limit > maxRunListLimit {
 		limit = maxRunListLimit
 	}
-	p := sqlc.ListOrganizationWorkflowRunsParams{RowLimit: int32(limit) + 1}
+	p := sqlc.ListOrganizationWorkflowRunsParams{RowLimit: int32(limit) + 1, IncludeArchived: in.Archived, IncludeHidden: in.Hidden, Viewer: runViewer(ctx)}
 	if in.State != "" {
 		p.Status = pgtype.Text{String: in.State, Valid: true}
 	}
@@ -124,12 +128,16 @@ func (a *WorkflowRunAPI) ListOrganizationRuns(ctx context.Context, in *Organizat
 	if err != nil {
 		return nil, a.internal(ctx, "read pins", err)
 	}
+	hidden, err := a.hiddenRuns(ctx, ids)
+	if err != nil {
+		return nil, a.internal(ctx, "read hides", err)
+	}
 	for _, r := range rows {
 		run := OrganizationWorkflowRun{
 			RunID: uuidString(r.ID), ProjectID: uuidString(r.ProjectID), ProjectSlug: slugs[r.ProjectID],
 			WorkflowName: r.WorkflowName, State: r.Status, StepName: r.StepName, StepStatus: r.StepStatus,
 			StartedAt: r.CreatedAt.Time.UTC(), LastActivityAt: r.LastActivityAt.Time.UTC(),
-			Pinned: pinned[uuidString(r.ID)],
+			Pinned: pinned[uuidString(r.ID)], Hidden: hidden[uuidString(r.ID)], Archived: r.ArchivedAt.Valid,
 		}
 		if r.WorkflowID.Valid {
 			run.WorkflowID = uuidString(r.WorkflowID)

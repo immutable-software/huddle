@@ -594,6 +594,12 @@ type Session struct {
 	SubscriptionID   pgtype.UUID
 }
 
+type SessionArchive struct {
+	SessionID  pgtype.UUID
+	ArchivedAt pgtype.Timestamptz
+	ArchivedBy string
+}
+
 type SessionAttachment struct {
 	ID        pgtype.UUID
 	SessionID pgtype.UUID
@@ -650,6 +656,12 @@ type SessionHarnessCli struct {
 	SessionID  pgtype.UUID
 	Image      string
 	RecordedAt pgtype.Timestamptz
+}
+
+type SessionHidden struct {
+	UserID    string
+	SessionID pgtype.UUID
+	CreatedAt pgtype.Timestamptz
 }
 
 type SessionLabel struct {
@@ -888,6 +900,14 @@ type WorkflowRun struct {
 	Output                []byte
 	Item                  []byte
 	PermissionMode        pgtype.Text
+	ArchivedAt            pgtype.Timestamptz
+	ArchivedBy            pgtype.Text
+}
+
+type WorkflowRunHidden struct {
+	UserID        string
+	WorkflowRunID pgtype.UUID
+	CreatedAt     pgtype.Timestamptz
 }
 
 type WorkflowRunPin struct {

@@ -50,6 +50,11 @@ type Querier interface {
 	// no evidence or reason, a new updated_at), in one statement. No row: none is
 	// pending, or it was replaced since, and nothing changed.
 	ApproveSessionGoalProposal(ctx context.Context, arg ApproveSessionGoalProposalParams) (SessionGoal, error)
+	// Archives a session for everyone. Archiving twice keeps the first archive.
+	ArchiveSession(ctx context.Context, arg ArchiveSessionParams) error
+	// Archives a run of the project for everyone. Archiving twice keeps the first
+	// archive. Nothing about the run's status changes: a running run keeps running.
+	ArchiveWorkflowRun(ctx context.Context, arg ArchiveWorkflowRunParams) error
 	// Puts the label on each listed session of the project that does not carry it
 	// yet, and answers how many were new. The caller has checked the sessions.
 	AttachLabelToSessions(ctx context.Context, arg AttachLabelToSessionsParams) (int64, error)
@@ -782,6 +787,13 @@ type Querier interface {
 	// the install's): a server the project creates of that name shadows it, and
 	// the always-allow rules stored for the inherited one must not carry over.
 	HasInheritedMCPServerNamed(ctx context.Context, arg HasInheritedMCPServerNamedParams) (bool, error)
+	// IMM-3326: Hide (one person's) and Archive (everyone's) on sessions and
+	// workflow runs (migration 000135). A hide names the user in every query; an
+	// archive is a project owner's decision and is the same for everyone.
+	// Hides a session for a person. Hiding twice changes nothing.
+	HideSession(ctx context.Context, arg HideSessionParams) error
+	// Hides a run for a person. Hiding twice changes nothing.
+	HideWorkflowRun(ctx context.Context, arg HideWorkflowRunParams) error
 	// A new session starts in the effective default permission mode (IMM-2581,
 	// IMM-2928), which the caller resolved (project, organization, install) and
 	// passes with the tier's name as set_by. A copy, not a reference: changing a
@@ -1005,6 +1017,8 @@ type Querier interface {
 	// "Personal", so projects of two of them must not interleave), then project
 	// name and id (IMM-2930): the global Admin's project picker.
 	ListAllProjects(ctx context.Context) ([]ListAllProjectsRow, error)
+	// Which of ids are archived, for one page of a listing.
+	ListArchivedSessionIDs(ctx context.Context, ids []pgtype.UUID) ([]pgtype.UUID, error)
 	// Every blocked subject, for the guard's in-memory set.
 	ListBlockedSubjects(ctx context.Context) ([]string, error)
 	// The runs a run's sub-workflow steps started, in the order they began, without
@@ -1125,6 +1139,10 @@ type Querier interface {
 	// model (a shorter column list makes sqlc emit a Row type per query).
 	// The catalog, the builtin stock image first, then by name.
 	ListHarnessImages(ctx context.Context) ([]HarnessImage, error)
+	// Which of ids the person hid, for one page of a listing.
+	ListHiddenSessionIDs(ctx context.Context, arg ListHiddenSessionIDsParams) ([]pgtype.UUID, error)
+	// Which of ids the person hid, for one page of a listing.
+	ListHiddenWorkflowRunIDs(ctx context.Context, arg ListHiddenWorkflowRunIDsParams) ([]pgtype.UUID, error)
 	// The install tier's stored config of every kind (IMM-3040).
 	ListInstallIntegrations(ctx context.Context) ([]InstallIntegration, error)
 	ListInstallPermissionRules(ctx context.Context) ([]InstallPermissionRule, error)
@@ -1480,6 +1498,8 @@ type Querier interface {
 	// sessions whose title or branch contains it, ignoring case (IMM-3331).
 	// top_level (IMM-2899) lists only sessions no parent started, so a sub-agent
 	// dispatched into its own pod is not a row of its own.
+	// include_archived and include_hidden (IMM-3326): an archived session (everyone's,
+	// session_archives) and one the viewer hid (session_hidden) are left out unless asked for.
 	// A non-null before_updated_at and before_id is the keyset cursor: the rows
 	// strictly after that (updated_at, id) in this order. A walk of pages
 	// through it never returns a row twice, but a row whose updated_at moves
@@ -1538,6 +1558,8 @@ type Querier interface {
 	// before_* NULL is the first page. It walks workflow_runs_project_created.
 	// Top runs only (IMM-3166): the child runs of sub-workflow steps are found
 	// through their parent's children.
+	// include_archived and include_hidden (IMM-3326): an archived run (everyone's) and one
+	// the viewer hid are left out unless asked for.
 	ListWorkflowRuns(ctx context.Context, arg ListWorkflowRunsParams) ([]ListWorkflowRunsRow, error)
 	// IMM-3258: the sections of a workflow. A list names the workflow and the
 	// organization, as the step queries do; a write runs under the workflow's row
@@ -2027,6 +2049,9 @@ type Querier interface {
 	TouchProjectToken(ctx context.Context, id pgtype.UUID) (int64, error)
 	// A step change is a change to the workflow: its updated_at and updated_by.
 	TouchWorkflow(ctx context.Context, arg TouchWorkflowParams) error
+	// Not archived is not an error.
+	UnarchiveSession(ctx context.Context, sessionID pgtype.UUID) error
+	UnarchiveWorkflowRun(ctx context.Context, arg UnarchiveWorkflowRunParams) error
 	// Clears a block. No row, no result; an unblocked subject stays unblocked.
 	UnblockUser(ctx context.Context, subject string) (User, error)
 	// Gives back a claim ResumeSession made when the resume cannot launch
@@ -2037,6 +2062,10 @@ type Querier interface {
 	// before the claim. Only the claim's own generation is given back; 0 rows
 	// means something claimed or swept the row since.
 	UnclaimSession(ctx context.Context, arg UnclaimSessionParams) (int64, error)
+	// Brings the session back for the person. Not hidden is not an error.
+	UnhideSession(ctx context.Context, arg UnhideSessionParams) error
+	// Brings the run back for the person. Not hidden is not an error.
+	UnhideWorkflowRun(ctx context.Context, arg UnhideWorkflowRunParams) error
 	// Removes the person's pin. No pin is not an error.
 	UnpinSession(ctx context.Context, arg UnpinSessionParams) error
 	// Removes the person's pin. No pin is not an error.
