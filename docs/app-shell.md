@@ -14,7 +14,7 @@ The shell replaced the old sidebar (`AppMenu`, `menuPin`, `menuWidth`). It is tw
 | `components/ShellFooter.svelte` | avatar popout, gear, magnifier |
 | `components/AvatarPopout.svelte` | the avatar and its popout: name, email, theme, Account, Log out (IMM-2940) |
 | `components/ShellRail.svelte` | the collapsed rail |
-| `components/ShellServices.svelte` | non-visual services the old menu carried: `/me`, organizations, invitation toast, organization notice, the Go to palette and its Ctrl/Cmd-K key |
+| `components/ShellServices.svelte` | non-visual services the old menu carried: `/me`, organizations, invitation toast, the Go to palette and its Ctrl/Cmd-K key |
 
 ## Widths
 

@@ -1,9 +1,7 @@
 import type { Organization } from '$lib/api';
 import { orgFilter } from '$lib/orgFilter.svelte';
 import { isPersonalOrgSlug } from '$lib/routing';
-import { isOwnPersonal, orgLabel } from '$lib/orgLabel';
-import { orgNotice } from '$lib/orgNotice.svelte';
-import { userDirectory } from '$lib/userDirectory.svelte';
+import { isOwnPersonal } from '$lib/orgLabel';
 
 /**
  * The organization the user is working in (IMM-2599, epic IMM-2598): one at a time, the first thing in the main
@@ -144,8 +142,6 @@ class OrgSelection {
 		// The organization filters start over at the new organization (IMM-2715), and A to B to A does not bring A's back.
 		if (id !== this.selectedID) {
 			orgFilter.clear(this.#userID);
-			// A notice about an earlier implicit change is stale once the organization changes again (IMM-2796).
-			orgNotice.clear();
 		}
 		this.selectedID = id;
 		if (this.#userID !== null) write(STORAGE_PREFIX + this.#userID, id);
@@ -154,10 +150,7 @@ class OrgSelection {
 	selectBySlug(slug: string): void {
 		const o = this.organizations.find((x) => x.slug === slug);
 		if (!o || o.id === this.selectedID) return;
-		const before = this.selectedID;
 		this.select(o.id);
-		// The change was not made in the switcher (a link, or another organization's session or project), so say so (IMM-2796).
-		if (before !== null) orgNotice.show(`Switched to ${orgLabel(o, this.#userID, (s) => userDirectory.label(s))}`);
 	}
 }
 

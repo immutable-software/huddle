@@ -10,7 +10,6 @@ import { leftPane } from '$lib/leftPane.svelte';
 import { ApiError, createSession, getMe, getProject, listProjectFiles, listProjects, listSessionPage, projectAccess, type Me, type Organization, type Project, type Session } from '$lib/api';
 import { goto } from '$app/navigation';
 import { orgSelection } from '$lib/orgSelection.svelte';
-import { orgNotice } from '$lib/orgNotice.svelte';
 
 const route = vi.hoisted(() => ({ params: { slug: 'research' } as Record<string, string>, url: new URL('https://huddle.test/projects/research') }));
 vi.mock('$app/state', () => ({ page: route }));
@@ -100,16 +99,11 @@ describe('slug resolution (IMM-2779)', () => {
 		expect(screen.queryByRole('heading', { name: 'Ops' })).toBeNull();
 	});
 
-	it('says so exactly once when a link with ?org= switches the organization (IMM-2796)', async () => {
-		orgNotice.clear();
-		const show = vi.spyOn(orgNotice, 'show');
+	it('switches the organization for a link with ?org= without a notice (IMM-2796, IMM-3279)', async () => {
 		at('ops', '?org=acme');
 		render(Page);
 		expect(await screen.findByRole('heading', { name: 'Ops' })).toBeTruthy();
 		expect(orgSelection.selected?.slug).toBe('acme');
-		expect(show).toHaveBeenCalledTimes(1);
-		expect(orgNotice.message).toBe('Switched to acme');
-		show.mockRestore();
 	});
 
 	it('says not found for a slug nobody has, and for one two other organizations share', async () => {
