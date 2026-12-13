@@ -1475,6 +1475,9 @@ type Querier interface {
 	// A non-null participant lists only sessions that person started or
 	// joined (IMM-2606, the mine scope).
 	// A non-null status lists only sessions in that status (IMM-2406).
+	// A non-null statuses lists only sessions in any of those statuses, a non-null
+	// owner only sessions that creator started, and a non-null query only
+	// sessions whose title or branch contains it, ignoring case (IMM-3331).
 	// top_level (IMM-2899) lists only sessions no parent started, so a sub-agent
 	// dispatched into its own pod is not a row of its own.
 	// A non-null before_updated_at and before_id is the keyset cursor: the rows
