@@ -24,6 +24,8 @@ export interface FilesStreamOptions {
 	onStale?: (stale: boolean) => void;
 	/** A one-off reload of the folder, asked when the stream is given up on, so the list does not go silently stale. */
 	reload?: () => void;
+	/** A volume other than the project files volume ('' is that one). */
+	volume?: string;
 	create?: (url: string) => FilesSourceLike;
 	/** The page whose visibility is watched; the stream is closed while it is hidden. */
 	doc?: VisibilityDoc;
@@ -33,8 +35,9 @@ export interface FilesStreamOptions {
 }
 
 /** The stream URL of a folder's live listing (IMM-2563). */
-export function filesStreamUrl(projectID: string, path: string): string {
-	return `/api/v1/projects/${encodeURIComponent(projectID)}/files/stream${path === '' ? '' : `?path=${encodeURIComponent(path)}`}`;
+export function filesStreamUrl(projectID: string, path: string, volume = ''): string {
+	const query = [path === '' ? '' : `path=${encodeURIComponent(path)}`, volume === '' ? '' : `volume=${encodeURIComponent(volume)}`].filter((x) => x !== '').join('&');
+	return `/api/v1/projects/${encodeURIComponent(projectID)}/files/stream${query === '' ? '' : `?${query}`}`;
 }
 
 const CLOSED = 2;
@@ -71,7 +74,7 @@ export function openFilesStream(projectID: string, path: string, o: FilesStreamO
 	};
 	const connect = () => {
 		stop();
-		const s = create(filesStreamUrl(projectID, path));
+		const s = create(filesStreamUrl(projectID, path, o.volume ?? ''));
 		src = s;
 		s.addEventListener('listing', (ev) => {
 			if (src !== s) return;

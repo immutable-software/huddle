@@ -880,6 +880,38 @@
         ],
         "type": "object"
       },
+      "AttachLabelBulkInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "session_ids": {
+            "description": "The sessions to label, 1 to 200. All or none: one the caller cannot see, or of another project, fails the call with 404 and labels nothing.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 200,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "session_ids"
+        ],
+        "type": "object"
+      },
+      "AttachLabelBulkOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "attached": {
+            "description": "How many of the sessions did not carry the label yet.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "attached"
+        ],
+        "type": "object"
+      },
       "AttachmentInput": {
         "additionalProperties": false,
         "properties": {
@@ -1334,6 +1366,13 @@
           "image_reference": {
             "description": "The image reference the session runs (IMM-2483): for a catalog image, the reference its first launch ran, which every resume runs again; for the stock image, the stock image's current reference (the deploy's), which is what each launch runs, so it changes with a deploy. Absent when image_id is.",
             "type": "string"
+          },
+          "labels": {
+            "description": "IMM-3301. The project's labels on the session, by name (ignoring case). On the project listing only, and absent when the session has none.",
+            "items": {
+              "$ref": "#/components/schemas/SessionLabel"
+            },
+            "type": "array"
           },
           "last_seq": {
             "description": "The highest seq of the session's stored events, 0 when it has none (IMM-2467). On the session read only, with since as without it. A client that follows the event stream opens it with after_seq set to this, instead of replaying the history; an event stored after the read is still sent, since the stream sends every stored event after its cursor. Absent from the list, and from a server older than this field.",
@@ -2131,6 +2170,24 @@
         "required": [
           "email",
           "role"
+        ],
+        "type": "object"
+      },
+      "CreateLabelInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "color": {
+            "description": "One of gray, blue, green, amber, red, orange, purple, teal or pink.",
+            "type": "string"
+          },
+          "name": {
+            "description": "1 to 40 characters once trimmed, no NUL character, newline or tab. Unique in the project, ignoring case: 409 when taken.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "color"
         ],
         "type": "object"
       },
@@ -3583,6 +3640,72 @@
         },
         "type": "object"
       },
+      "FilesVolume": {
+        "additionalProperties": false,
+        "properties": {
+          "access_modes": {
+            "description": "The claim's access modes, such as ReadWriteMany.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "browsable": {
+            "description": "True when the files routes can serve it: the project files volume and extra volumes of class nfs. Naming any other volume is a 409.",
+            "type": "boolean"
+          },
+          "class": {
+            "description": "The claim's storage class; empty when it asked for none.",
+            "type": "string"
+          },
+          "default": {
+            "description": "True for the project files volume, which the files routes serve when volume is omitted.",
+            "type": "boolean"
+          },
+          "name": {
+            "description": "The name to send as volume. The project files volume is \"files\"; an extra volume has its own name.",
+            "type": "string"
+          },
+          "read_only": {
+            "description": "True when the claim's access modes are read-only only (ReadOnlyMany). Writes to it are refused with 403.",
+            "type": "boolean"
+          },
+          "reason": {
+            "description": "Why the volume is not browsable; empty when it is.",
+            "type": "string"
+          },
+          "size": {
+            "description": "The size the claim asked for, such as 5Gi; empty when the claim does not exist yet.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "size",
+          "class",
+          "access_modes",
+          "read_only",
+          "default",
+          "browsable"
+        ],
+        "type": "object"
+      },
+      "FilesVolumesOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "volumes": {
+            "description": "The project files volume first, then the project's extra volumes by name.",
+            "items": {
+              "$ref": "#/components/schemas/FilesVolume"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "volumes"
+        ],
+        "type": "object"
+      },
       "FloorNamespaceView": {
         "additionalProperties": false,
         "properties": {
@@ -5014,6 +5137,46 @@
         ],
         "type": "object"
       },
+      "Label": {
+        "additionalProperties": false,
+        "properties": {
+          "color": {
+            "description": "A colour of the UI's tone palette: gray, blue, green, amber, red, orange, purple, teal or pink.",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "name": {
+            "description": "1 to 40 characters, no leading or trailing space; unique in the project, ignoring case.",
+            "type": "string"
+          },
+          "project_id": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "project_id",
+          "name",
+          "color"
+        ],
+        "type": "object"
+      },
+      "LabelOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "label": {
+            "$ref": "#/components/schemas/Label"
+          }
+        },
+        "required": [
+          "label"
+        ],
+        "type": "object"
+      },
       "ListActivityOutputBody": {
         "additionalProperties": false,
         "properties": {
@@ -5332,6 +5495,22 @@
         },
         "required": [
           "invitations"
+        ],
+        "type": "object"
+      },
+      "ListLabelsOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "labels": {
+            "description": "The project's labels, by name (ignoring case).",
+            "items": {
+              "$ref": "#/components/schemas/Label"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "labels"
         ],
         "type": "object"
       },
@@ -6552,6 +6731,102 @@
         ],
         "type": "object"
       },
+      "OrganizationWorkflowRun": {
+        "additionalProperties": false,
+        "properties": {
+          "last_activity_at": {
+            "description": "The latest change of the run or of its current step.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "project_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "project_slug": {
+            "type": "string"
+          },
+          "run_id": {
+            "description": "The run. Its detail, with the steps, is GET /projects/{project_id}/workflow-runs/{run_id}.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "started_at": {
+            "description": "When the run was stored.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "state": {
+            "description": "The run's state. waiting while an approval gate of the run waits for a person.",
+            "enum": [
+              "pending",
+              "running",
+              "waiting",
+              "finished",
+              "failed",
+              "cancelled"
+            ],
+            "type": "string"
+          },
+          "step_name": {
+            "description": "The run's current step: the newest step still open, or the last one that ran when none is. Absent for a run with no step yet.",
+            "type": "string"
+          },
+          "step_status": {
+            "description": "The status of step_name; absent when it is.",
+            "enum": [
+              "pending",
+              "running",
+              "waiting",
+              "finished",
+              "failed",
+              "cancelled"
+            ],
+            "type": "string"
+          },
+          "workflow_id": {
+            "description": "The workflow the run was started from; absent once that workflow is deleted (the run stays).",
+            "format": "uuid",
+            "type": "string"
+          },
+          "workflow_name": {
+            "description": "The workflow's name when the run started.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "project_id",
+          "project_slug",
+          "workflow_name",
+          "state",
+          "started_at",
+          "last_activity_at"
+        ],
+        "type": "object"
+      },
+      "OrganizationWorkflowRunsOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "next_cursor": {
+            "description": "Present when there may be older runs: pass it as cursor for the next page. Absent on the last page.",
+            "type": "string"
+          },
+          "runs": {
+            "items": {
+              "$ref": "#/components/schemas/OrganizationWorkflowRun"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "runs"
+        ],
+        "type": "object"
+      },
       "OutputField": {
         "additionalProperties": false,
         "properties": {
@@ -6794,6 +7069,20 @@
           "tag": {
             "description": "Omit to keep. Refused for the stock image.",
             "maxLength": 128,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "PatchLabelInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "color": {
+            "description": "The new colour, as on create. Omit to keep it.",
+            "type": "string"
+          },
+          "name": {
+            "description": "The new name, as on create. Omit to keep it.",
             "type": "string"
           }
         },
@@ -10051,6 +10340,29 @@
           "invited_by",
           "invited_at",
           "message"
+        ],
+        "type": "object"
+      },
+      "SessionLabel": {
+        "additionalProperties": false,
+        "properties": {
+          "color": {
+            "description": "A colour of the UI's tone palette: gray, blue, green, amber, red, orange, purple, teal or pink.",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "name": {
+            "description": "1 to 40 characters.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "color"
         ],
         "type": "object"
       },
@@ -26841,6 +27153,16 @@
             }
           },
           {
+            "description": "A volume from the volumes list, resolved to the project's own claim; omitted is the project files volume. 404 for an unknown volume, 409 when it cannot be browsed.",
+            "explode": false,
+            "in": "query",
+            "name": "volume",
+            "schema": {
+              "description": "A volume from the volumes list, resolved to the project's own claim; omitted is the project files volume. 404 for an unknown volume, 409 when it cannot be browsed.",
+              "type": "string"
+            }
+          },
+          {
             "description": "A directory relative to the project's folder, with no leading or trailing slash; empty is the root.",
             "explode": false,
             "in": "query",
@@ -26903,6 +27225,16 @@
             }
           },
           {
+            "description": "A volume from the volumes list, resolved to the project's own claim; omitted is the project files volume. 404 for an unknown volume, 409 when it cannot be browsed.",
+            "explode": false,
+            "in": "query",
+            "name": "volume",
+            "schema": {
+              "description": "A volume from the volumes list, resolved to the project's own claim; omitted is the project files volume. 404 for an unknown volume, 409 when it cannot be browsed.",
+              "type": "string"
+            }
+          },
+          {
             "description": "The file, relative to the project's folder, with no leading or trailing slash.",
             "explode": false,
             "in": "query",
@@ -26952,7 +27284,7 @@
         ]
       },
       "post": {
-        "description": "The request body is the file, streamed to the files broker and never held by the API (send a Content-Length, or a chunked body the broker cuts at 25 MiB). Answers 201 with the stored entry and its sha256. Never replaces: an existing file or directory at the path is 409 (use PUT with expected_sha256 or overwrite=true). parents=true creates missing directories. Needs ProjectFiles: Create in the project. 503 when the files broker is not configured or is busy (a busy one sends Retry-After), 408 when an upload stalls, 413 over 25 MiB, 403 when the entry's own permissions refuse, 404 when the project's files are not provisioned.",
+        "description": "The request body is the file, streamed to the files broker and never held by the API (send a Content-Length, or a chunked body the broker cuts at 25 MiB). Answers 201 with the stored entry and its sha256. Never replaces: an existing file or directory at the path is 409 (use PUT with expected_sha256 or overwrite=true). parents=true creates missing directories. Needs ProjectFiles: Create in the project. 503 when the files broker is not configured or is busy (a busy one sends Retry-After), 408 when an upload stalls, 413 over 25 MiB, 403 when the entry's own permissions refuse, 404 when the project's files are not provisioned. volume=\u003cname\u003e (see the volumes list) writes to that volume instead: 404 unknown, 409 not browsable, 403 \"this volume is read-only\" when its claim is read-only.",
         "operationId": "upload-project-file",
         "parameters": [
           {
@@ -26970,6 +27302,16 @@
             "required": true,
             "schema": {
               "description": "The project's id or its slug.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "A volume from the volumes list, resolved to the project's own claim; omitted is the project files volume. 404 for an unknown volume, 409 when it cannot be browsed.",
+            "explode": false,
+            "in": "query",
+            "name": "volume",
+            "schema": {
+              "description": "A volume from the volumes list, resolved to the project's own claim; omitted is the project files volume. 404 for an unknown volume, 409 when it cannot be browsed.",
               "type": "string"
             }
           },
@@ -27118,7 +27460,7 @@
         ]
       },
       "put": {
-        "description": "The request body is the new content, streamed as for POST. Needs expected_sha256 (the file is replaced only if it still has that hash, else 409; a missing file is 409 too) or overwrite=true (replaced whatever it holds, created if missing, answering 201 then); with neither it is 422. A directory at the path is 409. A reader sees the old file or the whole new one. Needs ProjectFiles: Patch in the project. 503 when the files broker is not configured or is busy (a busy one sends Retry-After), 408 when an upload stalls, 413 over 25 MiB, 403 when the entry's own permissions refuse, 404 when the project's files are not provisioned.",
+        "description": "The request body is the new content, streamed as for POST. Needs expected_sha256 (the file is replaced only if it still has that hash, else 409; a missing file is 409 too) or overwrite=true (replaced whatever it holds, created if missing, answering 201 then); with neither it is 422. A directory at the path is 409. A reader sees the old file or the whole new one. Needs ProjectFiles: Patch in the project. 503 when the files broker is not configured or is busy (a busy one sends Retry-After), 408 when an upload stalls, 413 over 25 MiB, 403 when the entry's own permissions refuse, 404 when the project's files are not provisioned. volume=\u003cname\u003e (see the volumes list) writes to that volume instead: 404 unknown, 409 not browsable, 403 \"this volume is read-only\" when its claim is read-only.",
         "operationId": "replace-project-file",
         "parameters": [
           {
@@ -27136,6 +27478,16 @@
             "required": true,
             "schema": {
               "description": "The project's id or its slug.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "A volume from the volumes list, resolved to the project's own claim; omitted is the project files volume. 404 for an unknown volume, 409 when it cannot be browsed.",
+            "explode": false,
+            "in": "query",
+            "name": "volume",
+            "schema": {
+              "description": "A volume from the volumes list, resolved to the project's own claim; omitted is the project files volume. 404 for an unknown volume, 409 when it cannot be browsed.",
               "type": "string"
             }
           },
@@ -27319,6 +27671,16 @@
             }
           },
           {
+            "description": "A volume from the volumes list, resolved to the project's own claim; omitted is the project files volume. 404 for an unknown volume, 409 when it cannot be browsed.",
+            "explode": false,
+            "in": "query",
+            "name": "volume",
+            "schema": {
+              "description": "A volume from the volumes list, resolved to the project's own claim; omitted is the project files volume. 404 for an unknown volume, 409 when it cannot be browsed.",
+              "type": "string"
+            }
+          },
+          {
             "description": "The file, relative to the project's folder, with no leading or trailing slash.",
             "explode": false,
             "in": "query",
@@ -27370,7 +27732,7 @@
     },
     "/api/v1/projects/{projectID}/files/entry": {
       "delete": {
-        "description": "Answers 204. A directory needs recursive=true, even an empty one (409 otherwise); a symlink is unlinked, never followed. A recursive delete can complete partly. Needs ProjectFiles: Delete in the project. 503 when the files broker is not configured or is busy (a busy one sends Retry-After), 408 when an upload stalls, 413 over 25 MiB, 403 when the entry's own permissions refuse, 404 when the project's files are not provisioned.",
+        "description": "Answers 204. A directory needs recursive=true, even an empty one (409 otherwise); a symlink is unlinked, never followed. A recursive delete can complete partly. Needs ProjectFiles: Delete in the project. 503 when the files broker is not configured or is busy (a busy one sends Retry-After), 408 when an upload stalls, 413 over 25 MiB, 403 when the entry's own permissions refuse, 404 when the project's files are not provisioned. volume=\u003cname\u003e (see the volumes list) writes to that volume instead: 404 unknown, 409 not browsable, 403 \"this volume is read-only\" when its claim is read-only.",
         "operationId": "delete-project-file",
         "parameters": [
           {
@@ -27388,6 +27750,16 @@
             "required": true,
             "schema": {
               "description": "The project's id or its slug.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "A volume from the volumes list, resolved to the project's own claim; omitted is the project files volume. 404 for an unknown volume, 409 when it cannot be browsed.",
+            "explode": false,
+            "in": "query",
+            "name": "volume",
+            "schema": {
+              "description": "A volume from the volumes list, resolved to the project's own claim; omitted is the project files volume. 404 for an unknown volume, 409 when it cannot be browsed.",
               "type": "string"
             }
           },
@@ -27437,7 +27809,7 @@
     },
     "/api/v1/projects/{projectID}/files/mkdir": {
       "post": {
-        "description": "An existing directory is success (200 with its entry); a file or anything else at the path is 409; a missing parent is 404 unless parents=true. Needs ProjectFiles: Create in the project. 503 when the files broker is not configured or is busy (a busy one sends Retry-After), 408 when an upload stalls, 413 over 25 MiB, 403 when the entry's own permissions refuse, 404 when the project's files are not provisioned.",
+        "description": "An existing directory is success (200 with its entry); a file or anything else at the path is 409; a missing parent is 404 unless parents=true. Needs ProjectFiles: Create in the project. 503 when the files broker is not configured or is busy (a busy one sends Retry-After), 408 when an upload stalls, 413 over 25 MiB, 403 when the entry's own permissions refuse, 404 when the project's files are not provisioned. volume=\u003cname\u003e (see the volumes list) writes to that volume instead: 404 unknown, 409 not browsable, 403 \"this volume is read-only\" when its claim is read-only.",
         "operationId": "make-project-directory",
         "parameters": [
           {
@@ -27455,6 +27827,16 @@
             "required": true,
             "schema": {
               "description": "The project's id or its slug.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "A volume from the volumes list, resolved to the project's own claim; omitted is the project files volume. 404 for an unknown volume, 409 when it cannot be browsed.",
+            "explode": false,
+            "in": "query",
+            "name": "volume",
+            "schema": {
+              "description": "A volume from the volumes list, resolved to the project's own claim; omitted is the project files volume. 404 for an unknown volume, 409 when it cannot be browsed.",
               "type": "string"
             }
           },
@@ -27511,7 +27893,7 @@
     },
     "/api/v1/projects/{projectID}/files/move": {
       "post": {
-        "description": "A rename inside the project; answers 204. 409 when to exists and overwrite is not true, when to is a directory, or when a directory would replace a file; 400 for the same path, a path into itself or the root. Needs ProjectFiles: Patch in the project. 503 when the files broker is not configured or is busy (a busy one sends Retry-After), 408 when an upload stalls, 413 over 25 MiB, 403 when the entry's own permissions refuse, 404 when the project's files are not provisioned.",
+        "description": "A rename inside the project; answers 204. 409 when to exists and overwrite is not true, when to is a directory, or when a directory would replace a file; 400 for the same path, a path into itself or the root. Needs ProjectFiles: Patch in the project. 503 when the files broker is not configured or is busy (a busy one sends Retry-After), 408 when an upload stalls, 413 over 25 MiB, 403 when the entry's own permissions refuse, 404 when the project's files are not provisioned. volume=\u003cname\u003e (see the volumes list) writes to that volume instead: 404 unknown, 409 not browsable, 403 \"this volume is read-only\" when its claim is read-only.",
         "operationId": "move-project-file",
         "parameters": [
           {
@@ -27529,6 +27911,16 @@
             "required": true,
             "schema": {
               "description": "The project's id or its slug.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "A volume from the volumes list, resolved to the project's own claim; omitted is the project files volume. 404 for an unknown volume, 409 when it cannot be browsed.",
+            "explode": false,
+            "in": "query",
+            "name": "volume",
+            "schema": {
+              "description": "A volume from the volumes list, resolved to the project's own claim; omitted is the project files volume. 404 for an unknown volume, 409 when it cannot be browsed.",
               "type": "string"
             }
           },
@@ -27612,6 +28004,16 @@
             }
           },
           {
+            "description": "A volume from the volumes list, resolved to the project's own claim; omitted is the project files volume. 404 for an unknown volume, 409 when it cannot be browsed.",
+            "explode": false,
+            "in": "query",
+            "name": "volume",
+            "schema": {
+              "description": "A volume from the volumes list, resolved to the project's own claim; omitted is the project files volume. 404 for an unknown volume, 409 when it cannot be browsed.",
+              "type": "string"
+            }
+          },
+          {
             "description": "A directory relative to the project's folder, with no leading or trailing slash; empty is the root.",
             "explode": false,
             "in": "query",
@@ -27674,6 +28076,16 @@
             }
           },
           {
+            "description": "A volume from the volumes list; omitted is the project files volume.",
+            "explode": false,
+            "in": "query",
+            "name": "volume",
+            "schema": {
+              "description": "A volume from the volumes list; omitted is the project files volume.",
+              "type": "string"
+            }
+          },
+          {
             "description": "The image, relative to the project's folder, with no leading or trailing slash.",
             "explode": false,
             "in": "query",
@@ -27728,6 +28140,58 @@
         ]
       }
     },
+    "/api/v1/projects/{projectID}/files/volumes": {
+      "get": {
+        "description": "The project files volume (default: true, always browsable) and the project's extra volumes, each with its size, class, access modes, read_only (the claim's access modes are read-only only) and browsable. Only extra volumes of class nfs are browsable, because the files service reaches one export; the others are listed with a reason. Send a name as volume on the files routes (list, stream, content, download, thumb, zip and the write routes); omitted is the project files volume. 502 when the cluster cannot be asked. Needs ProjectFiles: Read in the project.",
+        "operationId": "list-project-files-volumes",
+        "parameters": [
+          {
+            "description": "The organization a project slug in the path is resolved in, by id or slug. Without it, a project token's own organization, else the signed-in caller's only one (400 when there is more than one). A project id works without it; an id outside the named organization is not found. A project token should not send it.",
+            "in": "header",
+            "name": "Huddle-Organization",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The project's id or its slug.",
+            "in": "path",
+            "name": "projectID",
+            "required": true,
+            "schema": {
+              "description": "The project's id or its slug.",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FilesVolumesOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List the volumes the files routes can browse",
+        "tags": [
+          "files"
+        ]
+      }
+    },
     "/api/v1/projects/{projectID}/files/zip": {
       "get": {
         "description": "Repeat path for each item (1 to 100; the empty value is the whole project; a directory brings everything below it). Streamed from the files broker, never held by the API, always an attachment. Symlinks and special files met inside a directory are left out; entry names are relative to the project root. 413 before the first byte when the selection is over the size or entry limit (see the preflight); a failure after the stream starts cuts the connection, so the download fails instead of ending as a truncated zip. Needs ProjectFiles: Read in the project. 503 while the files broker is not configured or is busy or unreachable; 404 for a missing path; 422 when the entry is the wrong kind; 502 when the files service itself fails.",
@@ -27748,6 +28212,16 @@
             "required": true,
             "schema": {
               "description": "The project's id or its slug.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "A volume from the volumes list, resolved to the project's own claim; omitted is the project files volume. 404 for an unknown volume, 409 when it cannot be browsed.",
+            "explode": false,
+            "in": "query",
+            "name": "volume",
+            "schema": {
+              "description": "A volume from the volumes list, resolved to the project's own claim; omitted is the project files volume. 404 for an unknown volume, 409 when it cannot be browsed.",
               "type": "string"
             }
           },
@@ -27809,6 +28283,16 @@
             "required": true,
             "schema": {
               "description": "The project's id or its slug.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "A volume from the volumes list, resolved to the project's own claim; omitted is the project files volume. 404 for an unknown volume, 409 when it cannot be browsed.",
+            "explode": false,
+            "in": "query",
+            "name": "volume",
+            "schema": {
+              "description": "A volume from the volumes list, resolved to the project's own claim; omitted is the project files volume. 404 for an unknown volume, 409 when it cannot be browsed.",
               "type": "string"
             }
           },
@@ -28886,6 +29370,457 @@
         "summary": "Read a project's Kubernetes grants",
         "tags": [
           "project-egress"
+        ]
+      }
+    },
+    "/api/v1/projects/{projectID}/labels": {
+      "get": {
+        "description": "IMM-3301. The project's labels (id, name, colour), by name ignoring case. Needs AgentConversations: Read in the project, a Contributor's.",
+        "operationId": "list-project-labels",
+        "parameters": [
+          {
+            "description": "The organization a project slug in the path is resolved in, by id or slug. Without it, a project token's own organization, else the signed-in caller's only one (400 when there is more than one). A project id works without it; an id outside the named organization is not found. A project token should not send it.",
+            "in": "header",
+            "name": "Huddle-Organization",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The project's id or its slug.",
+            "in": "path",
+            "name": "projectID",
+            "required": true,
+            "schema": {
+              "description": "The project's id or its slug.",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListLabelsOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List a project's labels",
+        "tags": [
+          "conversations",
+          "labels"
+        ]
+      },
+      "post": {
+        "description": "IMM-3301. Body `{name, color}`. 201 with the label. The name is trimmed, 1 to 40 characters, and unique in the project ignoring case (409 when taken). The colour is a name of the UI's tone palette: gray, blue, green, amber, red, orange, purple, teal or pink (422 otherwise). Needs AgentConversations: Patch in the project (a Contributor's; neither project token role holds it, so a token is 403).",
+        "operationId": "create-project-label",
+        "parameters": [
+          {
+            "description": "The organization a project slug in the path is resolved in, by id or slug. Without it, a project token's own organization, else the signed-in caller's only one (400 when there is more than one). A project id works without it; an id outside the named organization is not found. A project token should not send it.",
+            "in": "header",
+            "name": "Huddle-Organization",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The project's id or its slug.",
+            "in": "path",
+            "name": "projectID",
+            "required": true,
+            "schema": {
+              "description": "The project's id or its slug.",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateLabelInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LabelOutputBody"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Create a label",
+        "tags": [
+          "conversations",
+          "labels"
+        ]
+      }
+    },
+    "/api/v1/projects/{projectID}/labels/{labelID}": {
+      "delete": {
+        "description": "IMM-3301. Deletes the label and takes it off every session that has it. 204. 404 for an unknown label or one of another project. Needs AgentConversations: Patch in the project, as create does.",
+        "operationId": "delete-project-label",
+        "parameters": [
+          {
+            "description": "The organization a project slug in the path is resolved in, by id or slug. Without it, a project token's own organization, else the signed-in caller's only one (400 when there is more than one). A project id works without it; an id outside the named organization is not found. A project token should not send it.",
+            "in": "header",
+            "name": "Huddle-Organization",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The project's id or its slug.",
+            "in": "path",
+            "name": "projectID",
+            "required": true,
+            "schema": {
+              "description": "The project's id or its slug.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Label id.",
+            "in": "path",
+            "name": "labelID",
+            "required": true,
+            "schema": {
+              "description": "Label id.",
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Delete a label",
+        "tags": [
+          "conversations",
+          "labels"
+        ]
+      },
+      "patch": {
+        "description": "IMM-3301. Body `{name?, color?}`, each as on create; one left out is kept. 404 for an unknown label or one of another project; 409 when the new name is taken. Needs AgentConversations: Patch in the project, as create does.",
+        "operationId": "update-project-label",
+        "parameters": [
+          {
+            "description": "The organization a project slug in the path is resolved in, by id or slug. Without it, a project token's own organization, else the signed-in caller's only one (400 when there is more than one). A project id works without it; an id outside the named organization is not found. A project token should not send it.",
+            "in": "header",
+            "name": "Huddle-Organization",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The project's id or its slug.",
+            "in": "path",
+            "name": "projectID",
+            "required": true,
+            "schema": {
+              "description": "The project's id or its slug.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Label id.",
+            "in": "path",
+            "name": "labelID",
+            "required": true,
+            "schema": {
+              "description": "Label id.",
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PatchLabelInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LabelOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Rename or recolour a label",
+        "tags": [
+          "conversations",
+          "labels"
+        ]
+      }
+    },
+    "/api/v1/projects/{projectID}/labels/{labelID}/sessions": {
+      "post": {
+        "description": "IMM-3301. Body `{session_ids}`, 1 to 200 sessions of the project. Answers `attached`, how many did not carry the label yet. All or none: a session the caller cannot see or that is of another project fails the call with 404 and labels nothing. Needs AgentConversations: Patch in the project, as create does: anyone who may edit a session can label it.",
+        "operationId": "attach-labels-to-sessions",
+        "parameters": [
+          {
+            "description": "The organization a project slug in the path is resolved in, by id or slug. Without it, a project token's own organization, else the signed-in caller's only one (400 when there is more than one). A project id works without it; an id outside the named organization is not found. A project token should not send it.",
+            "in": "header",
+            "name": "Huddle-Organization",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The project's id or its slug.",
+            "in": "path",
+            "name": "projectID",
+            "required": true,
+            "schema": {
+              "description": "The project's id or its slug.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Label id.",
+            "in": "path",
+            "name": "labelID",
+            "required": true,
+            "schema": {
+              "description": "Label id.",
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AttachLabelBulkInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AttachLabelBulkOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Put a label on several sessions",
+        "tags": [
+          "conversations",
+          "labels"
+        ]
+      }
+    },
+    "/api/v1/projects/{projectID}/labels/{labelID}/sessions/{sessionID}": {
+      "delete": {
+        "description": "IMM-3301. Idempotent. 204. 404 for an unknown session or label, or one of another project. Needs AgentConversations: Patch in the project, as attach does.",
+        "operationId": "detach-session-label",
+        "parameters": [
+          {
+            "description": "The organization a project slug in the path is resolved in, by id or slug. Without it, a project token's own organization, else the signed-in caller's only one (400 when there is more than one). A project id works without it; an id outside the named organization is not found. A project token should not send it.",
+            "in": "header",
+            "name": "Huddle-Organization",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The project's id or its slug.",
+            "in": "path",
+            "name": "projectID",
+            "required": true,
+            "schema": {
+              "description": "The project's id or its slug.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Session id.",
+            "in": "path",
+            "name": "sessionID",
+            "required": true,
+            "schema": {
+              "description": "Session id.",
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Label id.",
+            "in": "path",
+            "name": "labelID",
+            "required": true,
+            "schema": {
+              "description": "Label id.",
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Take a label off a session",
+        "tags": [
+          "conversations",
+          "labels"
+        ]
+      },
+      "put": {
+        "description": "IMM-3301. Idempotent. 204. 404 for an unknown session or label, or one of another project. Needs AgentConversations: Patch in the project: anyone who may edit the session can label it.",
+        "operationId": "attach-session-label",
+        "parameters": [
+          {
+            "description": "The organization a project slug in the path is resolved in, by id or slug. Without it, a project token's own organization, else the signed-in caller's only one (400 when there is more than one). A project id works without it; an id outside the named organization is not found. A project token should not send it.",
+            "in": "header",
+            "name": "Huddle-Organization",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The project's id or its slug.",
+            "in": "path",
+            "name": "projectID",
+            "required": true,
+            "schema": {
+              "description": "The project's id or its slug.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Session id.",
+            "in": "path",
+            "name": "sessionID",
+            "required": true,
+            "schema": {
+              "description": "Session id.",
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Label id.",
+            "in": "path",
+            "name": "labelID",
+            "required": true,
+            "schema": {
+              "description": "Label id.",
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Put a label on a session",
+        "tags": [
+          "conversations",
+          "labels"
         ]
       }
     },
@@ -35582,6 +36517,102 @@
         "summary": "Resolve user ids to names",
         "tags": [
           "users"
+        ]
+      }
+    },
+    "/api/v1/workflow-runs": {
+      "get": {
+        "description": "IMM-3304, for the side menu: the top runs of the organization's projects in which the caller holds WorkflowRuns: Read, most recent activity first, without snapshots, inputs or steps (a row's steps come from get-workflow-run when it expands). Each run has its project, workflow name, state, its current step (the newest open one, else the last that ran) with that step's status, started_at and last_activity_at (the later of the run's and the current step's last change). organization (id or slug) is required; project narrows it to one project, state to one state, limit (1 to 200, default 50) bounds it, and cursor (the next_cursor of the last page) pages to older activity. A run of a project the caller may not read runs in is never in the list, and an organization that does not exist, or in which the caller reads no runs, is an empty list. Any signed-in person may call it; every project, organization and install token is refused (403).",
+        "operationId": "list-organization-workflow-runs",
+        "parameters": [
+          {
+            "description": "The organization, by id or slug. One that does not exist, or in which the caller may read no runs, gives an empty list.",
+            "explode": false,
+            "in": "query",
+            "name": "organization",
+            "schema": {
+              "description": "The organization, by id or slug. One that does not exist, or in which the caller may read no runs, gives an empty list.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only the runs of this project of the organization, by id or slug.",
+            "explode": false,
+            "in": "query",
+            "name": "project",
+            "schema": {
+              "description": "Only the runs of this project of the organization, by id or slug.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only the runs in this state.",
+            "explode": false,
+            "in": "query",
+            "name": "state",
+            "schema": {
+              "description": "Only the runs in this state.",
+              "enum": [
+                "pending",
+                "running",
+                "waiting",
+                "finished",
+                "failed",
+                "cancelled"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "At most this many runs, most recent activity first.",
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 50,
+              "description": "At most this many runs, most recent activity first.",
+              "format": "int64",
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "The next_cursor of the previous page: only runs with older activity. An opaque value; 422 if it is not one this API returned.",
+            "explode": false,
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "description": "The next_cursor of the previous page: only runs with older activity. An opaque value; 422 if it is not one this API returned.",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationWorkflowRunsOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List the workflow runs of an organization the caller may read",
+        "tags": [
+          "workflows"
         ]
       }
     },

@@ -105,7 +105,7 @@ var personalRoutes = func() map[string]string {
 	add(db.PersonalScopeReadSessions, http.MethodGet, both(ConversationPath)...)
 	add(db.PersonalScopeReadSessions, http.MethodGet, both(ConversationEventsPath)...)
 	add(db.PersonalScopeReadSessions, http.MethodGet, both(ConversationEventsStreamPath)...)
-	add(db.PersonalScopeReadSessions, http.MethodGet, ProjectFilesPath, ProjectFileContentPath, ProjectFileDownloadPath, ProjectFileThumbPath, ProjectFileLinkPath)
+	add(db.PersonalScopeReadSessions, http.MethodGet, ProjectFilesPath, ProjectFilesVolumesPath, ProjectFileContentPath, ProjectFileDownloadPath, ProjectFileThumbPath, ProjectFileLinkPath)
 	add(db.PersonalScopeSendMessages, http.MethodPost, both(ConversationMessagesPath)...)
 	// IMM-3079. manage_workflows: an organization's workflows (and, IMM-3082,
 	// their YAML export and import), their steps, links and inputs, and the step editor's option lists. run_workflows: a

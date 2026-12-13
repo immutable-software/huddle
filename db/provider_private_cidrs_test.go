@@ -11,7 +11,7 @@ import (
 )
 
 // IMM-3318: the private provider allowlist columns on install_settings
-// (migration 000133). A NULL list was never set; an empty one was set to
+// (migration 000134). A NULL list was never set; an empty one was set to
 // nothing. The seed fills only NULL lists. Runs only where
 // HUDDLE_TEST_DATABASE_URL is set.
 func TestProviderPrivateCIDRsSetGetAndSeed(t *testing.T) {

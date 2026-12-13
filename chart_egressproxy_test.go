@@ -95,17 +95,18 @@ func TestEgressProxyChartSwitches(t *testing.T) {
 
 // IMM-3318: with the proxy on the API gets its address and the shared key from
 // the same Secret the proxy reads; with it off the API has neither and dials
-// providers directly. Either way the two retired private-CIDR variables are
-// gone: the allowlist is an install-admin setting now.
+// providers directly. Either way the two deprecated private-CIDR variables
+// still render, so the one-time seed copies them into the install-admin
+// setting on first start; IMM-3319 removes them from the chart.
 func TestEgressProxyChartWiresTheAPI(t *testing.T) {
 	appRequireHelm(t)
 	for _, e := range appEnvs {
 		off := string(appTemplate(t, e))
 		on := string(appTemplate(t, e, "--set", "egressProxy.enabled=true"))
 		for name, out := range map[string]string{"off": off, "on": on} {
-			for _, gone := range []string{"HUDDLE_PROVIDER_PRIVATE_CIDRS", "HUDDLE_ORG_PROVIDER_PRIVATE_CIDRS"} {
-				if strings.Contains(out, gone) {
-					t.Errorf("%s (proxy %s): %s must no longer render", e.name, name, gone)
+			for _, kept := range []string{"HUDDLE_PROVIDER_PRIVATE_CIDRS", "HUDDLE_ORG_PROVIDER_PRIVATE_CIDRS"} {
+				if !strings.Contains(out, kept) {
+					t.Errorf("%s (proxy %s): %s must still render so the allowlist seeds", e.name, name, kept)
 				}
 			}
 		}

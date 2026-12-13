@@ -698,3 +698,41 @@ func TestOnlyFaultsLogAtError(t *testing.T) {
 		t.Fatal("EIO must log at ERROR")
 	}
 }
+
+func TestVolumeFolderNameMatchesVolumes(t *testing.T) {
+	if broker.VolumeFolder("abc", "data") != volumes.ExtraClaim("abc", "data") {
+		t.Fatal("folder name drifted from volumes.ExtraClaim")
+	}
+}
+
+func TestVolumeKeyServesItsOwnFolder(t *testing.T) {
+	e := setup(t)
+	key := broker.VolumeKey(P1, "data")
+	e.write(t, P1, "files-only.txt", "f")
+	if err := os.MkdirAll(filepath.Join(e.root, broker.VolumeFolder(P1, "data")), 0o777); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(e.root, broker.VolumeFolder(P1, "data"), "vol.txt"), []byte("v"), 0o666); err != nil {
+		t.Fatal(err)
+	}
+	resp, body := e.get(t, "list", key, "", nil)
+	if resp.StatusCode != 200 || !strings.Contains(body, "vol.txt") || strings.Contains(body, "files-only") {
+		t.Fatal(resp.StatusCode, body)
+	}
+	resp, body = e.get(t, "list", P1, "", nil)
+	if resp.StatusCode != 200 || !strings.Contains(body, "files-only") || strings.Contains(body, "vol.txt") {
+		t.Fatal("default changed:", resp.StatusCode, body)
+	}
+	// Traversal and malformed keys are refused; a missing volume folder is 404.
+	for _, bad := range []string{P1 + "~..", P1 + "~a/b", P1 + "~", P1 + "~-x", P1 + "~UP", P1 + "~abcdefghijklmno", "../x~data"} {
+		if _, err := broker.FolderOf(bad); err == nil {
+			t.Errorf("FolderOf(%q) accepted", bad)
+		}
+	}
+	if resp, _ := e.get(t, "list", broker.VolumeKey(P1, "gone"), "", nil); resp.StatusCode != 404 {
+		t.Errorf("missing volume folder = %d", resp.StatusCode)
+	}
+	if resp, _ := e.get(t, "list", key, "../"+broker.ProjectFolder(P1), nil); resp.StatusCode != 400 {
+		t.Errorf("traversal = %d", resp.StatusCode)
+	}
+}

@@ -266,6 +266,7 @@ func specDeps(cd app.Deps) deps {
 		storage:                  server.NewStorageAPI(nil, nil, nil),
 		directory:                server.NewDirectoryAPI(nil, nil),
 		filesWrite:               server.NewFilesWriteAPI(nil, nil),
+		filesVolumes:             server.NewFilesVolumesAPI(nil, nil),
 	}
 }
 
@@ -618,6 +619,7 @@ func (w *wiring) buildStores(d *deps, cd app.Deps, cfg settings.Config, box *sec
 			})
 		}
 		d.storage = server.NewStorageAPI(si, q, log)
+		d.filesVolumes = server.NewFilesVolumesAPI(si, log)
 	}
 	// A session's repository workspace claim goes with the session (IMM-3041).
 	if r, ok := vols.(volumes.SessionRepoRemover); ok {
@@ -805,6 +807,8 @@ func (w *wiring) buildStores(d *deps, cd app.Deps, cfg settings.Config, box *sec
 		d.projects.WithFiles(folders)
 	}
 	d.projectFiles, d.filesWrite = filesAPIs(folders, log)
+	d.projectFiles.WithVolumes(d.filesVolumes)
+	d.filesWrite.WithVolumes(d.filesVolumes)
 	d.projects.WithRuns(d.sessionAPI)
 	w.gate = server.NewSignInGate(authz, log).
 		WithSignup(cfg.Signup).

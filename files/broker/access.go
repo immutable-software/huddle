@@ -57,10 +57,11 @@ func containsGID(gids []uint32, g uint32) bool {
 // FolderAccess stats the project folder and compares it with this process's
 // identity. It returns false when the folder cannot be statted.
 func (s *Store) FolderAccess(id string) (FolderAccess, bool) {
-	if !projectIDRe.MatchString(id) {
+	folder, err := FolderOf(id)
+	if err != nil {
 		return FolderAccess{}, false
 	}
-	fi, err := s.root.Stat(ProjectFolder(id))
+	fi, err := s.root.Stat(folder)
 	if err != nil {
 		return FolderAccess{}, false
 	}
@@ -85,7 +86,7 @@ func (s *Store) FolderAccess(id string) (FolderAccess, bool) {
 		// The mode bits do not say: a default ACL (the namespace folder's
 		// g:huddle-files:rwx) grants what they do not show. Ask the kernel,
 		// which applies the ACL, for write and search on the real path.
-		if syscall.Access(filepath.Join(s.root.Name(), ProjectFolder(id)), 0o3) == nil {
+		if syscall.Access(filepath.Join(s.root.Name(), folder), 0o3) == nil {
 			a.Writable = true
 		}
 	}

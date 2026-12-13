@@ -160,7 +160,7 @@ func TestOpenAPISpecPathsCarryThePrefix(t *testing.T) {
 		// The live listing stream (IMM-2563).
 		"/api/v1/projects/{projectID}/files/stream": true,
 		// The zip routes (IMM-2428).
-		"/api/v1/projects/{projectID}/files/zip": true, "/api/v1/projects/{projectID}/files/zip/preflight": true,
+		"/api/v1/projects/{projectID}/files/volumes": true, "/api/v1/projects/{projectID}/files/zip": true, "/api/v1/projects/{projectID}/files/zip/preflight": true,
 		// The project secrets routes (IMM-2461).
 		"/api/v1/projects/{projectID}/secrets": true, "/api/v1/projects/{projectID}/secrets/{name}": true,
 		"/api/v1/projects/{projectID}/audit-events": true,
@@ -301,6 +301,8 @@ func TestOpenAPISpecPathsCarryThePrefix(t *testing.T) {
 		// A project's and a session's storage view (IMM-3153).
 		"/api/v1/projects/{projectID}/storage":                      true,
 		"/api/v1/projects/{projectID}/sessions/{sessionID}/storage": true,
+		// The organization's workflow runs (IMM-3304).
+		"/api/v1/workflow-runs": true,
 		// A project's workflow runs (IMM-3034).
 		"/api/v1/projects/{projectID}/workflows":                                        true,
 		"/api/v1/projects/{projectID}/workflow-runs":                                    true,
@@ -310,6 +312,11 @@ func TestOpenAPISpecPathsCarryThePrefix(t *testing.T) {
 		"/api/v1/projects/{projectID}/workflow-runs/{runID}/steps/{executionID}/answer": true,
 		// Leave project (IMM-2764).
 		"/api/v1/projects/{projectID}/bindings/me": true,
+		// A project's labels and the labels on its sessions (IMM-3301).
+		"/api/v1/projects/{projectID}/labels":                                true,
+		"/api/v1/projects/{projectID}/labels/{labelID}":                      true,
+		"/api/v1/projects/{projectID}/labels/{labelID}/sessions":             true,
+		"/api/v1/projects/{projectID}/labels/{labelID}/sessions/{sessionID}": true,
 	}
 	// Every /conversations path is also served at /sessions (IMM-2661).
 	for p := range maps.Clone(want) {

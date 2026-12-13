@@ -14,6 +14,7 @@
 	import { sessionChrome } from './sessionChrome.svelte';
 	import { narrow } from '$lib/narrow.svelte';
 	import SessionStream from '$lib/components/SessionStream.svelte';
+	import ProjectFiles from '$lib/components/ProjectFiles.svelte';
 	import ParticipantsPanel from './ParticipantsPanel.svelte';
 	import type { ParticipantsController } from './participants.svelte';
 	import { sessionHref, shownTitle, type SessionTab } from '$lib/sessions';
@@ -41,6 +42,8 @@
 		meID,
 		projectFiles,
 		tab,
+		filesAt,
+		filesHref,
 		participants,
 		projectName = '',
 		childCtrl
@@ -60,9 +63,12 @@
 		projectFiles?: NonNullable<ComponentProps<typeof SessionStream>['projectFiles']>;
 		/**
 		 * Opt-in (IMM-2557): the open tab, when the page switches tabs in place. Participants then shows the people here
-		 * instead of the stream. Files is no tab of a session (IMM-2779): it links the project's page. Left out, there are no tabs.
+		 * instead of the stream. Files (IMM-3286) shows the project's file browser here. Left out, there are no tabs.
 		 */
 		tab?: SessionTab;
+		/** Files tab (IMM-3286): the folder and file it shows, and where its folder and file links go (the page's URL). */
+		filesAt?: { path: string; file: string; volume?: string };
+		filesHref?: (at: { path?: string; file?: string; volume?: string }) => string;
 		/** The session's people (IMM-2607): the Participants tab, and the count on it. Left out, there is no such tab. */
 		participants?: ParticipantsController;
 		/** The project's name, which the hidden heading shows for an untitled session (IMM-2669). */
@@ -70,12 +76,14 @@
 	} = $props();
 	const inPlace = $derived(tab !== undefined && projectFiles !== undefined);
 	const onParticipants = $derived(inPlace && tab === 'participants' && participants !== undefined);
+	const onFiles = $derived(inPlace && tab === 'files' && !!projectFiles);
+	const awayFromChat = $derived(onParticipants || onFiles);
 	// The stream stays mounted (hidden) under Participants, so its composer draft and filters survive; the page's scroll is
 	// put back when Chat returns.
 	let chatScroll = 0;
 	let wasAway = false;
 	$effect(() => {
-		const away = onParticipants;
+		const away = awayFromChat;
 		untrack(() => {
 			if (away && !wasAway) chatScroll = window.scrollY;
 			else if (!away && wasAway) void tick().then(() => window.scrollTo({ top: chatScroll }));
@@ -489,7 +497,12 @@
 	{#if onParticipants && participants}
 		<ParticipantsPanel ctrl={participants} {meID} />
 	{/if}
-	<div class="chat" hidden={onParticipants} data-testid="session-chat">
+	{#if onFiles && projectFiles}
+		<div class="files" data-testid="session-files">
+			<ProjectFiles projectID={projectFiles.projectID} slug={projectFiles.slug} organization={projectFiles.organization} path={filesAt?.path ?? ''} file={filesAt?.file ?? ''} volume={filesAt?.volume ?? ''} sessionID={projectFiles.sessionID} hrefOf={filesHref} />
+		</div>
+	{/if}
+	<div class="chat" hidden={awayFromChat} data-testid="session-chat">
 	<!-- The stream's own box, so its growth can be watched (IMM-2569). -->
 	{#if tabs.ids.length > 0 && !phone}
 		<AgentTabBar
@@ -640,8 +653,14 @@
 	h2,
 	h3,
 	.streambox,
-	.agentbox {
+	.agentbox,
+	.files {
 		scroll-margin-top: calc(var(--stuck-h, 0px) + var(--tabs-h, 0px) + 0.5rem);
+	}
+
+	/* The Files tab (IMM-3286) shrinks to the page's width like the stream, so the file browser fits a 390px phone. */
+	.files {
+		min-width: 0;
 	}
 
 	.older,

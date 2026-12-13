@@ -72,6 +72,9 @@ type memConvDB struct {
 	failBranches bool
 	// pullRequests are what ListSessionPullRequests answers by session (IMM-2954).
 	pullRequests map[pgtype.UUID]sqlc.ListSessionPullRequestsRow
+	// labels and sessionLabels are the label tables (IMM-3301), see labels_test.go.
+	labels        map[pgtype.UUID]sqlc.Label
+	sessionLabels map[[2]pgtype.UUID]bool
 	// workflowRuns are what ListSessionWorkflowRuns answers by session (IMM-3173).
 	workflowRuns map[pgtype.UUID]sqlc.ListSessionWorkflowRunsRow
 	reportedPRs  map[pgtype.UUID]sqlc.SetSessionPullRequestParams
@@ -1431,6 +1434,14 @@ func newConvAPIRigWith(t *testing.T, plan *sessionPlan, launcher LabLauncher) *c
 		Register(r, op(http.MethodDelete, ConversationParticipantPath, InProject(msgCreate)), rig.api.RemoveParticipant),
 		Register(r, op(http.MethodGet, SessionInvitationsPath, Authenticated), rig.api.ListSessionInvitations),
 		Register(r, op(http.MethodGet, ProjectMembersPath, InProject(convRead)), rig.api.ListProjectMembers),
+		// Labels (IMM-3301).
+		Register(r, op(http.MethodGet, ProjectLabelsPath, InProject(convRead)), rig.api.ListLabels),
+		Register(r, Operation{OperationID: "create-label", Method: http.MethodPost, Path: ProjectLabelsPath, Permission: InProject(convPatch), DefaultStatus: http.StatusCreated}, rig.api.CreateLabel),
+		Register(r, op(http.MethodPatch, ProjectLabelPath, InProject(convPatch)), rig.api.PatchLabel),
+		Register(r, Operation{OperationID: "delete-label", Method: http.MethodDelete, Path: ProjectLabelPath, Permission: InProject(convPatch), DefaultStatus: http.StatusNoContent}, rig.api.DeleteLabel),
+		Register(r, op(http.MethodPost, ProjectLabelSessionsPath, InProject(convPatch)), rig.api.AttachLabelBulk),
+		Register(r, Operation{OperationID: "attach-label", Method: http.MethodPut, Path: SessionLabelPath, Permission: InProject(convPatch), DefaultStatus: http.StatusNoContent}, rig.api.AttachLabel),
+		Register(r, Operation{OperationID: "detach-label", Method: http.MethodDelete, Path: SessionLabelPath, Permission: InProject(convPatch), DefaultStatus: http.StatusNoContent}, rig.api.DetachLabel),
 		// Three routes that are not sessions, for the token tests: a
 		// project route, a global one and an Authenticated one.
 		Register(r, op(http.MethodGet, ProjectPath, InProject(Permission{Resource: Projects, Verb: Read})), okHandler),

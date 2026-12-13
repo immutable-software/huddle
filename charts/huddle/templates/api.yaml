@@ -128,6 +128,9 @@ spec:
             - { name: HUDDLE_RUNTIME_KUBERNETES_APISERVER_EGRESS, value: {{ printf "%s/32:6443" $hostIP | quote }} }
             # The cluster's own ranges; a custom CIDR rule may never open them. agents-policy's floorCIDRs must agree.
             - { name: HUDDLE_RUNTIME_KUBERNETES_EGRESS_FLOOR_CIDRS, value: {{ printf "%s,%s" $a.egressFloorCIDRs $nodes | quote }} }
+            # Deprecated (IMM-3318): the private provider allowlist is an install-admin setting in the database. These two are read once at startup to seed it, and are removed in IMM-3319.
+            - { name: HUDDLE_PROVIDER_PRIVATE_CIDRS, value: {{ printf "%s/32" $provider | quote }} }
+            - { name: HUDDLE_ORG_PROVIDER_PRIVATE_CIDRS, value: {{ printf "%s/32" $provider | quote }} }
             {{- if .Values.egressProxy.enabled }}
             # Every provider request the API makes goes through the egress proxy (IMM-3318).
             - { name: HUDDLE_EGRESS_PROXY_URL, value: {{ printf "http://huddle-egress-proxy.%s.svc.cluster.local:%v" $ns .Values.egressProxy.port | quote }} }

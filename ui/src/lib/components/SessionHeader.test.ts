@@ -229,7 +229,7 @@ describe('the stream stops below the sticky top menu (IMM-2866)', () => {
 
 	it('scrolls the stream and its focus targets to a point below the stack', () => {
 		const thread = readFileSync('src/lib/components/sessions/SessionThread.svelte', 'utf8');
-		expect(thread).toMatch(/\n\th2,\n\th3,\n\t\.streambox,\n\t\.agentbox \{\n\t\tscroll-margin-top: calc\(var\(--stuck-h, 0px\) \+ var\(--tabs-h, 0px\) \+ 0\.5rem\);\n\t\}/);
+		expect(thread).toMatch(/\n\th2,\n\th3,\n\t\.streambox,\n\t\.agentbox,\n\t\.files \{\n\t\tscroll-margin-top: calc\(var\(--stuck-h, 0px\) \+ var\(--tabs-h, 0px\) \+ 0\.5rem\);\n\t\}/);
 	});
 
 	it('keeps the sub-agent tabs under the stack as the stream scrolls beneath them', () => {

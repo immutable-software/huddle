@@ -163,6 +163,19 @@ func registerProjectFilesRead(router *server.Router, f *server.ProjectFilesAPI, 
 	}, f.DownloadFile)
 }
 
+// registerFilesVolumes registers the volume list of the files routes (IMM-3316).
+func registerFilesVolumes(router *server.Router, a *server.FilesVolumesAPI) error {
+	return server.Register(router, server.Operation{
+		OperationID: "list-project-files-volumes",
+		Method:      http.MethodGet,
+		Path:        server.ProjectFilesVolumesPath,
+		Summary:     "List the volumes the files routes can browse",
+		Description: "The project files volume (default: true, always browsable) and the project's extra volumes, each with its size, class, access modes, read_only (the claim's access modes are read-only only) and browsable. Only extra volumes of class nfs are browsable, because the files service reaches one export; the others are listed with a reason. Send a name as volume on the files routes (list, stream, content, download, thumb, zip and the write routes); omitted is the project files volume. 502 when the cluster cannot be asked. Needs ProjectFiles: Read in the project.",
+		Tags:        []string{"files"},
+		Permission:  projectFilesRead,
+	}, a.List)
+}
+
 // registerProjectFileLink registers GET /files/{project}/{path...} (IMM-2447):
 // the link form of the content route, with the same permission.
 func registerProjectFileLink(router *server.Router, f *server.ProjectFilesAPI) error {

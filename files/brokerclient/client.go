@@ -78,7 +78,9 @@ type Client struct {
 	retries int
 }
 
-var projectID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+// projectID is a project id, or <project id>~<volume name> for an extra
+// volume (broker.VolumeKey, IMM-3316).
+var projectID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(~[a-z0-9]([-a-z0-9]{0,12}[a-z0-9])?)?$`)
 
 // New returns a client for cfg.
 func New(cfg Config) (*Client, error) {

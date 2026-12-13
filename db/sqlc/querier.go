@@ -50,6 +50,9 @@ type Querier interface {
 	// no evidence or reason, a new updated_at), in one statement. No row: none is
 	// pending, or it was replaced since, and nothing changed.
 	ApproveSessionGoalProposal(ctx context.Context, arg ApproveSessionGoalProposalParams) (SessionGoal, error)
+	// Puts the label on each listed session of the project that does not carry it
+	// yet, and answers how many were new. The caller has checked the sessions.
+	AttachLabelToSessions(ctx context.Context, arg AttachLabelToSessionsParams) (int64, error)
 	// Blocks a subject that has a row. A second block keeps the first one's time
 	// and blocker, so blocking twice is the same as once. No row, no result.
 	BlockUser(ctx context.Context, arg BlockUserParams) (User, error)
@@ -253,6 +256,8 @@ type Querier interface {
 	// Stores the hash of a freshly issued manifest state.
 	CreateIntegrationManifestState(ctx context.Context, arg CreateIntegrationManifestStateParams) error
 	CreateInvitation(ctx context.Context, arg CreateInvitationParams) (OrganizationInvitation, error)
+	// A name the project already has (ignoring case) is a unique violation.
+	CreateLabel(ctx context.Context, arg CreateLabelParams) (Label, error)
 	CreateOrganization(ctx context.Context, arg CreateOrganizationParams) (Organization, error)
 	// CreateSession for a workflow step that runs under a profile: the row and the
 	// session_profiles row in one statement (as CreateChildSession does), so a
@@ -329,6 +334,8 @@ type Querier interface {
 	DeleteInvitationByID(ctx context.Context, id pgtype.UUID) (int64, error)
 	// Voids every invitation a blocked user made (IMM-2256), pending or expired.
 	DeleteInvitationsByInviter(ctx context.Context, invitedBy string) (int64, error)
+	// Its session_labels rows go with it (ON DELETE CASCADE).
+	DeleteLabel(ctx context.Context, arg DeleteLabelParams) (int64, error)
 	DeleteMCPServerHeaderSecret(ctx context.Context, serverID pgtype.UUID) (int64, error)
 	// Its OAuth row and its project_mcp_overrides rows go with it (the foreign
 	// keys cascade).
@@ -451,6 +458,7 @@ type Querier interface {
 	// it, whose other end is in another scope (top level, or one for-each's body).
 	// Run after a move of the step to another scope; returns the removed links.
 	DeleteWorkflowStepLinksAcrossScopes(ctx context.Context, arg DeleteWorkflowStepLinksAcrossScopesParams) ([]WorkflowStepLink, error)
+	DetachLabelFromSession(ctx context.Context, arg DetachLabelFromSessionParams) (int64, error)
 	DirectoryOrganizationExists(ctx context.Context, id pgtype.UUID) (bool, error)
 	DirectoryProjectExists(ctx context.Context, id pgtype.UUID) (bool, error)
 	DirectorySessionExists(ctx context.Context, id pgtype.UUID) (bool, error)
@@ -629,6 +637,7 @@ type Querier interface {
 	GetProjectIntegrationLink(ctx context.Context, arg GetProjectIntegrationLinkParams) (GetProjectIntegrationLinkRow, error)
 	// IMM-2486. No rows: the project's internet egress is off.
 	GetProjectInternetEgress(ctx context.Context, projectID pgtype.UUID) (ProjectInternetEgress, error)
+	GetProjectLabel(ctx context.Context, arg GetProjectLabelParams) (Label, error)
 	// A server's OAuth row, ciphertexts included: only mcpauth's store reads it,
 	// and it opens them with the server's id as additional data.
 	GetProjectMCPOAuth(ctx context.Context, serverID pgtype.UUID) (ProjectMcpOauth, error)
@@ -1125,6 +1134,8 @@ type Querier interface {
 	ListInstallTokens(ctx context.Context) ([]ListInstallTokensRow, error)
 	// Newest first, of one kind, at most row_limit.
 	ListInstanceAuditEvents(ctx context.Context, arg ListInstanceAuditEventsParams) ([]InstanceAuditEvent, error)
+	// The labels on each of the sessions, for a page of the session list.
+	ListLabelsOfSessions(ctx context.Context, sessionIds []pgtype.UUID) ([]ListLabelsOfSessionsRow, error)
 	// The ids of the live sessions CountActivityByStatus counts (IMM-2947), for the
 	// handler to ask the hub which of them are waiting, lost or stopping. Same
 	// readable set and filters; never returned to a caller.
@@ -1192,10 +1203,25 @@ type Querier interface {
 	// organization, or the project's id for a project binding (db.OrganizationDomain).
 	ListOrganizationCounts(ctx context.Context) ([]ListOrganizationCountsRow, error)
 	ListOrganizationIntegrations(ctx context.Context, organizationID pgtype.UUID) ([]OrganizationIntegration, error)
+	// IMM-3304: the id and slug of each project of an organization, for the
+	// organization's run list to check the caller's rights project by project.
+	ListOrganizationProjectRefs(ctx context.Context, organizationID pgtype.UUID) ([]ListOrganizationProjectRefsRow, error)
 	// An organization's own tokens for the management API (IMM-2839), newest
 	// first, revoked and expired ones included. Never the secret's hash. The
 	// tokens of its projects are project tokens and are not listed.
 	ListOrganizationTokens(ctx context.Context, organizationID pgtype.UUID) ([]ListOrganizationTokensRow, error)
+	// IMM-3304: the top runs of the given projects (the ones the caller may read runs
+	// in, and so of one organization: the handler picks them), newest activity
+	// first, at most row_limit, without snapshot, inputs or steps. A project id not
+	// in project_ids is never read, so a run of a project the caller cannot see
+	// cannot appear. status NULL means every status. step_* are the run's current
+	// execution (empty when the run has none yet): the newest one still open (pending, running, waiting) else the
+	// last one that ran; no steps yet leaves them NULL. last_activity_at is the
+	// later of the run's own change and the current execution's last change
+	// (created, started, finished). The keyset cursor is the (last_activity_at, id)
+	// of the last row of the previous page; both before_* NULL is the first page.
+	// The execution is found by the run's (run_id, seq) key, one probe per run.
+	ListOrganizationWorkflowRuns(ctx context.Context, arg ListOrganizationWorkflowRunsParams) ([]ListOrganizationWorkflowRunsRow, error)
 	// Every section of the organization's workflows, by workflow, then in order.
 	ListOrganizationWorkflowSections(ctx context.Context, organizationID pgtype.UUID) ([]WorkflowSection, error)
 	ListOrganizations(ctx context.Context) ([]Organization, error)
@@ -1260,6 +1286,9 @@ type Querier interface {
 	// the answer is stable. The join also drops a link whose integration is in
 	// another organization than the project's (which no route can create).
 	ListProjectIntegrationLinks(ctx context.Context, projectID pgtype.UUID) ([]ListProjectIntegrationLinksRow, error)
+	// IMM-3301: a project's labels and the labels on its sessions. Every query
+	// names the project, so an id of another project's label is no row.
+	ListProjectLabels(ctx context.Context, projectID pgtype.UUID) ([]Label, error)
 	ListProjectMCPOverrides(ctx context.Context, projectID pgtype.UUID) ([]ProjectMcpOverride, error)
 	// What the API shows: the server's own columns and two flags about its OAuth
 	// row, never any ciphertext. By name.
@@ -2002,6 +2031,8 @@ type Querier interface {
 	// sent. Fenced like AppendSessionEvents.
 	UnqueueSessionMessages(ctx context.Context, arg UnqueueSessionMessagesParams) (int64, error)
 	UpdateHarnessImage(ctx context.Context, arg UpdateHarnessImageParams) (HarnessImage, error)
+	// A change that leaves both fields as they were keeps updated_at.
+	UpdateLabel(ctx context.Context, arg UpdateLabelParams) (Label, error)
 	// The name never changes, and neither does the tier: no tier column is set.
 	// header_secret_name is not set: it names a project secret, which these tiers
 	// have none of (their credential is mcp_server_header_secrets, IMM-2744).

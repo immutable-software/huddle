@@ -190,6 +190,15 @@ type IntegrationOutbox struct {
 	DeadAt         pgtype.Timestamptz
 }
 
+type Label struct {
+	ID        pgtype.UUID
+	ProjectID pgtype.UUID
+	Name      string
+	Color     string
+	CreatedAt pgtype.Timestamptz
+	UpdatedAt pgtype.Timestamptz
+}
+
 type McpServerHeaderSecret struct {
 	ServerID        pgtype.UUID
 	ValueCiphertext []byte
@@ -641,6 +650,13 @@ type SessionHarnessCli struct {
 	SessionID  pgtype.UUID
 	Image      string
 	RecordedAt pgtype.Timestamptz
+}
+
+type SessionLabel struct {
+	SessionID pgtype.UUID
+	LabelID   pgtype.UUID
+	ProjectID pgtype.UUID
+	CreatedAt pgtype.Timestamptz
 }
 
 type SessionMessage struct {
