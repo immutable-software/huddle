@@ -176,6 +176,47 @@ func TestSessionListStatusFilter(t *testing.T) {
 	}
 }
 
+// TestSessionListStatusesOwnerAndText (IMM-3331): statuses (comma separated),
+// owner and q narrow the list before it is paged, and an unknown status is 422.
+func TestSessionListStatusesOwnerAndText(t *testing.T) {
+	t.Parallel()
+	rig := newConvAPIRig(t, nil)
+	base := time.Date(2026, 11, 14, 9, 0, 0, 0, time.UTC)
+	a, b, c := "20000000-0000-4000-8000-000000000001", "20000000-0000-4000-8000-000000000002", "20000000-0000-4000-8000-000000000003"
+	rig.seedSession(t, a, "stopped", base)
+	rig.seedSession(t, b, "idle", base.Add(time.Minute))
+	rig.seedSession(t, c, "failed", base.Add(2*time.Minute))
+	rig.db.mu.Lock()
+	for id, title := range map[string]string{a: "Billing fix", b: "Login", c: "Other"} {
+		row := rig.db.convs[mustUUID(t, id)]
+		row.Title = title
+		if id == c {
+			row.CreatedBy = "user:sam"
+		}
+		rig.db.convs[mustUUID(t, id)] = row
+	}
+	rig.db.mu.Unlock()
+	list := func(q url.Values) string {
+		rows, _, rec := rig.listPage(t, q)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%v = %d: %s", q, rec.Code, rec.Body)
+		}
+		return fmt.Sprint(rows)
+	}
+	if got := list(url.Values{"statuses": {"stopped,failed"}}); got != fmt.Sprint([]string{c, a}) {
+		t.Errorf("closed statuses = %s", got)
+	}
+	if got := list(url.Values{"owner": {"user:sam"}}); got != fmt.Sprint([]string{c}) {
+		t.Errorf("owner = %s", got)
+	}
+	if got := list(url.Values{"q": {"BILLING"}}); got != fmt.Sprint([]string{a}) {
+		t.Errorf("q = %s", got)
+	}
+	if _, _, rec := rig.listPage(t, url.Values{"statuses": {"bogus"}}); rec.Code != http.StatusUnprocessableEntity {
+		t.Errorf("unknown statuses = %d, want 422", rec.Code)
+	}
+}
+
 // TestSessionListCursorBoundary: a cursor is the boundary of its page,
 // not a position. Rows already served do not come back when a later row is
 // updated, and a garbage cursor is a 422.

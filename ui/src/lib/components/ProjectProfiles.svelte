@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount, tick } from 'svelte';
 	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
+	import DisclosureForm from '$lib/components/DisclosureForm.svelte';
 	import ResourceLimitsFields from './ResourceLimitsFields.svelte';
 	import { limitsSummary, validateResourceLimits, type ResourceLimits } from '$lib/api/resourceLimits';
 	import {
@@ -37,13 +38,16 @@
 		scope = undefined,
 		canManage = false,
 		// The section's own "Profiles" heading; off where the page's name is already shown (the menu).
-		heading = true
+		heading = true,
+		// The opening paragraph on what a profile is; off where the page already says it (the project's pages).
+		showIntro = true
 	}: {
 		projectID?: string;
 		// Which tier to edit; omitted, the project's own and what it inherits.
 		scope?: ProfileScope;
 		canManage?: boolean;
 		heading?: boolean;
+		showIntro?: boolean;
 	} = $props();
 
 	const sc: ProfileScope = $derived(scope ?? { tier: 'project', id: projectID });
@@ -150,6 +154,11 @@
 		model = c && c.models.length > 0 ? (c.models.includes(model) ? model : c.models[0]) : '';
 	}
 
+	function closeForm() {
+		form = null;
+		formError = null;
+	}
+
 	async function open(p: Row | null) {
 		clearMessages();
 		formError = null;
@@ -214,7 +223,7 @@
 		busy = true;
 		try {
 			const saved = id === null ? await reg.create(b) : await reg.replace(id, b);
-			form = null;
+			closeForm();
 			notice = id === null ? `${saved.name} added.` : `${saved.name} saved.`;
 			await load();
 		} catch (e) {
@@ -277,19 +286,19 @@
 
 <section class="profiles" aria-labelledby={heading ? 'profiles-heading' : undefined} aria-label={heading ? undefined : 'Profiles'}>
 	{#if heading}<h2 id="profiles-heading">Profiles</h2>{/if}
-	{#if tier === 'project'}
+	{#if showIntro && tier === 'project'}
 		<p class="lede">
 			A profile names a sub-agent role, such as coder or reviewer, and sets the model, tools and system prompt it runs with. A skill
 			asks for a sub-agent by that name. Profiles marked Organization or Install are inherited: they are managed in
 			{MANAGED_AT.organization} and {MANAGED_AT.install}, and here you can only turn one off for this project. A profile of the same
 			name in this project takes the place of an inherited one.
 		</p>
-	{:else if tier === 'organization'}
+	{:else if showIntro && tier === 'organization'}
 		<p class="lede">
 			Profiles added here are inherited by every project of this organization. A project’s own profile of the same name takes its
 			place in that project.
 		</p>
-	{:else}
+	{:else if showIntro}
 		<p class="lede">
 			Profiles added here are inherited by every project of every organization on this installation. An organization’s or a
 			project’s own profile of the same name takes its place there.
@@ -303,75 +312,10 @@
 		<p class="notice" role="status">{notice}</p>
 	{/if}
 
-	{#if loading}
-		<p role="status">Loading profiles…</p>
-	{:else if listError}
-		<p class="error" role="alert">{listError}</p>
-	{:else if profiles.length === 0}
-		<p class="empty">No profiles yet.</p>
-	{:else}
-		<ul class="list" aria-label="Profiles">
-			{#each profiles as p (p.id)}
-				{@const inherited = isInherited(p)}
-				{@const off = isOff(p)}
-				<li class="row" class:dim={off} data-tier={p.tier}>
-					<div class="row-head">
-						<code class="name">{p.name}</code>
-						{#if tier === 'project'}
-							<span class="chip chip-tier" data-tier={p.tier}>{TIER_LABEL[p.tier] ?? p.tier}</span>
-						{/if}
-						{#if off}<span class="chip chip-off">Off in this project</span>{/if}
-					</div>
-					{#if p.description}<p class="description">{p.description}</p>{/if}
-					<p class="meta">{modelText(p)}</p>
-					<p class="meta">{toolsSummary(p)}</p>
-					<p class="meta">{p.system_prompt === '' ? 'No system prompt' : 'Has a system prompt'}</p>
-					{#if limitsSummary(p)}<p class="meta">Limits: {limitsSummary(p)}</p>{/if}
-					{#if inherited}
-						<p class="meta">Inherited from the {p.tier}. Manage it in {MANAGED_AT[p.tier] ?? 'its own tier'}.</p>
-					{/if}
-					<div class="row-actions">
-						{#if inherited}
-							{#if canManage}
-								<label class="check">
-									<input type="checkbox" checked={!off} disabled={busy} onchange={(e) => useInProject(p, e.currentTarget.checked)} />
-									<span>Use in this project<span class="sr-only"> {p.name}</span></span>
-								</label>
-							{/if}
-						{:else if canManage}
-							<button type="button" class="button" disabled={busy} onclick={() => open(p)}>
-								Edit<span class="sr-only"> {p.name}</span>
-							</button>
-							<button type="button" class="button danger" disabled={busy} onclick={() => ((confirm = p), clearMessages())}>
-								Delete<span class="sr-only"> {p.name}</span>
-							</button>
-						{/if}
-					</div>
-				</li>
-			{/each}
-		</ul>
-	{/if}
-
-	{#if confirm}
-		<!-- A fixed dialog over the page, so it is on screen wherever the button that opened it sits (IMM-2803). -->
-		<ConfirmDialog
-			title="Delete {confirm.name}?"
-			confirmLabel="Delete"
-			busyLabel="Deleting…"
-			{busy}
-			oncancel={() => (confirm = null)}
-			onconfirm={() => confirm && remove(confirm)}
-		>
-			<p>The profile is removed. A skill that asks for a sub-agent by this name will no longer find it here.</p>
-		</ConfirmDialog>
-	{/if}
-
 	{#if canManage}
-		{#if form === null}
-			<div class="form-actions">
-				<button type="button" class="button primary" disabled={busy} onclick={() => open(null)}>Add a profile</button>
-			</div>
-		{:else}
+		<DisclosureForm id="profile-add" label="Add profile..." open={form !== null} onopen={() => open(null)} onclose={closeForm} disabled={busy}>
+			{#snippet children(close)}
+			{#if form}
 			<form class="set" bind:this={formEl} onsubmit={save} aria-label={form.id === null ? 'Add a profile' : 'Edit a profile'} novalidate>
 				<h3>{form.id === null ? 'Add a profile' : `Edit ${name}`}</h3>
 
@@ -453,11 +397,77 @@
 				{#if formError}<p class="field-error" role="alert">{formError}</p>{/if}
 				<div class="form-actions">
 					<button type="submit" class="button primary" disabled={busy}>{busy ? 'Saving…' : form.id === null ? 'Add profile' : 'Save profile'}</button>
-					<button type="button" class="button" disabled={busy} onclick={() => ((form = null), (formError = null))}>Cancel</button>
+					<button type="button" class="button" disabled={busy} onclick={close}>Cancel</button>
 				</div>
 			</form>
-		{/if}
+			{/if}
+			{/snippet}
+		</DisclosureForm>
 	{/if}
+
+	{#if loading}
+		<p role="status">Loading profiles…</p>
+	{:else if listError}
+		<p class="error" role="alert">{listError}</p>
+	{:else if profiles.length === 0}
+		<p class="empty">No profiles yet.</p>
+	{:else}
+		<ul class="list" aria-label="Profiles">
+			{#each profiles as p (p.id)}
+				{@const inherited = isInherited(p)}
+				{@const off = isOff(p)}
+				<li class="row" class:dim={off} data-tier={p.tier}>
+					<div class="row-head">
+						<code class="name">{p.name}</code>
+						{#if tier === 'project'}
+							<span class="chip chip-tier" data-tier={p.tier}>{TIER_LABEL[p.tier] ?? p.tier}</span>
+						{/if}
+						{#if off}<span class="chip chip-off">Off in this project</span>{/if}
+					</div>
+					{#if p.description}<p class="description">{p.description}</p>{/if}
+					<p class="meta">{modelText(p)}</p>
+					<p class="meta">{toolsSummary(p)}</p>
+					<p class="meta">{p.system_prompt === '' ? 'No system prompt' : 'Has a system prompt'}</p>
+					{#if limitsSummary(p)}<p class="meta">Limits: {limitsSummary(p)}</p>{/if}
+					{#if inherited}
+						<p class="meta">Inherited from the {p.tier}. Manage it in {MANAGED_AT[p.tier] ?? 'its own tier'}.</p>
+					{/if}
+					<div class="row-actions">
+						{#if inherited}
+							{#if canManage}
+								<label class="check">
+									<input type="checkbox" checked={!off} disabled={busy} onchange={(e) => useInProject(p, e.currentTarget.checked)} />
+									<span>Use in this project<span class="sr-only"> {p.name}</span></span>
+								</label>
+							{/if}
+						{:else if canManage}
+							<button type="button" class="button" disabled={busy} onclick={() => open(p)}>
+								Edit<span class="sr-only"> {p.name}</span>
+							</button>
+							<button type="button" class="button danger" disabled={busy} onclick={() => ((confirm = p), clearMessages())}>
+								Delete<span class="sr-only"> {p.name}</span>
+							</button>
+						{/if}
+					</div>
+				</li>
+			{/each}
+		</ul>
+	{/if}
+
+	{#if confirm}
+		<!-- A fixed dialog over the page, so it is on screen wherever the button that opened it sits (IMM-2803). -->
+		<ConfirmDialog
+			title="Delete {confirm.name}?"
+			confirmLabel="Delete"
+			busyLabel="Deleting…"
+			{busy}
+			oncancel={() => (confirm = null)}
+			onconfirm={() => confirm && remove(confirm)}
+		>
+			<p>The profile is removed. A skill that asks for a sub-agent by this name will no longer find it here.</p>
+		</ConfirmDialog>
+	{/if}
+
 </section>
 
 <style>

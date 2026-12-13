@@ -76,6 +76,7 @@ describe('project integrations tab (IMM-2999)', () => {
 	it('links a resource the kind offers: asks for the candidates when the kind is chosen, sends the pair, and lists it', async () => {
 		linkMock.mockResolvedValue(link({ resource_id: 'C2', resource_label: '#ops' }));
 		mount(true);
+		await fireEvent.click(await screen.findByRole('button', { name: 'Link a resource...' }));
 		await screen.findByRole('form', { name: 'Link a resource' });
 		expect(candMock).not.toHaveBeenCalled();
 		await fireEvent.change(screen.getByLabelText('Integration'), { target: { value: 'slack' } });
@@ -87,8 +88,7 @@ describe('project integrations tab (IMM-2999)', () => {
 		expect(linkMock).toHaveBeenCalledWith(undefined, PROJECT, { kind: 'slack', resource_kind: 'channel', resource_id: 'C2' });
 		expect(await screen.findByText('#ops linked.')).toBeTruthy();
 		expect(within(screen.getByRole('list', { name: 'Linked resources' })).getByRole('button', { name: 'Unlink #ops' })).toBeTruthy();
-		// It is no longer offered.
-		expect(Array.from((screen.getByLabelText('Resource') as HTMLSelectElement).options).map((o) => o.textContent)).not.toContain('#ops (channel)');
+		expect(screen.queryByRole('form', { name: 'Link a resource' })).toBeNull();
 	});
 
 	it('does not offer what is already linked', async () => {
@@ -97,6 +97,7 @@ describe('project integrations tab (IMM-2999)', () => {
 			{ resource_kind: 'channel', resource_id: 'C2', resource_label: '#ops', linked: false }
 		]);
 		mount(true);
+		await fireEvent.click(await screen.findByRole('button', { name: 'Link a resource...' }));
 		await screen.findByRole('form', { name: 'Link a resource' });
 		await fireEvent.change(screen.getByLabelText('Integration'), { target: { value: 'slack' } });
 		const labels = Array.from(((await screen.findByLabelText('Resource')) as HTMLSelectElement).options).map((o) => o.textContent);
@@ -117,6 +118,7 @@ describe('project integrations tab (IMM-2999)', () => {
 	it('shows the server’s reason when it refuses a link, and when the provider cannot be reached', async () => {
 		linkMock.mockRejectedValue(new ApiError(422, 'x', { title: 'x', status: 422, detail: 'that resource is not available to link' } as never));
 		mount(true);
+		await fireEvent.click(await screen.findByRole('button', { name: 'Link a resource...' }));
 		await screen.findByRole('form', { name: 'Link a resource' });
 		await fireEvent.change(screen.getByLabelText('Integration'), { target: { value: 'slack' } });
 		const resource = (await screen.findByLabelText('Resource')) as HTMLSelectElement;
@@ -390,5 +392,55 @@ describe('ProjectIntegrations heading (IMM-3312)', () => {
 		render(ProjectIntegrations, { projectID: PROJECT, canManage: true, heading: false });
 		await screen.findByRole('region', { name: 'Integrations' });
 		expect(screen.queryByRole('heading', { name: 'Integrations' })).toBeNull();
+	});
+});
+
+describe('the link form behind a button (IMM-3333)', () => {
+	it('is hidden until Link a resource..., above the linked list, and back on Cancel with focus on the button', async () => {
+		listMock.mockResolvedValue({ links: [link()], linkable: [slack], configurable: [] });
+		mount(true);
+		const list = await screen.findByRole('list', { name: 'Linked resources' });
+		expect(screen.queryByRole('form', { name: 'Link a resource' })).toBeNull();
+		const button = screen.getByRole('button', { name: 'Link a resource...' });
+		expect(button.getAttribute('aria-expanded')).toBe('false');
+		await fireEvent.click(button);
+		const form = screen.getByRole('form', { name: 'Link a resource' });
+		expect(button.getAttribute('aria-expanded')).toBe('true');
+		expect(form.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+		await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText('Integration')));
+		await fireEvent.click(within(form).getByRole('button', { name: 'Cancel' }));
+		expect(screen.queryByRole('form', { name: 'Link a resource' })).toBeNull();
+		await waitFor(() => expect(document.activeElement).toBe(button));
+	});
+
+	it('hides after a successful link and returns focus to the button', async () => {
+		linkMock.mockResolvedValue(link({ resource_id: 'C2', resource_label: '#ops' }));
+		mount(true);
+		const button = await screen.findByRole('button', { name: 'Link a resource...' });
+		await fireEvent.click(button);
+		await fireEvent.change(screen.getByLabelText('Integration'), { target: { value: 'slack' } });
+		const resource = (await screen.findByLabelText('Resource')) as HTMLSelectElement;
+		await fireEvent.change(resource, { target: { value: resource.options[2].value } });
+		await fireEvent.click(screen.getByRole('button', { name: 'Link' }));
+		await screen.findByText('#ops linked.');
+		expect(screen.queryByRole('form', { name: 'Link a resource' })).toBeNull();
+		await waitFor(() => expect(document.activeElement).toBe(button));
+	});
+
+	it('wraps the link section in the same bordered container as the other sections', async () => {
+		listMock.mockResolvedValue({
+			links: [link()],
+			linkable: [slack],
+			configurable: [{ kind: 'github', name: 'GitHub', description: '', schema: { type: 'object', properties: {} }, config: {}, configured: false } as unknown as ProjectConfigurableIntegration]
+		});
+		mount(true);
+		const section = (await screen.findByTestId('link-section')) as HTMLElement;
+		const settingsRow = screen.getByRole('list', { name: 'Integration settings' }).querySelector('li') as HTMLElement;
+		const linkedRow = within(screen.getByRole('list', { name: 'Linked resources' })).getAllByRole('listitem')[0];
+		const css = (e: HTMLElement) => e.className;
+		expect(css(section)).toContain('section');
+		expect(css(settingsRow)).toContain('row');
+		expect(css(linkedRow)).toContain('row');
+		expect(section.contains(screen.getByRole('button', { name: 'Link a resource...' }))).toBe(true);
 	});
 });

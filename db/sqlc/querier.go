@@ -1493,6 +1493,9 @@ type Querier interface {
 	// A non-null participant lists only sessions that person started or
 	// joined (IMM-2606, the mine scope).
 	// A non-null status lists only sessions in that status (IMM-2406).
+	// A non-null statuses lists only sessions in any of those statuses, a non-null
+	// owner only sessions that creator started, and a non-null query only
+	// sessions whose title or branch contains it, ignoring case (IMM-3331).
 	// top_level (IMM-2899) lists only sessions no parent started, so a sub-agent
 	// dispatched into its own pod is not a row of its own.
 	// include_archived and include_hidden (IMM-3326): an archived session (everyone's,
@@ -1547,7 +1550,10 @@ type Querier interface {
 	// Served by workflow_runs_parent.
 	ListWorkflowRunTreeToCancel(ctx context.Context, runID pgtype.UUID) ([]pgtype.UUID, error)
 	// Newest first, at most row_limit, without the snapshot (it is large and the
-	// list does not show it). workflow_id and status NULL mean every one. The keyset
+	// list does not show it). workflow_id and started_by NULL mean every one; statuses
+	// empty means every status, else any of them. step_* are the run's current
+	// execution (IMM-3304 rule): the newest one still open, else the last one that
+	// ran; empty when the run has none yet. The keyset
 	// cursor is the (created_at, id) of the last row of the previous page: both
 	// before_* NULL is the first page. It walks workflow_runs_project_created.
 	// Top runs only (IMM-3166): the child runs of sub-workflow steps are found

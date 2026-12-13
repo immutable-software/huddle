@@ -2,6 +2,7 @@
 	import { onMount } from 'svelte';
 	import ProjectVolumes from '$lib/components/ProjectVolumes.svelte';
 	import SchemaForm from '$lib/components/SchemaForm.svelte';
+	import DisclosureForm from '$lib/components/DisclosureForm.svelte';
 	import { fieldsOf } from '$lib/integrationSchema';
 	import {
 		integrationErrorText,
@@ -60,6 +61,7 @@
 	let pick = $state('');
 
 	let busy = $state(false);
+	let linkOpen = $state(false);
 	let actionError: string | null = $state(null);
 	let notice: string | null = $state(null);
 
@@ -104,6 +106,11 @@
 		}
 	}
 
+	function closeLink() {
+		linkOpen = false;
+		void chooseKind('');
+	}
+
 	async function link(e: Event) {
 		e.preventDefault();
 		const chosen = pick === '' ? undefined : available[Number(pick)];
@@ -116,7 +123,7 @@
 			links = [...links, made];
 			notice = `${made.resource_label} linked.`;
 			if (candidates) candidates = candidates.map((c) => (c.resource_kind === made.resource_kind && c.resource_id === made.resource_id ? { ...c, linked: true } : c));
-			pick = '';
+			closeLink();
 		} catch (err) {
 			actionError = integrationErrorText(err, 'link');
 		} finally {
@@ -243,33 +250,10 @@
 			</ul>
 		{/if}
 
-		{#if linkable.length === 0 && links.length === 0 && configurable.length === 0}
-			<p class="empty">
-				Nothing to link yet. This project's organization has not installed an integration that offers resources. An
-				Organization Admin or Owner installs them under the organization's Integrations tab.
-			</p>
-		{:else if links.length === 0}
-			<p class="empty">No resources are linked to this project yet.</p>
-		{/if}
-
-		{#if links.length > 0}
-			<ul class="list" aria-label="Linked resources">
-				{#each links as l (l.id)}
-					<li class="row">
-						<span class="chip">{nameOf(l.kind)}</span>
-						<span class="label">{l.resource_label}</span>
-						<span class="meta">{l.resource_kind}</span>
-						{#if canManage}
-							<button type="button" class="button danger" disabled={busy} onclick={() => unlink(l)}>
-								Unlink<span class="sr-only"> {l.resource_label}</span>
-							</button>
-						{/if}
-					</li>
-				{/each}
-			</ul>
-		{/if}
-
 		{#if canManage && linkable.length > 0}
+			<div class="section" data-testid="link-section">
+			<DisclosureForm id="pint-link" label="Link a resource..." open={linkOpen} onopen={() => (linkOpen = true)} onclose={closeLink} disabled={busy}>
+				{#snippet children(close)}
 			<form class="set" onsubmit={link} aria-label="Link a resource">
 				<h4>Link a resource</h4>
 				<div class="field">
@@ -297,14 +281,47 @@
 									{/each}
 								</select>
 							</div>
-							<div class="form-actions">
-								<button type="submit" class="button primary" disabled={busy || pick === ''}>{busy ? 'Linking…' : 'Link'}</button>
-							</div>
 						{/if}
 					{/if}
 				{/if}
+				<div class="form-actions">
+					{#if available.length > 0}
+						<button type="submit" class="button primary" disabled={busy || pick === ''}>{busy ? 'Linking…' : 'Link'}</button>
+					{/if}
+					<button type="button" class="button" disabled={busy} onclick={close}>Cancel</button>
+				</div>
 			</form>
+				{/snippet}
+			</DisclosureForm>
+			</div>
 		{/if}
+
+		{#if linkable.length === 0 && links.length === 0 && configurable.length === 0}
+			<p class="empty">
+				Nothing to link yet. This project's organization has not installed an integration that offers resources. An
+				Organization Admin or Owner installs them under the organization's Integrations tab.
+			</p>
+		{:else if links.length === 0}
+			<p class="empty">No resources are linked to this project yet.</p>
+		{/if}
+
+		{#if links.length > 0}
+			<ul class="list" aria-label="Linked resources">
+				{#each links as l (l.id)}
+					<li class="row">
+						<span class="chip">{nameOf(l.kind)}</span>
+						<span class="label">{l.resource_label}</span>
+						<span class="meta">{l.resource_kind}</span>
+						{#if canManage}
+							<button type="button" class="button danger" disabled={busy} onclick={() => unlink(l)}>
+								Unlink<span class="sr-only"> {l.resource_label}</span>
+							</button>
+						{/if}
+					</li>
+				{/each}
+			</ul>
+		{/if}
+
 	{/if}
 </section>
 
@@ -409,6 +426,14 @@
 	.chip-off,
 	.unset {
 		color: var(--ink-dim);
+	}
+
+	.section {
+		padding: var(--space-s, 0.5rem);
+		border: var(--edge-width) solid var(--border);
+		box-shadow: var(--shadow-card);
+		border-radius: var(--radius-xs);
+		min-width: 0;
 	}
 
 	.set {

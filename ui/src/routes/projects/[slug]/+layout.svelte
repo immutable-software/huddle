@@ -2,28 +2,24 @@
 	import { untrack, type Snippet } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import { ApiError, SIGN_IN_PATH, getMe, getProject, listProjects, projectAccess, type Me, type Project } from '$lib/api';
-	import BarTitle from '$lib/components/BarTitle.svelte';
-	import { narrow } from '$lib/narrow.svelte';
+	import { ApiError, SIGN_IN_PATH, getMe, getProject, listProjects, type Me, type Project } from '$lib/api';
 	import Breadcrumb from '$lib/components/Breadcrumb.svelte';
 	import ProjectMenuPane from '$lib/components/ProjectMenuPane.svelte';
 	import { projectPageLabel } from '$lib/components/projectMenu';
 	import { setProjectContext } from '$lib/components/projectContext';
 	import { orgSelection } from '$lib/orgSelection.svelte';
 	import { rememberSignInReturn } from '$lib/signInReturn';
-	import { ORG_PARAM, isProjectID, projectEditHref, resolveProjectSlug, PROJECT_SEGMENTS, type ProjectSectionKey } from '$lib/routing';
+	import { ORG_PARAM, isProjectID, resolveProjectSlug, PROJECT_SEGMENTS, type ProjectSectionKey } from '$lib/routing';
 
 	/**
 	 * A project's pages (IMM-2779, IMM-3310): `/projects/<slug>/<page>`, each its own route under this layout, with the
 	 * project's side menu (ProjectMenuPane). Each page shows only its own content: the layout gives it the page's name
-	 * as the h1 for screen readers (IMM-3311), and on a phone the project's name in the shell's bar. The slug is resolved in the selected organization; a slug only one other
+	 * as the h1 for screen readers (IMM-3311). The project's name is in the side menu (IMM-3330). The slug is resolved in the selected organization; a slug only one other
 	 * organization has switches to it. An old `/projects/<id>/...` link redirects to the slug. The layout loads the
 	 * project and the caller once and hands them to the page through context; the page below decides what it may show.
 	 */
 	let { children }: { children: Snippet } = $props();
 	const slug = $derived(page.params.slug ?? '');
-	/** On a phone the project's name sits in the shell's bar (IMM-3066). */
-	const phone = $derived(narrow.current);
 	let project: Project | null = $state(null);
 	let me: Me | null = $state(null);
 	/** The page open, from the path: the segment after the slug. */
@@ -175,19 +171,6 @@
 		<Breadcrumb items={[{ label: 'Projects', href: '/projects' }, { label: 'Project' }]} />
 	{:else if project}
 		<ProjectMenuPane {project} {me} {current} />
-		{#if phone}
-			<BarTitle>
-				<div class="bar-row">
-					<span class="bar-name" data-testid="bar-name">{project?.name ?? ''}</span>
-					<!-- IMM-3067: the edit button sits beside the name in the bar on a phone, and is not in the page then. -->
-					{#if project && projectAccess(me).canEdit(project.id, project.organization_id)}
-						<a class="bar-edit" href={projectEditHref(project)} aria-label="Edit project" title="Edit project">
-							<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" /></svg>
-						</a>
-					{/if}
-				</div>
-			</BarTitle>
-		{/if}
 		<h1 class="visually-hidden">{pageName}</h1>
 		{#key project.id}
 			{@render children()}
@@ -203,28 +186,5 @@
 	}
 	.error {
 		color: var(--red);
-	}
-	.bar-row {
-		display: flex;
-		align-items: center;
-		min-width: 0;
-	}
-	.bar-edit {
-		flex: none;
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		min-width: var(--touch, 44px);
-		min-height: var(--touch, 44px);
-		color: var(--ink-dim);
-	}
-	.bar-name {
-		flex: 1 1 0;
-		min-width: 0;
-		display: block;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-		font-weight: var(--font-semibold);
 	}
 </style>

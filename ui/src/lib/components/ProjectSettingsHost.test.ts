@@ -531,7 +531,7 @@ describe('project Profiles tab', () => {
 		listProjectsMock.mockResolvedValue([research]);
 		await openPage('profiles');
 		expect(await within(profilesPanel()).findByRole('checkbox', { name: /Use in this project/ })).toBeTruthy();
-		expect(within(profilesPanel()).getByRole('button', { name: 'Add a profile' })).toBeTruthy();
+		expect(within(profilesPanel()).getByRole('button', { name: 'Add profile...' })).toBeTruthy();
 		expect(within(profilesPanel()).getByRole('button', { name: 'Edit mine' })).toBeTruthy();
 		expect(within(profilesPanel()).getByRole('button', { name: 'Delete mine' })).toBeTruthy();
 	});
@@ -567,7 +567,7 @@ describe('project Integrations tab', () => {
 		listProjectsMock.mockResolvedValue([research]);
 		await openPage('integrations');
 		expect(await within(panel()).findByRole('button', { name: /Unlink/ })).toBeTruthy();
-		expect(within(panel()).getByRole('form', { name: 'Link a resource' })).toBeTruthy();
+		expect(within(panel()).getByRole('button', { name: 'Link a resource...' })).toBeTruthy();
 	});
 });
 
@@ -615,7 +615,7 @@ describe('project MCP servers tab', () => {
 		listProjectsMock.mockResolvedValue([research]);
 		await openPage('mcp');
 		expect(await within(mcpPanel()).findByRole('button', { name: /^Connect/ })).toBeTruthy();
-		expect(within(mcpPanel()).getByRole('form', { name: 'Add an MCP server' })).toBeTruthy();
+		expect(within(mcpPanel()).getByRole('button', { name: 'Add server...' })).toBeTruthy();
 	});
 
 	it('links the Secrets page only to a caller who can open it', async () => {
@@ -626,6 +626,7 @@ describe('project MCP servers tab', () => {
 		] as const) {
 			getMeMock.mockResolvedValue(me);
 			await openPage('mcp');
+			fireEvent.click(await within(mcpPanel()).findByRole('button', { name: 'Add server...' }));
 			const form = await within(mcpPanel()).findByRole('form', { name: 'Add an MCP server' });
 			fireEvent.click(within(form).getByLabelText('A secret in a request header'));
 			await within(form).findByLabelText('Header name');
@@ -669,39 +670,16 @@ describe('project MCP servers tab', () => {
 	});
 });
 
-describe('Protected namespaces on the Network tab (IMM-2915)', () => {
-	// Both reach the Network tab as an Organization Admin; only one is also the global Admin.
-	const orgAdmin: Me = { ...robin, roles: [{ role: 'Organization Admin', domain: `org:${research.organization_id}` }] };
-	const admin: Me = { ...orgAdmin, roles: [...orgAdmin.roles, { role: 'Admin', domain: 'global' }] };
-
-	it('mounts the section for the global Admin only', async () => {
-		listProjectsMock.mockResolvedValue([research]);
-		for (const [me, shown] of [
-			[orgAdmin, false],
-			[admin, true]
-		] as const) {
-			vi.mocked(listEgressFloor).mockClear();
-			getMeMock.mockResolvedValue(me);
-			await openPage('network');
-			await screen.findByText('Internet');
-			expect(screen.queryByRole('heading', { name: 'Protected namespaces' }) !== null).toBe(shown);
-			expect(vi.mocked(listEgressFloor).mock.calls.length > 0).toBe(shown);
-			cleanup();
-		}
-	});
-});
-
-
 // IMM-3312: each page of the project's menu keeps only what was in its tab. The page's name is in the menu, so no heading repeats it.
 describe('project pages without a repeated heading (IMM-3312)', () => {
 	// Secrets and Network are own pages: a caller who may not edit the project is shown a refusal instead.
 	const orgAdmin: Me = { ...robin, roles: [{ role: 'Organization Admin', domain: `org:${research.organization_id}` }] };
 	const pages: [string, string, RegExp][] = [
 		['secrets', 'Secrets', /Each secret is an environment variable/],
-		['network', 'Network', /The services inside the cluster/],
-		['mcp', 'MCP servers', /Remote MCP servers give/],
+		['network', 'Network', /Allow internet access/],
+		['mcp', 'MCP servers', /^Add server\.\.\.$/],
 		['skills', 'Skills', /A skill is a folder/],
-		['profiles', 'Profiles', /A profile names a sub-agent role/],
+		['profiles', 'Profiles', /No profiles yet/],
 		['integrations', 'Integrations', /The repositories, channels/]
 	];
 

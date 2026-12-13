@@ -347,6 +347,24 @@ export function projectWorkflowsHref(project: Pick<Project, 'slug'> & { organiza
 	return `/projects/${encodeURIComponent(project.slug)}/workflows${q.length ? `?${q.join('&')}` : ''}`;
 }
 
+/**
+ * A project's workflow run history (IMM-3332): `/projects/<slug>/workflows/history`, with the filters in the query:
+ * `workflow=<id>`, `state=<status>` once per chosen state, `by=<started by>`, and `before=<cursor>` for a page, then
+ * `&org=<organization slug>` when the caller knows it.
+ */
+export function projectWorkflowHistoryHref(
+	project: Pick<Project, 'slug'> & { organization_slug?: string },
+	at: { workflow?: string; states?: string[]; startedBy?: string; before?: string } = {}
+): string {
+	const q: string[] = [];
+	if (at.workflow) q.push(`workflow=${encodeURIComponent(at.workflow)}`);
+	for (const s of at.states ?? []) q.push(`state=${encodeURIComponent(s)}`);
+	if (at.startedBy) q.push(`by=${encodeURIComponent(at.startedBy)}`);
+	if (at.before) q.push(`before=${encodeURIComponent(at.before)}`);
+	if (project.organization_slug) q.push(`${ORG_PARAM}=${encodeURIComponent(project.organization_slug)}`);
+	return `/projects/${encodeURIComponent(project.slug)}/workflows/history${q.length ? `?${q.join('&')}` : ''}`;
+}
+
 /** What a slug names, read from the caller's projects (resolveProjectSlug). */
 export type SlugResolution =
 	| { kind: 'found'; project: Project }

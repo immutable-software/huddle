@@ -92,6 +92,7 @@ describe('ProjectTokens', () => {
 	it('creates an Agent Client token by default and reveals its secret once', async () => {
 		render(ProjectTokens, { props: { projectID: PROJECT, slug: SLUG } });
 		await screen.findByText('No tokens yet.');
+		await fireEvent.click(screen.getByRole('button', { name: 'Create token...' }));
 
 		const agent = screen.getByRole('button', { name: /^Agent Client/ });
 		expect(agent.getAttribute('aria-pressed')).toBe('true');
@@ -118,6 +119,7 @@ describe('ProjectTokens', () => {
 	it('sends the chosen role and expiry', async () => {
 		render(ProjectTokens, { props: { projectID: PROJECT, slug: SLUG } });
 		await screen.findByText('No tokens yet.');
+		await fireEvent.click(screen.getByRole('button', { name: 'Create token...' }));
 
 		fireEvent.input(screen.getByLabelText('Token name'), { target: { value: 'wide' } });
 		fireEvent.click(screen.getByRole('button', { name: /^Project Agent Client/ }));
@@ -133,6 +135,7 @@ describe('ProjectTokens', () => {
 	it('offers the Project Files Writer role with its description', async () => {
 		render(ProjectTokens, { props: { projectID: PROJECT, slug: SLUG } });
 		await screen.findByText('No tokens yet.');
+		await fireEvent.click(screen.getByRole('button', { name: 'Create token...' }));
 
 		fireEvent.input(screen.getByLabelText('Token name'), { target: { value: 'import' } });
 		fireEvent.click(screen.getByRole('button', { name: /^Project Files Writer/ }));
@@ -149,6 +152,7 @@ describe('ProjectTokens', () => {
 	it('fills the grid from each preset, and marks only the preset the grid equals', async () => {
 		render(ProjectTokens, { props: { projectID: PROJECT, slug: SLUG } });
 		await screen.findByText('No tokens yet.');
+		await fireEvent.click(screen.getByRole('button', { name: 'Create token...' }));
 
 		// The default preset: Agent Client holds the Own verbs and Create, no full Read.
 		expect(box('Sessions', 'Create').checked).toBe(true);
@@ -173,6 +177,7 @@ describe('ProjectTokens', () => {
 	it('sends a hand-ticked set as permissions, with no role', async () => {
 		render(ProjectTokens, { props: { projectID: PROJECT, slug: SLUG } });
 		await screen.findByText('No tokens yet.');
+		await fireEvent.click(screen.getByRole('button', { name: 'Create token...' }));
 
 		fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
 		fireEvent.click(box('Sessions', 'Read'));
@@ -193,6 +198,7 @@ describe('ProjectTokens', () => {
 	it('edits a preset into a custom set, and back to the preset by ticking it again', async () => {
 		render(ProjectTokens, { props: { projectID: PROJECT, slug: SLUG } });
 		await screen.findByText('No tokens yet.');
+		await fireEvent.click(screen.getByRole('button', { name: 'Create token...' }));
 
 		fireEvent.click(box('Sessions', 'Read'));
 		expect(screen.getByRole('button', { name: /^Agent Client/ }).getAttribute('aria-pressed')).toBe('false');
@@ -203,6 +209,7 @@ describe('ProjectTokens', () => {
 	it('will not create a token with nothing ticked', async () => {
 		render(ProjectTokens, { props: { projectID: PROJECT, slug: SLUG } });
 		await screen.findByText('No tokens yet.');
+		await fireEvent.click(screen.getByRole('button', { name: 'Create token...' }));
 
 		fireEvent.input(screen.getByLabelText('Token name'), { target: { value: 'empty' } });
 		expect((screen.getByRole('button', { name: 'Create token' }) as HTMLButtonElement).disabled).toBe(false);
@@ -214,6 +221,7 @@ describe('ProjectTokens', () => {
 	it('offers only grantable permissions: no secrets, egress, tokens or role bindings', async () => {
 		render(ProjectTokens, { props: { projectID: PROJECT, slug: SLUG } });
 		await screen.findByText('No tokens yet.');
+		await fireEvent.click(screen.getByRole('button', { name: 'Create token...' }));
 		const groups = screen.getAllByRole('group').map((g) => g.querySelector('legend')?.textContent).filter(Boolean);
 		expect(groups).toEqual(['Permissions', 'Sessions', 'Messages', 'Requests', 'Project files']);
 		expect(screen.queryByRole('group', { name: /secret|egress|token|binding/i })).toBeNull();
@@ -231,6 +239,7 @@ describe('ProjectTokens', () => {
 		createMock.mockRejectedValue(new ApiError(403, 'POST tokens', { status: 403, title: 'Forbidden', type: 'about:blank', detail: 'you do not hold ProjectFiles: Delete in this project, so you cannot give it to a token' }));
 		render(ProjectTokens, { props: { projectID: PROJECT, slug: SLUG } });
 		await screen.findByText('No tokens yet.');
+		await fireEvent.click(screen.getByRole('button', { name: 'Create token...' }));
 		fireEvent.input(screen.getByLabelText('Token name'), { target: { value: 'big' } });
 		fireEvent.click(box('Project files', 'Delete'));
 		fireEvent.click(screen.getByRole('button', { name: 'Create token' }));
@@ -243,6 +252,7 @@ describe('ProjectTokens', () => {
 		Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
 		render(ProjectTokens, { props: { projectID: PROJECT, slug: SLUG } });
 		await screen.findByText('No tokens yet.');
+		await fireEvent.click(screen.getByRole('button', { name: 'Create token...' }));
 
 		fireEvent.input(screen.getByLabelText('Token name'), { target: { value: 'acme-app' } });
 		fireEvent.click(screen.getByRole('button', { name: 'Create token' }));
@@ -257,6 +267,7 @@ describe('ProjectTokens', () => {
 		createMock.mockRejectedValue(new ApiError(409, 'POST tokens'));
 		render(ProjectTokens, { props: { projectID: PROJECT, slug: SLUG } });
 		await screen.findByText('No tokens yet.');
+		await fireEvent.click(screen.getByRole('button', { name: 'Create token...' }));
 
 		fireEvent.input(screen.getByLabelText('Token name'), { target: { value: 'acme-app' } });
 		fireEvent.click(screen.getByRole('button', { name: 'Create token' }));
@@ -308,5 +319,39 @@ describe('ProjectTokens heading (IMM-3311)', () => {
 		render(ProjectTokens, { projectID: PROJECT, slug: SLUG, heading: false });
 		expect(screen.queryByRole('heading', { name: 'Tokens' })).toBeNull();
 		expect(screen.getByRole('region', { name: 'Tokens' })).toBeTruthy();
+	});
+});
+
+describe('the create form behind a button (IMM-3333)', () => {
+	it('is hidden until Create token..., sits above the list, and hides again on Cancel with focus on the button', async () => {
+		listMock.mockResolvedValue([active]);
+		render(ProjectTokens, { props: { projectID: PROJECT, slug: SLUG } });
+		const list = await screen.findByRole('list', { name: 'Tokens' });
+		const button = screen.getByRole('button', { name: 'Create token...' });
+		expect(screen.queryByRole('form', { name: 'Create a token' })).toBeNull();
+		expect(button.getAttribute('aria-expanded')).toBe('false');
+
+		await fireEvent.click(button);
+		const form = screen.getByRole('form', { name: 'Create a token' });
+		expect(button.getAttribute('aria-expanded')).toBe('true');
+		expect(document.getElementById(button.getAttribute('aria-controls')!)?.contains(form)).toBe(true);
+		expect(form.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+		await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText('Token name')));
+
+		await fireEvent.click(within(form).getByRole('button', { name: 'Cancel' }));
+		expect(screen.queryByRole('form', { name: 'Create a token' })).toBeNull();
+		await waitFor(() => expect(document.activeElement).toBe(button));
+	});
+
+	it('hides again once a token is created, with focus on the button', async () => {
+		render(ProjectTokens, { props: { projectID: PROJECT, slug: SLUG } });
+		await screen.findByText('No tokens yet.');
+		const button = screen.getByRole('button', { name: 'Create token...' });
+		await fireEvent.click(button);
+		await fireEvent.input(screen.getByLabelText('Token name'), { target: { value: 'acme-app' } });
+		await fireEvent.click(screen.getByRole('button', { name: 'Create token' }));
+		await screen.findByRole('region', { name: 'New token secret' });
+		expect(screen.queryByRole('form', { name: 'Create a token' })).toBeNull();
+		await waitFor(() => expect(document.activeElement).toBe(button));
 	});
 });

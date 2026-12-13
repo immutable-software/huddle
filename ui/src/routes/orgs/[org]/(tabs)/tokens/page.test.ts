@@ -23,7 +23,7 @@ describe('organization Tokens tab (IMM-2843)', () => {
 	])('shows the token form and the organization’s tokens to %s', async (_n, me) => {
 		renderTab(Page, { me });
 		expect(await screen.findByRole('heading', { name: 'Tokens' })).toBeTruthy();
-		expect(screen.getByRole('form', { name: 'Create a token' })).toBeTruthy();
+		expect(screen.getByRole('button', { name: 'Create token...' })).toBeTruthy();
 		expect(listMock).toHaveBeenCalledWith(undefined, acme.id);
 	});
 

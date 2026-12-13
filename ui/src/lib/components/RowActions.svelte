@@ -26,25 +26,36 @@
 	let root = $state<HTMLElement>();
 	let shown = $state(false);
 
-	// The row (or, standing alone, the toolbar) is what is hovered or focused.
+	// The row (or, standing alone, the toolbar) is what is hovered or focused. A mouse click focuses the row's button,
+	// which must not keep the toolbar shown after the pointer leaves (IMM-3328): focus counts only when the last input
+	// was not a pointer press, so the keyboard (Tab) shows it and a click does not.
 	onMount(() => {
 		const host = (root?.closest('[data-testid="session-row"],[data-testid="workflow-run-row"]') as HTMLElement | null) ?? root;
 		if (!host) return;
+		let pointing = false;
+		const press = () => (pointing = true);
+		const key = () => (pointing = false);
 		const enter = (e: PointerEvent) => {
 			if (e.pointerType !== 'touch') shown = true;
 		};
 		const leave = (e: PointerEvent) => {
-			if (e.pointerType !== 'touch' && !host.matches(':focus-within')) shown = false;
+			if (e.pointerType !== 'touch' && (pointing || !host.contains(document.activeElement))) shown = false;
 		};
-		const focusIn = () => (shown = true);
+		const focusIn = () => {
+			if (!pointing) shown = true;
+		};
 		const focusOut = (e: FocusEvent) => {
 			if (!host.contains(e.relatedTarget as Node | null) && !host.matches(':hover')) shown = false;
 		};
+		host.addEventListener('pointerdown', press);
+		host.addEventListener('keydown', key);
 		host.addEventListener('pointerenter', enter);
 		host.addEventListener('pointerleave', leave);
 		host.addEventListener('focusin', focusIn);
 		host.addEventListener('focusout', focusOut);
 		return () => {
+			host.removeEventListener('pointerdown', press);
+			host.removeEventListener('keydown', key);
 			host.removeEventListener('pointerenter', enter);
 			host.removeEventListener('pointerleave', leave);
 			host.removeEventListener('focusin', focusIn);

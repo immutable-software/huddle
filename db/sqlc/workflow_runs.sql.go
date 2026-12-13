@@ -728,19 +728,28 @@ const listWorkflowRuns = `-- name: ListWorkflowRuns :many
 SELECT r.id, r.project_id, r.workflow_id, r.workflow_name, r.status, r.inputs, r.error, r.started_by,
     r.cancelled_by, r.created_at, r.updated_at, r.finished_at,
     r.parent_run_id, r.parent_step_execution_id, r.root_run_id, r.depth, r.item_index, r.permission_mode, r.archived_at,
-    (SELECT count(*) FROM workflow_run_steps g WHERE g.status = 'waiting' AND g.run_id IN (SELECT w.id FROM workflow_runs w WHERE w.id = r.id OR w.root_run_id = r.id))::int AS waiting_gates
+    (SELECT count(*) FROM workflow_run_steps g WHERE g.status = 'waiting' AND g.run_id IN (SELECT w.id FROM workflow_runs w WHERE w.id = r.id OR w.root_run_id = r.id))::int AS waiting_gates,
+    COALESCE(cur.step_name, '')::text AS step_name, COALESCE(cur.status, '')::text AS step_status
 FROM workflow_runs r
+LEFT JOIN LATERAL (
+    SELECT s.step_name, s.status
+    FROM workflow_run_steps s
+    WHERE s.run_id = r.id
+    ORDER BY (s.status IN ('pending', 'running', 'waiting')) DESC, s.seq DESC
+    LIMIT 1
+) cur ON true
 WHERE r.project_id = $1
   AND r.parent_run_id IS NULL
   AND ($2::bool OR r.archived_at IS NULL)
   AND ($3::bool OR NOT EXISTS (SELECT 1 FROM workflow_run_hidden h WHERE h.user_id = $4::text AND h.workflow_run_id = r.id))
   AND ($5::uuid IS NULL OR r.workflow_id = $5::uuid)
-  AND ($6::text IS NULL OR r.status = $6::text)
-  AND ($7::timestamptz IS NULL
-       OR r.created_at < $7::timestamptz
-       OR (r.created_at = $7::timestamptz AND r.id > $8::uuid))
+  AND (COALESCE(cardinality($6::text[]), 0) = 0 OR r.status = ANY($6::text[]))
+  AND ($7::text IS NULL OR r.started_by = $7::text)
+  AND ($8::timestamptz IS NULL
+       OR r.created_at < $8::timestamptz
+       OR (r.created_at = $8::timestamptz AND r.id > $9::uuid))
 ORDER BY r.created_at DESC, r.id
-LIMIT $9
+LIMIT $10
 `
 
 type ListWorkflowRunsParams struct {
@@ -749,7 +758,8 @@ type ListWorkflowRunsParams struct {
 	IncludeHidden   bool
 	Viewer          string
 	WorkflowID      pgtype.UUID
-	Status          pgtype.Text
+	Statuses        []string
+	StartedBy       pgtype.Text
 	BeforeCreatedAt pgtype.Timestamptz
 	BeforeID        pgtype.UUID
 	RowLimit        int32
@@ -776,10 +786,15 @@ type ListWorkflowRunsRow struct {
 	PermissionMode        pgtype.Text
 	ArchivedAt            pgtype.Timestamptz
 	WaitingGates          int32
+	StepName              string
+	StepStatus            string
 }
 
 // Newest first, at most row_limit, without the snapshot (it is large and the
-// list does not show it). workflow_id and status NULL mean every one. The keyset
+// list does not show it). workflow_id and started_by NULL mean every one; statuses
+// empty means every status, else any of them. step_* are the run's current
+// execution (IMM-3304 rule): the newest one still open, else the last one that
+// ran; empty when the run has none yet. The keyset
 // cursor is the (created_at, id) of the last row of the previous page: both
 // before_* NULL is the first page. It walks workflow_runs_project_created.
 // Top runs only (IMM-3166): the child runs of sub-workflow steps are found
@@ -793,7 +808,8 @@ func (q *Queries) ListWorkflowRuns(ctx context.Context, arg ListWorkflowRunsPara
 		arg.IncludeHidden,
 		arg.Viewer,
 		arg.WorkflowID,
-		arg.Status,
+		arg.Statuses,
+		arg.StartedBy,
 		arg.BeforeCreatedAt,
 		arg.BeforeID,
 		arg.RowLimit,
@@ -826,6 +842,8 @@ func (q *Queries) ListWorkflowRuns(ctx context.Context, arg ListWorkflowRunsPara
 			&i.PermissionMode,
 			&i.ArchivedAt,
 			&i.WaitingGates,
+			&i.StepName,
+			&i.StepStatus,
 		); err != nil {
 			return nil, err
 		}

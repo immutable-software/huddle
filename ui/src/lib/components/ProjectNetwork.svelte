@@ -1,6 +1,5 @@
 <script lang="ts">
-	import { onMount, untrack } from 'svelte';
-	import ProjectProtectedNamespaces from './ProjectProtectedNamespaces.svelte';
+	import { onMount, tick, untrack } from 'svelte';
 	import {
 		listProjectEgress,
 		listDiscoveredEgress,
@@ -151,11 +150,11 @@
 	const shown = $derived(
 		discovered
 			.map((n) => {
-				if (needle === '') return { n, services: n.services };
+				if (needle === '') return { n, services: [] as DiscoveredService[] };
 				if (n.name.toLowerCase().includes(needle)) return { n, services: n.services };
 				return { n, services: n.services.filter((s) => s.name.toLowerCase().includes(needle)) };
 			})
-			.filter((v) => needle === '' || v.services.length > 0 || v.n.name.toLowerCase().includes(needle))
+			.filter((v) => needle !== '' && (v.services.length > 0 || v.n.name.toLowerCase().includes(needle)))
 	);
 
 	// Entries the discovery no longer lists (or lists as not selectable targets at all).
@@ -275,7 +274,44 @@
 		if (ok) {
 			ruleCIDR = '';
 			rulePorts = '';
+			await closeRule();
 		}
+	}
+
+	// The rule form and the access picker start hidden behind their buttons.
+	// Opening moves focus to the first field; Cancel and success hide the form
+	// and put focus back on the button.
+	let ruleOpen = $state(false);
+	let accessOpen = $state(false);
+	let ruleButton: HTMLButtonElement | undefined = $state();
+	let accessButton: HTMLButtonElement | undefined = $state();
+	let ruleField: HTMLInputElement | undefined = $state();
+	let filterField: HTMLInputElement | undefined = $state();
+
+	async function openRule() {
+		ruleOpen = true;
+		await tick();
+		ruleField?.focus();
+	}
+
+	async function closeRule() {
+		ruleOpen = false;
+		ruleError = null;
+		await tick();
+		ruleButton?.focus();
+	}
+
+	async function openAccess() {
+		accessOpen = true;
+		await tick();
+		filterField?.focus();
+	}
+
+	async function closeAccess() {
+		accessOpen = false;
+		filter = '';
+		await tick();
+		accessButton?.focus();
 	}
 
 	// A checkbox's `checked` is one-way: when the server refuses, the state it
@@ -285,12 +321,14 @@
 		const existing = nsEntry(n.name);
 		const ok = existing ? await remove(existing) : await add({ kind: 'namespace', namespace: n.name }, n.name);
 		if (!ok) box.checked = existing !== undefined;
+		else await closeAccess();
 	}
 
 	async function toggleCluster(box: HTMLInputElement) {
 		const existing = clusterEntry;
 		const ok = existing ? await remove(existing) : await add({ kind: 'cluster' }, 'The whole network');
 		if (!ok) box.checked = existing !== undefined;
+		else await closeAccess();
 	}
 
 	// Ticking a Service whose only entry names one port adds a whole-Service
@@ -299,6 +337,7 @@
 		const existing = svcEntry(ns, s.name);
 		const ok = existing ? await remove(existing) : await add({ kind: 'service', namespace: ns, service: s.name }, `${ns} / ${s.name}`);
 		if (!ok) box.checked = existing !== undefined;
+		else await closeAccess();
 	}
 
 	// Namespaces start collapsed (a cluster can have a hundred or more). One
@@ -320,10 +359,6 @@
 
 <section class="network" aria-labelledby={heading ? 'network-heading' : undefined} aria-label={heading ? undefined : 'Network'}>
 	{#if heading}<h2 id="network-heading">Network</h2>{/if}
-	<p class="lede">
-		The services inside the cluster, and the hosts outside it, this project’s sessions may reach. Nothing is reachable
-		unless it is listed here. Changes reach running sessions at once.
-	</p>
 
 	{#if actionError}
 		<p class="error" role="alert">{actionError}</p>
@@ -335,7 +370,52 @@
 	{#if loading}
 		<p role="status">Loading network access…</p>
 	{:else}
-		<h3>Internet</h3>
+		<h3>Network access</h3>
+		{#if canEdit}
+			{#if ruleOpen}
+				<form class="rule" onsubmit={addRule} aria-label="Add custom rule">
+					<div class="field">
+						<label for="rule-cidr">Address or range (CIDR)</label>
+						<input id="rule-cidr" type="text" bind:this={ruleField} bind:value={ruleCIDR} placeholder="192.168.77.29 or 192.168.77.0/24" autocomplete="off" autocapitalize="off" spellcheck="false" />
+					</div>
+					<div class="field">
+						<label for="rule-protocol">Protocol</label>
+						<select id="rule-protocol" value={ruleProtocol} onchange={onProtocolChange}>
+							<option value="tcp">TCP</option>
+							<option value="udp">UDP</option>
+							<option value="">Any protocol, every port</option>
+						</select>
+					</div>
+					<div class="field">
+						<label for="rule-ports">Ports</label>
+						<input
+							id="rule-ports"
+							type="text"
+							bind:value={rulePorts}
+							disabled={ruleProtocol === ''}
+							placeholder="8123, 443 (empty: every port)"
+							inputmode="numeric"
+							autocomplete="off"
+							spellcheck="false"
+						/>
+					</div>
+					{#if ruleError}
+						<p class="error" role="alert">{ruleError}</p>
+					{/if}
+					<div class="actions">
+						<button type="submit" class="button primary" disabled={busy}>Add custom rule</button>
+						<button type="button" class="button" onclick={closeRule}>Cancel</button>
+					</div>
+				</form>
+				<p class="meta">
+					A custom rule reaches hosts outside the cluster, such as a device on the LAN. It can never reach the cluster’s own
+					addresses (its nodes, pods and services), loopback or link-local space: a range that contains them is allowed
+					without them, and one inside them is refused.
+				</p>
+			{:else}
+				<div><button type="button" class="button" bind:this={ruleButton} onclick={openRule}>Add rule...</button></div>
+			{/if}
+		{/if}
 		{#if internetError}
 			<p class="error" role="alert">{internetError}</p>
 		{:else if canEdit}
@@ -378,48 +458,6 @@
 
 		{#if !canEdit}
 			<p class="meta">Only an organization admin can change this list.</p>
-		{:else}
-			<h3>Add custom rule</h3>
-			<form class="rule" onsubmit={addRule} aria-label="Add custom rule">
-				<div class="field">
-					<label for="rule-cidr">Address or range (CIDR)</label>
-					<input id="rule-cidr" type="text" bind:value={ruleCIDR} placeholder="192.168.77.29 or 192.168.77.0/24" autocomplete="off" autocapitalize="off" spellcheck="false" />
-				</div>
-				<div class="field">
-					<label for="rule-protocol">Protocol</label>
-					<select id="rule-protocol" value={ruleProtocol} onchange={onProtocolChange}>
-						<option value="tcp">TCP</option>
-						<option value="udp">UDP</option>
-						<option value="">Any protocol, every port</option>
-					</select>
-				</div>
-				<div class="field">
-					<label for="rule-ports">Ports</label>
-					<input
-						id="rule-ports"
-						type="text"
-						bind:value={rulePorts}
-						disabled={ruleProtocol === ''}
-						placeholder="8123, 443 (empty: every port)"
-						inputmode="numeric"
-						autocomplete="off"
-						spellcheck="false"
-					/>
-				</div>
-				{#if ruleError}
-					<p class="error" role="alert">{ruleError}</p>
-				{/if}
-				<div><button type="submit" class="button primary" disabled={busy}>Add custom rule</button></div>
-			</form>
-			<p class="meta">
-				A custom rule reaches hosts outside the cluster, such as a device on the LAN. It can never reach the cluster’s own
-				addresses (its nodes, pods and services), loopback or link-local space: a range that contains them is allowed
-				without them, and one inside them is refused.
-			</p>
-		{/if}
-
-		{#if isGlobalAdmin}
-			<ProjectProtectedNamespaces {projectID} grants={entries.filter((e) => e.floor)} onChanged={loadEntries} />
 		{/if}
 
 		{#if !canEdit}
@@ -433,21 +471,29 @@
 			<p class="error" role="alert">Could not load the cluster’s services. Please try again.</p>
 			<div><button type="button" class="button" onclick={loadDiscovered}>Try again</button></div>
 		{:else if discovery === 'ready'}
-			<h3>Add access</h3>
-			<label class="check">
-				<input type="checkbox" checked={clusterEntry !== undefined} disabled={busy} onchange={(ev) => toggleCluster(ev.currentTarget)} aria-label="Whole network" />
-				<span class="name">Whole network (no restrictions)</span>
-			</label>
-			<p class="meta warn">
-				Agents can then reach everything, including Huddle’s own services, other projects’ sessions and the control plane, as
-				well as the LAN and the internet.
-			</p>
-			<p class="meta">A namespace allow reaches every pod and every port in it, not only the pods behind a Service.</p>
-			<div class="field">
-				<label for="network-filter">Filter by namespace or service</label>
-				<input id="network-filter" type="search" bind:value={filter} autocomplete="off" spellcheck="false" />
-			</div>
-			{#if shown.length === 0}
+			{#if !accessOpen}
+				<div><button type="button" class="button" bind:this={accessButton} onclick={openAccess}>Add access...</button></div>
+			{:else}
+				<div class="field">
+					<label for="network-filter">Filter by namespace or service</label>
+					<input id="network-filter" type="search" bind:this={filterField} bind:value={filter} autocomplete="off" spellcheck="false" />
+				</div>
+				{#if needle === ''}
+					<label class="check">
+						<input type="checkbox" checked={clusterEntry !== undefined} disabled={busy} onchange={(ev) => toggleCluster(ev.currentTarget)} aria-label="Whole network" />
+						<span class="name">Whole network (no restrictions)</span>
+					</label>
+					<p class="meta warn">
+						Agents can then reach everything, including Huddle’s own services, other projects’ sessions and the control plane, as
+						well as the LAN and the internet.
+					</p>
+					<p class="meta">Type in the filter to find the namespaces and services to allow.</p>
+				{:else}
+					<p class="meta">A namespace allow reaches every pod and every port in it, not only the pods behind a Service.</p>
+				{/if}
+			{#if needle === ''}
+				<!-- nothing listed until text is typed -->
+			{:else if shown.length === 0}
 				<p class="empty">{discovered.length === 0 ? 'The cluster lists nothing to choose from.' : 'Nothing matches that filter.'}</p>
 			{:else}
 				<ul class="tree" aria-label="Discovered namespaces">
@@ -499,6 +545,8 @@
 					{/each}
 				</ul>
 			{/if}
+				<div><button type="button" class="button" onclick={closeAccess}>Cancel</button></div>
+			{/if}
 		{/if}
 	{/if}
 </section>
@@ -520,7 +568,6 @@
 		margin: 0;
 	}
 
-	.lede,
 	.empty {
 		margin: 0;
 		color: var(--ink-dim);
@@ -614,6 +661,12 @@
 
 	.field label {
 		font-weight: var(--font-semibold);
+	}
+
+	.actions {
+		display: flex;
+		gap: var(--space-s, 0.5rem);
+		flex-wrap: wrap;
 	}
 
 	.rule .button {

@@ -1705,6 +1705,15 @@ func (a *SessionAPI) List(ctx context.Context, in *ListSessionsInput) (*ListConv
 	if in.Status != "" {
 		params.Status = pgtype.Text{String: in.Status, Valid: true}
 	}
+	if len(in.Statuses) > 0 {
+		params.Statuses = in.Statuses
+	}
+	if in.Owner != "" {
+		params.Owner = pgtype.Text{String: in.Owner, Valid: true}
+	}
+	if q := strings.TrimSpace(in.Q); q != "" {
+		params.Query = pgtype.Text{String: q, Valid: true}
+	}
 	params.TopLevel = in.TopLevel
 	params.IncludeArchived, params.IncludeHidden = in.Archived, in.Hidden
 	if s, ok := SessionFromContext(ctx); ok {
@@ -3440,15 +3449,18 @@ type ConversationCreatedOutput struct {
 
 // ListSessionsInput is the request of GET .../conversations.
 type ListSessionsInput struct {
-	ProjectID string `path:"projectID" doc:"The project's id or its slug."`
-	Limit     int32  `query:"limit" default:"50" minimum:"1" maximum:"200"`
-	Offset    int32  `query:"offset" default:"0" minimum:"0" doc:"Skips rows by position. Kept for existing callers; rows updated between pages can repeat or be skipped, so page with cursor instead. A non-zero offset with cursor is a 422."`
-	Status    string `query:"status" enum:"running,queued,idle,stopped,failed,interrupted" required:"false" doc:"Only sessions whose stored status is this one. Omit for every status."`
-	TopLevel  bool   `query:"top_level" doc:"Only sessions no parent started (IMM-2899): a sub-agent dispatched with dispatch_agent runs as a session of its own but belongs inside its parent, so a client that nests it there lists with top_level. Filtered in SQL before the page is cut. Default false, which lists every session, children included (each carries parent_session_id)."`
-	Mine      bool   `query:"mine" doc:"Only the caller's own sessions (IMM-2606): the ones they started and the ones they joined. Filtered in SQL before the page is cut. A project token is refused with 422: a token is never a participant. Default false."`
-	Archived  bool   `query:"archived" doc:"IMM-3326. true also lists the sessions a project owner archived (each has archived: true). Default false: an archived session is left out for everyone."`
-	Hidden    bool   `query:"hidden" doc:"IMM-3326. true also lists the sessions the caller hid (each has hidden: true). Default false: a hidden session is left out for the caller only."`
-	Cursor    string `query:"cursor" required:"false" doc:"The next_cursor of the previous page, to continue after its last row. Omit for the first page. Opaque; a value this list did not return is a 422. A row whose updated_at moves while it sits on a later page can be skipped by the walk (never repeated); a non-zero offset with cursor is a 422."`
+	ProjectID string   `path:"projectID" doc:"The project's id or its slug."`
+	Limit     int32    `query:"limit" default:"50" minimum:"1" maximum:"200"`
+	Offset    int32    `query:"offset" default:"0" minimum:"0" doc:"Skips rows by position. Kept for existing callers; rows updated between pages can repeat or be skipped, so page with cursor instead. A non-zero offset with cursor is a 422."`
+	Status    string   `query:"status" enum:"running,queued,idle,stopped,failed,interrupted" required:"false" doc:"Only sessions whose stored status is this one. Omit for every status."`
+	Statuses  []string `query:"statuses" enum:"running,queued,idle,stopped,failed,interrupted" required:"false" doc:"IMM-3331. Only sessions whose stored status is any of these, comma separated or repeated: a closed one is stopped, failed or interrupted. Omit for every status. Combines with status (both must hold)."`
+	Owner     string   `query:"owner" required:"false" maxLength:"255" doc:"IMM-3331. Only sessions this person started: a created_by as the listing returns it. Omit for every owner."`
+	Q         string   `query:"q" required:"false" maxLength:"200" doc:"IMM-3331. Only sessions whose title or branch contains this text, ignoring case. Omit for all."`
+	TopLevel  bool     `query:"top_level" doc:"Only sessions no parent started (IMM-2899): a sub-agent dispatched with dispatch_agent runs as a session of its own but belongs inside its parent, so a client that nests it there lists with top_level. Filtered in SQL before the page is cut. Default false, which lists every session, children included (each carries parent_session_id)."`
+	Mine      bool     `query:"mine" doc:"Only the caller's own sessions (IMM-2606): the ones they started and the ones they joined. Filtered in SQL before the page is cut. A project token is refused with 422: a token is never a participant. Default false."`
+	Archived  bool     `query:"archived" doc:"IMM-3326. true also lists the sessions a project owner archived (each has archived: true). Default false: an archived session is left out for everyone."`
+	Hidden    bool     `query:"hidden" doc:"IMM-3326. true also lists the sessions the caller hid (each has hidden: true). Default false: a hidden session is left out for the caller only."`
+	Cursor    string   `query:"cursor" required:"false" doc:"The next_cursor of the previous page, to continue after its last row. Omit for the first page. Opaque; a value this list did not return is a 422. A row whose updated_at moves while it sits on a later page can be skipped by the walk (never repeated); a non-zero offset with cursor is a 422."`
 }
 
 // ListConversationsOutput is the response of GET .../conversations.

@@ -12618,6 +12618,22 @@
             ],
             "type": "string"
           },
+          "step_name": {
+            "description": "The run's current step: the newest step still open, or the last one that ran when none is. Set on the run list only; absent for a run with no step yet.",
+            "type": "string"
+          },
+          "step_status": {
+            "description": "The status of step_name; absent when it is.",
+            "enum": [
+              "pending",
+              "running",
+              "waiting",
+              "finished",
+              "failed",
+              "cancelled"
+            ],
+            "type": "string"
+          },
           "updated_at": {
             "format": "date-time",
             "type": "string"
@@ -12845,6 +12861,22 @@
           },
           "status": {
             "description": "pending until the engine picks the run up. waiting while at least one approval gate waits for a person (the run is still open: it can be cancelled). finished, failed and cancelled are final.",
+            "enum": [
+              "pending",
+              "running",
+              "waiting",
+              "finished",
+              "failed",
+              "cancelled"
+            ],
+            "type": "string"
+          },
+          "step_name": {
+            "description": "The run's current step: the newest step still open, or the last one that ran when none is. Set on the run list only; absent for a run with no step yet.",
+            "type": "string"
+          },
+          "step_status": {
+            "description": "The status of step_name; absent when it is.",
             "enum": [
               "pending",
               "running",
@@ -19159,6 +19191,51 @@
         ]
       }
     },
+    "/api/v1/orgs/{orgID}/integrations/volumes/storage-classes": {
+      "get": {
+        "description": "The same list as the admin route, for the organization's volumes form: an Organization Admin or Owner is not an install admin and would be refused there. Needs OrganizationIntegrations: Read in the organization. Every token (project, organization and install) is refused. 502 when the cluster cannot be asked.",
+        "operationId": "list-organization-volume-storage-classes",
+        "parameters": [
+          {
+            "description": "The organization's id or its slug.",
+            "in": "path",
+            "name": "orgID",
+            "required": true,
+            "schema": {
+              "description": "The organization's id or its slug.",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminStorageClassesOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List the cluster's storage classes for an organization's volumes settings",
+        "tags": [
+          "organizations",
+          "integrations"
+        ]
+      }
+    },
     "/api/v1/orgs/{orgID}/integrations/{kind}": {
       "delete": {
         "description": "Deletes the integration, its stored secrets and every project link to it. 404 while it is not installed. Needs OrganizationIntegrations: Delete in the organization (an Organization Admin or Owner). Writes an audit event (kind integration, action delete). Every token (project, organization and install) is refused.",
@@ -23536,6 +23613,52 @@
                 "failed",
                 "interrupted"
               ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "IMM-3331. Only sessions whose stored status is any of these, comma separated or repeated: a closed one is stopped, failed or interrupted. Omit for every status. Combines with status (both must hold).",
+            "explode": false,
+            "in": "query",
+            "name": "statuses",
+            "schema": {
+              "description": "IMM-3331. Only sessions whose stored status is any of these, comma separated or repeated: a closed one is stopped, failed or interrupted. Omit for every status. Combines with status (both must hold).",
+              "items": {
+                "enum": [
+                  "running",
+                  "queued",
+                  "idle",
+                  "stopped",
+                  "failed",
+                  "interrupted"
+                ],
+                "type": "string"
+              },
+              "type": [
+                "array",
+                "null"
+              ]
+            }
+          },
+          {
+            "description": "IMM-3331. Only sessions this person started: a created_by as the listing returns it. Omit for every owner.",
+            "explode": false,
+            "in": "query",
+            "name": "owner",
+            "schema": {
+              "description": "IMM-3331. Only sessions this person started: a created_by as the listing returns it. Omit for every owner.",
+              "maxLength": 255,
+              "type": "string"
+            }
+          },
+          {
+            "description": "IMM-3331. Only sessions whose title or branch contains this text, ignoring case. Omit for all.",
+            "explode": false,
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "description": "IMM-3331. Only sessions whose title or branch contains this text, ignoring case. Omit for all.",
+              "maxLength": 200,
               "type": "string"
             }
           },
@@ -32565,6 +32688,52 @@
             }
           },
           {
+            "description": "IMM-3331. Only sessions whose stored status is any of these, comma separated or repeated: a closed one is stopped, failed or interrupted. Omit for every status. Combines with status (both must hold).",
+            "explode": false,
+            "in": "query",
+            "name": "statuses",
+            "schema": {
+              "description": "IMM-3331. Only sessions whose stored status is any of these, comma separated or repeated: a closed one is stopped, failed or interrupted. Omit for every status. Combines with status (both must hold).",
+              "items": {
+                "enum": [
+                  "running",
+                  "queued",
+                  "idle",
+                  "stopped",
+                  "failed",
+                  "interrupted"
+                ],
+                "type": "string"
+              },
+              "type": [
+                "array",
+                "null"
+              ]
+            }
+          },
+          {
+            "description": "IMM-3331. Only sessions this person started: a created_by as the listing returns it. Omit for every owner.",
+            "explode": false,
+            "in": "query",
+            "name": "owner",
+            "schema": {
+              "description": "IMM-3331. Only sessions this person started: a created_by as the listing returns it. Omit for every owner.",
+              "maxLength": 255,
+              "type": "string"
+            }
+          },
+          {
+            "description": "IMM-3331. Only sessions whose title or branch contains this text, ignoring case. Omit for all.",
+            "explode": false,
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "description": "IMM-3331. Only sessions whose title or branch contains this text, ignoring case. Omit for all.",
+              "maxLength": 200,
+              "type": "string"
+            }
+          },
+          {
             "description": "Only sessions no parent started (IMM-2899): a sub-agent dispatched with dispatch_agent runs as a session of its own but belongs inside its parent, so a client that nests it there lists with top_level. Filtered in SQL before the page is cut. Default false, which lists every session, children included (each carries parent_session_id).",
             "explode": false,
             "in": "query",
@@ -36567,21 +36736,57 @@
             }
           },
           {
-            "description": "Only the runs in this status.",
+            "description": "Only the runs in this status. Repeat it to take any of several (status=failed\u0026status=cancelled).",
             "explode": false,
             "in": "query",
             "name": "status",
             "schema": {
-              "description": "Only the runs in this status.",
-              "enum": [
-                "pending",
-                "running",
-                "waiting",
-                "finished",
-                "failed",
-                "cancelled"
-              ],
+              "description": "Only the runs in this status. Repeat it to take any of several (status=failed\u0026status=cancelled).",
+              "items": {
+                "enum": [
+                  "pending",
+                  "running",
+                  "waiting",
+                  "finished",
+                  "failed",
+                  "cancelled"
+                ],
+                "type": "string"
+              },
+              "type": [
+                "array",
+                "null"
+              ]
+            }
+          },
+          {
+            "description": "Only the runs started by this person: the exact OIDC subject, as started_by of a run.",
+            "explode": false,
+            "in": "query",
+            "name": "started_by",
+            "schema": {
+              "description": "Only the runs started by this person: the exact OIDC subject, as started_by of a run.",
               "type": "string"
+            }
+          },
+          {
+            "description": "IMM-3326. true also lists the runs a project owner archived (each has archived: true). Default false: they are left out for everyone.",
+            "explode": false,
+            "in": "query",
+            "name": "archived",
+            "schema": {
+              "description": "IMM-3326. true also lists the runs a project owner archived (each has archived: true). Default false: they are left out for everyone.",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "IMM-3326. true also lists the runs the caller hid (each has hidden: true). Default false: they are left out for the caller only.",
+            "explode": false,
+            "in": "query",
+            "name": "hidden",
+            "schema": {
+              "description": "IMM-3326. true also lists the runs the caller hid (each has hidden: true). Default false: they are left out for the caller only.",
+              "type": "boolean"
             }
           },
           {
@@ -36606,26 +36811,6 @@
             "schema": {
               "description": "The next_before of the previous page: only runs older than it. An opaque value; 422 if it is not one this API returned.",
               "type": "string"
-            }
-          },
-          {
-            "description": "IMM-3326. true also lists the runs a project owner archived (each has archived: true). Default false: they are left out for everyone.",
-            "explode": false,
-            "in": "query",
-            "name": "archived",
-            "schema": {
-              "description": "IMM-3326. true also lists the runs a project owner archived (each has archived: true). Default false: they are left out for everyone.",
-              "type": "boolean"
-            }
-          },
-          {
-            "description": "IMM-3326. true also lists the runs the caller hid (each has hidden: true). Default false: they are left out for the caller only.",
-            "explode": false,
-            "in": "query",
-            "name": "hidden",
-            "schema": {
-              "description": "IMM-3326. true also lists the runs the caller hid (each has hidden: true). Default false: they are left out for the caller only.",
-              "type": "boolean"
             }
           }
         ],

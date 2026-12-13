@@ -63,3 +63,18 @@ func TestAdminVolumeClassesClusterFailureIs502WithoutTheError(t *testing.T) {
 		t.Fatalf("err = %v, want a 502 that hides the cause", err)
 	}
 }
+
+// IMM-3323: an organization's integration manager gets the same list from the
+// organization's own route.
+func TestOrganizationVolumeClassesAnswersTheSameList(t *testing.T) {
+	a := NewAdminVolumeClassesAPI(fakeCatalog{classes: []AdminStorageClass{{Name: "longhorn", Admitted: true}}}, nil)
+	out, err := a.ListForOrganization(context.Background(), &OrganizationIntegrationsInput{OrgID: "acme"})
+	if err != nil || len(out.Body.Classes) != 1 || out.Body.Classes[0].Name != "longhorn" {
+		t.Fatalf("got %+v, %v", out, err)
+	}
+	_, err = NewAdminVolumeClassesAPI(fakeCatalog{err: errors.New("x")}, nil).ListForOrganization(context.Background(), &OrganizationIntegrationsInput{})
+	var se huma.StatusError
+	if !errors.As(err, &se) || se.GetStatus() != 502 {
+		t.Errorf("err = %v, want 502", err)
+	}
+}

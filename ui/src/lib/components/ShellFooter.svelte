@@ -7,24 +7,21 @@
 
 	/**
 	 * The footer under the left pane's content (IMM-2938): the avatar on the left, the settings gear and the go-to
-	 * magnifier on the right. The avatar opens its popout (AvatarPopout, IMM-2940), step D renames the gear's target,
-	 * step E fills the magnifier; the go-to button only asks `openGoTo()`, so none of them edits this file's layout.
+	 * button on the right. The avatar opens its popout (AvatarPopout, IMM-2940); the go-to button only asks `openGoTo()`.
 	 *
-	 * The sessions pane's header holds the gear and the avatar itself (IMM-3306), so there `account` is false and the
-	 * footer keeps only the go-to button (IMM-3307).
+	 * A pane whose own header holds the gear, the avatar and go to (the sessions pane, IMM-3306, IMM-3325) draws no
+	 * footer at all: AppShell leaves it out there.
 	 */
-	let { me, settingsHref, account = true }: { me: Me; settingsHref: string; account?: boolean } = $props();
+	let { me, settingsHref }: { me: Me; settingsHref: string } = $props();
 </script>
 
 <footer class="shell-footer" data-testid="shell-footer">
-	{#if account}<AvatarPopout {me} />{/if}
+	<AvatarPopout {me} />
 	<span class="spacer"></span>
-	{#if account}
-		<a class="foot-button" href={settingsHref} aria-label="Settings" title="Settings">
-			<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">{@html MENU_ICONS.Settings}</svg>
-		</a>
-	{/if}
-	<button type="button" class="foot-button" aria-label="Go to" aria-haspopup="dialog" aria-keyshortcuts={isMacPlatform() ? 'Meta+K' : 'Control+K'} title="Go to" data-testid="go-to" onclick={() => openGoTo()}>
+	<a class="foot-button" href={settingsHref} aria-label="Settings" title="Settings">
+		<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">{@html MENU_ICONS.Settings}</svg>
+	</a>
+	<button type="button" class="foot-button" aria-label="Go to..." aria-haspopup="dialog" aria-keyshortcuts={isMacPlatform() ? 'Meta+K' : 'Control+K'} title={isMacPlatform() ? 'Go to... (Cmd+K)' : 'Go to... (Ctrl+K)'} data-testid="go-to" onclick={() => openGoTo()}>
 		<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">{@html MENU_ICONS['Go to']}</svg>
 	</button>
 </footer>

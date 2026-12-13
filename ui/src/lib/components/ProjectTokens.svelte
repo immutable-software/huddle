@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount, type Snippet } from 'svelte';
 	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
+	import DisclosureForm from '$lib/components/DisclosureForm.svelte';
 	import {
 		listProjectTokens,
 		createProjectToken,
@@ -111,6 +112,8 @@
 	let listError: string | null = $state(null);
 	let actionError: string | null = $state(null);
 	let busy = $state(false);
+	// The new-token form is hidden behind "Create token..." (IMM-3333).
+	let formOpen = $state(false);
 
 	let name = $state('');
 	// The permissions the grid has ticked (IMM-2468). The presets fill it; a
@@ -221,6 +224,7 @@
 			name = '';
 			fill(isInstall ? [] : PROJECT_TOKEN_ROLES[0].permissions);
 			expires = defaultDays === null ? '' : dayFromNow(defaultDays);
+			formOpen = false;
 			await load();
 		} catch (err) {
 			actionError = describe(err);
@@ -368,6 +372,8 @@
 		</div>
 	{/if}
 
+	<DisclosureForm id="tokens-create" label="Create token..." open={formOpen} onopen={() => (formOpen = true)} onclose={() => (formOpen = false)} disabled={busy}>
+		{#snippet children(close)}
 	<form class="create" onsubmit={create} aria-label="Create a token">
 		<div class="field">
 			<label for="token-name">Token name</label>
@@ -484,8 +490,11 @@
 			<button type="submit" class="button primary" disabled={busy || name.trim() === '' || chosen.length === 0 || expiryProblem !== null}>
 				{busy ? 'Working…' : 'Create token'}
 			</button>
+			<button type="button" class="button" disabled={busy} onclick={close}>Cancel</button>
 		</div>
 	</form>
+		{/snippet}
+	</DisclosureForm>
 
 	{#if loading}
 		<p role="status">Loading tokens…</p>
