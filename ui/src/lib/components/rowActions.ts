@@ -21,5 +21,6 @@ export const ROW_ICONS = {
 	open: 'M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5',
 	rename: 'M4 20h4L19 9l-4-4L4 16v4zM13 7l4 4',
 	stop: 'M7 7h10v10H7z',
-	delete: 'M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13M10 11v6M14 11v6'
+	delete: 'M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13M10 11v6M14 11v6',
+	pin: 'M9 4h6l-1 6 3 3H7l3-3-1-6zM12 13v7'
 } as const;
