@@ -91,7 +91,6 @@
 		firstLabel?: string;
 	} = $props();
 
-	const idBase = 'ps';
 	const active = $derived(parseTab(page));
 	// Without Projects: Patch only the member pages show (Images, read-only below a
 	// Project Manager): the form pages' Save would be refused, so they are not offered.
@@ -119,7 +118,6 @@
 			{busy}
 			{onSubmit}
 			tab={shown}
-			{idBase}
 			onDirtyChange={dirtyChanged}
 		/>
 	{/if}
@@ -152,7 +150,7 @@
 		{:else if shown === 'instructions'}
 			<ProjectInstructions projectID={project.id} />
 		{:else if shown === 'tokens'}
-			<ProjectTokens projectID={project.id} slug={project.slug} active>
+			<ProjectTokens projectID={project.id} slug={project.slug} active heading={false}>
 				{#snippet rowActions(t, actions)}
 					<TokenRotateAction token={t} rotate={actions.rotate} busy={actions.busy} />
 				{/snippet}

@@ -24,6 +24,11 @@ const ORDER: { key: ProjectSectionKey; label: string }[] = [
 	{ key: 'integrations', label: 'Integrations' }
 ];
 
+/** The label of a project page, whoever may open it: the page's h1 for screen readers (IMM-3311). */
+export function projectPageLabel(key: ProjectSectionKey): string | undefined {
+	return ORDER.find((i) => i.key === key)?.label;
+}
+
 /**
  * The pages this caller can open on a project, in order. Sessions is for everyone who can see the project; Files
  * and Workflows need what their pages needed as tabs (ProjectFiles: Read; running or reading workflows). The
