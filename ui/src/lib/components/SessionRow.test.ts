@@ -40,12 +40,16 @@ describe('SessionRow (IMM-3305)', () => {
 		expect(screen.queryByTestId('row-open')).toBeNull();
 	});
 
-	it('on a phone shows a > button that opens it, and no chips', async () => {
+	it('on a phone shows a > mark inside the row link, not a second link, and no chips', async () => {
 		const onopen = vi.fn((e: MouseEvent) => e.preventDefault());
 		render(SessionRow, { ...base, mobile: true, onopen, chips: snip('PR 233'), actions: snip('Pin') });
-		const open = screen.getByTestId('row-open');
-		expect(open.getAttribute('href')).toBe('/?session=s1');
-		await fireEvent.click(open);
+		const row = screen.getByRole('link', { name: /Fix the avatar/ });
+		expect(row.getAttribute('href')).toBe('/?session=s1');
+		expect(screen.getAllByRole('link')).toHaveLength(1);
+		const mark = screen.getByTestId('row-open');
+		expect(mark.getAttribute('aria-hidden')).toBe('true');
+		expect(row.contains(mark)).toBe(true);
+		await fireEvent.click(mark);
 		expect(onopen).toHaveBeenCalledOnce();
 		expect(screen.queryByTestId('row-chips')).toBeNull();
 		expect(screen.queryByTestId('row-actions')).toBeNull();
@@ -76,6 +80,7 @@ describe('WorkflowRunRow (IMM-3305)', () => {
 	it('opens the run from the > link without toggling', async () => {
 		const onopen = vi.fn((e: MouseEvent) => e.preventDefault());
 		render(WorkflowRunRow, { name: 'Workflow X', href: '/run', onopen });
+		expect(screen.getByRole('link', { name: 'Open run Workflow X' }).getAttribute('href')).toBe('/run');
 		await fireEvent.click(screen.getByTestId('run-open'));
 		expect(onopen).toHaveBeenCalledOnce();
 		expect(screen.queryByTestId('run-steps')).toBeNull();

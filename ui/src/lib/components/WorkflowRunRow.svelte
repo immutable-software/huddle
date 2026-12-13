@@ -40,7 +40,7 @@
 			</span>
 			{#if state}<span class="state" data-testid="run-state">{@render state()}</span>{/if}
 		</button>
-		<a class="open" data-testid="run-open" {href} aria-label="Open {name}" onclick={(e) => onopen?.(e)}>
+		<a class="open" data-testid="run-open" {href} aria-label="Open run {name}" onclick={(e) => onopen?.(e)}>
 			<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false"><path d="M9 6l6 6-6 6" /></svg>
 		</a>
 	</div>

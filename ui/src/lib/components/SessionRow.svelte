@@ -8,8 +8,8 @@
 	 * session), the name, and the last user message on a second line, one line cropped with an ellipsis. `chips` (right
 	 * side; the PR, branch and issue chips of the other slices) and `actions` (the hover quick actions, IMM-3128) are
 	 * slots; `state`, `meta` and `trailing` are where the list puts its state pip, details line and time. On desktop a
-	 * click on the row opens the session and there is no > button. On a phone there are no chips, and a > button at the
-	 * right opens it.
+	 * click on the row opens the session and there is no > mark. On a phone there are no chips, and a > mark at the
+	 * right, inside the row, shows that a tap opens it.
 	 */
 	let {
 		name,
@@ -37,9 +37,9 @@
 		/** The last user message (`last_message`, IMM-3303); the line is left out when empty. */
 		lastMessage?: string;
 		selected?: boolean;
-		/** Phone layout: no chips, a > button. Follows the window by default. */
+		/** Phone layout: no chips, a > mark. Follows the window by default. */
 		mobile?: boolean;
-		/** A click on the row or the > button. */
+		/** A click on the row. */
 		onopen?: (e: MouseEvent) => void;
 		state?: Snippet;
 		meta?: Snippet;
@@ -77,14 +77,12 @@
 			{@render meta?.()}
 		</span>
 		{@render trailing?.()}
+		{#if mobile}
+			<span class="open" data-testid="row-open" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16" focusable="false"><path d="M9 6l6 6-6 6" /></svg></span>
+		{/if}
 	</a>
 	{#if !mobile && chips}<span class="chips" data-testid="row-chips">{@render chips()}</span>{/if}
 	{#if !mobile && actions}<span class="actions" data-testid="row-actions">{@render actions()}</span>{/if}
-	{#if mobile}
-		<a class="open" data-testid="row-open" {href} aria-label="Open {name}" onclick={(e) => onopen?.(e)}>
-			<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false"><path d="M9 6l6 6-6 6" /></svg>
-		</a>
-	{/if}
 </div>
 
 <style>
@@ -139,8 +137,7 @@
 		min-width: 0;
 	}
 
-	.line1,
-	.last {
+	.line1 {
 		display: block;
 		min-width: 0;
 		overflow: hidden;
@@ -149,6 +146,11 @@
 	}
 
 	.last {
+		display: block;
+		min-width: 0;
+		overflow: hidden;
+		white-space: nowrap;
+		text-overflow: ellipsis;
 		font-size: 0.75rem;
 		color: var(--ink-dim);
 	}
@@ -171,9 +173,6 @@
 		display: inline-flex;
 		flex: none;
 		align-items: center;
-		justify-content: center;
-		min-width: var(--touch, 44px);
-		min-height: var(--touch, 44px);
 		color: var(--ink-dim);
 	}
 
