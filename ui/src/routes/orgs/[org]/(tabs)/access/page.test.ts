@@ -144,7 +144,7 @@ describe('roles and access tab', () => {
 		const alert = await screen.findByRole('alert');
 		expect(alert.textContent).toBe('That binding cannot be removed: the organization would have no Organization Owner');
 		// Beside the bindings, not at the top of the page, and focused.
-		expect(alert.closest('section')?.getAttribute('aria-labelledby')).toBe('org-bindings');
+		expect(alert.closest('section')?.getAttribute('aria-label')).toBe('Role bindings');
 		await waitFor(() => expect(document.activeElement).toBe(alert));
 		expect(unbindMock).toHaveBeenCalledWith(undefined, acme.id, { subject: 'u-1', role: 'Organization Admin' });
 	});
