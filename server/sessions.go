@@ -40,6 +40,8 @@ type sessionQueries interface {
 	sessionStore
 	// IMM-2606, sessionparticipants.go.
 	participantQueries
+	// IMM-3301, labels.go.
+	labelQueries
 	// IMM-2581, permissionmode.go.
 	SetSessionPermissionMode(ctx context.Context, arg sqlc.SetSessionPermissionModeParams) (sqlc.SetSessionPermissionModeRow, error)
 	InheritPermissionMode(ctx context.Context, arg sqlc.InheritPermissionModeParams) error
@@ -1736,6 +1738,9 @@ func (a *SessionAPI) List(ctx context.Context, in *ListSessionsInput) (*ListConv
 	if err := a.fillWorkflowRuns(ctx, out.Body.Sessions); err != nil {
 		return nil, err
 	}
+	if err := a.fillLabels(ctx, out.Body.Sessions); err != nil {
+		return nil, err
+	}
 	dismissed, err := a.dismissedIDs(ctx, out.Body.Sessions)
 	if err != nil {
 		return nil, a.internal(ctx, "read dismissals", err)
@@ -3235,6 +3240,8 @@ type Conversation struct {
 	// IMM-2954.
 	WorkflowRun *SessionWorkflowRun `json:"workflow_run,omitempty" required:"false" doc:"IMM-3173. Present on the project listing only, for a session that is a step of a workflow run, and only when the caller holds WorkflowRuns: Read in the project; absent otherwise, so a caller who cannot read runs sees an ordinary session."`
 	PullRequest *SessionPullRequest `json:"pull_request,omitempty" required:"false" doc:"IMM-2954. The GitHub pull request for the session: the one its agent reported (the URL of a tool's output, for a repository the project links) or else the open one whose head branch is the session's branch in a linked repository. Its state arrives by webhook from the Huddle GitHub App, so it is only as fresh as the last delivery and is absent for a repository that is not linked or a pull request opened before it was. The same value on the project listing, the session read and the Activity listing."`
+	// IMM-3301.
+	Labels []SessionLabel `json:"labels,omitempty" required:"false" nullable:"false" doc:"IMM-3301. The project's labels on the session, by name (ignoring case). On the project listing only, and absent when the session has none."`
 	// IMM-2483.
 	ImageID        *string `json:"image_id,omitempty" required:"false" format:"uuid" doc:"The catalog image the session runs (IMM-2483), as its create chose it or the project's default. Absent on a session started before images could be chosen, which runs the stock image. Kept after the image is removed from the project or the catalog."`
 	ImageReference string  `json:"image_reference,omitempty" required:"false" doc:"The image reference the session runs (IMM-2483): for a catalog image, the reference its first launch ran, which every resume runs again; for the stock image, the stock image's current reference (the deploy's), which is what each launch runs, so it changes with a deploy. Absent when image_id is."`

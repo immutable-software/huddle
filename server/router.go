@@ -154,6 +154,15 @@ const (
 	// ProjectMembersPath lists the people who can be invited to a session of
 	// the project (IMM-2607).
 	ProjectMembersPath = ProjectPath + "/members"
+	// ProjectLabelsPath lists or creates a project's labels (IMM-3301).
+	ProjectLabelsPath = ProjectPath + "/labels"
+	// ProjectLabelPath renames, recolours or deletes one label.
+	ProjectLabelPath = ProjectLabelsPath + "/{labelID}"
+	// ProjectLabelSessionsPath puts a label on several sessions at once.
+	ProjectLabelSessionsPath = ProjectLabelPath + "/sessions"
+	// SessionLabelPath puts a label on a session (PUT) or takes it off (DELETE).
+	// Under the label, so it is not a /sessions route needing a /conversations twin.
+	SessionLabelPath = ProjectLabelSessionsPath + "/{sessionID}"
 	// SessionInvitationsPath lists the caller's open invitations to sessions.
 	SessionInvitationsPath = APIPrefix + "/session-invitations"
 	// ConversationQuestionPath answers an agent's question (IMM-2015).
