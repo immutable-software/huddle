@@ -171,6 +171,52 @@ describe('drop target', () => {
 		finish(res(201, {}));
 		await waitFor(() => expect(screen.queryByText(/Uploading/)).toBeNull());
 	});
+
+	it('a drag over the children keeps the highlight until the last element is left', async () => {
+		const { container } = await ready();
+		const files = container.querySelector('.files')!;
+		const crumbs = container.querySelector('.crumbs')!;
+		const types = { dataTransfer: { types: ['Files'] } };
+		await fireEvent.dragEnter(files, types);
+		await fireEvent.dragEnter(crumbs, types);
+		await fireEvent.dragLeave(files, types);
+		expect(files.classList.contains('dragging')).toBe(true);
+		await fireEvent.dragOver(crumbs, types);
+		expect(files.classList.contains('dragging')).toBe(true);
+		await fireEvent.dragLeave(crumbs, types);
+		expect(files.classList.contains('dragging')).toBe(false);
+		expect(screen.queryByText(/Drop to upload to/)).toBeNull();
+	});
+
+	it('the overlay names the folder the drop goes to', async () => {
+		const { container } = await ready({ path: 'docs' });
+		await fireEvent.dragEnter(container.querySelector('.files')!, { dataTransfer: { types: ['Files'] } });
+		expect(screen.getByText('Drop to upload to docs')).toBeTruthy();
+	});
+
+	it('a drop uploads each file to the shown folder', async () => {
+		fetchMock.mockResolvedValue(res(201, {}));
+		const { container } = await ready({ path: 'docs' });
+		await fireEvent.drop(container.querySelector('.files')!, { dataTransfer: { files: [new File(['1'], 'one.txt'), new File(['2'], 'two.txt')], types: ['Files'] } });
+		await waitFor(() => expect(calls()).toEqual(['POST /api/v1/projects/p-1/files/content?path=docs%2Fone.txt', 'POST /api/v1/projects/p-1/files/content?path=docs%2Ftwo.txt']));
+		await screen.findByText('Uploaded 2 files.');
+	});
+
+	it('a drop while a file is open uploads into its folder', async () => {
+		fetchMock.mockResolvedValue(res(201, {}));
+		const { container } = show({ file: 'docs/notes.md' });
+		await fireEvent.dragEnter(container.querySelector('.files')!, { dataTransfer: { types: ['Files'] } });
+		expect(screen.getByText('Drop to upload to docs')).toBeTruthy();
+		await fireEvent.drop(container.querySelector('.files')!, { dataTransfer: { files: [new File(['d'], 'dropped.txt')], types: ['Files'] } });
+		await waitFor(() => expect(calls()).toContain('POST /api/v1/projects/p-1/files/content?path=docs%2Fdropped.txt'));
+	});
+
+	it('a failed drop shows its error while a file is open', async () => {
+		fetchMock.mockResolvedValue(res(403));
+		const { container } = show({ file: 'a.txt' });
+		await fireEvent.drop(container.querySelector('.files')!, { dataTransfer: { files: [new File(['d'], 'dropped.txt')], types: ['Files'] } });
+		expect(await screen.findByText('You do not have permission to upload dropped.txt.')).toBeTruthy();
+	});
 });
 
 describe('new folder', () => {
