@@ -149,7 +149,7 @@ describe('invitations tab (IMM-2250, IMM-2365)', () => {
 		renderTab(Page);
 		fireEvent.click(await screen.findByRole('button', { name: /^Revoke the invitation/ }));
 		const alert = await screen.findByText('You do not have permission to do that: you cannot grant Contributor');
-		expect(alert.closest('section')?.getAttribute('aria-labelledby')).toBe('org-invitations');
+		expect(alert.closest('section')?.getAttribute('aria-label')).toBe('Invitations');
 		await waitFor(() => expect(document.activeElement).toBe(alert));
 	});
 });

@@ -157,8 +157,7 @@
 {:else if loadError}
 	<p class="error" role="alert">{loadError}</p>
 {:else}
-	<section class="email" aria-labelledby="email-h">
-		<h2 id="email-h">Email</h2>
+	<section class="email" aria-label="Email">
 		<p class="field-note">
 			The backend {org.name}'s agents send mail through. Passwords and keys are write-only: once saved they are never shown again, and
 			leaving one empty keeps the stored one while the host, port, username or access key stay the same.

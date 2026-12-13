@@ -18,7 +18,7 @@ describe('projects tab (IMM-2365)', () => {
 
 	it("lists the organization's projects, each linked to its sessions list (IMM-2554)", async () => {
 		renderTab(Page);
-		expect(screen.getByRole('heading', { name: 'Projects' })).toBeTruthy();
+		expect(screen.getByRole('region', { name: 'Projects' })).toBeTruthy();
 		expect(screen.getByRole('list', { name: 'Projects in Acme' })).toBeTruthy();
 		expect(screen.getByRole('link', { name: 'Research' }).getAttribute('href')).toBe(`/projects/${research.slug}?org=${research.organization_slug}`);
 	});
@@ -73,6 +73,6 @@ describe('projects tab (IMM-2365)', () => {
 		renderTab(Page);
 		await waitFor(() => expect(limitMock).toHaveBeenCalled());
 		expect(screen.queryByTestId('project-limit')).toBeNull();
-		expect(screen.getByRole('heading', { name: 'Projects' })).toBeTruthy();
+		expect(screen.getByRole('region', { name: 'Projects' })).toBeTruthy();
 	});
 });

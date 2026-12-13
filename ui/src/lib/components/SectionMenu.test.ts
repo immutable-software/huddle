@@ -67,6 +67,15 @@ describe('the section menu (IMM-2941)', () => {
 		expect(nav.goto).toHaveBeenCalledWith('/');
 	});
 
+	it('goes back to backHref when one is given, on Back and on Escape (IMM-3298)', async () => {
+		render(SectionMenu, { title: 'Things', label: 'Thing sections', items, backHref: '/orgs' });
+		await fireEvent.click(screen.getByRole('button', { name: /Back/ }));
+		expect(nav.goto).toHaveBeenLastCalledWith('/orgs');
+		window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+		expect(nav.goto).toHaveBeenCalledTimes(2);
+		expect(nav.goto).toHaveBeenLastCalledWith('/orgs');
+	});
+
 	it('goes back to Sessions on Escape, and claims the key', async () => {
 		mount();
 		const e = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });

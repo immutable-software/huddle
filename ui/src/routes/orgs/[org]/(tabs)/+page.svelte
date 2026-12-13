@@ -7,7 +7,7 @@
 	import { organizationHref } from '$lib/routing';
 	import { MCP_CALLBACK_PARAMS } from '$lib/mcpCallback';
 
-	/** The Details tab (IMM-2365): the organization's basic details. */
+	/** The General page (IMM-2365): the organization's basic details. */
 	const ctx = getOrgContext();
 	const org = $derived(ctx.org);
 	// The personal MCP switch is read with Organizations: Read and set with
@@ -30,8 +30,7 @@
 	}
 </script>
 
-<section aria-labelledby="org-details">
-	<h2 id="org-details">Details</h2>
+<section aria-label="General">
 	<dl>
 		<dt>Name</dt>
 		<dd>{org.name}</dd>
