@@ -31,6 +31,9 @@ const (
 type partRig struct {
 	*convAPIRig
 	cookies map[string]string
+	// inviteDone gets a value after each invite confirmation is attempted
+	// (newSessionInviteRig sets it; awaitInviteEmails reads it).
+	inviteDone chan struct{}
 }
 
 func newPartRig(t *testing.T) *partRig {
