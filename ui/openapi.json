@@ -159,6 +159,10 @@
             "format": "int64",
             "type": "integer"
           },
+          "pinned": {
+            "description": "Absent unless true (IMM-3300). Whether the caller pinned this session (PUT .../pin). Personal: another person's pins never show; a token never has one.",
+            "type": "boolean"
+          },
           "project": {
             "$ref": "#/components/schemas/ActivityRef"
           },
@@ -6739,6 +6743,10 @@
             "format": "date-time",
             "type": "string"
           },
+          "pinned": {
+            "description": "Whether the caller pinned this run (PUT .../pin). Personal: another person's pins never show.",
+            "type": "boolean"
+          },
           "project_id": {
             "format": "uuid",
             "type": "string"
@@ -6801,7 +6809,8 @@
           "workflow_name",
           "state",
           "started_at",
-          "last_activity_at"
+          "last_activity_at",
+          "pinned"
         ],
         "type": "object"
       },
@@ -10407,6 +10416,10 @@
             "description": "When the step started, to order the steps of a run tree under one line (seq is per run).",
             "format": "date-time",
             "type": "string"
+          },
+          "pinned": {
+            "description": "Absent unless true (IMM-3300). Whether the caller pinned the run above (PUT .../workflow-runs/{runID}/pin): the top run, as run_id names it. Personal.",
+            "type": "boolean"
           },
           "run_id": {
             "description": "The run the session is a step of. Its page is the run's own.",
