@@ -73,6 +73,9 @@ WHERE id = sqlc.arg(id);
 -- A non-null participant lists only sessions that person started or
 -- joined (IMM-2606, the mine scope).
 -- A non-null status lists only sessions in that status (IMM-2406).
+-- A non-null statuses lists only sessions in any of those statuses, a non-null
+-- owner only sessions that creator started, and a non-null query only
+-- sessions whose title or branch contains it, ignoring case (IMM-3331).
 -- top_level (IMM-2899) lists only sessions no parent started, so a sub-agent
 -- dispatched into its own pod is not a row of its own.
 -- A non-null before_updated_at and before_id is the keyset cursor: the rows
@@ -104,6 +107,11 @@ WHERE project_id = sqlc.arg(project_id)
   AND (sqlc.narg(created_by)::text IS NULL OR created_by = sqlc.narg(created_by)::text)
   AND (sqlc.narg(participant)::text IS NULL OR EXISTS (SELECT 1 FROM session_participants cp WHERE cp.session_id = sessions.id AND cp.user_id = sqlc.narg(participant)::text AND cp.state = 'joined'))
   AND (sqlc.narg(status)::text IS NULL OR status = sqlc.narg(status)::text)
+  AND (sqlc.narg(statuses)::text[] IS NULL OR status = ANY (sqlc.narg(statuses)::text[]))
+  AND (sqlc.narg(owner)::text IS NULL OR created_by = sqlc.narg(owner)::text)
+  AND (sqlc.narg(query)::text IS NULL
+       OR strpos(lower(title), lower(sqlc.narg(query)::text)) > 0
+       OR EXISTS (SELECT 1 FROM session_branches sb WHERE sb.session_id = sessions.id AND strpos(lower(sb.branch), lower(sqlc.narg(query)::text)) > 0))
   AND (NOT sqlc.arg(top_level)::boolean OR parent_session_id IS NULL)
   AND (sqlc.narg(before_updated_at)::timestamptz IS NULL
        OR updated_at < sqlc.narg(before_updated_at)::timestamptz

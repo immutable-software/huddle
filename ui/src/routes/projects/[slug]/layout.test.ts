@@ -76,12 +76,12 @@ describe('slug resolution (IMM-2779, IMM-3310)', () => {
 	it('opens the selected organization\'s project when another organization has the same slug', async () => {
 		open();
 		expect(await screen.findByText('Research', { selector: '.title' })).toBeTruthy();
-		await waitFor(() => expect(listSessionPage).toHaveBeenCalledWith(undefined, mine.id));
+		await waitFor(() => expect(listSessionPage).toHaveBeenCalledWith(undefined, mine.id, { limit: 25 }));
 		cleanup();
 		orgSelection.select(acme.id);
 		open();
 		expect(await screen.findByText('Acme research', { selector: '.title' })).toBeTruthy();
-		await waitFor(() => expect(listSessionPage).toHaveBeenLastCalledWith(undefined, theirs.id));
+		await waitFor(() => expect(listSessionPage).toHaveBeenLastCalledWith(undefined, theirs.id, { limit: 25 }));
 	});
 
 	it('switches to the one other organization that has the slug', async () => {
@@ -321,7 +321,7 @@ describe('the project menu in the left pane (IMM-3310, IMM-2941)', () => {
 describe('the Sessions page (IMM-3310)', () => {
 	it('lists the project\'s sessions and reads no files', async () => {
 		open();
-		await screen.findByRole('region', { name: 'Active sessions' }, { timeout: 4000 });
+		await screen.findByRole('table', { name: 'Sessions' }, { timeout: 4000 });
 		expect(listProjectFiles).not.toHaveBeenCalled();
 	});
 });
@@ -390,7 +390,7 @@ describe('the Files page, URL and no session (IMM-2760, IMM-2779, IMM-3310)', ()
 		cleanup();
 		vi.mocked(getMe).mockRejectedValue(new ApiError(500, 'GET', undefined));
 		open();
-		await screen.findByRole('region', { name: 'Active sessions' }, { timeout: 4000 });
+		await screen.findByRole('table', { name: 'Sessions' }, { timeout: 4000 });
 		expect(screen.queryByRole('link', { name: 'Files' })).toBeNull();
 	});
 });
@@ -524,7 +524,7 @@ describe('the project menu in the left pane (IMM-3310, IMM-2941)', () => {
 describe('the Sessions page (IMM-3310)', () => {
 	it('lists the project\'s sessions and reads no files', async () => {
 		open();
-		await screen.findByRole('region', { name: 'Active sessions' }, { timeout: 4000 });
+		await screen.findByRole('table', { name: 'Sessions' }, { timeout: 4000 });
 		expect(listProjectFiles).not.toHaveBeenCalled();
 	});
 });
@@ -593,7 +593,7 @@ describe('the Files page, URL and no session (IMM-2760, IMM-2779, IMM-3310)', ()
 		cleanup();
 		vi.mocked(getMe).mockRejectedValue(new ApiError(500, 'GET', undefined));
 		open();
-		await screen.findByRole('region', { name: 'Active sessions' }, { timeout: 4000 });
+		await screen.findByRole('table', { name: 'Sessions' }, { timeout: 4000 });
 		expect(screen.queryByRole('link', { name: 'Files' })).toBeNull();
 	});
 });

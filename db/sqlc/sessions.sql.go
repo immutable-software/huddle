@@ -2833,13 +2833,18 @@ WHERE project_id = $1
   AND ($2::text IS NULL OR created_by = $2::text)
   AND ($3::text IS NULL OR EXISTS (SELECT 1 FROM session_participants cp WHERE cp.session_id = sessions.id AND cp.user_id = $3::text AND cp.state = 'joined'))
   AND ($4::text IS NULL OR status = $4::text)
-  AND (NOT $5::boolean OR parent_session_id IS NULL)
-  AND ($6::timestamptz IS NULL
-       OR updated_at < $6::timestamptz
-       OR (updated_at = $6::timestamptz AND id > $7::uuid))
+  AND ($5::text[] IS NULL OR status = ANY ($5::text[]))
+  AND ($6::text IS NULL OR created_by = $6::text)
+  AND ($7::text IS NULL
+       OR strpos(lower(title), lower($7::text)) > 0
+       OR EXISTS (SELECT 1 FROM session_branches sb WHERE sb.session_id = sessions.id AND strpos(lower(sb.branch), lower($7::text)) > 0))
+  AND (NOT $8::boolean OR parent_session_id IS NULL)
+  AND ($9::timestamptz IS NULL
+       OR updated_at < $9::timestamptz
+       OR (updated_at = $9::timestamptz AND id > $10::uuid))
 ORDER BY updated_at DESC, id
-LIMIT $9
-OFFSET $8
+LIMIT $12
+OFFSET $11
 `
 
 type ListSessionsByProjectParams struct {
@@ -2847,6 +2852,9 @@ type ListSessionsByProjectParams struct {
 	CreatedBy       pgtype.Text
 	Participant     pgtype.Text
 	Status          pgtype.Text
+	Statuses        []string
+	Owner           pgtype.Text
+	Query           pgtype.Text
 	TopLevel        bool
 	BeforeUpdatedAt pgtype.Timestamptz
 	BeforeID        pgtype.UUID
@@ -2890,6 +2898,9 @@ type ListSessionsByProjectRow struct {
 // A non-null participant lists only sessions that person started or
 // joined (IMM-2606, the mine scope).
 // A non-null status lists only sessions in that status (IMM-2406).
+// A non-null statuses lists only sessions in any of those statuses, a non-null
+// owner only sessions that creator started, and a non-null query only
+// sessions whose title or branch contains it, ignoring case (IMM-3331).
 // top_level (IMM-2899) lists only sessions no parent started, so a sub-agent
 // dispatched into its own pod is not a row of its own.
 // A non-null before_updated_at and before_id is the keyset cursor: the rows
@@ -2908,6 +2919,9 @@ func (q *Queries) ListSessionsByProject(ctx context.Context, arg ListSessionsByP
 		arg.CreatedBy,
 		arg.Participant,
 		arg.Status,
+		arg.Statuses,
+		arg.Owner,
+		arg.Query,
 		arg.TopLevel,
 		arg.BeforeUpdatedAt,
 		arg.BeforeID,

@@ -17808,6 +17808,12 @@ export interface operations {
                 offset?: number;
                 /** @description Only sessions whose stored status is this one. Omit for every status. */
                 status?: "running" | "queued" | "idle" | "stopped" | "failed" | "interrupted";
+                /** @description IMM-3331. Only sessions whose stored status is any of these, comma separated or repeated: a closed one is stopped, failed or interrupted. Omit for every status. Combines with status (both must hold). */
+                statuses?: ("running" | "queued" | "idle" | "stopped" | "failed" | "interrupted")[] | null;
+                /** @description IMM-3331. Only sessions this person started: a created_by as the listing returns it. Omit for every owner. */
+                owner?: string;
+                /** @description IMM-3331. Only sessions whose title or branch contains this text, ignoring case. Omit for all. */
+                q?: string;
                 /** @description Only sessions no parent started (IMM-2899): a sub-agent dispatched with dispatch_agent runs as a session of its own but belongs inside its parent, so a client that nests it there lists with top_level. Filtered in SQL before the page is cut. Default false, which lists every session, children included (each carries parent_session_id). */
                 top_level?: boolean;
                 /** @description Only the caller's own sessions (IMM-2606): the ones they started and the ones they joined. Filtered in SQL before the page is cut. A project token is refused with 422: a token is never a participant. Default false. */
@@ -22817,6 +22823,12 @@ export interface operations {
                 offset?: number;
                 /** @description Only sessions whose stored status is this one. Omit for every status. */
                 status?: "running" | "queued" | "idle" | "stopped" | "failed" | "interrupted";
+                /** @description IMM-3331. Only sessions whose stored status is any of these, comma separated or repeated: a closed one is stopped, failed or interrupted. Omit for every status. Combines with status (both must hold). */
+                statuses?: ("running" | "queued" | "idle" | "stopped" | "failed" | "interrupted")[] | null;
+                /** @description IMM-3331. Only sessions this person started: a created_by as the listing returns it. Omit for every owner. */
+                owner?: string;
+                /** @description IMM-3331. Only sessions whose title or branch contains this text, ignoring case. Omit for all. */
+                q?: string;
                 /** @description Only sessions no parent started (IMM-2899): a sub-agent dispatched with dispatch_agent runs as a session of its own but belongs inside its parent, so a client that nests it there lists with top_level. Filtered in SQL before the page is cut. Default false, which lists every session, children included (each carries parent_session_id). */
                 top_level?: boolean;
                 /** @description Only the caller's own sessions (IMM-2606): the ones they started and the ones they joined. Filtered in SQL before the page is cut. A project token is refused with 422: a token is never a participant. Default false. */
