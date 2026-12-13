@@ -18,8 +18,9 @@
 	 */
 	let {
 		me,
-		afterLogout = (href: string) => window.location.assign(href)
-	}: { me: Me; afterLogout?: (href: string) => void } = $props();
+		afterLogout = (href: string) => window.location.assign(href),
+		placement = 'above'
+	}: { me: Me; afterLogout?: (href: string) => void; /** Which side of the avatar the popout opens on: above in the footer, below (right-aligned) in the pane header. */ placement?: 'above' | 'below' } = $props();
 
 	/** Where a signed-out browser lands: the app's root, which shows the sign-in button. */
 	const SIGNED_OUT_HREF = '/';
@@ -130,7 +131,7 @@
 		<Avatar name={me.name || me.email || '?'} avatar={me.avatar} size={32} />
 	</button>
 	{#if open}
-		<div bind:this={panel} id="avatar-panel" class="panel" role="dialog" aria-label="Account" data-testid="avatar-panel">
+		<div bind:this={panel} id="avatar-panel" class="panel" class:below={placement === 'below'} role="dialog" aria-label="Account" data-testid="avatar-panel">
 			<div class="who">
 				<p class="name">{me.name}</p>
 				{#if me.email}<p class="email">{me.email}</p>{/if}
@@ -178,6 +179,13 @@
 
 	.trigger:hover {
 		background: var(--hover);
+	}
+
+	.panel.below {
+		top: calc(100% + 0.5rem);
+		bottom: auto;
+		right: 0;
+		left: auto;
 	}
 
 	.panel {
