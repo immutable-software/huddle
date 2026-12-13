@@ -192,6 +192,9 @@ type deps struct {
 	// resourceCeiling is the install's ceiling on a profile's and a step's pod
 	// resources (IMM-3094), the global Admin's like the catalog.
 	resourceCeiling *server.ResourceCeilingAPI
+	// providerAllowlist is the install-admin private provider allowlist
+	// (IMM-3318), the global Admin's like the install providers.
+	providerAllowlist *server.ProviderAllowlistAPI
 	// userSettings is the signed-in user's own settings (Postgres,
 	// IMM-2014). Registered like projects.
 	userSettings *server.UserSettingsAPI
@@ -319,6 +322,7 @@ func registerRoutes(router *server.Router, d deps) error {
 		{d.userIntegrations != nil, func() error { return registerUserIntegrations(router, d.userIntegrations) }},
 		{d.images != nil, func() error { return registerHarnessImages(router, d.images) }},
 		{d.resourceCeiling != nil, func() error { return registerResourceCeiling(router, d.resourceCeiling) }},
+		{d.providerAllowlist != nil, func() error { return registerProviderAllowlist(router, d.providerAllowlist) }},
 		{d.projectFiles != nil, func() error { return registerProjectFilesRead(router, d.projectFiles, d.sessions) }},
 		{d.filesVolumes != nil, func() error { return registerFilesVolumes(router, d.filesVolumes) }},
 		{d.projectFiles != nil, func() error { return registerProjectFileLink(router, d.projectFiles) }},

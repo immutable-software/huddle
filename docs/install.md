@@ -508,7 +508,7 @@ The admin's class list (`GET /api/v1/admin/integrations/volumes/storage-classes`
 | `filesBroker.volumeName` | empty | PersistentVolume the claim names. Empty means `<agentsNamespace>-files-root`, the one the platform chart renders. |
 | `filesBroker.resources` | requests 50m, 64Mi; limits 500m, 256Mi | Broker container resources. |
 | `filesBroker.external.url` | empty | URL of an existing broker. Required when disabled. |
-| `egressProxy.enabled` | `false` | Render the provider egress proxy in the app namespace (IMM-3317, `docs/egress-proxy.md`). Create the `secrets.egressProxy` Secret first, then enable; IMM-3318 turns it on. |
+| `egressProxy.enabled` | `false` | Render the provider egress proxy in the app namespace (IMM-3317, `docs/egress-proxy.md`). Create the `secrets.egressProxy` Secret first, then enable. Enabling also points the API at the proxy (`HUDDLE_EGRESS_PROXY_URL`, and the key from the same Secret as `HUDDLE_EGRESS_PROXY_KEY`), so every provider request the API makes goes through it (IMM-3318). The private provider allowlist is an install-admin setting (Settings, Providers), not a value. |
 | `egressProxy.image.repository` | `huddle-go-egress-proxy` | Proxy image path under `registry`. |
 | `egressProxy.image.digest` | `sha256:set-by-pipeline` | Proxy image digest. |
 | `egressProxy.replicas` | `2` | Proxy pods. |
