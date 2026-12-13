@@ -1723,3 +1723,76 @@ func TestNewRefusesBadPlacement(t *testing.T) {
 		t.Errorf("two terms = %+v, %v", a, err)
 	}
 }
+
+// IMM-3133: an eviction's reason carries the kubelet's message, a preemption
+// is named, and a Failed pod never has an empty reason.
+func TestStatusOfReasons(t *testing.T) {
+	t.Parallel()
+	waiting := func(reason, msg string) []corev1.ContainerStatus {
+		return []corev1.ContainerStatus{{Name: "harness", State: corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: reason, Message: msg}}}}
+	}
+	evicted := &corev1.Pod{Status: corev1.PodStatus{Phase: corev1.PodFailed, Reason: "Evicted",
+		Message:           "The node was low on resource: memory. Container harness was using 3591812Ki, request is 512Mi, has larger consumption of memory.",
+		ContainerStatuses: []corev1.ContainerStatus{{Name: "harness", State: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{Reason: "Error", ExitCode: 137}}}}}}
+	st := statusOf(evicted)
+	if !st.Infra || !strings.HasPrefix(st.Reason, "Evicted: Error exit 137: The node was low on resource: memory. Container harness was using 3591812Ki") {
+		t.Errorf("evicted = %+v", st)
+	}
+	if exit, _ := exitOf(st); !runtime.IsEvicted(exit) || !runtime.IsInfraKilled(exit) {
+		t.Errorf("evicted exit = %v", exit)
+	}
+	preempted := &corev1.Pod{Status: corev1.PodStatus{Phase: corev1.PodFailed, Conditions: []corev1.PodCondition{
+		{Type: corev1.DisruptionTarget, Status: corev1.ConditionTrue, Reason: "PreemptionByScheduler", Message: "default/big: preempting to accommodate a higher priority pod"}}}}
+	st = statusOf(preempted)
+	if exit, _ := exitOf(st); !st.Infra || !runtime.IsPreempted(exit) || !strings.Contains(st.Reason, "preempting to accommodate") {
+		t.Errorf("preempted = %+v, exit %v", st, exit)
+	}
+	oom := &corev1.Pod{Status: corev1.PodStatus{Phase: corev1.PodFailed, ContainerStatuses: []corev1.ContainerStatus{{Name: "harness", State: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{Reason: "OOMKilled", ExitCode: 137}}}}}}
+	if exit, _ := exitOf(statusOf(oom)); !runtime.IsOutOfMemory(exit) {
+		t.Errorf("oom exit = %v", exit)
+	}
+	for name, pod := range map[string]*corev1.Pod{
+		"image pull":       {Status: corev1.PodStatus{Phase: corev1.PodFailed, ContainerStatuses: waiting("ImagePullBackOff", "Back-off pulling image")}},
+		"config error":     {Status: corev1.PodStatus{Phase: corev1.PodFailed, ContainerStatuses: waiting("CreateContainerConfigError", "secret missing")}},
+		"pod initializing": {Status: corev1.PodStatus{Phase: corev1.PodFailed, ContainerStatuses: waiting("PodInitializing", "")}},
+		"nothing at all":   {Status: corev1.PodStatus{Phase: corev1.PodFailed}},
+		"pod message only": {Status: corev1.PodStatus{Phase: corev1.PodFailed, Message: "something broke"}},
+		"condition only":   {Status: corev1.PodStatus{Phase: corev1.PodFailed, Conditions: []corev1.PodCondition{{Type: corev1.PodReady, Status: corev1.ConditionFalse, Reason: "ContainersNotReady"}}}},
+	} {
+		if r := statusOf(pod).Reason; r == "" {
+			t.Errorf("%s: empty reason", name)
+		}
+	}
+	if r := statusOf(&corev1.Pod{Status: corev1.PodStatus{Phase: corev1.PodFailed, ContainerStatuses: waiting("ImagePullBackOff", "Back-off pulling image")}}).Reason; r != "container harness waiting: ImagePullBackOff: Back-off pulling image" {
+		t.Errorf("image pull reason = %q", r)
+	}
+}
+
+// IMM-3133: a Failed pod whose status says nothing reports its latest events.
+func TestFailedPodWithNoReasonReportsEvents(t *testing.T) {
+	d, cs, _ := newDriver(t)
+	h, err := d.Start(context.Background(), launch, spec(), dial())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	if _, err := cs.CoreV1().Events(ns).Create(ctx, &corev1.Event{
+		ObjectMeta:     metav1.ObjectMeta{Name: "ev1", Namespace: ns},
+		InvolvedObject: corev1.ObjectReference{Kind: "Pod", Name: ObjectName(launch)},
+		Reason:         "FailedMount", Message: "MountVolume.SetUp failed for volume workspace",
+	}, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	pod, err := cs.CoreV1().Pods(ns).Get(ctx, ObjectName(launch), metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pod.Status.Phase = corev1.PodFailed
+	if _, err := cs.CoreV1().Pods(ns).UpdateStatus(ctx, pod, metav1.UpdateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	err = wait(t, h)
+	if err == nil || strings.HasSuffix(err.Error(), "failed: ") || !strings.Contains(err.Error(), "FailedMount: MountVolume.SetUp failed") {
+		t.Errorf("exit = %v, want the pod's events in the reason", err)
+	}
+}

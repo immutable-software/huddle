@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { render, screen, waitFor, fireEvent, within } from '@testing-library/svelte';
+import { render, screen, waitFor, fireEvent } from '@testing-library/svelte';
 
 vi.mock('$app/state', () => ({ page: { url: new URL('https://huddle.test/') } }));
 const nav = vi.hoisted(() => ({ goto: vi.fn() }));
@@ -12,7 +12,6 @@ import ShellHarness from '$lib/testing/ShellHarness.svelte';
 import { page } from '$app/state';
 import { orgSelection, STORAGE_PREFIX } from '$lib/orgSelection.svelte';
 import { userDirectory } from '$lib/userDirectory.svelte';
-import { orgNotice } from '$lib/orgNotice.svelte';
 import { writeLastSession } from '$lib/lastSession';
 import type { Me, Organization } from '$lib/api';
 
@@ -27,7 +26,6 @@ beforeEach(() => {
 	userDirectory.clear();
 	api.listUsers.mockReset().mockResolvedValue([]);
 	nav.goto.mockReset();
-	orgNotice.clear();
 	api.getMe.mockReset().mockResolvedValue(me(true));
 	api.listOrganizations.mockReset().mockResolvedValue([acme, bolt]);
 });
@@ -203,7 +201,6 @@ describe('the organization switcher in the main menu (IMM-2599)', () => {
 		expect(nav.goto).toHaveBeenCalledWith('/projects');
 		expect(orgSelection.selected?.slug).toBe('bolt');
 		// The switcher's own choice is not an implicit change: no notice.
-		expect(orgNotice.message).toBeNull();
 	});
 
 	it('stays on the project list after a switch (it is the landing)', async () => {
@@ -224,16 +221,13 @@ describe('the organization switcher in the main menu (IMM-2599)', () => {
 		expect(nav.goto).toHaveBeenCalledWith('/');
 	});
 
-	it('says so, in the status region, when the organization changes implicitly (a link or another organization\'s session), and closes', async () => {
+	it('changes the organization for a link without saying so (IMM-3279)', async () => {
 		localStorage.setItem(STORAGE_PREFIX + 'u-1', 'a');
 		render(ShellHarness);
 		await screen.findByRole('button', { name: /Acme/ });
 		orgSelection.selectBySlug('bolt');
-		const toast = await screen.findByTestId('org-toast');
-		expect(toast.textContent).toContain('Switched to Bolt');
-		expect(toast.closest('[role="status"]')).toBeTruthy();
-		await fireEvent.click(within(toast).getByRole('button', { name: 'Close the notice' }));
-		expect(screen.queryByTestId('org-toast')).toBeNull();
+		await screen.findByRole('button', { name: /Bolt/ });
+		expect(screen.queryByText(/Switched to/)).toBeNull();
 	});
 
 	it('offers Create organization to a user in none, and shows no Sessions or Projects', async () => {

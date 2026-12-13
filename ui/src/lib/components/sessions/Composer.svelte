@@ -40,7 +40,8 @@
 		mentionCandidates,
 		mentioned = $bindable([]),
 		mentionError = '',
-		onmentionopen
+		onmentionopen,
+		controls
 	}: {
 		label: string;
 		value: string;
@@ -87,6 +88,11 @@
 		mentionError?: string;
 		/** The person typed an `@`: a chance to load the candidates. May be called often, so it should be cheap when loaded. */
 		onmentionopen?: () => void;
+		/**
+		 * Controls beside the field (IMM-3314, a phone): drawn unfocused, folded away while the field or its attach button has focus, so the
+		 * field takes the full width. The settings cog folds with them. Focus on the cog or the controls does not count, since they are reached unfocused.
+		 */
+		controls?: Snippet;
 	} = $props();
 
 	const id = $props.id();
@@ -95,6 +101,17 @@
 	$effect(() => {
 		if (optionsInvalid) optionsOpen = true;
 	});
+
+	// IMM-3314: focus on the field or its attach button folds the controls. Focus moving inside the composer is not a blur (relatedTarget).
+	let focused = $state(false);
+	function focusin(e: FocusEvent) {
+		const t = e.target;
+		if (t === field || (t instanceof Element && t.closest('.clip'))) focused = true;
+	}
+	function focusout(e: FocusEvent) {
+		const next = e.relatedTarget;
+		if (!(next instanceof Node) || !(e.currentTarget as HTMLElement).contains(next)) focused = false;
+	}
 
 	// The field is a WYSIWYG editor (IMM-2950); inline, it is one line that grows with its text, up to its max-height (IMM-2586).
 	let field: HTMLElement | undefined = $state();
@@ -249,7 +266,10 @@
 	class="composer"
 	class:inline
 	class:dragging
+	class:focused={!!controls && focused}
 	data-testid="composer"
+	onfocusin={focusin}
+	onfocusout={focusout}
 	ondragenter={dragEnter}
 	ondragover={dragOver}
 	ondragleave={dragLeave}
@@ -311,7 +331,7 @@
 		</ul>
 	{/if}
 	{#if problem}<p class="mention-problem" role="status" data-testid="mention-problem">{problem}</p>{/if}
-	<div class="row" class:inline>
+	<div class="row" class:inline class:tooled={!!controls}>
 		<div class="box" class:withclip={!!tray}>
 			<!-- With suggestions the field stays a multiline textbox that announces a popup: the focus stays in it and aria-activedescendant names the highlighted option. -->
 			<MessageEditor
@@ -369,6 +389,7 @@
 				</button>
 			{/if}
 		</div>
+		{#if controls}<div class="inline-tools">{@render controls()}</div>{/if}
 		{#snippet sendButton()}
 			<!-- IMM-2574: on a phone a Send is an icon; its name stays the accessible name (aria-label) and the visible text is hidden. -->
 			<button type="button" class="button primary send" class:iconic={actionLabel === 'Send' || actionLabel === 'Sending…'} aria-label={actionName ?? actionLabel} onclick={onaction} disabled={actionDisabled}>
@@ -807,6 +828,57 @@
 	.row.inline .send.iconic .send-icon {
 		display: block;
 		margin: auto;
+	}
+
+	/* IMM-3314: with controls beside the field, Send sits in the row rather than over the field's edge, and the field keeps room for its icons. */
+	.row.inline.tooled .send {
+		position: static;
+	}
+
+	.row.inline.tooled .box {
+		--editor-pr: calc(var(--touch, 44px) + 0.3rem);
+	}
+
+	.row.inline.tooled .box.withclip {
+		--editor-pr: calc(var(--touch, 44px) * 2 + 0.45rem);
+	}
+
+	/* The controls and the cog fold away on focus, easing their width and opacity (IMM-3314); no motion under reduced motion. */
+	.inline-tools {
+		display: flex;
+		align-items: center;
+		gap: 0.25rem;
+		flex: none;
+		max-width: 20rem;
+		overflow: hidden;
+		transition:
+			max-width 0.2s ease-in-out,
+			opacity 0.2s ease-in-out,
+			visibility 0.2s ease-in-out;
+	}
+
+	.composer.focused .inline-tools {
+		max-width: 0;
+		opacity: 0;
+		visibility: hidden;
+	}
+
+	.row.inline.tooled .box .cog {
+		transition:
+			opacity 0.2s ease-in-out,
+			visibility 0.2s ease-in-out;
+	}
+
+	.composer.focused .box .cog {
+		opacity: 0;
+		visibility: hidden;
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.inline-tools,
+		.row.inline.tooled .box .cog {
+			transition: none;
+		}
 	}
 
 	@media (max-width: 640px) {

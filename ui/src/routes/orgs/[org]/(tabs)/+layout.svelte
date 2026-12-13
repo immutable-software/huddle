@@ -14,7 +14,6 @@
 	import { isMultiOrg } from '$lib/routing';
 	import BarTitle from '$lib/components/BarTitle.svelte';
 	import { narrow } from '$lib/narrow.svelte';
-	import Breadcrumb from '$lib/components/Breadcrumb.svelte';
 	import OrgMenuPane from '$lib/components/OrgMenuPane.svelte';
 	import { orgTabs, currentOrgTab } from '$lib/components/orgTabs';
 	import { setOrgContext } from '$lib/components/orgContext';
@@ -87,7 +86,7 @@
 		load(page.params.org ?? '');
 	});
 
-	/** On a phone the organization's name sits in the shell's bar (IMM-3066) and the page's h1 stays for screen readers only. */
+	/** On a phone the organization's name sits in the shell's bar (IMM-3066) and the page has no heading of its own (the side menu names the organization). */
 	const phone = $derived(narrow.current);
 	const tabs = $derived(view.kind === 'ready' ? orgTabs(view.org, me) : []);
 	const current = $derived(currentOrgTab(page.url.pathname));
@@ -116,12 +115,6 @@
 		</BarTitle>
 	{/if}
 	<div class="stack org-section">
-		<header>
-			<Breadcrumb items={[{ label: 'Organizations', href: '/orgs' }, { label: org.name }]} />
-			<h1 class:visually-hidden={phone}>{org.name}</h1>
-			<p class="lede">{org.slug}</p>
-		</header>
-
 		<OrgMenuPane {org} {me} {current} />
 
 		{@render children()}

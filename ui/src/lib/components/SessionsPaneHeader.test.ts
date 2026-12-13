@@ -1,3 +1,4 @@
+import { tick } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { ApiError } from '$lib/api';
@@ -132,5 +133,52 @@ describe('the + button', () => {
 		await fireEvent.click(await screen.findByRole('button', { name: 'Issue flow' }));
 		await fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Cancel' }));
 		await waitFor(() => expect(document.activeElement).toBe(plus));
+	});
+});
+
+// IMM-3306: one row with search, Filter, Sort, New, Settings and the avatar; focusing the search widens it.
+describe('the header row', () => {
+	const me = { id: 'u-1', email: 'a@b.test', name: 'Ada', roles: [] };
+	const tools = () => screen.getByTestId('header-tools');
+
+	it('renders search, Filter, Sort, New, Settings and the avatar in one row', () => {
+		show({ me, settingsHref: '/settings' });
+		const bar = screen.getByTestId('sessions-pane-header').querySelector('.bar') as HTMLElement;
+		expect(within(bar).getByRole('searchbox')).toBeTruthy();
+		for (const name of ['Filters', 'View options']) expect(within(bar).getByRole('button', { name })).toBeTruthy();
+		expect(within(bar).getByRole('link', { name: 'New session' })).toBeTruthy();
+		expect(within(bar).getByRole('link', { name: 'Settings' }).getAttribute('href')).toBe('/settings');
+		expect(within(bar).getByRole('button', { name: /account|ada/i })).toBeTruthy();
+	});
+
+	it('focusing the search widens it and hides the buttons; blur and Escape bring them back', async () => {
+		show({ me });
+		const bar = screen.getByTestId('sessions-pane-header').querySelector('.bar') as HTMLElement;
+		const box = screen.getByRole('searchbox');
+		expect(bar.classList.contains('searching')).toBe(false);
+		await fireEvent.focus(box);
+		expect(bar.classList.contains('searching')).toBe(true);
+		expect(tools()).toBeTruthy();
+		await fireEvent.blur(box);
+		expect(bar.classList.contains('searching')).toBe(false);
+		box.focus();
+		await tick();
+		expect(bar.classList.contains('searching')).toBe(true);
+		await fireEvent.keyDown(box, { key: 'Escape' });
+		await tick();
+		expect(document.activeElement).not.toBe(box);
+		expect(bar.classList.contains('searching')).toBe(false);
+	});
+
+	it('each button runs the same handler as before', async () => {
+		show({ me });
+		await fireEvent.click(screen.getByRole('button', { name: 'Filters' }));
+		expect(screen.getByRole('group', { name: 'Filters' })).toBeTruthy();
+		await fireEvent.click(screen.getByRole('button', { name: 'View options' }));
+		expect(screen.getByRole('menu', { name: 'View options' })).toBeTruthy();
+		await fireEvent.click(screen.getByRole('link', { name: 'New session' }));
+		expect(newSessionAsk.pending).toBe(true);
+		await fireEvent.click(screen.getByRole('button', { name: /account|ada/i }));
+		expect(screen.getByTestId('avatar-panel')).toBeTruthy();
 	});
 });
