@@ -79,6 +79,14 @@ beforeEach(() => {
 afterEach(cleanup);
 
 const box = (name: string) => screen.findByRole('checkbox', { name }) as Promise<HTMLInputElement>;
+// Opens the access picker and types a filter: nothing is listed until text is entered.
+const pick = async (text = '') => {
+	const open = screen.queryByLabelText('Filter by namespace or service');
+	if (!open) await fireEvent.click(await screen.findByRole('button', { name: 'Add access...' }));
+	const filter = (await screen.findByLabelText('Filter by namespace or service')) as HTMLInputElement;
+	await fireEvent.input(filter, { target: { value: text } });
+	return filter;
+};
 
 describe('ProjectNetwork (IMM-2465)', () => {
 	it('is read-only without edit rights: lists the allow-list, no picker, no remove, no discovery call', async () => {
@@ -104,15 +112,18 @@ describe('ProjectNetwork (IMM-2465)', () => {
 		await screen.findByText('Only an organization admin can change this list.');
 		expect(discoveredMock).not.toHaveBeenCalled();
 		await rerender({ projectID: PROJECT, canEdit: true });
+		await pick('media');
 		expect(await box('Namespace media')).toBeTruthy();
 		expect(discoveredMock).toHaveBeenCalledTimes(1);
 	});
 
 	it('adds a single Service and a whole namespace', async () => {
 		render(ProjectNetwork, { projectID: PROJECT, canEdit: true });
+		await pick('tv');
 		fireEvent.click(await box('Service media / tv'));
 		await waitFor(() => expect(addMock).toHaveBeenCalledWith(undefined, PROJECT, { kind: 'service', namespace: 'media', service: 'tv' }));
 		expect(await screen.findByRole('status')).toBeTruthy();
+		await pick('tools');
 		fireEvent.click(await box('Namespace tools'));
 		await waitFor(() => expect(addMock).toHaveBeenCalledWith(undefined, PROJECT, { kind: 'namespace', namespace: 'tools' }));
 	});
@@ -120,6 +131,7 @@ describe('ProjectNetwork (IMM-2465)', () => {
 	it('shows a selected namespace as implying its Services, which cannot be toggled on their own', async () => {
 		listMock.mockResolvedValue([entry('ns', {})]);
 		render(ProjectNetwork, { projectID: PROJECT, canEdit: true });
+		await pick('a');
 		expect((await box('Namespace media')).checked).toBe(true);
 		const tv = await box('Service media / tv');
 		expect(tv.checked).toBe(true);
@@ -133,6 +145,7 @@ describe('ProjectNetwork (IMM-2465)', () => {
 	it('does not show a Service as fully allowed when only one of its ports is', async () => {
 		listMock.mockResolvedValue([entry('p', { kind: 'service', service: 'tv', port: 8989 })]);
 		render(ProjectNetwork, { projectID: PROJECT, canEdit: true });
+		await pick('tv');
 		expect((await box('Service media / tv')).checked).toBe(false);
 		expect(screen.getByText('media / tv : 8989')).toBeTruthy();
 	});
@@ -140,6 +153,7 @@ describe('ProjectNetwork (IMM-2465)', () => {
 	it('removes an entry by unchecking it', async () => {
 		listMock.mockResolvedValue([entry('ns', {})]);
 		render(ProjectNetwork, { projectID: PROJECT, canEdit: true });
+		await pick('media');
 		fireEvent.click(await box('Namespace media'));
 		await waitFor(() => expect(deleteMock).toHaveBeenCalledWith(undefined, PROJECT, 'ns'));
 		cleanup();
@@ -152,6 +166,7 @@ describe('ProjectNetwork (IMM-2465)', () => {
 
 	it('greys an unselectable Service with the reason in words and will not select it, but allows an empty namespace', async () => {
 		render(ProjectNetwork, { projectID: PROJECT, canEdit: true });
+		await pick('e');
 		const jelly = await box('Service media / jellyfin');
 		expect(jelly.disabled).toBe(true);
 		expect(screen.getByText('Not selectable: its pods use the host network')).toBeTruthy();
@@ -165,6 +180,7 @@ describe('ProjectNetwork (IMM-2465)', () => {
 
 	it('says a namespace allow reaches every pod and port in it (IMM-2761)', async () => {
 		render(ProjectNetwork, { projectID: PROJECT, canEdit: true });
+		await pick('media');
 		await box('Namespace media');
 		expect(screen.getByText(/A namespace allow reaches every pod and every port in it/)).toBeTruthy();
 		expect(screen.getByText('Allow every pod and port in media')).toBeTruthy();
@@ -172,6 +188,7 @@ describe('ProjectNetwork (IMM-2465)', () => {
 
 	it('offers the whole network with its warning, adds it with no namespace, and removes it by unticking (IMM-2761, IMM-3114)', async () => {
 		render(ProjectNetwork, { projectID: PROJECT, canEdit: true });
+		await pick();
 		const whole = await box('Whole network');
 		expect(whole.checked).toBe(false);
 		expect(screen.getByText('Whole network (no restrictions)')).toBeTruthy();
@@ -182,6 +199,7 @@ describe('ProjectNetwork (IMM-2465)', () => {
 		cleanup();
 		listMock.mockResolvedValue([entry('c1', { kind: 'cluster', namespace: '' })]);
 		render(ProjectNetwork, { projectID: PROJECT, canEdit: true });
+		await pick();
 		const ticked = await box('Whole network');
 		expect(ticked.checked).toBe(true);
 		// A cluster row is listed by its words and is never "not found".
@@ -195,6 +213,7 @@ describe('ProjectNetwork (IMM-2465)', () => {
 	it('puts the whole-network box back when the server refuses it', async () => {
 		addMock.mockRejectedValue(problem(403, 'no'));
 		render(ProjectNetwork, { projectID: PROJECT, canEdit: true });
+		await pick();
 		const whole = await box('Whole network');
 		fireEvent.click(whole);
 		await waitFor(() => expect(whole.checked).toBe(false));
@@ -202,7 +221,7 @@ describe('ProjectNetwork (IMM-2465)', () => {
 
 	it('filters by namespace or Service name, case-insensitively', async () => {
 		render(ProjectNetwork, { projectID: PROJECT, canEdit: true });
-		const filter = await screen.findByLabelText('Filter by namespace or service');
+		const filter = await pick();
 		await fireEvent.input(filter, { target: { value: 'GRAF' } });
 		expect(screen.queryByRole('checkbox', { name: 'Namespace media' })).toBeNull();
 		expect(screen.getByRole('checkbox', { name: 'Service tools / grafana' })).toBeTruthy();
@@ -218,6 +237,61 @@ describe('ProjectNetwork (IMM-2465)', () => {
 		expect(screen.getByText('Nothing matches that filter.')).toBeTruthy();
 	});
 
+	it('hides both forms behind their buttons, with no namespaces listed until text is typed', async () => {
+		render(ProjectNetwork, { projectID: PROJECT, canEdit: true });
+		await screen.findByRole('button', { name: 'Add rule...' });
+		expect(screen.queryByRole('form', { name: 'Add custom rule' })).toBeNull();
+		await fireEvent.click(await screen.findByRole('button', { name: 'Add access...' }));
+		const filter = screen.getByLabelText('Filter by namespace or service') as HTMLInputElement;
+		expect(document.activeElement).toBe(filter);
+		expect(screen.queryByRole('list', { name: 'Discovered namespaces' })).toBeNull();
+		expect(screen.queryByRole('checkbox', { name: /^(Namespace|Service) / })).toBeNull();
+		// The whole-network option is there only while the filter is empty.
+		expect(screen.getByRole('checkbox', { name: 'Whole network' })).toBeTruthy();
+		await fireEvent.input(filter, { target: { value: 'tools' } });
+		expect(screen.queryByRole('checkbox', { name: 'Whole network' })).toBeNull();
+		expect(screen.getByRole('checkbox', { name: 'Namespace tools' })).toBeTruthy();
+		await fireEvent.input(filter, { target: { value: '' } });
+		expect(screen.getByRole('checkbox', { name: 'Whole network' })).toBeTruthy();
+		expect(screen.queryByRole('checkbox', { name: 'Namespace tools' })).toBeNull();
+	});
+
+	it('hides the access picker on Cancel and after a successful add, returning focus to the button', async () => {
+		render(ProjectNetwork, { projectID: PROJECT, canEdit: true });
+		await pick('tools');
+		await fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+		await waitFor(() => expect(screen.queryByLabelText('Filter by namespace or service')).toBeNull());
+		const button = screen.getByRole('button', { name: 'Add access...' });
+		await waitFor(() => expect(document.activeElement).toBe(button));
+		await pick('tools');
+		fireEvent.click(await box('Namespace tools'));
+		await waitFor(() => expect(addMock).toHaveBeenCalled());
+		await waitFor(() => expect(screen.queryByLabelText('Filter by namespace or service')).toBeNull());
+		await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Add access...' })));
+	});
+
+	it('has one Network access heading and none of the removed text or sections', async () => {
+		render(ProjectNetwork, { projectID: PROJECT, canEdit: true, isGlobalAdmin: true, heading: false });
+		await screen.findByRole('button', { name: 'Add rule...' });
+		expect(screen.getAllByRole('heading', { name: 'Network access' }).length).toBe(1);
+		expect(screen.queryByRole('heading', { name: 'Internet' })).toBeNull();
+		expect(screen.queryByRole('heading', { name: 'Add access' })).toBeNull();
+		expect(screen.queryByText(/The services inside the cluster/)).toBeNull();
+		expect(screen.queryByText(/Protected namespaces/i)).toBeNull();
+	});
+
+	it('places Add rule... above the internet option, and Add access... below the list', async () => {
+		render(ProjectNetwork, { projectID: PROJECT, canEdit: true });
+		const rule = await screen.findByRole('button', { name: 'Add rule...' });
+		const internet = await screen.findByRole('checkbox', { name: 'Allow internet access' });
+		const access = await screen.findByRole('button', { name: 'Add access...' });
+		expect(rule.compareDocumentPosition(internet) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+		expect(internet.compareDocumentPosition(access) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+		await fireEvent.click(rule);
+		const form = await screen.findByRole('form', { name: 'Add custom rule' });
+		expect(form.compareDocumentPosition(internet) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+	});
+
 	it('says discovery is off on a 503, still shows the allow-list, and can check again', async () => {
 		listMock.mockResolvedValue([entry('a', { kind: 'service', service: 'tv' })]);
 		discoveredMock.mockRejectedValue(problem(503, 'discovery is off'));
@@ -231,6 +305,7 @@ describe('ProjectNetwork (IMM-2465)', () => {
 		expect(screen.getByRole('button', { name: 'Remove media / tv' })).toBeTruthy();
 		discoveredMock.mockResolvedValue(cluster);
 		fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
+		await pick('tools');
 		expect(await box('Namespace tools')).toBeTruthy();
 	});
 
@@ -259,12 +334,14 @@ describe('ProjectNetwork (IMM-2465)', () => {
 	it('shows the server’s reason for a 422 and leaves the list alone', async () => {
 		addMock.mockRejectedValue(problem(422, 'media/tv: its pods use the host network'));
 		render(ProjectNetwork, { projectID: PROJECT, canEdit: true });
+		await pick('tv');
 		const tv = await box('Service media / tv');
 		fireEvent.click(tv);
 		const alert = await screen.findByRole('alert');
 		expect(alert.textContent).toContain('its pods use the host network');
 		expect(listMock).toHaveBeenCalledTimes(1);
 		await waitFor(() => expect(tv.checked).toBe(false));
+		await pick('tools');
 		const tools = await box('Namespace tools');
 		fireEvent.click(tools);
 		await waitFor(() => expect(addMock).toHaveBeenCalledTimes(2));
@@ -274,6 +351,7 @@ describe('ProjectNetwork (IMM-2465)', () => {
 	it('explains a 403 and a 409', async () => {
 		addMock.mockRejectedValueOnce(problem(403, 'no'));
 		render(ProjectNetwork, { projectID: PROJECT, canEdit: true });
+		await pick('tools');
 		fireEvent.click(await box('Namespace tools'));
 		expect((await screen.findByRole('alert')).textContent).toContain('You do not have permission');
 		addMock.mockRejectedValueOnce(problem(409, 'dup'));
@@ -301,6 +379,7 @@ describe('ProjectNetwork (IMM-2465)', () => {
 		listMock.mockResolvedValue([entry('ns', {})]);
 		deleteMock.mockRejectedValue(problem(500, 'boom'));
 		render(ProjectNetwork, { projectID: PROJECT, canEdit: true });
+		await pick('media');
 		const media = await box('Namespace media');
 		fireEvent.click(media);
 		await screen.findByRole('alert');
@@ -308,6 +387,7 @@ describe('ProjectNetwork (IMM-2465)', () => {
 		cleanup();
 		listMock.mockResolvedValue([entry('s', { kind: 'service', service: 'movies' })]);
 		render(ProjectNetwork, { projectID: PROJECT, canEdit: true });
+		await pick('movies');
 		const movies = await box('Service media / movies');
 		fireEvent.click(movies);
 		await screen.findByRole('alert');
@@ -317,30 +397,25 @@ describe('ProjectNetwork (IMM-2465)', () => {
 	it('starts namespaces collapsed, and opens one holding an entry or matching the filter', async () => {
 		listMock.mockResolvedValue([entry('s', { kind: 'service', namespace: 'tools', service: 'grafana' })]);
 		render(ProjectNetwork, { projectID: PROJECT, canEdit: true });
-		await box('Namespace media');
+		const filter = await pick('g');
+		await box('Namespace tools');
 		const open = () =>
 			Object.fromEntries(
 				Array.from(document.querySelectorAll('details')).map((d) => [d.querySelector('summary .name')?.textContent, d.open])
 			);
-		expect(open()).toEqual({ media: false, tools: true, empty: false });
-		const filter = screen.getByLabelText('Filter by namespace or service');
+		// While text is typed, every match is open.
+		expect(open()).toEqual({ tools: true });
 		await fireEvent.input(filter, { target: { value: 'tv' } });
 		await waitFor(() => expect(open()).toEqual({ media: true }));
-		await fireEvent.input(filter, { target: { value: '' } });
-		await waitFor(() => expect(open()).toEqual({ media: false, tools: true, empty: false }));
-		// The user opens one by hand and it stays open after a re-render.
-		const media = Array.from(document.querySelectorAll('details'))[0];
-		media.open = true;
-		media.dispatchEvent(new Event('toggle'));
-		await fireEvent.input(filter, { target: { value: 'g' } });
-		await fireEvent.input(filter, { target: { value: '' } });
-		await waitFor(() => expect(open().media).toBe(true));
+		await fireEvent.input(filter, { target: { value: 'e' } });
+		await waitFor(() => expect(open()).toEqual({ media: true, empty: true }));
 	});
 
 	it('sends one request for a double tap while one is in flight', async () => {
 		let release!: () => void;
 		addMock.mockReturnValue(new Promise((r) => (release = () => r(entry('n', {})))));
 		render(ProjectNetwork, { projectID: PROJECT, canEdit: true });
+		await pick('t');
 		const grafana = await box('Service tools / grafana');
 		const tv = await box('Service media / tv');
 		grafana.click();
@@ -363,6 +438,7 @@ describe('ProjectNetwork (IMM-2465)', () => {
 	it('ticking a Service that has only a port entry adds a whole-Service entry beside it', async () => {
 		listMock.mockResolvedValue([entry('p', { kind: 'service', service: 'tv', port: 8989 })]);
 		render(ProjectNetwork, { projectID: PROJECT, canEdit: true });
+		await pick('tv');
 		fireEvent.click(await box('Service media / tv'));
 		await waitFor(() => expect(addMock).toHaveBeenCalledWith(undefined, PROJECT, { kind: 'service', namespace: 'media', service: 'tv' }));
 		expect(deleteMock).not.toHaveBeenCalled();
@@ -423,19 +499,26 @@ describe('ProjectNetwork internet toggle (IMM-2486)', () => {
 describe('ProjectNetwork custom CIDR rules (IMM-2762)', () => {
 	const cidrEntry = (id: string, e: Partial<ProjectEgressEntry>) =>
 		entry(id, { kind: 'cidr', namespace: '', cidr: '192.168.77.29/32', protocol: 'tcp', ports: [8123], ...e });
-	const form = () => screen.findByRole('form', { name: 'Add custom rule' });
+	const form = async () => {
+		const open = screen.queryByRole('form', { name: 'Add custom rule' });
+		if (open) return open;
+		await fireEvent.click(await screen.findByRole('button', { name: 'Add rule...' }));
+		return screen.findByRole('form', { name: 'Add custom rule' });
+	};
 	const field = async (label: string) => (await within(await form()).findByLabelText(label)) as HTMLInputElement;
 	const submit = async () => fireEvent.click(within(await form()).getByRole('button', { name: 'Add custom rule' }));
 
 	it('offers the form to an editor even while discovery is off, and not to a reader', async () => {
 		discoveredMock.mockRejectedValue(new ApiError(503, 'x', { title: 'x', status: 503 } as never));
 		render(ProjectNetwork, { projectID: PROJECT, canEdit: true });
-		expect(await form()).toBeTruthy();
+		expect(await screen.findByRole('button', { name: 'Add rule...' })).toBeTruthy();
 		expect(await screen.findByText('Network discovery is not enabled on this server.')).toBeTruthy();
 		cleanup();
 		render(ProjectNetwork, { projectID: PROJECT, canEdit: false });
 		await screen.findByText(/Only an organization admin/);
 		expect(screen.queryByRole('form', { name: 'Add custom rule' })).toBeNull();
+		expect(screen.queryByRole('button', { name: 'Add rule...' })).toBeNull();
+		expect(screen.queryByRole('button', { name: 'Add access...' })).toBeNull();
 	});
 
 	it('adds an address with a protocol and ports, trimmed and numeric, then clears the form', async () => {
@@ -446,8 +529,15 @@ describe('ProjectNetwork custom CIDR rules (IMM-2762)', () => {
 		await waitFor(() =>
 			expect(addMock).toHaveBeenCalledWith(undefined, PROJECT, { kind: 'cidr', cidr: '192.168.77.29', protocol: 'tcp', ports: [8123, 80, 443] })
 		);
-		await waitFor(async () => expect((await field('Address or range (CIDR)')).value).toBe(''));
+		// Success hides the form and puts focus back on the button; reopened, it is clean.
+		await waitFor(() => expect(screen.queryByRole('form', { name: 'Add custom rule' })).toBeNull());
+		const button = screen.getByRole('button', { name: 'Add rule...' });
+		await waitFor(() => expect(document.activeElement).toBe(button));
+		expect((await field('Address or range (CIDR)')).value).toBe('');
 		expect((await field('Ports')).value).toBe('');
+		// Cancel hides it again.
+		await fireEvent.click(within(await form()).getByRole('button', { name: 'Cancel' }));
+		await waitFor(() => expect(screen.queryByRole('form', { name: 'Add custom rule' })).toBeNull());
 	});
 
 	it('sends no ports for every port, and no protocol for any protocol', async () => {
@@ -516,7 +606,6 @@ describe('ProjectNetwork custom CIDR rules (IMM-2762)', () => {
 		expect(within(list).getByText('192.168.77.29/32 (TCP 8123)')).toBeTruthy();
 		expect(within(list).getByText('192.168.78.0/24 (UDP, every port)')).toBeTruthy();
 		expect(within(list).getByText('192.168.2.0/24 (every protocol and port)')).toBeTruthy();
-		await box('Whole network');
 		expect(screen.queryByText(/not found/)).toBeNull();
 		fireEvent.click(screen.getByRole('button', { name: 'Remove 192.168.77.29/32 (TCP 8123)' }));
 		await waitFor(() => expect(deleteMock).toHaveBeenCalledWith(undefined, PROJECT, 'c1'));
@@ -524,6 +613,7 @@ describe('ProjectNetwork custom CIDR rules (IMM-2762)', () => {
 
 	it('says what a custom rule can never reach, and keeps every field at a 44px tap target', async () => {
 		render(ProjectNetwork, { projectID: PROJECT, canEdit: true });
+		await form();
 		expect(await screen.findByText(/can never reach the cluster’s own addresses/)).toBeTruthy();
 		// jsdom has no layout, so the 44px floor is pinned on the stylesheet text.
 		const css = (await import('./ProjectNetwork.svelte?raw')).default as string;
