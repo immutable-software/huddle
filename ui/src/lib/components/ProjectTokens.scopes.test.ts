@@ -102,6 +102,7 @@ describe('organization scope (IMM-2843)', () => {
 		vi.setSystemTime(new Date(2026, 10, 27, 12, 0, 0));
 		mount();
 		await screen.findByText('No tokens yet.');
+		await fireEvent.click(screen.getByRole('button', { name: 'Create token...' }));
 		expect(expiresInput().value).toBe('2027-02-25');
 		expect(expiresInput().required).toBe(false);
 		fireEvent.input(expiresInput(), { target: { value: '2027-01-15' } });
@@ -113,6 +114,7 @@ describe('organization scope (IMM-2843)', () => {
 
 		// Cleared: never expires, and nothing is sent.
 		await fireEvent.click(await screen.findByRole('button', { name: 'Done' }));
+		await fireEvent.click(screen.getByRole('button', { name: 'Create token...' }));
 		expect(expiresInput().value).toBe('2027-02-25'); // reset to the default after a create
 		fireEvent.input(expiresInput(), { target: { value: '' } });
 		name('forever');
@@ -124,6 +126,7 @@ describe('organization scope (IMM-2843)', () => {
 	it('offers Projects: Create on a custom set only: never beside a preset, and a preset drops it', async () => {
 		mount();
 		await screen.findByText('No tokens yet.');
+		await fireEvent.click(screen.getByRole('button', { name: 'Create token...' }));
 		// A preset is active: no Projects group at all.
 		expect(screen.queryByRole('group', { name: 'Projects' })).toBeNull();
 		expect(tick('Create projects')).toBeNull();
@@ -140,6 +143,7 @@ describe('organization scope (IMM-2843)', () => {
 
 		// Choosing a preset again hides the group and removes the permission.
 		await fireEvent.click(await screen.findByRole('button', { name: 'Done' }));
+		await fireEvent.click(screen.getByRole('button', { name: 'Create token...' }));
 		fireEvent.click(screen.getByRole('button', { name: 'Custom' }));
 		fireEvent.click(tick('Create projects')!);
 		fireEvent.click(screen.getByRole('button', { name: /^Project Agent Client/ }));
@@ -158,6 +162,7 @@ describe('organization scope (IMM-2843)', () => {
 		vi.mocked(listOrganizationTokens).mockResolvedValue([orgToken]);
 		mount();
 		await screen.findByText('backend');
+		await fireEvent.click(screen.getByRole('button', { name: 'Create token...' }));
 		name('another');
 		submit();
 		const reveal = await screen.findByRole('region', { name: 'New token secret' });
@@ -188,6 +193,7 @@ describe('organization scope (IMM-2843)', () => {
 		vi.mocked(createOrganizationToken).mockRejectedValue(new ApiError(409, 'POST x', { type: 'about:blank', status: 409, title: 'Conflict' }));
 		mount();
 		await screen.findByText('No tokens yet.');
+		await fireEvent.click(screen.getByRole('button', { name: 'Create token...' }));
 		name('backend');
 		submit();
 		expect((await screen.findByRole('alert')).textContent).toContain('This organization already has a token with that name');
@@ -210,6 +216,7 @@ describe('install scope (IMM-2843)', () => {
 	it('offers exactly the six operator reads, no presets and no project grid', async () => {
 		mount();
 		await screen.findByText('No tokens yet.');
+		await fireEvent.click(screen.getByRole('button', { name: 'Create token...' }));
 		expect(listInstallTokens).toHaveBeenCalledWith();
 		expect(screen.getAllByRole('checkbox').map((c) => (c.closest('label') as HTMLElement).textContent?.trim())).toEqual(SIX);
 		expect(screen.queryByRole('group', { name: 'Presets' })).toBeNull();
@@ -223,6 +230,7 @@ describe('install scope (IMM-2843)', () => {
 		vi.setSystemTime(new Date(2026, 10, 27, 12, 0, 0));
 		mount();
 		await screen.findByText('No tokens yet.');
+		await fireEvent.click(screen.getByRole('button', { name: 'Create token...' }));
 		const exp = expiresInput();
 		expect(exp.value).toBe('2027-02-25');
 		expect(exp.required).toBe(true);
@@ -248,6 +256,7 @@ describe('install scope (IMM-2843)', () => {
 	it('creates with the ticked set and a bounded expiry, never a role', async () => {
 		mount();
 		await screen.findByText('No tokens yet.');
+		await fireEvent.click(screen.getByRole('button', { name: 'Create token...' }));
 		expect((screen.getByRole('button', { name: 'Create token' }) as HTMLButtonElement).disabled).toBe(true); // nothing ticked
 		fireEvent.click(tick('Users')!);
 		fireEvent.click(tick('Organizations')!);
@@ -279,6 +288,7 @@ describe('install scope (IMM-2843)', () => {
 		vi.mocked(createInstallToken).mockRejectedValue(new ApiError(403, 'POST x', { type: 'about:blank', status: 403, title: 'Forbidden', detail: 'not held' }));
 		mount();
 		await screen.findByText('No tokens yet.');
+		await fireEvent.click(screen.getByRole('button', { name: 'Create token...' }));
 		fireEvent.click(tick('Users')!);
 		name('ops-read');
 		submit();

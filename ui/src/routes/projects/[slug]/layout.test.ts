@@ -1,7 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, cleanup, waitFor, within, fireEvent } from '@testing-library/svelte';
 import Layout from './+layout.svelte';
-import layoutSource from './+layout.svelte?raw';
 import SessionsPage from './sessions/+page.svelte';
 import FilesPage from './files/+page.svelte';
 import WorkflowsPage from './workflows/+page.svelte';
@@ -77,12 +76,12 @@ describe('slug resolution (IMM-2779, IMM-3310)', () => {
 	it('opens the selected organization\'s project when another organization has the same slug', async () => {
 		open();
 		expect(await screen.findByText('Research', { selector: '.title' })).toBeTruthy();
-		await waitFor(() => expect(listSessionPage).toHaveBeenCalledWith(undefined, mine.id));
+		await waitFor(() => expect(listSessionPage).toHaveBeenCalledWith(undefined, mine.id, { limit: 25 }));
 		cleanup();
 		orgSelection.select(acme.id);
 		open();
 		expect(await screen.findByText('Acme research', { selector: '.title' })).toBeTruthy();
-		await waitFor(() => expect(listSessionPage).toHaveBeenLastCalledWith(undefined, theirs.id));
+		await waitFor(() => expect(listSessionPage).toHaveBeenLastCalledWith(undefined, theirs.id, { limit: 25 }));
 	});
 
 	it('switches to the one other organization that has the slug', async () => {
@@ -227,64 +226,30 @@ describe('the breadcrumb (IMM-2797, IMM-3311)', () => {
 	});
 });
 
-describe('the title in the phone bar (IMM-3066)', () => {
-	const renderIt = () => open();
-	const inBar = () => within(screen.getByTestId('phone-title'));
-
-	it('registers the name in the bar on a phone and hides the h1, the page name, from sight, not from screen readers', async () => {
+describe('no project heading or Edit project link on project pages (IMM-3330)', () => {
+	it('on a phone shows no project name in the bar and no Edit project link, even to a caller who may edit', async () => {
 		narrow.current = true;
+		vi.mocked(getMe).mockResolvedValue(as('Organization Manager', mine.id));
 		vi.mocked(getProject).mockResolvedValue(mine);
-		renderIt();
+		open();
 		const h1 = await screen.findByRole('heading', { level: 1, name: 'Sessions' });
-		expect(inBar().getByTestId('bar-name').textContent).toBe('Research');
 		expect(h1.classList.contains('visually-hidden')).toBe(true);
-	});
-
-	it('registers nothing on desktop, and the h1 is the page name for screen readers only', async () => {
-		narrow.current = false;
-		vi.mocked(getProject).mockResolvedValue(mine);
-		renderIt();
-		const h1 = await screen.findByRole('heading', { level: 1, name: 'Sessions' });
-		expect(inBar().queryByTestId('bar-name')).toBeNull();
+		expect(screen.queryByTestId('bar-name')).toBeNull();
+		expect(screen.queryByRole('link', { name: 'Edit project' })).toBeNull();
 		expect(barTitle.current).toBeNull();
-		expect(h1.classList.contains('visually-hidden')).toBe(true);
-	});
-});
-
-describe('the Edit project button beside the name in the phone bar (IMM-3067)', () => {
-	const renderIt = () => open();
-	const inBar = () => within(screen.getByTestId('phone-title'));
-
-	it('on a phone is in the bar after the name, absent from the page body, and opens the editor', async () => {
-		narrow.current = true;
-		vi.mocked(getMe).mockResolvedValue(as('Organization Manager', mine.id));
-		vi.mocked(getProject).mockResolvedValue(mine);
-		renderIt();
-		await screen.findByRole('heading', { level: 1, name: 'Sessions' });
-		const link = await inBar().findByRole('link', { name: 'Edit project' });
-		expect(link.getAttribute('href')).toBe('/projects/research/general?org=default');
-		const name = inBar().getByTestId('bar-name');
-		expect(name.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-		expect(screen.getAllByRole('link', { name: 'Edit project' })).toHaveLength(1);
 	});
 
-	it('on desktop is nowhere on the page: General is in the side menu (IMM-3311)', async () => {
+	it('on desktop shows no project name in the bar and no Edit project link, and the h1 is the page name for screen readers only', async () => {
 		narrow.current = false;
 		vi.mocked(getMe).mockResolvedValue(as('Organization Manager', mine.id));
 		vi.mocked(getProject).mockResolvedValue(mine);
-		renderIt();
+		open();
 		await menuTitle('Research');
+		const h1 = await screen.findByRole('heading', { level: 1, name: 'Sessions' });
+		expect(h1.classList.contains('visually-hidden')).toBe(true);
+		expect(screen.queryByTestId('bar-name')).toBeNull();
 		expect(screen.queryByRole('link', { name: 'Edit project' })).toBeNull();
-		expect(inBar().queryByRole('link', { name: 'Edit project' })).toBeNull();
-	});
-
-	it('on a phone is not shown to a caller who may not edit', async () => {
-		narrow.current = true;
-		vi.mocked(getProject).mockResolvedValue(mine);
-		renderIt();
-		await screen.findByRole('heading', { level: 1, name: 'Sessions' });
-		expect(inBar().getByTestId('bar-name')).toBeTruthy();
-		expect(screen.queryByRole('link', { name: 'Edit project' })).toBeNull();
+		expect(barTitle.current).toBeNull();
 	});
 });
 
@@ -356,7 +321,7 @@ describe('the project menu in the left pane (IMM-3310, IMM-2941)', () => {
 describe('the Sessions page (IMM-3310)', () => {
 	it('lists the project\'s sessions and reads no files', async () => {
 		open();
-		await screen.findByRole('region', { name: 'Active sessions' }, { timeout: 4000 });
+		await screen.findByRole('table', { name: 'Sessions' }, { timeout: 4000 });
 		expect(listProjectFiles).not.toHaveBeenCalled();
 	});
 });
@@ -425,7 +390,7 @@ describe('the Files page, URL and no session (IMM-2760, IMM-2779, IMM-3310)', ()
 		cleanup();
 		vi.mocked(getMe).mockRejectedValue(new ApiError(500, 'GET', undefined));
 		open();
-		await screen.findByRole('region', { name: 'Active sessions' }, { timeout: 4000 });
+		await screen.findByRole('table', { name: 'Sessions' }, { timeout: 4000 });
 		expect(screen.queryByRole('link', { name: 'Files' })).toBeNull();
 	});
 });
@@ -435,7 +400,7 @@ describe('the Workflows page (IMM-3036, IMM-3310)', () => {
 		at('research', '', 'workflows');
 		open(WorkflowsPage);
 		await screen.findByText('Research', { selector: '.title' });
-		expect(await screen.findByRole('button', { name: /^Run Issue flow/ })).toBeTruthy();
+		expect(await screen.findByRole('button', { name: /^Run\.\.\. Issue flow/ })).toBeTruthy();
 		expect(await screen.findByText('No runs yet.')).toBeTruthy();
 		expect(within(await screen.findByRole('navigation', { name: 'Project sections' })).getByRole('link', { name: 'Workflows' }).getAttribute('href')).toBe('/projects/research/workflows?org=default');
 	});
@@ -455,7 +420,7 @@ describe('the Run form’s Permission mode on the Workflows page (IMM-3242)', ()
 	const modeSelect = async () => {
 		at('research', '', 'workflows');
 		open(WorkflowsPage);
-		await fireEvent.click(await screen.findByRole('button', { name: /^Run Issue flow/ }));
+		await fireEvent.click(await screen.findByRole('button', { name: /^Run\.\.\. Issue flow/ }));
 		return (await screen.findByLabelText('Permission mode')) as HTMLSelectElement;
 	};
 	const disabled = (s: HTMLSelectElement) => [...s.options].filter((o) => o.disabled).map((o) => o.value);
@@ -513,15 +478,6 @@ describe('a load overtaken by another (IMM-3310)', () => {
 		expect(screen.getByText('Research', { selector: '.title' })).toBeTruthy();
 		pending.resolve([theirs, mine, acmeOnly]);
 		expect(await screen.findByText('Acme research', { selector: '.title' })).toBeTruthy();
-	});
-});
-
-describe('the header links are touch targets (IMM-3310)', () => {
-	it('gives the bar edit button 44px (read from the source: no layout engine here)', () => {
-		const css = layoutSource.slice(layoutSource.indexOf('<style>'));
-		const block = (sel: string) => css.slice(css.indexOf(sel), css.indexOf('}', css.indexOf(sel)));
-		expect(block('.bar-edit {')).toContain('min-width: var(--touch, 44px)');
-		expect(block('.bar-edit {')).toContain('min-height: var(--touch, 44px)');
 	});
 });
 
@@ -568,7 +524,7 @@ describe('the project menu in the left pane (IMM-3310, IMM-2941)', () => {
 describe('the Sessions page (IMM-3310)', () => {
 	it('lists the project\'s sessions and reads no files', async () => {
 		open();
-		await screen.findByRole('region', { name: 'Active sessions' }, { timeout: 4000 });
+		await screen.findByRole('table', { name: 'Sessions' }, { timeout: 4000 });
 		expect(listProjectFiles).not.toHaveBeenCalled();
 	});
 });
@@ -637,7 +593,7 @@ describe('the Files page, URL and no session (IMM-2760, IMM-2779, IMM-3310)', ()
 		cleanup();
 		vi.mocked(getMe).mockRejectedValue(new ApiError(500, 'GET', undefined));
 		open();
-		await screen.findByRole('region', { name: 'Active sessions' }, { timeout: 4000 });
+		await screen.findByRole('table', { name: 'Sessions' }, { timeout: 4000 });
 		expect(screen.queryByRole('link', { name: 'Files' })).toBeNull();
 	});
 });
@@ -647,7 +603,7 @@ describe('the Workflows page (IMM-3036, IMM-3310)', () => {
 		at('research', '', 'workflows');
 		open(WorkflowsPage);
 		await screen.findByText('Research', { selector: '.title' });
-		expect(await screen.findByRole('button', { name: /^Run Issue flow/ })).toBeTruthy();
+		expect(await screen.findByRole('button', { name: /^Run\.\.\. Issue flow/ })).toBeTruthy();
 		expect(await screen.findByText('No runs yet.')).toBeTruthy();
 		expect(within(await screen.findByRole('navigation', { name: 'Project sections' })).getByRole('link', { name: 'Workflows' }).getAttribute('href')).toBe('/projects/research/workflows?org=default');
 	});
@@ -667,7 +623,7 @@ describe('the Run form’s Permission mode on the Workflows page (IMM-3242)', ()
 	const modeSelect = async () => {
 		at('research', '', 'workflows');
 		open(WorkflowsPage);
-		await fireEvent.click(await screen.findByRole('button', { name: /^Run Issue flow/ }));
+		await fireEvent.click(await screen.findByRole('button', { name: /^Run\.\.\. Issue flow/ }));
 		return (await screen.findByLabelText('Permission mode')) as HTMLSelectElement;
 	};
 	const disabled = (s: HTMLSelectElement) => [...s.options].filter((o) => o.disabled).map((o) => o.value);
@@ -725,14 +681,5 @@ describe('a load overtaken by another (IMM-3310)', () => {
 		expect(screen.getByText('Research', { selector: '.title' })).toBeTruthy();
 		pending.resolve([theirs, mine, acmeOnly]);
 		expect(await screen.findByText('Acme research', { selector: '.title' })).toBeTruthy();
-	});
-});
-
-describe('the header links are touch targets (IMM-3310)', () => {
-	it('gives the bar edit button 44px (read from the source: no layout engine here)', () => {
-		const css = layoutSource.slice(layoutSource.indexOf('<style>'));
-		const block = (sel: string) => css.slice(css.indexOf(sel), css.indexOf('}', css.indexOf(sel)));
-		expect(block('.bar-edit {')).toContain('min-width: var(--touch, 44px)');
-		expect(block('.bar-edit {')).toContain('min-height: var(--touch, 44px)');
 	});
 });

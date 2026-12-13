@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { projectPageHref } from '$lib/routing';
+	import { projectSectionHref } from '$lib/routing';
 	import { getOrgContext } from '$lib/components/orgContext';
 	import { getOrganizationProjectLimit, projectAccess, type ProjectLimit } from '$lib/api';
 
@@ -39,7 +39,7 @@
 			{#each ctx.projects as p (p.id)}
 				<li class="row">
 					<span class="main">
-						<a class="name" href={projectPageHref(p)}>{p.name}</a>
+						<a class="name" href={projectSectionHref(p, 'general')}>{p.name}</a>
 						<span class="mono">{p.slug}</span>
 					</span>
 				</li>

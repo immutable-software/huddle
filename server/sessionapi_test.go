@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -452,6 +453,18 @@ func (m *memConvDB) ListSessionsByProject(_ context.Context, a sqlc.ListSessions
 		}
 		if a.Status.Valid && c.Status != a.Status.String {
 			continue
+		}
+		if a.Statuses != nil && !slices.Contains(a.Statuses, c.Status) {
+			continue
+		}
+		if a.Owner.Valid && c.CreatedBy != a.Owner.String {
+			continue
+		}
+		if a.Query.Valid {
+			needle := strings.ToLower(a.Query.String)
+			if !strings.Contains(strings.ToLower(c.Title), needle) && !strings.Contains(strings.ToLower(m.branches[c.ID]), needle) {
+				continue
+			}
 		}
 		if a.TopLevel && c.ParentSessionID.Valid {
 			continue

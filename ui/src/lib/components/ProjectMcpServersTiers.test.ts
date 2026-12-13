@@ -187,7 +187,6 @@ describe('the organization page', () => {
 		expect(wiki.textContent).not.toContain('Inherited from');
 		// Which tools load is a project's choice (IMM-2870), so a tier's own page has no Tools button.
 		expect(within(wiki).queryByRole('button', { name: /Tools/ })).toBeNull();
-		expect(screen.getByText(/inherited by every project of this organization/)).toBeTruthy();
 		// Huddle Mail is the project's own opt-in, not this page's.
 		expect(screen.queryByText(/Huddle Mail/)).toBeNull();
 	});
@@ -218,6 +217,7 @@ describe('the organization page', () => {
 	it('adds a server without offering a header secret, which has no store above the project', async () => {
 		const reg = stubRegistry([]);
 		render(ProjectMcpServers, { scope, canManage: true });
+		await fireEvent.click(await screen.findByRole('button', { name: 'Add server...' }));
 		const form = await screen.findByRole('form', { name: 'Add an MCP server' });
 		expect(within(form).getByRole('radio', { name: 'OAuth' })).toBeTruthy();
 		expect(within(form).getByRole('radio', { name: 'None' })).toBeTruthy();
@@ -251,7 +251,6 @@ describe('the Admin page', () => {
 		const note = within(dialog).getByRole('note').textContent ?? '';
 		expect(note).toContain('Every user of this installation will act as the account you sign in with on wiki.example.com');
 		expect(note).toContain('Connect a dedicated service account, never a personal one.');
-		expect(screen.getByText(/inherited by every project of every organization/)).toBeTruthy();
 	});
 
 	it('uses the install registry and the installation’s own words for a refusal', async () => {
@@ -262,5 +261,25 @@ describe('the Admin page', () => {
 		const wiki = await row('wiki');
 		await fireEvent.click(within(wiki).getByRole('checkbox', { name: /Enabled/ }));
 		expect((await screen.findByRole('alert')).textContent).toContain('do not have permission to change the installation’s MCP servers');
+	});
+});
+
+describe('the opening paragraph (IMM-3333)', () => {
+	it('is shown on the organization and install pages, which the project pages drop', async () => {
+		stubRegistry([server()]);
+		const { unmount } = render(ProjectMcpServers, { scope: { tier: 'organization', id: 'acme' }, canManage: true });
+		await row('wiki');
+		expect(screen.getByText(/Remote MCP servers registered here are inherited by every project of this organization/)).toBeTruthy();
+		unmount();
+		stubRegistry([server({ tier: 'install' })]);
+		render(ProjectMcpServers, { scope: { tier: 'install' }, canManage: true });
+		await row('wiki');
+		expect(screen.getByText(/inherited by every project of every organization on this installation/)).toBeTruthy();
+	});
+
+	it('is off on a project page that passes showIntro={false}', async () => {
+		render(ProjectMcpServers, { projectID: PROJECT, canManage: true, showIntro: false });
+		await screen.findByRole('button', { name: 'Add server...' });
+		expect(screen.queryByText(/Remote MCP servers give/)).toBeNull();
 	});
 });

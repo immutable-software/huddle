@@ -236,6 +236,9 @@ type WorkflowRun struct {
 	ItemIndex             *int   `json:"item_index,omitempty" required:"false" doc:"0 for the child run of a sub-workflow step; absent on a top run."`
 	// PermissionMode is the mode the run's step sessions start in (IMM-3235); nil is inherit.
 	PermissionMode *string `json:"permission_mode" nullable:"true" enum:"ask,accept_edits,auto" doc:"The permission mode every step session of the run, and of the runs under it, starts in, as chosen when the top run started (a child run copies its parent's). Null means inherit: each step session takes the project's effective default, as a new session does."`
+	// The current step, on the run list only (the same rule as the organization's list, IMM-3304).
+	StepName   string `json:"step_name,omitempty" required:"false" doc:"The run's current step: the newest step still open, or the last one that ran when none is. Set on the run list only; absent for a run with no step yet."`
+	StepStatus string `json:"step_status,omitempty" required:"false" enum:"pending,running,waiting,finished,failed,cancelled" doc:"The status of step_name; absent when it is."`
 	// Pinned is the caller's own pin (IMM-3299).
 	Pinned bool `json:"pinned" doc:"Whether the caller pinned this run (PUT .../pin). Personal: another person's pins never show. Set on the run list and the run read; false elsewhere."`
 	// Hidden and Archived are IMM-3326.
@@ -969,13 +972,14 @@ func (a *WorkflowRunAPI) WithPermissionCheck(may PermissionCheck) *WorkflowRunAP
 
 // WorkflowRunsInput names a project's runs.
 type WorkflowRunsInput struct {
-	ProjectID  string `path:"projectID" doc:"The project's id or its slug."`
-	WorkflowID string `query:"workflow_id" required:"false" format:"uuid" doc:"Only the runs of this workflow."`
-	Status     string `query:"status" required:"false" enum:"pending,running,waiting,finished,failed,cancelled" doc:"Only the runs in this status."`
-	Limit      int    `query:"limit" required:"false" minimum:"1" maximum:"200" default:"50" doc:"At most this many runs, newest first."`
-	Before     string `query:"before" required:"false" doc:"The next_before of the previous page: only runs older than it. An opaque value; 422 if it is not one this API returned."`
-	Archived   bool   `query:"archived" required:"false" doc:"IMM-3326. true also lists the runs a project owner archived (each has archived: true). Default false: they are left out for everyone."`
-	Hidden     bool   `query:"hidden" required:"false" doc:"IMM-3326. true also lists the runs the caller hid (each has hidden: true). Default false: they are left out for the caller only."`
+	ProjectID  string   `path:"projectID" doc:"The project's id or its slug."`
+	WorkflowID string   `query:"workflow_id" required:"false" format:"uuid" doc:"Only the runs of this workflow."`
+	Status     []string `query:"status" required:"false" enum:"pending,running,waiting,finished,failed,cancelled" doc:"Only the runs in this status. Repeat it to take any of several (status=failed&status=cancelled)."`
+	StartedBy  string   `query:"started_by" required:"false" doc:"Only the runs started by this person: the exact OIDC subject, as started_by of a run."`
+	Archived   bool     `query:"archived" required:"false" doc:"IMM-3326. true also lists the runs a project owner archived (each has archived: true). Default false: they are left out for everyone."`
+	Hidden     bool     `query:"hidden" required:"false" doc:"IMM-3326. true also lists the runs the caller hid (each has hidden: true). Default false: they are left out for the caller only."`
+	Limit      int      `query:"limit" required:"false" minimum:"1" maximum:"200" default:"50" doc:"At most this many runs, newest first."`
+	Before     string   `query:"before" required:"false" doc:"The next_before of the previous page: only runs older than it. An opaque value; 422 if it is not one this API returned."`
 }
 
 // WorkflowRunInput names one run.
@@ -1078,8 +1082,12 @@ func (a *WorkflowRunAPI) List(ctx context.Context, in *WorkflowRunsInput) (*List
 	}
 	p := sqlc.ListWorkflowRunsParams{ProjectID: project, WorkflowID: workflow, RowLimit: int32(limit) + 1,
 		IncludeArchived: in.Archived, IncludeHidden: in.Hidden, Viewer: runViewer(ctx)}
-	if in.Status != "" {
-		p.Status = pgtype.Text{String: in.Status, Valid: true}
+	p.Statuses = in.Status
+	if p.Statuses == nil {
+		p.Statuses = []string{}
+	}
+	if in.StartedBy != "" {
+		p.StartedBy = pgtype.Text{String: in.StartedBy, Valid: true}
 	}
 	if in.Before != "" {
 		if p.BeforeCreatedAt, p.BeforeID, err = parseRunCursor(in.Before); err != nil {
@@ -1117,6 +1125,7 @@ func (a *WorkflowRunAPI) List(ctx context.Context, in *WorkflowRunsInput) (*List
 		run.Pinned = pinned[uuidString(r.ID)]
 		run.Hidden = hidden[uuidString(r.ID)]
 		run.Archived = r.ArchivedAt.Valid
+		run.StepName, run.StepStatus = r.StepName, r.StepStatus
 		out.Body.Runs = append(out.Body.Runs, run)
 	}
 	return out, nil

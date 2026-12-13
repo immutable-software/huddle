@@ -37,9 +37,9 @@ export interface WorkflowRunsRegistry {
 	/** The workflows the project can run (its organization's), by name: reached by a project member, unlike the organization's own list. */
 	workflows(): Promise<ProjectWorkflow[]>;
 	/** Newest first; `workflowID` narrows it to one workflow. */
-	list(opts?: { workflowID?: string; status?: WorkflowRun['status']; limit?: number; before?: string }): Promise<WorkflowRun[]>;
+	list(opts?: { workflowID?: string; status?: WorkflowRun['status'] | WorkflowRun['status'][]; startedBy?: string; limit?: number; before?: string }): Promise<WorkflowRun[]>;
 	/** One page and the cursor of the next (absent on the last page); pass it back as `before`. */
-	page(opts?: { workflowID?: string; status?: WorkflowRun['status']; limit?: number; before?: string }): Promise<{ runs: WorkflowRun[]; nextBefore?: string }>;
+	page(opts?: { workflowID?: string; status?: WorkflowRun['status'] | WorkflowRun['status'][]; startedBy?: string; limit?: number; before?: string }): Promise<{ runs: WorkflowRun[]; nextBefore?: string }>;
 	get(runID: string): Promise<WorkflowRunDetail>;
 	/**
 	 * `inputs` is a value for each declared input, by name. IMM-3236: `opts.permissionMode` is the mode every step
@@ -68,7 +68,8 @@ export function workflowRunsRegistry(projectID: string, client?: ApiClient): Wor
 		async page(opts = {}) {
 			const query = {
 				...(opts.workflowID ? { workflow_id: opts.workflowID } : {}),
-				...(opts.status ? { status: opts.status } : {}),
+				...(opts.status && [opts.status].flat().length > 0 ? { status: [opts.status].flat() } : {}),
+				...(opts.startedBy ? { started_by: opts.startedBy } : {}),
 				...(opts.limit ? { limit: opts.limit } : {}),
 				...(opts.before ? { before: opts.before } : {})
 			};

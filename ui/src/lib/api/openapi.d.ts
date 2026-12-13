@@ -1774,6 +1774,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/orgs/{orgID}/integrations/volumes/storage-classes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the cluster's storage classes for an organization's volumes settings
+         * @description The same list as the admin route, for the organization's volumes form: an Organization Admin or Owner is not an install admin and would be refused there. Needs OrganizationIntegrations: Read in the organization. Every token (project, organization and install) is refused. 502 when the cluster cannot be asked.
+         */
+        get: operations["list-organization-volume-storage-classes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/orgs/{orgID}/integrations/{kind}": {
         parameters: {
             query?: never;
@@ -10911,6 +10931,13 @@ export interface components {
              * @enum {string}
              */
             status: "pending" | "running" | "waiting" | "finished" | "failed" | "cancelled";
+            /** @description The run's current step: the newest step still open, or the last one that ran when none is. Set on the run list only; absent for a run with no step yet. */
+            step_name?: string;
+            /**
+             * @description The status of step_name; absent when it is.
+             * @enum {string}
+             */
+            step_status?: "pending" | "running" | "waiting" | "finished" | "failed" | "cancelled";
             /** Format: date-time */
             updated_at: string;
             /**
@@ -11031,6 +11058,13 @@ export interface components {
              * @enum {string}
              */
             status: "pending" | "running" | "waiting" | "finished" | "failed" | "cancelled";
+            /** @description The run's current step: the newest step still open, or the last one that ran when none is. Set on the run list only; absent for a run with no step yet. */
+            step_name?: string;
+            /**
+             * @description The status of step_name; absent when it is.
+             * @enum {string}
+             */
+            step_status?: "pending" | "running" | "waiting" | "finished" | "failed" | "cancelled";
             /** @description The executions in the order they ran; empty until the engine starts. */
             steps: components["schemas"]["WorkflowRunStep"][] | null;
             /** Format: date-time */
@@ -15262,6 +15296,38 @@ export interface operations {
             };
         };
     };
+    "list-organization-volume-storage-classes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The organization's id or its slug. */
+                orgID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminStorageClassesOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "get-organization-integration": {
         parameters: {
             query?: never;
@@ -17944,6 +18010,12 @@ export interface operations {
                 offset?: number;
                 /** @description Only sessions whose stored status is this one. Omit for every status. */
                 status?: "running" | "queued" | "idle" | "stopped" | "failed" | "interrupted";
+                /** @description IMM-3331. Only sessions whose stored status is any of these, comma separated or repeated: a closed one is stopped, failed or interrupted. Omit for every status. Combines with status (both must hold). */
+                statuses?: ("running" | "queued" | "idle" | "stopped" | "failed" | "interrupted")[] | null;
+                /** @description IMM-3331. Only sessions this person started: a created_by as the listing returns it. Omit for every owner. */
+                owner?: string;
+                /** @description IMM-3331. Only sessions whose title or branch contains this text, ignoring case. Omit for all. */
+                q?: string;
                 /** @description Only sessions no parent started (IMM-2899): a sub-agent dispatched with dispatch_agent runs as a session of its own but belongs inside its parent, so a client that nests it there lists with top_level. Filtered in SQL before the page is cut. Default false, which lists every session, children included (each carries parent_session_id). */
                 top_level?: boolean;
                 /** @description Only the caller's own sessions (IMM-2606): the ones they started and the ones they joined. Filtered in SQL before the page is cut. A project token is refused with 422: a token is never a participant. Default false. */
@@ -23105,6 +23177,12 @@ export interface operations {
                 offset?: number;
                 /** @description Only sessions whose stored status is this one. Omit for every status. */
                 status?: "running" | "queued" | "idle" | "stopped" | "failed" | "interrupted";
+                /** @description IMM-3331. Only sessions whose stored status is any of these, comma separated or repeated: a closed one is stopped, failed or interrupted. Omit for every status. Combines with status (both must hold). */
+                statuses?: ("running" | "queued" | "idle" | "stopped" | "failed" | "interrupted")[] | null;
+                /** @description IMM-3331. Only sessions this person started: a created_by as the listing returns it. Omit for every owner. */
+                owner?: string;
+                /** @description IMM-3331. Only sessions whose title or branch contains this text, ignoring case. Omit for all. */
+                q?: string;
                 /** @description Only sessions no parent started (IMM-2899): a sub-agent dispatched with dispatch_agent runs as a session of its own but belongs inside its parent, so a client that nests it there lists with top_level. Filtered in SQL before the page is cut. Default false, which lists every session, children included (each carries parent_session_id). */
                 top_level?: boolean;
                 /** @description Only the caller's own sessions (IMM-2606): the ones they started and the ones they joined. Filtered in SQL before the page is cut. A project token is refused with 422: a token is never a participant. Default false. */
@@ -25380,16 +25458,18 @@ export interface operations {
             query?: {
                 /** @description Only the runs of this workflow. */
                 workflow_id?: string;
-                /** @description Only the runs in this status. */
-                status?: "pending" | "running" | "waiting" | "finished" | "failed" | "cancelled";
-                /** @description At most this many runs, newest first. */
-                limit?: number;
-                /** @description The next_before of the previous page: only runs older than it. An opaque value; 422 if it is not one this API returned. */
-                before?: string;
+                /** @description Only the runs in this status. Repeat it to take any of several (status=failed&status=cancelled). */
+                status?: ("pending" | "running" | "waiting" | "finished" | "failed" | "cancelled")[] | null;
+                /** @description Only the runs started by this person: the exact OIDC subject, as started_by of a run. */
+                started_by?: string;
                 /** @description IMM-3326. true also lists the runs a project owner archived (each has archived: true). Default false: they are left out for everyone. */
                 archived?: boolean;
                 /** @description IMM-3326. true also lists the runs the caller hid (each has hidden: true). Default false: they are left out for the caller only. */
                 hidden?: boolean;
+                /** @description At most this many runs, newest first. */
+                limit?: number;
+                /** @description The next_before of the previous page: only runs older than it. An opaque value; 422 if it is not one this API returned. */
+                before?: string;
             };
             header?: {
                 /** @description The organization a project slug in the path is resolved in, by id or slug. Without it, a project token's own organization, else the signed-in caller's only one (400 when there is more than one). A project id works without it; an id outside the named organization is not found. A project token should not send it. */

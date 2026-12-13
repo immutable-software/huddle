@@ -1618,3 +1618,57 @@ func TestListSessionChildren(t *testing.T) {
 		t.Errorf("children = %v, want the older then the newer, no grandchild", kids)
 	}
 }
+
+// TestListConversationsByStatusesOwnerAndText (IMM-3331): statuses keeps any of
+// the listed statuses (closed ones too), owner keeps one creator's sessions, and
+// query matches a title or a reported branch ignoring case; each is applied
+// before the page is cut, and they combine.
+func TestListConversationsByStatusesOwnerAndText(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	pool := conversationPool(t)
+	q := sqlc.New(pool)
+	p := testUUID(t, "aaaaaaaa-0000-4000-8000-aaaaaaaaaaaa")
+	newProject(t, pool, p, "test-a")
+	idle := testUUID(t, "11111111-1111-4111-8111-111111111111")
+	stopped := testUUID(t, "22222222-2222-4222-8222-222222222222")
+	failed := testUUID(t, "33333333-3333-4333-8333-333333333333")
+	createConversation(t, q, pool, idle, p, "idle")
+	createConversation(t, q, pool, stopped, p, "stopped")
+	createConversation(t, q, pool, failed, p, "failed")
+	for id, set := range map[pgtype.UUID][2]string{
+		idle: {"Fix the login", "u1"}, stopped: {"Refactor billing", "u2"}, failed: {"Other", "u1"},
+	} {
+		if _, err := pool.Exec(ctx, `UPDATE sessions SET title = $1, created_by = $2 WHERE id = $3`, set[0], set[1], id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO session_branches (session_id, branch, updated_at) VALUES ($1, 'feat/BILLING-v2', now())`, failed); err != nil {
+		t.Fatal(err)
+	}
+	ids := func(a sqlc.ListSessionsByProjectParams) map[pgtype.UUID]bool {
+		a.ProjectID, a.RowLimit = p, 10
+		got, err := q.ListSessionsByProject(ctx, a)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[pgtype.UUID]bool{}
+		for _, r := range got {
+			out[r.ID] = true
+		}
+		return out
+	}
+	text := func(s string) pgtype.Text { return pgtype.Text{String: s, Valid: true} }
+	if got := ids(sqlc.ListSessionsByProjectParams{Statuses: []string{"stopped", "failed"}}); len(got) != 2 || !got[stopped] || !got[failed] {
+		t.Errorf("closed statuses = %v", got)
+	}
+	if got := ids(sqlc.ListSessionsByProjectParams{Owner: text("u1")}); len(got) != 2 || !got[idle] || !got[failed] {
+		t.Errorf("owner u1 = %v", got)
+	}
+	if got := ids(sqlc.ListSessionsByProjectParams{Query: text("billing")}); len(got) != 2 || !got[stopped] || !got[failed] {
+		t.Errorf("text billing (a title and a branch) = %v", got)
+	}
+	if got := ids(sqlc.ListSessionsByProjectParams{Query: text("billing"), Owner: text("u1"), Statuses: []string{"failed"}}); len(got) != 1 || !got[failed] {
+		t.Errorf("combined = %v", got)
+	}
+}
