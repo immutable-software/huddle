@@ -22,7 +22,9 @@
 	import StateIcon from '$lib/components/StateIcon.svelte';
 	import { DEFAULT_ROW_FIELDS, type RowField } from '$lib/sessionViewOptions.svelte';
 	import type { SessionSelection } from '$lib/sessionSelection.svelte';
-	import { groupByRun, runHeading, runHref, type SessionEntry } from '$lib/workflowSessionGroups';
+	import { mergeRuns, type ListEntry } from '$lib/workflowSessionGroups';
+	import type { OrganizationWorkflowRun, WorkflowRunDetail } from '$lib/api/workflowRuns';
+	import WorkflowRunEntry from '$lib/components/WorkflowRunEntry.svelte';
 	import { groupByDate } from '$lib/sessionGrouping';
 
 	/**
@@ -55,6 +57,9 @@
 		reasonFor,
 		empty = 'No active sessions.',
 		hrefOf = sessionHref,
+		runs = [],
+		runOrganization = '',
+		loadRun,
 		onjoined
 	}: {
 		/** The shared controller: invitations and answering them. */
@@ -96,6 +101,12 @@
 		hrefOf?: (id: string) => string;
 		/** What an empty list says: the filters' own words when they hid every session. */
 		empty?: string;
+		/** The workflow runs to list among the sessions (IMM-3309), already narrowed by the filters; a run is one row, its step sessions are its steps. */
+		runs?: readonly OrganizationWorkflowRun[];
+		/** The slug of the runs' organization, kept in a run's address. */
+		runOrganization?: string;
+		/** A run's detail with its steps, read when its row first expands. */
+		loadRun?: (projectID: string, runID: string) => Promise<WorkflowRunDetail>;
 		/** A Join worked: open the session. */
 		onjoined: (id: string) => void;
 	} = $props();
@@ -145,17 +156,16 @@
 		return ids?.length ? ids : r.created_by ? [r.created_by] : [];
 	}
 	const picking = $derived(!!selection?.on);
-	// A workflow run's step sessions sit under one line with the run's name and status (IMM-3173).
-	const entries = $derived(groupByRun(rows));
-	// Grouped by date (IMM-3130): a run's last activity is its newest step's, and a run is pinned when one of its steps is.
-	const rowsOf = (e: SessionEntry<DashboardSession>) => (e.kind === 'run' ? e.rows : [e.row]);
-	const activityOf = (r: DashboardSession) => Date.parse(r.updated_at);
+	// A workflow run is one row among the sessions, its step sessions its steps when it expands (IMM-3309).
+	const entries = $derived(mergeRuns(rows, loadRun ? runs : []));
+	// Grouped by date (IMM-3130): a run by its last activity, a session by its own; pinned as the row or run says.
+	const activityOf = (e: ListEntry<DashboardSession>) => Date.parse(e.kind === 'run' ? e.run.last_activity_at : e.row.updated_at);
 	const dated = $derived(
 		groupDate
 			? groupByDate(entries, {
 					now,
-					at: (e) => Math.max(...rowsOf(e).map(activityOf).filter((t) => !Number.isNaN(t))),
-					pinned: (e) => rowsOf(e).some((r) => pinned?.(r) ?? false)
+					at: (e) => activityOf(e),
+					pinned: (e) => (e.kind === 'run' ? !!(e.run as { pinned?: boolean }).pinned : (pinned?.(e.row) ?? false))
 				})
 			: []
 	);
@@ -317,17 +327,11 @@
 			{/if}
 		</li>
 	{/snippet}
-	{#snippet entriesOf(items: SessionEntry<DashboardSession>[])}
+	{#snippet entriesOf(items: ListEntry<DashboardSession>[])}
 		{#each items as e (e.kind === 'run' ? `run-${e.run.run_id}` : e.row.id)}
 			{#if e.kind === 'run'}
-				{@const head = e.rows[0]}
 				<li class="run" data-run={e.run.run_id}>
-					<a class="runhead" data-acc-item data-testid="run-heading" href={runHref(e.run, { slug: head.project.slug, organization_slug: head.organization.slug })} title="Open the run">{runHeading(e.run)}</a>
-					<ul class="steps" aria-label="Steps of {e.run.workflow_name}">
-						{#each e.rows as r (r.id)}
-							{@render sessionRow(r)}
-						{/each}
-					</ul>
+					<WorkflowRunEntry run={e.run} organizationSlug={runOrganization} loadRun={loadRun!} sessionHrefOf={hrefOf} />
 				</li>
 			{:else}
 				{@render sessionRow(e.row)}
@@ -336,7 +340,7 @@
 	{/snippet}
 	{#if !loaded}
 		<p class="dim" role="status">Loading sessions…</p>
-	{:else if rows.length === 0}
+	{:else if entries.length === 0}
 		<p class="dim">{empty}</p>
 	{:else if groupDate}
 		<div class="groups" data-testid="sessions-rows">
@@ -446,24 +450,6 @@
 		display: grid;
 		gap: 0.1rem;
 		min-width: 0;
-	}
-
-	/* A workflow run's line and its step sessions beneath it, indented (IMM-3173). */
-	.runhead {
-		display: block;
-		min-height: var(--touch, 44px);
-		padding: 0.6rem 0.75rem 0.1rem;
-		font-weight: var(--font-semibold);
-		color: var(--ink);
-		overflow-wrap: anywhere;
-	}
-
-	.steps {
-		display: grid;
-		gap: 0.25rem;
-		margin-left: 1rem;
-		padding-left: 0.5rem;
-		border-left: var(--edge-control) solid var(--border);
 	}
 
 	/* The pull request chip (IMM-2954), under the row, in line with its text. */
