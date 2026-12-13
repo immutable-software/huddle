@@ -15,6 +15,6 @@ export const MENU_ICONS: Record<string, string> = {
 	Activity: '<path d="M3 12h4l3-8 4 16 3-8h4"/>',
 	Admin: '<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/>',
 	'Pin menu': '<path d="M9 4h6l-1 6 3 3H7l3-3z"/><path d="M12 13v7"/>',
-	'Go to': '<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>',
+	'Go to': '<circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/>',
 	'Main menu': '<path d="M4 7h16M4 12h16M4 17h16"/>'
 };

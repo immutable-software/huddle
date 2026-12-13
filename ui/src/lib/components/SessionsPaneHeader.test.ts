@@ -8,6 +8,7 @@ import { parseListFilters } from '$lib/sessionFilters';
 import { SessionSelection } from '$lib/sessionSelection.svelte';
 import { sessionViewOptions } from '$lib/sessionViewOptions.svelte';
 import { newSessionAsk } from '$lib/sessionsStore.svelte';
+import { registerGoTo } from '$lib/goTo';
 import { workflowRunsRegistry } from '$lib/api/workflowRuns';
 import SessionsPaneHeader from './SessionsPaneHeader.svelte';
 import { SessionLabels } from '$lib/sessionLabels.svelte';
@@ -153,6 +154,24 @@ describe('the header row', () => {
 		expect(within(bar).getByRole('link', { name: 'New session' })).toBeTruthy();
 		expect(within(bar).getByRole('link', { name: 'Settings' }).getAttribute('href')).toBe('/settings');
 		expect(within(bar).getByRole('button', { name: /account|ada/i })).toBeTruthy();
+	});
+
+	it('has Go to... between + and the gear, with the compass glyph, and it opens the switcher (IMM-3325)', async () => {
+		show({ me, settingsHref: '/settings' });
+		const bar = screen.getByTestId('sessions-pane-header').querySelector('.bar') as HTMLElement;
+		const goTo = within(bar).getByRole('button', { name: 'Go to...' });
+		const plus = within(bar).getByRole('link', { name: 'New session' });
+		const gear = within(bar).getByRole('link', { name: 'Settings' });
+		expect(plus.compareDocumentPosition(goTo) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+		expect(goTo.compareDocumentPosition(gear) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+		// Not the magnifier the search field uses.
+		expect(goTo.querySelector('svg')!.innerHTML).not.toContain('cx="11"');
+		expect(goTo.getAttribute('aria-keyshortcuts')).toMatch(/\+K$/);
+		const opened = vi.fn();
+		const stop = registerGoTo(opened);
+		await fireEvent.click(goTo);
+		expect(opened).toHaveBeenCalledTimes(1);
+		stop();
 	});
 
 	it('focusing the search widens it and hides the buttons; blur and Escape bring them back', async () => {

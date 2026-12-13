@@ -3,14 +3,16 @@
 	import type { Me } from '$lib/api';
 	import { shell } from '$lib/shell.svelte';
 	import { runnableProjects } from '$lib/sessionsStore.svelte';
+	import { openGoTo } from '$lib/goTo';
+	import { isMacPlatform } from '$lib/commandPalette';
 	import { MENU_ICONS } from '$lib/menuIcons';
 	import AvatarPopout from './AvatarPopout.svelte';
 	import NewMenu from './NewMenu.svelte';
 
 	/**
-	 * The collapsed left pane (IMM-2938, IMM-3307): a narrow rail with New (+) at the top, and Settings (the gear, the
-	 * same target as the header's) and the avatar at the bottom. The handle on the pane's edge, which opens it again,
-	 * is AppShell's. Go to stays on Ctrl/Cmd-K.
+	 * The collapsed left pane (IMM-2938, IMM-3307): a narrow rail with New (+) at the top, and at the bottom Go to (the
+	 * compass, IMM-3325), Settings (the gear, the same target as the header's) and the avatar. The handle on the pane's
+	 * edge, which opens it again, is AppShell's.
 	 */
 	let { me, settingsHref }: { me: Me | null; settingsHref: string } = $props();
 
@@ -23,6 +25,9 @@
 	</div>
 	{#if me}
 		<div class="group">
+			<button type="button" class="rail-button" aria-label="Go to..." aria-haspopup="dialog" aria-keyshortcuts={isMacPlatform() ? 'Meta+K' : 'Control+K'} title={isMacPlatform() ? 'Go to... (Cmd+K)' : 'Go to... (Ctrl+K)'} data-testid="go-to" onclick={() => openGoTo()}>
+				<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">{@html MENU_ICONS['Go to']}</svg>
+			</button>
 			<a class="rail-button" href={settingsHref} aria-label="Settings" title="Settings" aria-current={path.startsWith(settingsHref) ? 'page' : undefined}>
 				<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">{@html MENU_ICONS.Settings}</svg>
 			</a>
