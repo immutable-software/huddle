@@ -56,7 +56,9 @@
 		onopenchild,
 		typing = null,
 		typingDone,
-		times = false
+		times = false,
+		readonly = false,
+		answerHref
 	}: {
 		entries: StreamEntry[];
 		/** The key of the reply that types itself out (IMM-2863); its prose is shown whole again when this changes. */
@@ -93,6 +95,13 @@
 		childOfCall?: (toolCallID: string) => string | undefined;
 		/** Opens that sub-agent's tab; with childOfCall, a dispatch_agent call gets an Open button. */
 		onopenchild?: (id: string) => void;
+		/**
+		 * IMM-3214: a stream that changes nothing (the workflow editor's agent stream): an attachment's menu has only Open
+		 * and Open folder, and a held prompt or question shows no controls, only "answer in Sessions" (`answerHref`).
+		 */
+		readonly?: boolean;
+		/** The session's page, where a read-only stream's held prompts and questions are answered. */
+		answerHref?: string;
 	} = $props();
 
 	/** The stored event of an entry, for an event. */
@@ -355,7 +364,7 @@
 {#each orphanQuestions as q (q.request_id)}
 	<div class="orphan" data-testid="orphan-question">
 		<p class="dim">An earlier question, still waiting for you.</p>
-		<QuestionCarousel asked={q} live={q} answer={answerQuestion} {meID} />
+		<QuestionCarousel asked={q} live={q} answer={answerQuestion} {meID} {readonly} {answerHref} />
 	</div>
 {/each}
 {#if entries.length === 0}
@@ -498,6 +507,8 @@
 							{answer}
 							{alwaysAllow}
 							{meID}
+							{readonly}
+							{answerHref}
 						/>
 					{/if}
 {/snippet}
@@ -573,7 +584,7 @@
 						</span>
 					{:else}
 						<!-- A server notice is the whole explanation (an image that would not start, IMM-2484): it wraps, never cut to one line. -->
-						<span class="detail" class:failed={x.result?.failed} class:wrap={x.type === 'notice' || x.type === 'repo_clone'} title={x.detail}>{x.detail}</span>
+						<span class="detail" class:failed={x.result?.failed} class:wrap={x.type === 'notice' || x.type === 'repo_clone' || x.type === 'volume_mount'} title={x.detail}>{x.detail}</span>
 					{/if}
 					{#if x.fresh}
 						<span class="turn" title="This message's turn saw none of the earlier turns">fresh</span>
@@ -598,6 +609,8 @@
 							resolution={q.request_id ? answered.get(q.request_id) : undefined}
 							answer={answerQuestion}
 							{meID}
+							{readonly}
+							{answerHref}
 						/>
 					{/if}
 				{/if}
@@ -641,7 +654,7 @@
 						<ul class="attached" aria-label="Attached files">
 							{#each attached as a, i (`${i}:${a.path}`)}
 								{#if projectFiles && a.path !== ''}
-									<ProjectAttachment {...projectFiles} attachment={a} />
+									<ProjectAttachment {...projectFiles} attachment={a} {readonly} />
 								{:else}
 									<li class="att"><AttachmentChip name={a.name} size={a.size} mediaType={a.mediaType} /></li>
 								{/if}

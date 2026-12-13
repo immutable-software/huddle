@@ -28,6 +28,11 @@ export type WorkflowNoticeJSON = {
 	outcome?: string;
 	steps_run?: number;
 	reason?: string;
+	/** The parallel branch the step ran in (IMM-3165); absent in the root branch. */
+	branch?: string;
+	/** An approval gate's message and who answered it (IMM-3179). */
+	message?: string;
+	answered_by?: string;
 };
 
 export type AgentEventJSON = {
@@ -36,6 +41,10 @@ export type AgentEventJSON = {
 	notice?: { code?: string; text?: string; action?: string; actor?: string; detail?: string; workflow?: WorkflowNoticeJSON };
 	/** What became of one linked repository's clone at launch (IMM-3041). */
 	repo_clone?: { repository?: string; path?: string; status?: string; reason?: string };
+	/** A project volume the session's pod mounts (IMM-3182). */
+	/** run is the session generation of the run that stored it (IMM-3183); a
+	 * resumed run with no mounts stores one with only run, a marker. */
+	volume_mount?: { name?: string; path?: string; read_only?: boolean; run?: number };
 	agent_event?: {
 		agent_id?: string;
 		at?: string;
@@ -476,6 +485,8 @@ function detailOf(e: LabEvent, names: Names): string {
 			return j?.notice?.text ?? '';
 		case 'repo_clone':
 			return repoCloneText(j?.repo_clone);
+		case 'volume_mount':
+			return volumeMountText(j?.volume_mount);
 		default:
 			return '';
 	}
@@ -497,6 +508,11 @@ export function repoCloneText(c: { repository?: string; path?: string; status?: 
 	}
 }
 
+/** The line of one mounted project volume (IMM-3182), with the check mark of a clone that worked (IMM-3183). */
+export function volumeMountText(m: { name?: string; path?: string; read_only?: boolean } | undefined): string {
+	return `Mounted volume ${m?.name ?? ''} at ${m?.path ?? ''}${m?.read_only ? ' (read-only)' : ''} \u2713`;
+}
+
 function fromEvent(e: LabEvent, names: Names, live = true): StreamEntry {
 	const type = e.kind === 'message' ? 'assistant' : e.kind;
 	// A `cloning` line still standing when the run is not live never got its outcome (the pod died):
@@ -512,6 +528,8 @@ function fromEvent(e: LabEvent, names: Names, live = true): StreamEntry {
 		const failed = interruptedClone || rc?.status === 'failed';
 		entry.result = { status: failed ? 'failed' : 'ok', error: '', failed, output: '', outputTruncated: false };
 	}
+	// A mounted volume reads like a clone that worked (IMM-3183): the same ok result.
+	if (e.kind === 'volume_mount') entry.result = { status: 'ok', error: '', failed: false, output: '', outputTruncated: false };
 	if (e.kind === 'message') entry.text = ae?.message?.text ?? '';
 	else if (e.kind === 'thought') entry.text = ae?.thought?.text ?? '';
 	else if (e.kind === 'tool_started') {
@@ -544,10 +562,31 @@ export function sessionStream(messages: SessionMessage[], events: LabEvent[], li
 		return `${c?.repository ?? ''}\u0000${c?.path ?? ''}`;
 	};
 	for (const e of events) if (e.kind === 'repo_clone') lastClone.set(cloneKey(e), e.seq);
+	// Each run lists the volumes again (IMM-3182): only the latest run's
+	// mounts show (IMM-3183), by the run the newest volume_mount event names,
+	// so an unlinked volume stops reading as mounted. A marker (no name) only
+	// names its run. Within the run, one line per volume and path stays, the
+	// last. Events stored before runs were named share one run, undefined.
+	const mountOf = (e: LabEvent) => (e.event as AgentEventJSON | null)?.volume_mount;
+	const mountKey = (e: LabEvent) => `${mountOf(e)?.name ?? ''}\u0000${mountOf(e)?.path ?? ''}`;
+	let latestRun: number | undefined;
+	let latestSeq = -Infinity;
+	for (const e of events) {
+		if (e.kind === 'volume_mount' && e.seq > latestSeq) [latestSeq, latestRun] = [e.seq, mountOf(e)?.run];
+	}
+	const lastMount = new Map<string, number>();
+	for (const e of events) {
+		if (e.kind === 'volume_mount' && mountOf(e)?.run === latestRun && mountOf(e)?.name) lastMount.set(mountKey(e), e.seq);
+	}
 	const all = [
 		...messages.map((m, i) => ({ entry: fromMessage(m, live), rank: 0, i })),
 		...events
-			.filter((e) => e.kind !== 'heartbeat' && (e.kind !== 'repo_clone' || lastClone.get(cloneKey(e)) === e.seq))
+			.filter(
+				(e) =>
+					e.kind !== 'heartbeat' &&
+					(e.kind !== 'repo_clone' || lastClone.get(cloneKey(e)) === e.seq) &&
+					(e.kind !== 'volume_mount' || lastMount.get(mountKey(e)) === e.seq)
+			)
 			.map((e, i) => ({ entry: fromEvent(e, names, live), rank: 1, i }))
 	];
 	const ms = (iso: string) => {
@@ -556,10 +595,11 @@ export function sessionStream(messages: SessionMessage[], events: LabEvent[], li
 	};
 	all.sort((a, b) => ms(a.entry.at) - ms(b.entry.at) || a.rank - b.rank || a.i - b.i);
 	// The clone audit reads at the start of the session (IMM-3041), whenever
-	// the harness got round to reporting it.
+	// the harness got round to reporting it, under the volume mounts (IMM-3182).
+	const mounts = all.filter((x) => x.entry.type === 'volume_mount');
 	const clones = all.filter((x) => x.entry.type === 'repo_clone');
-	if (clones.length === 0) return all.map((x) => x.entry);
-	return [...clones, ...all.filter((x) => x.entry.type !== 'repo_clone')].map((x) => x.entry);
+	if (clones.length === 0 && mounts.length === 0) return all.map((x) => x.entry);
+	return [...mounts, ...clones, ...all.filter((x) => x.entry.type !== 'repo_clone' && x.entry.type !== 'volume_mount')].map((x) => x.entry);
 }
 
 /**

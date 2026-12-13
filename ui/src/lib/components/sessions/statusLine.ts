@@ -42,6 +42,33 @@ const ENDS_COMPACTION: ReadonlySet<string> = new Set(['turn_started', 'turn_comp
 /** The agent an event belongs to; empty when the body names none. */
 const agentOf = (e: LabEvent): string => (e.event as { agent_event?: { agent_id?: string } } | null)?.agent_event?.agent_id ?? '';
 
+/** Root-agent states that say the turn is over (IMM-3137): waiting for input, or ended. */
+const SETTLED_STATES: ReadonlySet<string> = new Set(['AGENT_STATE_IDLE', 'AGENT_STATE_STOPPED', 'AGENT_STATE_FAILED', 'AGENT_STATE_LOST', 'IDLE', 'STOPPED', 'FAILED', 'LOST']);
+
+/** Events that begin work: a new prompt taken in, a turn starting, or a state change back to working. */
+const ARMING_KINDS: ReadonlySet<string> = new Set(['prompt_consumed', 'turn_started']);
+
+/**
+ * Whether the root agent's latest lifecycle event says it is no longer working (IMM-3137): a `state_changed` to
+ * idle (or stopped, failed, lost) with no later prompt, turn start or working state. The messages frame says a turn is
+ * open until the server stores its completion, which can lag or never come, so the stream's own idle event settles it
+ * at once. Late events of the finished turn (a message, a tool result, usage) are neither arming nor settling, so
+ * they cannot bring Working back. Sub-agents' events do not count.
+ */
+export function settledByEvents(events: readonly LabEvent[], rootIDs: ReadonlySet<string> = new Set()): boolean {
+	for (let i = events.length - 1; i >= 0; i--) {
+		const e = events[i];
+		const id = agentOf(e);
+		if (id !== '' && rootIDs.size > 0 && !rootIDs.has(id)) continue;
+		if (ARMING_KINDS.has(e.kind)) return false;
+		if (e.kind === 'state_changed') {
+			const state = (e.event as { agent_event?: { state_changed?: { state?: string } } } | null)?.agent_event?.state_changed?.state ?? '';
+			return SETTLED_STATES.has(state);
+		}
+	}
+	return false;
+}
+
 /**
  * Whether a compaction is running (IMM-2865): the latest compaction event is its STARTED phase and nothing
  * since has ended it. A finish ends it; so does the turn ending, an error, the agent ending or a later turn
@@ -123,12 +150,14 @@ function compacting(s: Conv, agentID: string | null): boolean {
  * yet): Not responding for a lost view, else the activity label. With none running: Waiting on N background tasks (IMM-2926)
  * while the root agent has some live, else Turn failed, its time and reason when
  * the latest turn failed, else null (Done and Stopped are not shown; the stream's turn rows say how it ended).
+ * `readonly` (IMM-3214: a stream that cannot send, the workflow editor's agent stream) leaves out "Send a message to resume.".
  */
-export function streamStatus(s: Conv | null, agentID: string | null = null): StreamStatus | null {
+export function streamStatus(s: Conv | null, agentID: string | null = null, readonly = false): StreamStatus | null {
 	if (!s || s.gone) return null;
 	if (waitingFor(s.view).total > 0) return null;
 	const pickedUp = live(s) && s.messages.some((m) => !m.queued && m.completed_at === null);
-	if (runningTurnID(s) || pickedUp) {
+	const settled = settledByEvents(s.events, new Set((s.view?.roots ?? []).map((r) => r.id)));
+	if ((runningTurnID(s) || pickedUp) && !settled) {
 		if (s.view?.lost) return { kind: 'lost', label: 'Not responding' };
 		if (compacting(s, agentID)) return { kind: 'compacting', label: 'Compacting...' };
 		return activityLabel(s.events);
@@ -141,7 +170,7 @@ export function streamStatus(s: Conv | null, agentID: string | null = null): Str
 	if (tasks.length > 0) return { kind: 'background', label: capitalize(backgroundWaitText(tasks)) + '...' };
 	const last = latestEndedTurn(s);
 	if (!last || turnOutcome(last) !== 'failed') return null;
-	return { kind: 'failed', label: failedTurnLabel(s, last) };
+	return { kind: 'failed', label: failedTurnLabel(s, last, readonly) };
 }
 
 /** The root agents' live background tasks (IMM-2926); none without a live view (the harness is not up) or when it is lost. */
@@ -161,7 +190,7 @@ const MAX_REASON = 200;
  * says so ("Send a message to resume."); a session that itself failed (status failed) cannot take one, so it does not.
  * The reason is the turn's error, else the session read's last_turn_error.
  */
-function failedTurnLabel(s: Conv, last: SessionMessage): string {
+function failedTurnLabel(s: Conv, last: SessionMessage, readonly: boolean): string {
 	const when = clockText(Date.parse(last.completed_at ?? ''));
 	let reason = (last.error || s.session.last_turn_error || '').trim().replace(/[.!?]+$/, '');
 	// A clipped reason ends in its ellipsis, which is its own full stop.
@@ -169,5 +198,5 @@ function failedTurnLabel(s: Conv, last: SessionMessage): string {
 	if (clipped) reason = reason.slice(0, MAX_REASON - 3) + '...';
 	const head = `Turn failed${when ? ` ${when}` : ''}`;
 	const why = reason ? `${head}: ${reason}${clipped ? '' : '.'}` : `${head}.`;
-	return s.session.status === 'idle' ? `${why} Send a message to resume.` : why;
+	return s.session.status === 'idle' && !readonly ? `${why} Send a message to resume.` : why;
 }

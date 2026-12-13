@@ -57,12 +57,12 @@ const DefaultFilesStorageClass = "nfs"
 // node-local fast class (local-path) pins them. Its reclaim policy is Delete.
 const DefaultSessionsStorageClass = "longhorn"
 
-// DefaultFilesAccessMode is the files claim's access mode when none is
-// configured. The sessions claim is always ReadWriteOnce: one agent pod at a
-// time mounts it.
+// DefaultFilesAccessMode and DefaultSessionsAccessMode are the files and
+// sessions claims' access modes when none is configured. Both are
+// ReadWriteMany: every pod of a project mounts them, on any node.
 const (
-	DefaultFilesAccessMode = corev1.ReadWriteMany
-	SessionsAccessMode     = corev1.ReadWriteOnce
+	DefaultFilesAccessMode    = corev1.ReadWriteMany
+	DefaultSessionsAccessMode = corev1.ReadWriteMany
 )
 
 // ErrClaimMismatch is wrapped by Provision when a files claim already exists
@@ -97,9 +97,6 @@ type Config struct {
 	// (HUDDLE_AGENTS_NAMESPACE). New ignores it and takes its namespace
 	// argument.
 	Namespace string
-	// ExtraStorageClasses is the allow-list of classes offered for extra
-	// project volumes (StorageClasses). Empty offers none.
-	ExtraStorageClasses []string
 }
 
 // FilesClaim and SessionsClaim name a project's claims. With a 36-character
@@ -129,9 +126,31 @@ type Kube struct {
 	files      claim
 	sessions   claim
 	claudeAuth claim
-	// extraClasses is Config.ExtraStorageClasses as a set.
-	extraClasses map[string]bool
+	// warn reports a volume read the storage view could not make (IMM-3153).
+	warn func(volume string, err error)
+	// builtin, when set, says what a NEW sessions claim and a NEW session
+	// repository workspace are made with (IMM-3151). Nil keeps the claims'
+	// configuration from Config.
+	builtin BuiltinResolver
 }
+
+// Builtin is the settings of the built-in volumes the Volumes integration
+// owns (IMM-3151, ADR 0004 section B): the sessions claim (class, access mode,
+// size) and a session's repository workspace (class, size).
+type Builtin struct {
+	Sessions Volume
+	Repos    SessionRepos
+}
+
+// BuiltinResolver returns the current built-in settings. It is called at every
+// launch that makes a claim, so a saved change applies from the next NEW claim
+// with no restart; an existing claim is reused as it is. false means "no
+// settings", and the Config the Kube was built with applies.
+type BuiltinResolver func() (Builtin, bool)
+
+// SetBuiltin sets where the sessions and repository workspace settings are read
+// from. Call it before the Kube is used.
+func (k *Kube) SetBuiltin(r BuiltinResolver) { k.builtin = r }
 
 // New returns a Provisioner creating claims in namespace through client. It
 // fails on an empty namespace or a size that is not a Kubernetes quantity,
@@ -144,9 +163,6 @@ func New(client kubernetes.Interface, namespace string, cfg Config) (*Kube, erro
 	if err != nil {
 		return nil, err
 	}
-	if cfg.Sessions.AccessMode != "" {
-		return nil, errors.New("volumes: the sessions claim has no access mode setting")
-	}
 	sessions, err := parseVolume("sessions", cfg.Sessions, DefaultSessionsSize, DefaultSessionsStorageClass)
 	if err != nil {
 		return nil, err
@@ -155,13 +171,7 @@ func New(client kubernetes.Interface, namespace string, cfg Config) (*Kube, erro
 	if err != nil {
 		return nil, err
 	}
-	extra := map[string]bool{}
-	for _, c := range cfg.ExtraStorageClasses {
-		if c = strings.TrimSpace(c); c != "" {
-			extra[c] = true
-		}
-	}
-	return &Kube{client: client, namespace: namespace, files: files, sessions: sessions, claudeAuth: claudeAuth, extraClasses: extra}, nil
+	return &Kube{client: client, namespace: namespace, files: files, sessions: sessions, claudeAuth: claudeAuth}, nil
 }
 
 // parseAccessMode maps the configured name to its access mode; empty is the
@@ -173,7 +183,7 @@ func parseAccessMode(name string) (corev1.PersistentVolumeAccessMode, error) {
 	case string(corev1.ReadWriteOnce):
 		return corev1.ReadWriteOnce, nil
 	default:
-		return "", fmt.Errorf("volumes: files access mode %q is not ReadWriteMany or ReadWriteOnce", name)
+		return "", fmt.Errorf("volumes: access mode %q is not ReadWriteMany or ReadWriteOnce", name)
 	}
 }
 
@@ -199,9 +209,12 @@ func parseVolume(kind string, v Volume, defSize, defClass string) (claim, error)
 			return claim{}, err
 		}
 	}
-	// A subscription's auth volume is ReadWriteMany unless configured: any
-	// node can mount it and concurrent sessions share one credential file.
-	if kind == "claude-auth" {
+	// A subscription's auth volume and a project's sessions volume are
+	// ReadWriteMany unless configured: any node can mount them. Sessions of
+	// one project (a driver, its coder, its reviewer) mount the sessions
+	// claim together, and a ReadWriteOnce volume would hold them to one node
+	// (IMM-3134).
+	if kind == "claude-auth" || kind == "sessions" {
 		if mode, err = parseAccessMode(v.AccessMode); err != nil {
 			return claim{}, err
 		}
@@ -264,7 +277,11 @@ func (k *Kube) Provision(ctx context.Context, projectID string) error {
 		return ErrProjectID
 	}
 	pvcs := k.client.CoreV1().PersistentVolumeClaims(k.namespace)
-	for _, c := range k.claims(projectID) {
+	claims, err := k.provisionClaims(projectID)
+	if err != nil {
+		return err
+	}
+	for _, c := range claims {
 		_, err := pvcs.Create(ctx, k.object(projectID, c), metav1.CreateOptions{})
 		if err == nil {
 			continue
@@ -280,6 +297,27 @@ func (k *Kube) Provision(ctx context.Context, projectID string) error {
 		}
 	}
 	return nil
+}
+
+// provisionClaims is claims with the sessions claim made as the built-in
+// settings say now (IMM-3151). The settings only decide a claim that does not
+// exist yet: an existing sessions claim is never compared.
+func (k *Kube) provisionClaims(projectID string) ([]claim, error) {
+	cs := k.claims(projectID)
+	if k.builtin == nil {
+		return cs, nil
+	}
+	b, ok := k.builtin()
+	if !ok {
+		return cs, nil
+	}
+	sessions, err := parseVolume("sessions", b.Sessions, DefaultSessionsSize, DefaultSessionsStorageClass)
+	if err != nil {
+		return nil, err
+	}
+	sessions.name = SessionsClaim(projectID)
+	cs[1] = sessions
+	return cs, nil
 }
 
 // checkFiles reads an existing files claim and compares its immutable

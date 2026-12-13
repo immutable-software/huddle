@@ -180,6 +180,75 @@ export async function listVolumeClasses(client: ApiClient = createApiClient(), p
 	return data.classes ?? [];
 }
 
+export const ADMIN_STORAGE_CLASSES_PATH = '/api/v1/admin/integrations/volumes/storage-classes';
+
+/** One choice in an option-source select (a schema property with `x-options`). */
+export type OptionItem = {
+	value: string;
+	/** Extra words shown beside the value, such as the provisioner. */
+	hint: string;
+	/** False when the platform would refuse it: shown, but not selectable. */
+	disabled: boolean;
+	/** Why it is disabled, in plain words. */
+	reason: string;
+	/** True for the cluster default. */
+	isDefault: boolean;
+};
+
+/** Loads the choices of one option source; rejects when the source cannot be read. */
+export type OptionLoader = (source: string) => Promise<OptionItem[]>;
+
+type StorageClassWire = {
+	name?: unknown;
+	provisioner?: unknown;
+	reclaim_policy?: unknown;
+	binding_mode?: unknown;
+	default?: unknown;
+	admitted?: unknown;
+	reason?: unknown;
+};
+
+/**
+ * GET a storage class list: the admin route (/admin/integrations/volumes/storage-classes)
+ * for the global and organization forms, the project's classes route for a
+ * project form. Both answer {"classes":[...]}; a field an older server leaves
+ * out (admitted, reclaim_policy) is read as "admitted" and "unknown". Throws
+ * ApiError on a refusal or a body that is not a class list.
+ */
+export async function fetchStorageClasses(url: string, fetchFn: typeof fetch = (input, init) => fetch(input, init)): Promise<OptionItem[]> {
+	const response = await fetchFn(url, { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
+	let body: unknown;
+	try {
+		body = await response.json();
+	} catch {
+		body = undefined;
+	}
+	if (!response.ok) throw new ApiError(response.status, `GET ${url}`, problemOf(body));
+	const list = body && typeof body === 'object' ? (body as { classes?: unknown }).classes : undefined;
+	if (list !== null && !Array.isArray(list)) throw new ApiError(response.status, `GET ${url}`);
+	return ((list ?? []) as StorageClassWire[])
+		.filter((c) => typeof c.name === 'string' && c.name !== '')
+		.map((c) => {
+			const parts = [c.provisioner, typeof c.reclaim_policy === 'string' && c.reclaim_policy !== '' ? `reclaim ${String(c.reclaim_policy).toLowerCase()}` : ''].filter((x) => typeof x === 'string' && x !== '');
+			return {
+				value: c.name as string,
+				hint: parts.join(', '),
+				disabled: c.admitted === false,
+				reason: c.admitted === false ? (typeof c.reason === 'string' && c.reason !== '' ? c.reason : 'not admitted by the platform policy') : '',
+				isDefault: c.default === true
+			};
+		});
+}
+
+/** The loader a form passes to SchemaForm: admin scope (global and organization forms) or one project's. */
+export function optionLoader(scope: { projectID?: string }, fetchFn?: typeof fetch): OptionLoader {
+	return async (source) => {
+		if (source !== 'storage-classes') throw new Error(`unknown option source ${source}`);
+		const url = scope.projectID ? PROJECT_VOLUME_CLASSES_PATH.replace('{projectID}', encodeURIComponent(scope.projectID)) : ADMIN_STORAGE_CLASSES_PATH;
+		return fetchStorageClasses(url, fetchFn);
+	};
+}
+
 /**
  * Plain words for a failed integration call, by status. The server's own text
  * is shown for 404, 409, 422 and 502 (which rule broke, which resource was not
@@ -199,8 +268,9 @@ export function integrationErrorText(e: unknown, what = 'change'): string {
 
 /**
  * The install tier of an integration's config (IMM-3040): the global Admin sets a kind's deployment-wide values here instead of in the
- * environment. Secrets are write-only (an answer says only which are set). The environment wins: a kind it supplies has
- * status.locked and a save is 409.
+ * environment. Secrets are write-only (an answer says only which are set). The stored value wins (IMM-3150): the environment only
+ * seeds the first value, status.source says which wrote the row (seed or stored) and status.env_ignored says a differing
+ * environment value is not used.
  *
  *   GET    /api/v1/admin/integrations                       every kind that has an install-level config
  *   PUT    /api/v1/admin/integrations/{kind}                save it; takes effect at once, no restart
@@ -223,7 +293,7 @@ export async function setInstallIntegration(client: ApiClient = createApiClient(
 	return data;
 }
 
-/** DELETE /api/v1/admin/integrations/{kind} (InstallIntegrations: Patch): removes what this page stored; the kind reads as not configured. */
+/** DELETE /api/v1/admin/integrations/{kind} (InstallIntegrations: Patch): removes what this page stored; the environment's value is seeded again when there is one, else the kind reads as not configured. */
 export async function removeInstallIntegration(client: ApiClient = createApiClient(), kind: string): Promise<InstallIntegration> {
 	const { data, error, response } = await client.DELETE(INSTALL_INTEGRATION_PATH, { params: { path: { kind } } });
 	if (!response.ok || !data) throw fail(`DELETE ${installUrl(kind)}`, response, error);
@@ -233,7 +303,7 @@ export async function removeInstallIntegration(client: ApiClient = createApiClie
 /**
  * POST /api/v1/admin/integrations/github/manifest (InstallIntegrations: Patch): the form that creates the Huddle GitHub App on github.com
  * from this deployment's own address. The browser POSTs `fields` to `url`; GitHub brings it back to the server's callback, which stores
- * the App and redirects to the Integrations page with ?github=<code>. 409 while the deployment supplies the config or has no public address.
+ * the App and redirects to the Integrations page with ?github=<code>. 409 while the deployment has no public address.
  */
 export async function startGitHubManifest(client: ApiClient = createApiClient(), body: { organization?: string; name?: string; replace?: boolean } = {}): Promise<GitHubManifestForm> {
 	const { data, error, response } = await client.POST(GITHUB_MANIFEST_PATH, { body });
@@ -244,7 +314,6 @@ export async function startGitHubManifest(client: ApiClient = createApiClient(),
 /** What the Integrations page says for the ?github=<code> the manifest callback redirects with. */
 export const GITHUB_MANIFEST_MESSAGES: Record<string, { ok: boolean; text: string }> = {
 	created: { ok: true, text: 'The GitHub App was created and is ready to use. Organizations can now install it.' },
-	set_by_deployment: { ok: false, text: 'The deployment supplies the GitHub config, so the new App was not stored. Remove it from the deployment first, or delete the App on GitHub.' },
 	github_unavailable: { ok: false, text: 'GitHub could not be reached to finish creating the App, or refused the code. If the App now exists on GitHub, delete it there and start again.' },
 	replace_not_confirmed: { ok: false, text: 'An App was stored while you were creating this one, so nothing was replaced. Start again and confirm the replacement.' },
 	app_invalid: { ok: false, text: 'GitHub made the App but its answer was not usable, so nothing was stored. Delete the App on GitHub and start again.' }

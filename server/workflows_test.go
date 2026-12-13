@@ -34,6 +34,8 @@ type memWorkflowStore struct {
 	now  time.Time
 	// fail maps a store method to the error it answers, ahead of its work.
 	fail map[string]error
+	// graphs are the steps and links an import wrote (workflow_import_test.go).
+	graphs map[pgtype.UUID]workflowGraph
 }
 
 func (m *memWorkflowStore) GetOrganization(_ context.Context, id pgtype.UUID) (sqlc.Organization, error) {
@@ -108,6 +110,92 @@ func (m *memWorkflowStore) Update(_ context.Context, p sqlc.UpdateWorkflowParams
 	if err := m.fail["Update"]; err != nil {
 		return sqlc.Workflow{}, err
 	}
+	return m.update(p)
+}
+
+// UpdateLocked checks the change against the steps of the workflow's graph
+// and updates under the one lock, as the Postgres store does under the
+// workflow's row lock (IMM-3233, IMM-3249).
+func (m *memWorkflowStore) UpdateLocked(_ context.Context, p workflowUpdate, check workflowUpdateCheck) (sqlc.Workflow, []sqlc.WorkflowSection, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if err := m.fail["Update"]; err != nil {
+		return sqlc.Workflow{}, nil, err
+	}
+	// The PATCH reads the row it keeps fields of under the lock (IMM-3253).
+	if err := m.fail["Get"]; err != nil {
+		return sqlc.Workflow{}, nil, err
+	}
+	get := func(_ context.Context, org, id pgtype.UUID) (sqlc.Workflow, error) {
+		for _, w := range m.rows {
+			if w.ID == id && w.OrganizationID == org {
+				return w, nil
+			}
+		}
+		return sqlc.Workflow{}, errWorkflowNotFound
+	}
+	if _, err := get(context.Background(), p.OrganizationID, p.ID); err != nil {
+		return sqlc.Workflow{}, nil, err
+	}
+	g := m.graphs[p.ID]
+	if err := check(workflowGraph{Steps: g.Steps, Sections: g.Sections}, get, &p); err != nil {
+		return sqlc.Workflow{}, nil, err
+	}
+	w, err := m.update(p.UpdateWorkflowParams)
+	if err != nil {
+		return w, nil, err
+	}
+	if p.SetSections {
+		// The whole list replaces the stored one; a kept section keeps its
+		// created_at (IMM-3258).
+		created := map[pgtype.UUID]pgtype.Timestamptz{}
+		for _, s := range g.Sections {
+			created[s.ID] = s.CreatedAt
+		}
+		g.Sections = nil
+		for _, s := range p.Sections {
+			ts := pgtype.Timestamptz{Time: m.now, Valid: true}
+			c := ts
+			if !s.New {
+				c = created[s.ID]
+			}
+			g.Sections = append(g.Sections, sqlc.WorkflowSection{ID: s.ID, WorkflowID: p.ID, Name: s.Name, Color: s.Color, FirstStepID: s.FirstStep, CreatedAt: c, UpdatedAt: ts})
+		}
+		sortSections(g.Sections, g.Steps)
+		if m.graphs == nil {
+			m.graphs = map[pgtype.UUID]workflowGraph{}
+		}
+		m.graphs[p.ID] = g
+	}
+	return w, append([]sqlc.WorkflowSection(nil), g.Sections...), nil
+}
+
+func (m *memWorkflowStore) Sections(_ context.Context, org, id pgtype.UUID) ([]sqlc.WorkflowSection, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if err := m.fail["Sections"]; err != nil {
+		return nil, err
+	}
+	return append([]sqlc.WorkflowSection(nil), m.graphs[id].Sections...), nil
+}
+
+func (m *memWorkflowStore) OrganizationSections(_ context.Context, org pgtype.UUID) (map[pgtype.UUID][]sqlc.WorkflowSection, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if err := m.fail["Sections"]; err != nil {
+		return nil, err
+	}
+	out := map[pgtype.UUID][]sqlc.WorkflowSection{}
+	for _, w := range m.rows {
+		if w.OrganizationID == org && len(m.graphs[w.ID].Sections) > 0 {
+			out[w.ID] = append([]sqlc.WorkflowSection(nil), m.graphs[w.ID].Sections...)
+		}
+	}
+	return out, nil
+}
+
+// update changes the row; the caller holds m.mu.
+func (m *memWorkflowStore) update(p sqlc.UpdateWorkflowParams) (sqlc.Workflow, error) {
 	for i, w := range m.rows {
 		if w.ID != p.ID || w.OrganizationID != p.OrganizationID {
 			continue
@@ -117,6 +205,12 @@ func (m *memWorkflowStore) Update(_ context.Context, p sqlc.UpdateWorkflowParams
 		}
 		m.now = m.now.Add(time.Minute)
 		w.Name, w.Description, w.UpdatedBy = p.Name, p.Description, p.UpdatedBy
+		if p.Inputs != nil {
+			w.Inputs = p.Inputs
+		}
+		if p.Outputs != nil {
+			w.Outputs = p.Outputs
+		}
 		w.UpdatedAt = pgtype.Timestamptz{Time: m.now, Valid: true}
 		m.rows[i] = w
 		return w, nil
@@ -180,6 +274,8 @@ func newWorkflowRig(t *testing.T) *workflowRig {
 	reg(Register(r, op("cw", http.MethodPost, OrganizationWorkflowsPath, Create, http.StatusCreated), a.Create))
 	reg(Register(r, op("gw", http.MethodGet, OrganizationWorkflowPath, Read, 0), a.Get))
 	reg(Register(r, op("pw", http.MethodPatch, OrganizationWorkflowPath, Patch, 0), a.Patch))
+	reg(Register(r, op("ew", http.MethodGet, WorkflowExportPath, Read, 0), a.Export))
+	reg(Register(r, op("iw", http.MethodPost, OrganizationWorkflowImportPath, Create, http.StatusCreated), a.Import))
 	reg(Register(r, op("xw", http.MethodDelete, OrganizationWorkflowPath, Delete, 0), a.Delete))
 	rig.grant(rig.orgA, Read, Create, Patch, Delete)
 	rig.h = mustBuild(t, r, log)

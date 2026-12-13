@@ -23,13 +23,33 @@ type memEngineStore struct {
 	mu    sync.Mutex
 	runs  map[pgtype.UUID]*sqlc.WorkflowRun
 	steps map[pgtype.UUID][]sqlc.WorkflowRunStep
+	// beforeInsert, when set, runs inside the next InsertWorkflowRunStep with
+	// the lock held: a test seam for another engine writing a seq first.
+	beforeInsert func(sqlc.InsertWorkflowRunStepParams)
+	// rejectInserts makes every InsertWorkflowRunStep lose its seq (no row).
+	rejectInserts bool
+	// outbox holds the payloads of the approval notifications enqueued (IMM-3179).
+	outbox [][]byte
+	// beforeCancelStep, when set, runs inside CancelWorkflowRunStep with the
+	// lock held, before the row is looked at: a test seam for a step that ends
+	// on its own as a first join cancels it (IMM-3193).
+	beforeCancelStep func(id pgtype.UUID)
+	// beforeChild, when set, runs at the start of InsertChildWorkflowRun
+	// without the lock: a test seam for a child inserted late (IMM-3193).
+	beforeChild func(sqlc.InsertChildWorkflowRunParams)
+	// failChild, when set, runs after beforeChild; an error it returns is
+	// InsertChildWorkflowRun's, with no row made: a test seam for a crash
+	// right after a for-each's execution began (IMM-3241).
+	failChild func(sqlc.InsertChildWorkflowRunParams) error
 }
 
 func newMemEngineStore() *memEngineStore {
 	return &memEngineStore{runs: map[pgtype.UUID]*sqlc.WorkflowRun{}, steps: map[pgtype.UUID][]sqlc.WorkflowRunStep{}}
 }
 
-func isOpen(status string) bool { return status == RunPending || status == RunRunning }
+func isOpen(status string) bool {
+	return status == RunPending || status == RunRunning || status == RunWaiting
+}
 
 func (m *memEngineStore) ListOpenWorkflowRuns(context.Context) ([]sqlc.WorkflowRun, error) {
 	m.mu.Lock()
@@ -66,6 +86,7 @@ func (m *memEngineStore) CancelOpenWorkflowRunSteps(_ context.Context, id pgtype
 	for i := range m.steps[id] {
 		if isOpen(m.steps[id][i].Status) {
 			m.steps[id][i].Status = RunCancelled
+			m.steps[id][i].FinishedAt = memNow()
 		}
 	}
 	return nil
@@ -75,7 +96,7 @@ func (m *memEngineStore) FinishWorkflowRun(_ context.Context, a sqlc.FinishWorkf
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if r := m.runs[a.ID]; r != nil && isOpen(r.Status) {
-		r.Status, r.Error = a.Status, a.Error
+		r.Status, r.Error, r.Output = a.Status, a.Error, a.Output
 		r.FinishedAt = pgtype.Timestamptz{Time: time.Now(), Valid: true}
 		return 1, nil
 	}
@@ -104,6 +125,12 @@ func (m *memEngineStore) MarkWorkflowRunRunning(_ context.Context, id pgtype.UUI
 func (m *memEngineStore) InsertWorkflowRunStep(_ context.Context, a sqlc.InsertWorkflowRunStepParams) (sqlc.WorkflowRunStep, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.beforeInsert != nil {
+		m.beforeInsert(a)
+	}
+	if m.rejectInserts {
+		return sqlc.WorkflowRunStep{}, pgx.ErrNoRows
+	}
 	if r := m.runs[a.RunID]; r == nil || !isOpen(r.Status) {
 		return sqlc.WorkflowRunStep{}, pgx.ErrNoRows
 	}
@@ -112,7 +139,28 @@ func (m *memEngineStore) InsertWorkflowRunStep(_ context.Context, a sqlc.InsertW
 			return sqlc.WorkflowRunStep{}, pgx.ErrNoRows
 		}
 	}
-	row := sqlc.WorkflowRunStep{ID: a.ID, RunID: a.RunID, Seq: a.Seq, StepID: a.StepID, StepName: a.StepName, SessionID: a.SessionID, Status: RunRunning}
+	kind := a.StepKind
+	if kind == "" {
+		kind = kindPrompt
+	}
+	row := sqlc.WorkflowRunStep{ID: a.ID, RunID: a.RunID, Seq: a.Seq, StepID: a.StepID, StepName: a.StepName, SessionID: a.SessionID, Status: RunRunning, Branch: a.Branch, StepKind: kind, Scope: a.Scope}
+	m.steps[a.RunID] = append(m.steps[a.RunID], row)
+	return row, nil
+}
+
+func (m *memEngineStore) InsertSettledWorkflowRunStep(_ context.Context, a sqlc.InsertSettledWorkflowRunStepParams) (sqlc.WorkflowRunStep, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if r := m.runs[a.RunID]; r == nil || !isOpen(r.Status) {
+		return sqlc.WorkflowRunStep{}, pgx.ErrNoRows
+	}
+	for _, s := range m.steps[a.RunID] {
+		if s.Seq == a.Seq {
+			return sqlc.WorkflowRunStep{}, pgx.ErrNoRows
+		}
+	}
+	row := sqlc.WorkflowRunStep{ID: a.ID, RunID: a.RunID, Seq: a.Seq, StepID: a.StepID, StepName: a.StepName, Status: a.Status, Answer: a.Answer,
+		Output: a.Output, Error: a.Error, Branch: a.Branch, StepKind: a.StepKind, FinishedAt: memNow()}
 	m.steps[a.RunID] = append(m.steps[a.RunID], row)
 	return row, nil
 }
@@ -124,11 +172,94 @@ func (m *memEngineStore) FinishWorkflowRunStep(_ context.Context, a sqlc.FinishW
 		for i := range m.steps[run] {
 			if s := &m.steps[run][i]; s.ID == a.ID && isOpen(s.Status) {
 				s.Status, s.AnswerID, s.Answer, s.Output, s.Error = a.Status, a.AnswerID, a.Answer, a.Output, a.Error
+				s.FinishedAt = memNow()
 				return 1, nil
 			}
 		}
 	}
 	return 0, nil
+}
+
+// CancelWorkflowRunStep ends one open execution cancelled (IMM-3193).
+func (m *memEngineStore) CancelWorkflowRunStep(_ context.Context, id pgtype.UUID) (int64, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.beforeCancelStep != nil {
+		m.beforeCancelStep(id)
+	}
+	for run := range m.steps {
+		for i := range m.steps[run] {
+			if s := &m.steps[run][i]; s.ID == id && isOpen(s.Status) {
+				s.Status, s.FinishedAt = RunCancelled, memNow()
+				return 1, nil
+			}
+		}
+	}
+	return 0, nil
+}
+
+// ListChildWorkflowRunsOfStep is the child runs one execution started (IMM-3193).
+func (m *memEngineStore) ListChildWorkflowRunsOfStep(_ context.Context, exec pgtype.UUID) ([]pgtype.UUID, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []pgtype.UUID
+	for id, r := range m.runs {
+		if r.ParentStepExecutionID == exec {
+			out = append(out, id)
+		}
+	}
+	return out, nil
+}
+
+// SetWorkflowJoinOutput rewrites a finished join's output in its own run (IMM-3193).
+func (m *memEngineStore) SetWorkflowJoinOutput(_ context.Context, a sqlc.SetWorkflowJoinOutputParams) (int64, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for run := range m.steps {
+		for i := range m.steps[run] {
+			if s := &m.steps[run][i]; run == a.RunID && s.ID == a.ID && s.StepKind == kindJoin && s.Status == RunFinished {
+				s.Output = a.Output
+				return 1, nil
+			}
+		}
+	}
+	return 0, nil
+}
+
+// GetWorkflowRunStepScope is an execution's frozen outer scope (IMM-3221).
+func (m *memEngineStore) GetWorkflowRunStepScope(_ context.Context, id pgtype.UUID) ([]byte, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for run := range m.steps {
+		for _, s := range m.steps[run] {
+			if s.ID == id {
+				return s.Scope, nil
+			}
+		}
+	}
+	return nil, pgx.ErrNoRows
+}
+
+// memNow is a row's finished_at, as the SQL's now() sets it.
+func memNow() pgtype.Timestamptz {
+	return pgtype.Timestamptz{Time: time.Now(), Valid: true}
+}
+
+// WorkflowItemSizes is WorkflowOutputSize of each element (IMM-3240).
+func (m *memEngineStore) WorkflowItemSizes(ctx context.Context, b []byte) ([]int32, error) {
+	var items []json.RawMessage
+	if err := json.Unmarshal(b, &items); err != nil {
+		return nil, err
+	}
+	out := make([]int32, 0, len(items))
+	for _, it := range items {
+		n, err := m.WorkflowOutputSize(ctx, it)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, n)
+	}
+	return out, nil
 }
 
 func (m *memEngineStore) WorkflowOutputSize(_ context.Context, b []byte) (int32, error) {
@@ -151,6 +282,11 @@ type noticeSessions struct {
 	script       func(step string, n int) StepResult
 	calls        map[string]int
 	block        string
+	// blocked and launches serve the parallel tests: several steps held until
+	// the run ends, and every launch (its prompt) in order.
+	blocked  map[string]bool
+	launches []StepLaunch
+	stopped  []pgtype.UUID
 }
 
 func newNoticeSessions(script func(step string, n int) StepResult) *noticeSessions {
@@ -164,6 +300,7 @@ func (s *noticeSessions) StartStep(_ context.Context, l StepLaunch) error {
 	if s.started[l.SessionID] {
 		return nil
 	}
+	s.launches = append(s.launches, l)
 	s.started[l.SessionID] = true
 	s.streams[l.SessionID] = append(s.streams[l.SessionID], l.Notices...)
 	return nil
@@ -174,7 +311,7 @@ func (s *noticeSessions) AwaitStep(ctx context.Context, id pgtype.UUID) (StepRes
 	step := s.title[id]
 	s.calls[step]++
 	n := s.calls[step]
-	block := s.block == step
+	block := s.block == step || s.blocked[step]
 	s.mu.Unlock()
 	if block {
 		<-ctx.Done()
@@ -183,7 +320,12 @@ func (s *noticeSessions) AwaitStep(ctx context.Context, id pgtype.UUID) (StepRes
 	return s.script(step, n), nil
 }
 
-func (s *noticeSessions) StopStep(context.Context, pgtype.UUID) error { return nil }
+func (s *noticeSessions) StopStep(_ context.Context, id pgtype.UUID) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.stopped = append(s.stopped, id)
+	return nil
+}
 
 func (s *noticeSessions) NoticeStep(ctx context.Context, id pgtype.UUID, n SessionNotice) {
 	s.mu.Lock()
@@ -211,12 +353,14 @@ type noticeFix struct {
 	sess  *noticeSessions
 	eng   *WorkflowEngine
 	ctx   context.Context
+	// stop ends the engine's context without touching a row, as a restart does.
+	stop context.CancelFunc
 }
 
 func newNoticeFix(t *testing.T, script func(step string, n int) StepResult) *noticeFix {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
-	f := &noticeFix{t: t, store: newMemEngineStore(), sess: newNoticeSessions(script), ctx: ctx}
+	f := &noticeFix{t: t, store: newMemEngineStore(), sess: newNoticeSessions(script), ctx: ctx, stop: cancel}
 	f.eng = &WorkflowEngine{
 		q: f.store, steps: f.sess, log: zap.NewNop(), base: ctx, active: map[pgtype.UUID]context.CancelCauseFunc{}, noticed: map[pgtype.UUID]struct{}{},
 		may: func(context.Context, string, pgtype.UUID, Permission) bool { return true },

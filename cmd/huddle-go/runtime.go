@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"go.uber.org/zap"
+	"k8s.io/apimachinery/pkg/api/resource"
+	"k8s.io/apimachinery/pkg/util/validation"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 
@@ -81,6 +83,17 @@ func kubeDriver(client kubernetes.Interface, own string, cfg settings.Config, lo
 	if len(labels) == 0 {
 		return nil, errors.New("HUDDLE_RUNTIME_KUBERNETES_HUB_POD_LABELS is not set")
 	}
+	if errs := validation.IsValidLabelValue(cfg.KubeEnv); len(errs) > 0 {
+		return nil, fmt.Errorf("HUDDLE_RUNTIME_KUBERNETES_ENV %q is not a label value: %s", cfg.KubeEnv, strings.Join(errs, "; "))
+	}
+	if _, err := kube.ParsePreferredNodes(cfg.KubePreferredNodes); err != nil {
+		return nil, fmt.Errorf("HUDDLE_RUNTIME_KUBERNETES_PREFERRED_NODES: %w", err)
+	}
+	if q := cfg.KubeMemoryRequest; q != "" {
+		if v, err := resource.ParseQuantity(q); err != nil || v.Sign() <= 0 {
+			return nil, fmt.Errorf("HUDDLE_RUNTIME_KUBERNETES_MEMORY_REQUEST %q is not a positive quantity such as 3Gi", q)
+		}
+	}
 	if cfg.KubeHubPort <= 0 || cfg.KubeHubPort > 65535 {
 		return nil, fmt.Errorf("HUDDLE_RUNTIME_KUBERNETES_HUB_PORT %d is not a port", cfg.KubeHubPort)
 	}
@@ -110,20 +123,23 @@ func kubeDriver(client kubernetes.Interface, own string, cfg settings.Config, lo
 	}
 	floor := splitList(cfg.KubeEgressFloorCIDRs)
 	vols, err := volumes.New(client, ns, volumes.Config{
-		Files:               volumes.Volume{StorageClass: cfg.FilesStorageClass, Size: cfg.FilesSize, AccessMode: cfg.FilesAccessMode},
-		Sessions:            volumes.Volume{StorageClass: cfg.SessionsStorageClass, Size: cfg.SessionsSize},
-		ClaudeAuth:          volumes.Volume{StorageClass: cfg.ClaudeAuthStorageClass},
-		ExtraStorageClasses: splitList(cfg.ExtraStorageClasses),
+		Files:      volumes.Volume{StorageClass: cfg.FilesStorageClass, Size: cfg.FilesSize, AccessMode: cfg.FilesAccessMode},
+		Sessions:   volumes.Volume{StorageClass: cfg.SessionsStorageClass, Size: cfg.SessionsSize, AccessMode: cfg.SessionsAccessMode},
+		ClaudeAuth: volumes.Volume{StorageClass: cfg.ClaudeAuthStorageClass},
 	})
 	if err != nil {
 		return nil, err
 	}
+	vols.SetBuiltin(resolveBuiltin)
 	d, err := kube.New(kube.Options{
 		Client:           client,
 		Namespace:        ns,
 		ImageRepo:        cfg.KubeImageRepo,
 		ImagePrefix:      cfg.KubeImagePrefix,
 		Volumes:          vols,
+		Env:              cfg.KubeEnv,
+		MemoryRequest:    cfg.KubeMemoryRequest,
+		PreferredNodes:   cfg.KubePreferredNodes,
 		Hub:              kube.HubPeer{Namespace: hubNS, PodLabels: labels, Port: int32(cfg.KubeHubPort)},
 		Providers:        providers,
 		PrivateProviders: priv,

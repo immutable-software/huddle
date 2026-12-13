@@ -23,6 +23,7 @@ import (
 	harnessv1 "github.com/andrewmyhre/huddle/harness/gen/harnessv1"
 	"github.com/andrewmyhre/huddle/harness/hub"
 	"github.com/andrewmyhre/huddle/harness/runtime"
+	"github.com/andrewmyhre/huddle/integrations"
 	"github.com/andrewmyhre/huddle/settings"
 	"github.com/andrewmyhre/huddle/skills"
 	"github.com/andrewmyhre/huddle/volumes"
@@ -119,6 +120,11 @@ const (
 	// errors say so in words, and the session ends failed unless it was
 	// between turns, as for any other exit.
 	SessionEndOutOfMemory = "out_of_memory"
+	// SessionEndInfraKilled: the cluster stopped the harness (the pod was
+	// evicted, OOM-killed, SIGKILLed or lost with its node) after it said
+	// Hello, and nothing of the agent's own made it fail (IMM-3202). The
+	// session ends interrupted, resumable by the next message.
+	SessionEndInfraKilled = "infra_killed"
 	// SessionEndNoHello: a first launch's harness did not say Hello
 	// within the Hello wait and was stopped; the session failed.
 	SessionEndNoHello = "no_hello"
@@ -781,6 +787,9 @@ type sessionRun struct {
 	// cloneList are the repositories the launch asked the harness to clone
 	// (IMM-3052), for the notice when its Hello does not say it clones.
 	cloneList []RepoClone
+	// mountList are the project volumes the run's pod mounts (IMM-3182),
+	// stored as volume_mount events at the run's first Hello.
+	mountList []integrations.Mount
 	// heldRules are the project rules the harness last took (IMM-2580), under rulesMu.
 	heldRules []storedRule
 	rulesMu   sync.Mutex
@@ -1242,6 +1251,8 @@ func (c *sessionRunner) launchSession(row sqlc.Session, p labPlan, first string,
 	// The scoped GitHub token (IMM-3004), after the project's secrets so its
 	// names win, and redacted and scrubbed like one.
 	ghNames, ghValues := p.github.apply(env)
+	// The project's volume mounts, for the harness's system prompt (IMM-3182).
+	applyVolumeMounts(env, p.mounts)
 	names, values := projectSecretsDelivered(p.projectEnv, env)
 	names, values = append(names, ghNames...), append(values, ghValues...)
 	if len(names) > 0 {
@@ -1393,6 +1404,7 @@ func (c *sessionRunner) launchSession(row sqlc.Session, p labPlan, first string,
 		integ:          integrationInputsOf(p),
 		cloneRoots:     cloneRootsOf(p.github.clones),
 		cloneList:      p.github.clones,
+		mountList:      p.mounts,
 		factsDoc:       launchDoc,
 		mcpOwner:       p.mcpOwner,
 		subscription:   p.subscription, subscriptionOwner: p.subscriptionOwner,
@@ -1959,6 +1971,9 @@ func (r *sessionRun) drive(base context.Context, launcher LabLauncher) string {
 			if n := repoClonesUnsupportedNotice(r.cloneList, m.GetHello()); n != nil {
 				r.notice(*n)
 			}
+			// The pod is up with its volumes: list them at the start of
+			// the session (IMM-3182), once per run like the clones.
+			r.recordVolumeMounts()
 			helloed, helloWait = true, nil
 			_ = pump()
 		}
@@ -2289,7 +2304,12 @@ func (r *sessionRun) drive(base context.Context, launcher LabLauncher) string {
 		// must be able to learn it ran out of memory (IMM-2619).
 		r.mu.Lock()
 		r.endReason = SessionEndOutOfMemory
-		r.counter.addError(r.scrub.text(outOfMemoryText))
+		text := outOfMemoryText
+		if helloed && !r.fatal && !r.userStopped && !r.singleReply {
+			// It will end interrupted (IMM-3202): say a message resumes it.
+			text = outOfMemoryResumableText
+		}
+		r.counter.addError(r.scrub.text(text))
 		r.mu.Unlock()
 		r.log.Warn("session harness ran out of memory", zap.String("image", r.spec.Image), zap.Error(e))
 	}
@@ -2328,6 +2348,17 @@ func (r *sessionRun) drive(base context.Context, launcher LabLauncher) string {
 		return SessionInterrupted
 	case r.userStopped:
 		return SessionStopped
+	case helloed && !r.fatal && runtime.IsInfraKilled(exitErrOf(sess)):
+		// The cluster killed the harness (IMM-3202), mid-turn or between
+		// turns: the transcript is intact, so it is resumable like a
+		// server restart. The message that was open stays unanswered.
+		r.endedLocked(SessionEndInfraKilled)
+		text := infraKilledText
+		if runtime.IsOutOfMemory(exitErrOf(sess)) {
+			text = outOfMemoryResumableText
+		}
+		r.noticeLocked(SessionNotice{Code: NoticeInfraKilled, Text: text})
+		return SessionInterrupted
 	case !helloed && !interrupted && !r.fatal && r.resumedFrom != "":
 		// A resume whose harness never said Hello: the agent saw nothing.
 		return r.resumedFrom
@@ -2947,17 +2978,30 @@ func (r *sessionRun) sendTaken(ctx context.Context, req labPromptReq) (labPrompt
 	}
 }
 
+// NoticeInfraKilled is the notice of a session whose harness the cluster
+// stopped (IMM-3202).
+const NoticeInfraKilled = "infra_killed"
+
+const outOfMemoryResumableText = "The agent ran out of memory (the container was killed at its memory limit). Nothing was lost: send a message to resume it. If it keeps happening, the harness image's memory limit needs raising."
+
+const infraKilledText = "The agent was stopped by the cluster (it ran out of memory or its node evicted it). Nothing was lost: send a message to resume it."
+
 // notice queues a server notice for storage as the session's next
 // event (kind "notice", SessionNotice), and logs it.
 func (r *sessionRun) notice(n SessionNotice) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.noticeLocked(n)
+}
+
+// noticeLocked is notice with r.mu held.
+func (r *sessionRun) noticeLocked(n SessionNotice) {
 	body, err := json.Marshal(map[string]SessionNotice{"notice": n})
 	if err != nil {
 		return
 	}
 	r.log.Warn("session: "+n.Text, zap.String("notice", n.Code))
 	now := r.c.now()
-	r.mu.Lock()
-	defer r.mu.Unlock()
 	r.seq++
 	r.pending = append(r.pending, sessionEvent{seq: r.seq, receivedAt: now, kind: noticeEventKind, event: body})
 }

@@ -97,6 +97,7 @@ type InstallIntegration struct {
 	UpdatedBy         string
 	CreatedAt         pgtype.Timestamptz
 	UpdatedAt         pgtype.Timestamptz
+	Source            string
 }
 
 type InstallPermissionRule struct {
@@ -838,22 +839,31 @@ type Workflow struct {
 	CreatedAt      pgtype.Timestamptz
 	UpdatedAt      pgtype.Timestamptz
 	Inputs         []byte
+	Outputs        []byte
 }
 
 type WorkflowRun struct {
-	ID           pgtype.UUID
-	ProjectID    pgtype.UUID
-	WorkflowID   pgtype.UUID
-	WorkflowName string
-	Status       string
-	Inputs       []byte
-	Snapshot     []byte
-	Error        string
-	StartedBy    string
-	CancelledBy  string
-	CreatedAt    pgtype.Timestamptz
-	UpdatedAt    pgtype.Timestamptz
-	FinishedAt   pgtype.Timestamptz
+	ID                    pgtype.UUID
+	ProjectID             pgtype.UUID
+	WorkflowID            pgtype.UUID
+	WorkflowName          string
+	Status                string
+	Inputs                []byte
+	Snapshot              []byte
+	Error                 string
+	StartedBy             string
+	CancelledBy           string
+	CreatedAt             pgtype.Timestamptz
+	UpdatedAt             pgtype.Timestamptz
+	FinishedAt            pgtype.Timestamptz
+	ParentRunID           pgtype.UUID
+	ParentStepExecutionID pgtype.UUID
+	RootRunID             pgtype.UUID
+	Depth                 int32
+	ItemIndex             pgtype.Int4
+	Output                []byte
+	Item                  []byte
+	PermissionMode        pgtype.Text
 }
 
 type WorkflowRunStep struct {
@@ -871,25 +881,52 @@ type WorkflowRunStep struct {
 	CreatedAt  pgtype.Timestamptz
 	StartedAt  pgtype.Timestamptz
 	FinishedAt pgtype.Timestamptz
+	Branch     string
+	StepKind   string
+	Request    []byte
+	AnsweredBy string
+	AnsweredAt pgtype.Timestamptz
+	Scope      []byte
+}
+
+type WorkflowSection struct {
+	ID          pgtype.UUID
+	WorkflowID  pgtype.UUID
+	Name        string
+	Color       string
+	FirstStepID pgtype.UUID
+	CreatedAt   pgtype.Timestamptz
+	UpdatedAt   pgtype.Timestamptz
 }
 
 type WorkflowStep struct {
-	ID            pgtype.UUID
-	WorkflowID    pgtype.UUID
-	Name          string
-	Prompt        string
-	SkillName     string
-	Position      int32
-	CreatedBy     string
-	UpdatedBy     string
-	CreatedAt     pgtype.Timestamptz
-	UpdatedAt     pgtype.Timestamptz
-	CanvasX       pgtype.Float8
-	CanvasY       pgtype.Float8
-	ProfileName   string
-	MemoryLimit   pgtype.Text
-	MemoryRequest pgtype.Text
-	CpuLimit      pgtype.Text
+	ID             pgtype.UUID
+	WorkflowID     pgtype.UUID
+	Name           string
+	Prompt         string
+	SkillName      string
+	Position       int32
+	CreatedBy      string
+	UpdatedBy      string
+	CreatedAt      pgtype.Timestamptz
+	UpdatedAt      pgtype.Timestamptz
+	CanvasX        pgtype.Float8
+	CanvasY        pgtype.Float8
+	ProfileName    string
+	MemoryLimit    pgtype.Text
+	MemoryRequest  pgtype.Text
+	CpuLimit       pgtype.Text
+	Kind           string
+	CallWorkflowID pgtype.UUID
+	InputMap       []byte
+	ListPath       string
+	Concurrency    int16
+	OutputFields   []byte
+	GroupID        pgtype.UUID
+	ShowOutputs    []byte
+	JoinRule       string
+	ParentStepID   pgtype.UUID
+	Yield          bool
 }
 
 type WorkflowStepAnswer struct {
@@ -898,6 +935,17 @@ type WorkflowStepAnswer struct {
 	Label     string
 	Position  int32
 	Condition string
+}
+
+type WorkflowStepGroup struct {
+	ID         pgtype.UUID
+	WorkflowID pgtype.UUID
+	Label      string
+	Color      string
+	CreatedBy  string
+	UpdatedBy  string
+	CreatedAt  pgtype.Timestamptz
+	UpdatedAt  pgtype.Timestamptz
 }
 
 type WorkflowStepLink struct {

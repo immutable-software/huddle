@@ -22,6 +22,7 @@ import (
 	"github.com/andrewmyhre/huddle/integrations"
 	emailkind "github.com/andrewmyhre/huddle/integrations/email"
 	"github.com/andrewmyhre/huddle/integrations/github"
+	intvolumes "github.com/andrewmyhre/huddle/integrations/volumes"
 	huddlemail "github.com/andrewmyhre/huddle/mail"
 	"github.com/andrewmyhre/huddle/mcpclient"
 	"github.com/andrewmyhre/huddle/roles"
@@ -171,6 +172,19 @@ func coreSetting(fs *pflag.FlagSet, flag, key string) string {
 	return strings.TrimSpace(os.Getenv(settings.Env(key)))
 }
 
+// retiredExtraStorageClassesEnv is the allow-list of project volume classes
+// that IMM-3283 retired: the offer is now the cluster's classes, admitted by
+// the platform and listed in the global Volumes classes.
+const retiredExtraStorageClassesEnv = "HUDDLE_VOLUMES_EXTRA_STORAGE_CLASSES"
+
+// warnRetiredExtraStorageClasses logs one warning when the retired variable is
+// still set; its value is ignored.
+func warnRetiredExtraStorageClasses(log *zap.Logger) {
+	if _, ok := os.LookupEnv(retiredExtraStorageClassesEnv); ok {
+		log.Warn(retiredExtraStorageClassesEnv + " is retired and ignored: project volume classes are the cluster's classes that the platform admits and the global Volumes classes list (Settings, Integrations, Volumes)")
+	}
+}
+
 // checkStartup refuses the settings that need a database when there is none,
 // and a credentials key that does not decode when there is one. It returns
 // the box the key opens, nil without a database.
@@ -247,6 +261,8 @@ func specDeps(cd app.Deps) deps {
 		projectFiles:             server.NewProjectFilesAPI(nil, nil),
 		users:                    server.NewUserAPI(nil, nil, nil, nil),
 		adminUsers:               server.NewAdminUserAPI(nil, nil, nil, nil),
+		adminVolumeClasses:       server.NewAdminVolumeClassesAPI(nil, nil),
+		storage:                  server.NewStorageAPI(nil, nil, nil),
 		directory:                server.NewDirectoryAPI(nil, nil),
 		filesWrite:               server.NewFilesWriteAPI(nil, nil),
 	}
@@ -297,6 +313,7 @@ func (w *wiring) buildServing(cd app.Deps) error {
 	}
 	w.cfg = cfg
 	log := cd.Log
+	warnRetiredExtraStorageClasses(log)
 	hasDB := cd.Pool != nil
 	box, err := checkStartup(cfg, hasDB)
 	if err != nil {
@@ -311,10 +328,9 @@ func (w *wiring) buildServing(cd app.Deps) error {
 	if cfg.VolumesEnabled {
 		k, err := newProvisioner(volumes.Config{
 			Files:    volumes.Volume{StorageClass: cfg.FilesStorageClass, Size: cfg.FilesSize, AccessMode: cfg.FilesAccessMode},
-			Sessions: volumes.Volume{StorageClass: cfg.SessionsStorageClass, Size: cfg.SessionsSize},
+			Sessions: volumes.Volume{StorageClass: cfg.SessionsStorageClass, Size: cfg.SessionsSize, AccessMode: cfg.SessionsAccessMode},
 			// A Claude subscription's auth volume (IMM-2956).
-			ClaudeAuth:          volumes.Volume{StorageClass: cfg.ClaudeAuthStorageClass},
-			ExtraStorageClasses: splitList(cfg.ExtraStorageClasses),
+			ClaudeAuth: volumes.Volume{StorageClass: cfg.ClaudeAuthStorageClass},
 			// Harness pods can only mount claims in their own namespace.
 			Namespace: cfg.AgentsNamespace,
 		})
@@ -322,6 +338,9 @@ func (w *wiring) buildServing(cd app.Deps) error {
 			return fmt.Errorf("HUDDLE_VOLUMES_ENABLED is true: %w", err)
 		}
 		vols = k
+		if b, ok := vols.(builtinSetter); ok {
+			b.SetBuiltin(resolveBuiltin)
+		}
 		// A class that retains its volumes would leave a deleted
 		// subscription's credential on disk (IMM-2956): refuse it. A class
 		// that cannot be read or does not exist is only warned about, so a
@@ -339,7 +358,7 @@ func (w *wiring) buildServing(cd app.Deps) error {
 		}
 		log.Info("project volumes are enabled",
 			zap.String("files_storage_class", cfg.FilesStorageClass), zap.String("files_access_mode", cfg.FilesAccessMode), zap.String("files_size", cfg.FilesSize),
-			zap.String("sessions_storage_class", cfg.SessionsStorageClass), zap.String("sessions_size", cfg.SessionsSize))
+			zap.String("sessions_storage_class", cfg.SessionsStorageClass), zap.String("sessions_access_mode", cfg.SessionsAccessMode), zap.String("sessions_size", cfg.SessionsSize))
 	} else if hasDB {
 		log.Warn("project volumes are disabled: HUDDLE_VOLUMES_ENABLED is not true, so projects get no storage")
 	}
@@ -512,7 +531,7 @@ func (w *wiring) buildStores(d *deps, cd app.Deps, cfg settings.Config, box *sec
 	// The engine (IMM-3035) executes the runs; hub.go begins it once sessions run.
 	stepRunner := server.NewSessionStepRunner(d.sessionAPI, pool)
 	d.workflowEngine = server.NewWorkflowEngine(pool, stepRunner, stepRunner.MayHold, log)
-	d.workflowRuns = server.NewWorkflowRunAPI(pool, log).WithRunner(d.workflowEngine)
+	d.workflowRuns = server.NewWorkflowRunAPI(pool, log).WithRunner(d.workflowEngine).WithPermissionCheck(stepRunner.MayHold)
 	d.tierRules = server.NewTierPermissionRuleAPI(pool, log).WithRuleDelivery(d.sessionAPI)
 	d.tierPermissionMode = server.NewTierPermissionModeAPI(pool, log)
 	d.projectHuddleMail = server.NewProjectHuddleMailAPI(pool, log).WithRulesChanged(d.sessionAPI.RevokeRules)
@@ -571,6 +590,17 @@ func (w *wiring) buildStores(d *deps, cd app.Deps, cfg settings.Config, box *sec
 	if err != nil {
 		return fmt.Errorf("integration kinds: %w", err)
 	}
+	// IMM-3146: the platform says which storage classes its claim policy
+	// admits; the volumes kind refuses a save naming any other, and the
+	// admin's class list marks them. Outside a cluster nothing is checked.
+	if vk, err := integrationKinds.Get(intvolumes.Kind); err == nil {
+		if k, ok := vk.(*intvolumes.Integration); ok {
+			if client, own, cerr := inCluster(); cerr == nil {
+				k.SetAdmission(newPlatformAdmission(client, own))
+			}
+			d.adminVolumeClasses = server.NewAdminVolumeClassesAPI(volumeClassCatalog{k: k}, log)
+		}
+	}
 	d.integrationEvents = server.NewIntegrationEventsAPI(integrationKinds, q, nil, log)
 	// Every launch and resume mounts what the kinds that implement
 	// SessionMounter say the project has (IMM-3030); with no host, as the
@@ -578,6 +608,15 @@ func (w *wiring) buildStores(d *deps, cd app.Deps, cfg settings.Config, box *sec
 	d.sessionAPI.WithSessionMounters(integrationKinds, nil)
 	// session.md lists the integrations the launch has (IMM-3054).
 	d.sessionAPI.WithSessionIntegrations(server.NewSessionIntegrations(integrationKinds, q, log).WithGlobal(func() *integrations.GlobalConfig { return integrationGlobal }))
+	// The read-only storage view (IMM-3153).
+	if si, ok := vols.(volumes.StorageInspector); ok {
+		if w, ok := vols.(interface{ SetWarn(func(string, error)) }); ok {
+			w.SetWarn(func(vol string, err error) {
+				log.Warn("storage view: read volume failed", zap.String("volume", vol), zap.Error(err))
+			})
+		}
+		d.storage = server.NewStorageAPI(si, q, log)
+	}
 	// A session's repository workspace claim goes with the session (IMM-3041).
 	if r, ok := vols.(volumes.SessionRepoRemover); ok {
 		d.sessionAPI.WithRepoWorkspaces(r)
@@ -615,7 +654,7 @@ func (w *wiring) buildStores(d *deps, cd app.Deps, cfg settings.Config, box *sec
 	for _, problem := range integrationGlobal.Problems() {
 		log.Warn("integration global config refused", zap.String("problem", problem))
 	}
-	d.organizationIntegrations = server.NewOrganizationIntegrationsAPI(pool, box, integrationKinds, log).WithGlobal(integrationGlobal)
+	d.organizationIntegrations = server.NewOrganizationIntegrationsAPI(pool, box, integrationKinds, log).WithGlobal(integrationGlobal).WithAuthorizer(d.authorizer)
 	// The GitHub App install flow (IMM-2981) binds an installation to an
 	// organization; it reads the deployment's App from the github kind.
 	if i, err := integrationKinds.Get(integrations.KindGitHub); err == nil {
@@ -627,6 +666,9 @@ func (w *wiring) buildStores(d *deps, cd app.Deps, cfg settings.Config, box *sec
 	// sealed, loaded here and live on every save. The environment still wins.
 	d.installIntegrations = server.NewInstallIntegrationsAPI(pool, box, integrationKinds, integrationGlobal, cfg.PublicURL, log)
 	d.installIntegrations.Load(context.Background())
+	// The sessions and repository workspace settings are the Volumes kind's
+	// builtin (IMM-3151), seeded from the environment when it has none.
+	startBuiltinVolumes(context.Background(), cfg, integrationKinds, d.installIntegrations, log)
 	// The project links (IMM-2999) read the same registry.
 	d.projectIntegrations = server.NewProjectIntegrationsAPI(pool, box, integrationKinds, log)
 	// A person's own connections to them (IMM-3002), sealed with the same key.

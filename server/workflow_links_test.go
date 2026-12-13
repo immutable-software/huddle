@@ -54,9 +54,20 @@ func (m *memStepStore) CreateLink(_ context.Context, in createLinkIn) (sqlc.Work
 		return sqlc.WorkflowStepLink{}, err
 	}
 	kept := m.links[:0:0]
+	var have []sqlc.WorkflowStepLink
 	for _, l := range m.links {
-		if !(l.FromStepID == in.From && l.AnswerID == in.Answer) {
+		if l.FromStepID == in.From && l.AnswerID == in.Answer {
+			have = append(have, l)
+			if in.Add {
+				kept = append(kept, l)
+			}
+		} else {
 			kept = append(kept, l)
+		}
+	}
+	if in.Add {
+		if err := checkAddLink(have, in.To); err != nil {
+			return sqlc.WorkflowStepLink{}, err
 		}
 	}
 	l := sqlc.WorkflowStepLink{ID: in.ID, WorkflowID: in.Workflow, FromStepID: in.From, AnswerID: in.Answer, ToStepID: in.To, CreatedBy: in.Actor}
@@ -459,7 +470,7 @@ func TestValidateGraph(t *testing.T) {
 			[]graphLink{{"a", "", "ghost"}}, "no_exit/a"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			if got := kindsOf(validateGraph(c.steps, c.links)); got != c.want {
+			if got := kindsOf(validateGraph(c.steps, c.links, nil)); got != c.want {
 				t.Errorf("warnings = %q, want %q", got, c.want)
 			}
 		})
@@ -468,15 +479,15 @@ func TestValidateGraph(t *testing.T) {
 
 func TestValidateGraphMessagesNameTheStep(t *testing.T) {
 	t.Parallel()
-	ps := validateGraph([]graphStep{step("a", "A"), step("b", "Lost")}, nil)
+	ps := validateGraph([]graphStep{step("a", "A"), step("b", "Lost")}, nil, nil)
 	if len(ps) != 1 || !strings.Contains(ps[0].Message, `"Lost"`) || !strings.Contains(ps[0].Message, "first step") || ps[0].StepID != "b" {
 		t.Errorf("unreachable message = %+v", ps)
 	}
-	ps = validateGraph([]graphStep{step("a", "Spin")}, []graphLink{{"a", "", "a"}})
+	ps = validateGraph([]graphStep{step("a", "Spin")}, []graphLink{{"a", "", "a"}}, nil)
 	if len(ps) != 1 || !strings.Contains(ps[0].Message, `"Spin"`) || !strings.Contains(ps[0].Message, "loop") || ps[0].StepID != "a" {
 		t.Errorf("no_exit message = %+v", ps)
 	}
-	if ps := validateGraph(nil, nil); len(ps) != 1 || !strings.Contains(ps[0].Message, "no steps") || ps[0].StepID != "" {
+	if ps := validateGraph(nil, nil, nil); len(ps) != 1 || !strings.Contains(ps[0].Message, "no steps") || ps[0].StepID != "" {
 		t.Errorf("no_steps message = %+v", ps)
 	}
 }

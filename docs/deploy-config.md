@@ -75,19 +75,23 @@ pipeline runs on, so for a rollback run it on the `main` commit of that version
 1. Create the `deploy` branch with the pin paths: it must exist before the
    homelab Applications are changed. It is created from the output of
    `scripts/bump-prod-pins.sh` at the versions prod runs (it holds nothing else).
-2. Generate a key with no passphrase and no use elsewhere:
-   `ssh-keygen -t ed25519 -N '' -C huddle-go-prod-pins -f deploy_key`.
-3. In the repository's *Settings, Deploy keys*, add `deploy_key.pub` with
-   *Allow write access*. A deploy key is scoped to this one repository.
-4. In Woodpecker, add the repo secret `huddle_go_deploy_key` with the contents of
-   `deploy_key`, event `manual` only (never `push` or `pull_request`), then delete
-   the local key files.
-5. Optional: protect `deploy` against force pushes and deletion. Do not require
+2. Use a GitHub App installed on the repository's owner with *Contents: read
+   and write* on this repository (the project's App works; a dedicated App with
+   only that permission, installed on this repository alone, is narrower).
+   The step asks GitHub for a token limited to this one repository and to
+   contents write, whatever else the App may do, and the token expires within
+   an hour. A write deploy key is not used: an organization on GitHub's free
+   plan cannot enable deploy keys.
+3. In Woodpecker, add three repo secrets, event `manual` only (never `push` or
+   `pull_request`): `huddle_go_pins_app_client_id` (the App's client ID),
+   `huddle_go_pins_app_installation_id` (its installation ID on the owner) and
+   `huddle_go_pins_app_key` (the App's private key, the whole PEM).
+4. Optional: protect `deploy` against force pushes and deletion. Do not require
    pull requests on it: the pipeline pushes directly.
 
-The deploy key can push to any branch of this repository, including `main` if
-`main` is not protected by a branch ruleset. Keep main's protection on and
-bypass-free for deploy keys; the step itself only ever pushes `HEAD:deploy`.
+The token can push to any branch of this repository, including `main` if
+`main` is not protected by a branch ruleset. Keep main's protection on, with
+no bypass for the App; the step itself only ever pushes `HEAD:deploy`.
 
 ## Deploy-time values
 
@@ -106,22 +110,42 @@ step runs on a PR).
 | secret | variable | read by | events |
 |---|---|---|---|
 | `huddle_go_registry` | `REGISTRY` (`HUDDLE_REGISTRY`) | `build-api`, `build-ui`, `build-harness-claude`, `build-harness-cli`, `build-files`, `publish-charts` | push |
-| `huddle_go_deploy_key` | `DEPLOY_KEY` | `bump-prod-pins` | manual |
+| `huddle_go_pins_app_client_id` | `PINS_APP_CLIENT_ID` | `bump-prod-pins` | manual |
+| `huddle_go_pins_app_installation_id` | `PINS_APP_INSTALLATION_ID` | `bump-prod-pins` | manual |
+| `huddle_go_pins_app_key` | `PINS_APP_KEY` | `bump-prod-pins` | manual |
 
 Every other secret the old deploy steps read is read by no step now and can be
 deleted in Woodpecker: `huddle_go_host_ip`, `huddle_go_node_cidrs`,
 `huddle_go_provider_ip`, `huddle_go_admin_sub`, `huddle_go_attachment_origins`,
-and the dev and prod deployer and files-deployer tokens. Without the registry
+the dev and prod deployer and files-deployer tokens, and `huddle_go_deploy_key`
+(the write deploy key `bump-prod-pins` used before the App token). Without the registry
 secret a build step stops with `REGISTRY is empty or the placeholder unset`.
 
 ## Session and project volume storage class (IMM-3134)
 
-Two settings choose the class of the volumes that hold session data:
+Two settings choose the class of the volumes that hold session data. **From IMM-3151 they are seed only:** the first start copies them into the Volumes integration's `builtin` settings (Settings, Integrations, Volumes), which then win; edit them there, no deploy needed. A change applies to claims made after it.
 
-- Project sessions claim: `api.volumes.sessionsStorageClass` (env `HUDDLE_VOLUMES_SESSIONS_STORAGE_CLASS`), default `longhorn`.
+- Project sessions claim: `api.volumes.sessionsStorageClass` (env `HUDDLE_VOLUMES_SESSIONS_STORAGE_CLASS`), default `longhorn`. Its access mode is `api.volumes.sessionsAccessMode` (env `HUDDLE_VOLUMES_SESSIONS_ACCESS_MODE`), default `ReadWriteMany` (Longhorn serves it through a share-manager pod over NFS, as it does the Claude auth volume), so a project's driver, coder and reviewer sessions can run on different nodes. `ReadWriteOnce` is allowed but attaches the volume to one node at a time.
 - Session repository workspace (`session-<uuid>-repos`): `api.volumes.repoWorkspaceClass` and `repoWorkspaceSize` (env `HUDDLE_REPO_WORKSPACE_CLASS`, `HUDDLE_REPO_WORKSPACE_SIZE`), defaults `longhorn` and `10Gi`. The GitHub integration's global config values `repo_workspace_class` and `repo_workspace_size` win when set.
+- Extra project volumes (`project-<uuid>-vol-<name>`): the classes a project may pick are the cluster's StorageClasses that the platform admits (`admittedStorageClasses`) and the global Volumes `classes` lists. `HUDDLE_VOLUMES_EXTRA_STORAGE_CLASSES` is retired and ignored with a startup warning.
 
-Class notes: `fast` is node-local (local-path) and pins every pod that mounts the volume to one node. `nfs` is a network class with reclaim policy Retain. `longhorn` is a network class with reclaim policy Delete, ReadWriteOnce, not node-pinned; it must exist in the cluster (it is also the class the agents admission policy allows). Existing volumes keep their class; only new claims (new projects, new sessions) get the new default.
+Agent pod labels (IMM-3203): every agent pod carries `huddle-go/type=agent` and, when the chart value `environment` is set (env `HUDDLE_RUNTIME_KUBERNETES_ENV`), `huddle-go/env=<environment>`, so `kubectl get pods -A -l huddle-go/type=agent,huddle-go/env=prod` finds an install's agents across namespaces. `charts/huddle/values-dev.yaml` and `values-prod.yaml` set `dev` and `prod` (the prod wrapper chart on the `deploy` branch is generated from the latter at the next release); unset leaves `huddle-go/env` off. It must be a valid label value (63 characters or fewer, alphanumerics, `-`, `_`, `.`); the API refuses to start otherwise. Only pods carry the labels, not the claims. A claude-login pod (a subscription sign-in, not an agent) carries `huddle-go/type=login` instead, plus `huddle-go/env`; its Secret and NetworkPolicy carry no `huddle-go/type`, so `-l huddle-go/type=agent` never matches a sign-in.
+
+Agent placement and memory (IMM-3205): agents grow to several GB, so on a mixed cluster they should sit on the large nodes. `api.agentPreferredNodes` (env `HUDDLE_RUNTIME_KUBERNETES_PREFERRED_NODES`) is a list of `key Operator v1,v2` terms separated by `;`, each a PREFERRED node affinity term of weight 100 on every agent and login pod (never required: with the large nodes down, agents still schedule on the rest). Dev and prod set `node.immutablesoftware.dev/class NotIn laptop`. `api.agentMemoryRequest` (env `HUDDLE_RUNTIME_KUBERNETES_MEMORY_REQUEST`) sets the memory request of every agent container (dev and prod: `3Gi`, limit unchanged at `2Gi` driver default or the image's own) and is a floor under a per-image request (the image's `memory_request` resource override, IMM-2619): an image asking for less gets the floor, one asking for more keeps it, and the request never exceeds the limit. The login pod takes the affinity but keeps the driver's 512Mi request. Both are checked at API startup. A per-image override stored as data (for example a prod image with `memory_request` 1Gi) is therefore lifted to the floor without editing it.
+
+Class notes: `fast` is node-local (local-path) and pins every pod that mounts the volume to one node. `nfs` is a network class with reclaim policy Retain. `longhorn` is a network class with reclaim policy Delete, not node-pinned (RWX through its share-manager); it must exist in the cluster (it is also the class the agents admission policy allows). Existing volumes keep their class and access mode (both are immutable on a claim); only new claims (new projects, new sessions) get the new default. The admission policies do not constrain the class or access mode of a sessions claim, so no platform chart change is needed for `ReadWriteMany` on `longhorn`.
+
+### Replacing existing node-pinned claims
+
+A project that was created before this change still has a `project-<uuid>-sessions` claim (and its sessions a `session-<uuid>-repos` claim) on the node-local class, so every session of it stays pinned to one node. Dev and prod data are disposable, so the claims are replaced, not migrated. With an admin kubeconfig:
+
+```sh
+KUBECONFIG=~/admin.conf scripts/owner/replace-node-pinned-sessions-claims.sh huddle-go-prod-agents
+```
+
+The script lists the `project-*-sessions` and `session-*-repos` claims whose StorageClass uses the `rancher.io/local-path` provisioner (read from the StorageClass, no name is hardcoded), skips any claim a pod mounts, shows the rest and asks before deleting. `-y` skips the question; with no terminal and no `-y` it prints the rerun command and exits nonzero. It touches no other claim. The next launch of each project or session recreates the claim on the configured class.
+
+A session whose claim is replaced loses its SDK transcript (the conversation messages in the database are kept) and resumes fresh. Stop running sessions first: a mounted claim is skipped, and the script can be run again.
 
 ## Harness CLI image (IMM-3086)
 

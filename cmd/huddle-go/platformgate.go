@@ -6,12 +6,16 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
+
+	intvolumes "github.com/andrewmyhre/huddle/integrations/volumes"
+	"github.com/andrewmyhre/huddle/server"
 )
 
 // IMM-3120: the app must not run ahead of the platform it needs. The
@@ -127,4 +131,89 @@ func refusePlatformTooOld(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, platformLookupTimeout)
 	defer cancel()
 	return checkPlatformVersion(ctx, client, own, min)
+}
+
+// platformAdmittedClassesKey is the huddle-go-platform ConfigMap key that lists
+// the storage classes the platform's claim policies admit (the platform cap:
+// sessions, repository workspaces and extra volumes), comma separated
+// (IMM-3152). platformVolumeClassesKey is its IMM-3146 name, still published
+// for one release and read when the new key is absent. A platform older than
+// both lacks them.
+const (
+	platformAdmittedClassesKey = "admittedStorageClasses"
+	platformVolumeClassesKey   = "projectVolumeClasses"
+)
+
+// platformAdmissionTTL is how long a read of the ConfigMap is reused, so a
+// picker that lists classes does not read it once per class.
+const platformAdmissionTTL = 30 * time.Second
+
+// platformAdmission reads the admitted project volume classes from the
+// platform ConfigMap. It satisfies the volumes kind's Admission.
+type platformAdmission struct {
+	client kubernetes.Interface
+	ns     string
+	now    func() time.Time
+
+	mu      sync.Mutex
+	at      time.Time
+	classes []string
+	known   bool
+}
+
+func newPlatformAdmission(client kubernetes.Interface, ns string) *platformAdmission {
+	return &platformAdmission{client: client, ns: ns, now: time.Now}
+}
+
+// AdmittedClasses returns the published list. A missing ConfigMap, a missing
+// key or a read the api may not make is an older platform: known is false and
+// the caller takes only longhorn as admitted. Any other error is returned.
+func (p *platformAdmission) AdmittedClasses(ctx context.Context) ([]string, bool, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if !p.at.IsZero() && p.now().Sub(p.at) < platformAdmissionTTL {
+		return p.classes, p.known, nil
+	}
+	cm, err := p.client.CoreV1().ConfigMaps(p.ns).Get(ctx, platformConfigMap, metav1.GetOptions{})
+	var classes []string
+	known := false
+	switch {
+	case apierrors.IsNotFound(err) || apierrors.IsForbidden(err):
+	case err != nil:
+		return nil, false, err
+	default:
+		raw, ok := cm.Data[platformAdmittedClassesKey]
+		if !ok {
+			raw, ok = cm.Data[platformVolumeClassesKey]
+		}
+		if ok {
+			known = true
+			for _, c := range strings.Split(raw, ",") {
+				if c = strings.TrimSpace(c); c != "" {
+					classes = append(classes, c)
+				}
+			}
+		}
+	}
+	if !known {
+		classes = []string{intvolumes.LegacyAdmitted}
+	}
+	p.at, p.classes, p.known = p.now(), classes, known
+	return classes, known, nil
+}
+
+// volumeClassCatalog adapts the volumes kind to the admin route.
+type volumeClassCatalog struct{ k *intvolumes.Integration }
+
+func (c volumeClassCatalog) StorageClasses(ctx context.Context) ([]server.AdminStorageClass, error) {
+	got, err := c.k.ClusterClasses(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]server.AdminStorageClass, 0, len(got))
+	for _, g := range got {
+		out = append(out, server.AdminStorageClass{Name: g.Name, Provisioner: g.Provisioner, ReclaimPolicy: g.ReclaimPolicy,
+			BindingMode: g.BindingMode, Default: g.Default, Admitted: g.Admitted, Reason: g.Reason})
+	}
+	return out, nil
 }

@@ -277,7 +277,10 @@ func TestOpenAPISpecPathsCarryThePrefix(t *testing.T) {
 		"/api/v1/orgs/{orgID}/workflow-step-options": true,
 		// An organization's workflows (IMM-2028).
 		"/api/v1/orgs/{orgID}/workflows": true, "/api/v1/orgs/{orgID}/workflows/{workflowID}": true,
+		// Export and import as YAML (IMM-3082).
+		"/api/v1/orgs/{orgID}/workflows/{workflowID}/export": true, "/api/v1/orgs/{orgID}/workflows/import": true,
 		// A workflow's steps (IMM-2029).
+		"/api/v1/orgs/{orgID}/workflows/{workflowID}/groups": true, "/api/v1/orgs/{orgID}/workflows/{workflowID}/groups/{groupID}": true,
 		"/api/v1/orgs/{orgID}/workflows/{workflowID}/links": true, "/api/v1/orgs/{orgID}/workflows/{workflowID}/links/{linkID}": true,
 		"/api/v1/orgs/{orgID}/workflows/{workflowID}/steps": true, "/api/v1/orgs/{orgID}/workflows/{workflowID}/steps/{stepID}": true,
 		"/api/v1/orgs/{orgID}/workflows/{workflowID}/steps/layout": true,
@@ -288,17 +291,21 @@ func TestOpenAPISpecPathsCarryThePrefix(t *testing.T) {
 		"/api/v1/orgs/{orgID}/integrations/github/install": true, "/api/v1/integrations/github/setup": true,
 		// The install tier of an integration's config and the GitHub App manifest flow (IMM-3040).
 		"/api/v1/admin/integrations": true, "/api/v1/admin/integrations/{kind}": true,
-		"/api/v1/admin/integrations/github/manifest": true, "/api/v1/admin/integrations/github/manifest/callback": true,
+		"/api/v1/admin/integrations/volumes/storage-classes": true, "/api/v1/admin/integrations/github/manifest": true, "/api/v1/admin/integrations/github/manifest/callback": true,
 		// A project's integration links (IMM-2999).
 		"/api/v1/projects/{projectID}/integrations": true, "/api/v1/projects/{projectID}/integrations/links/{linkID}": true,
 		"/api/v1/projects/{projectID}/integrations/candidates/{kind}": true,
 		"/api/v1/projects/{projectID}/integrations/config/{kind}":     true,
 		"/api/v1/projects/{projectID}/integrations/volumes/classes":   true,
+		// A project's and a session's storage view (IMM-3153).
+		"/api/v1/projects/{projectID}/storage":                      true,
+		"/api/v1/projects/{projectID}/sessions/{sessionID}/storage": true,
 		// A project's workflow runs (IMM-3034).
-		"/api/v1/projects/{projectID}/workflows":                    true,
-		"/api/v1/projects/{projectID}/workflow-runs":                true,
-		"/api/v1/projects/{projectID}/workflow-runs/{runID}":        true,
-		"/api/v1/projects/{projectID}/workflow-runs/{runID}/cancel": true,
+		"/api/v1/projects/{projectID}/workflows":                                        true,
+		"/api/v1/projects/{projectID}/workflow-runs":                                    true,
+		"/api/v1/projects/{projectID}/workflow-runs/{runID}":                            true,
+		"/api/v1/projects/{projectID}/workflow-runs/{runID}/cancel":                     true,
+		"/api/v1/projects/{projectID}/workflow-runs/{runID}/steps/{executionID}/answer": true,
 		// Leave project (IMM-2764).
 		"/api/v1/projects/{projectID}/bindings/me": true,
 	}

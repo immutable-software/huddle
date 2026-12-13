@@ -36,6 +36,40 @@ type memStepStore struct {
 	touched map[pgtype.UUID]string
 	// links are the workflow step links (IMM-2030).
 	links []sqlc.WorkflowStepLink
+	// groups are the visual step groups (IMM-3170).
+	groups []sqlc.WorkflowStepGroup
+	// inputs are each workflow's declared inputs, for the variable rules (IMM-3233).
+	inputs map[pgtype.UUID][]WorkflowDeclaredInput
+	// sections are the workflow sections (IMM-3258), which a delete or a move
+	// into a body hands on or drops.
+	sections []sqlc.WorkflowSection
+}
+
+// reanchor applies sectionMoves for the step id leaving the top level, as
+// reanchorSections does in the transaction (IMM-3258). The caller holds mu.
+func (m *memStepStore) reanchor(wf, id pgtype.UUID) {
+	var mine []sqlc.WorkflowSection
+	for _, s := range m.sections {
+		if s.WorkflowID == wf {
+			mine = append(mine, s)
+		}
+	}
+	moves, drops := sectionMoves(mine, m.sorted(wf), func(x pgtype.UUID) bool { return x == id })
+	dropped := map[pgtype.UUID]bool{}
+	for _, d := range drops {
+		dropped[d] = true
+	}
+	kept := m.sections[:0:0]
+	for _, s := range m.sections {
+		if dropped[s.ID] {
+			continue
+		}
+		if to, ok := moves[s.ID]; ok {
+			s.FirstStepID = to
+		}
+		kept = append(kept, s)
+	}
+	m.sections = kept
 }
 
 func (m *memStepStore) GetOrganization(_ context.Context, id pgtype.UUID) (sqlc.Organization, error) {
@@ -117,10 +151,17 @@ func (m *memStepStore) Create(_ context.Context, in createStepIn) (stepRow, erro
 	if m.taken(in.Workflow, in.Name, pgtype.UUID{}) {
 		return stepRow{}, errStepNameTaken
 	}
+	if err := checkStepScope(m.sorted(in.Workflow), in.ID, in.Kind, in.CallWorkflow, in.Parent, pgtype.UUID{}, in.Yield); err != nil {
+		return stepRow{}, err
+	}
+	if err := checkStepVariables(m.sorted(in.Workflow), m.inputs[in.Workflow], in.ID, in.OutputFields, in.Yield); err != nil {
+		return stepRow{}, err
+	}
 	m.now = m.now.Add(time.Minute)
 	ts := pgtype.Timestamptz{Time: m.now, Valid: true}
-	s := stepRow{WorkflowStep: sqlc.WorkflowStep{ID: in.ID, WorkflowID: in.Workflow, Name: in.Name, Prompt: in.Prompt, SkillName: in.Skill,
-		Position: int32(len(m.sorted(in.Workflow))), CreatedBy: in.Actor, UpdatedBy: in.Actor, CreatedAt: ts, UpdatedAt: ts}}
+	s := stepRow{WorkflowStep: sqlc.WorkflowStep{ID: in.ID, WorkflowID: in.Workflow, Kind: in.Kind, Name: in.Name, Prompt: in.Prompt, SkillName: in.Skill,
+		CallWorkflowID: in.CallWorkflow, InputMap: inputMapJSON(in.InputMap), ListPath: in.ListPath, Concurrency: concurrencyOf(in.Concurrency), JoinRule: joinRuleOf(in.JoinRule), OutputFields: outputFieldsJSON(in.OutputFields),
+		ParentStepID: in.Parent, Yield: in.Yield, Position: int32(len(m.sorted(in.Workflow))), CreatedBy: in.Actor, UpdatedBy: in.Actor, CreatedAt: ts, UpdatedAt: ts}}
 	s.Answers = m.answers(s.ID, nil, in.Answers)
 	m.rows = append(m.rows, s)
 	m.touched[in.Workflow] = in.Actor
@@ -148,11 +189,29 @@ func (m *memStepStore) answers(step pgtype.UUID, have []sqlc.WorkflowStepAnswer,
 	return out
 }
 
-func (m *memStepStore) Update(_ context.Context, in changeStepIn) (stepRow, error) {
+func (m *memStepStore) Update(_ context.Context, in changeStepIn) (out stepRow, err error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if err := m.fail["Update"]; err != nil {
 		return stepRow{}, err
+	}
+	if in.ReplaceBody && m.flows[in.Workflow] == in.Organization {
+		if err := checkExpectBody(m.sorted(in.Workflow), in.ID, in.ExpectBody); err != nil {
+			return stepRow{}, err
+		}
+		// The body goes first, as dropBody does in the transaction, and comes
+		// back if the change is refused (IMM-3239).
+		rows, links := append([]stepRow(nil), m.rows...), append([]sqlc.WorkflowStepLink(nil), m.links...)
+		defer func() {
+			if err != nil {
+				m.rows, m.links = rows, links
+			}
+		}()
+		for _, r := range m.sorted(in.Workflow) {
+			if r.ParentStepID == in.ID {
+				m.remove(in.Workflow, r.ID)
+			}
+		}
 	}
 	for i, s := range m.rows {
 		if s.ID != in.ID || s.WorkflowID != in.Workflow || m.flows[s.WorkflowID] != in.Organization {
@@ -184,10 +243,37 @@ func (m *memStepStore) Update(_ context.Context, in changeStepIn) (stepRow, erro
 			}
 			s.Answers = m.answers(s.ID, s.Answers, in.Answers)
 		}
+		group, parent := s.GroupID, s.ParentStepID
+		if in.SetGroup {
+			if in.Group.Valid && !m.hasGroup(in.Workflow, in.Group) {
+				return stepRow{}, errGroupNotFound
+			}
+			group = in.Group
+		}
+		if in.SetParent {
+			parent = in.Parent
+		}
+		if err := checkStepScope(m.sorted(in.Workflow), in.ID, s.Kind, in.CallWorkflow, parent, group, in.Yield); err != nil {
+			return stepRow{}, err
+		}
+		if err := checkStepVariables(m.sorted(in.Workflow), m.inputs[in.Workflow], in.ID, in.OutputFields, in.Yield); err != nil {
+			return stepRow{}, err
+		}
+		moved := parent != s.ParentStepID
+		if !s.ParentStepID.Valid && parent.Valid {
+			m.reanchor(in.Workflow, in.ID)
+		}
+		s.GroupID, s.ParentStepID, s.Yield = group, parent, in.Yield
 		m.now = m.now.Add(time.Minute)
 		s.Name, s.Prompt, s.SkillName, s.UpdatedBy = in.Name, in.Prompt, in.Skill, in.Actor
+		s.CallWorkflowID, s.InputMap, s.ListPath, s.Concurrency = in.CallWorkflow, inputMapJSON(in.InputMap), in.ListPath, concurrencyOf(in.Concurrency)
+		s.JoinRule = joinRuleOf(in.JoinRule)
+		s.OutputFields = outputFieldsJSON(in.OutputFields)
 		s.UpdatedAt = pgtype.Timestamptz{Time: m.now, Valid: true}
 		m.rows[i] = s
+		if moved {
+			m.dropCrossingLinks(in.Workflow, in.ID)
+		}
 		for pos, id := range order {
 			for j := range m.rows {
 				if m.rows[j].ID == id && m.rows[j].WorkflowID == in.Workflow {
@@ -203,6 +289,26 @@ func (m *memStepStore) Update(_ context.Context, in changeStepIn) (stepRow, erro
 		}
 	}
 	return stepRow{}, errStepNotFound
+}
+
+// dropCrossingLinks removes the step's links whose ends are now in different
+// scopes, as DeleteWorkflowStepLinksAcrossScopes does (IMM-3217). The caller
+// holds mu.
+func (m *memStepStore) dropCrossingLinks(wf, step pgtype.UUID) {
+	parent := map[pgtype.UUID]pgtype.UUID{}
+	for _, r := range m.rows {
+		if r.WorkflowID == wf {
+			parent[r.ID] = r.ParentStepID
+		}
+	}
+	kept := m.links[:0:0]
+	for _, l := range m.links {
+		if l.WorkflowID == wf && (l.FromStepID == step || l.ToStepID == step) && l.ToStepID.Valid && parent[l.FromStepID] != parent[l.ToStepID] {
+			continue
+		}
+		kept = append(kept, l)
+	}
+	m.links = kept
 }
 
 func (m *memStepStore) SetLayout(_ context.Context, org, wf pgtype.UUID, in []layoutIn) ([]stepRow, error) {
@@ -234,21 +340,52 @@ func (m *memStepStore) Delete(_ context.Context, org, wf, id pgtype.UUID, actor 
 	if err := m.fail["Delete"]; err != nil {
 		return err
 	}
-	for i, s := range m.rows {
+	for _, s := range m.rows {
 		if s.ID == id && s.WorkflowID == wf && m.flows[wf] == org {
-			m.rows = append(m.rows[:i], m.rows[i+1:]...)
-			for pos, r := range m.sorted(wf) {
-				for j := range m.rows {
-					if m.rows[j].ID == r.ID {
-						m.rows[j].Position = int32(pos)
-					}
-				}
-			}
+			m.reanchor(wf, id)
+			m.remove(wf, id)
 			m.touched[wf] = actor
 			return nil
 		}
 	}
 	return errStepNotFound
+}
+
+// remove deletes the step with its body and their links and closes the gaps
+// in the positions. The caller holds mu.
+func (m *memStepStore) remove(wf, id pgtype.UUID) {
+	// The body goes with its for-each, as the foreign key cascades
+	// (IMM-3217), and so do the links of every removed step.
+	gone := map[pgtype.UUID]bool{id: true}
+	for grew := true; grew; {
+		grew = false
+		for _, r := range m.rows {
+			if r.WorkflowID == wf && r.ParentStepID.Valid && gone[r.ParentStepID] && !gone[r.ID] {
+				gone[r.ID], grew = true, true
+			}
+		}
+	}
+	kept := m.rows[:0:0]
+	for _, r := range m.rows {
+		if !gone[r.ID] {
+			kept = append(kept, r)
+		}
+	}
+	m.rows = kept
+	links := m.links[:0:0]
+	for _, l := range m.links {
+		if !gone[l.FromStepID] && !(l.ToStepID.Valid && gone[l.ToStepID]) {
+			links = append(links, l)
+		}
+	}
+	m.links = links
+	for pos, r := range m.sorted(wf) {
+		for j := range m.rows {
+			if m.rows[j].ID == r.ID {
+				m.rows[j].Position = int32(pos)
+			}
+		}
+	}
 }
 
 type stepRig struct {
@@ -304,6 +441,10 @@ func newStepRig(t *testing.T) *stepRig {
 	linkOp := func(id, method, path string, perm Permission, status int) Operation {
 		return Operation{OperationID: id, Method: method, Path: path, Permission: perm, DefaultStatus: status}
 	}
+	reg(Register(r, op("lg", http.MethodGet, WorkflowGroupsPath, Read, 0), a.ListGroups))
+	reg(Register(r, op("cg", http.MethodPost, WorkflowGroupsPath, Create, http.StatusCreated), a.CreateGroup))
+	reg(Register(r, op("pg", http.MethodPatch, WorkflowGroupPath, Patch, 0), a.PatchGroup))
+	reg(Register(r, op("xg", http.MethodDelete, WorkflowGroupPath, Delete, 0), a.DeleteGroup))
 	reg(Register(r, linkOp("ll", http.MethodGet, WorkflowLinksPath, stepPerm(Read), 0), a.ListLinks))
 	reg(Register(r, linkOp("cl", http.MethodPost, WorkflowLinksPath, linkPerm(Create), http.StatusCreated), a.CreateLink))
 	reg(Register(r, linkOp("xl", http.MethodDelete, WorkflowLinkPath, linkPerm(Delete), 0), a.DeleteLink))

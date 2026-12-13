@@ -2,14 +2,17 @@ package volumes
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
 	storagev1 "k8s.io/api/storage/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/kubernetes/fake"
 	k8stesting "k8s.io/client-go/testing"
 
@@ -44,7 +47,7 @@ func newRig(t *testing.T, global map[string]any) *rig {
 			t.Fatal(err)
 		}
 	}
-	k, err := kv.New(c, "agents", kv.Config{ExtraStorageClasses: []string{"longhorn", "nfs", "ebs"}})
+	k, err := kv.New(c, "agents", kv.Config{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -514,10 +517,10 @@ func (d *deadlineProv) ProvisionExtra(ctx context.Context, p string, vs []kv.Ext
 	return d.ExtraProvisioner.ProvisionExtra(ctx, p, vs)
 }
 
-func (d *deadlineProv) StorageClasses(ctx context.Context) ([]kv.StorageClass, error) {
+func (d *deadlineProv) ClusterStorageClasses(ctx context.Context) ([]kv.StorageClass, error) {
 	_, ok := ctx.Deadline()
 	d.deadlines = append(d.deadlines, ok)
-	return d.ExtraProvisioner.StorageClasses(ctx)
+	return d.ExtraProvisioner.ClusterStorageClasses(ctx)
 }
 
 func TestClusterCallsHaveADeadline(t *testing.T) {
@@ -666,5 +669,265 @@ func TestOfferedClassesEmptyWhileOff(t *testing.T) {
 	r := newRig(t, map[string]any{"enabled": false, "org_cap": "50Gi", "classes": []any{map[string]any{"name": "longhorn", "largest": "20Gi"}}})
 	if got, err := r.k.OfferedClasses(context.Background()); err != nil || len(got) != 0 {
 		t.Errorf("classes while off = %v %v", got, err)
+	}
+}
+
+// fakeAdmission is the platform's published list.
+type fakeAdmission struct {
+	classes []string
+	known   bool
+	err     error
+}
+
+func (f fakeAdmission) AdmittedClasses(context.Context) ([]string, bool, error) {
+	return f.classes, f.known, f.err
+}
+
+// IMM-3146: a class the cluster has and the config allows, but the platform
+// policy does not admit, is refused at save with a 422 text naming it.
+func TestSaveRefusesAClassThePlatformDoesNotAdmit(t *testing.T) {
+	r := newRig(t, nil)
+	r.k.SetAdmission(fakeAdmission{classes: []string{"longhorn"}, known: true})
+	_, err := r.save(nil, volList(v("data", "1Gi", "nfs")))
+	refusal(t, err, `storage class "nfs" cannot be used`)
+	refusal(t, err, "admittedStorageClasses")
+	if r.claimExists(t, "data") {
+		t.Error("a refused save created a claim")
+	}
+	if _, err := r.save(nil, volList(v("data", "1Gi", "longhorn"))); err != nil {
+		t.Fatalf("an admitted class was refused: %v", err)
+	}
+	// Once the platform admits it, the same save goes through.
+	r.k.SetAdmission(fakeAdmission{classes: []string{"longhorn", "nfs"}, known: true})
+	if _, err := r.save(nil, volList(v("web", "1Gi", "nfs"))); err != nil {
+		t.Fatalf("a newly admitted class was refused: %v", err)
+	}
+}
+
+// An unpublished list (older platform) admits only longhorn and says so.
+func TestSaveWithAnUnpublishedAdmittedListTakesOnlyLonghorn(t *testing.T) {
+	r := newRig(t, nil)
+	r.k.SetAdmission(fakeAdmission{classes: []string{"longhorn"}, known: false})
+	_, err := r.save(nil, volList(v("data", "1Gi", "nfs")))
+	refusal(t, err, `storage class "nfs"`)
+	refusal(t, err, "does not publish its admitted storage classes")
+	refusal(t, err, "only longhorn")
+	if _, err := r.save(nil, volList(v("data", "1Gi", "longhorn"))); err != nil {
+		t.Fatalf("longhorn was refused: %v", err)
+	}
+}
+
+// A platform list that cannot be read admits only longhorn: a longhorn save
+// goes through, another class is a refusal, not a plain error.
+func TestSaveWhenTheAdmittedListCannotBeReadTakesOnlyLonghorn(t *testing.T) {
+	r, warns := offerRig(t, fakeAdmission{err: errors.New("boom")})
+	if _, err := r.save(nil, volList(v("data", "1Gi", "longhorn"))); err != nil {
+		t.Fatalf("longhorn was refused: %v", err)
+	}
+	_, err := r.save(nil, volList(v("web", "1Gi", "nfs")))
+	refusal(t, err, `storage class "nfs" cannot be used`)
+	if len(*warns) == 0 {
+		t.Error("no warning logged")
+	}
+}
+
+// A cluster default the platform does not admit is not a usable default.
+func TestSaveDefaultClassNotAdmittedIsRefused(t *testing.T) {
+	r, _ := offerRig(t, fakeAdmission{classes: []string{"nfs"}, known: true})
+	_, err := r.save(nil, volList(v("data", "1Gi", "default")))
+	refusal(t, err, "default storage class is not one of the allowed ones")
+}
+
+// Test() reports from the admitted classes, not the cluster's.
+func TestTestCountsOnlyAdmittedClasses(t *testing.T) {
+	r, _ := offerRig(t, fakeAdmission{classes: []string{"nfs"}, known: true})
+	res, err := r.k.Test(context.Background(), nil, integrations.Config{})
+	if err != nil || !res.OK || !strings.Contains(res.Message, "1 storage classes") {
+		t.Errorf("Test = %+v %v, want 1 class offered", res, err)
+	}
+	r, _ = offerRig(t, fakeAdmission{classes: []string{"ebs"}, known: true})
+	res, _ = r.k.Test(context.Background(), nil, integrations.Config{})
+	if res.OK {
+		t.Errorf("Test OK with no admitted class the config names: %+v", res)
+	}
+}
+
+func TestClusterClassesMarkAdmission(t *testing.T) {
+	r := newRig(t, nil)
+	r.k.SetAdmission(fakeAdmission{classes: []string{"longhorn"}, known: true})
+	got, err := r.k.ClusterClasses(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	by := map[string]ClusterClass{}
+	for _, c := range got {
+		by[c.Name] = c
+	}
+	if len(got) != 3 || got[0].Name != "ebs" || got[1].Name != "longhorn" || got[2].Name != "nfs" {
+		t.Fatalf("classes = %+v, want ebs, longhorn, nfs", got)
+	}
+	if lh := by["longhorn"]; !lh.Admitted || lh.Reason != "" || !lh.Default {
+		t.Errorf("longhorn = %+v, want admitted, no reason, default", lh)
+	}
+	if n := by["nfs"]; n.Admitted || !strings.Contains(n.Reason, `"nfs"`) || !strings.Contains(n.Reason, "admittedStorageClasses") {
+		t.Errorf("nfs = %+v, want not admitted with a reason naming the class and the value", n)
+	}
+	// Older platform: the reason says why only longhorn is admitted.
+	r.k.SetAdmission(fakeAdmission{classes: []string{"longhorn"}, known: false})
+	got, _ = r.k.ClusterClasses(context.Background())
+	for _, c := range got {
+		if c.Name == "nfs" && (c.Admitted || !strings.Contains(c.Reason, "does not publish")) {
+			t.Errorf("nfs on an older platform = %+v", c)
+		}
+	}
+}
+
+// Without an admission source (no cluster to ask) everything is admitted.
+func TestClusterClassesWithoutAdmissionAdmitAll(t *testing.T) {
+	r := newRig(t, nil)
+	got, err := r.k.ClusterClasses(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range got {
+		if !c.Admitted {
+			t.Errorf("%s not admitted with no admission source", c.Name)
+		}
+	}
+}
+
+// The contract with the UI (IMM-3147): the schema marks the class fields as
+// storage-classes pickers and the size fields carry examples.
+func TestSchemasCarryTheUIMarkers(t *testing.T) {
+	var g, p map[string]any
+	if err := json.Unmarshal((*Integration)(nil).Schema(integrations.LevelGlobal), &g); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal((*Integration)(nil).Schema(integrations.LevelProject), &p); err != nil {
+		t.Fatal(err)
+	}
+	prop := func(doc map[string]any, path ...string) map[string]any {
+		cur := doc
+		for _, k := range path {
+			if next, ok := cur["properties"].(map[string]any); ok {
+				cur, _ = next[k].(map[string]any)
+			} else if items, ok := cur["items"].(map[string]any); ok && k == "items" {
+				cur = items
+			}
+			if cur == nil {
+				t.Fatalf("no %v in the schema", path)
+			}
+		}
+		return cur
+	}
+	classes := prop(g, "classes")
+	itemProps := classes["items"].(map[string]any)["properties"].(map[string]any)
+	if itemProps["name"].(map[string]any)["x-options"] != "storage-classes" {
+		t.Error("global classes[].name lacks x-options storage-classes")
+	}
+	if ex, _ := itemProps["largest"].(map[string]any)["examples"].([]any); len(ex) != 1 || ex[0] != "50Gi" {
+		t.Errorf("global largest examples = %v, want [50Gi]", ex)
+	}
+	vols := prop(p, "volumes")["items"].(map[string]any)["properties"].(map[string]any)
+	if vols["class"].(map[string]any)["x-options"] != "storage-classes" {
+		t.Error("project volumes[].class lacks x-options storage-classes")
+	}
+	if ex, _ := vols["size"].(map[string]any)["examples"].([]any); len(ex) != 1 || ex[0] != "10Gi" {
+		t.Errorf("project size examples = %v, want [10Gi]", ex)
+	}
+}
+
+// offerRig is the rig with an empty env allow-list (IMM-3282): the cluster's
+// own classes, not the allow-list, are what a project is offered from.
+func offerRig(t *testing.T, adm Admission) (*rig, *[]string) {
+	t.Helper()
+	r := newRig(t, nil)
+	k, err := kv.New(r.client, "agents", kv.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.k = New(k, r.k.global, nil)
+	var warns []string
+	r.k.OnWarning(func(m string) { warns = append(warns, m) })
+	if adm != nil {
+		r.k.SetAdmission(adm)
+	}
+	return r, &warns
+}
+
+func offerNames(t *testing.T, r *rig) []string {
+	t.Helper()
+	got, err := r.k.OfferedClasses(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, c := range got {
+		names = append(names, c.Name)
+	}
+	return names
+}
+
+// Cluster classes (longhorn, nfs, ebs) intersected with the admitted list and
+// the global config (longhorn, nfs) with the env allow-list empty.
+func TestOfferedClassesAreTheThreeWayIntersection(t *testing.T) {
+	r, _ := offerRig(t, fakeAdmission{classes: []string{"longhorn", "nfs", "ebs", "ghost"}, known: true})
+	if got := strings.Join(offerNames(t, r), ","); got != "longhorn,nfs" {
+		t.Errorf("offered = %s, want longhorn,nfs (ebs is not in the global config)", got)
+	}
+	r, _ = offerRig(t, fakeAdmission{classes: []string{"nfs", "ebs"}, known: true})
+	if got := strings.Join(offerNames(t, r), ","); got != "nfs" {
+		t.Errorf("offered = %s, want nfs (longhorn is not admitted)", got)
+	}
+	if _, err := r.save(nil, volList(v("data", "1Gi", "longhorn"))); err == nil {
+		t.Error("a non-admitted class was accepted on save")
+	}
+	if _, err := r.save(nil, volList(v("data", "1Gi", "nfs"))); err != nil {
+		t.Errorf("an admitted class was refused: %v", err)
+	}
+}
+
+func TestOfferedClassesWhenAdmissionCannotBeReadAreLonghornOnly(t *testing.T) {
+	r, warns := offerRig(t, fakeAdmission{err: errors.New("boom")})
+	if got := strings.Join(offerNames(t, r), ","); got != "longhorn" {
+		t.Errorf("offered = %s, want longhorn", got)
+	}
+	if len(*warns) == 0 || !strings.Contains((*warns)[0], "boom") {
+		t.Errorf("no warning naming the cause: %v", *warns)
+	}
+}
+
+// A role that may not list StorageClasses makes the offer an error, not a guess.
+func TestOfferedClassesWithAGetOnlyRoleIsAnError(t *testing.T) {
+	r := newRig(t, nil)
+	r.client.PrependReactor("list", "storageclasses", func(k8stesting.Action) (bool, runtime.Object, error) {
+		return true, nil, apierrors.NewForbidden(schema.GroupResource{Group: "storage.k8s.io", Resource: "storageclasses"}, "", errors.New("no list"))
+	})
+	r.k.SetAdmission(fakeAdmission{classes: []string{"longhorn", "nfs"}, known: true})
+	if got, err := r.k.offered(context.Background(), limits{classes: map[string]classCfg{"nfs": {}}}); err == nil {
+		t.Errorf("offered = %v, want an error", got)
+	}
+}
+
+// Where the API's role cannot list StorageClasses, a save that needs no class
+// still succeeds and one that adds a volume fails with the list error.
+func TestSaveWithoutListVerbOnlyFailsWhenAClassIsNeeded(t *testing.T) {
+	r := newRig(t, nil)
+	first, err := r.save(nil, volList(v("a", "1Gi", "longhorn")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.client.PrependReactor("list", "storageclasses", func(k8stesting.Action) (bool, runtime.Object, error) {
+		return true, nil, apierrors.NewForbidden(schema.GroupResource{Group: "storage.k8s.io", Resource: "storageclasses"}, "", errors.New("no list"))
+	})
+	if _, err := r.save(first, volList(v("a", "1Gi", "longhorn"))); err != nil {
+		t.Errorf("unchanged save = %v, want success", err)
+	}
+	if _, err := r.save(first, nil); err != nil {
+		t.Errorf("save removing a volume = %v, want success", err)
+	}
+	_, err = r.save(first, volList(v("a", "1Gi", "longhorn"), v("b", "1Gi", "longhorn")))
+	if err == nil || !strings.Contains(err.Error(), "list storage classes") {
+		t.Errorf("save adding a volume = %v, want the list error", err)
 	}
 }

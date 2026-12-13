@@ -80,6 +80,11 @@ const (
 	// (the mode the claims were made in before IMM-2422). It is immutable on
 	// a claim, so changing it needs each existing files claim deleted once.
 	FilesAccessModeKey = "volumes_files_access_mode"
+	// SessionsAccessModeKey is the sessions claim's access mode (IMM-3134):
+	// ReadWriteMany by default, so the sessions of one project can run on
+	// different nodes, or ReadWriteOnce. Immutable on a claim: changing it
+	// needs each existing sessions claim replaced once.
+	SessionsAccessModeKey = "volumes_sessions_access_mode"
 	// FilesSizeKey and SessionsSizeKey are the claims' sizes, as Kubernetes
 	// quantities (5Gi and 1Gi by default).
 	FilesSizeKey    = "volumes_files_size"
@@ -96,10 +101,6 @@ const (
 	// Delete: deleting a subscription must delete its credential. A class
 	// that retains volumes (nfs) is refused at startup.
 	ClaudeAuthStorageClassKey = "claude_auth_storage_class"
-	// ExtraStorageClassesKey is the allow-list of storage classes a project
-	// manager may pick for an extra project volume (IMM-3026), as
-	// class,class. Empty offers none.
-	ExtraStorageClassesKey = "volumes_extra_storage_classes"
 	// AgentsNamespaceKey is the namespace harness pods run in and, because
 	// a pod can only mount claims in its own namespace, the namespace the
 	// project claims are provisioned in. Empty is the API's own namespace.
@@ -141,6 +142,17 @@ const (
 	KubeHubNamespaceKey = "runtime_kubernetes_hub_namespace"
 	KubeHubPodLabelsKey = "runtime_kubernetes_hub_pod_labels"
 	KubeHubPortKey      = "runtime_kubernetes_hub_port"
+	// KubeEnvKey names this install (dev, prod) on every harness pod as
+	// huddle-go/env (IMM-3203), so pods can be filtered across the cluster.
+	// A label value; empty leaves the label off.
+	KubeEnvKey = "runtime_kubernetes_env"
+	// KubeMemoryRequestKey is the memory request of every harness container
+	// and a floor under an image's own (IMM-3205); empty keeps the driver
+	// default. KubePreferredNodesKey is the preferred node affinity of harness
+	// and login pods, terms `key NotIn v1,v2` separated by ";" (IMM-3205);
+	// empty sets none. Both are checked when the API starts.
+	KubeMemoryRequestKey  = "runtime_kubernetes_memory_request"
+	KubePreferredNodesKey = "runtime_kubernetes_preferred_nodes"
 	// HubListenAddrKey is where serve's HarnessHub gRPC server listens
 	// (DefaultHubListenAddr by default), on its own listener beside the
 	// HTTP one. HubAdvertiseAddrKey is the host:port each harness is told
@@ -308,8 +320,8 @@ var CoreKeys = []string{
 // AppKeys are the settings declared here, in declaration order.
 var AppKeys = []string{
 	SignupKey, CredentialsKeyKey, VolumesEnabledKey, FilesStorageClassKey, SessionsStorageClassKey,
-	FilesAccessModeKey, FilesSizeKey, SessionsSizeKey, RepoWorkspaceClassKey, RepoWorkspaceSizeKey, ClaudeAuthStorageClassKey, ExtraStorageClassesKey, AgentsNamespaceKey, RuntimeDriverKey, KubeImageRepoKey, KubeImagePrefixKey, KubeImageRegistrySchemeKey, KubeTypeImagesKey, KubeHarnessCLIImageKey,
-	KubeHubNamespaceKey, KubeHubPodLabelsKey, KubeHubPortKey, HubListenAddrKey, HubAdvertiseAddrKey,
+	FilesAccessModeKey, SessionsAccessModeKey, FilesSizeKey, SessionsSizeKey, RepoWorkspaceClassKey, RepoWorkspaceSizeKey, ClaudeAuthStorageClassKey, AgentsNamespaceKey, RuntimeDriverKey, KubeImageRepoKey, KubeImagePrefixKey, KubeImageRegistrySchemeKey, KubeTypeImagesKey, KubeHarnessCLIImageKey,
+	KubeHubNamespaceKey, KubeHubPodLabelsKey, KubeHubPortKey, KubeEnvKey, KubeMemoryRequestKey, KubePreferredNodesKey, HubListenAddrKey, HubAdvertiseAddrKey,
 	KubeProviderEgressKey, KubePrivateProviderEgressKey, KubeAPIServerEgressKey, KubeEgressFloorCIDRsKey, KubeStartDeadlineKey, KubeLaunchEgressKey,
 	KubeEgressDiscoveryKey, LabClaudeImageKey, LabClaudeCommandKey, PermissionTimeoutKey, SessionsChildRetentionKey, AttachmentOriginsKey,
 	AttachmentPrivateCIDRsKey, ProviderPrivateCIDRsKey, OrgProviderPrivateCIDRsKey, FilesBrokerURLKey, FilesTokenKey,
@@ -395,6 +407,9 @@ type Config struct {
 	// FilesAccessMode is the files claim's access mode: FilesAccessModeRWX
 	// or FilesAccessModeRWO.
 	FilesAccessMode string
+	// SessionsAccessMode is the sessions claim's access mode, the same two
+	// values.
+	SessionsAccessMode string
 	// CredentialsKey is the base64 key provider credentials are sealed
 	// with. Never log it.
 	CredentialsKey string
@@ -414,9 +429,6 @@ type Config struct {
 	// ClaudeAuthStorageClass is the class of a Claude subscription's auth
 	// volume (IMM-2956).
 	ClaudeAuthStorageClass string
-	// ExtraStorageClasses is the allow-list of classes for extra project
-	// volumes, as class,class.
-	ExtraStorageClasses string
 	// AgentsNamespace is where harness pods and project claims live; empty
 	// is the API's own namespace.
 	AgentsNamespace string
@@ -439,6 +451,12 @@ type Config struct {
 	KubeHubNamespace string
 	KubeHubPodLabels string
 	KubeHubPort      int
+	// KubeEnv is KubeEnvKey: the huddle-go/env pod label value, or empty.
+	KubeEnv string
+	// KubeMemoryRequest is KubeMemoryRequestKey, or empty.
+	KubeMemoryRequest string
+	// KubePreferredNodes is KubePreferredNodesKey, or empty.
+	KubePreferredNodes string
 	// HubListenAddr is where the hub gRPC server listens.
 	HubListenAddr string
 	// HubAdvertiseAddr is the hub dial target given to harnesses.
@@ -507,6 +525,7 @@ func Default() Config {
 		InviteEmailFrom:        DefaultInviteEmailFrom,
 		FilesStorageClass:      "nfs",
 		FilesAccessMode:        DefaultFilesAccessMode,
+		SessionsAccessMode:     DefaultFilesAccessMode,
 		FilesSize:              "5Gi",
 		SessionsSize:           "1Gi",
 		SessionsStorageClass:   "longhorn",
@@ -545,13 +564,13 @@ func (st *Set) Declare(i *app.Installer) error {
 		{VolumesEnabledKey, strconv.FormatBool(d.VolumesEnabled), "provision a files and a sessions PersistentVolumeClaim per project; needs in-cluster credentials (true or false)"},
 		{FilesStorageClassKey, d.FilesStorageClass, "storage class of a project's files claim (nfs by default, the RWX class)"},
 		{FilesAccessModeKey, d.FilesAccessMode, "access mode of a project's files claim: ReadWriteMany or ReadWriteOnce"},
-		{SessionsStorageClassKey, d.SessionsStorageClass, "storage class of a project's sessions claim; longhorn by default (a network class, not pinned to one node); empty is the cluster default"},
+		{SessionsAccessModeKey, d.SessionsAccessMode, "access mode of a project's sessions claim: ReadWriteMany (default, sessions of a project can run on different nodes) or ReadWriteOnce"},
+		{SessionsStorageClassKey, d.SessionsStorageClass, "storage class of a project's sessions claim; longhorn by default (a network class, not pinned to one node); must be a class in the platform's admittedStorageClasses, and empty (the cluster default) is refused at startup when volumes are enabled"},
 		{FilesSizeKey, d.FilesSize, "size of a project's files claim, as a Kubernetes quantity"},
 		{SessionsSizeKey, d.SessionsSize, "size of a project's sessions claim, as a Kubernetes quantity"},
-		{RepoWorkspaceClassKey, d.RepoWorkspaceClass, "default storage class of a session's repository workspace claim; longhorn by default; the GitHub integration's repo_workspace_class wins when set; empty is the cluster default"},
+		{RepoWorkspaceClassKey, d.RepoWorkspaceClass, "default storage class of a session's repository workspace claim; longhorn by default; the GitHub integration's repo_workspace_class wins when set; must be a class in the platform's admittedStorageClasses, and empty (the cluster default) is refused at startup when volumes are enabled"},
 		{RepoWorkspaceSizeKey, d.RepoWorkspaceSize, "default size of a session's repository workspace claim, as a Kubernetes quantity; the GitHub integration's repo_workspace_size wins when set"},
 		{ClaudeAuthStorageClassKey, d.ClaudeAuthStorageClass, "storage class of a Claude subscription's auth volume: longhorn by default (ReadWriteMany so any node mounts it; reclaim policy Delete, so deleting a subscription deletes its credential); a class that retains volumes is refused at startup"},
-		{ExtraStorageClassesKey, d.ExtraStorageClasses, "storage classes a project manager may pick for an extra project volume, as class,class; empty offers none"},
 		{AgentsNamespaceKey, d.AgentsNamespace, "namespace harness pods and project claims run in; empty is the API's own"},
 		{RuntimeDriverKey, d.RuntimeDriver, "harness runtime driver: local (a child process) or kubernetes (a pod per launch)"},
 		{KubeImageRepoKey, d.KubeImageRepo, "the only image repository the kubernetes driver runs harness images from"},
@@ -562,6 +581,9 @@ func (st *Set) Declare(i *app.Installer) error {
 		{KubeHubNamespaceKey, d.KubeHubNamespace, "namespace the hub runs in, for the harness NetworkPolicy; empty is the API's own"},
 		{KubeHubPodLabelsKey, d.KubeHubPodLabels, "labels of the hub's pods as k=v,k=v, for the harness NetworkPolicy"},
 		{KubeHubPortKey, strconv.Itoa(d.KubeHubPort), "TCP port of the hub, for the harness NetworkPolicy"},
+		{KubeEnvKey, d.KubeEnv, "install name (for example dev or prod) set as the huddle-go/env label on harness pods, a label value; empty leaves the label off"},
+		{KubeMemoryRequestKey, d.KubeMemoryRequest, "memory request of every harness container, a quantity such as 3Gi, also the floor under an image's own request; empty keeps the driver default"},
+		{KubePreferredNodesKey, d.KubePreferredNodes, "preferred (never required) node affinity of harness pods as `key NotIn v1,v2` terms separated by ;, operators In, NotIn, Exists, DoesNotExist; empty sets none"},
 		{HubListenAddrKey, d.HubListenAddr, "where the HarnessHub gRPC server listens"},
 		{HubAdvertiseAddrKey, d.HubAdvertiseAddr, "host:port harnesses dial the hub at; required with the kubernetes driver, empty is 127.0.0.1 on the listening port"},
 		{KubeProviderEgressKey, d.KubeProviderEgress, "provider endpoints a harness may reach, as cidr:port,cidr:port"},
@@ -633,13 +655,13 @@ func (st *Set) Load() (Config, error) {
 		CredentialsKey:            s.String(CredentialsKeyKey),
 		FilesStorageClass:         s.String(FilesStorageClassKey),
 		FilesAccessMode:           s.String(FilesAccessModeKey),
+		SessionsAccessMode:        s.String(SessionsAccessModeKey),
 		SessionsStorageClass:      s.String(SessionsStorageClassKey),
 		FilesSize:                 s.String(FilesSizeKey),
 		SessionsSize:              s.String(SessionsSizeKey),
 		RepoWorkspaceClass:        strings.TrimSpace(s.String(RepoWorkspaceClassKey)),
 		RepoWorkspaceSize:         strings.TrimSpace(s.String(RepoWorkspaceSizeKey)),
 		ClaudeAuthStorageClass:    s.String(ClaudeAuthStorageClassKey),
-		ExtraStorageClasses:       s.String(ExtraStorageClassesKey),
 		AgentsNamespace:           s.String(AgentsNamespaceKey),
 		RuntimeDriver:             strings.ToLower(s.String(RuntimeDriverKey)),
 		KubeImageRepo:             s.String(KubeImageRepoKey),
@@ -649,6 +671,9 @@ func (st *Set) Load() (Config, error) {
 		KubeHarnessCLIImage:       strings.TrimSpace(s.String(KubeHarnessCLIImageKey)),
 		KubeHubNamespace:          s.String(KubeHubNamespaceKey),
 		KubeHubPodLabels:          s.String(KubeHubPodLabelsKey),
+		KubeEnv:                   strings.TrimSpace(s.String(KubeEnvKey)),
+		KubeMemoryRequest:         strings.TrimSpace(s.String(KubeMemoryRequestKey)),
+		KubePreferredNodes:        strings.TrimSpace(s.String(KubePreferredNodesKey)),
 		HubListenAddr:             s.String(HubListenAddrKey),
 		HubAdvertiseAddr:          s.String(HubAdvertiseAddrKey),
 		KubeProviderEgress:        s.String(KubeProviderEgressKey),
@@ -769,12 +794,29 @@ func (cfg *Config) validate() error {
 	default:
 		return fmt.Errorf("load config: %s %q is not invite-only or open", Env(SignupKey), cfg.Signup)
 	}
+	// IMM-3152: the platform cap refuses a sessions or repository workspace
+	// claim with no class, so an empty class (the cluster default) would only
+	// fail later, at claim create, with an opaque Forbidden.
+	if cfg.VolumesEnabled {
+		for _, c := range []struct{ key, val string }{{SessionsStorageClassKey, cfg.SessionsStorageClass}, {RepoWorkspaceClassKey, cfg.RepoWorkspaceClass}} {
+			if strings.TrimSpace(c.val) == "" {
+				return fmt.Errorf("load config: %s must name a storage class: the platform's admission policy refuses a claim with no class, so set a class listed in the huddle-platform chart's admittedStorageClasses (default longhorn, nfs)", Env(c.key))
+			}
+		}
+	}
 	switch cfg.FilesAccessMode {
 	case "":
 		cfg.FilesAccessMode = DefaultFilesAccessMode
 	case FilesAccessModeRWX, FilesAccessModeRWO:
 	default:
 		return fmt.Errorf("load config: %s %q is not ReadWriteMany or ReadWriteOnce", Env(FilesAccessModeKey), cfg.FilesAccessMode)
+	}
+	switch cfg.SessionsAccessMode {
+	case "":
+		cfg.SessionsAccessMode = DefaultFilesAccessMode
+	case FilesAccessModeRWX, FilesAccessModeRWO:
+	default:
+		return fmt.Errorf("load config: %s %q is not ReadWriteMany or ReadWriteOnce", Env(SessionsAccessModeKey), cfg.SessionsAccessMode)
 	}
 	switch cfg.RuntimeDriver {
 	case "":

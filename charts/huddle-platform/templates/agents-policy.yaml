@@ -320,13 +320,16 @@ spec:
         (!has(object.spec.priorityClassName) || object.spec.priorityClassName == '') &&
         (!has(object.spec.nodeName) || object.spec.nodeName == '') &&
         (!has(object.spec.nodeSelector) || size(object.spec.nodeSelector) == 0) &&
-        !has(object.spec.affinity) &&
+        (!has(object.spec.affinity) || (
+          !has(object.spec.affinity.podAffinity) && !has(object.spec.affinity.podAntiAffinity) &&
+          (!has(object.spec.affinity.nodeAffinity) ||
+            !has(object.spec.affinity.nodeAffinity.requiredDuringSchedulingIgnoredDuringExecution)))) &&
         (!has(object.spec.runtimeClassName) || object.spec.runtimeClassName == '') &&
         (!has(object.spec.schedulerName) || object.spec.schedulerName == 'default-scheduler') &&
         (!has(object.spec.tolerations) || object.spec.tolerations.all(t,
           has(t.key) && t.key in ['node.kubernetes.io/not-ready', 'node.kubernetes.io/unreachable'] &&
           has(t.effect) && t.effect == 'NoExecute'))
-      message: a harness pod may not set its priority class, node, node selector, affinity, runtime class, scheduler or extra tolerations
+      message: a harness pod may not set its priority class, node, node selector, pod affinity, required node affinity (preferred node affinity is allowed, IMM-3205), runtime class, scheduler or extra tolerations
       reason: Forbidden
     # IMM-2461 (ADR 0002 D5): the pod's name is its launch's, so the one
     # Secret below is that launch's and no other.
@@ -394,12 +397,19 @@ spec:
     # A session's repository workspace (IMM-3041): session-<uuid>-repos.
     - name: repoClaim
       expression: "variables.claim.metadata.name.matches('^session-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}-repos$')"
-    # The storage classes a project volume may use (IMM-3027), a list here
-    # because the API's own account cannot be trusted to supply it. To allow
-    # another class, add it here, re-deploy this policy with the chart (README.md) and add it
-    # to HUDDLE_VOLUMES_EXTRA_STORAGE_CLASSES.
+    # A project's sessions claim (IMM-3152): project-<uuid>-sessions.
+    - name: sessionsClaim
+      expression: "variables.claim.metadata.name.matches('^project-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}-sessions$')"
+    # The platform cap (IMM-3152, ADR 0004 amendment section C): the storage
+    # classes a sessions, repository workspace or extra volume claim may use, a
+    # list here because the API's own account cannot be trusted to supply it.
+    # It is the chart value admittedStorageClasses, also published to the API
+    # in the huddle-go-platform ConfigMap. The files claim keeps its own rule
+    # (any class) until the files broker rework, and claude-auth keeps longhorn.
+    # To allow another class, add it to that value and sync the platform chart
+    # (docs/install.md).
     - name: allowedVolumeClasses
-      expression: "['longhorn']"
+      expression: "[{{ include "huddle-platform.admittedStorageClassesCEL" . }}]"
   validations:
     # Two shapes of claim, nothing else: a project's (project-<uuid>-files or
     # -sessions, labelled huddle-go/project=<uuid>) and a Claude subscription's
@@ -452,21 +462,21 @@ spec:
           quantity(object.spec.resources.requests['storage']).isGreaterThan(quantity('0')))
       message: a subscription auth claim must use storage class longhorn, access mode ReadWriteMany and request at most 128Mi
       reason: Forbidden
-    # Create only, and only for a project volume (IMM-3027): its class must be
-    # on the allow-list. No class at all is refused on purpose (an empty class
+    # Create only, and only for a sessions claim, a repository workspace or an
+    # extra project volume (IMM-3027, IMM-3152): its class must be on the
+    # platform cap. No class at all is refused on purpose (an empty class
     # means the cluster default, which could be any class, so the API must
     # always send an explicit allowed class). No size cap here: the per-class
     # largest size is enforced by the API (IMM-3029).
     - expression: |-
-        request.operation != 'CREATE' || !variables.volClaim || (
+        request.operation != 'CREATE' || !(variables.volClaim || variables.sessionsClaim || variables.repoClaim) || (
           has(object.spec.storageClassName) &&
           object.spec.storageClassName in variables.allowedVolumeClasses)
-      message: a project volume claim must use an allowed storage class (the allowedVolumeClasses list in this policy)
+      message: a sessions, repository workspace or project volume claim must use an admitted storage class (the allowedVolumeClasses list in this policy)
       reason: Forbidden
     # Create only, and only for a repository workspace (IMM-3041): ReadWriteOnce
     # alone (one pod of the session mounts it) and at most 1Ti. The class is
-    # the install setting's, or the cluster default when it names none, so it
-    # is not pinned here.
+    # checked against the platform cap above.
     - expression: |-
         request.operation != 'CREATE' || !variables.repoClaim || (
           has(object.spec.accessModes) && size(object.spec.accessModes) == 1 &&

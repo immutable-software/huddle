@@ -201,6 +201,12 @@ type deps struct {
 	// users is the user directory (IMM-2202): names, and emails for an
 	// admin in scope, for subjects. nil without a database.
 	users *server.UserAPI
+	// adminVolumeClasses lists the cluster's StorageClasses for the volumes
+	// pickers (IMM-3146); nil while the volumes kind is not built.
+	adminVolumeClasses *server.AdminVolumeClassesAPI
+	// storage is the read-only view of a project's and a session's claims
+	// (IMM-3153); nil while project volumes are off.
+	storage *server.StorageAPI
 	// adminUsers is the Admin's user list and block routes (IMM-2256).
 	adminUsers *server.AdminUserAPI
 	// directory is the Admin's read-only directory of organizations,
@@ -307,6 +313,7 @@ func registerRoutes(router *server.Router, d deps) error {
 		{d.githubInstall != nil, func() error { return registerGitHubInstall(router, d.githubInstall) }},
 		{d.installIntegrations != nil, func() error { return registerInstallIntegrations(router, d.installIntegrations) }},
 		{d.projectIntegrations != nil, func() error { return registerProjectIntegrations(router, d.projectIntegrations) }},
+		{d.storage != nil, func() error { return registerStorage(router, d.storage) }},
 		{d.userIntegrations != nil, func() error { return registerUserIntegrations(router, d.userIntegrations) }},
 		{d.images != nil, func() error { return registerHarnessImages(router, d.images) }},
 		{d.resourceCeiling != nil, func() error { return registerResourceCeiling(router, d.resourceCeiling) }},
@@ -314,6 +321,7 @@ func registerRoutes(router *server.Router, d deps) error {
 		{d.projectFiles != nil, func() error { return registerProjectFileLink(router, d.projectFiles) }},
 		{d.projectFiles != nil, func() error { return registerProjectFileView(router, d.projectFiles) }},
 		{d.users != nil, func() error { return registerUsers(router, d.users) }},
+		{d.adminVolumeClasses != nil, func() error { return registerAdminVolumeClasses(router, d.adminVolumeClasses) }},
 		{d.adminUsers != nil, func() error { return registerAdminUsers(router, d.adminUsers) }},
 		{d.directory != nil, func() error { return registerDirectory(router, d.directory) }},
 		{d.userSettings != nil, func() error { return registerUserSettings(router, d.userSettings) }},
@@ -727,6 +735,37 @@ func registerAdmin(router *server.Router, a *server.AdminAPI) error {
 	}, a.ListOrganizations)
 }
 
+// registerStorage registers the storage view routes (IMM-3153).
+func registerStorage(router *server.Router, a *server.StorageAPI) error {
+	if err := server.Register(router, server.Operation{
+		OperationID: "get-project-storage", Method: http.MethodGet, Path: server.ProjectStoragePath,
+		Summary:     "List a project's volumes with class, size, phase, node pin and mounting pods",
+		Description: "Read-only, from the cluster at request time: the project's files and sessions claims and its extra volumes, each with its storage class, access modes, requested size, phase (Pending, Bound or Lost), the node its volume is pinned to (from the bound volume's node affinity; empty when it is not node-local, and node_pin_known is false when the API cannot read the volume) and the pods that mount it. differs_from_settings is absent until the migration work fills it. 502 when the cluster cannot be asked. Needs ProjectIntegrations: Read in the project (every member).",
+		Tags:        []string{"projects", "integrations"},
+		Permission:  projectIntegrationsRead,
+	}, a.Project); err != nil {
+		return err
+	}
+	return server.Register(router, server.Operation{
+		OperationID: "get-session-storage", Method: http.MethodGet, Path: server.SessionStoragePath,
+		Summary:     "List the volumes a session uses",
+		Description: "Read-only, like the project's storage: the session's repository claim first, then the project's files, sessions and extra volume claims, each with class, access modes, size, phase, node pin and mounting pods. A session of another project answers 404. Needs Conversations: Read in the project, as reading the session does.",
+		Tags:        []string{"sessions"},
+		Permission:  sessionsRead,
+	}, a.Session)
+}
+
+// registerAdminVolumeClasses registers the cluster StorageClass list (IMM-3146).
+func registerAdminVolumeClasses(router *server.Router, a *server.AdminVolumeClassesAPI) error {
+	return server.Register(router, server.Operation{
+		OperationID: "list-admin-volume-storage-classes", Method: http.MethodGet, Path: server.AdminVolumeStorageClassesPath,
+		Summary:     "List the cluster's storage classes and which the platform admits for volumes",
+		Description: "Global Admin only (Organizations: Read, checked globally). Every StorageClass the cluster has, with its provisioner, reclaim policy, binding mode and whether it is the default, and admitted: whether the platform's admission policy accepts a sessions, repository workspace or project volume claim of that class (the admittedStorageClasses value of the huddle-platform chart). A class that is not admitted carries a reason, and a volumes config naming it is refused at save. 502 when the cluster cannot be asked. Where the platform does not publish its list (an older platform) only longhorn is taken as admitted, and the reason says so.",
+		Tags:        []string{"admin", "integrations"},
+		Permission:  adminOrganizationsRead,
+	}, a.List)
+}
+
 // adminOrganizationLimitsPatch is what setting an organization's project
 // limit needs, checked globally like adminOrganizationsRead. Only the global
 // Admin holds OrganizationLimits (IMM-2849); an Organization Owner holds
@@ -943,7 +982,7 @@ func registerPersonalTokens(router *server.Router, a *server.PersonalTokenAPI) e
 		{server.Operation{
 			OperationID: "create-personal-token", Method: http.MethodPost, Path: server.MeTokensPath,
 			Summary:     "Create a personal API token",
-			Description: "A personal token acts as you: it reaches what you can see in every organization and project (the personal organization's General project included) and loses access when you lose it. scopes chooses what it may do: read_sessions (the session and activity lists, sessions, events, messages, attachments and the files a session shows) and send_messages (post a message or prompt to a session). It never reaches an admin route, token management or your settings. expires_at defaults to 30 days from now, must be in the future and at most 365 days away (422 otherwise). Answers 201 with the token and its secret, the only time the secret is shown. A name you already have (revoked tokens included) is 409. Send it as `Authorization: Bearer <secret>`. Every use is logged under you with the token's name." + own,
+			Description: "A personal token acts as you: it reaches what you can see in every organization and project (the personal organization's General project included) and loses access when you lose it. scopes chooses what it may do: read_sessions (the session and activity lists, sessions, events, messages, attachments and the files a session shows) send_messages (post a message or prompt to a session), manage_workflows (an organization's workflows, steps, links and inputs) and run_workflows (a project's workflow list and runs: start, cancel, list, read). It never reaches an admin route, token management or your settings. expires_at defaults to 30 days from now, must be in the future and at most 365 days away (422 otherwise). Answers 201 with the token and its secret, the only time the secret is shown. A name you already have (revoked tokens included) is 409. Send it as `Authorization: Bearer <secret>`. Every use is logged under you with the token's name." + own,
 			Permission:  server.Authenticated, DefaultStatus: http.StatusCreated,
 		}, func(r *server.Router, op server.Operation) error { return server.Register(r, op, a.Create) }},
 		{server.Operation{

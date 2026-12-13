@@ -73,6 +73,51 @@ type Integration struct {
 	global func() (integrations.Config, bool)
 	reader ConfigReader
 	warn   func(string)
+	// admission says which classes the platform's claim policy admits; nil
+	// means every class is taken as admitted (tests, no cluster).
+	admission Admission
+	// builtinState is the deployment's own built-in settings (builtin.go).
+	builtinState builtinState
+}
+
+// Admission reports the storage classes the platform's admission policy
+// admits for a project volume claim (IMM-3146).
+type Admission interface {
+	// AdmittedClasses returns the admitted class names. known is false when
+	// the platform does not publish the list (an older platform): the
+	// answer is then LegacyAdmitted and the reason says so.
+	AdmittedClasses(ctx context.Context) (classes []string, known bool, err error)
+}
+
+// LegacyAdmitted is the one class a platform that does not publish its list
+// is taken to admit: the value the policy hardcoded before IMM-3146.
+const LegacyAdmitted = "longhorn"
+
+// SetAdmission sets where the platform's admitted classes are read from.
+func (i *Integration) SetAdmission(a Admission) { i.admission = a }
+
+// admittedSet is the admitted classes, and the reason a class outside it gives.
+func (i *Integration) admittedSet(ctx context.Context) (func(class string) (bool, string), error) {
+	if i.admission == nil {
+		return func(string) (bool, string) { return true, "" }, nil
+	}
+	list, known, err := i.admission.AdmittedClasses(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("read the platform's admitted storage classes: %w", err)
+	}
+	set := map[string]bool{}
+	for _, c := range list {
+		set[c] = true
+	}
+	return func(class string) (bool, string) {
+		if set[class] {
+			return true, ""
+		}
+		if !known {
+			return false, fmt.Sprintf("the platform does not publish its admitted storage classes (it is older than this release), so only %s is taken as admitted; upgrade the platform chart or see docs/install.md", LegacyAdmitted)
+		}
+		return false, fmt.Sprintf("the platform admission policy does not admit storage class %q: add it to admittedStorageClasses in the huddle-platform chart and sync the platform (docs/install.md)", class)
+	}, nil
 }
 
 // OnWarning sets where the kind reports a problem that does not stop a launch.
@@ -119,18 +164,44 @@ const globalSchema = `{
         "type": "object",
         "additionalProperties": false,
         "properties": {
-          "name": {"type": "string", "minLength": 1},
+          "name": {"type": "string", "minLength": 1, "x-options": "storage-classes", "description": "A StorageClass of the cluster."},
           "access_mode": {"type": "string", "enum": ["ReadWriteMany", "ReadWriteOnce"], "default": "ReadWriteMany"},
-          "largest": {"type": "string", "minLength": 1, "description": "The largest volume of this class, a whole number of bytes such as 50Gi."},
-          "smallest": {"type": "string", "minLength": 1, "description": "The smallest volume of this class, a whole number of bytes. Defaults to 1Gi."}
+          "largest": {"type": "string", "minLength": 1, "examples": ["50Gi"], "description": "The largest volume of this class, a whole number of bytes such as 50Gi."},
+          "smallest": {"type": "string", "minLength": 1, "examples": ["1Gi"], "description": "The smallest volume of this class, a whole number of bytes. Defaults to 1Gi."}
         },
         "required": ["name", "largest"]
       }
     },
-    "org_cap": {"type": "string", "minLength": 1, "description": "The total size of all an organization's volumes, kept ones included, a Kubernetes quantity."},
-    "max_volumes": {"type": "integer", "minimum": 1, "description": "The most volumes one project may hold, kept ones included. Defaults to 10."}
-  },
-  "required": ["enabled", "classes", "org_cap"]
+    "org_cap": {"type": "string", "minLength": 1, "examples": ["200Gi"], "description": "The total size of all an organization's volumes, kept ones included, a Kubernetes quantity."},
+    "max_volumes": {"type": "integer", "minimum": 1, "description": "The most volumes one project may hold, kept ones included. Defaults to 10."},
+    "builtin": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The built-in volumes every project and session gets. A change applies to claims made after the save; a claim that exists is reused as it is.",
+      "properties": {
+        "sessions": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "A project's sessions volume (the agent's own state), mounted at /sessions.",
+          "properties": {
+            "class": {"type": "string", "minLength": 1, "x-options": "storage-classes", "description": "A storage class the platform admits."},
+            "access_mode": {"type": "string", "enum": ["ReadWriteMany", "ReadWriteOnce"], "default": "ReadWriteMany", "description": "ReadWriteMany lets a project's sessions run on different nodes."},
+            "size": {"type": "string", "minLength": 1, "examples": ["1Gi", "5Gi"], "description": "A whole number of bytes such as 1Gi, at most max_size."}
+          }
+        },
+        "repos": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "A session's repository workspace, mounted at /repos. It is ReadWriteOnce.",
+          "properties": {
+            "class": {"type": "string", "minLength": 1, "x-options": "storage-classes", "description": "A storage class the platform admits."},
+            "size": {"type": "string", "minLength": 1, "examples": ["10Gi", "20Gi"], "description": "A whole number of bytes such as 10Gi, at most max_size."}
+          }
+        },
+        "max_size": {"type": "string", "minLength": 1, "examples": ["1Ti"], "description": "The largest size a built-in volume may be. Defaults to 1Ti."}
+      }
+    }
+  }
 }`
 
 const projectSchema = `{
@@ -145,8 +216,8 @@ const projectSchema = `{
         "additionalProperties": false,
         "properties": {
           "name": {"type": "string", "minLength": 1, "maxLength": 14, "description": "A lowercase DNS label of at most 14 characters; mounted at /mnt/<name>."},
-          "size": {"type": "string", "minLength": 1, "description": "A whole number of bytes such as 10Gi, within the class's smallest and largest. It cannot be changed later."},
-          "class": {"type": "string", "description": "An allowed storage class, or default for the cluster's default class."}
+          "size": {"type": "string", "minLength": 1, "examples": ["10Gi"], "description": "A whole number of bytes such as 10Gi, within the class's smallest and largest. It cannot be changed later."},
+          "class": {"type": "string", "x-options": "storage-classes", "description": "An allowed storage class, or default for the cluster's default class."}
         },
         "required": ["name", "size"]
       }
@@ -191,6 +262,26 @@ type globalCfg struct {
 	// MaxVolumes is the most volumes one project holds, kept ones included.
 	MaxVolumes int `json:"max_volumes,omitempty"`
 }
+
+// builtinCfg is the stored built-in volume settings (IMM-3151). Every field is
+// optional: a missing one is the seed from the environment, then the code
+// default.
+type builtinCfg struct {
+	Sessions struct {
+		Class      string `json:"class,omitempty"`
+		AccessMode string `json:"access_mode,omitempty"`
+		Size       string `json:"size,omitempty"`
+	} `json:"sessions"`
+	Repos struct {
+		Class string `json:"class,omitempty"`
+		Size  string `json:"size,omitempty"`
+	} `json:"repos"`
+	MaxSize string `json:"max_size,omitempty"`
+}
+
+// DefaultBuiltinMaxSize is the largest built-in volume when the global config
+// sets no max_size: the repository workspace admission policy's own ceiling.
+const DefaultBuiltinMaxSize = "1Ti"
 
 // Defaults for the settings the global config may leave out.
 const (
@@ -254,8 +345,12 @@ func parseGlobal(public map[string]any) (limits, error) {
 		l.maxVols = DefaultMaxVolumes
 	}
 	var err error
-	if l.cap, err = parseQuantity("org_cap", g.OrgCap); err != nil {
-		return limits{}, err
+	// The global config also carries the built-in settings (IMM-3151), so a
+	// config that only sets those is valid and leaves extra volumes off.
+	if g.Enabled || strings.TrimSpace(g.OrgCap) != "" {
+		if l.cap, err = parseQuantity("org_cap", g.OrgCap); err != nil {
+			return limits{}, err
+		}
 	}
 	for _, c := range g.Classes {
 		if _, dup := l.classes[c.Name]; dup {
@@ -301,11 +396,13 @@ func (i *Integration) limits() (limits, bool, error) {
 
 // Validate checks a level's own rules: for global, the sizes and class names;
 // for a project, the names, sizes and that no name is listed twice.
-func (i *Integration) Validate(_ context.Context, level integrations.Level, cfg integrations.Config) error {
+func (i *Integration) Validate(ctx context.Context, level integrations.Level, cfg integrations.Config) error {
 	switch level {
 	case integrations.LevelGlobal:
-		_, err := parseGlobal(cfg.Public)
-		return err
+		if _, err := parseGlobal(cfg.Public); err != nil {
+			return err
+		}
+		return i.validateBuiltin(ctx, cfg.Public)
 	case integrations.LevelProject:
 		vols, err := volsOf(cfg.Public, "volumes")
 		if err != nil {
@@ -353,7 +450,7 @@ func (i *Integration) Test(ctx context.Context, _ integrations.Host, _ integrati
 	if !on {
 		return integrations.TestResult{Message: "project volumes are not turned on for this installation"}, nil
 	}
-	got, err := i.offered(ctx, l)
+	got, err := i.offeredAdmitted(ctx, l)
 	if err != nil {
 		return integrations.TestResult{}, err
 	}
@@ -363,15 +460,53 @@ func (i *Integration) Test(ctx context.Context, _ integrations.Host, _ integrati
 	return integrations.TestResult{OK: true, Message: fmt.Sprintf("%d storage classes offered", len(got))}, nil
 }
 
-// offered is the detected classes that the global config also allows.
+// offered is the cluster's StorageClasses that the global config also names
+// (IMM-3282). A failure to list the cluster's classes is returned, not
+// papered over.
 func (i *Integration) offered(ctx context.Context, l limits) ([]kv.StorageClass, error) {
-	all, err := i.prov.StorageClasses(ctx)
+	all, err := i.prov.ClusterStorageClasses(ctx)
 	if err != nil {
 		return nil, err
 	}
 	var out []kv.StorageClass
 	for _, c := range all {
 		if _, ok := l.classes[c.Name]; ok {
+			out = append(out, c)
+		}
+	}
+	return out, nil
+}
+
+// admittedOrLegacy is admittedSet, except that a platform list that cannot be
+// read admits only longhorn, with a warning saying why.
+func (i *Integration) admittedOrLegacy(ctx context.Context) func(class string) (bool, string) {
+	admitted, err := i.admittedSet(ctx)
+	if err != nil {
+		if i.warn != nil {
+			i.warn(fmt.Sprintf("volumes: %v: taking only %s as admitted", err, LegacyAdmitted))
+		}
+		return func(c string) (bool, string) {
+			if c == LegacyAdmitted {
+				return true, ""
+			}
+			return false, fmt.Sprintf("the platform's admitted storage classes could not be read, so only %s is taken as admitted", LegacyAdmitted)
+		}
+	}
+	return admitted
+}
+
+// offeredAdmitted is offered narrowed to the classes the platform admits: what
+// a project may pick. When the platform's list cannot be read, only longhorn is
+// taken as admitted and the reason is logged.
+func (i *Integration) offeredAdmitted(ctx context.Context, l limits) ([]kv.StorageClass, error) {
+	got, err := i.offered(ctx, l)
+	if err != nil {
+		return nil, err
+	}
+	admitted := i.admittedOrLegacy(ctx)
+	var out []kv.StorageClass
+	for _, c := range got {
+		if ok, _ := admitted(c.Name); ok {
 			out = append(out, c)
 		}
 	}
@@ -413,15 +548,14 @@ func toAny(list []vol) []any {
 	return out
 }
 
-// OfferedClasses is the classes a volume may use: detected in the cluster and
-// allowed by the global config, with the size limits the config sets, sorted
-// by name. Empty while the kind is off.
+// OfferedClasses is the classes a project may pick, with the config's size
+// limits, sorted by name: see offeredAdmitted. Empty while the kind is off.
 func (i *Integration) OfferedClasses(ctx context.Context) ([]integrations.ClassOffer, error) {
 	l, on, err := i.limits()
 	if err != nil || !on {
 		return nil, err
 	}
-	got, err := i.offered(ctx, l)
+	got, err := i.offeredAdmitted(ctx, l)
 	if err != nil {
 		return nil, fmt.Errorf("list storage classes: %w", err)
 	}
@@ -450,17 +584,31 @@ func (i *Integration) GuardProjectConfig(ctx context.Context, in integrations.Pr
 	if !on {
 		return nil, integrations.Refusal("project volumes are not turned on for this installation")
 	}
-	offered, err := i.offered(ctx, l)
-	if err != nil {
-		return nil, fmt.Errorf("list storage classes: %w", err)
-	}
-	offeredSet := map[string]bool{}
-	defaultClass := ""
-	for _, c := range offered {
-		offeredSet[c.Name] = true
-		if c.Default {
-			defaultClass = c.Name
+	// The cluster's classes are listed only when a new volume needs one, so a
+	// save that adds none (a rename, an unchanged list) succeeds even where the
+	// API cannot list StorageClasses.
+	var (
+		offeredSet   map[string]bool
+		defaultClass string
+		admitted     func(string) (bool, string)
+	)
+	loadClasses := func() error {
+		if offeredSet != nil {
+			return nil
 		}
+		offered, err := i.offered(ctx, l)
+		if err != nil {
+			return fmt.Errorf("list storage classes: %w", err)
+		}
+		admitted = i.admittedOrLegacy(ctx)
+		offeredSet = map[string]bool{}
+		for _, c := range offered {
+			offeredSet[c.Name] = true
+			if ok, _ := admitted(c.Name); ok && c.Default {
+				defaultClass = c.Name
+			}
+		}
+		return nil
 	}
 	want, err := volsOf(in.New, "volumes")
 	if err != nil {
@@ -506,6 +654,9 @@ func (i *Integration) GuardProjectConfig(ctx context.Context, in integrations.Pr
 			delete(retained, v.Name)
 			provision = append(provision, v)
 		default:
+			if err := loadClasses(); err != nil {
+				return nil, err
+			}
 			if useDefault {
 				if defaultClass == "" {
 					return nil, integrations.Refusal(fmt.Sprintf("volume %q asks for the default class, but the cluster's default storage class is not one of the allowed ones", v.Name))
@@ -515,6 +666,9 @@ func (i *Integration) GuardProjectConfig(ctx context.Context, in integrations.Pr
 			v.Class = asked
 			if !offeredSet[v.Class] {
 				return nil, integrations.Refusal(fmt.Sprintf("volume %q: storage class %q is not offered", v.Name, v.Class))
+			}
+			if ok, why := admitted(v.Class); !ok {
+				return nil, integrations.Refusal(fmt.Sprintf("volume %q: storage class %q cannot be used: %s", v.Name, v.Class, why))
 			}
 			q, err := parseBytes("volume "+v.Name+" size", v.Size)
 			if err != nil {
@@ -687,4 +841,38 @@ func (i *Integration) GuardOrganizationRemove(_ context.Context, in integrations
 		}
 	}
 	return nil
+}
+
+// ClusterClass is one StorageClass of the cluster for the admin's picker
+// (IMM-3146), with whether the platform admits it for project volumes.
+type ClusterClass struct {
+	Name          string
+	Provisioner   string
+	ReclaimPolicy string
+	BindingMode   string
+	Default       bool
+	Admitted      bool
+	// Reason says why a class is not admitted; empty when it is.
+	Reason string
+}
+
+// ClusterClasses lists the cluster's StorageClasses, sorted by name, each
+// marked admitted or not by the platform's policy.
+func (i *Integration) ClusterClasses(ctx context.Context) ([]ClusterClass, error) {
+	all, err := i.prov.ClusterStorageClasses(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list storage classes: %w", err)
+	}
+	admitted, err := i.admittedSet(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]ClusterClass, 0, len(all))
+	for _, c := range all {
+		ok, why := admitted(c.Name)
+		out = append(out, ClusterClass{Name: c.Name, Provisioner: c.Provisioner, ReclaimPolicy: c.ReclaimPolicy,
+			BindingMode: c.BindingMode, Default: c.Default, Admitted: ok, Reason: why})
+	}
+	sort.Slice(out, func(a, b int) bool { return out[a].Name < out[b].Name })
+	return out, nil
 }

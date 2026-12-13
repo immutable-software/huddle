@@ -212,6 +212,9 @@ const (
 	AdminEgressFloorPath         = APIPrefix + "/admin/egress/floor"
 	AdminProjectEgressGrantsPath = APIPrefix + "/admin/projects/{targetProjectID}/egress-grants"
 	AdminProjectEgressGrantPath  = AdminProjectEgressGrantsPath + "/{entryID}"
+	// AdminVolumeStorageClassesPath lists (GET) the cluster's StorageClasses
+	// with whether the platform admits each for project volumes (IMM-3146).
+	AdminVolumeStorageClassesPath = APIPrefix + "/admin/integrations/volumes/storage-classes"
 	// AdminProjectsPath lists every project, for the Admin's picker (IMM-2930).
 	AdminProjectsPath = APIPrefix + "/admin/projects"
 	// ProjectInstructionsPath reads (GET) and replaces (PUT) a project's agent
@@ -336,6 +339,11 @@ const (
 	// ProjectVolumeClassesPath lists (GET) the storage classes a project may
 	// pick for a volume (IMM-3031).
 	ProjectVolumeClassesPath = ProjectIntegrationsPath + "/volumes/classes"
+	// ProjectStoragePath lists (GET) a project's claims with their class, size,
+	// phase, node pin and the pods that mount them (IMM-3153); SessionStoragePath
+	// is the same for one session, led by its repository claim.
+	ProjectStoragePath = ProjectPath + "/storage"
+	SessionStoragePath = SessionPath + "/storage"
 	// OrganizationProvidersPath lists and creates the organization's model
 	// providers (IMM-2242).
 	// The organization's MCP servers (IMM-2742) and their sign-in routes.
@@ -352,11 +360,16 @@ const (
 	// An organization's workflows (IMM-2028).
 	OrganizationWorkflowsPath = OrganizationPath + "/workflows"
 	OrganizationWorkflowPath  = OrganizationWorkflowsPath + "/{workflowID}"
+	// A workflow as a YAML file (IMM-3082).
+	OrganizationWorkflowImportPath = OrganizationWorkflowsPath + "/import"
+	WorkflowExportPath             = OrganizationWorkflowPath + "/export"
 	// A project's runs of its organization's workflows (IMM-3034).
 	ProjectWorkflowsPath         = ProjectPath + "/workflows"
 	ProjectWorkflowRunsPath      = ProjectPath + "/workflow-runs"
 	ProjectWorkflowRunPath       = ProjectWorkflowRunsPath + "/{runID}"
 	ProjectWorkflowRunCancelPath = ProjectWorkflowRunPath + "/cancel"
+	// ProjectWorkflowGateAnswerPath answers an approval gate (IMM-3179).
+	ProjectWorkflowGateAnswerPath = ProjectWorkflowRunPath + "/steps/{executionID}/answer"
 	// A workflow's steps (IMM-2029).
 	// The skill and profile names a step may use (IMM-3107).
 	WorkflowStepOptionsPath = OrganizationPath + "/workflow-step-options"
@@ -365,6 +378,9 @@ const (
 	// The links between a workflow's steps (IMM-2030).
 	WorkflowLinksPath = OrganizationWorkflowPath + "/links"
 	WorkflowLinkPath  = WorkflowLinksPath + "/{linkID}"
+	// The visual groups of a workflow's steps (IMM-3170).
+	WorkflowGroupsPath = OrganizationWorkflowPath + "/groups"
+	WorkflowGroupPath  = WorkflowGroupsPath + "/{groupID}"
 	// OrganizationProviderPath changes or removes one of them.
 	OrganizationProviderPath = OrganizationProvidersPath + "/{providerID}"
 	// OrganizationProviderDefaultPath reads and sets the organization's

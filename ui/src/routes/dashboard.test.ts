@@ -8,7 +8,8 @@ import { typeMarkdown } from '$lib/components/sessions/editorTestKit';
 import { inv } from '$lib/testing/invitationFixtures';
 import type { Session, SessionDetail, Me, Project } from '$lib/api';
 
-import { ApiError } from '$lib/api';
+import { ApiError, projectAccess } from '$lib/api';
+import { workflowRunsRegistry } from '$lib/api/workflowRuns';
 
 const api = vi.hoisted(() => ({
 	getMe: vi.fn(),
@@ -41,7 +42,16 @@ vi.mock('$app/navigation', async () => {
 	const { fakeRoute } = await import('$lib/testing/fakePage.svelte');
 	return { goto: vi.fn((to: string, opts?: { replaceState?: boolean }) => fakeRoute.goto(to, opts)) };
 });
-vi.mock('$lib/api', async (importOriginal) => ({ ...(await importOriginal<typeof import('$lib/api')>()), ...api }));
+vi.mock('$lib/api', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('$lib/api')>();
+	// IMM-3242: the real projectAccess unless a test narrows it.
+	return { ...actual, ...api, projectAccess: vi.fn(actual.projectAccess) };
+});
+// IMM-3240: the real workflowRunsRegistry unless a describe block narrows it (the + menu's Run workflow block does).
+vi.mock('$lib/api/workflowRuns', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('$lib/api/workflowRuns')>();
+	return { ...actual, workflowRunsRegistry: vi.fn(actual.workflowRunsRegistry) };
+});
 
 import Harness from '$lib/testing/DashboardHarness.svelte';
 import { orgSelection } from '$lib/orgSelection.svelte';
@@ -1368,7 +1378,9 @@ describe('a bare / opens the first session of the list (IMM-2939, IMM-2792)', ()
 		render(Harness);
 		await within(await stage()).findByRole('region', { name: 'Session' });
 		// The router is not mounted in a test, so a click does not navigate: follow the link as the router would.
-		const link = within(await ready()).getByRole('link', { name: 'New session' });
+		// A Contributor may run workflows, so + is a menu (IMM-3172) whose first item is the link.
+		await fireEvent.click(within(await ready()).getByRole('button', { name: 'New' }));
+		const link = screen.getByRole('menuitem', { name: 'New session' });
 		expect(link.getAttribute('href')).toBe('/?new=1');
 		await fireEvent.click(link);
 		expect(newSessionAsk.pending).toBe(true);
@@ -1483,7 +1495,7 @@ describe('a phone: the list first, a session full screen, Back or Esc to the lis
 		render(Harness);
 		// The list is what shows: it says so and has the + button. The form waits in the hidden session pane.
 		expect(await within(await ready()).findByText('No active sessions.')).toBeTruthy();
-		expect(within(leftPane()).getByRole('link', { name: 'New session' })).toBeTruthy();
+		expect(within(leftPane()).getByRole('button', { name: 'New' })).toBeTruthy();
 		await waitFor(() => expect(within(pane()).getByRole('region', { name: 'New session', hidden: true })).toBeTruthy());
 		expect(shell.pane).toBe('left');
 		expect(fakeRoute.href).toBe('https://huddle.test/');
@@ -1580,5 +1592,47 @@ describe('New session from a project, and the default project (IMM-2795)', () =>
 		fakeRoute.reset('https://huddle.test/?new=1');
 		render(Harness);
 		expect(await picked()).toBe('p-1');
+	});
+});
+
+describe('the + menu’s Run workflow: the Permission mode choice (IMM-3242)', () => {
+	/** Opens + then Run workflow, picks Issue flow, and returns the run form's Permission mode select. */
+	async function modeSelect() {
+		render(Harness);
+		await fireEvent.click(within(await ready()).getByRole('button', { name: 'New' }));
+		await fireEvent.click(screen.getByRole('menuitem', { name: 'Run workflow' }));
+		await fireEvent.click(await within(await screen.findByRole('list', { name: 'Workflows' })).findByRole('button', { name: 'Issue flow' }));
+		return (await screen.findByLabelText('Permission mode')) as HTMLSelectElement;
+	}
+	const disabled = (s: HTMLSelectElement) => [...s.options].filter((o) => o.disabled).map((o) => o.value);
+
+	beforeEach(async () => {
+		const actual = await vi.importActual<typeof import('$lib/api')>('$lib/api');
+		vi.mocked(projectAccess).mockImplementation(actual.projectAccess);
+		// IMM-3242: Run workflow lists one workflow; IMM-3240: in this block only.
+		vi.mocked(workflowRunsRegistry).mockImplementation(
+			() => ({ workflows: vi.fn(async () => [{ id: 'w-1', name: 'Issue flow', inputs: [] }]), page: vi.fn(), get: vi.fn() }) as unknown as ReturnType<typeof workflowRunsRegistry>
+		);
+	});
+
+	afterEach(async () => {
+		const actual = await vi.importActual<typeof import('$lib/api/workflowRuns')>('$lib/api/workflowRuns');
+		vi.mocked(workflowRunsRegistry).mockImplementation(actual.workflowRunsRegistry);
+	});
+
+	it('offers Auto and Auto-accept edits to a Contributor, who holds PermissionRules: Create', async () => {
+		// The project default is not read here: that read is the run form's own test.
+		const actual = await vi.importActual<typeof import('$lib/api')>('$lib/api');
+		vi.mocked(projectAccess).mockImplementation((m) => ({ ...actual.projectAccess(m), canReadPermissionRules: () => false }));
+		expect(disabled(await modeSelect())).toEqual([]);
+	});
+
+	it('disables Auto and Auto-accept edits without PermissionRules: Create', async () => {
+		// No fixed role holds Workflows: Run without Create, so the one right is taken away here.
+		const actual = await vi.importActual<typeof import('$lib/api')>('$lib/api');
+		vi.mocked(projectAccess).mockImplementation((m) => ({ ...actual.projectAccess(m), canReadPermissionRules: () => false, canCreatePermissionRules: () => false }));
+		const select = await modeSelect();
+		expect(disabled(select)).toEqual(['accept_edits', 'auto']);
+		expect(select.querySelector('option[value="auto"]')?.textContent).toBe('Auto (Needs the right to add always-allow rules)');
 	});
 });

@@ -19,28 +19,39 @@ import (
 // run scripts/bump-prod-pins.sh against a fake plain-HTTP chart registry.
 
 // TestBumpProdPinsStep pins the manual step: manual and main only, the one
-// secret it reads is the deploy key, it never touches a cluster, and no
+// secrets it reads mint the App push token, it never touches a cluster, and no
 // other step runs on the manual event.
 func TestBumpProdPinsStep(t *testing.T) {
 	s := pipelineStepNamed(t, "bump-prod-pins")
 	if len(s.When) != 1 || s.When[0]["event"] != "manual" || s.When[0]["branch"] != "main" {
 		t.Errorf("bump-prod-pins when = %v, want exactly: manual on main", s.When)
 	}
-	if sec, _ := s.Environment["DEPLOY_KEY"].(map[string]any); sec["from_secret"] != "huddle_go_deploy_key" {
-		t.Errorf("bump-prod-pins DEPLOY_KEY = %v, want from_secret huddle_go_deploy_key", s.Environment["DEPLOY_KEY"])
+	for env, secret := range map[string]string{
+		"PINS_APP_CLIENT_ID":       "huddle_go_pins_app_client_id",
+		"PINS_APP_INSTALLATION_ID": "huddle_go_pins_app_installation_id",
+		"PINS_APP_KEY":             "huddle_go_pins_app_key",
+	} {
+		if sec, _ := s.Environment[env].(map[string]any); sec["from_secret"] != secret {
+			t.Errorf("bump-prod-pins %s = %v, want from_secret %s", env, s.Environment[env], secret)
+		}
+	}
+	if s.Environment["PINS_REPO"] != "immutable-software/huddle" {
+		t.Errorf("bump-prod-pins PINS_REPO = %v, want immutable-software/huddle", s.Environment["PINS_REPO"])
 	}
 	cmds := strings.Join(s.Commands, "\n")
 	for _, want := range []string{
-		"git clone --quiet --branch deploy --single-branch git@github.com:andrewmyhre/huddle.git",
+		"go run ./cmd/huddle-pins-token",
+		"git clone --quiet --branch deploy --single-branch https://github.com/immutable-software/huddle.git",
 		"sh scripts/bump-prod-pins.sh",
 		"git push origin HEAD:deploy",
-		"StrictHostKeyChecking=yes",
+		"unset PINS_APP_KEY",
+		"credential.https://github.com.helper",
 	} {
 		if !strings.Contains(cmds, want) {
 			t.Errorf("bump-prod-pins commands lack %q", want)
 		}
 	}
-	for _, bad := range []string{"git push --force", "push -f", "HEAD:main", " main\n", "--no-verify"} {
+	for _, bad := range []string{"git push --force", "push -f", "HEAD:main", " main\n", "--no-verify", "@github.com", "echo \"$${PINS_TOKEN", "printf", "export PINS_TOKEN", "set -x", "GIT_TRACE", "GIT_CURL_VERBOSE"} {
 		if strings.Contains(cmds, bad) {
 			t.Errorf("bump-prod-pins commands contain %q", bad)
 		}
@@ -148,18 +159,18 @@ func TestBumpProdPinsWritesExactPins(t *testing.T) {
 	reg := fakePinRegistry(t,
 		map[string][]string{
 			"huddle":          {"0.1.9", "0.1.119", "0.1.125", "0.2.999"},
-			"huddle-platform": {"0.2.1", "0.3.9", "0.3.125", "0.4.999"},
+			"huddle-platform": {"0.3.1", "0.4.9", "0.4.125", "0.5.999"},
 		},
 		map[string]string{
 			"huddle:0.1.9": "", "huddle:0.1.119": "", "huddle:0.1.125": sha, "huddle:0.2.999": "other",
-			"huddle-platform:0.2.1": "", "huddle-platform:0.3.9": "", "huddle-platform:0.3.125": sha, "huddle-platform:0.4.999": "other",
+			"huddle-platform:0.3.1": "", "huddle-platform:0.4.9": "", "huddle-platform:0.4.125": sha, "huddle-platform:0.5.999": "other",
 		})
 
 	o, out, err := runBumpPins(t, reg, "CI_COMMIT_SHA="+sha)
 	if err != nil {
 		t.Fatalf("bump-prod-pins failed: %v\n%s", err, o)
 	}
-	want := map[string][2]string{"huddle": {"huddle", "0.1.125"}, "huddle-platform": {"huddle-platform", "0.3.125"}}
+	want := map[string][2]string{"huddle": {"huddle", "0.1.125"}, "huddle-platform": {"huddle-platform", "0.4.125"}}
 	for dir, w := range want {
 		base := filepath.Join(out, "deploy/argocd/prod", dir)
 		var c pinChart
@@ -200,7 +211,7 @@ func TestBumpProdPinsWritesExactPins(t *testing.T) {
 	}
 
 	// A rollback names exact versions; they only need to exist.
-	o, out3, err := runBumpPins(t, reg, "PIN_HUDDLE_VERSION=0.1.119", "PIN_PLATFORM_VERSION=0.3.9")
+	o, out3, err := runBumpPins(t, reg, "PIN_HUDDLE_VERSION=0.1.119", "PIN_PLATFORM_VERSION=0.4.9")
 	if err != nil {
 		t.Fatalf("explicit versions failed: %v\n%s", err, o)
 	}
@@ -212,8 +223,8 @@ func TestBumpProdPinsWritesExactPins(t *testing.T) {
 func TestBumpProdPinsFailsClearly(t *testing.T) {
 	const sha = "0123456789abcdef0123456789abcdef01234567"
 	reg := fakePinRegistry(t,
-		map[string][]string{"huddle": {"0.1.125"}, "huddle-platform": {"0.3.125"}},
-		map[string]string{"huddle:0.1.125": sha, "huddle-platform:0.3.125": "feedface"})
+		map[string][]string{"huddle": {"0.1.125"}, "huddle-platform": {"0.4.125"}},
+		map[string]string{"huddle:0.1.125": sha, "huddle-platform:0.4.125": "feedface"})
 
 	cases := []struct {
 		name string
@@ -221,8 +232,8 @@ func TestBumpProdPinsFailsClearly(t *testing.T) {
 		want string
 	}{
 		{"newest platform built from another commit", []string{"CI_COMMIT_SHA=" + sha}, "was built from commit 'feedface'"},
-		{"explicit version not published", []string{"PIN_HUDDLE_VERSION=0.1.7", "PIN_PLATFORM_VERSION=0.3.125"}, "huddle 0.1.7 is not published"},
-		{"a range is not a pin", []string{"PIN_HUDDLE_VERSION=0.*", "PIN_PLATFORM_VERSION=0.3.125"}, "not an exact x.y.z version"},
+		{"explicit version not published", []string{"PIN_HUDDLE_VERSION=0.1.7", "PIN_PLATFORM_VERSION=0.4.125"}, "huddle 0.1.7 is not published"},
+		{"a range is not a pin", []string{"PIN_HUDDLE_VERSION=0.*", "PIN_PLATFORM_VERSION=0.4.125"}, "not an exact x.y.z version"},
 		{"no commit and no versions", nil, "CI_COMMIT_SHA is not set"},
 	}
 	for _, c := range cases {

@@ -179,6 +179,12 @@ describe('streamStatus (IMM-2854)', () => {
 		}
 	});
 
+	it('read-only (IMM-3214: the workflow editor\'s agent stream) never says to send a message', () => {
+		const at = clock('2026-01-01T00:00:20Z');
+		expect(streamStatus(ended({ success: false, failure: 'unattended_tool', error: '' }), null, true)).toEqual({ kind: 'failed', label: `Turn failed ${at}.` });
+		expect(streamStatus(ended({ success: false, failure: '', error: 'boom' }), null, true)?.label).toBe(`Turn failed ${at}: boom.`);
+	});
+
 	it('falls back to the session read\'s last_turn_error when the turn has none, and clips a long reason (IMM-2867)', () => {
 		const s = ended({ success: false, failure: '', error: '' });
 		s.session = { ...s.session, last_turn_error: 'from the read' } as Session;
@@ -325,5 +331,42 @@ describe('Compacting... (IMM-2865)', () => {
 		s.session = { ...s.session, compacting: true } as Session;
 		s.events = [];
 		expect(streamStatus(s)?.label).toBe('Compacting...');
+	});
+});
+
+describe('state_changed idle clears Working... (IMM-3137)', () => {
+	const e = (seq: number, kind: string, state = '', agent_id = 'a') =>
+		({ seq, kind, received_at: '2026-01-01T00:00:00Z', event: { agent_event: { agent_id, ...(state ? { state_changed: { state } } : {}) } } }) as unknown as LabEvent;
+	const turn = [e(1, 'prompt_consumed'), e(2, 'turn_started'), e(3, 'state_changed', 'AGENT_STATE_WORKING'), e(4, 'message'), e(5, 'turn_completed')];
+
+	it('shows Working... mid-turn, then nothing once idle arrives even though the message is not yet completed', () => {
+		const s = running();
+		s.events = turn.slice(0, 4);
+		expect(streamStatus(s)?.label).toBe('Working...');
+		s.events = [...turn, e(6, 'state_changed', 'AGENT_STATE_IDLE')];
+		expect(streamStatus(s)).toBeNull();
+	});
+
+	it('is not re-armed by late events of the finished turn', () => {
+		const s = running();
+		s.events = [...turn, e(6, 'state_changed', 'AGENT_STATE_IDLE'), e(7, 'message'), e(8, 'tool_finished'), e(9, 'usage')];
+		expect(streamStatus(s)).toBeNull();
+	});
+
+	it('clears on every terminal state, and a new turn brings Working... back', () => {
+		for (const state of ['AGENT_STATE_STOPPED', 'AGENT_STATE_FAILED', 'AGENT_STATE_LOST']) {
+			const s = running();
+			s.events = [...turn, e(6, 'state_changed', state)];
+			expect(streamStatus(s)).toBeNull();
+		}
+		const s = running();
+		s.events = [...turn, e(6, 'state_changed', 'AGENT_STATE_IDLE'), e(7, 'prompt_consumed'), e(8, 'turn_started')];
+		expect(streamStatus(s)?.label).toBe('Working...');
+	});
+
+	it('ignores a sub-agent going idle while the root works', () => {
+		const s = running();
+		s.events = [e(1, 'turn_started'), e(2, 'state_changed', 'AGENT_STATE_IDLE', 'sub')];
+		expect(streamStatus(s)?.label).toBe('Working...');
 	});
 });

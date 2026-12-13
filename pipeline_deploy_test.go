@@ -65,7 +65,7 @@ func TestUIStep(t *testing.T) {
 	}
 	for name, tail := range want {
 		step := pipelineStepNamed(t, name)
-		if w := []map[string]string{{"event": "push"}}; !reflect.DeepEqual(step.When, w) {
+		if w := []map[string]any{{"event": "push"}}; !reflect.DeepEqual(step.When, w) {
 			t.Errorf("%s when = %v, want %v (pushes only, not manual)", name, step.When, w)
 		}
 		if cmds := append(slices.Clone(head), tail...); !reflect.DeepEqual(step.Commands, cmds) {
@@ -85,7 +85,7 @@ func TestUIStep(t *testing.T) {
 func TestBuildUIStep(t *testing.T) {
 	step := pipelineStepNamed(t, "build-ui")
 
-	want := []map[string]string{{"event": "push", "branch": "main"}}
+	want := []map[string]any{{"event": "push", "branch": "main"}}
 	if !reflect.DeepEqual(step.When, want) {
 		t.Errorf("build-ui when = %v, want exactly %v (push to main only)", step.When, want)
 	}
@@ -215,6 +215,7 @@ func checkAPIRole(t *testing.T, e deployEnv) {
 		"HUDDLE_VOLUMES_FILES_ACCESS_MODE":      filesMode,
 		"HUDDLE_VOLUMES_FILES_SIZE":             "5Gi",
 		"HUDDLE_VOLUMES_SESSIONS_STORAGE_CLASS": "longhorn",
+		"HUDDLE_VOLUMES_SESSIONS_ACCESS_MODE":   "ReadWriteMany",
 		"HUDDLE_REPO_WORKSPACE_CLASS":           "longhorn",
 		"HUDDLE_REPO_WORKSPACE_SIZE":            "10Gi",
 		"HUDDLE_VOLUMES_SESSIONS_SIZE":          "1Gi",
@@ -434,7 +435,7 @@ func checkAPIClaimPolicy(t *testing.T, e deployEnv) {
 		t.Errorf("matchConditions = %+v, want the huddle-go-api ServiceAccount only", pol.MatchConditions)
 	}
 	if len(pol.Variables) != 2 || pol.Variables[0].Expression != "request.operation == 'DELETE' ? oldObject : object" ||
-		pol.Variables[1].Expression != "['longhorn']" {
+		pol.Variables[1].Expression != "['longhorn', 'nfs']" { // the chart's default admittedStorageClasses
 		t.Errorf("variables = %+v, want the stored claim on DELETE, then the allowed volume classes", pol.Variables)
 	}
 	if len(pol.Validations) != 2 {

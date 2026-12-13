@@ -35,3 +35,13 @@ providerEndpointLabel: llama-swap
 # Logs can contain anything a command printed, so list only trusted projects'
 # accounts (proj-<project id>).
 agentsObservers: []
+
+# The platform cap (IMM-3152): the storage classes a project's sessions claim,
+# a session's repository workspace and an extra project volume
+# (project-<uuid>-vol-<name>) may use. Both claim admission policies allow
+# exactly these on CREATE, and the list is published in the huddle-go-platform
+# ConfigMap so the API can mark a class admitted and refuse a volumes config
+# naming any other. The files claim keeps its own rule (any class) and a
+# Claude auth claim stays longhorn only. Replaces projectVolumeClasses
+# (IMM-3146), which defaulted to [longhorn].
+admittedStorageClasses: [longhorn, nfs]

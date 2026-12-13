@@ -11,13 +11,23 @@
 	/**
 	 * A project's Workflows tab (IMM-3036): the organization's workflows with a Run button (for a caller who may run
 	 * them), the project's runs, and one run's view when `run` names it. Every refusal is the server's to make.
+	 * IMM-3236: `canReadMode` and `canChooseMode` go to the run form's Permission mode choice.
 	 */
 	let {
 		project,
 		run = '',
 		canRun = false,
-		canRead = false
-	}: { project: { id: string; organization_id: string; slug: string; organization_slug?: string }; run?: string; canRun?: boolean; canRead?: boolean } = $props();
+		canRead = false,
+		canReadMode = false,
+		canChooseMode = false
+	}: {
+		project: { id: string; organization_id: string; slug: string; organization_slug?: string };
+		run?: string;
+		canRun?: boolean;
+		canRead?: boolean;
+		canReadMode?: boolean;
+		canChooseMode?: boolean;
+	} = $props();
 
 	let workflows: ProjectWorkflow[] = $state([]);
 	let loadError: string | null = $state(null);
@@ -47,7 +57,7 @@
 	{#if !canRead && !canRun}
 		<p role="alert">Workflow runs need a Contributor role or above in this project.</p>
 	{:else if run}
-		<WorkflowRunView projectID={project.id} runID={run} {canRun} back={projectWorkflowsHref(project)} />
+		<WorkflowRunView projectID={project.id} runID={run} {canRun} back={projectWorkflowsHref(project)} runHref={(id) => projectWorkflowsHref(project, { run: id })} />
 	{:else}
 		{#if canRun}
 			<section class="available" aria-labelledby="run-a-workflow-heading">
@@ -77,7 +87,7 @@
 </div>
 
 {#if running}
-	<WorkflowRunForm projectID={project.id} workflow={running} onstarted={started} oncancel={() => (running = null)} />
+	<WorkflowRunForm projectID={project.id} workflow={running} {canReadMode} {canChooseMode} onstarted={started} oncancel={() => (running = null)} />
 {/if}
 
 <style>

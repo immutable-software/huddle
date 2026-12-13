@@ -35,7 +35,7 @@ const run = (over: Record<string, unknown> = {}) => ({
 	steps: [],
 	...over
 });
-const runs = { workflows: vi.fn(), page: vi.fn(), start: vi.fn(), get: vi.fn(), cancel: vi.fn(), list: vi.fn() };
+const runs = { workflows: vi.fn(), page: vi.fn(), start: vi.fn(), get: vi.fn(), cancel: vi.fn(), list: vi.fn(), answerGate: vi.fn() };
 
 beforeEach(() => {
 	vi.clearAllMocks();
@@ -129,6 +129,47 @@ describe('the run view', () => {
 		expect(within(steps[1]).queryByText('Output')).toBeNull();
 	});
 
+	it('shows the values of the outputs the workflow declared, and says when a step never ran', async () => {
+		runs.get.mockResolvedValue(
+			detail({
+				status: 'finished',
+				snapshot: {
+					inputs: [],
+					outputs: [
+						{ name: 'pr_url', label: 'Pull request', from: 'steps.push.output.pr_url', type: 'text' },
+						{ name: 'notes', label: 'Notes', from: 'steps.docs.output.notes', type: 'text' }
+					]
+				},
+				output: { answer: 'Any', output: { pr_url: 'https://example.test/pr/1', notes: null } }
+			})
+		);
+		show({ run: 'r-1' });
+		const list = await screen.findByRole('list', { name: 'Step executions' }).then(() => screen.getByLabelText('Run outputs'));
+		expect(within(list).getByText('Pull request')).toBeTruthy();
+		expect(within(list).getByText('https://example.test/pr/1')).toBeTruthy();
+		expect(within(list).getByText(/No value: its step did not run/)).toBeTruthy();
+	});
+
+	it('says so when the outputs were too large to store', async () => {
+		runs.get.mockResolvedValue(
+			detail({
+				status: 'finished',
+				snapshot: { inputs: [], outputs: [{ name: 'big', label: 'Big', from: 'steps.a.output.big', type: 'text' }] },
+				output: { answer: 'Any', output: {}, truncated: true }
+			})
+		);
+		show({ run: 'r-1' });
+		expect((await screen.findByText(/too large to store/)).textContent).toContain('64 KiB');
+		expect(screen.queryByLabelText('Run outputs')).toBeNull();
+	});
+
+	it('shows no Outputs section for a workflow that declares none', async () => {
+		runs.get.mockResolvedValue(detail({ output: { answer: 'Any', output: { note: 'x' } } }));
+		show({ run: 'r-1' });
+		await screen.findByRole('list', { name: 'Step executions' });
+		expect(screen.queryByLabelText('Run outputs')).toBeNull();
+	});
+
 	it('cancels after a confirm', async () => {
 		runs.get.mockResolvedValue(detail());
 		runs.cancel.mockResolvedValue(detail({ status: 'cancelled' }));
@@ -219,6 +260,22 @@ describe('the run view under concurrency (IMM-3036 review)', () => {
 		expect(screen.queryByText('running')).toBeNull();
 	});
 
+	it('never lets a poll that was in flight overwrite a run just cancelled', async () => {
+		vi.useFakeTimers();
+		const slow = deferred<unknown>();
+		runs.get.mockResolvedValueOnce(done('running')).mockReturnValueOnce(slow.promise).mockResolvedValue(done('cancelled'));
+		runs.cancel.mockResolvedValue(done('cancelled'));
+		render(WorkflowRunView, { props: { projectID: 'p-1', runID: 'r-1', back: '/b', pollMs: 1000, canRun: true } });
+		await vi.advanceTimersByTimeAsync(1000);
+		await fireEvent.click(screen.getByRole('button', { name: 'Cancel run' }));
+		await fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Cancel run' }));
+		await vi.advanceTimersByTimeAsync(0);
+		slow.resolve(done('running'));
+		await vi.advanceTimersByTimeAsync(0);
+		expect(screen.getByText('cancelled')).toBeTruthy();
+		expect(screen.queryByText('running')).toBeNull();
+	});
+
 	it('refetches and resets for another run, ignoring a late answer for the old id', async () => {
 		vi.useFakeTimers();
 		const late = deferred<unknown>();
@@ -233,5 +290,25 @@ describe('the run view under concurrency (IMM-3036 review)', () => {
 		await vi.advanceTimersByTimeAsync(0);
 		expect(screen.getByRole('heading', { name: 'Second flow' })).toBeTruthy();
 		expect(screen.queryByText('First flow')).toBeNull();
+	});
+});
+
+describe('a gate waiting in a child run (IMM-3179)', () => {
+	const gateSnap = { inputs: [], steps: [{ id: 'cg', name: 'Review', kind: 'approval', answers: [{ id: 'a1', label: 'Approve' }], output_fields: [] }], links: [] };
+	it('shows a Waiting for you card on the top run, names the child and answers through the child run', async () => {
+		const top = run({
+			status: 'waiting', waiting_gates: 1,
+			snapshot: { inputs: [], steps: [{ id: 's', name: 'Call', kind: 'sub_workflow', answers: [] }], links: [] },
+			steps: [{ id: 'e-s', step_id: 's', step_name: 'Call', status: 'running' }],
+			children: [{ id: 'c-1', workflow_name: 'Child flow', status: 'waiting', parent_step_execution_id: 'e-s', item_index: 0, depth: 1 }]
+		});
+		const child = run({ id: 'c-1', workflow_name: 'Child flow', status: 'waiting', waiting_gates: 1, snapshot: gateSnap, children: [],
+			steps: [{ id: 'e-g', step_id: 'cg', step_name: 'Review', status: 'waiting', request: { message: 'ok?', outputs: [] } }] });
+		runs.get.mockImplementation(async (id: string) => (id === 'c-1' ? child : top));
+		runs.answerGate.mockResolvedValue(child);
+		render(WorkflowRunView, { props: { projectID: 'p-1', runID: 'r-1', back: '/b', canRun: true, pollMs: 100000 } });
+		expect(await screen.findByText(/Waiting for you: Review \(in Child flow\)/)).toBeTruthy();
+		await fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
+		await waitFor(() => expect(runs.answerGate).toHaveBeenCalledWith('c-1', 'e-g', expect.objectContaining({ answer_id: 'a1' })));
 	});
 });

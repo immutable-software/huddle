@@ -28,7 +28,7 @@ Each item below was read from the charts, not assumed.
 | A CNI that enforces NetworkPolicy, and Cilium | The agents namespace is deny-all (`default-deny`) and every allowance is a `NetworkPolicy`, so a CNI that ignores NetworkPolicy leaves agents unfenced. The platform chart also renders one `CiliumNetworkPolicy` (`harness-apiserver-egress`, which lets harness pods reach the Kubernetes API server through the `kube-apiserver` entity). There is no switch to leave it out. Without the Cilium CRDs, `helm install huddle-platform` fails on that object with an unknown kind error and installs nothing. Cilium is therefore required today. Running on another CNI is **unverified** and would need that template removed. |
 | An image registry the cluster can pull from | The charts build every image reference as `<registry>/<repository>@<digest>`. `registry` is `host:port`. The images are `huddle-go-api`, `huddle-go-ui`, `huddle-go-files`, `huddle-go-harness-claude`, `huddle-go-harness-cli` and one `huddle-go-harness-<type>` per catalog image (`browser`, `coding`, `media`, `ops`). Postgres and Redis come from the public images named in `postgres.image` and `redis.image`. |
 | The harness image prefix | The api sets `HUDDLE_RUNTIME_KUBERNETES_IMAGE_PREFIX` to `<registry>/<api.harnessImagePrefix>`. The admission policy hardcodes `<registry>/huddle-go-harness-` for the same thing, and admits a catalog image only if it starts with that prefix, then one lowercase name, then `@sha256:<digest>` (never a tag). Leave `api.harnessImagePrefix` at its default, and push every catalog image as `<registry>/huddle-go-harness-<type>`. Changing the value in the app chart alone makes the policy refuse every catalog pod. |
-| StorageClasses | Three names appear. `fast` is Postgres's volume (`postgres.persistence.storageClass`). `longhorn` is also the default class of each project's sessions claim (`api.volumes.sessionsStorageClass`) and of each session's repository workspace (`api.volumes.repoWorkspaceClass`). `nfs` is the class of each project's files claim (`api.volumes.filesStorageClass`). `longhorn` is hardcoded in the admission policies: only that class is admitted for a Claude subscription's auth claim and for extra project volumes. Either create classes with these names or change the values, and change the `longhorn` literal in the policy templates if you do not run Longhorn. The files claim must be ReadWriteMany. |
+| StorageClasses | Three names appear. `fast` is Postgres's volume (`postgres.persistence.storageClass`). `longhorn` is also the default class of each project's sessions claim (`api.volumes.sessionsStorageClass`, created ReadWriteMany so the sessions of one project can run on different nodes) and of each session's repository workspace (`api.volumes.repoWorkspaceClass`). `nfs` is the class of each project's files claim (`api.volumes.filesStorageClass`). Only `longhorn` is admitted for a Claude subscription's auth claim (hardcoded in the admission policy); a project's sessions claim, a session's repository workspace and extra project volumes are admitted for the classes in the platform value `admittedStorageClasses` (default `[longhorn, nfs]`, see "Admitting another volume class"); the files claim is admitted in any class. The sessions and repository workspace classes (`api.volumes.sessionsStorageClass`, `api.volumes.repoWorkspaceClass`) must name a class: the admission policy refuses a claim with no class, so the api refuses to start when either is empty while volumes are on. `nfs` has reclaim policy `Retain`, so choosing it for sessions or repos leaves the released PersistentVolume and its data behind after a claim is deleted, and an admin must clean it up. Either create classes with these names or change the values, and change the `longhorn` literal in the policy templates if you do not run Longhorn. The files claim must be ReadWriteMany. |
 | An NFS server for the files volume | The platform chart renders one static PersistentVolume, `<agentsNamespace>-files-root`: 1Ti label (NFS enforces no quota), ReadWriteMany, reclaim policy `Retain`, mount options `nfsvers=4.2,hard,noatime`, server `hostIP`, path `<nfsRoot>/<agentsNamespace>`. It is pinned to the claim `huddle-files-root` in the agents namespace. That folder must exist and be writable on the NFS server before the files broker starts, and the broker runs as uid and gid 10001. |
 | An ingress controller | Both Ingresses use `ingress.className` (default `nginx`) and nginx annotations (`use-regex`, body size and timeout limits). The platform's admission policy also treats the namespace `ingress-nginx` as one agents may never reach. The chart renders no `tls:` block, so terminate TLS in front of the controller (a tunnel or load balancer), or add TLS yourself. Google sign-in needs an https redirect URI. |
 | A public hostname | `host`, for example `huddle.example.com`, resolving to the ingress controller. |
@@ -192,10 +192,10 @@ default.
 ### Upgrade order and the version gate
 
 Always upgrade the platform chart first, then the app chart. The platform chart
-(0.3.0) stamps its version on every object it installs (the label
+(0.4.0) stamps its version on every object it installs (the label
 `huddle-go/platform-version`) and records it in ConfigMap `huddle-go-platform`,
 key `version`, in the app namespace. The app chart's `platform.minVersion`
-(default `0.2.0`) names the oldest platform it accepts. Versions are plain
+(default `0.4.0`) names the oldest platform it accepts. Versions are plain
 `MAJOR.MINOR.PATCH`: no `v` prefix, pre-release or build metadata.
 
 The gate works in two places:
@@ -423,6 +423,17 @@ differences and are not needed for an install.
 | `providerEndpointLabel` | `llama-swap` | How the netpols policy's message names the provider. |
 | `agentsObservers` | `[]` | ServiceAccount names in `agentsNamespace` that may read harness pods, logs and events there (Role `huddle-agents-observer`). Grants nothing when empty; logs can contain anything a command printed, so list only trusted projects' accounts. |
 
+| `admittedStorageClasses` | `[longhorn, nfs]` | The platform cap: the StorageClasses a project's sessions claim (`project-<uuid>-sessions`), a session's repository workspace (`session-<uuid>-repos`) and an extra project volume (`project-<uuid>-vol-<name>`) may use, checked on CREATE only. The files claim (any class) and the Claude auth claim (`longhorn`) keep their own rules. Both claim admission policies allow exactly these, and the list is published in the `huddle-go-platform` ConfigMap (also under the old key `projectVolumeClasses` for one release) so the API can mark a class admitted and refuse a volumes config that names any other. Replaces `projectVolumeClasses` (default `[longhorn]`). `nfs` is admitted by default but retains volumes: a sessions or repos claim on `nfs` leaves its released PV and data behind when the claim is deleted. |
+
+#### Admitting another volume class
+
+To let projects use a StorageClass outside the default `[longhorn, nfs]` for sessions, repository workspaces and extra volumes (the Volumes integration):
+
+1. Add the class to `admittedStorageClasses` in the platform values, for example `[longhorn, nfs, fast]`, and sync the platform (`helm upgrade huddle-platform`, or the `huddle-platform` Argo Application). A prod deploy carries it.
+2. List it in the Volumes integration's global config (`classes`).
+
+The admin's class list (`GET /api/v1/admin/integrations/volumes/storage-classes`) shows every class the cluster has and whether the platform admits it. A volumes config that names a class the platform does not admit is refused with a 422 that names the class. Against a platform older than this value, the API cannot read the list and takes only `longhorn` as admitted, and says so in the reason. The API's ServiceAccount also needs `list` on `storageclasses` for the full list (granted by the platform chart); without it the list, and the classes a project may pick, are an error (the API reports it and offers none). A project is offered the cluster's classes that the platform admits and the global Volumes `classes` lists. `HUDDLE_VOLUMES_EXTRA_STORAGE_CLASSES` and the chart value `api.volumes.extraStorageClasses` are retired: a set variable is ignored with one warning at startup.
+
 ### Values reference: huddle
 
 | value | default | meaning |
@@ -434,8 +445,9 @@ differences and are not needed for an install.
 | `adminSub` | empty | The first Admin's Google account ID. Required. |
 | `attachmentOrigins` | `[]` | Origins of the attachment store. Required, non-empty. |
 | `host` | empty | The public hostname. Required. |
-| `platform.minVersion` | `0.2.0` | Oldest `huddle-platform` chart version this app accepts, plain `MAJOR.MINOR.PATCH`. Passed to the api as `HUDDLE_PLATFORM_MIN_VERSION` and checked by a Helm `lookup`. |
+| `platform.minVersion` | `0.4.0` | Oldest `huddle-platform` chart version this app accepts, plain `MAJOR.MINOR.PATCH`. Passed to the api as `HUDDLE_PLATFORM_MIN_VERSION` and checked by a Helm `lookup`. |
 | `agentsNamespace` | `huddle-go-agents` | Namespace of harness pods and the files broker. Must equal the platform chart's. |
+| `environment` | empty | Names the install (`dev`, `prod`): becomes the `huddle-go/env` label on every agent pod, next to the always-set `huddle-go/type=agent`. A label value; empty leaves `huddle-go/env` off. |
 | `api.image.repository` | `huddle-go-api` | Image path under `registry`. |
 | `api.image.digest` | `sha256:set-by-pipeline` | Image digest. A placeholder in the source tree; real in a published chart version. |
 | `api.commit` | empty | If set, stamped as the Deployment annotation `huddle-go/commit`. |
@@ -455,6 +467,7 @@ differences and are not needed for an install.
 | `api.volumes.filesAccessMode` | `ReadWriteMany` | Access mode of those claims. |
 | `api.volumes.filesSize` | `5Gi` | Size of each project's files claim. |
 | `api.volumes.sessionsStorageClass` | `longhorn` | StorageClass of each project's sessions claim. |
+| `api.volumes.sessionsAccessMode` | `ReadWriteMany` | Access mode of those claims (`ReadWriteOnce` is allowed). Immutable on a claim: see "Session and project volume storage class" in `docs/deploy-config.md` to replace existing ones. |
 | `api.volumes.repoWorkspaceClass` | `longhorn` | Default StorageClass of each session's repository workspace. |
 | `api.volumes.repoWorkspaceSize` | `10Gi` | Default size of each session's repository workspace. |
 | `api.volumes.sessionsSize` | `1Gi` | Size of each session's volume. |
@@ -462,6 +475,8 @@ differences and are not needed for an install.
 | `api.imageRegistryScheme` | `http` | `http` or `https`, how the api talks to the registry to resolve digests. |
 | `api.providerEgress` | `160.79.104.0/23:443` | The external provider egress a harness pod may have, `cidr:port`. |
 | `api.privateProviderPort` | `9100` | Port of the private provider at `providerIP`. |
+| `api.agentMemoryRequest` | empty | Memory request of every agent container, a quantity such as `3Gi`; also a floor under an image's own request (never above its limit). Empty keeps the driver default (`512Mi`). Env `HUDDLE_RUNTIME_KUBERNETES_MEMORY_REQUEST` (IMM-3205). |
+| `api.agentPreferredNodes` | empty | Preferred (never required) node affinity for agent and login pods: `key Operator v1,v2` terms separated by `;` (operators `In`, `NotIn`, `Exists`, `DoesNotExist`), for example `node.immutablesoftware.dev/class NotIn laptop`. A bad term refuses API startup. Empty sets no affinity. Env `HUDDLE_RUNTIME_KUBERNETES_PREFERRED_NODES` (IMM-3205). |
 | `api.egressDiscovery` | `"true"` | Whether the api lists namespaces and Services for per-project egress rules. |
 | `api.egressFloorCIDRs` | `10.0.0.0/8,10.96.0.0/12,172.16.0.0/12` | The base of the egress floor; `nodeCIDRs` are appended. |
 | `api.attachmentPrivateCIDRs` | `10.96.0.0/12` | Private ranges attachment URLs may resolve to. |

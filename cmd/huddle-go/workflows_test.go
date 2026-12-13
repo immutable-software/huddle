@@ -14,7 +14,7 @@ import (
 )
 
 // TestWorkflowRoutesPermissionMatrix (IMM-2028): who may call which of the
-// five workflow routes, decided by the real route table, the real role
+// workflow routes (the five, and IMM-3082's export and import), decided by the real route table, the real role
 // definitions and a memory enforcer. Each row is a person bound to one role.
 // Workflows is organization-scoped here (docs/roles.md, IMM-2254), so a
 // project-scoped Contributor reaches none of them even though that role holds
@@ -84,7 +84,7 @@ func workflowMatrix(t *testing.T, family string) {
 			continue
 		}
 		in := "workflows"
-		if strings.Contains(r.Path, "/steps") {
+		if strings.Contains(r.Path, "/steps") || strings.Contains(r.Path, "/groups") {
 			in = "steps"
 		} else if strings.Contains(r.Path, "/links") {
 			in = "links"
@@ -93,9 +93,9 @@ func workflowMatrix(t *testing.T, family string) {
 			routes[r.OperationID] = r
 		}
 	}
-	wantRoutes := 5
+	wantRoutes := 7
 	if family == "steps" {
-		wantRoutes = 6
+		wantRoutes = 10
 	}
 	if family == "links" {
 		wantRoutes = 3
@@ -107,11 +107,14 @@ func workflowMatrix(t *testing.T, family string) {
 	resource, names := server.Workflows, map[string]server.Verb{
 		"list-workflows": server.Read, "get-workflow": server.Read, "create-workflow": server.Create,
 		"patch-workflow": server.Patch, "delete-workflow": server.Delete,
+		// IMM-3082: the YAML routes hold the read and create permissions.
+		"export-workflow": server.Read, "import-workflow": server.Create,
 	}
 	if family == "steps" {
 		resource, names = server.WorkflowSteps, map[string]server.Verb{
 			"list-workflow-steps": server.Read, "get-workflow-step": server.Read, "create-workflow-step": server.Create,
 			"patch-workflow-step": server.Patch, "delete-workflow-step": server.Delete, "set-workflow-layout": server.Patch,
+			"list-workflow-groups": server.Read, "create-workflow-group": server.Create, "patch-workflow-group": server.Patch, "delete-workflow-group": server.Delete,
 		}
 	}
 	// The links are read with WorkflowSteps: Read and written with WorkflowLink.
@@ -136,12 +139,12 @@ func workflowMatrix(t *testing.T, family string) {
 			t.Errorf("%s is not organization-scoped", id)
 		}
 	}
-	reads := []string{"list-workflows", "get-workflow"}
-	writes := []string{"create-workflow", "patch-workflow", "delete-workflow"}
+	reads := []string{"list-workflows", "get-workflow", "export-workflow"}
+	writes := []string{"create-workflow", "patch-workflow", "delete-workflow", "import-workflow"}
 	switch family {
 	case "steps":
-		reads = []string{"list-workflow-steps", "get-workflow-step"}
-		writes = []string{"create-workflow-step", "patch-workflow-step", "delete-workflow-step", "set-workflow-layout"}
+		reads = []string{"list-workflow-steps", "get-workflow-step", "list-workflow-groups"}
+		writes = []string{"create-workflow-step", "patch-workflow-step", "delete-workflow-step", "set-workflow-layout", "create-workflow-group", "patch-workflow-group", "delete-workflow-group"}
 	case "links":
 		reads = []string{"list-workflow-links"}
 		writes = []string{"create-workflow-link", "delete-workflow-link"}

@@ -281,7 +281,7 @@ export interface paths {
         };
         /**
          * List the install-level config of every integration kind that has one
-         * @description For each registered kind that lists the global level: its schema, its status (not_configured, set_by_deployment, configured or invalid, with the properties and keywords an invalid config failed on) and the stored public values and the names of the stored secrets. Global Admin only (InstallIntegrations); every token (project, organization and install) is refused. A secret is never returned: an answer says only which are set. The environment wins: while the deployment supplies a kind, a change is 409.
+         * @description For each registered kind that lists the global level: its schema, its status (not_configured, configured or invalid, its source seed or stored, env_ignored, with the properties and keywords an invalid config failed on) and the stored public values and the names of the stored secrets. Global Admin only (InstallIntegrations); every token (project, organization and install) is refused. A secret is never returned: an answer says only which are set. The stored value wins: the deployment environment only seeds the first value, and DELETE returns to it.
          */
         get: operations["list-install-integrations"];
         put?: never;
@@ -303,7 +303,7 @@ export interface paths {
         put?: never;
         /**
          * Start creating the Huddle GitHub App from its manifest
-         * @description Returns GitHub's new-App URL (carrying a one-time state bound to the caller, 30 minutes, single use) and the form field manifest, built from this deployment's public address (HUDDLE_PUBLIC_URL): webhook, callback and setup URLs, the permissions metadata read, contents write, pull_requests write, checks read, statuses read, issues write and administration read (never workflows), and the events pull_request, check_suite, check_run and repository. The browser POSTs the form to GitHub; GitHub redirects back to the callback. Optional organization names the GitHub organization that should own the App. 409 while the deployment supplies the GitHub config or has no public address. Global Admin only (InstallIntegrations); every token (project, organization and install) is refused. A secret is never returned: an answer says only which are set. The environment wins: while the deployment supplies a kind, a change is 409.
+         * @description Returns GitHub's new-App URL (carrying a one-time state bound to the caller, 30 minutes, single use) and the form field manifest, built from this deployment's public address (HUDDLE_PUBLIC_URL): webhook, callback and setup URLs, the permissions metadata read, contents write, pull_requests write, checks read, statuses read, issues write and administration read (never workflows), and the events pull_request, check_suite, check_run and repository. The browser POSTs the form to GitHub; GitHub redirects back to the callback. Optional organization names the GitHub organization that should own the App. 409 while the deployment has no public address. Global Admin only (InstallIntegrations); every token (project, organization and install) is refused. A secret is never returned: an answer says only which are set. The stored value wins: the deployment environment only seeds the first value, and DELETE returns to it.
          */
         post: operations["start-github-app-manifest"];
         delete?: never;
@@ -321,9 +321,29 @@ export interface paths {
         };
         /**
          * Finish creating the Huddle GitHub App (the manifest's redirect URL)
-         * @description GitHub sends the Admin's browser here with a one-time code and the state ManifestStart issued. The state must be unused, unexpired and issued to the signed-in caller (otherwise 400). The code is exchanged at GitHub for the App's id, slug, client id and secret, private key and webhook secret, which are stored as the install-level GitHub config (the id as a string of digits). Answers 303 to the Integrations page with ?github=<code> (created, set_by_deployment, github_unavailable, app_invalid). Global Admin only (InstallIntegrations); every token (project, organization and install) is refused. A secret is never returned: an answer says only which are set. The environment wins: while the deployment supplies a kind, a change is 409.
+         * @description GitHub sends the Admin's browser here with a one-time code and the state ManifestStart issued. The state must be unused, unexpired and issued to the signed-in caller (otherwise 400). The code is exchanged at GitHub for the App's id, slug, client id and secret, private key and webhook secret, which are stored as the install-level GitHub config (the id as a string of digits). Answers 303 to the Integrations page with ?github=<code> (created, github_unavailable, app_invalid, replace_not_confirmed). Global Admin only (InstallIntegrations); every token (project, organization and install) is refused. A secret is never returned: an answer says only which are set. The stored value wins: the deployment environment only seeds the first value, and DELETE returns to it.
          */
         get: operations["github-app-manifest-callback"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/integrations/volumes/storage-classes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the cluster's storage classes and which the platform admits for volumes
+         * @description Global Admin only (Organizations: Read, checked globally). Every StorageClass the cluster has, with its provisioner, reclaim policy, binding mode and whether it is the default, and admitted: whether the platform's admission policy accepts a sessions, repository workspace or project volume claim of that class (the admittedStorageClasses value of the huddle-platform chart). A class that is not admitted carries a reason, and a volumes config naming it is refused at save. 502 when the cluster cannot be asked. Where the platform does not publish its list (an older platform) only longhorn is taken as admitted, and the reason says so.
+         */
+        get: operations["list-admin-volume-storage-classes"];
         put?: never;
         post?: never;
         delete?: never;
@@ -341,18 +361,18 @@ export interface paths {
         };
         /**
          * Read one kind's install-level config
-         * @description 404 for a kind that is not registered or has no global level. Global Admin only (InstallIntegrations); every token (project, organization and install) is refused. A secret is never returned: an answer says only which are set. The environment wins: while the deployment supplies a kind, a change is 409.
+         * @description 404 for a kind that is not registered or has no global level. Global Admin only (InstallIntegrations); every token (project, organization and install) is refused. A secret is never returned: an answer says only which are set. The stored value wins: the deployment environment only seeds the first value, and DELETE returns to it.
          */
         get: operations["get-install-integration"];
         /**
          * Set one kind's install-level config
-         * @description The request is {config, secrets}: replaces the stored public values and keeps any stored secret the request leaves out. The whole document is validated against the kind's global schema and the kind's own rules (422 names each property and keyword, never a value), sealed, stored and audited in the instance's audit (kind integration), then takes effect at once with no restart. 409 while the deployment supplies the kind. Global Admin only (InstallIntegrations); every token (project, organization and install) is refused. A secret is never returned: an answer says only which are set. The environment wins: while the deployment supplies a kind, a change is 409.
+         * @description The request is {config, secrets}: replaces the stored public values and keeps any stored secret the request leaves out. The whole document is validated against the kind's global schema and the kind's own rules (422 names each property and keyword, never a value), sealed, stored and audited in the instance's audit (kind integration), then takes effect at once with no restart. Global Admin only (InstallIntegrations); every token (project, organization and install) is refused. A secret is never returned: an answer says only which are set. The stored value wins: the deployment environment only seeds the first value, and DELETE returns to it.
          */
         put: operations["set-install-integration"];
         post?: never;
         /**
          * Remove one kind's stored install-level config
-         * @description The kind then reads as not configured (or as set by the deployment, if the environment supplies it, which this never touches). Audited. 404 when nothing is stored; 409 while the deployment supplies the kind. Global Admin only (InstallIntegrations); every token (project, organization and install) is refused. A secret is never returned: an answer says only which are set. The environment wins: while the deployment supplies a kind, a change is 409.
+         * @description Removes the stored row. When the deployment environment supplied a valid value at startup, that value is stored again at once as the seed (audit action reset); otherwise the kind reads as not configured. Audited. 404 when nothing is stored. Global Admin only (InstallIntegrations); every token (project, organization and install) is refused. A secret is never returned: an answer says only which are set. The stored value wins: the deployment environment only seeds the first value, and DELETE returns to it.
          */
         delete: operations["delete-install-integration"];
         options?: never;
@@ -1453,7 +1473,7 @@ export interface paths {
         put?: never;
         /**
          * Create a personal API token
-         * @description A personal token acts as you: it reaches what you can see in every organization and project (the personal organization's General project included) and loses access when you lose it. scopes chooses what it may do: read_sessions (the session and activity lists, sessions, events, messages, attachments and the files a session shows) and send_messages (post a message or prompt to a session). It never reaches an admin route, token management or your settings. expires_at defaults to 30 days from now, must be in the future and at most 365 days away (422 otherwise). Answers 201 with the token and its secret, the only time the secret is shown. A name you already have (revoked tokens included) is 409. Send it as `Authorization: Bearer <secret>`. Every use is logged under you with the token's name. Any signed-in user, for their own tokens only (another user's id is 404); every token, a personal one included, is refused.
+         * @description A personal token acts as you: it reaches what you can see in every organization and project (the personal organization's General project included) and loses access when you lose it. scopes chooses what it may do: read_sessions (the session and activity lists, sessions, events, messages, attachments and the files a session shows) send_messages (post a message or prompt to a session), manage_workflows (an organization's workflows, steps, links and inputs) and run_workflows (a project's workflow list and runs: start, cancel, list, read). It never reaches an admin route, token management or your settings. expires_at defaults to 30 days from now, must be in the future and at most 365 days away (422 otherwise). Answers 201 with the token and its secret, the only time the secret is shown. A name you already have (revoked tokens included) is 409. Send it as `Authorization: Bearer <secret>`. Every use is logged under you with the token's name. Any signed-in user, for their own tokens only (another user's id is 404); every token, a personal one included, is refused.
          */
         post: operations["create-personal-token"];
         delete?: never;
@@ -2375,7 +2395,7 @@ export interface paths {
         };
         /**
          * List the skill and profile names a workflow step may use
-         * @description Names only: the organization's skills and profiles and the install's, sorted, each name once, with no id, description, bundle, model or tool. It is for the step editor's Skill and Profile fields, so the role that writes steps need not read the full lists. 404 for an organization that does not exist. Needs WorkflowSteps: Patch in the organization (a Workflow Manager or Organization Owner); every token is refused.
+         * @description Names only: the organization's skills and profiles and the install's, sorted, each name once, with no id, description, bundle, model or tool. It is for the step editor's Skill and Profile fields, so the role that writes steps need not read the full lists. 404 for an organization that does not exist. Needs WorkflowSteps: Patch in the organization (a Workflow Manager or Organization Owner); every project, organization and install token is refused (a personal token with manage_workflows is not, and is decided as its user).
          */
         get: operations["list-workflow-step-options"];
         put?: never;
@@ -2395,15 +2415,35 @@ export interface paths {
         };
         /**
          * List an organization's workflows
-         * @description The organization's workflows, by name. Needs Workflows: Read in the organization (a Workflow Manager, Organization Owner, Organization Manager or Organization Admin); every token is refused.
+         * @description The organization's workflows, by name. Needs Workflows: Read in the organization (a Workflow Manager, Organization Owner, Organization Manager or Organization Admin); every project, organization and install token is refused (a personal token with manage_workflows is not, and is decided as its user).
          */
         get: operations["list-workflows"];
         put?: never;
         /**
          * Create a workflow
-         * @description Creates an empty workflow: a name and an optional description. Steps and links are added by their own routes. 422 for a blank or over-long name or description, 409 for a name the organization already has (ignoring case). Needs Workflows: Create in the organization (a Workflow Manager or Organization Owner); every token is refused.
+         * @description Creates an empty workflow: a name and an optional description. Steps and links are added by their own routes. 422 for a blank or over-long name or description, 409 for a name the organization already has (ignoring case). Needs Workflows: Create in the organization (a Workflow Manager or Organization Owner); every project, organization and install token is refused (a personal token with manage_workflows is not, and is decided as its user).
          */
         post: operations["create-workflow"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orgs/{orgID}/workflows/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import a workflow from YAML
+         * @description Creates a NEW workflow from a version 1 YAML file (the request body, at most 1 MiB), with its steps, answers, links, inputs and canvas places, in one transaction. A called workflow (sub_workflow, for_each) is found by name in this organization; the file's own name means the new workflow itself. 400 with every problem and its YAML path when the file is not valid, and nothing is written. A name the organization already has gets a suffix: "Name (2)", "Name (3)". Needs Workflows: Create in the organization (a Workflow Manager or Organization Owner); every project, organization and install token is refused (a personal token with manage_workflows is not, and is decided as its user).
+         */
+        post: operations["import-workflow"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2419,23 +2459,91 @@ export interface paths {
         };
         /**
          * Read one workflow
-         * @description The workflow. 404 for one that another organization has. Needs Workflows: Read in the organization (a Workflow Manager, Organization Owner, Organization Manager or Organization Admin); every token is refused.
+         * @description The workflow. 404 for one that another organization has. Needs Workflows: Read in the organization (a Workflow Manager, Organization Owner, Organization Manager or Organization Admin); every project, organization and install token is refused (a personal token with manage_workflows is not, and is decided as its user).
          */
         get: operations["get-workflow"];
         put?: never;
         post?: never;
         /**
          * Delete a workflow
-         * @description Removes the workflow. 404 as for read. Needs Workflows: Delete in the organization (a Workflow Manager or Organization Owner); every token is refused.
+         * @description Removes the workflow. 404 as for read. Needs Workflows: Delete in the organization (a Workflow Manager or Organization Owner); every project, organization and install token is refused (a personal token with manage_workflows is not, and is decided as its user).
          */
         delete: operations["delete-workflow"];
         options?: never;
         head?: never;
         /**
          * Rename a workflow or change its description
-         * @description Changes the name, the description or both; a field left out is kept. 422 and 409 as for create. Needs Workflows: Patch in the organization (a Workflow Manager or Organization Owner); every token is refused.
+         * @description Changes the name, the description or both; a field left out is kept. 422 and 409 as for create. Needs Workflows: Patch in the organization (a Workflow Manager or Organization Owner); every project, organization and install token is refused (a personal token with manage_workflows is not, and is decided as its user).
          */
         patch: operations["patch-workflow"];
+        trace?: never;
+    };
+    "/api/v1/orgs/{orgID}/workflows/{workflowID}/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export a workflow as YAML
+         * @description The workflow as a version 1 YAML file (application/yaml, Content-Disposition attachment, filename <slug>.yaml): inputs, steps with their kinds and fields, answers, links and canvas places, by step key and never by id. Run history, ids and who changed it are not in the file. 404 as for read. Needs Workflows: Read in the organization (a Workflow Manager, Organization Owner, Organization Manager or Organization Admin); every project, organization and install token is refused (a personal token with manage_workflows is not, and is decided as its user).
+         */
+        get: operations["export-workflow"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orgs/{orgID}/workflows/{workflowID}/groups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List a workflow's visual step groups
+         * @description The groups, oldest first: a label and a colour each. Membership is the step's group_id. Groups are visual only and never affect a run. 404 for a workflow another organization has. Needs WorkflowSteps: Read in the organization (a Workflow Manager, Organization Owner, Organization Manager or Organization Admin); every project, organization and install token is refused (a personal token with manage_workflows is not, and is decided as its user).
+         */
+        get: operations["list-workflow-groups"];
+        put?: never;
+        /**
+         * Add a visual group to a workflow
+         * @description Adds a group with a label (1 to 100 characters) and optionally a colour (default gray); put steps in it by setting their group_id. At most 50 groups per workflow. 422 for a bad label or colour or past the limit. Needs WorkflowSteps: Create in the organization (a Workflow Manager or Organization Owner); every project, organization and install token is refused (a personal token with manage_workflows is not, and is decided as its user).
+         */
+        post: operations["create-workflow-group"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orgs/{orgID}/workflows/{workflowID}/groups/{groupID}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete a workflow group, keeping its steps
+         * @description Removes the group; its steps stay, in no group. 404 as for patch. Needs WorkflowSteps: Delete in the organization (a Workflow Manager or Organization Owner); every project, organization and install token is refused (a personal token with manage_workflows is not, and is decided as its user).
+         */
+        delete: operations["delete-workflow-group"];
+        options?: never;
+        head?: never;
+        /**
+         * Rename or recolour a workflow group
+         * @description Changes the label or colour; a field left out is kept. 404 for a group of another workflow or organization. Needs WorkflowSteps: Patch in the organization (a Workflow Manager or Organization Owner); every project, organization and install token is refused (a personal token with manage_workflows is not, and is decided as its user).
+         */
+        patch: operations["patch-workflow-group"];
         trace?: never;
     };
     "/api/v1/orgs/{orgID}/workflows/{workflowID}/links": {
@@ -2447,13 +2555,13 @@ export interface paths {
         };
         /**
          * List a workflow's step links and check its graph
-         * @description The links between the workflow's steps, and advice on the graph: validation.ok is true when there is nothing to warn about, and validation.warnings lists an empty workflow (no_steps), steps no path from the first step reaches (unreachable) and loops with no way out (no_exit). An output with no link of its own follows the step's Any link, and when Any is not linked the output ends the run, like an explicit End link, so there is no dead-end warning. Warnings never block a write. Computed on each read. 404 for a workflow another organization has. Needs WorkflowSteps: Read in the organization (a Workflow Manager, Organization Owner, Organization Manager or Organization Admin); every token is refused.
+         * @description The links between the workflow's steps, and advice on the graph: validation.ok is true when there is nothing to warn about, and validation.warnings lists an empty workflow (no_steps), steps no path from the first step reaches (unreachable) and loops with no way out (no_exit). An output with no link of its own follows the step's Any link, and when Any is not linked the output ends the run, like an explicit End link, so there is no dead-end warning. Warnings never block a write. Computed on each read. 404 for a workflow another organization has. Needs WorkflowSteps: Read in the organization (a Workflow Manager, Organization Owner, Organization Manager or Organization Admin); every project, organization and install token is refused (a personal token with manage_workflows is not, and is decided as its user).
          */
         get: operations["list-workflow-links"];
         put?: never;
         /**
          * Link a step's output to the next step or to End
-         * @description Links one output of a step, a declared answer or the implicit Any (omit answer_id), to a step of the same workflow or to End (omit to_step_id). An output has at most one link: linking it again replaces the old one. Any graph is accepted; the list route returns advice (warnings) on it. 422 for a step or answer that is not of this workflow. Needs WorkflowLink: Create in the organization (a Workflow Manager or Organization Owner); every token is refused.
+         * @description Links one output of a step, a declared answer or the implicit Any (omit answer_id), to a step of the same workflow or to End (omit to_step_id). An output has at most one link: linking it again replaces the old one. Any graph is accepted; the list route returns advice (warnings) on it. 422 for a step or answer that is not of this workflow. Needs WorkflowLink: Create in the organization (a Workflow Manager or Organization Owner); every project, organization and install token is refused (a personal token with manage_workflows is not, and is decided as its user).
          */
         post: operations["create-workflow-link"];
         delete?: never;
@@ -2474,7 +2582,7 @@ export interface paths {
         post?: never;
         /**
          * Remove a link between workflow steps
-         * @description Removes the link, leaving its output unlinked. 404 for a link of another workflow or organization. Needs WorkflowLink: Delete in the organization (a Workflow Manager or Organization Owner); every token is refused.
+         * @description Removes the link, leaving its output unlinked. 404 for a link of another workflow or organization. Needs WorkflowLink: Delete in the organization (a Workflow Manager or Organization Owner); every project, organization and install token is refused (a personal token with manage_workflows is not, and is decided as its user).
          */
         delete: operations["delete-workflow-link"];
         options?: never;
@@ -2491,13 +2599,13 @@ export interface paths {
         };
         /**
          * List a workflow's steps
-         * @description The workflow's steps in order. 404 for a workflow another organization has. Needs WorkflowSteps: Read in the organization (a Workflow Manager, Organization Owner, Organization Manager or Organization Admin); every token is refused.
+         * @description The workflow's steps in order. 404 for a workflow another organization has. Needs WorkflowSteps: Read in the organization (a Workflow Manager, Organization Owner, Organization Manager or Organization Admin); every project, organization and install token is refused (a personal token with manage_workflows is not, and is decided as its user).
          */
         get: operations["list-workflow-steps"];
         put?: never;
         /**
          * Add a step to a workflow
-         * @description Adds a step after the last one: a name, a prompt, the answers it declares and optionally the name of a skill. Every step also has an implicit Any output, so an answer named Any is refused. 422 for a blank or over-long name, a prompt over 20000 characters, a blank, over-long, repeated or reserved answer, more than 20 answers or a skill that is not a skill name; 409 for a name the workflow already has (ignoring case). Needs WorkflowSteps: Create in the organization (a Workflow Manager or Organization Owner); every token is refused.
+         * @description Adds a step after the last one: a name, a prompt, the answers it declares and optionally the name of a skill. Every step also has an implicit Any output, so an answer named Any is refused. 422 for a blank or over-long name, a prompt over 20000 characters, a blank, over-long, repeated or reserved answer, more than 20 answers or a skill that is not a skill name; 409 for a name the workflow already has (ignoring case). Needs WorkflowSteps: Create in the organization (a Workflow Manager or Organization Owner); every project, organization and install token is refused (a personal token with manage_workflows is not, and is decided as its user).
          */
         post: operations["create-workflow-step"];
         delete?: never;
@@ -2516,7 +2624,7 @@ export interface paths {
         get?: never;
         /**
          * Place steps on the graph editor's canvas
-         * @description Sets the canvas x and y of the listed steps (1 to 500, each once, from -100000 to 100000) in one request, for a drag of one card or many. It changes nothing else: not the order, and not updated_at or updated_by of the workflow or the steps, so it is not a content edit and takes no lock. All or nothing: 422 if a step is not in this workflow. Returns the workflow's steps in order. Needs WorkflowSteps: Patch in the organization (a Workflow Manager or Organization Owner); every token is refused.
+         * @description Sets the canvas x and y of the listed steps (1 to 500, each once, from -100000 to 100000) in one request, for a drag of one card or many. It changes nothing else: not the order, and not updated_at or updated_by of the workflow or the steps, so it is not a content edit and takes no lock. All or nothing: 422 if a step is not in this workflow. Returns the workflow's steps in order. Needs WorkflowSteps: Patch in the organization (a Workflow Manager or Organization Owner); every project, organization and install token is refused (a personal token with manage_workflows is not, and is decided as its user).
          */
         put: operations["set-workflow-layout"];
         post?: never;
@@ -2535,21 +2643,21 @@ export interface paths {
         };
         /**
          * Read one workflow step
-         * @description The step. 404 for one of another workflow or organization. Needs WorkflowSteps: Read in the organization (a Workflow Manager, Organization Owner, Organization Manager or Organization Admin); every token is refused.
+         * @description The step. 404 for one of another workflow or organization. Needs WorkflowSteps: Read in the organization (a Workflow Manager, Organization Owner, Organization Manager or Organization Admin); every project, organization and install token is refused (a personal token with manage_workflows is not, and is decided as its user).
          */
         get: operations["get-workflow-step"];
         put?: never;
         post?: never;
         /**
          * Delete a workflow step
-         * @description Removes the step; the steps after it move up one place. 404 as for read. Needs WorkflowSteps: Delete in the organization (a Workflow Manager or Organization Owner); every token is refused.
+         * @description Removes the step; the steps after it move up one place. 404 as for read. Needs WorkflowSteps: Delete in the organization (a Workflow Manager or Organization Owner); every project, organization and install token is refused (a personal token with manage_workflows is not, and is decided as its user).
          */
         delete: operations["delete-workflow-step"];
         options?: never;
         head?: never;
         /**
          * Change a workflow step or move it
-         * @description Changes the name, prompt, answers or skill, and moves the step with position; a field left out is kept. 422 and 409 as for create, and 422 for a position that is not one of the workflow's places. Needs WorkflowSteps: Patch in the organization (a Workflow Manager or Organization Owner); every token is refused.
+         * @description Changes the name, prompt, answers or skill, and moves the step with position; a field left out is kept. 422 and 409 as for create, and 422 for a position that is not one of the workflow's places. Needs WorkflowSteps: Patch in the organization (a Workflow Manager or Organization Owner); every project, organization and install token is refused (a personal token with manage_workflows is not, and is decided as its user).
          */
         patch: operations["patch-workflow-step"];
         trace?: never;
@@ -5172,6 +5280,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{projectID}/sessions/{sessionID}/storage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the volumes a session uses
+         * @description Read-only, like the project's storage: the session's repository claim first, then the project's files, sessions and extra volume claims, each with class, access modes, size, phase, node pin and mounting pods. A session of another project answers 404. Needs Conversations: Read in the project, as reading the session does.
+         */
+        get: operations["get-session-storage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{projectID}/sessions/{sessionID}/subscription-share": {
         parameters: {
             query?: never;
@@ -5268,6 +5396,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{projectID}/storage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List a project's volumes with class, size, phase, node pin and mounting pods
+         * @description Read-only, from the cluster at request time: the project's files and sessions claims and its extra volumes, each with its storage class, access modes, requested size, phase (Pending, Bound or Lost), the node its volume is pinned to (from the bound volume's node affinity; empty when it is not node-local, and node_pin_known is false when the API cannot read the volume) and the pods that mount it. differs_from_settings is absent until the migration work fills it. 502 when the cluster cannot be asked. Needs ProjectIntegrations: Read in the project (every member).
+         */
+        get: operations["get-project-storage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{projectID}/tokens": {
         parameters: {
             query?: never;
@@ -5341,13 +5489,13 @@ export interface paths {
         };
         /**
          * List a project's workflow runs
-         * @description The project's runs, newest first, without their snapshots; workflow_id narrows it to one workflow and status to one status, limit (1 to 200, default 50) bounds it, and before (the next_before of the last page) pages to older runs. Everyone who may read runs in the project sees every run, not only their own. Needs WorkflowRuns: Read in the project (every member: a Contributor and above); every token is refused.
+         * @description The project's runs, newest first, without their snapshots; workflow_id narrows it to one workflow and status to one status, limit (1 to 200, default 50) bounds it, and before (the next_before of the last page) pages to older runs. Everyone who may read runs in the project sees every run, not only their own. Needs WorkflowRuns: Read in the project (every member: a Contributor and above); every project, organization and install token is refused (a personal token with run_workflows is not, and is decided as its user).
          */
         get: operations["list-workflow-runs"];
         put?: never;
         /**
          * Start a run of a workflow in the project
-         * @description Stores a pending run of one of the project's organization's workflows, with a snapshot of the workflow as it is now: later edits do not change the run. This does not execute anything yet: the run stays pending until the engine picks it up. 422 for a workflow with a no_exit warning (a loop with no way out) or no steps, with each warning as a detail of the error (location kind:step_id, and the message); an unreachable step does not stop a run. 422 for an input the workflow does not declare and for a required input that is missing or blank. 404 for a workflow another organization has. Needs Workflows: Run in the project (every member: a Contributor and above); every token is refused.
+         * @description Stores a pending run of one of the project's organization's workflows, with a snapshot of the workflow as it is now: later edits do not change the run. This does not execute anything yet: the run stays pending until the engine picks it up. 422 for a workflow with a no_exit warning (a loop with no way out) or no steps, with each warning as a detail of the error (location kind:step_id, and the message); an unreachable step does not stop a run. 422 for an input the workflow does not declare and for a required input that is missing or blank. 404 for a workflow another organization has. permission_mode (IMM-3235) starts every step session of the run and of its child runs in ask, accept_edits or auto; omitted, each takes the project's effective default. accept_edits and auto also need PermissionRules: Create in the project (403 otherwise; a personal token may name only ask), checked again as each step session starts, which caps a starter who lost it to ask. Needs Workflows: Run in the project (every member: a Contributor and above); every project, organization and install token is refused (a personal token with run_workflows is not, and is decided as its user).
          */
         post: operations["start-workflow-run"];
         delete?: never;
@@ -5365,7 +5513,7 @@ export interface paths {
         };
         /**
          * Read one workflow run
-         * @description The run with its snapshot and the executions of its steps in the order they ran, each with its answer, structured output and session id. 404 for a run of another project. Needs WorkflowRuns: Read in the project (every member: a Contributor and above); every token is refused.
+         * @description The run with its snapshot and the executions of its steps in the order they ran, each with its answer, structured output and session id. 404 for a run of another project. Needs WorkflowRuns: Read in the project (every member: a Contributor and above); every project, organization and install token is refused (a personal token with run_workflows is not, and is decided as its user).
          */
         get: operations["get-workflow-run"];
         put?: never;
@@ -5387,9 +5535,29 @@ export interface paths {
         put?: never;
         /**
          * Cancel a workflow run
-         * @description Marks a pending or running run, and its unfinished step executions, cancelled, and tells the engine to stop the current step. 409 for a run that has already finished, failed or been cancelled. 404 for a run of another project. Needs Workflows: Run in the project (every member: a Contributor and above); every token is refused.
+         * @description Marks a pending or running run, and its unfinished step executions, cancelled, and tells the engine to stop the current step. 409 for a run that has already finished, failed or been cancelled. 404 for a run of another project. Needs Workflows: Run in the project (every member: a Contributor and above); every project, organization and install token is refused (a personal token with run_workflows is not, and is decided as its user).
          */
         post: operations["cancel-workflow-run"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectID}/workflow-runs/{runID}/steps/{executionID}/answer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Answer an approval gate of a workflow run
+         * @description Answers a waiting approval gate (step_kind approval, status waiting): answer_id picks one of the gate's declared answers, comment is feedback for the steps after it (at most 10000 characters), and output gives a value for each field the gate declares (a field left out is stored empty). The gate's stored output is {answer, output: {comment, <fields>}, answered_by}, and the branch follows the chosen answer's links. The first answer wins: 409 when the execution is not a waiting gate of a run that is still open, including a second answer. 422 for an answer that is not one of the gate's, a comment over 10000 characters, or a value that does not match its declared field. 404 for a run or execution of another project. Needs Workflows: Run in the project (every member: a Contributor and above); every project, organization and install token is refused (a personal token with run_workflows is not, and is decided as its user).
+         */
+        post: operations["answer-workflow-gate"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5405,7 +5573,7 @@ export interface paths {
         };
         /**
          * List the workflows a project can run
-         * @description The project's organization's workflows by name, each with its declared inputs and without its steps, for the project's Run form. This is the project-scoped counterpart of the organization's list: a person bound in the project only (a Contributor) reaches this and not that. Needs Workflows: Read in the project (every member: a Contributor and above); every token is refused.
+         * @description The project's organization's workflows by name, each with its declared inputs and without its steps, for the project's Run form. This is the project-scoped counterpart of the organization's list: a person bound in the project only (a Contributor) reaches this and not that. Needs Workflows: Read in the project (every member: a Contributor and above); every project, organization and install token is refused (a personal token with run_workflows is not, and is decided as its user).
          */
         get: operations["list-project-workflows"];
         put?: never;
@@ -5609,6 +5777,8 @@ export interface components {
             updated_at: string;
             /** @description The root agent holds an unanswered permission prompt or question. A sub-agent's are on its sub_agents row. Only a conversation in flight on this server can be waiting; never while lost, when nothing can answer it. */
             waiting: boolean;
+            /** @description IMM-3173. The workflow run the session is a step of: absent for an ordinary session, and for a caller who does not hold WorkflowRuns: Read in the session's project. */
+            workflow_run?: components["schemas"]["SessionWorkflowRun"];
         };
         ActivityStateCounts: {
             /**
@@ -5772,6 +5942,25 @@ export interface components {
             /** @description The name of that organization. */
             organizationName: string;
         };
+        AdminStorageClass: {
+            /** @description Whether the platform's admission policy accepts a project volume claim of this class. */
+            admitted: boolean;
+            /** @description Immediate or WaitForFirstConsumer. */
+            binding_mode: string;
+            /** @description Whether it is the cluster's default class. */
+            default: boolean;
+            name: string;
+            /** @description The storage driver behind the class, such as driver.longhorn.io. */
+            provisioner: string;
+            /** @description Why the class is not admitted; empty when it is. */
+            reason: string;
+            /** @description Delete or Retain: what happens to the data when a claim is deleted. */
+            reclaim_policy: string;
+        };
+        AdminStorageClassesOutputBody: {
+            /** @description Every StorageClass of the cluster, by name. */
+            classes: components["schemas"]["AdminStorageClass"][] | null;
+        };
         AdminUser: {
             /** @description Whether the user is the global Admin, who cannot be blocked. */
             admin: boolean;
@@ -5848,6 +6037,19 @@ export interface components {
             /** @description The answers as sent. The harness's question_answered event is the record of what the agent was given. */
             answers: components["schemas"]["QuestionReplyBody"][];
             request_id: string;
+        };
+        AnswerWorkflowGateInputBody: {
+            /**
+             * Format: uuid
+             * @description One of the gate's declared answers, by id (the id of an answer of the gate's step in the run's snapshot). Any is not offered.
+             */
+            answer_id: string;
+            /** @description Feedback for the steps after the gate: at most 10000 characters, no NUL. Stored as output.comment. */
+            comment?: string;
+            /** @description A value for each field the gate declares, by name; a field left out is stored as its type's empty value (an empty string, 0, false or an empty list). A name the gate does not declare, or a value of the wrong type, is 422. */
+            output?: {
+                [key: string]: unknown;
+            };
         };
         AttachmentInput: {
             /** @description The file's media type, if the caller knows it (parameters are dropped). The server sniffs the type from the bytes either way: for an image (PNG, JPEG, WebP, GIF) or a PDF the sniffed type wins, and a type given that disagrees with such bytes, or that names one of these types for other bytes, is refused. application/octet-stream claims nothing. */
@@ -6114,6 +6316,8 @@ export interface components {
              * @description When the status last changed; the list is ordered by it.
              */
             updated_at: string;
+            /** @description IMM-3173. Present on the project listing only, for a session that is a step of a workflow run, and only when the caller holds WorkflowRuns: Read in the project; absent otherwise, so a caller who cannot read runs sees an ordinary session. */
+            workflow_run?: components["schemas"]["SessionWorkflowRun"];
         };
         ConversationAttachment: {
             /** @description The type the caller gave; absent when none was. */
@@ -6465,8 +6669,8 @@ export interface components {
             expires_at?: string;
             /** @description 1-64 lowercase letters, digits, '.', '_' or '-', starting and ending with a letter or digit. Unique among your tokens, revoked ones included. */
             name: string;
-            /** @description read_sessions: the session and activity lists, sessions, events, messages, attachments and the files a session shows. send_messages: post a message or prompt to a session. Either way the token reaches only what you can see, and never an admin, token or settings route. */
-            scopes: ("read_sessions" | "send_messages")[] | null;
+            /** @description read_sessions: the session and activity lists, sessions, events, messages, attachments and the files a session shows. send_messages: post a message or prompt to a session. manage_workflows: list, read, create, change and delete an organization's workflows, their steps, links and inputs. run_workflows: list a project's workflows, start and cancel runs, and list and read them. Each call is still decided by your own role. Either way the token reaches only what you can see, and never an admin, token or settings route. */
+            scopes: ("read_sessions" | "send_messages" | "manage_workflows" | "run_workflows")[] | null;
         };
         CreateProjectIntegrationLinkInputBody: {
             /** @description The integration kind. */
@@ -6562,6 +6766,12 @@ export interface components {
             /** @description The rule stored. A rule the tier already had is returned as it was, with its first creator and time. */
             rule: components["schemas"]["ProjectPermissionRule"];
         };
+        CreateWorkflowGroupInputBody: {
+            /** @description The colour of the box: gray, blue, green, amber, red, purple, teal or pink. Omitted is gray. */
+            color?: string;
+            /** @description The group's heading: 1 to 100 characters once trimmed, no NUL character. */
+            label: string;
+        };
         CreateWorkflowInputBody: {
             /** @description At most 2000 characters. Omitted is empty. */
             description?: string;
@@ -6571,6 +6781,8 @@ export interface components {
             name: string;
         };
         CreateWorkflowLinkInputBody: {
+            /** @description Omitted or false: the link replaces every link of the output (today's meaning). True: it adds one more target to the output, a parallel split. 409 if the output already links to that target, 422 if the output would hold more than 10 links, or if End would share an output with step links. */
+            add?: boolean;
             /**
              * Format: uuid
              * @description One of the from step's declared answers. Omit for the step's implicit Any output, which is the fall-through when no answer link applies. 422 if it is not an answer of the from step.
@@ -6583,27 +6795,61 @@ export interface components {
             from_step_id: string;
             /**
              * Format: uuid
-             * @description The step that runs next. Omit for End. 422 if it is not a step of this workflow (a link never crosses workflows).
+             * @description The step that runs next. Omit for End. 422 if it is not a step of this workflow (a link never crosses workflows), or if it is in another scope than the from step (IMM-3217: a link stays within the top level or within one for_each body; inside a body, End ends the item).
              */
             to_step_id?: string;
         };
         CreateWorkflowStepInputBody: {
             /** @description The answers the step declares, in order: at most 20, each a new answer (an id is 422 on a new step), none named Any (any case), no two alike ignoring case. Omitted is none. */
             answers?: components["schemas"]["AnswerInput"][] | null;
+            /**
+             * Format: uuid
+             * @description sub_workflow and for_each only: the workflow to run. It must be a workflow of this organization (422 otherwise). It may be this workflow itself or any other; nothing refuses a cycle, a run-time depth cap of 5 bounds it.
+             */
+            call_workflow_id?: string;
+            /**
+             * Format: int64
+             * @description for_each only: how many items run at once, 1 to 4. Omitted is 1.
+             */
+            concurrency?: number;
             /** @description Optional cpu limit of the step's pod, a Kubernetes quantity at most 4. */
             cpu_limit?: string;
+            /** @description sub_workflow and for_each only: at most 20 entries, each key an input name (a lowercase letter, then lowercase letters, digits and underscores), each value a template of at most 2000 characters. 422 for a template that is not well formed. */
+            input_map?: {
+                [key: string]: string;
+            };
+            /** @description join only (422 on the other kinds, unless all_succeed): all_succeed, all_finish or first (IMM-3193); 422 for another value. Omitted is all_succeed. */
+            join_rule?: string;
+            /**
+             * @description The step's kind, fixed from now on. Omitted is prompt. A join and a for_each step take no prompt, skill, profile, resources or answers; a join takes no called workflow, mapping or list either. An approval step takes a prompt (its message), at least one answer, show_outputs and output_fields, and no skill, profile or resources.
+             * @enum {string}
+             */
+            kind?: "prompt" | "join" | "sub_workflow" | "for_each" | "approval";
+            /** @description for_each only: the bare path of the list, steps.<step>.<path> with the step named as a slug (Assess size is assess_size), or a variable's name (IMM-3233), no braces. */
+            list_path?: string;
             /** @description Optional memory limit of the step's pod, a Kubernetes quantity at most 8Gi (IMM-3094). It overrides the profile's, which overrides the image's. Omitted keeps those. */
             memory_limit?: string;
             /** @description Optional memory request of the step's pod, a Kubernetes quantity no more than the memory limit (the driver's default, 2Gi, when none is set on the step). */
             memory_request?: string;
             /** @description The step's name: 1 to 100 characters once trimmed. 409 if the workflow already has a step of that name, ignoring case. */
             name: string;
+            /** @description Prompt and approval steps only (422 on the other kinds): the structured output the step declares, or the values a person fills in at the gate, at most 20 fields; see the field's own rules. A gate may not declare a field named comment (its output has one already). Omitted is none, which keeps the free output. */
+            output_fields?: components["schemas"]["OutputField"][] | null;
+            /**
+             * Format: uuid
+             * @description The for_each step whose inline body the step joins (IMM-3217, ADR 0006). Omitted is top level. 422 if it is not a step of this workflow, not a for_each, or a for_each that calls a workflow (call_workflow_id set), and 422 if the step would be nested more than 4 bodies deep (IMM-3240). The step goes last in the workflow's order, like any new step.
+             */
+            parent_step_id?: string;
             /** @description The name of the profile the step runs on: lowercase letters, digits and single hyphens, at most 64 characters. Omitted is the project default. */
             profile?: string;
             /** @description At most 20000 characters. Omitted is empty. */
             prompt?: string;
+            /** @description Approval steps only (422 on the other kinds): at most 10 bare paths to earlier outputs, steps.<step>.output or one field of it, or a variable's name (IMM-3233), shown beside the message. */
+            show_outputs?: string[] | null;
             /** @description The name of a skill the step invokes: lowercase letters, digits and single hyphens, at most 64 characters. Omitted is none. */
             skill?: string;
+            /** @description Mark the step yield (IMM-3222): each finished execution appends an entry to its for_each's yields. Any kind may yield. 422 without parent_step_id: only a step inside a for-each body can yield. Omitted is false. */
+            yield?: boolean;
         };
         DeleteConversationsOutputBody: {
             /**
@@ -7036,10 +7282,10 @@ export interface components {
         };
         GraphWarning: {
             /**
-             * @description no_steps: the workflow has no step. unreachable: no path from the first step reaches the step. no_exit: no path from the step reaches an output that ends the run (a loop with no way out). An unlinked output ends the run, so there is no dead-end warning.
+             * @description no_steps: the workflow has no step. unreachable: no path from the first step reaches the step. no_exit: no path from the step reaches an output that ends the run (a loop with no way out). An unlinked output ends the run, so there is no dead-end warning. missing_workflow: a sub-workflow step has no called workflow (never set, or deleted). no_list_path: a for-each step has no list path, or a top-level for-each runs over item.<path>. join_single_branch: only one branch of a split upstream can reach the join, so it waits for nothing. join_without_split: no split is upstream of the join, so it passes through. joins_disagree: the branches of one split can reach different joins. unknown_step_ref: an input mapping or list path names a step that is not in the workflow. ambiguous_step_ref: it names a step name two steps share. missing_input: a required input of the called workflow has no mapping. undeclared_input: the mapping names an input the called workflow does not declare. unknown_field: an input mapping or list path reads a field a prompt step does not declare (a step with free output is not checked). not_a_list: a for-each list path names a declared field that is not a list. gate_without_answers: an approval step declares no answer for the person to choose. An approval step's message and shown outputs are checked for unknown_step_ref, ambiguous_step_ref and unknown_field too. missing_output_source: a declared output of the workflow is taken from a step or field that is gone, or that has changed type; the output is empty in a run until it is chosen again. For-each bodies: unreachable, no_exit, the join warnings and the references are checked per scope (the top level, and each body from its first step). cross_scope_link: a link joins steps in different scopes. empty_body: a for-each has neither body steps nor a called workflow (the workflow it called may have been deleted). body_and_call: a for-each has both. body_step_ref: a template names a step inside a for-each body it is not in, or a variable a step in such a body promotes (IMM-3233), which resolves empty. item_outside_body: a top-level template uses item.<path> or item_index (a top-level for-each over item.<path> is no_list_path). deep_body: bodies nest more than 4 deep, which only a row saved before the step routes refused it can do (IMM-3240). read_before_run: a body template names a step of its own body (or of an enclosing body) that carries the name of an outer step and cannot have run yet, so the value is empty rather than the outer step's. variable_not_upstream: a step reads a variable (IMM-3233) whose promoting step is not upstream of it (no path of links leads from that step to the reader, or to the for-each whose body holds it), so the value is empty when it runs; not_a_list also covers a for-each that runs over a variable that is not a list, or over an input. unknown_variable: a template's {{name}}, a for-each's list path or a gate's shown output names a bare name that is neither an input of the workflow nor a variable a step promotes (a typo, or a variable whose step was deleted or un-promoted); a prompt keeps it as written, and anything else reads it as empty. The blocking kinds, which refuse a run, are no_steps, no_exit, missing_workflow, no_list_path, missing_input, undeclared_input, gate_without_answers, cross_scope_link, empty_body and body_and_call.
              * @enum {string}
              */
-            kind: "no_steps" | "unreachable" | "no_exit";
+            kind: "no_steps" | "unreachable" | "no_exit" | "missing_workflow" | "no_list_path" | "join_single_branch" | "join_without_split" | "joins_disagree" | "unknown_step_ref" | "ambiguous_step_ref" | "missing_input" | "undeclared_input" | "unknown_field" | "not_a_list" | "gate_without_answers" | "missing_output_source" | "cross_scope_link" | "empty_body" | "body_and_call" | "body_step_ref" | "item_outside_body" | "deep_body" | "read_before_run" | "variable_not_upstream" | "unknown_variable";
             /** @description A sentence a person can read. */
             message: string;
             /**
@@ -7123,7 +7369,7 @@ export interface components {
         InstallIntegration: {
             /** @description True for github: POST .../github/manifest starts creating the App on GitHub. */
             can_create_app: boolean;
-            /** @description The stored public values. Empty while the deployment supplies the kind. */
+            /** @description The stored public values. */
             config: {
                 [key: string]: unknown;
             };
@@ -7143,20 +7389,20 @@ export interface components {
             updated_by?: string;
         };
         InstallIntegrationStatus: {
-            /** @description True while the environment supplies the kind: a save is 409 until it is removed from the deployment. */
-            locked: boolean;
+            /** @description True when the deployment also supplies a value for this kind and it is not used, because the stored value wins. Deleting the stored value returns to the deployment's. */
+            env_ignored: boolean;
             /** @description Why a supplied config was refused: the properties and keywords it failed on, such as /app_id: pattern. Never a value. */
             reason?: string;
             /**
-             * @description Where the config in use (or refused) came from: env (the deployment, which always wins) or stored (this page).
+             * @description Where the config in use (or refused) came from: seed (the deployment's environment, stored on the first start) or stored (set on this page).
              * @enum {string}
              */
-            source?: "env" | "stored" | "";
+            source?: "seed" | "stored" | "";
             /**
-             * @description not_configured: nothing supplied. set_by_deployment: the environment supplies a valid config and edits are refused. configured: the Admin's stored config is in use. invalid: what was supplied was refused; see reason.
+             * @description not_configured: nothing supplied. configured: a valid config is in use. invalid: what was supplied was refused; see reason.
              * @enum {string}
              */
-            state: "not_configured" | "set_by_deployment" | "configured" | "invalid";
+            state: "not_configured" | "configured" | "invalid";
         };
         InstallIntegrationsOutputBody: {
             /** @description The registered kinds that list the global level, sorted by kind. */
@@ -7234,15 +7480,24 @@ export interface components {
             subject: string;
         };
         IntegrationGlobalStatus: {
-            /** @description Whether any global config or secrets were supplied for the kind (by the deployment or on the install Integrations page). */
+            /** @description True when the deployment also supplies a value for this kind and it is not used, because the stored value wins. */
+            env_ignored?: boolean;
+            /** @description Whether any global config or secrets were supplied for the kind (seeded from the deployment or set on the install Integrations page). */
             present: boolean;
             /** @description Why a supplied global config was refused: each property and the keyword it failed on, such as /app_id: pattern, or the kind's own message. Never a value. */
             reason?: string;
             /**
-             * @description Where the config in use (or refused) came from: env (the deployment, which always wins) or stored (the Admin's Integrations page).
+             * @description Where the config in use (or refused) came from: seed (the deployment's environment, stored on the first start) or stored (the Admin's Integrations page). The stored value always wins.
              * @enum {string}
              */
-            source?: "env" | "stored" | "";
+            source?: "seed" | "stored" | "";
+            /**
+             * Format: date-time
+             * @description When the stored value was last written. Only for the global Admin.
+             */
+            updated_at?: string;
+            /** @description Who last wrote the stored value: an Admin's id, or system:seed. Only for the global Admin. */
+            updated_by?: string;
             /** @description Whether what was supplied passed the kind's global schema and rules. The values are never returned. */
             valid: boolean;
         };
@@ -7271,7 +7526,7 @@ export interface components {
         };
         IntegrationLevel: {
             /**
-             * @description global is deploy config (never stored or returned); org, project and user are stored per organization, project and person.
+             * @description global is the install-wide config (stored sealed, never returned; the deployment environment only seeds it); org, project and user are stored per organization, project and person.
              * @enum {string}
              */
             level: "global" | "org" | "project" | "user";
@@ -7698,6 +7953,9 @@ export interface components {
             /** @description One per subject asked for that has signed in, in the order asked. */
             users: components["schemas"]["User"][];
         };
+        ListWorkflowGroupsOutputBody: {
+            groups: components["schemas"]["WorkflowGroup"][] | null;
+        };
         ListWorkflowLinksOutputBody: {
             links: components["schemas"]["WorkflowStepLink"][] | null;
             validation: components["schemas"]["WorkflowValidation"];
@@ -7948,6 +8206,45 @@ export interface components {
             /** @description The replacement: the old token's role and permissions, named <name>-2 (or the first free <name>-N). */
             token: components["schemas"]["OrganizationToken"];
         };
+        OutputField: {
+            /**
+             * Format: uuid
+             * @description Prompt steps only: the id of one of the step's answers. The field is then part of that answer's outcome: asked for and required only when the agent picks that answer, absent otherwise. Omit for a field every outcome has. 422 for an id that is not one of the step's answers; a step that is created has no answer ids yet, so set it with a patch. Removing an answer removes its fields.
+             */
+            answer_id?: string;
+            /** @description Tells the agent what to put in the field: at most 500 characters. Empty when there is none. */
+            description?: string;
+            /** @description object only: the fields of the object (or of each item of a list of objects), at least 1 and at most 20, of type text, number or yes_no, each optionally a list. */
+            fields?: components["schemas"]["OutputSubField"][] | null;
+            /** @description What the field is called to a person: 1 to 100 characters once trimmed. */
+            label: string;
+            /** @description True when the field is a list of its type (a list of text, of numbers, of yes/no values or of objects). Omitted is false. */
+            list?: boolean;
+            /** @description The field's name: a lowercase letter, then lowercase letters, digits and underscores, at most 40 characters. Unique in the step. Later steps read it as steps.<step>.output.<name>. */
+            name: string;
+            /**
+             * @description text (a string), number, yes_no (true or false) or object (an object with the fields below). The legacy text_list and object_list are still accepted and mean text and object with list set. Every declared field is required in the agent's reply, but an empty string or an empty list is a valid value.
+             * @enum {string}
+             */
+            type: "text" | "number" | "yes_no" | "object" | "text_list" | "object_list";
+            /** @description Promote the field to a workflow variable (IMM-3233): any later step reads it as {{name}}, the field's name, which resolves as steps.<step>.output.<name> does (the latest finished execution of this step the reading step can see; empty before it has run). A variable of a for-each body step is visible only inside that body. 422 when the name is item, item_index or steps, is the name of one of the workflow's inputs, or is promoted by another field of the workflow, and on a step that yields. Omitted is false. */
+            variable?: boolean;
+        };
+        OutputSubField: {
+            /** @description Tells the agent what to put in the field: at most 500 characters. Empty when there is none. */
+            description?: string;
+            /** @description What the field is called to a person: 1 to 100 characters once trimmed. */
+            label: string;
+            /** @description True when the field is a list of its type. Omitted is false. */
+            list?: boolean;
+            /** @description The field's name: a lowercase letter, then lowercase letters, digits and underscores, at most 40 characters. Unique in the object. */
+            name: string;
+            /**
+             * @description text (a string), number or yes_no (true or false). The legacy text_list is still accepted and means text with list set.
+             * @enum {string}
+             */
+            type: "text" | "number" | "yes_no" | "text_list";
+        };
         Participant: {
             /**
              * Format: date-time
@@ -8105,25 +8402,72 @@ export interface components {
              */
             theme?: "system" | "light" | "dark";
         };
+        PatchWorkflowGroupInputBody: {
+            /** @description Omit to keep. Not null; one of gray, blue, green, amber, red, purple, teal or pink. */
+            color?: string;
+            /** @description Omit to keep. Not null; the same rules as on create. */
+            label?: string;
+        };
         PatchWorkflowInputBody: {
             /** @description Omit to keep. Null or an empty string clears it. */
             description?: string;
-            /** @description Omit to keep. Not null; the whole new list (an empty list removes every input), validated as on create. */
+            /** @description Omit to keep. Not null; the whole new list (an empty list removes every input), validated as on create. 422 for a name a step's output field promotes as a variable (IMM-3233). */
             inputs?: components["schemas"]["WorkflowDeclaredInputIn"][] | null;
             /** @description Omit to keep. Not null; the same rules as on create. */
             name?: string;
+            /** @description Omit to keep. Not null; the whole new list (an empty list removes every output). Each is taken from a field of one of the workflow's steps: 422 for an unknown step or field, or a type that does not match. */
+            outputs?: components["schemas"]["WorkflowDeclaredOutputIn"][] | null;
+            /** @description Omit to keep. Not null; the whole new list of sections (IMM-3258), at most 50 (an empty list removes every section). An entry with an id keeps that section; one without adds a section. 422 for a first step that is not a top-level step of this workflow, two sections at one step, or a colour outside the palette. */
+            sections?: components["schemas"]["WorkflowSectionIn"][] | null;
         };
         PatchWorkflowStepInputBody: {
             /** @description Omit to keep. Not null; the whole new list, in order. An entry with an id keeps that answer (a rename or a move keeps its id), one without is added, and an answer of the step left out is removed. An id that is not one of the step's, or listed twice, is 422. An empty list removes every answer. Otherwise the rules are those of create. */
             answers?: components["schemas"]["AnswerInput"][] | null;
+            /**
+             * Format: uuid
+             * @description Omit to keep. Null clears it (the step then blocks a run). Otherwise as on create.
+             */
+            call_workflow_id?: string | null;
+            /**
+             * Format: int64
+             * @description Omit to keep. Not null. Otherwise as on create.
+             */
+            concurrency?: number;
             /** @description Omit to keep. Null or an empty string clears it. */
             cpu_limit?: string | null;
+            /** @description With replace_body, required: the ids of the for_each's direct body steps the caller means to delete, [] for none (IMM-3239). Under the workflow's lock, if the for_each's direct body steps are not exactly these (in any order), the patch is 409 and nothing changes, so an editor that loaded the workflow before someone else added a body step cannot delete it. Nested steps go with their parents and are not listed. Ignored without replace_body. */
+            expect_body?: string[] | null;
+            /**
+             * Format: uuid
+             * @description Omit to keep. Null puts the step in no group; otherwise the id of a group of this workflow (422 if it is not one). Groups are visual only (IMM-3170).
+             */
+            group_id?: string | null;
+            /** @description Omit to keep. Not null; the whole new mapping. Otherwise as on create. */
+            input_map?: {
+                [key: string]: string;
+            };
+            /** @description Omit to keep. Not null. Otherwise as on create. It applies to runs started afterwards. */
+            join_rule?: string;
+            /**
+             * @description Omit to keep. A kind cannot change: sending the step's own kind is accepted, any other is 422 (delete the step and add a new one).
+             * @enum {string}
+             */
+            kind?: "prompt" | "join" | "sub_workflow" | "for_each" | "approval";
+            /** @description Omit to keep. Null or an empty string clears it. Otherwise as on create. */
+            list_path?: string | null;
             /** @description Omit to keep. Null or an empty string clears it (the profile's, else the image's). Otherwise as on create. It applies to runs started afterwards. */
             memory_limit?: string | null;
             /** @description Omit to keep. Null or an empty string clears it. */
             memory_request?: string | null;
             /** @description Omit to keep. Not null; the same rules as on create. */
             name?: string;
+            /** @description Omit to keep. Not null; the whole new declaration, in order (an empty list goes back to free output). Otherwise as on create. It applies to runs started afterwards. */
+            output_fields?: components["schemas"]["OutputField"][] | null;
+            /**
+             * Format: uuid
+             * @description Omit to keep. Null moves the step to the top level; otherwise the for_each step whose body it moves into (IMM-3217). The rules of create apply, and 422 if the target is the step itself or in its own body. A move to another scope drops, in the same transaction, the step's links whose other end is now in another scope; its own body moves with it, and counts toward the depth cap of 4 (IMM-3240). 422 if the step is in a group whose other members are in another scope (send group_id null with the move).
+             */
+            parent_step_id?: string | null;
             /**
              * Format: int64
              * @description Omit to keep. Moves the step to this place in the list (0 is first); the steps it passes shift by one. 422 if it is not one of the workflow's places.
@@ -8133,8 +8477,14 @@ export interface components {
             profile?: string | null;
             /** @description Omit to keep. Null or an empty string clears it. */
             prompt?: string | null;
+            /** @description Turn a for_each's body into a call in one transaction (IMM-3239). true deletes the for_each's body steps (their nested bodies, answers and links go with them, as on delete) and sets call_workflow_id, and whatever else the patch sends, under the workflow's lock; it fails or succeeds whole. 422 unless the step is a for_each and the patch sends a non-null call_workflow_id and expect_body. 409, with nothing changed, if the body under the lock is not expect_body. A for_each with no body is changed as without it, so a retry is safe. A position in the same patch is a place in the list without the body. Omitted or false keeps the rule that a for_each with body steps cannot call a workflow (422). */
+            replace_body?: boolean;
+            /** @description Omit to keep. Not null; the whole new list. Approval steps only. Otherwise as on create. */
+            show_outputs?: string[] | null;
             /** @description Omit to keep. Null or an empty string clears it. */
             skill?: string | null;
+            /** @description Omit to keep. Not null. true marks the step yield (IMM-3222); 422 if the step is not in a for-each body, including a move to the top level in this patch that does not also send yield false. */
+            yield?: boolean;
         };
         PermissionModeBody: {
             /**
@@ -8175,7 +8525,7 @@ export interface components {
              * @description When the token was rotated (its replacement was minted and it entered its 24 hour grace), null if never. A token is rotated once.
              */
             rotated_at: string | null;
-            /** @description What the token may do as you: read_sessions, send_messages. Chosen when it was created and never changed. */
+            /** @description What the token may do as you: read_sessions, send_messages, manage_workflows, run_workflows. Chosen when it was created and never changed. */
             scopes: string[];
             /**
              * @description revoked once revoked (whatever its expiry), expired once expires_at has passed, active otherwise.
@@ -9011,6 +9361,18 @@ export interface components {
             /** @description The bound user's Google account id (sub). */
             subject: string;
         };
+        RunSnapshotBody: {
+            /** @description The body's links, ordered as the snapshot's links are. */
+            links: components["schemas"]["RunSnapshotLink"][] | null;
+            /** @description The body's steps in the workflow's order; the first is where an item starts. */
+            steps: components["schemas"]["RunSnapshotStep"][] | null;
+        };
+        RunSnapshotGroup: {
+            color: string;
+            /** Format: uuid */
+            id: string;
+            label: string;
+        };
         RunSnapshotLink: {
             /** Format: uuid */
             answer_id?: string;
@@ -9021,18 +9383,69 @@ export interface components {
         };
         RunSnapshotStep: {
             answers: components["schemas"]["StepAnswer"][] | null;
+            /** @description A for_each step's inline body: its steps and links, run once per item. Absent when the step has none, and in a run stored before bodies. */
+            body?: components["schemas"]["RunSnapshotBody"];
+            /**
+             * Format: uuid
+             * @description The workflow a sub_workflow or for_each step runs; a key of the run's called map.
+             */
+            call_workflow_id?: string;
+            /** @description That workflow's name when the run started. */
+            call_workflow_name?: string;
+            /**
+             * Format: double
+             * @description The step card's x on the editor's canvas when the run started; absent when unplaced or in an older run.
+             */
+            canvas_x?: number;
+            /**
+             * Format: double
+             * @description The step card's y; absent exactly when canvas_x is.
+             */
+            canvas_y?: number;
+            /**
+             * Format: int64
+             * @description A for_each step's concurrency, 1 to 4.
+             */
+            concurrency?: number;
             cpu_limit?: string;
+            /**
+             * Format: uuid
+             * @description The visual group the step was in when the run started (IMM-3262), an id in the snapshot's groups; absent when in none, and in a run stored before this. Groups never change how a run executes.
+             */
+            group_id?: string;
             /** Format: uuid */
             id: string;
+            /** @description The callee's inputs mapped to templates. */
+            input_map?: {
+                [key: string]: string;
+            };
+            /**
+             * @description A join step's fan-in rule (IMM-3193); absent is all_succeed, as in a run stored before join rules.
+             * @enum {string}
+             */
+            join_rule?: "all_succeed" | "all_finish" | "first";
+            /**
+             * @description The step's kind; absent in a run stored before kinds, which is a prompt step.
+             * @enum {string}
+             */
+            kind?: "prompt" | "join" | "sub_workflow" | "for_each" | "approval";
+            /** @description A for_each step's list path. */
+            list_path?: string;
             memory_limit?: string;
             memory_request?: string;
             name: string;
+            /** @description The structured output a prompt step declared when the run started; absent for free output, and in a run stored before declared outputs. */
+            output_fields?: components["schemas"]["OutputField"][] | null;
             /** Format: int64 */
             position: number;
             profile: string;
             /** @description With its {{name}} placeholders unsubstituted. */
             prompt: string;
+            /** @description An approval step's shown outputs: bare paths to earlier outputs. */
+            show_outputs?: string[] | null;
             skill: string;
+            /** @description A body step that yields: each finished execution appends an entry to its for_each's yields. Absent when false, and in a run stored before yields. */
+            yield?: boolean;
         };
         SendConversationMessageInputBody: {
             /** @description Files for this message, of any type, by URL (IMM-2220): at most 20, each fetched once, when the message is accepted, from an origin the server allows (HUDDLE_ATTACHMENT_ORIGINS), each at most 20 MiB and all of them at most 32 MiB. The server sniffs each one's type: an image (PNG, JPEG, WebP, GIF) or a PDF of at most 3750000 bytes goes to the model as a content block after the text when the provider's inline_attachments is true; every other attachment is written as a file into the session's working directory, at attachments/<prompt_id>/<sanitised name>, and named in a note appended to the message. A URL on an origin not allowed, too many, too large, a bad name or a media_type that disagrees with image or PDF bytes is 422, and nothing on an origin not allowed is ever fetched; a host that cannot be reached or answers 5xx is 502. A message with attachments is never folded into a running turn: it waits for its own. A URL's query string is never stored, logged or shown. */
@@ -9135,6 +9548,39 @@ export interface components {
             state?: "open" | "closed" | "merged";
             /** @description https://github.com/<owner>/<name>/pull/<number>. */
             url: string;
+        };
+        SessionWorkflowRun: {
+            /**
+             * Format: date-time
+             * @description When the step started, to order the steps of a run tree under one line (seq is per run).
+             */
+            at?: string;
+            /**
+             * Format: uuid
+             * @description The run the session is a step of. Its page is the run's own.
+             */
+            run_id: string;
+            /**
+             * Format: int64
+             * @description The step's place in its own run, 0-based, in the order the steps ran.
+             */
+            seq: number;
+            /**
+             * @description The run's status; waiting when an approval gate of the run waits for a person.
+             * @enum {string}
+             */
+            status: "pending" | "running" | "waiting" | "finished" | "failed" | "cancelled";
+            /** @description The step the session runs, as the run's snapshot names it. */
+            step_name: string;
+            /**
+             * Format: uuid
+             * @description The child run the step ran in (IMM-3181), when it is not the run above; absent for a step of the top run.
+             */
+            step_run_id?: string;
+            /** @description The child run's workflow name; absent when step_run_id is. */
+            step_workflow_name?: string;
+            /** @description The workflow's name when the run started (a run keeps it after the workflow is renamed or deleted). */
+            workflow_name: string;
         };
         SessionsRouteAlwaysAllowInputBody: {
             /** @description The request's suggestion to store, by id, from its always_allow options. Empty stores the rule built from the call (the option whose suggestion_id is empty). No other rule can be sent: the rule is the server's, not the client's. */
@@ -9450,6 +9896,11 @@ export interface components {
                 [key: string]: string;
             };
             /**
+             * @description The permission mode every step session of the run, and of its child runs, starts in (IMM-3235). Omit it for the effective default, read per step session as a new session reads it; a personal token that omits it gets ask (IMM-3242), as a token-created session never inherits the default. A mode named here wins over every default, including ask over an inherited auto. accept_edits and auto need PermissionRules: Create in the project, as turning them on for a session does (403 otherwise), and a personal token can name only ask (403 otherwise), as a token creating a session can. The right is checked again as each step session starts: a starter who has lost it gets ask for that step, and the run goes on.
+             * @enum {string}
+             */
+            permission_mode?: "ask" | "accept_edits" | "auto";
+            /**
              * Format: uuid
              * @description The workflow to run: one of the project's organization. 404 for another organization's.
              */
@@ -9472,6 +9923,48 @@ export interface components {
             profiles: components["schemas"]["StepOptionName"][] | null;
             /** @description The names of the organization's skills and the install's, sorted, each once. */
             skills: components["schemas"]["StepOptionName"][] | null;
+        };
+        StorageClaim: {
+            /** @description The claim's access modes, such as ReadWriteMany. */
+            access_modes: string[] | null;
+            /** @description Whether the claim differs from the configured settings (a migration is pending). Absent while the server does not compare them. */
+            differs_from_settings?: boolean;
+            /** @description The pods that mount the claim now. */
+            mounted_by: components["schemas"]["StorageMount"][] | null;
+            /** @description The claim's name in the agents namespace. */
+            name: string;
+            /** @description The nodes the bound volume is pinned to, from its node affinity. Empty when the volume is not node-local or node_pin_known is false. */
+            node_pin: string[] | null;
+            /** @description False when the claim is bound but the API cannot read its volume, so the pin is unknown rather than absent. */
+            node_pin_known: boolean;
+            /**
+             * @description The claim's phase.
+             * @enum {string}
+             */
+            phase: "Pending" | "Bound" | "Lost";
+            /** @description The size the claim asked for, such as 5Gi. */
+            requested_size: string;
+            /**
+             * @description What the claim is for: the project's files (/workspace), its sessions (SDK state), a session's repositories (/repos) or an extra volume (/mnt/<name>).
+             * @enum {string}
+             */
+            role: "files" | "sessions" | "repos" | "volume";
+            /** @description The claim's storage class; empty when it asked for none. */
+            storage_class: string;
+        };
+        StorageMount: {
+            /** @description The node the pod runs on; empty while it is not scheduled. */
+            node: string;
+            /** @description The pod's phase: Pending, Running, Succeeded, Failed or Unknown. */
+            phase: string;
+            /** @description The pod's name. */
+            pod: string;
+            /** @description The session the pod serves, from its huddle-go/session label; empty when it has none. */
+            session_id: string;
+        };
+        StorageOutputBody: {
+            /** @description The claims, the session's repositories first, then files, sessions and extra volumes. */
+            claims: components["schemas"]["StorageClaim"][] | null;
         };
         SubscriptionLoginCodeInputBody: {
             /** @description The code#state the sign-in page showed after the user signed in. Write-only: it is relayed to the sign-in and never logged, stored or returned. */
@@ -9688,6 +10181,10 @@ export interface components {
              * @description The organization the workflow belongs to.
              */
             organization_id: string;
+            /** @description The outputs a run produces, in order, each taken from a step's field (IMM-3177). A workflow that calls this one reads them as steps.<step>.output.<name>. */
+            outputs: components["schemas"]["WorkflowDeclaredOutput"][] | null;
+            /** @description The named sections of the top-level steps, in step order (IMM-3258). Each runs from its first step to the next section's; the steps above the first are the unnamed default section. Annotation only: runs ignore them. */
+            sections: components["schemas"]["WorkflowSection"][] | null;
             /** Format: date-time */
             updated_at: string;
             /** @description The OIDC subject of the person who last changed it. */
@@ -9712,6 +10209,63 @@ export interface components {
             name: string;
             /** @description Omitted is false. */
             required?: boolean;
+        };
+        WorkflowDeclaredOutput: {
+            /** @description At most 500 characters; empty when none. */
+            description: string;
+            /** @description For an object: the fields of the object (or of each item of a list of objects). */
+            fields?: components["schemas"]["OutputSubField"][] | null;
+            /** @description The step field it is taken from: steps.<step>.output.<field>, or steps.<step>.answer. */
+            from: string;
+            /** @description What a person sees: 1 to 100 characters once trimmed. */
+            label: string;
+            /** @description True when the source field was a list of its type. Omitted is false. */
+            list?: boolean;
+            /** @description What a caller reads: steps.<step>.output.<name>. A lowercase letter, then lowercase letters, digits and underscores, at most 40 characters. Unique in the workflow. */
+            name: string;
+            /**
+             * @description The base type of the source field when the workflow was saved. The legacy text_list and object_list mean text and object with list set.
+             * @enum {string}
+             */
+            type: "text" | "number" | "yes_no" | "object" | "text_list" | "object_list";
+        };
+        WorkflowDeclaredOutputIn: {
+            /** @description At most 500 characters. Omitted is empty. */
+            description?: string;
+            /** @description The source: steps.<step>.output.<field> for a field a prompt step declares, a declared output of the workflow a sub-workflow step calls, or a for-each count; steps.<step>.answer for a step's chosen answer. The step is named by its slug (lowercase, digits and underscores). */
+            from: string;
+            /** @description 1 to 100 characters once trimmed. */
+            label: string;
+            /** @description Whether the editor showed the source as a list. When sent it must equal the source field's list flag (422 otherwise). Omitted is not checked. */
+            list?: boolean;
+            /** @description A lowercase letter, then lowercase letters, digits and underscores, at most 40 characters. Unique in the workflow. */
+            name: string;
+            /** @description The base type the editor showed for the source. When sent it must equal the source field's type, so a form that is out of date is refused (422). Omitted is not checked. The legacy text_list and object_list mean text and object with list set. */
+            type?: string;
+        };
+        WorkflowGroup: {
+            /** @description The colour of the group's box, one of gray, blue, green, amber, red, purple, teal or pink. */
+            color: string;
+            /** Format: date-time */
+            created_at: string;
+            /** @description The OIDC subject of the person who created it. */
+            created_by: string;
+            /** Format: uuid */
+            id: string;
+            /** @description The group's heading: 1 to 100 characters, no leading or trailing space. */
+            label: string;
+            /** Format: date-time */
+            updated_at: string;
+            /** @description The OIDC subject of the person who last changed it. */
+            updated_by: string;
+            /**
+             * Format: uuid
+             * @description The workflow the group belongs to.
+             */
+            workflow_id: string;
+        };
+        WorkflowGroupOutputBody: {
+            group: components["schemas"]["WorkflowGroup"];
         };
         WorkflowLayoutStep: {
             /**
@@ -9741,6 +10295,11 @@ export interface components {
             cancelled_by?: string;
             /** Format: date-time */
             created_at: string;
+            /**
+             * Format: int64
+             * @description How far down its run tree the run is: 0 for a top run, at most 5.
+             */
+            depth: number;
             /** @description Why a failed run failed; empty otherwise. */
             error: string;
             /**
@@ -9754,17 +10313,47 @@ export interface components {
             inputs: {
                 [key: string]: string;
             };
+            /**
+             * Format: int64
+             * @description 0 for the child run of a sub-workflow step; absent on a top run.
+             */
+            item_index?: number;
+            /**
+             * Format: uuid
+             * @description The run whose sub-workflow step started this one; absent on a top run.
+             */
+            parent_run_id?: string;
+            /**
+             * Format: uuid
+             * @description The execution (a row of the parent's steps) of the step that started this run; absent on a top run.
+             */
+            parent_step_execution_id?: string;
+            /**
+             * @description The permission mode every step session of the run, and of the runs under it, starts in, as chosen when the top run started (a child run copies its parent's). Null means inherit: each step session takes the project's effective default, as a new session does.
+             * @enum {string|null}
+             */
+            permission_mode: "ask" | "accept_edits" | "auto" | null;
             /** Format: uuid */
             project_id: string;
+            /**
+             * Format: uuid
+             * @description The top run of the tree this run belongs to; absent on a top run.
+             */
+            root_run_id?: string;
             /** @description The OIDC subject of the person who started it. */
             started_by: string;
             /**
-             * @description pending until the engine picks the run up. finished, failed and cancelled are final.
+             * @description pending until the engine picks the run up. waiting while at least one approval gate waits for a person (the run is still open: it can be cancelled). finished, failed and cancelled are final.
              * @enum {string}
              */
-            status: "pending" | "running" | "finished" | "failed" | "cancelled";
+            status: "pending" | "running" | "waiting" | "finished" | "failed" | "cancelled";
             /** Format: date-time */
             updated_at: string;
+            /**
+             * Format: int64
+             * @description How many approval gates of the run wait for an answer now; 0 when none.
+             */
+            waiting_gates: number;
             /**
              * Format: uuid
              * @description The workflow the run was started from; absent once that workflow is deleted (the run stays).
@@ -9773,11 +10362,51 @@ export interface components {
             /** @description The workflow's name when the run started. */
             workflow_name: string;
         };
+        WorkflowRunChild: {
+            /** Format: date-time */
+            created_at: string;
+            /** Format: int64 */
+            depth: number;
+            /** @description Why a failed child failed; empty otherwise. */
+            error: string;
+            /** Format: date-time */
+            finished_at?: string;
+            /** Format: uuid */
+            id: string;
+            /** @description The item a for-each body's child runs for: a string as it is, any other value as compact JSON, cut to 500 characters. Absent on a called workflow's child. */
+            item?: string;
+            /**
+             * Format: int64
+             * @description 0 for a sub-workflow step.
+             */
+            item_index: number;
+            /**
+             * Format: uuid
+             * @description The execution of the parent's step that started it.
+             */
+            parent_step_execution_id: string;
+            /** @enum {string} */
+            status: "pending" | "running" | "waiting" | "finished" | "failed" | "cancelled";
+            /**
+             * Format: uuid
+             * @description The workflow it runs; absent once that workflow is deleted (the run stays).
+             */
+            workflow_id?: string;
+            /** @description The called workflow's name when the top run started. */
+            workflow_name: string;
+        };
         WorkflowRunDetail: {
             /** @description The OIDC subject of the person who cancelled it. */
             cancelled_by?: string;
+            /** @description The runs this run's sub-workflow steps started, in the order they began; empty when none. */
+            children: components["schemas"]["WorkflowRunChild"][] | null;
             /** Format: date-time */
             created_at: string;
+            /**
+             * Format: int64
+             * @description How far down its run tree the run is: 0 for a top run, at most 5.
+             */
+            depth: number;
             /** @description Why a failed run failed; empty otherwise. */
             error: string;
             /**
@@ -9791,20 +10420,52 @@ export interface components {
             inputs: {
                 [key: string]: string;
             };
+            /**
+             * Format: int64
+             * @description 0 for the child run of a sub-workflow step; absent on a top run.
+             */
+            item_index?: number;
+            /** @description The run's final output, {answer, output}, once it finished: what a calling step takes as its result. */
+            output?: unknown;
+            /**
+             * Format: uuid
+             * @description The run whose sub-workflow step started this one; absent on a top run.
+             */
+            parent_run_id?: string;
+            /**
+             * Format: uuid
+             * @description The execution (a row of the parent's steps) of the step that started this run; absent on a top run.
+             */
+            parent_step_execution_id?: string;
+            /**
+             * @description The permission mode every step session of the run, and of the runs under it, starts in, as chosen when the top run started (a child run copies its parent's). Null means inherit: each step session takes the project's effective default, as a new session does.
+             * @enum {string|null}
+             */
+            permission_mode: "ask" | "accept_edits" | "auto" | null;
             /** Format: uuid */
             project_id: string;
+            /**
+             * Format: uuid
+             * @description The top run of the tree this run belongs to; absent on a top run.
+             */
+            root_run_id?: string;
             snapshot: components["schemas"]["WorkflowRunSnapshot"];
             /** @description The OIDC subject of the person who started it. */
             started_by: string;
             /**
-             * @description pending until the engine picks the run up. finished, failed and cancelled are final.
+             * @description pending until the engine picks the run up. waiting while at least one approval gate waits for a person (the run is still open: it can be cancelled). finished, failed and cancelled are final.
              * @enum {string}
              */
-            status: "pending" | "running" | "finished" | "failed" | "cancelled";
+            status: "pending" | "running" | "waiting" | "finished" | "failed" | "cancelled";
             /** @description The executions in the order they ran; empty until the engine starts. */
             steps: components["schemas"]["WorkflowRunStep"][] | null;
             /** Format: date-time */
             updated_at: string;
+            /**
+             * Format: int64
+             * @description How many approval gates of the run wait for an answer now; 0 when none.
+             */
+            waiting_gates: number;
             /**
              * Format: uuid
              * @description The workflow the run was started from; absent once that workflow is deleted (the run stays).
@@ -9817,11 +10478,20 @@ export interface components {
             run: components["schemas"]["WorkflowRunDetail"];
         };
         WorkflowRunSnapshot: {
+            /** @description The workflows this run can call, by workflow id, each once; the top workflow too when something calls it back. An entry has no called map of its own. */
+            called?: {
+                [key: string]: components["schemas"]["WorkflowRunSnapshot"];
+            };
             description: string;
+            /** @description The visual groups the steps are in, each once, in the order the steps first use them (IMM-3262); the groups no step is in are left out. Absent when no step is in a group, and in a run stored before groups. */
+            groups?: components["schemas"]["RunSnapshotGroup"][] | null;
             inputs: components["schemas"]["WorkflowDeclaredInput"][] | null;
+            /** @description Every top-level link, the links of one output in the order the engine numbers its branches: by the target step's position, then by link id. A body's links are in its body. */
             links: components["schemas"]["RunSnapshotLink"][] | null;
             name: string;
-            /** @description In the workflow's order; the first is where the run starts. */
+            /** @description The outputs the workflow declared when the run started; the run's output holds their values. Absent when none, and in a run stored before outputs. */
+            outputs?: components["schemas"]["WorkflowDeclaredOutput"][] | null;
+            /** @description The top-level steps in the workflow's order; the first is where the run starts. A for_each's body steps are in its body. */
             steps: components["schemas"]["RunSnapshotStep"][] | null;
             /** Format: uuid */
             workflow_id: string;
@@ -9834,6 +10504,15 @@ export interface components {
              * @description The declared answer the agent chose.
              */
             answer_id?: string;
+            /**
+             * Format: date-time
+             * @description When the gate was answered.
+             */
+            answered_at?: string;
+            /** @description The OIDC subject of the person who answered an approval gate. */
+            answered_by?: string;
+            /** @description The parallel branch the execution ran in: empty for the root branch, otherwise a path such as 9.0 (the split's seq, then the link's place) or 4.1/9.0 inside another branch. A join's execution is in the branch that split. */
+            branch: string;
             /** Format: date-time */
             created_at: string;
             error: string;
@@ -9843,9 +10522,11 @@ export interface components {
             id: string;
             /** @description The structured output the agent returned. */
             output?: unknown;
+            /** @description An approval gate's request, rendered when it was reached: {message, outputs: [{path, value}], truncated?}. */
+            request?: unknown;
             /**
              * Format: int64
-             * @description 0 for the first execution; a step in a loop runs more than once.
+             * @description 0 for the first execution; a step in a loop runs more than once, and the branches of a split number theirs in the order they began.
              */
             seq: number;
             /**
@@ -9855,18 +10536,60 @@ export interface components {
             session_id?: string;
             /** Format: date-time */
             started_at?: string;
-            /** @enum {string} */
-            status: "pending" | "running" | "finished" | "failed" | "cancelled";
+            /**
+             * @description waiting: an approval gate that has not been answered.
+             * @enum {string}
+             */
+            status: "pending" | "running" | "waiting" | "finished" | "failed" | "cancelled";
             /**
              * Format: uuid
              * @description The step in the run's snapshot (the live step may be gone).
              */
             step_id: string;
+            /**
+             * @description The step's kind, copied from the run's snapshot. A join and an approval gate have no session.
+             * @enum {string}
+             */
+            step_kind: "prompt" | "join" | "sub_workflow" | "for_each" | "approval";
             step_name: string;
+        };
+        WorkflowSection: {
+            /** @description A colour of the UI's tone palette: gray, blue, green, amber, red, orange, purple, teal or pink. */
+            color: string;
+            /**
+             * Format: uuid
+             * @description The top-level step the section starts at. It runs until the next section's first step.
+             */
+            first_step_id: string;
+            /** Format: uuid */
+            id: string;
+            /** @description The section's name: 1 to 60 characters, no leading or trailing space. */
+            name: string;
+        };
+        WorkflowSectionIn: {
+            /** @description One of gray, blue, green, amber, red, orange, purple, teal or pink. */
+            color: string;
+            /**
+             * Format: uuid
+             * @description A top-level step of this workflow (not in a for-each's body). Each section starts at a different step.
+             */
+            first_step_id: string;
+            /**
+             * Format: uuid
+             * @description A section the workflow has, to keep (rename, recolour or move it). Omit for a new section.
+             */
+            id?: string;
+            /** @description 1 to 60 characters once trimmed, no NUL character. */
+            name: string;
         };
         WorkflowStep: {
             /** @description The answers the step declares, in order. Every step also has an implicit Any output, the fall-through when no declared answer is chosen; it is not listed here and may not be declared. */
             answers: components["schemas"]["StepAnswer"][] | null;
+            /**
+             * Format: uuid
+             * @description The workflow a sub_workflow or for_each step runs; null when none is set, or when the workflow it called was deleted (the step then blocks a run). Always null on the other kinds.
+             */
+            call_workflow_id: string | null;
             /**
              * Format: double
              * @description The step card's x on the graph editor's canvas, from -100000 to 100000, or null when it has not been placed (the editor lays it out). Separate from position, which is the order and marks the first step.
@@ -9877,29 +10600,64 @@ export interface components {
              * @description The step card's y on the canvas; null exactly when canvas_x is.
              */
             canvas_y: number | null;
+            /**
+             * Format: int64
+             * @description For for_each: how many items run at once, 1 to 4 (1 runs them in list order); 1 on the other kinds.
+             */
+            concurrency: number;
             /** @description The cpu limit of the step's pod, a Kubernetes quantity such as 2 or 1500m. Empty means the profile's, else the image's (or the driver's default). */
             cpu_limit: string;
             /** Format: date-time */
             created_at: string;
             /** @description The OIDC subject of the person who created it. */
             created_by: string;
+            /**
+             * Format: uuid
+             * @description The visual group the step is in (IMM-3170), or null for none. Groups do not change how a run executes.
+             */
+            group_id: string | null;
             /** Format: uuid */
             id: string;
+            /** @description For sub_workflow and for_each: each input name of the called workflow mapped to a template, text with {{input}}, {{steps.<step>.<path>}}, and in a for_each {{item}}, {{item.<path>}} and {{item_index}} expressions. Empty on the other kinds. */
+            input_map: {
+                [key: string]: string;
+            };
+            /**
+             * @description For join: when it releases (IMM-3193). all_succeed waits for every branch of the split and fails the run if any failed; all_finish waits for every branch and carries on even if some failed; first carries on as soon as one branch reaches the join and cancels the branches still running. all_succeed on the other kinds.
+             * @enum {string}
+             */
+            join_rule: "all_succeed" | "all_finish" | "first";
+            /**
+             * @description What the step does: prompt (a session sends the prompt to an agent), join (waits for the parallel branches of a split), sub_workflow (runs the called workflow as a step), for_each (runs the called workflow once per item of a list) or approval (waits for a person to answer; its prompt is the message they see). Fixed when the step is created.
+             * @enum {string}
+             */
+            kind: "prompt" | "join" | "sub_workflow" | "for_each" | "approval";
+            /** @description For for_each: the bare path of the list to run over, such as steps.split.output.children, or a variable's name (IMM-3233); empty on the other kinds. */
+            list_path: string;
             /** @description The memory limit of the step's pod, a Kubernetes quantity such as 6Gi. Empty means the profile's, else the image's (or the driver's default). */
             memory_limit: string;
             /** @description The memory request of the step's pod. Empty means the profile's, else the image's (or the driver's default). */
             memory_request: string;
             /** @description The step's name: 1 to 100 characters, no leading or trailing space. Unique in the workflow, ignoring case. */
             name: string;
+            /** @description For prompt steps: the structured output the step declares, in order. Empty means free output: the agent may return any object. With fields, the engine asks the agent for exactly these, checks the reply and fails the step naming the field that is missing or of the wrong type. For an approval step: the values the person may fill in when answering (the output also holds their comment). Always empty on the other kinds. */
+            output_fields: components["schemas"]["OutputField"][] | null;
+            /**
+             * Format: uuid
+             * @description The for_each step whose inline body this step is in (IMM-3217, ADR 0006), or null for a top-level step. A scope is the top level or one body: links and group members stay within one scope.
+             */
+            parent_step_id: string | null;
             /**
              * Format: int64
-             * @description The step's place in the workflow, counting from 0 with no gaps.
+             * @description The step's place in the workflow, counting from 0 with no gaps, across every scope. Each scope starts at its lowest-positioned step: a run starts at the lowest top-level step.
              */
             position: number;
             /** @description The name of the profile the step runs on, or empty for the project default. Resolved when the workflow runs, through the running project's profiles (project, then organization, then install); the server does not check that it exists. */
             profile: string;
             /** @description The prompt the step sends to the agent harness, at most 20000 characters; empty while the step is a draft. */
             prompt: string;
+            /** @description For approval steps: up to 10 bare paths to earlier outputs (steps.<step>.output, or one field of it), or a variable's name (IMM-3233), shown to the person beside the message. Empty on the other kinds. */
+            show_outputs: string[] | null;
             /** @description The name of a skill the step's prompt invokes, or empty for none. Resolved when the workflow runs, against the running project's skills (project, then organization, then install); the server does not check that it exists. */
             skill: string;
             /** Format: date-time */
@@ -9911,6 +10669,8 @@ export interface components {
              * @description The workflow the step belongs to.
              */
             workflow_id: string;
+            /** @description Whether each finished execution of this body step appends an entry, {item_index, step, answer, output}, to its for_each's yields output (IMM-3222, ADR 0006 section 3.5). Any kind may yield; always false on a top-level step. */
+            yield: boolean;
         };
         WorkflowStepLink: {
             /**
@@ -10596,6 +11356,35 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-admin-volume-storage-classes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminStorageClassesOutputBody"];
+                };
             };
             /** @description Error */
             default: {
@@ -15561,6 +16350,42 @@ export interface operations {
             };
         };
     };
+    "import-workflow": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The organization's id or its slug. */
+                orgID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/yaml": string;
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "get-workflow": {
         parameters: {
             query?: never;
@@ -15652,6 +16477,190 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WorkflowOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "export-workflow": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The organization's id or its slug. */
+                orgID: string;
+                /** @description The workflow's id. */
+                workflowID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The workflow as a version 1 YAML file. */
+            200: {
+                headers: {
+                    "Content-Disposition"?: string;
+                    "Content-Length"?: string;
+                    "Content-Type"?: string;
+                    "X-Content-Type-Options"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/yaml": string;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-workflow-groups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The organization's id or its slug. */
+                orgID: string;
+                /** @description The workflow's id. */
+                workflowID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListWorkflowGroupsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "create-workflow-group": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The organization's id or its slug. */
+                orgID: string;
+                /** @description The workflow's id. */
+                workflowID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateWorkflowGroupInputBody"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowGroupOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "delete-workflow-group": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The organization's id or its slug. */
+                orgID: string;
+                /** @description The workflow's id. */
+                workflowID: string;
+                /** @description The group's id. */
+                groupID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "patch-workflow-group": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The organization's id or its slug. */
+                orgID: string;
+                /** @description The workflow's id. */
+                workflowID: string;
+                /** @description The group's id. */
+                groupID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PatchWorkflowGroupInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowGroupOutputBody"];
                 };
             };
             /** @description Error */
@@ -22407,6 +23416,43 @@ export interface operations {
             };
         };
     };
+    "get-session-storage": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The organization a project slug in the path is resolved in, by id or slug. Without it, a project token's own organization, else the signed-in caller's only one (400 when there is more than one). A project id works without it; an id outside the named organization is not found. A project token should not send it. */
+                "Huddle-Organization"?: string;
+            };
+            path: {
+                /** @description The project's id. */
+                projectID: string;
+                /** @description The session's id. */
+                sessionID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StorageOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "share-session-subscription": {
         parameters: {
             query?: never;
@@ -22724,6 +23770,41 @@ export interface operations {
             };
         };
     };
+    "get-project-storage": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The organization a project slug in the path is resolved in, by id or slug. Without it, a project token's own organization, else the signed-in caller's only one (400 when there is more than one). A project id works without it; an id outside the named organization is not found. A project token should not send it. */
+                "Huddle-Organization"?: string;
+            };
+            path: {
+                /** @description The project's id. */
+                projectID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StorageOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "list-project-tokens": {
         parameters: {
             query?: never;
@@ -22876,7 +23957,7 @@ export interface operations {
                 /** @description Only the runs of this workflow. */
                 workflow_id?: string;
                 /** @description Only the runs in this status. */
-                status?: "pending" | "running" | "finished" | "failed" | "cancelled";
+                status?: "pending" | "running" | "waiting" | "finished" | "failed" | "cancelled";
                 /** @description At most this many runs, newest first. */
                 limit?: number;
                 /** @description The next_before of the previous page: only runs older than it. An opaque value; 422 if it is not one this API returned. */
@@ -23006,6 +24087,49 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowRunOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "answer-workflow-gate": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The organization a project slug in the path is resolved in, by id or slug. Without it, a project token's own organization, else the signed-in caller's only one (400 when there is more than one). A project id works without it; an id outside the named organization is not found. A project token should not send it. */
+                "Huddle-Organization"?: string;
+            };
+            path: {
+                /** @description The project's id or its slug. */
+                projectID: string;
+                /** @description The run's id. */
+                runID: string;
+                /** @description The gate's execution (a step of the run with status waiting and step_kind approval). */
+                executionID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnswerWorkflowGateInputBody"];
+            };
+        };
         responses: {
             /** @description OK */
             200: {

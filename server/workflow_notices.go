@@ -1,6 +1,9 @@
 package server
 
-import "fmt"
+import (
+	"fmt"
+	"strings"
+)
 
 // The workflow notice codes (IMM-3093). A step is its own session, so the
 // notices are stored in the stream of the session of the step they are about:
@@ -44,6 +47,13 @@ type WorkflowNotice struct {
 	StepsRun   int                   `json:"steps_run,omitempty"`
 	// Reason is why a run ended failed or cancelled.
 	Reason string `json:"reason,omitempty"`
+	// Branch is the parallel branch the step ran in (IMM-3165): absent in the
+	// root branch, which is every run with no parallel split.
+	Branch string `json:"branch,omitempty"`
+	// Message is an approval gate's message (cut), and AnsweredBy the person
+	// who answered it (IMM-3179).
+	Message    string `json:"message,omitempty"`
+	AnsweredBy string `json:"answered_by,omitempty"`
 }
 
 func stepStartNotices(snap WorkflowRunSnapshot, inputs map[string]string, step *RunSnapshotStep, first bool) []SessionNotice {
@@ -70,22 +80,59 @@ func stepStartNotices(snap WorkflowRunSnapshot, inputs map[string]string, step *
 
 // stepAnsweredNotice: next is nil when the answer ends the run.
 func stepAnsweredNotice(snap WorkflowRunSnapshot, step *RunSnapshotStep, answer string, next *RunSnapshotStep) SessionNotice {
+	var nexts []*RunSnapshotStep
+	if next != nil {
+		nexts = []*RunSnapshotStep{next}
+	}
+	return branchAnsweredNotice(snap, step, answer, nexts, "")
+}
+
+// branchAnsweredNotice is the answered notice of a step that ran in branch
+// ("" is the root): next are the steps the answer leads to, none when it ends
+// the branch, several when it splits it.
+func branchAnsweredNotice(snap WorkflowRunSnapshot, step *RunSnapshotStep, answer string, next []*RunSnapshotStep, branch string) SessionNotice {
 	if answer == "" {
 		answer = "Any"
 	}
-	w := &WorkflowNotice{Workflow: snap.Name, Step: step.Name, Answer: answer}
-	if next != nil {
-		w.NextStep = next.Name
+	w := &WorkflowNotice{Workflow: snap.Name, Step: step.Name, Answer: answer, Branch: branch}
+	names := make([]string, 0, len(next))
+	for _, n := range next {
+		names = append(names, n.Name)
 	}
+	w.NextStep = strings.Join(names, ", ")
 	return SessionNotice{Code: NoticeWorkflowStepAnswered, Text: answeredText(w), Workflow: w}
+}
+
+// withBranch names the branch a step ran in on its start notices, which the
+// run's start (no step) does not take.
+func withBranch(ns []SessionNotice, branch string) []SessionNotice {
+	if branch == "" {
+		return ns
+	}
+	for i := range ns {
+		if w := ns[i].Workflow; w != nil && ns[i].Code == NoticeWorkflowStepStarted {
+			c := *w
+			c.Branch = branch
+			ns[i].Workflow = &c
+			ns[i].Text += " (branch " + branch + ")"
+		}
+	}
+	return ns
 }
 
 // answeredText is the text of an answered notice, from its fields.
 func answeredText(w *WorkflowNotice) string {
-	if w.NextStep != "" {
-		return "Answer: " + w.Answer + ", next: " + w.NextStep
+	text := "Answer: " + w.Answer + ", the run ends"
+	if w.Branch != "" {
+		text = "Answer: " + w.Answer + ", the branch ends"
 	}
-	return "Answer: " + w.Answer + ", the run ends"
+	if w.NextStep != "" {
+		text = "Answer: " + w.Answer + ", next: " + w.NextStep
+	}
+	if w.Branch != "" {
+		text += " (branch " + w.Branch + ")"
+	}
+	return text
 }
 
 // finishedText is the text of a run-finished notice, from its fields.
@@ -119,7 +166,7 @@ func (n SessionNotice) scrubbed(scrub labScrubber) SessionNotice {
 		return n
 	}
 	w := *n.Workflow
-	for _, p := range []*string{&w.Workflow, &w.Step, &w.Answer, &w.NextStep, &w.Reason} {
+	for _, p := range []*string{&w.Workflow, &w.Step, &w.Answer, &w.NextStep, &w.Reason, &w.Message} {
 		*p = scrub.text(*p)
 	}
 	if w.Inputs != nil {
@@ -133,6 +180,11 @@ func (n SessionNotice) scrubbed(scrub labScrubber) SessionNotice {
 	case NoticeWorkflowStepAnswered:
 		w.Answer = cutRunes(w.Answer, maxNoticeAnswer)
 		n.Text = answeredText(&w)
+	case NoticeWorkflowApprovalNeeded:
+		w.Message = cutRunes(w.Message, maxNoticeMessage)
+	case NoticeWorkflowApprovalAnswered:
+		w.Answer = cutRunes(w.Answer, maxNoticeAnswer)
+		n.Text = "Approval " + quoteAnswered(w.Answer, w.AnsweredBy)
 	case NoticeWorkflowRunFinished:
 		w.Reason = cutRunes(w.Reason, maxNoticeReason)
 		n.Text = finishedText(&w)

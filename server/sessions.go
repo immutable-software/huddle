@@ -73,6 +73,8 @@ type sessionQueries interface {
 	ListSessionBranches(ctx context.Context, ids []pgtype.UUID) ([]sqlc.ListSessionBranchesRow, error)
 	// IMM-2954, sessionpullrequest.go: the pull request to show for each session of a page.
 	ListSessionPullRequests(ctx context.Context, ids []pgtype.UUID) ([]sqlc.ListSessionPullRequestsRow, error)
+	// IMM-3173, sessionworkflowrun.go: the workflow run each session of a page is a step of.
+	ListSessionWorkflowRuns(ctx context.Context, ids []pgtype.UUID) ([]sqlc.ListSessionWorkflowRunsRow, error)
 	// IMM-2899: how many sessions each parent dispatched, for summary.sub_agents.
 	CountSessionChildren(ctx context.Context, ids []pgtype.UUID) ([]sqlc.CountSessionChildrenRow, error)
 	GetSession(ctx context.Context, id pgtype.UUID) (sqlc.Session, error)
@@ -756,7 +758,7 @@ func (a *SessionAPI) Create(ctx context.Context, in *CreateConversationInput) (*
 	switch {
 	case b.PermissionMode != "":
 		// A mode named in the request wins over every default (IMM-2928).
-		a.startPermissionMode(ctx, row.ID, project.ID, by, b.PermissionMode)
+		a.startPermissionMode(ctx, row.ID, project.ID, by, by, b.PermissionMode)
 	case !viaToken:
 		a.inheritDefaultPermissionMode(ctx, row.ID, project.ID, by)
 	}
@@ -945,7 +947,7 @@ func (a *SessionAPI) resolveChoice(ctx context.Context, project sqlc.Project, pr
 		// IMM-2959: with nothing named, the caller's own default subscription
 		// decides first when they asked for that, exactly as GET .../providers
 		// shows (default_source subscription).
-		if _, def, err := a.subscriptionChoices(ctx, project); err != nil {
+		if _, def, err := a.subscriptionChoices(ctx, project, owner); err != nil {
 			return sessionChoice{}, err
 		} else if def != nil {
 			return subscriptionChoice("", def.Model, def.SubscriptionID, owner)
@@ -1729,6 +1731,9 @@ func (a *SessionAPI) List(ctx context.Context, in *ListSessionsInput) (*ListConv
 		return nil, err
 	}
 	if err := a.fillPullRequests(ctx, out.Body.Sessions); err != nil {
+		return nil, err
+	}
+	if err := a.fillWorkflowRuns(ctx, out.Body.Sessions); err != nil {
 		return nil, err
 	}
 	dismissed, err := a.dismissedIDs(ctx, out.Body.Sessions)
@@ -3228,6 +3233,7 @@ type Conversation struct {
 	// IMM-2952.
 	Branch string `json:"branch,omitempty" required:"false" doc:"The git branch the session's workspace is on, as its harness last reported it (IMM-2952, at start, on a workspace change and after each tool call). Absent when it has none or has not reported: not a repository, a repository with no commit yet, a detached HEAD, a harness that does not report one, or a session that never started. A dispatched child reports its own worktree's branch (huddle/<id>). Never a ref other than a local branch; at most 255 bytes. The same value on the project listing, the session read and the Activity listing."`
 	// IMM-2954.
+	WorkflowRun *SessionWorkflowRun `json:"workflow_run,omitempty" required:"false" doc:"IMM-3173. Present on the project listing only, for a session that is a step of a workflow run, and only when the caller holds WorkflowRuns: Read in the project; absent otherwise, so a caller who cannot read runs sees an ordinary session."`
 	PullRequest *SessionPullRequest `json:"pull_request,omitempty" required:"false" doc:"IMM-2954. The GitHub pull request for the session: the one its agent reported (the URL of a tool's output, for a repository the project links) or else the open one whose head branch is the session's branch in a linked repository. Its state arrives by webhook from the Huddle GitHub App, so it is only as fresh as the last delivery and is absent for a repository that is not linked or a pull request opened before it was. The same value on the project listing, the session read and the Activity listing."`
 	// IMM-2483.
 	ImageID        *string `json:"image_id,omitempty" required:"false" format:"uuid" doc:"The catalog image the session runs (IMM-2483), as its create chose it or the project's default. Absent on a session started before images could be chosen, which runs the stock image. Kept after the image is removed from the project or the catalog."`
@@ -3481,7 +3487,11 @@ func keepsPermissionMode(summary []byte) string {
 	if json.Unmarshal(summary, &s) != nil {
 		return ""
 	}
-	if s.EndReason == SessionEndRollout || s.EndReason == SessionEndRestart {
+	// infra_killed and out_of_memory (IMM-3202) end a session interrupted, the
+	// way a restart does, so the mode survives; an OOM that failed the session
+	// is not resumable, so keeping it there changes nothing.
+	switch s.EndReason {
+	case SessionEndRollout, SessionEndRestart, SessionEndInfraKilled, SessionEndOutOfMemory:
 		return s.EndReason
 	}
 	return ""
@@ -3496,7 +3506,7 @@ func (a *SessionAPI) resetPermissionMode(ctx context.Context, row sqlc.Session) 
 		return err
 	}
 	_, err = a.q.SetSessionPermissionMode(ctx, sqlc.SetSessionPermissionModeParams{
-		SessionID: row.ID, Mode: PermissionModeAsk, SetBy: permissionModeRelaunch, AuditID: auditID, ProjectID: row.ProjectID,
+		SessionID: row.ID, Mode: PermissionModeAsk, SetBy: permissionModeRelaunch, Actor: permissionModeRelaunch, AuditID: auditID, ProjectID: row.ProjectID,
 		Subject: "conversation " + uuidString(row.ID),
 	})
 	return err

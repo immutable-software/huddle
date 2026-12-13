@@ -30,6 +30,10 @@ type Querier interface {
 	// UpdateProject does: its organization when that is the project's or the
 	// install's, else the project's own (the key refuses it as before).
 	AddProjectProvider(ctx context.Context, arg AddProjectProviderParams) error
+	// Answers a waiting approval gate (IMM-3179, ADR 0005 4.7). One conditional
+	// UPDATE, so the first answer wins: no rows means the execution is not a waiting
+	// gate of an open run of the project (the second answer, a cancel, a finished run).
+	AnswerWorkflowGate(ctx context.Context, arg AnswerWorkflowGateParams) (WorkflowRunStep, error)
 	// A batch of a run's events in one round trip: the i-th event is seqs[i],
 	// received_ats[i], kinds[i] and events[i] (JSON text). It is fenced
 	// (IMM-2129): the batch is stored only while the session still has
@@ -65,8 +69,16 @@ type Querier interface {
 	// A cancel that reached the engine before the API's own write (or with no
 	// actor). 0 rows: already final.
 	CancelWorkflowRunByEngine(ctx context.Context, id pgtype.UUID) (int64, error)
+	// IMM-3193: ends one open execution cancelled, the in-flight step of a branch a
+	// first join released without. 0 rows: it had ended already.
+	CancelWorkflowRunStep(ctx context.Context, id pgtype.UUID) (int64, error)
 	// The unfinished executions of a run that was just cancelled.
 	CancelWorkflowRunSteps(ctx context.Context, arg CancelWorkflowRunStepsParams) error
+	// The child runs of a run that was just cancelled, every depth, that were still
+	// open (IMM-3166): cancelled with it, by the same person.
+	CancelWorkflowRunTree(ctx context.Context, arg CancelWorkflowRunTreeParams) ([]pgtype.UUID, error)
+	// The unfinished executions of the runs of a tree that was just cancelled.
+	CancelWorkflowRunTreeSteps(ctx context.Context, arg CancelWorkflowRunTreeStepsParams) error
 	// IMM-3109: sets a typed row's reference to the digest the deploy built for
 	// its type and forgets the type, once. No rows: the row has no type (already
 	// carried over, or never typed).
@@ -218,6 +230,12 @@ type Querier interface {
 	// deleting it would delete them by the cascade, an idle one waiting for a
 	// message among them.
 	CountUnendedSessionDescendants(ctx context.Context, id pgtype.UUID) (int64, error)
+	// The approval gates waiting in a run and in every run under it, at any depth
+	// (IMM-3179). Served by workflow_runs_parent.
+	CountWaitingGatesInTree(ctx context.Context, runID pgtype.UUID) (int32, error)
+	// The child runs of a tree (every depth), for the 200 cap.
+	CountWorkflowRunTreeChildren(ctx context.Context, rootRunID pgtype.UUID) (int32, error)
+	CountWorkflowStepGroups(ctx context.Context, workflowID pgtype.UUID) (int64, error)
 	// CreateSession for a session another one started (IMM-2652,
 	// IMM-2650). parent_id must be a session of the same project; the
 	// child's depth is the parent's plus one, taken in the statement so it
@@ -421,10 +439,18 @@ type Querier interface {
 	// Keyed by the owner as well as the id: another person's id deletes nothing.
 	DeleteUserIntegrationConnection(ctx context.Context, arg DeleteUserIntegrationConnectionParams) (int64, error)
 	DeleteWorkflow(ctx context.Context, arg DeleteWorkflowParams) (int64, error)
+	DeleteWorkflowSection(ctx context.Context, arg DeleteWorkflowSectionParams) error
+	DeleteWorkflowSectionsExcept(ctx context.Context, arg DeleteWorkflowSectionsExceptParams) error
 	DeleteWorkflowStep(ctx context.Context, arg DeleteWorkflowStepParams) (int64, error)
 	// Removes the step's answers whose id is not listed.
 	DeleteWorkflowStepAnswersExcept(ctx context.Context, arg DeleteWorkflowStepAnswersExceptParams) error
+	// The foreign key clears group_id on the group's steps and keeps them.
+	DeleteWorkflowStepGroup(ctx context.Context, arg DeleteWorkflowStepGroupParams) (int64, error)
 	DeleteWorkflowStepLink(ctx context.Context, arg DeleteWorkflowStepLinkParams) (int64, error)
+	// IMM-3217 (ADR 0006 section 3.2): removes the links of the step, from or to
+	// it, whose other end is in another scope (top level, or one for-each's body).
+	// Run after a move of the step to another scope; returns the removed links.
+	DeleteWorkflowStepLinksAcrossScopes(ctx context.Context, arg DeleteWorkflowStepLinksAcrossScopesParams) ([]WorkflowStepLink, error)
 	DirectoryOrganizationExists(ctx context.Context, id pgtype.UUID) (bool, error)
 	DirectoryProjectExists(ctx context.Context, id pgtype.UUID) (bool, error)
 	DirectorySessionExists(ctx context.Context, id pgtype.UUID) (bool, error)
@@ -483,6 +509,7 @@ type Querier interface {
 	// Ends an open run as finished or failed. status and finished_at are set
 	// together (workflow_runs_final_check). 0 rows: the run is already final, for
 	// instance cancelled while its last step ran, and nothing is overwritten.
+	// output is the run's final output (IMM-3166), null for a run that did not finish.
 	FinishWorkflowRun(ctx context.Context, arg FinishWorkflowRunParams) (int64, error)
 	// Ends a running execution. 0 rows: it was cancelled meanwhile.
 	FinishWorkflowRunStep(ctx context.Context, arg FinishWorkflowRunStepParams) (int64, error)
@@ -501,6 +528,7 @@ type Querier interface {
 	// (in the organization itself or one of its projects). No rows: none, or not
 	// usable now.
 	GetActiveUserIntegrationConnection(ctx context.Context, arg GetActiveUserIntegrationConnectionParams) (UserIntegrationConnection, error)
+	GetChildWorkflowRun(ctx context.Context, arg GetChildWorkflowRunParams) (WorkflowRun, error)
 	GetClaudeSubscription(ctx context.Context, arg GetClaudeSubscriptionParams) (UserClaudeSubscription, error)
 	// Inbound integration events (IMM-2997, ADR 0004 section 4). The routing
 	// lookups name the kind as a literal so the planner can use the partial
@@ -730,7 +758,14 @@ type Querier interface {
 	GetWorkflowForProject(ctx context.Context, arg GetWorkflowForProjectParams) (Workflow, error)
 	GetWorkflowRun(ctx context.Context, arg GetWorkflowRunParams) (WorkflowRun, error)
 	GetWorkflowRunForEngine(ctx context.Context, id pgtype.UUID) (WorkflowRun, error)
+	// One execution of a run of the project (IMM-3179, the answer route).
+	GetWorkflowRunStepForProject(ctx context.Context, arg GetWorkflowRunStepForProjectParams) (WorkflowRunStep, error)
+	// The frozen outer scope of the execution that started a body child run
+	// (IMM-3221, ADR 0006 section 3.4): read once when the child's walk begins, so a
+	// restart sees the values the for-each froze, never recomputed ones.
+	GetWorkflowRunStepScope(ctx context.Context, id pgtype.UUID) ([]byte, error)
 	GetWorkflowStep(ctx context.Context, arg GetWorkflowStepParams) (WorkflowStep, error)
+	GetWorkflowStepGroup(ctx context.Context, arg GetWorkflowStepGroupParams) (WorkflowStepGroup, error)
 	// Whether the project inherits a server of this name (its organization's or
 	// the install's): a server the project creates of that name shadows it, and
 	// the always-allow rules stored for the inherited one must not carry over.
@@ -743,6 +778,15 @@ type Querier interface {
 	// default's own change was.
 	InheritPermissionMode(ctx context.Context, arg InheritPermissionModeParams) error
 	InsertCasbinRule(ctx context.Context, arg InsertCasbinRuleParams) error
+	// IMM-3166 (ADR 0005 5.3): the child run of one step execution (item_index 0 for
+	// a sub-workflow). Idempotent: the unique (parent_step_execution_id, item_index)
+	// makes a repeat after a restart no row, and the caller reads the existing child.
+	// No row also when the tree already has max_children child runs (the tree cap).
+	// workflow_id is the callee when it still exists, else null: a callee deleted
+	// after the run started still runs from the snapshot. item is the item a for-each
+	// body's child runs for (IMM-3220), null for a called workflow. permission_mode
+	// is the parent's (IMM-3235), so a whole run tree runs in the mode its top run chose.
+	InsertChildWorkflowRun(ctx context.Context, arg InsertChildWorkflowRunParams) (WorkflowRun, error)
 	InsertClaudeSubscription(ctx context.Context, arg InsertClaudeSubscriptionParams) (UserClaudeSubscription, error)
 	// toolbox is unused since IMM-3112 but written true, so a pod still on the
 	// older code (mid-deploy or after a rollback) injects the harness too.
@@ -807,27 +851,50 @@ type Querier interface {
 	// idempotency_key and request_hash are its key (IMM-2218), both NULL for a
 	// message sent without one.
 	InsertSessionMessage(ctx context.Context, arg InsertSessionMessageParams) (int64, error)
+	// A join: no session and no waiting, so its row is written already ended (a
+	// crash cannot leave one half done). Same rules as InsertWorkflowRunStep for
+	// the open run and the repeated seq.
+	InsertSettledWorkflowRunStep(ctx context.Context, arg InsertSettledWorkflowRunStepParams) (WorkflowRunStep, error)
 	// A second skill of the same name in the realm is a unique violation.
 	InsertSkill(ctx context.Context, arg InsertSkillParams) (Skill, error)
+	// An approval gate reached (IMM-3179, ADR 0005 4.7): no session, status waiting,
+	// and the request the person sees, rendered now so a restart or a later edit
+	// changes nothing. Same rules as InsertWorkflowRunStep for the open run and the
+	// repeated seq. The integration outbox row of the gate (the run's project's
+	// organization is the row's; the payload carries ids and short labels only) is
+	// written by the same statement, so the gate and its notification land together
+	// or not at all, and a repeat that inserts no gate queues no second row.
+	InsertWaitingWorkflowRunStep(ctx context.Context, arg InsertWaitingWorkflowRunStepParams) (InsertWaitingWorkflowRunStepRow, error)
 	// A second workflow of the same name (ignoring case) in the organization is a
 	// unique violation.
 	InsertWorkflow(ctx context.Context, arg InsertWorkflowParams) (Workflow, error)
 	// Stores a pending run. No rows: the project and the workflow are not of one
 	// organization (the guard is repeated here so a handler bug cannot cross it).
+	// permission_mode is the mode the starter chose (IMM-3235), NULL for inherit.
 	InsertWorkflowRun(ctx context.Context, arg InsertWorkflowRunParams) (WorkflowRun, error)
 	// Records the start of one execution. Idempotent per (run, seq): a repeat after
 	// a restart is no row (the caller reads the existing one). Only for an open run.
+	// branch and step_kind are the execution's place in the run (IMM-3165).
+	// scope is a body for-each's frozen outer scope (IMM-3221), written with the
+	// row so a restart reads it back; null on every other execution.
 	InsertWorkflowRunStep(ctx context.Context, arg InsertWorkflowRunStepParams) (WorkflowRunStep, error)
+	InsertWorkflowSection(ctx context.Context, arg InsertWorkflowSectionParams) error
 	// Appends the step after the last one. No rows: no such workflow in the
 	// organization. A name the workflow already has (ignoring case) is a unique
-	// violation, as is a concurrent append that took the same position.
+	// violation, as is a concurrent append that took the same position. group_id
+	// (IMM-3171, import) is a group of the same workflow that already exists, or null.
+	// join_rule (IMM-3193) is all_succeed on every kind but a join.
+	// parent_step_id (IMM-3217) is the for-each whose body the step is in, or null
+	// for top level; the caller has checked it under the workflow's lock.
+	// yield (IMM-3222) is set only on a body step; the caller has checked that too.
 	InsertWorkflowStep(ctx context.Context, arg InsertWorkflowStepParams) (WorkflowStep, error)
 	// No rows: the step is not in that workflow of that organization.
 	InsertWorkflowStepAnswer(ctx context.Context, arg InsertWorkflowStepAnswerParams) (WorkflowStepAnswer, error)
+	// No rows: no such workflow in the organization.
+	InsertWorkflowStepGroup(ctx context.Context, arg InsertWorkflowStepGroupParams) (WorkflowStepGroup, error)
 	// No rows: the from step is not in that workflow of that organization. A target
-	// or an answer that does not belong is a foreign key violation, and a second
-	// link of the same output is a unique violation (the store clears the output
-	// first).
+	// or an answer that does not belong is a foreign key violation, and the same
+	// target twice from one output (or a second End) is a unique violation.
 	InsertWorkflowStepLink(ctx context.Context, arg InsertWorkflowStepLinkParams) (WorkflowStepLink, error)
 	// Invites a person, or invites them again when they left or declined. No
 	// rows: they already have a live row (owner, joined or invited), which is
@@ -928,6 +995,19 @@ type Querier interface {
 	ListAllProjects(ctx context.Context) ([]ListAllProjectsRow, error)
 	// Every blocked subject, for the guard's in-memory set.
 	ListBlockedSubjects(ctx context.Context) ([]string, error)
+	// The runs a run's sub-workflow steps started, in the order they began, without
+	// their snapshots (IMM-3166). Served by workflow_runs_parent. item is a body
+	// child's item (IMM-3220), cut here so a list of up to 200 children does not
+	// read 64 KiB items (IMM-3241): a string item as its text cut to 500
+	// characters. Any other item whose jsonb text is at most 1000 characters is
+	// left whole (IMM-3240), so the handler cuts its compact JSON to 500 as before
+	// (jsonb's text adds at most a space after each colon and comma, so a compact
+	// form that would show whole is never cut here); a longer one is its text cut
+	// to 500, as a JSON string.
+	ListChildWorkflowRuns(ctx context.Context, arg ListChildWorkflowRunsParams) ([]ListChildWorkflowRunsRow, error)
+	// IMM-3193: the child runs one execution started (a sub_workflow's one, a
+	// for_each's items), to cancel with a branch a first join released without.
+	ListChildWorkflowRunsOfStep(ctx context.Context, parentStepExecutionID pgtype.UUID) ([]pgtype.UUID, error)
 	// User Claude subscriptions (IMM-2956): a registry of a user's own
 	// subscriptions; the credential is in a volume, never here. Every query is
 	// keyed by owner_user_id, so another user's row is simply not found, and
@@ -1098,8 +1178,8 @@ type Querier interface {
 	// IMM-3035: the workflow run engine. Unlike the run API's queries these are not
 	// scoped to a project: the engine works from a run id it was handed by the
 	// server itself (a start, or the boot scan), never from a request.
-	// The runs the engine must pick up at boot: pending (a start that was lost) and
-	// running (an API restart). Oldest first, over workflow_runs_open.
+	// The runs the engine must pick up at boot: pending (a start that was lost),
+	// running (an API restart) and waiting (a run held at an approval gate, IMM-3179). Oldest first, over workflow_runs_open.
 	ListOpenWorkflowRuns(ctx context.Context) ([]WorkflowRun, error)
 	ListOrgPermissionRules(ctx context.Context, organizationID pgtype.UUID) ([]OrgPermissionRule, error)
 	// The Admin's operator view (IMM-2255): every organization with how many
@@ -1113,6 +1193,8 @@ type Querier interface {
 	// first, revoked and expired ones included. Never the secret's hash. The
 	// tokens of its projects are project tokens and are not listed.
 	ListOrganizationTokens(ctx context.Context, organizationID pgtype.UUID) ([]ListOrganizationTokensRow, error)
+	// Every section of the organization's workflows, by workflow, then in order.
+	ListOrganizationWorkflowSections(ctx context.Context, organizationID pgtype.UUID) ([]WorkflowSection, error)
 	ListOrganizations(ctx context.Context) ([]Organization, error)
 	// Every other project's saved config of one organization integration: what an
 	// organization-wide limit (the volumes cap) sums over. Called under the
@@ -1334,6 +1416,14 @@ type Querier interface {
 	// when it is the very pull request the branch names. Its state is '' when no
 	// webhook has delivered it.
 	ListSessionPullRequests(ctx context.Context, ids []pgtype.UUID) ([]ListSessionPullRequestsRow, error)
+	// IMM-3173: the workflow run each of ids is a step session of, one row at most
+	// per session (the newest run's latest execution that used it), for the sessions lists.
+	// IMM-3181: the line is the TOP run's (a child run's step sessions group under it); the run the
+	// step ran in is step_run_id. The
+	// run must be in the session's own project. Whether the caller may read runs is
+	// the handler's check, per project: this returns the project id to check.
+	// Served by workflow_run_steps_session.
+	ListSessionWorkflowRuns(ctx context.Context, ids []pgtype.UUID) ([]ListSessionWorkflowRunsRow, error)
 	// Newest first by updated_at; ties on updated_at order by id so pages are
 	// stable. A non-null created_by lists only that creator's sessions
 	// (a caller with ReadOwn only, IMM-2149), filtered before the page is cut.
@@ -1386,18 +1476,36 @@ type Querier interface {
 	// The executions of a run in the order they ran.
 	ListWorkflowRunSteps(ctx context.Context, arg ListWorkflowRunStepsParams) ([]WorkflowRunStep, error)
 	ListWorkflowRunStepsForEngine(ctx context.Context, runID pgtype.UUID) ([]WorkflowRunStep, error)
+	// The runs under a run (its children, theirs, and so on) that a cancel of it must
+	// end: the ones still open, and the ones the API already marked cancelled in the
+	// same transaction (their goroutines and sessions still run). Shallowest first.
+	// Served by workflow_runs_parent.
+	ListWorkflowRunTreeToCancel(ctx context.Context, runID pgtype.UUID) ([]pgtype.UUID, error)
 	// Newest first, at most row_limit, without the snapshot (it is large and the
 	// list does not show it). workflow_id and status NULL mean every one. The keyset
 	// cursor is the (created_at, id) of the last row of the previous page: both
 	// before_* NULL is the first page. It walks workflow_runs_project_created.
+	// Top runs only (IMM-3166): the child runs of sub-workflow steps are found
+	// through their parent's children.
 	ListWorkflowRuns(ctx context.Context, arg ListWorkflowRunsParams) ([]ListWorkflowRunsRow, error)
+	// IMM-3258: the sections of a workflow. A list names the workflow and the
+	// organization, as the step queries do; a write runs under the workflow's row
+	// lock, which already checked the organization.
+	// In the order of their first steps, which is the sections' order.
+	ListWorkflowSections(ctx context.Context, arg ListWorkflowSectionsParams) ([]WorkflowSection, error)
 	// Every answer of every step of the workflow, by step then place.
 	ListWorkflowStepAnswers(ctx context.Context, arg ListWorkflowStepAnswersParams) ([]WorkflowStepAnswer, error)
+	// IMM-3170: the visual groups of a workflow's steps (ADR 0005 section 4.4).
+	// Every query names the workflow and the organization, as the step queries do.
+	// Oldest first.
+	ListWorkflowStepGroups(ctx context.Context, arg ListWorkflowStepGroupsParams) ([]WorkflowStepGroup, error)
 	// IMM-2030: the links between a workflow's steps. As for the steps, every query
 	// names both the workflow and the organization and finds a link only through
 	// that pair.
 	// Every link of the workflow, oldest first.
 	ListWorkflowStepLinks(ctx context.Context, arg ListWorkflowStepLinksParams) ([]WorkflowStepLink, error)
+	// The links of one output of a step: its answer, or Any when answer_id is NULL.
+	ListWorkflowStepLinksOfOutput(ctx context.Context, arg ListWorkflowStepLinksOfOutputParams) ([]WorkflowStepLink, error)
 	// IMM-2029: the steps of a workflow. A workflow belongs to an organization, so
 	// every query names both the workflow and the organization and finds a step
 	// only through that pair: another organization's workflow, or another
@@ -1548,8 +1656,13 @@ type Querier interface {
 	// parent (IMM-3115), so the child sweep keeps it. A session already deleted
 	// records nothing.
 	MarkSessionResultUndelivered(ctx context.Context, id pgtype.UUID) error
-	// pending to running. 0 rows: the run is already final (a cancel won).
+	// pending or waiting to running. 0 rows: the run is already final (a cancel won).
 	MarkWorkflowRunRunning(ctx context.Context, id pgtype.UUID) (int64, error)
+	// running to waiting: at least one approval gate of the run waits (IMM-3179).
+	// 0 rows: the run is final (a cancel won) or already waiting.
+	MarkWorkflowRunWaiting(ctx context.Context, id pgtype.UUID) (int64, error)
+	// A section whose first step is going away starts at another step instead.
+	MoveWorkflowSection(ctx context.Context, arg MoveWorkflowSectionParams) error
 	// Gives the step's answers their id as a label, so the next statement may
 	// rename them in any order (the label index is checked per row).
 	ParkWorkflowStepAnswers(ctx context.Context, arg ParkWorkflowStepAnswersParams) error
@@ -1694,6 +1807,9 @@ type Querier interface {
 	// Revokes a user's personal token. One already revoked keeps its first
 	// revoked_at, and another user's token is not touched.
 	RevokeUserToken(ctx context.Context, arg RevokeUserTokenParams) (int64, error)
+	// The first start's seed from the environment: only when no row exists (zero
+	// rows affected means one does, and it wins).
+	SeedInstallIntegration(ctx context.Context, arg SeedInstallIntegrationParams) (int64, error)
 	// The bytes of the attachments one session keeps (IMM-2220): those of
 	// messages still queued, and any not deleted yet. A send is refused while
 	// they exceed the per-session cap, since a run holds a queued
@@ -1774,6 +1890,8 @@ type Querier interface {
 	// same statement, so the two cannot part and the audit's from and to are
 	// the row this write replaced (the DO UPDATE reads the old row under its
 	// lock). subject is 'conversation <id>'; the statement appends the change.
+	// actor is the audit row's actor, usually set_by; a workflow step's mode is
+	// set by 'workflow run' with the run's starter as actor (IMM-3235).
 	// Returns the mode and the one it replaced, which are equal for a repeat.
 	SetSessionPermissionMode(ctx context.Context, arg SetSessionPermissionModeParams) (SetSessionPermissionModeRow, error)
 	// The pull request an agent reported for a session (IMM-2954), fenced like
@@ -1793,6 +1911,15 @@ type Querier interface {
 	// the same compare-and-set, keyed by the server alone, because the row belongs
 	// to no project. A personal or project row never matches.
 	SetSharedMCPServerStatus(ctx context.Context, arg SetSharedMCPServerStatusParams) (int64, error)
+	// IMM-3193: rewrites a first join's output when a branch it cancelled had
+	// ended on its own as the cancel came, so the join lists what the row says.
+	// Only the run's own finished join row, as insertSettled stored it.
+	SetWorkflowJoinOutput(ctx context.Context, arg SetWorkflowJoinOutputParams) (int64, error)
+	// Gives each listed section its name, colour and first step in one statement,
+	// so two may swap first steps (the unique key is checked at its end). A row
+	// that does not change keeps its updated_at.
+	// ids, names, colors and first_step_ids are the same length.
+	SetWorkflowSections(ctx context.Context, arg SetWorkflowSectionsParams) error
 	// Gives the listed answers of the step their label and place, in one
 	// statement. ids, labels, positions, conditions and set_conditions are the
 	// same length. An answer's condition is replaced only where set_conditions is
@@ -1805,6 +1932,9 @@ type Querier interface {
 	// same length.
 	SetWorkflowStepLayout(ctx context.Context, arg SetWorkflowStepLayoutParams) (int64, error)
 	SettleHuddleMailSend(ctx context.Context, arg SettleHuddleMailSendParams) error
+	// Keeps a pre-IMM-3150 row whose kind the environment does not supply: it
+	// becomes an ordinary stored row. Zero rows: it was already settled.
+	SettleLegacyInstallIntegration(ctx context.Context, kind string) (int64, error)
 	// Records the turn a message started, once the harness says TurnStarted
 	// for it (IMM-2017), so a stored message with a turn id reached the
 	// harness and one without never did, whether or not its turn completed.
@@ -1876,7 +2006,11 @@ type Querier interface {
 	UpdateWorkflow(ctx context.Context, arg UpdateWorkflowParams) (Workflow, error)
 	// Sets the name, the prompt and the skill; the caller sends the
 	// values to keep. The position is not here: ReorderWorkflowSteps moves a step.
+	// parent_step_id (IMM-3217) and yield (IMM-3222) are checked by the caller
+	// under the workflow's lock.
 	UpdateWorkflowStep(ctx context.Context, arg UpdateWorkflowStepParams) (WorkflowStep, error)
+	// The caller sends the values to keep.
+	UpdateWorkflowStepGroup(ctx context.Context, arg UpdateWorkflowStepGroupParams) (WorkflowStepGroup, error)
 	// One check of one commit (IMM-2954). The last delivery wins for a key.
 	// Rows untouched for 30 days are deleted here.
 	UpsertGitHubCheckOutcome(ctx context.Context, arg UpsertGitHubCheckOutcomeParams) error
@@ -1924,6 +2058,12 @@ type Querier interface {
 	// integration (the sealed tokens are bound to it), so the id argument only
 	// counts for a first insert. A reconnect makes the connection healthy again.
 	UpsertUserIntegrationConnection(ctx context.Context, arg UpsertUserIntegrationConnectionParams) (UserIntegrationConnection, error)
+	// The size WorkflowOutputSize gives each element of a JSON array, in the
+	// array's order (IMM-3240): a for-each body measures its items in one round
+	// trip rather than one per item. An element under 127 bytes has the 1-byte
+	// header a stored short value has, 3 bytes less than WorkflowOutputSize
+	// gives it alone; anything near the 64 KiB item cap measures the same.
+	WorkflowItemSizes(ctx context.Context, list []byte) ([]int32, error)
 	// The size the output CHECK measures (pg_column_size of the jsonb value), so
 	// the engine refuses an over-cap output itself instead of failing the write.
 	WorkflowOutputSize(ctx context.Context, output []byte) (int32, error)

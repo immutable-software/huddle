@@ -157,7 +157,7 @@ func (s *SessionStepRunner) StartStep(ctx context.Context, l StepLaunch) error {
 		}
 		return fmt.Errorf("store the session's pod limits: %w", err)
 	}
-	a.inheritDefaultPermissionMode(ctx, row.ID, project.ID, l.StartedBy)
+	a.stepPermissionMode(ctx, row.ID, project.ID, l.StartedBy, l.PermissionMode)
 	// No run of the session is live yet, so these are stored straight.
 	scrub := newLabScrubber(append([][]byte{p.secret}, secretValues(p.projectEnv)...)...)
 	for _, n := range l.Notices {
@@ -223,6 +223,8 @@ func (s *SessionStepRunner) NoticeStep(ctx context.Context, session pgtype.UUID,
 	if err != nil {
 		return
 	}
+	// A notice marks a change of the run (a step began, the run ended): wake the lists that group by run status (IMM-3173).
+	defer s.api.listingChanged(row.ProjectID)
 	if r := s.api.runner.activeSession(uuidString(session)); r != nil {
 		r.notice(n.scrubbed(r.scrub))
 		return

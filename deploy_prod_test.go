@@ -73,6 +73,7 @@ var prodFromDev = []struct{ dev, prod string }{
 	{"huddle-go-api-egress-discovery", "huddle-go-prod-api-egress-discovery"},
 	{"huddle-go-api-kube-bindings", "huddle-go-prod-api-kube-bindings"},
 	{"huddle-go-api-storageclass-read", "huddle-go-prod-api-storageclass-read"},
+	{"huddle-go-api-pv-read", "huddle-go-prod-api-pv-read"},
 	// The netpol policy's refusal message names the endpoint without "dev".
 	{"and the dev llama-swap endpoint", "and the llama-swap endpoint"},
 }
@@ -88,8 +89,9 @@ var prodFileSubstitutions = map[string][]struct{ dev, prod string }{}
 
 // prodOnly are prod manifests dev has no counterpart for: the guard that
 // no pod runs as the prod deployer (it also guards huddle-deployer, which
-// is cluster-wide). Dev's own guard is devOnly.
-var prodOnly = []string{"deployer-guard-policy.yaml"}
+// is cluster-wide). Dev's own guard is devOnly. The agents observer (IMM-3141)
+// is prod's too: dev lists none.
+var prodOnly = []string{"deployer-guard-policy.yaml", "agents-observer-rbac.yaml"}
 
 // devOnly are dev manifests prod has no counterpart for (IMM-2444): dev's
 // deployer guard, and the digest record ConfigMap with the Roles that let
@@ -104,10 +106,12 @@ var devOnly = []string{"dev-deployer-guard-policy.yaml", "image-digests.yaml"}
 var prodFileValueOverrides = map[string]map[string]string{}
 
 // prodEnvOverrides names the container env vars whose prod value rightly
-// differs from dev's, by variable name, so no other value is touched. Empty
-// since 2026-11-19, when egress discovery was turned on in prod to match dev
-// (IMM-2462; the owner applies prod's ClusterRole, ~/huddle-owner script 11).
-var prodEnvOverrides = map[string]map[string]string{}
+// differs from dev's, by variable name, so no other value is touched. Egress discovery no longer differs (turned on
+// in prod 2026-11-19, IMM-2462). The one override is the huddle-go/env pod
+// label, which names the install (IMM-3203).
+var prodEnvOverrides = map[string]map[string]string{
+	"api.yaml": {"HUDDLE_RUNTIME_KUBERNETES_ENV": "prod"},
+}
 
 // setEnvValue sets value on every env entry {name: name} in v and returns how
 // many it set.
@@ -330,7 +334,7 @@ func TestNothingRunsOnManual(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, s := range doc.Steps {
-		manual := slices.ContainsFunc(s.When, func(w map[string]string) bool { return w["event"] == "manual" })
+		manual := slices.ContainsFunc(s.When, func(w map[string]any) bool { return w["event"] == "manual" })
 		if len(s.When) == 0 {
 			t.Errorf("step %s has no when:", s.Name)
 		}
@@ -338,7 +342,7 @@ func TestNothingRunsOnManual(t *testing.T) {
 			t.Errorf("step %s when = %v, runs on a manual event", s.Name, s.When)
 		}
 	}
-	checks := []map[string]string{{"event": "push"}}
+	checks := []map[string]any{{"event": "push"}}
 	for _, name := range []string{"test-db-1", "test-db-2", "test-server-1", "test-server-2", "test", "test-race", "lint", "ui-test-1", "ui-test-2", "ui-check", "harness-claude"} {
 		if s := pipelineStepNamed(t, name); !reflect.DeepEqual(s.When, checks) {
 			t.Errorf("step %s when = %v, want %v", name, s.When, checks)
