@@ -44,12 +44,14 @@ func TestBumpProdPinsStep(t *testing.T) {
 		"git clone --quiet --branch deploy --single-branch https://github.com/immutable-software/huddle.git",
 		"sh scripts/bump-prod-pins.sh",
 		"git push origin HEAD:deploy",
+		"unset PINS_APP_KEY",
+		"credential.https://github.com.helper",
 	} {
 		if !strings.Contains(cmds, want) {
 			t.Errorf("bump-prod-pins commands lack %q", want)
 		}
 	}
-	for _, bad := range []string{"git push --force", "push -f", "HEAD:main", " main\n", "--no-verify", "@github.com", "echo \"$${PINS_TOKEN", "set -x"} {
+	for _, bad := range []string{"git push --force", "push -f", "HEAD:main", " main\n", "--no-verify", "@github.com", "echo \"$${PINS_TOKEN", "printf", "export PINS_TOKEN", "set -x", "GIT_TRACE", "GIT_CURL_VERBOSE"} {
 		if strings.Contains(cmds, bad) {
 			t.Errorf("bump-prod-pins commands contain %q", bad)
 		}
