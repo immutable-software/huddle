@@ -40,6 +40,11 @@ const step = (id: string, runID: string, day: number, seq: number, pinnedRun = f
 		workflow_run: { run_id: runID, workflow_name: 'Flow', status: 'running', step_name: `s${seq}`, seq, pinned: pinnedRun }
 	} as never);
 
+const orgRun = (id: string, day: number, pinned = false) =>
+	({ run_id: id, project_id: 'p-1', project_slug: 'app', workflow_id: 'w-1', workflow_name: 'Flow', state: 'running', step_name: 's0', step_status: 'running', started_at: at(day), last_activity_at: at(day), pinned }) as never;
+// Runs come from the organization's run list (IMM-3309); their step sessions are not rows of their own.
+const withRuns = (runs: unknown[], extra: Record<string, unknown> = {}) => ({ runs, runOrganization: 'acme', loadRun: async () => ({}) as never, ...extra });
+
 beforeEach(() => {
 	vi.useFakeTimers({ toFake: ['Date'] });
 	vi.setSystemTime(NOON);
@@ -68,11 +73,11 @@ describe('the PINNED group in the side menu (IMM-3300)', () => {
 		expect(idsIn(screen.getByTestId('sessions-rows'))).toEqual(['1']);
 	});
 
-	it('puts a pinned workflow run first in the ungrouped list, with its steps', () => {
-		const rows = [sessionRow({ id: 'a', title: 'loose', updated_at: at(13, 8) }), step('s1', 'run-b', 2, 0, true)];
-		render(SessionsList, props(rows, { groupDate: false }));
+	it('puts a pinned workflow run first in the ungrouped list', () => {
+		const rows = [sessionRow({ id: 'a', title: 'loose', updated_at: at(13, 8) }), step('s1', 'run-b', 2, 0)];
+		render(SessionsList, props(rows, withRuns([orgRun('run-b', 2, true)], { groupDate: false })));
 		expect(headings()).toEqual(['Pinned']);
-		expect(idsIn(groupOf('Pinned'))).toEqual(['s1']);
+		expect(groupOf('Pinned').querySelector('[data-run="run-b"]')).not.toBeNull();
 		expect(runLi('run-b').querySelector('[data-testid="run-pinned"]')).not.toBeNull();
 		expect(idsIn(screen.getByTestId('sessions-unpinned'))).toEqual(['a']);
 	});
@@ -86,9 +91,9 @@ describe('the PINNED group in the side menu (IMM-3300)', () => {
 	});
 
 	it('puts a pinned run first when grouped by date', () => {
-		render(SessionsList, props([sessionRow({ id: 'a', title: 'loose', updated_at: at(13, 8) }), step('s1', 'run-b', 1, 0, true)], { groupDate: true }));
+		render(SessionsList, props([sessionRow({ id: 'a', title: 'loose', updated_at: at(13, 8) }), step('s1', 'run-b', 1, 0)], withRuns([orgRun('run-b', 1, true)], { groupDate: true })));
 		expect(headings()).toEqual(['Pinned', 'Today']);
-		expect(within(groupOf('Pinned')).getByTestId('run-heading').textContent).toBe('Flow - Running');
+		expect(groupOf('Pinned').querySelector('[data-run="run-b"]')).not.toBeNull();
 	});
 });
 
@@ -112,7 +117,7 @@ describe('Pin and Unpin in the row actions (IMM-3300)', () => {
 	});
 
 	it('pins a workflow run through the run route from its line', async () => {
-		render(SessionsList, props([sessionRow({ id: 'a', title: 'loose', updated_at: at(13, 8) }), step('s1', 'run-b', 1, 0)], { groupDate: false }));
+		render(SessionsList, props([sessionRow({ id: 'a', title: 'loose', updated_at: at(13, 8) }), step('s1', 'run-b', 1, 0)], withRuns([orgRun('run-b', 1)], { groupDate: false })));
 		expect(btn(runLi('run-b'), 'pin').getAttribute('aria-label')).toBe('Pin');
 		btn(runLi('run-b'), 'pin').click();
 		await waitFor(() => expect(headings()).toEqual(['Pinned']));
@@ -134,11 +139,11 @@ describe('Pin and Unpin in the row actions (IMM-3300)', () => {
 
 	it('rolls a failed unpin back into the PINNED group', async () => {
 		api.setWorkflowRunPinned.mockRejectedValueOnce(new Error('network down'));
-		render(SessionsList, props([step('s1', 'run-b', 1, 0, true)], { groupDate: false }));
+		render(SessionsList, props([step('s1', 'run-b', 1, 0)], withRuns([orgRun('run-b', 1, true)], { groupDate: false })));
 		btn(runLi('run-b'), 'pin').click();
 		expect((await screen.findByTestId('pin-error')).textContent).toContain('Could not unpin that.');
 		expect(headings()).toEqual(['Pinned']);
-		expect(idsIn(groupOf('Pinned'))).toEqual(['s1']);
+		expect(groupOf('Pinned').querySelector('[data-run="run-b"]')).not.toBeNull();
 		await flush();
 	});
 });
