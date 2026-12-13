@@ -1273,6 +1273,27 @@ export async function dismissSession(
 }
 
 /**
+ * Pin (PUT) or unpin (DELETE) a session for the caller (IMM-3300). Idempotent. The session routes, as the rest of this
+ * file's session calls; the conversations form answers the same.
+ */
+export async function setSessionPinned(client: ApiClient = createApiClient(), projectID: string, sessionID: string, pinned: boolean): Promise<void> {
+	const path = { params: { path: { projectID, sessionID } } };
+	const { error, response } = pinned
+		? await client.PUT('/api/v1/projects/{projectID}/sessions/{sessionID}/pin', path)
+		: await client.DELETE('/api/v1/projects/{projectID}/sessions/{sessionID}/pin', path);
+	if (!response.ok) throw new ApiError(response.status, `${pinned ? 'PUT' : 'DELETE'} ${sessionPath(projectID, sessionID)}/pin`, asProblem(error));
+}
+
+/** Pin (PUT) or unpin (DELETE) a workflow run for the caller (IMM-3300). Idempotent. */
+export async function setWorkflowRunPinned(client: ApiClient = createApiClient(), projectID: string, runID: string, pinned: boolean): Promise<void> {
+	const path = { params: { path: { projectID, runID } } };
+	const { error, response } = pinned
+		? await client.PUT('/api/v1/projects/{projectID}/workflow-runs/{runID}/pin', path)
+		: await client.DELETE('/api/v1/projects/{projectID}/workflow-runs/{runID}/pin', path);
+	if (!response.ok) throw new ApiError(response.status, `${pinned ? 'PUT' : 'DELETE'} /api/v1/projects/${projectID}/workflow-runs/${runID}/pin`, asProblem(error));
+}
+
+/**
  * Resume a stopped session (IMM-2552). POST .../sessions/{sessionID}/resume, answering the
  * session, which is idle again; the next message relaunches its harness on the same session. Idempotent on the
  * server: one that is already open is answered as it is. The one call the Sessions History list and the project

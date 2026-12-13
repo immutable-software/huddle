@@ -47,6 +47,11 @@ func (m *memConvDB) ListPinnedSessionIDs(_ context.Context, a sqlc.ListPinnedSes
 	return out, nil
 }
 
+// ListPinnedWorkflowRunIDs: the session rig has no workflow runs, so none is pinned (IMM-3300, the Activity listing's run pins).
+func (m *memConvDB) ListPinnedWorkflowRunIDs(_ context.Context, _ sqlc.ListPinnedWorkflowRunIDsParams) ([]pgtype.UUID, error) {
+	return nil, nil
+}
+
 func pinRequest(do func(method, path, body string) (int, string), method, project, id string) (int, bool) {
 	code, body := do(method, convPath(ConversationPinPath, project, id), "")
 	var out struct {

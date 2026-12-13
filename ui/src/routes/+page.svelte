@@ -554,6 +554,7 @@
 			{hrefOf}
 			fields={sessionViewOptions.fields()}
 			groupDate={sessionViewOptions.groupByDate()}
+			pinned={(r) => r.pinned === true}
 			{selection}
 			reasonFor={(r) => rowReason(bulkPerms, r)}
 			empty={allListed.length > 0 ? 'No sessions match the search and filters.' : filters.state || filters.scope === 'all' || filters.updated || filters.org || filters.project || filters.model ? 'No sessions match the filters.' : 'No active sessions.'}
