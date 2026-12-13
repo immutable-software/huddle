@@ -37,9 +37,53 @@ function storeRowFields(userID: string, fields: readonly RowField[]): void {
 	}
 }
 
+/** Group by date (IMM-3130) is remembered per viewer under its own key, as the fields are. */
+export const GROUP_DATE_KEY_PREFIX = 'huddle.sessions.groupDate.';
+
+/** The remembered "Group by date" of a viewer, or null: none stored, unreadable, or the store is blocked. */
+export function storedGroupByDate(userID: string | null): boolean | null {
+	if (!userID) return null;
+	try {
+		const v = localStorage.getItem(GROUP_DATE_KEY_PREFIX + userID);
+		return v === 'true' ? true : v === 'false' ? false : null;
+	} catch {
+		return null;
+	}
+}
+
+function storeGroupByDate(userID: string, on: boolean): void {
+	try {
+		localStorage.setItem(GROUP_DATE_KEY_PREFIX + userID, String(on));
+	} catch {
+		/* blocked store: the choice lasts until the page is left */
+	}
+}
+
 class SessionViewOptions {
 	#byUser = $state<Record<string, RowField[]>>({});
 	#pending = $state<RowField[] | null>(null);
+	#dateByUser = $state<Record<string, boolean>>({});
+	#datePending = $state<boolean | null>(null);
+
+	/** Whether the list groups its rows under date headings (IMM-3130): off until the viewer turns it on. */
+	groupByDate(): boolean {
+		const id = orgSelection.userID;
+		if (id === null) return this.#datePending ?? false;
+		return this.#dateByUser[id] ?? storedGroupByDate(id) ?? this.#datePending ?? false;
+	}
+
+	/** Turn "Group by date" on or off, and remember it under the current viewer (kept only, until one is known). */
+	toggleGroupByDate(): void {
+		const next = !this.groupByDate();
+		const id = orgSelection.userID;
+		if (id === null) {
+			this.#datePending = next;
+			return;
+		}
+		this.#dateByUser[id] = next;
+		this.#datePending = null;
+		storeGroupByDate(id, next);
+	}
 
 	/** The details a row shows now, in the row's order: this session's choice, else the remembered one, else all. */
 	fields(): readonly RowField[] {
@@ -69,6 +113,8 @@ class SessionViewOptions {
 	reset(): void {
 		this.#byUser = {};
 		this.#pending = null;
+		this.#dateByUser = {};
+		this.#datePending = null;
 	}
 }
 

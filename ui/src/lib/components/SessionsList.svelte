@@ -16,7 +16,8 @@
 	import StateIcon from '$lib/components/StateIcon.svelte';
 	import { DEFAULT_ROW_FIELDS, type RowField } from '$lib/sessionViewOptions.svelte';
 	import type { SessionSelection } from '$lib/sessionSelection.svelte';
-	import { groupByRun, runHeading, runHref } from '$lib/workflowSessionGroups';
+	import { groupByRun, runHeading, runHref, type SessionEntry } from '$lib/workflowSessionGroups';
+	import { groupByDate } from '$lib/sessionGrouping';
 
 	/**
 	 * The sessions list in the left pane (IMM-2939, from the Sessions accordion of IMM-2846): the caller's active
@@ -40,6 +41,8 @@
 		invites,
 		selectedID = '',
 		fields = DEFAULT_ROW_FIELDS,
+		groupDate = false,
+		pinned,
 		selection,
 		reasonFor,
 		empty = 'No active sessions.',
@@ -69,6 +72,10 @@
 		selectedID?: string;
 		/** The details line 2 of a row shows (the view options); line 2 is left out when none is on. */
 		fields?: readonly RowField[];
+		/** Group the rows under TODAY, YESTERDAY, PREVIOUS 7 DAYS and OLDER by last activity (IMM-3130, the view option). */
+		groupDate?: boolean;
+		/** A pinned row goes to a PINNED group on top when the rows are grouped by date (IMM-3300 gives the pins). */
+		pinned?: (r: DashboardSession) => boolean;
 		/** Select items (IMM-2943): when `selection.on`, each row has a checkbox and a click on the row ticks it instead of opening it. */
 		selection?: SessionSelection;
 		/** Why a row cannot be acted on (its checkbox is off), or null. */
@@ -128,6 +135,18 @@
 	const picking = $derived(!!selection?.on);
 	// A workflow run's step sessions sit under one line with the run's name and status (IMM-3173).
 	const entries = $derived(groupByRun(rows));
+	// Grouped by date (IMM-3130): a run's last activity is its newest step's, and a run is pinned when one of its steps is.
+	const rowsOf = (e: SessionEntry<DashboardSession>) => (e.kind === 'run' ? e.rows : [e.row]);
+	const activityOf = (r: DashboardSession) => Date.parse(r.updated_at);
+	const dated = $derived(
+		groupDate
+			? groupByDate(entries, {
+					now,
+					at: (e) => Math.max(...rowsOf(e).map(activityOf).filter((t) => !Number.isNaN(t))),
+					pinned: (e) => rowsOf(e).some((r) => pinned?.(r) ?? false)
+				})
+			: []
+	);
 	// Projects with a queued session among the rows, once each, where the caller may delete (IMM-2449).
 	const queuedIn = $derived.by(() => {
 		const seen = new Map<string, { id: string; name: string; org: string }>();
@@ -213,27 +232,41 @@
 			{/if}
 		</li>
 	{/snippet}
+	{#snippet entriesOf(items: SessionEntry<DashboardSession>[])}
+		{#each items as e (e.kind === 'run' ? `run-${e.run.run_id}` : e.row.id)}
+			{#if e.kind === 'run'}
+				{@const head = e.rows[0]}
+				<li class="run" data-run={e.run.run_id}>
+					<a class="runhead" data-acc-item data-testid="run-heading" href={runHref(e.run, { slug: head.project.slug, organization_slug: head.organization.slug })} title="Open the run">{runHeading(e.run)}</a>
+					<ul class="steps" aria-label="Steps of {e.run.workflow_name}">
+						{#each e.rows as r (r.id)}
+							{@render sessionRow(r)}
+						{/each}
+					</ul>
+				</li>
+			{:else}
+				{@render sessionRow(e.row)}
+			{/if}
+		{/each}
+	{/snippet}
 	{#if !loaded}
 		<p class="dim" role="status">Loading sessions…</p>
 	{:else if rows.length === 0}
 		<p class="dim">{empty}</p>
+	{:else if groupDate}
+		<div class="groups" data-testid="sessions-rows">
+			{#each dated as g (g.bucket)}
+				<div class="group" data-bucket={g.bucket}>
+					<div class="head bucket" id="{uid}-{g.bucket}" role="heading" aria-level="3">{g.label}</div>
+					<ul class="rows" aria-labelledby="{uid}-{g.bucket}">
+						{@render entriesOf(g.rows)}
+					</ul>
+				</div>
+			{/each}
+		</div>
 	{:else}
 		<ul class="rows" data-testid="sessions-rows">
-			{#each entries as e (e.kind === 'run' ? `run-${e.run.run_id}` : e.row.id)}
-				{#if e.kind === 'run'}
-					{@const head = e.rows[0]}
-					<li class="run" data-run={e.run.run_id}>
-						<a class="runhead" data-acc-item data-testid="run-heading" href={runHref(e.run, { slug: head.project.slug, organization_slug: head.organization.slug })} title="Open the run">{runHeading(e.run)}</a>
-						<ul class="steps" aria-label="Steps of {e.run.workflow_name}">
-							{#each e.rows as r (r.id)}
-								{@render sessionRow(r)}
-							{/each}
-						</ul>
-					</li>
-				{:else}
-					{@render sessionRow(e.row)}
-				{/if}
-			{/each}
+			{@render entriesOf(entries)}
 		</ul>
 	{/if}
 	{#if more}
@@ -293,6 +326,12 @@
 		letter-spacing: 0.05em;
 		text-transform: uppercase;
 		color: var(--ink-dim);
+	}
+
+	/* A date group's heading (IMM-3130), over its rows. */
+	.bucket {
+		margin: 0.5rem 0.75rem 0.25rem;
+		font-weight: var(--font-semibold);
 	}
 
 	li {
