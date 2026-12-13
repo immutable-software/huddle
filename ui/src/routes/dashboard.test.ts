@@ -1136,6 +1136,33 @@ describe('the Files tab in the session view (IMM-3286)', () => {
 		fakeRoute.forward();
 		await waitFor(() => expect(chat.hidden).toBe(true));
 	});
+
+	it('shows the chat for an unknown tab, with no redirect and no error', async () => {
+		const thread = await open('&tab=history');
+		expect((within(thread).getByTestId('session-chat') as HTMLElement).hidden).toBe(false);
+		expect(api.listProjectFiles).not.toHaveBeenCalled();
+		expect(fakeRoute.href).toBe(`https://huddle.test/?session=${C}&tab=history`);
+	});
+
+	it('refuses a dot segment in the folder as the project page does: it is dropped, so the folder is docs/secret', async () => {
+		await open('&tab=files&path=docs%2F..%2Fsecret');
+		await waitFor(() => expect(api.listProjectFiles.mock.calls.at(-1)?.[2]).toBe('docs/secret'));
+	});
+
+	it('shows the listing, not a viewer, for a file with a dot segment', async () => {
+		const thread = await open('&tab=files&file=..%2Fsecret.md');
+		await within(thread).findByRole('link', { name: 'docs (folder)' });
+		expect(within(thread).queryByRole('link', { name: /^Back to/ })).toBeNull();
+	});
+
+	it('copies the project Files link for an open file, while its folder links stay in the session', async () => {
+		const writeText = vi.fn().mockResolvedValue(undefined);
+		vi.stubGlobal('navigator', { clipboard: { writeText } });
+		const thread = await open('&tab=files&path=docs&file=docs%2Fnotes.md');
+		expect(within(thread).getByRole('link', { name: 'Back to docs' }).getAttribute('href')).toBe(`/?session=${C}&tab=files&path=docs`);
+		await fireEvent.click(within(thread).getByRole('button', { name: 'Copy link' }));
+		await waitFor(() => expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/projects/web?tab=files&path=docs&file=docs%2Fnotes.md&org=acme`));
+	});
 });
 
 // IMM-2607: the Participants tab in the session view.

@@ -291,8 +291,53 @@ describe('the session Files tab (IMM-3286)', () => {
 		expect(filesAt(new URL(h, 'https://x.test').searchParams)).toEqual({ path: 'docs/a b', file: 'docs/a b/n.md' });
 	});
 
+	it('round-trips a %-encoded and spaced file name through the URL', () => {
+		const at = { path: 'my docs/100% done', file: 'my docs/100% done/a+b #1 %20.md' };
+		const h = sessionTabHref(ID, 'files', at);
+		expect(filesAt(new URL(h, 'https://x.test').searchParams)).toEqual(at);
+	});
+
 	it('names no folder or file by default, and Chat drops them', () => {
 		expect(filesAt(q(`session=${ID}&tab=files`))).toEqual({ path: '', file: '' });
 		expect(sessionTabHref(ID, 'chat', { path: 'docs' })).toBe(`/?session=${ID}`);
+	});
+});
+
+describe('an idle session whose last turn failed (IMM-2867)', () => {
+	it('reads "Idle, last turn failed", and "Idle, unread, last turn failed" when unread', () => {
+		expect(sessionStateText(row({ status: 'idle', state: 'idle', last_turn_failed: true }))).toBe('Idle, last turn failed');
+		expect(sessionStateText(row({ status: 'idle', state: 'idle', unread: true, last_turn_failed: true }))).toBe('Idle, unread, last turn failed');
+	});
+
+	it('keeps an idle session whose last turn did not fail reading Idle', () => {
+		expect(sessionStateText(row({ status: 'idle', state: 'idle' }))).toBe('Idle');
+		expect(sessionStateText(row({ status: 'idle', state: 'idle', last_turn_failed: false }))).toBe('Idle');
+	});
+
+	it('keeps a failed session reading Failed, whatever the flag says', () => {
+		expect(sessionStateText(row({ status: 'failed', state: 'failed', last_turn_failed: true }))).toBe('Failed');
+		expect(sessionStateText(row({ status: 'failed', state: 'failed', last_turn_failed: true, detail: 'OOMKilled' }))).toBe('Failed: out of memory');
+	});
+
+	it('does not touch a working, needs-input or interrupted session', () => {
+		expect(sessionStateText(row({ status: 'running', state: 'running', last_turn_failed: true }))).toBe('Working');
+		expect(sessionStateText(row({ status: 'idle', state: 'waiting', waiting: true, last_turn_failed: true }))).toBe('Needs input');
+		expect(sessionStateText(row({ status: 'interrupted', state: 'interrupted', last_turn_failed: true }))).toBe('Interrupted');
+	});
+
+	it('leaves the state itself alone: it is still idle, so sorting and glyphs do not change', () => {
+		const r = row({ status: 'idle', state: 'idle', last_turn_failed: true });
+		expect(sessionState(r)).toBe('idle');
+		expect(idleAfterFailedTurn(r)).toBe(true);
+		expect(idleAfterFailedTurn(row({ status: 'idle', state: 'idle' }))).toBe(false);
+	});
+});
+
+describe('lastTurnFailedSuffix (IMM-2867)', () => {
+	it('is the suffix for an idle status with the flag, and nothing otherwise', () => {
+		expect(lastTurnFailedSuffix({ status: 'idle', last_turn_failed: true })).toBe(', last turn failed');
+		expect(lastTurnFailedSuffix({ status: 'idle' })).toBe('');
+		expect(lastTurnFailedSuffix({ status: 'idle', last_turn_failed: false })).toBe('');
+		for (const status of ['failed', 'interrupted', 'running', 'stopped']) expect(lastTurnFailedSuffix({ status, last_turn_failed: true }), status).toBe('');
 	});
 });

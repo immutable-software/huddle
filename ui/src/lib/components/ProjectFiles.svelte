@@ -41,7 +41,10 @@
 		hrefOf
 	}: {
 		projectID: string;
-		/** The project's slug: every folder and file link is `/projects/<slug>?tab=files...` (projectFilesHref, IMM-2779). */
+		/**
+		 * The project's slug, for the project's Files page links (projectFilesHref, IMM-2779). Folder, breadcrumb and file
+		 * links use `hrefOf` when it is given; without it they are `/projects/<slug>?tab=files...`.
+		 */
 		slug: string;
 		organization?: string;
 		/** The folder, relative to the project's folder; '' is the root. Tidied by folderPath. */
@@ -446,6 +449,7 @@
 
 	{#if viewing !== ''}
 		<p><a class="back" href={folderHref(dir)}>Back to {dir === '' ? 'all files' : dir}</a></p>
+		<!-- The viewer's Copy link is always the project's Files page at this file, even inside a session (IMM-3286): it is shared with people who cannot see the session. -->
 		<FileViewer {projectID} path={joinPath(dir, viewing)} name={viewing} link={projectFilesHref({ slug, organization_slug: organization }, { path: dir, file: joinPath(dir, viewing) })} />
 	{:else if view.kind === 'loading'}
 		<p role="status">Loading files…</p>

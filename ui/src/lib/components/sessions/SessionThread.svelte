@@ -653,8 +653,14 @@
 	h2,
 	h3,
 	.streambox,
-	.agentbox {
+	.agentbox,
+	.files {
 		scroll-margin-top: calc(var(--stuck-h, 0px) + var(--tabs-h, 0px) + 0.5rem);
+	}
+
+	/* The Files tab (IMM-3286) shrinks to the page's width like the stream, so the file browser fits a 390px phone. */
+	.files {
+		min-width: 0;
 	}
 
 	.older,
