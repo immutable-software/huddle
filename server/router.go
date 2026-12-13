@@ -363,6 +363,8 @@ const (
 	// A workflow as a YAML file (IMM-3082).
 	OrganizationWorkflowImportPath = OrganizationWorkflowsPath + "/import"
 	WorkflowExportPath             = OrganizationWorkflowPath + "/export"
+	// WorkflowRunsPath lists the runs of an organization's projects the caller may read (IMM-3304).
+	WorkflowRunsPath = APIPrefix + "/workflow-runs"
 	// A project's runs of its organization's workflows (IMM-3034).
 	ProjectWorkflowsPath         = ProjectPath + "/workflows"
 	ProjectWorkflowRunsPath      = ProjectPath + "/workflow-runs"

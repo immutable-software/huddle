@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ApiError, createApiClient } from './index';
-import { workflowRunErrorText, workflowRunsRegistry } from './workflowRuns';
+import { listOrganizationWorkflowRuns, workflowRunErrorText, workflowRunsRegistry } from './workflowRuns';
 
 const R = '33333333-3333-4333-8333-333333333333';
 const W = '11111111-1111-4111-8111-111111111111';
@@ -31,6 +31,15 @@ describe('the workflow runs registry client (IMM-3034)', () => {
 			`POST /api/v1/projects/acme-app/workflow-runs/${R}/cancel`
 		]);
 		expect(await a.seen[1].json()).toEqual({ workflow_id: W, inputs: { issue: 'IMM-1' } });
+	});
+
+	it('lists the organization’s runs over the flat route, with its filters and cursor (IMM-3304)', async () => {
+		const a = answering(json(200, { runs: [{ run_id: R }], next_cursor: '5_x' }));
+		expect(await listOrganizationWorkflowRuns('acme', { project: 'app', state: 'running', limit: 20, cursor: '9_y' }, a.client)).toEqual({ runs: [{ run_id: R }], nextCursor: '5_x' });
+		expect(`${a.seen[0].method} ${new URL(a.seen[0].url).pathname}${new URL(a.seen[0].url).search}`).toBe('GET /api/v1/workflow-runs?organization=acme&project=app&state=running&limit=20&cursor=9_y');
+		const b = answering(json(200, { runs: null }));
+		expect(await listOrganizationWorkflowRuns('acme', {}, b.client)).toEqual({ runs: [], nextCursor: undefined });
+		await expect(listOrganizationWorkflowRuns('acme', {}, answering(json(403, { detail: 'no' })).client)).rejects.toBeInstanceOf(ApiError);
 	});
 
 	it('lists the project’s workflows over the project route (IMM-3036)', async () => {
