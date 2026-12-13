@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { activeCount, changeOf, filterChoices, filterRows, matchesSearch, parseListFilters, resolveListRefs, tuplesOf, withListFilters, type ListFilters } from './sessionFilters';
+import { activeCount, changeOf, filterChoices, filterRows, matchesSearch, parseListFilters, resolveListRefs, tuplesOf, withFilterParams, withListFilters, type ListFilters } from './sessionFilters';
 import { LIVE_CHIPS } from './activity';
 import { sessionRow } from './testing/sessionFixtures';
 
@@ -19,7 +19,7 @@ const ids = (f: ListFilters) => filterRows(rows, f, NOW).map((r) => r.id);
 describe('parseListFilters', () => {
 	it('is no filter at all for a bare query: every listed state, failed included', () => {
 		const f = none();
-		expect(f).toEqual({ search: '', state: null, org: '', project: '', model: '', updated: '', sort: null, scope: 'mine' });
+		expect(f).toEqual({ search: '', state: null, org: '', project: '', model: '', updated: '', sort: null, scope: 'mine', labels: [] });
 		expect(ids(f)).toEqual(['a', 'b', 'c', 'd']);
 	});
 
@@ -230,5 +230,37 @@ describe('filterChoices', () => {
 		expect(c.orgs.map((o) => o.name)).toEqual(['Acme', 'Bolt', 'Zed']);
 		expect(c.projects.map((p) => `${p.orgName}/${p.name}`)).toEqual(['Bolt/Api', 'Acme/Site', 'Acme/Web', 'Zed/Zeta']);
 		expect(c.models).toEqual(['claude-3-opus', 'claude-4']);
+	});
+});
+
+// IMM-3302: the label filter lives in the address with the other filters, and narrows the rows in the browser.
+describe('the label filter', () => {
+	const lrows = [
+		sessionRow({ id: 'a', labels: [{ id: 'l-1', name: 'bug', color: 'red' }] }),
+		sessionRow({ id: 'b', labels: [{ id: 'l-2', name: 'idea', color: 'blue' }] }),
+		sessionRow({ id: 'c' })
+	];
+	const only = (labels: string[]) => ({ ...parseListFilters(new URLSearchParams()), labels });
+
+	it('is read from, and written to, the label parameter, and counts as one filter', () => {
+		const f = parseListFilters(new URLSearchParams('label=l-1,l-2,l-1'));
+		expect(f.labels).toEqual(['l-1', 'l-2']);
+		expect(withListFilters(new URL('https://h.test/?session=s'), none(), { labels: ['l-1', 'l-2'] })).toBe('/?session=s&label=l-1%2Cl-2');
+		expect(withListFilters(new URL('https://h.test/?label=l-1'), f, { labels: [] })).toBe('/');
+		expect(activeCount(f)).toBe(1);
+	});
+
+	it('keeps the sessions that carry any chosen label', () => {
+		expect(filterRows(lrows, only(['l-1'])).map((r) => r.id)).toEqual(['a']);
+		expect(filterRows(lrows, only(['l-1', 'l-2'])).map((r) => r.id)).toEqual(['a', 'b']);
+		expect(filterRows(lrows, only([])).map((r) => r.id)).toEqual(['a', 'b', 'c']);
+	});
+
+	it('reads the labels from the store when given one', () => {
+		expect(filterRows(lrows, only(['l-3']), Date.now(), (s) => (s.id === 'c' ? [{ id: 'l-3' }] : [])).map((r) => r.id)).toEqual(['c']);
+	});
+
+	it('is kept on a link to a session with the other filters', () => {
+		expect(withFilterParams('/s/1', new URLSearchParams('label=l-1'))).toBe('/s/1?label=l-1');
 	});
 });

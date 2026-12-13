@@ -43,6 +43,7 @@
 	import NewSessionPane from '$lib/components/NewSessionPane.svelte';
 	import LeftPane from '$lib/components/LeftPane.svelte';
 	import SessionsList from '$lib/components/SessionsList.svelte';
+	import { SessionLabels } from '$lib/sessionLabels.svelte';
 	import SessionsPaneHeader from '$lib/components/SessionsPaneHeader.svelte';
 	import { orderSessions } from '$lib/sessionSort';
 	import { SessionsPaneList, type PaneSpec } from '$lib/sessionsPaneList.svelte';
@@ -89,18 +90,26 @@
 	// Every session the list holds, in the viewer's order, and then what the search and filters let through: the first
 	// of those is what a bare `/` opens.
 	const allListed = $derived(orderSessions(pane.rows, sort));
-	const listed = $derived(filterRows(allListed, filters));
+	const listed = $derived(filterRows(allListed, filters, Date.now(), (s) => sessionLabels.labelsOf(s)));
 	/** A session's address with the pane's search, filters and sort kept, so choosing one does not reset the list. */
 	const hrefOf = (id: string) => withFilterParams(sessionHref(id), page.url.searchParams);
 	const selection = new SessionSelection();
+	// The labels of the listed sessions (IMM-3302): read per project, for the chips, the picker and the label filter.
+	const sessionLabels = new SessionLabels();
+	$effect(() => {
+		void sessionLabels.sync(allListed);
+	});
 	/** Read both lists again: after a session was started, or a bulk action or a Delete queued ran. */
 	function refreshLists() {
 		sessions.refresh();
 		pane.refresh();
+		sessionLabels.invalidate();
 	}
 	const bulkPerms = {
 		canStop: (projectID: string, organizationID: string) => canStopSession(me, projectID, organizationID),
-		canDelete: (projectID: string, organizationID: string) => canDeleteSession(me, projectID, organizationID)
+		canDelete: (projectID: string, organizationID: string) => canDeleteSession(me, projectID, organizationID),
+		// AgentConversations: Patch (a Contributor's), held by the roles that may stop a session.
+		canLabel: (projectID: string, organizationID: string) => canStopSession(me, projectID, organizationID)
 	};
 
 	async function load() {
@@ -536,7 +545,7 @@
 	</main>
 {:else}
 	<LeftPane label="Sessions" headerHasAccount>
-		<SessionsPaneHeader {filters} {sort} rows={allListed} shown={listed} orgs={organizations} projects={projects ?? []} multiOrg={isMultiOrg(me)} counts={pane.counts ?? undefined} {selection} perms={bulkPerms} {runnable} {me} settingsHref={isGlobalAdmin(me) ? '/settings' : '/account/appearance'} onbulkdone={refreshLists} onpanelchange={(open) => pane.setWantCounts(open)} />
+		<SessionsPaneHeader {filters} {sort} rows={allListed} shown={listed} orgs={organizations} projects={projects ?? []} multiOrg={isMultiOrg(me)} counts={pane.counts ?? undefined} {selection} perms={bulkPerms} labels={sessionLabels} {runnable} {me} settingsHref={isGlobalAdmin(me) ? '/settings' : '/account/appearance'} onbulkdone={refreshLists} onpanelchange={(open) => pane.setWantCounts(open)} />
 		<SessionsList
 			controller={sessions}
 			rows={listed}
@@ -548,6 +557,8 @@
 			canDelete={bulkPerms.canDelete}
 			ondeleted={refreshLists}
 			canStop={bulkPerms.canStop}
+			labels={sessionLabels}
+			canLabel={bulkPerms.canLabel}
 			onchanged={refreshLists}
 			invites={invitationsIn(sessions.invitations, orgSelection.selectedID)}
 			{selectedID}
@@ -556,7 +567,7 @@
 			groupDate={sessionViewOptions.groupByDate()}
 			{selection}
 			reasonFor={(r) => rowReason(bulkPerms, r)}
-			empty={allListed.length > 0 ? 'No sessions match the search and filters.' : filters.state || filters.scope === 'all' || filters.updated || filters.org || filters.project || filters.model ? 'No sessions match the filters.' : 'No active sessions.'}
+			empty={allListed.length > 0 ? 'No sessions match the search and filters.' : filters.state || filters.scope === 'all' || filters.updated || filters.org || filters.project || filters.model || filters.labels.length > 0 ? 'No sessions match the filters.' : 'No active sessions.'}
 			onjoined={(id) => void goto(hrefOf(id), { noScroll: true })}
 		/>
 	</LeftPane>

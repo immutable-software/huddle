@@ -18,6 +18,7 @@
 	import type { RunnableProject } from '$lib/components/RunWorkflowDialog.svelte';
 	import NewMenu from '$lib/components/NewMenu.svelte';
 	import BulkActions from '$lib/components/BulkActions.svelte';
+	import type { SessionLabels } from '$lib/sessionLabels.svelte';
 	import TupleFilter, { type ValueOption } from '$lib/components/TupleFilter.svelte';
 
 	/**
@@ -48,6 +49,7 @@
 		selection,
 		perms,
 		runnable = [],
+		labels,
 		me = null,
 		settingsHref = '/account/appearance',
 		onbulkdone,
@@ -70,6 +72,8 @@
 		perms: BulkPermissions;
 		/** The projects where the viewer holds Workflows: Run (IMM-3172). Any, and + is a menu with Run workflow; none, and it is the plain New session link. */
 		runnable?: readonly RunnableProject[];
+		/** The labels store (IMM-3302): the Labels choice of the filter panel, and Add label among the bulk actions. */
+		labels?: SessionLabels;
 		/** The signed-in user, for the avatar at the right of the row (the footer's popout, reused). */
 		me?: Me | null;
 		/** Where the gear leads: the shell footer's target. */
@@ -175,8 +179,21 @@
 	}
 
 	function clearFilters() {
-		go({ state: null, org: '', project: '', model: '', updated: '', scope: 'mine' });
+		go({ state: null, org: '', project: '', model: '', updated: '', scope: 'mine', labels: [] });
 		panelOpen = false;
+	}
+
+	// ---- Label filter (IMM-3302): the labels of the projects the listed sessions are of, ticked to show only sessions with any ----
+	const labelChoices = $derived.by(() => {
+		if (!labels) return [];
+		const here = new Set(rows.map((r) => r.project.id));
+		const names = new Map(rows.map((r) => [r.project.id, r.project.name] as const));
+		const all = labels.all.filter((l) => here.has(l.project_id));
+		const several = new Set(all.map((l) => l.project_id)).size > 1;
+		return all.map((l) => ({ id: l.id, name: l.name, color: l.color, project: several ? (names.get(l.project_id) ?? '') : '' }));
+	});
+	function toggleLabel(id: string, on: boolean) {
+		go({ labels: on ? [...filters.labels.filter((x) => x !== id), id] : filters.labels.filter((x) => x !== id) });
 	}
 
 	// ---- View options ----
@@ -287,6 +304,19 @@
 				<button type="button" role="radio" aria-checked={filters.scope === 'all'} onclick={() => chooseScope('all')}>Everyone I can see</button>
 			</div>
 			<TupleFilter {tuples} fields={panelFields} values={valuesFor} onchange={changeTuples} />
+			{#if labelChoices.length > 0 || filters.labels.length > 0}
+				<div class="labelfilter" role="group" aria-label="Labels" data-testid="label-filter">
+					<p class="mh">Labels</p>
+					{#each labelChoices as l (l.id)}
+						<label class="lopt">
+							<input type="checkbox" checked={filters.labels.includes(l.id)} onchange={(e) => toggleLabel(l.id, e.currentTarget.checked)} />
+							<span class="dot" data-tone={l.color} aria-hidden="true"></span>
+							<span class="lname">{l.name}</span>
+							{#if l.project}<span class="lproj">{l.project}</span>{/if}
+						</label>
+					{/each}
+				</div>
+			{/if}
 		</div>
 	{/if}
 
@@ -303,7 +333,7 @@
 				/>
 			</label>
 			<span class="selected" aria-live="polite" data-testid="selected-count">{chosen.length === 0 ? 'None selected' : `${chosen.length} selected`}</span>
-			<BulkActions rows={chosen} {perms} onfinished={finished} />
+			<BulkActions rows={chosen} {perms} {labels} onfinished={finished} />
 			<button type="button" class="done" onclick={() => selection.toggle()}>Done</button>
 		</div>
 	{/if}
@@ -500,6 +530,56 @@
 	.panel :global(.tuple button),
 	.panel :global(.add) {
 		min-height: var(--touch, 44px);
+	}
+
+	/* The label filter (IMM-3302): one tickable line per label, a 44px target each. */
+	.labelfilter {
+		display: grid;
+		margin-top: 0.5rem;
+	}
+
+	.labelfilter .mh {
+		margin: 0.25rem 0;
+	}
+
+	.lopt {
+		display: flex;
+		align-items: center;
+		gap: 0.5rem;
+		min-height: var(--touch, 44px);
+		cursor: pointer;
+	}
+
+	.lopt input {
+		width: 1.1rem;
+		height: 1.1rem;
+	}
+
+	.dot {
+		flex: none;
+		width: 0.75rem;
+		height: 0.75rem;
+		border-radius: 50%;
+		background: var(--tone-gray);
+	}
+
+	.dot[data-tone='blue'] { background: var(--tone-blue); }
+	.dot[data-tone='green'] { background: var(--tone-green); }
+	.dot[data-tone='amber'] { background: var(--tone-amber); }
+	.dot[data-tone='purple'] { background: var(--tone-purple); }
+	.dot[data-tone='teal'] { background: var(--tone-teal); }
+	.dot[data-tone='pink'] { background: var(--tone-pink); }
+	.dot[data-tone='red'] { background: var(--tone-red); }
+	.dot[data-tone='orange'] { background: var(--tone-orange); }
+
+	.lname {
+		min-width: 0;
+		overflow-wrap: anywhere;
+	}
+
+	.lproj {
+		font-size: var(--text-s, 0.85rem);
+		color: var(--ink-dim);
 	}
 
 	.scope {

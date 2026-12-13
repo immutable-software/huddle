@@ -15,6 +15,8 @@ import type { ActivitySession, BackgroundTask } from '$lib/api';
  */
 export type DashboardSession = ActivitySession & {
 	unread?: boolean;
+	/** The project's labels on the session (IMM-3301). The Activity listing does not send them yet: SessionLabels reads them from the project listing, and a row that has them is trusted. */
+	labels?: { id: string; name: string; color: string }[];
 };
 
 /**
