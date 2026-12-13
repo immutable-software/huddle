@@ -155,7 +155,7 @@ describe('read-only without permission', () => {
 	it('offers the controls to a manager, and an edit and delete only on the tier’s own rows', async () => {
 		stub();
 		render(ProjectProfiles, { projectID: PROJECT, canManage: true });
-		expect(screen.getByRole('button', { name: 'Add a profile' })).toBeTruthy();
+		expect(screen.getByRole('button', { name: 'Add profile...' })).toBeTruthy();
 		expect(names(await row('mine'))).toEqual(['Editmine', 'Deletemine']);
 		const inherited = await row('reviewer');
 		expect(names(inherited)).toEqual([]);
@@ -198,7 +198,7 @@ describe('adding and editing', () => {
 		const reg = stub();
 		render(ProjectProfiles, { projectID: PROJECT, canManage: true });
 		await row('mine');
-		await fireEvent.click(screen.getByRole('button', { name: 'Add a profile' }));
+		await fireEvent.click(screen.getByRole('button', { name: 'Add profile...' }));
 		await fireEvent.input(screen.getByLabelText('Name'), { target: { value: 'writer' } });
 		await fireEvent.input(screen.getByLabelText('Description'), { target: { value: 'Writes docs' } });
 		await submit();
@@ -214,7 +214,7 @@ describe('adding and editing', () => {
 		const reg = stub();
 		render(ProjectProfiles, { projectID: PROJECT, canManage: true });
 		await row('mine');
-		await fireEvent.click(screen.getByRole('button', { name: 'Add a profile' }));
+		await fireEvent.click(screen.getByRole('button', { name: 'Add profile...' }));
 		await fireEvent.input(screen.getByLabelText('Name'), { target: { value: 'talker' } });
 		expect((screen.getByLabelText('Launch default') as HTMLInputElement).checked).toBe(true);
 		expect(screen.getByText(/gets the tools a launch gives it by default/)).toBeTruthy();
@@ -229,7 +229,7 @@ describe('adding and editing', () => {
 		const reg = stub();
 		render(ProjectProfiles, { projectID: PROJECT, canManage: true });
 		await row('mine');
-		await fireEvent.click(screen.getByRole('button', { name: 'Add a profile' }));
+		await fireEvent.click(screen.getByRole('button', { name: 'Add profile...' }));
 		await fireEvent.input(screen.getByLabelText('Name'), { target: { value: 'reader' } });
 		await fireEvent.click(screen.getByLabelText('Only these tools'));
 		await submit();
@@ -245,7 +245,7 @@ describe('adding and editing', () => {
 		const reg = stub();
 		render(ProjectProfiles, { projectID: PROJECT, canManage: true });
 		await row('mine');
-		await fireEvent.click(screen.getByRole('button', { name: 'Add a profile' }));
+		await fireEvent.click(screen.getByRole('button', { name: 'Add profile...' }));
 		await fireEvent.input(screen.getByLabelText('Name'), { target: { value: 'big' } });
 		expect(screen.queryByLabelText('Model')).toBeNull();
 		await waitFor(() => expect(within(screen.getByLabelText('Provider')).getByText('Anthropic (organization)')).toBeTruthy());
@@ -266,7 +266,7 @@ describe('adding and editing', () => {
 		const reg = stub();
 		render(ProjectProfiles, { projectID: PROJECT, canManage: true });
 		await row('mine');
-		await fireEvent.click(screen.getByRole('button', { name: 'Add a profile' }));
+		await fireEvent.click(screen.getByRole('button', { name: 'Add profile...' }));
 		await fireEvent.input(screen.getByLabelText('Name'), { target: { value: 'free' } });
 		await waitFor(() => expect(within(screen.getByLabelText('Provider')).getByText('Shared (install)')).toBeTruthy());
 		await fireEvent.change(screen.getByLabelText('Provider'), { target: { value: PROV2 } });
@@ -288,7 +288,7 @@ describe('adding and editing', () => {
 		vi.mocked(listInheritedProviders).mockResolvedValue([{ id: PROV2, name: 'Inst', allowed_models: [] }] as never);
 		render(ProjectProfiles, { scope: { tier: 'organization', id: 'acme' }, canManage: true });
 		await row('coder');
-		await fireEvent.click(screen.getByRole('button', { name: 'Add a profile' }));
+		await fireEvent.click(screen.getByRole('button', { name: 'Add profile...' }));
 		await waitFor(() => expect(within(screen.getByLabelText('Provider')).getByText('Inst (install)')).toBeTruthy());
 		expect(within(screen.getByLabelText('Provider')).getByText('Own (organization)')).toBeTruthy();
 		expect(listOrganizationProviders).toHaveBeenCalledWith(undefined, 'acme');
@@ -299,7 +299,7 @@ describe('adding and editing', () => {
 		vi.mocked(listInstallProviders).mockResolvedValue([{ id: PROV, name: 'Inst', allowed_models: ['m'] }] as never);
 		render(ProjectProfiles, { scope: { tier: 'install' }, canManage: true });
 		await row('coder');
-		await fireEvent.click(screen.getByRole('button', { name: 'Add a profile' }));
+		await fireEvent.click(screen.getByRole('button', { name: 'Add profile...' }));
 		await waitFor(() => expect(within(screen.getByLabelText('Provider')).getByText('Inst (install)')).toBeTruthy());
 	});
 
@@ -308,7 +308,7 @@ describe('adding and editing', () => {
 		vi.mocked(listProjectProviders).mockRejectedValue(problem(403));
 		render(ProjectProfiles, { projectID: PROJECT, canManage: true });
 		await row('mine');
-		await fireEvent.click(screen.getByRole('button', { name: 'Add a profile' }));
+		await fireEvent.click(screen.getByRole('button', { name: 'Add profile...' }));
 		expect((await screen.findByText(/cannot list the providers here/)).getAttribute('role')).toBe('alert');
 	});
 
@@ -316,7 +316,7 @@ describe('adding and editing', () => {
 		const reg = stub();
 		render(ProjectProfiles, { projectID: PROJECT, canManage: true });
 		await row('mine');
-		await fireEvent.click(screen.getByRole('button', { name: 'Add a profile' }));
+		await fireEvent.click(screen.getByRole('button', { name: 'Add profile...' }));
 		await submit();
 		expect((await screen.findByRole('alert')).textContent).toBe('Give the profile a name.');
 		expect(reg.create).not.toHaveBeenCalled();
@@ -363,10 +363,10 @@ describe('adding and editing', () => {
 		stub();
 		render(ProjectProfiles, { projectID: PROJECT, canManage: true });
 		await row('mine');
-		await fireEvent.click(screen.getByRole('button', { name: 'Add a profile' }));
+		await fireEvent.click(screen.getByRole('button', { name: 'Add profile...' }));
 		await fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
 		expect(screen.queryByRole('form')).toBeNull();
-		expect(screen.getByRole('button', { name: 'Add a profile' })).toBeTruthy();
+		expect(screen.getByRole('button', { name: 'Add profile...' })).toBeTruthy();
 	});
 });
 
@@ -374,7 +374,7 @@ describe('the server’s refusals', () => {
 	async function fill(reg: ProfilesRegistry) {
 		render(ProjectProfiles, { projectID: PROJECT, canManage: true });
 		await row('mine');
-		await fireEvent.click(screen.getByRole('button', { name: 'Add a profile' }));
+		await fireEvent.click(screen.getByRole('button', { name: 'Add profile...' }));
 		await fireEvent.input(screen.getByLabelText('Name'), { target: { value: 'dup' } });
 		await submit();
 		await waitFor(() => expect(reg.create).toHaveBeenCalled());
@@ -443,7 +443,7 @@ describe('the Advanced limits (IMM-3094)', () => {
 		const reg = stub({ effective: vi.fn(async () => [eff({ id: 'p1', name: 'mine', tier: 'project', memory_limit: '4Gi', cpu_limit: '2' })]) });
 		render(ProjectProfiles, { projectID: PROJECT, canManage: true });
 		expect(within(await row('mine')).getByText('Limits: 4Gi / 2 CPU')).toBeTruthy();
-		await fireEvent.click(screen.getByRole('button', { name: 'Add a profile' }));
+		await fireEvent.click(screen.getByRole('button', { name: 'Add profile...' }));
 		const toggle = screen.getByRole('button', { name: /Advanced/ });
 		expect(toggle.getAttribute('aria-expanded')).toBe('false');
 		await fireEvent.input(screen.getByLabelText('Name'), { target: { value: 'big' } });
@@ -461,7 +461,7 @@ describe('the Advanced limits (IMM-3094)', () => {
 		const reg = stub({ create: vi.fn(async () => Promise.reject(problem(422, 'cpu limit is over the most'))) });
 		render(ProjectProfiles, { projectID: PROJECT, canManage: true });
 		await row('mine');
-		await fireEvent.click(screen.getByRole('button', { name: 'Add a profile' }));
+		await fireEvent.click(screen.getByRole('button', { name: 'Add profile...' }));
 		await fireEvent.input(screen.getByLabelText('Name'), { target: { value: 'big' } });
 		await openAdvanced();
 		await fireEvent.input(screen.getByLabelText('Memory limit (optional)'), { target: { value: '9Gi' } });
@@ -485,5 +485,41 @@ describe('ProjectProfiles heading (IMM-3312)', () => {
 		render(ProjectProfiles, { projectID: PROJECT, canManage: true, heading: false });
 		await screen.findByRole('region', { name: 'Profiles' });
 		expect(screen.queryByRole('heading', { name: 'Profiles' })).toBeNull();
+	});
+});
+
+describe('the form behind a button (IMM-3333)', () => {
+	it('has no opening paragraph, hides the form until Add profile..., and puts it above the list', async () => {
+		stub();
+		render(ProjectProfiles, { projectID: PROJECT, canManage: true });
+		await row('mine');
+		const list = screen.getByRole('list', { name: 'Profiles' });
+		expect(screen.queryByText(/A profile names a sub-agent role/)).toBeNull();
+		expect(screen.queryByRole('form')).toBeNull();
+		const button = screen.getByRole('button', { name: 'Add profile...' });
+		expect(button.getAttribute('aria-expanded')).toBe('false');
+		await fireEvent.click(button);
+		const form = screen.getByRole('form', { name: 'Add a profile' });
+		expect(button.getAttribute('aria-expanded')).toBe('true');
+		expect(form.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+		await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText('Name')));
+	});
+
+	it('returns focus to the button on Cancel and after a successful add', async () => {
+		stub();
+		render(ProjectProfiles, { projectID: PROJECT, canManage: true });
+		await row('mine');
+		const button = screen.getByRole('button', { name: 'Add profile...' });
+		await fireEvent.click(button);
+		await fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+		expect(screen.queryByRole('form')).toBeNull();
+		await waitFor(() => expect(document.activeElement).toBe(button));
+
+		await fireEvent.click(button);
+		await fireEvent.input(screen.getByLabelText('Name'), { target: { value: 'writer' } });
+		await submit();
+		await screen.findByText('writer added.');
+		expect(screen.queryByRole('form')).toBeNull();
+		await waitFor(() => expect(document.activeElement).toBe(button));
 	});
 });

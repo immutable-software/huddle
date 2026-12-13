@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount, untrack } from 'svelte';
 	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
+	import DisclosureForm from '$lib/components/DisclosureForm.svelte';
 	import { listProjectSecrets, problemText, ApiError } from '$lib/api';
 	import {
 		setMcpOverride,
@@ -194,6 +195,13 @@ const STATUS: Record<string, { icon: string; label: string }> = {
 		);
 	});
 
+	let addOpen = $state(false);
+
+	function closeAdd() {
+		addOpen = false;
+		resetForm();
+	}
+
 	function resetForm() {
 		name = '';
 		url = '';
@@ -224,7 +232,7 @@ const STATUS: Record<string, { icon: string; label: string }> = {
 		busy = true;
 		try {
 			const made = await reg.create(input);
-			resetForm();
+			closeAdd();
 			notice = made.auth_kind === 'oauth' ? `${made.name} added. Connect it to sign in.` : `${made.name} added.`;
 			await load();
 		} catch (e) {
@@ -441,25 +449,6 @@ const STATUS: Record<string, { icon: string; label: string }> = {
 
 <section class="mcp" aria-labelledby={heading ? 'mcp-heading' : undefined} aria-label={heading ? undefined : 'MCP servers'}>
 	{#if heading}<h2 id="mcp-heading">MCP servers</h2>{/if}
-	{#if tier === 'project'}
-		<p class="lede">
-			Remote MCP servers give this project’s agents more tools. A server’s tools are asked about like any other tool, and a
-			session’s agent uses the servers the project has when the session starts. Servers marked Organization or Install are
-			inherited: they are managed in {MANAGED_AT.organization} and {MANAGED_AT.install}, and here you can only turn one off for
-			this project.
-		</p>
-	{:else}
-		<p class="lede">
-			{#if tier === 'organization'}
-				Remote MCP servers registered here are inherited by every project of this organization. A project’s own server of the
-				same name takes its place in that project.
-			{:else}
-				Remote MCP servers registered here are inherited by every project of every organization on this installation. An
-				organization’s or a project’s own server of the same name takes its place there.
-			{/if}
-			A connection is shared: everyone it reaches acts as the account that connected it. Use it for shared data only.
-		</p>
-	{/if}
 
 	{#if callbackNote}
 		<p class={callbackNote.ok ? 'notice' : 'error'} role={callbackNote.ok ? 'status' : 'alert'}>
@@ -472,6 +461,125 @@ const STATUS: Record<string, { icon: string; label: string }> = {
 	{/if}
 	{#if notice}
 		<p class="notice" role="status">{notice}</p>
+	{/if}
+
+	{#if canManage}
+		<DisclosureForm id="mcp-add" label="Add server..." open={addOpen} onopen={() => (addOpen = true)} onclose={closeAdd} disabled={busy}>
+			{#snippet children(close)}
+		<form
+			class="set"
+			onsubmit={add}
+			aria-label="Add an MCP server"
+			aria-describedby={formError ? 'mcp-form-error' : undefined}
+			novalidate
+		>
+			<h3>Add a server</h3>
+			<div class="field">
+				<label for="mcp-url">Server address</label>
+				<input
+					id="mcp-url"
+					type="text"
+					inputmode="url"
+					bind:value={url}
+					onblur={() => (touched.url = true)}
+					autocomplete="off"
+					autocapitalize="off"
+					spellcheck="false"
+					placeholder="https://"
+					aria-invalid={urlProblem ? 'true' : undefined}
+					aria-describedby={urlProblem ? 'mcp-url-note mcp-url-error' : 'mcp-url-note'}
+				/>
+				<p class="field-note" id="mcp-url-note">https only, a public address, no user name, password or query string.</p>
+				{#if urlProblem}<p class="field-error" id="mcp-url-error">{urlProblem}</p>{/if}
+			</div>
+			<div class="field">
+				<label for="mcp-name">Server name</label>
+				<input
+					id="mcp-name"
+					type="text"
+					bind:value={name}
+					onblur={() => (touched.name = true)}
+					maxlength={MCP_NAME_MAX + 10}
+					autocomplete="off"
+					autocapitalize="off"
+					spellcheck="false"
+					aria-invalid={nameProblem ? 'true' : undefined}
+					aria-describedby={nameProblem ? 'mcp-name-note mcp-name-error' : 'mcp-name-note'}
+				/>
+				<p class="field-note" id="mcp-name-note">
+					Up to {MCP_NAME_MAX} lower-case letters, digits and single underscores, starting with a letter. Its tools are named
+					mcp__name__tool. It cannot be changed later.
+				</p>
+				{#if nameProblem}<p class="field-error" id="mcp-name-error">{nameProblem}</p>{/if}
+			</div>
+			<fieldset class="field">
+				<legend>Sign-in</legend>
+				<label class="check"><input type="radio" name="mcp-auth" value="oauth" bind:group={authKind} /> <span>OAuth</span></label>
+				{#if tier === 'project'}
+					<label class="check"><input type="radio" name="mcp-auth" value="header" bind:group={authKind} /> <span>A secret in a request header</span></label>
+				{/if}
+				<label class="check"><input type="radio" name="mcp-auth" value="none" bind:group={authKind} /> <span>None</span></label>
+			</fieldset>
+			{#if authKind === 'header'}
+				<div class="field">
+					<label for="mcp-header-name">Header name</label>
+					<input
+						id="mcp-header-name"
+						type="text"
+						bind:value={headerName}
+						onblur={() => (touched.headerName = true)}
+						autocomplete="off"
+						autocapitalize="off"
+						spellcheck="false"
+						placeholder="Authorization"
+						aria-invalid={headerProblem ? 'true' : undefined}
+						aria-describedby={headerProblem ? 'mcp-header-name-error' : undefined}
+					/>
+					{#if headerProblem}<p class="field-error" id="mcp-header-name-error">{headerProblem}</p>{/if}
+				</div>
+				<div class="field">
+					<label for="mcp-header-secret">Project secret</label>
+					<input
+						id="mcp-header-secret"
+						type="text"
+						list="mcp-secret-names"
+						bind:value={headerSecret}
+						onblur={() => (touched.headerSecret = true)}
+						autocomplete="off"
+						autocapitalize="characters"
+						spellcheck="false"
+						aria-invalid={secretProblem ? 'true' : undefined}
+						aria-describedby={secretProblem ? 'mcp-header-secret-note mcp-header-secret-error' : 'mcp-header-secret-note'}
+					/>
+					<datalist id="mcp-secret-names">
+						{#each secretNames as n (n)}<option value={n}></option>{/each}
+					</datalist>
+					<p class="field-note" id="mcp-header-secret-note">
+						The name of a project secret whose value is sent as the header’s value. The value is never shown here.
+						{#if canLinkSecrets && project}
+							<a href={projectSectionHref(project, 'secrets')}>Open the Secrets page</a> to add one.
+						{:else}
+							A secret is added on the project’s Secrets page.
+						{/if}
+					</p>
+					{#if secretProblem}<p class="field-error" id="mcp-header-secret-error">{secretProblem}</p>{/if}
+				</div>
+			{/if}
+			<div class="field">
+				<label for="mcp-transport">Transport</label>
+				<select id="mcp-transport" bind:value={transport}>
+					<option value="http">Streamable HTTP</option>
+					<option value="sse">SSE</option>
+				</select>
+			</div>
+			{#if formError}<p class="error" id="mcp-form-error" role="alert">{formError}</p>{/if}
+			<div class="form-actions">
+				<button type="submit" class="button primary" disabled={busy}>{busy ? 'Adding…' : 'Add server'}</button>
+				<button type="button" class="button" disabled={busy} onclick={close}>Cancel</button>
+			</div>
+		</form>
+			{/snippet}
+		</DisclosureForm>
 	{/if}
 
 	{#if loading}
@@ -690,119 +798,6 @@ const STATUS: Record<string, { icon: string; label: string }> = {
 		</form>
 	{/if}
 
-	{#if canManage}
-		<form
-			class="set"
-			onsubmit={add}
-			aria-label="Add an MCP server"
-			aria-describedby={formError ? 'mcp-form-error' : undefined}
-			novalidate
-		>
-			<h3>Add a server</h3>
-			<div class="field">
-				<label for="mcp-url">Server address</label>
-				<input
-					id="mcp-url"
-					type="text"
-					inputmode="url"
-					bind:value={url}
-					onblur={() => (touched.url = true)}
-					autocomplete="off"
-					autocapitalize="off"
-					spellcheck="false"
-					placeholder="https://"
-					aria-invalid={urlProblem ? 'true' : undefined}
-					aria-describedby={urlProblem ? 'mcp-url-note mcp-url-error' : 'mcp-url-note'}
-				/>
-				<p class="field-note" id="mcp-url-note">https only, a public address, no user name, password or query string.</p>
-				{#if urlProblem}<p class="field-error" id="mcp-url-error">{urlProblem}</p>{/if}
-			</div>
-			<div class="field">
-				<label for="mcp-name">Server name</label>
-				<input
-					id="mcp-name"
-					type="text"
-					bind:value={name}
-					onblur={() => (touched.name = true)}
-					maxlength={MCP_NAME_MAX + 10}
-					autocomplete="off"
-					autocapitalize="off"
-					spellcheck="false"
-					aria-invalid={nameProblem ? 'true' : undefined}
-					aria-describedby={nameProblem ? 'mcp-name-note mcp-name-error' : 'mcp-name-note'}
-				/>
-				<p class="field-note" id="mcp-name-note">
-					Up to {MCP_NAME_MAX} lower-case letters, digits and single underscores, starting with a letter. Its tools are named
-					mcp__name__tool. It cannot be changed later.
-				</p>
-				{#if nameProblem}<p class="field-error" id="mcp-name-error">{nameProblem}</p>{/if}
-			</div>
-			<fieldset class="field">
-				<legend>Sign-in</legend>
-				<label class="check"><input type="radio" name="mcp-auth" value="oauth" bind:group={authKind} /> <span>OAuth</span></label>
-				{#if tier === 'project'}
-					<label class="check"><input type="radio" name="mcp-auth" value="header" bind:group={authKind} /> <span>A secret in a request header</span></label>
-				{/if}
-				<label class="check"><input type="radio" name="mcp-auth" value="none" bind:group={authKind} /> <span>None</span></label>
-			</fieldset>
-			{#if authKind === 'header'}
-				<div class="field">
-					<label for="mcp-header-name">Header name</label>
-					<input
-						id="mcp-header-name"
-						type="text"
-						bind:value={headerName}
-						onblur={() => (touched.headerName = true)}
-						autocomplete="off"
-						autocapitalize="off"
-						spellcheck="false"
-						placeholder="Authorization"
-						aria-invalid={headerProblem ? 'true' : undefined}
-						aria-describedby={headerProblem ? 'mcp-header-name-error' : undefined}
-					/>
-					{#if headerProblem}<p class="field-error" id="mcp-header-name-error">{headerProblem}</p>{/if}
-				</div>
-				<div class="field">
-					<label for="mcp-header-secret">Project secret</label>
-					<input
-						id="mcp-header-secret"
-						type="text"
-						list="mcp-secret-names"
-						bind:value={headerSecret}
-						onblur={() => (touched.headerSecret = true)}
-						autocomplete="off"
-						autocapitalize="characters"
-						spellcheck="false"
-						aria-invalid={secretProblem ? 'true' : undefined}
-						aria-describedby={secretProblem ? 'mcp-header-secret-note mcp-header-secret-error' : 'mcp-header-secret-note'}
-					/>
-					<datalist id="mcp-secret-names">
-						{#each secretNames as n (n)}<option value={n}></option>{/each}
-					</datalist>
-					<p class="field-note" id="mcp-header-secret-note">
-						The name of a project secret whose value is sent as the header’s value. The value is never shown here.
-						{#if canLinkSecrets && project}
-							<a href={projectSectionHref(project, 'secrets')}>Open the Secrets page</a> to add one.
-						{:else}
-							A secret is added on the project’s Secrets page.
-						{/if}
-					</p>
-					{#if secretProblem}<p class="field-error" id="mcp-header-secret-error">{secretProblem}</p>{/if}
-				</div>
-			{/if}
-			<div class="field">
-				<label for="mcp-transport">Transport</label>
-				<select id="mcp-transport" bind:value={transport}>
-					<option value="http">Streamable HTTP</option>
-					<option value="sse">SSE</option>
-				</select>
-			</div>
-			{#if formError}<p class="error" id="mcp-form-error" role="alert">{formError}</p>{/if}
-			<div class="form-actions">
-				<button type="submit" class="button primary" disabled={busy}>{busy ? 'Adding…' : 'Add server'}</button>
-			</div>
-		</form>
-	{/if}
 </section>
 
 <style>
@@ -813,7 +808,6 @@ const STATUS: Record<string, { icon: string; label: string }> = {
 		min-width: 0;
 	}
 
-	.lede,
 	.empty {
 		margin: 0;
 		color: var(--ink-dim);

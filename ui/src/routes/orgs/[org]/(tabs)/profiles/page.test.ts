@@ -51,7 +51,7 @@ describe('organization Profiles tab (IMM-2894)', () => {
 		expect(within(list).getByText('coder', { selector: 'code' })).toBeTruthy();
 		expect(registryMock).toHaveBeenCalledWith({ tier: 'organization', id: acme.id });
 		expect(reg.list).toHaveBeenCalled();
-		expect(screen.getByRole('button', { name: 'Add a profile' })).toBeTruthy();
+		expect(screen.getByRole('button', { name: 'Add profile...' })).toBeTruthy();
 		expect(within(list).getByRole('button', { name: /Delete/ })).toBeTruthy();
 	});
 

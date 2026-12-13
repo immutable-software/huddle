@@ -187,7 +187,6 @@ describe('the organization page', () => {
 		expect(wiki.textContent).not.toContain('Inherited from');
 		// Which tools load is a project's choice (IMM-2870), so a tier's own page has no Tools button.
 		expect(within(wiki).queryByRole('button', { name: /Tools/ })).toBeNull();
-		expect(screen.getByText(/inherited by every project of this organization/)).toBeTruthy();
 		// Huddle Mail is the project's own opt-in, not this page's.
 		expect(screen.queryByText(/Huddle Mail/)).toBeNull();
 	});
@@ -218,6 +217,7 @@ describe('the organization page', () => {
 	it('adds a server without offering a header secret, which has no store above the project', async () => {
 		const reg = stubRegistry([]);
 		render(ProjectMcpServers, { scope, canManage: true });
+		await fireEvent.click(await screen.findByRole('button', { name: 'Add server...' }));
 		const form = await screen.findByRole('form', { name: 'Add an MCP server' });
 		expect(within(form).getByRole('radio', { name: 'OAuth' })).toBeTruthy();
 		expect(within(form).getByRole('radio', { name: 'None' })).toBeTruthy();
@@ -251,7 +251,6 @@ describe('the Admin page', () => {
 		const note = within(dialog).getByRole('note').textContent ?? '';
 		expect(note).toContain('Every user of this installation will act as the account you sign in with on wiki.example.com');
 		expect(note).toContain('Connect a dedicated service account, never a personal one.');
-		expect(screen.getByText(/inherited by every project of every organization/)).toBeTruthy();
 	});
 
 	it('uses the install registry and the installation’s own words for a refusal', async () => {

@@ -164,3 +164,15 @@ describe('the default permission mode select (IMM-2928)', () => {
 		expect((await screen.findByRole('alert')).textContent).toContain('Could not load');
 	});
 });
+
+describe('the opening paragraph (IMM-3333)', () => {
+	it('is gone from every tier', async () => {
+		for (const scope of [{ tier: 'project', id: PROJECT }, { tier: 'organization', id: ORG }, { tier: 'install' }] as const) {
+			render(DefaultPermissionMode, { scope });
+			await screen.findByRole('combobox');
+			expect(screen.queryByText(/In Ask, every tool call/)).toBeNull();
+			expect(document.querySelector('.lede')).toBeNull();
+			cleanup();
+		}
+	});
+});

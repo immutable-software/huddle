@@ -1009,7 +1009,7 @@ describe('the installation’s Profiles tab (IMM-2894)', () => {
 		expect(within(profiles).getByText('coder', { selector: 'code' })).toBeTruthy();
 		expect(registryMock).toHaveBeenCalledWith({ tier: 'install' });
 		expect(screen.getAllByRole('region', { name: 'Profiles' })[0]).toBeTruthy();
-		expect(screen.getByRole('button', { name: 'Add a profile' })).toBeTruthy();
+		expect(screen.getByRole('button', { name: 'Add profile...' })).toBeTruthy();
 	});
 
 	it('does not ask for the profiles until the tab is opened, and is never offered to a non-Admin', async () => {
@@ -1128,7 +1128,7 @@ describe('the Tokens tab (IMM-2843)', () => {
 		await screen.findByRole('region', { name: 'Organizations' });
 		expect(listInstallTokens).not.toHaveBeenCalled();
 		await openTab('Tokens');
-		expect(await screen.findByRole('form', { name: 'Create a token' })).toBeTruthy();
+		await fireEvent.click(await screen.findByRole('button', { name: 'Create token...' }));
 		expect(listInstallTokens).toHaveBeenCalled();
 		expect(screen.getByLabelText(/^Expires on/)).toBeTruthy();
 		expect(screen.getAllByRole('checkbox')).toHaveLength(6);
