@@ -32,12 +32,11 @@ describe('the branch on a session row (IMM-2953)', () => {
 		render(SessionsList, props([sessionRow({ id: 'a', branch: long })]));
 		expect(chip('a')!.getAttribute('title')).toBe(long);
 		expect(chip('a')!.textContent).toBe(long);
-		const css = /\.branch \{([^}]*)\}/.exec(await readFile('src/lib/components/SessionsList.svelte', 'utf8'))![1];
+		const css = /\.item :global\(a\),\s*\.chip \{([^}]*)\}/.exec(await readFile('src/lib/components/RowChips.svelte', 'utf8'))![1];
 		expect(css).toMatch(/text-overflow: ellipsis;/);
 		expect(css).toMatch(/white-space: nowrap;/);
 		expect(css).toMatch(/overflow: hidden;/);
-		expect(css).toMatch(/max-width: 60%;/);
-		expect(css).toMatch(/min-width: 0;/);
+		expect(css).toMatch(/max-width: 100%;/);
 	});
 
 	it('renders the branch as text, never as HTML', () => {
