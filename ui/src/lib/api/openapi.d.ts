@@ -4231,7 +4231,7 @@ export interface paths {
         put?: never;
         /**
          * Put a label on several sessions
-         * @description IMM-3301. Body `{session_ids}`, 1 to 200 sessions of the project. Answers `attached`, how many did not carry the label yet. All or none: a session the caller cannot see or that is of another project fails the call with 404 and labels nothing. Needs AgentConversations: Read in the project: anyone who can see a session can label it.
+         * @description IMM-3301. Body `{session_ids}`, 1 to 200 sessions of the project. Answers `attached`, how many did not carry the label yet. All or none: a session the caller cannot see or that is of another project fails the call with 404 and labels nothing. Needs AgentConversations: Patch in the project, as create does: anyone who may edit a session can label it.
          */
         post: operations["attach-labels-to-sessions"];
         delete?: never;
@@ -4250,13 +4250,13 @@ export interface paths {
         get?: never;
         /**
          * Put a label on a session
-         * @description IMM-3301. Idempotent. 204. 404 for an unknown session or label, or one of another project. Needs AgentConversations: Read in the project: anyone who can see the session can label it.
+         * @description IMM-3301. Idempotent. 204. 404 for an unknown session or label, or one of another project. Needs AgentConversations: Patch in the project: anyone who may edit the session can label it.
          */
         put: operations["attach-session-label"];
         post?: never;
         /**
          * Take a label off a session
-         * @description IMM-3301. Idempotent. 204. 404 for an unknown session or label, or one of another project. Needs AgentConversations: Read in the project, as attach does.
+         * @description IMM-3301. Idempotent. 204. 404 for an unknown session or label, or one of another project. Needs AgentConversations: Patch in the project, as attach does.
          */
         delete: operations["detach-session-label"];
         options?: never;

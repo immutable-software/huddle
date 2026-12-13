@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -255,19 +256,28 @@ func TestLabelWritesNeedTheMemberPatchRight(t *testing.T) {
 	}
 }
 
-func TestAnyoneWhoSeesASessionCanLabelIt(t *testing.T) {
+func TestLabellingASessionNeedsThePatchRight(t *testing.T) {
 	rig := newLabelRig(t)
 	l := rig.create(t, "bug", "red")
 	id := rig.started(t) // alice's
-	// bob holds the read only, and so does not hold the label write, yet labels alice's session.
-	if c := rig.status(t, bob, http.MethodPut, SessionLabelPath, l.ID, id, ""); c != http.StatusNoContent {
-		t.Fatalf("attach as bob = %d, want 204", c)
+	// bob holds the read only: he sees alice's session but cannot label it or take a label off.
+	if c := rig.status(t, bob, http.MethodPut, SessionLabelPath, l.ID, id, ""); c != http.StatusForbidden {
+		t.Fatalf("attach as bob = %d, want 403", c)
+	}
+	if c := rig.status(t, bob, http.MethodDelete, SessionLabelPath, l.ID, id, ""); c != http.StatusForbidden {
+		t.Errorf("detach as bob = %d, want 403", c)
+	}
+	if got := rig.listed(t, alice, id); len(got) != 0 {
+		t.Fatalf("a refused attach labelled the session: %v", got)
+	}
+	// lena may edit sessions, so she labels it; idempotent.
+	if c := rig.status(t, lena, http.MethodPut, SessionLabelPath, l.ID, id, ""); c != http.StatusNoContent {
+		t.Fatalf("attach as lena = %d, want 204", c)
 	}
 	if got := rig.listed(t, alice, id); !slices.Equal(got, []string{"bug:red"}) {
 		t.Fatalf("labels = %v", got)
 	}
-	// Idempotent.
-	if c := rig.status(t, bob, http.MethodPut, SessionLabelPath, l.ID, id, ""); c != http.StatusNoContent {
+	if c := rig.status(t, lena, http.MethodPut, SessionLabelPath, l.ID, id, ""); c != http.StatusNoContent {
 		t.Errorf("second attach = %d, want 204", c)
 	}
 	// dave cannot see the session, so cannot label it or take a label off.
@@ -277,14 +287,51 @@ func TestAnyoneWhoSeesASessionCanLabelIt(t *testing.T) {
 	if c := rig.status(t, dave, http.MethodDelete, SessionLabelPath, l.ID, id, ""); c != http.StatusForbidden {
 		t.Errorf("detach as dave = %d, want 403", c)
 	}
-	if c := rig.status(t, bob, http.MethodDelete, SessionLabelPath, l.ID, id, ""); c != http.StatusNoContent {
-		t.Fatalf("detach as bob = %d, want 204", c)
+	if c := rig.status(t, lena, http.MethodDelete, SessionLabelPath, l.ID, id, ""); c != http.StatusNoContent {
+		t.Fatalf("detach as lena = %d, want 204", c)
 	}
-	if c := rig.status(t, bob, http.MethodDelete, SessionLabelPath, l.ID, id, ""); c != http.StatusNoContent {
+	if c := rig.status(t, lena, http.MethodDelete, SessionLabelPath, l.ID, id, ""); c != http.StatusNoContent {
 		t.Errorf("second detach = %d, want 204", c)
 	}
 	if got := rig.listed(t, alice, id); len(got) != 0 {
 		t.Errorf("labels after detach = %v", got)
+	}
+}
+
+// TestOwnOnlyLabellingAnswers404 calls the handlers as a caller marked
+// own-only (the guard's mark for a caller who passed only a ReadOwn variant).
+// Patch has no own variant, so no HTTP caller reaches these with the mark;
+// the handlers' own check is still what keeps another's session unlabelled.
+func TestOwnOnlyLabellingAnswers404(t *testing.T) {
+	rig := newLabelRig(t)
+	l := rig.create(t, "bug", "red")
+	id := rig.started(t) // alice's
+	in := &SessionLabelInput{ProjectID: rig.project, SessionID: id, LabelID: l.ID}
+	bobOwn := noteRequestSession(noteOwnOnly(context.Background()), &Session{UserID: bob})
+	if _, err := rig.api.AttachLabel(bobOwn, in); errStatus(err) != http.StatusNotFound {
+		t.Fatalf("own-only attach to another's session = %v, want 404", err)
+	}
+	bulk := &AttachLabelBulkInput{ProjectID: rig.project, LabelID: l.ID}
+	bulk.Body.SessionIDs = []string{id}
+	if _, err := rig.api.AttachLabelBulk(bobOwn, bulk); errStatus(err) != http.StatusNotFound {
+		t.Fatalf("own-only bulk attach to another's session = %v, want 404", err)
+	}
+	if _, err := rig.api.DetachLabel(bobOwn, in); errStatus(err) != http.StatusNotFound {
+		t.Errorf("own-only detach from another's session = %v, want 404", err)
+	}
+	rig.db.mu.Lock()
+	written := len(rig.db.sessionLabels)
+	rig.db.mu.Unlock()
+	if written != 0 {
+		t.Fatalf("refused label calls wrote %d session labels", written)
+	}
+	// Its own session is labelled as usual.
+	aliceOwn := noteRequestSession(noteOwnOnly(context.Background()), &Session{UserID: alice})
+	if _, err := rig.api.AttachLabel(aliceOwn, in); err != nil {
+		t.Fatalf("own-only attach to its own session = %v", err)
+	}
+	if got := rig.listed(t, alice, id); !slices.Equal(got, []string{"bug:red"}) {
+		t.Errorf("labels = %v", got)
 	}
 }
 
@@ -293,10 +340,10 @@ func TestAttachNamesRealSessionsAndLabels(t *testing.T) {
 	l := rig.create(t, "bug", "red")
 	id := rig.started(t)
 	none := "00000000-0000-4000-8000-000000000001"
-	if c := rig.status(t, bob, http.MethodPut, SessionLabelPath, none, id, ""); c != http.StatusNotFound {
+	if c := rig.status(t, lena, http.MethodPut, SessionLabelPath, none, id, ""); c != http.StatusNotFound {
 		t.Errorf("attach an unknown label = %d, want 404", c)
 	}
-	if c := rig.status(t, bob, http.MethodPut, SessionLabelPath, l.ID, none, ""); c != http.StatusNotFound {
+	if c := rig.status(t, lena, http.MethodPut, SessionLabelPath, l.ID, none, ""); c != http.StatusNotFound {
 		t.Errorf("attach to an unknown session = %d, want 404", c)
 	}
 	// A label of another project is no label here.
@@ -304,7 +351,7 @@ func TestAttachNamesRealSessionsAndLabels(t *testing.T) {
 	rig.db.mu.Lock()
 	rig.db.labels = map[pgtype.UUID]sqlc.Label{other: {ID: other, ProjectID: mustUUID(t, none), Name: "x", Color: "red"}}
 	rig.db.mu.Unlock()
-	if c := rig.status(t, bob, http.MethodPut, SessionLabelPath, uuidString(other), id, ""); c != http.StatusNotFound {
+	if c := rig.status(t, lena, http.MethodPut, SessionLabelPath, uuidString(other), id, ""); c != http.StatusNotFound {
 		t.Errorf("attach another project's label = %d, want 404", c)
 	}
 }
@@ -317,7 +364,7 @@ func TestBulkAttachIsAllOrNone(t *testing.T) {
 		j, _ := json.Marshal(map[string][]string{"session_ids": ids})
 		return string(j)
 	}
-	rec := rig.as(t, bob, http.MethodPost, rig.path(ProjectLabelSessionsPath, l.ID, ""), body(a, b, a))
+	rec := rig.as(t, lena, http.MethodPost, rig.path(ProjectLabelSessionsPath, l.ID, ""), body(a, b, a))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("bulk attach = %d: %s", rec.Code, rec.Body)
 	}
@@ -331,24 +378,26 @@ func TestBulkAttachIsAllOrNone(t *testing.T) {
 		}
 	}
 	// Again: nothing is new.
-	rec = rig.as(t, bob, http.MethodPost, rig.path(ProjectLabelSessionsPath, l.ID, ""), body(a, b))
+	rec = rig.as(t, lena, http.MethodPost, rig.path(ProjectLabelSessionsPath, l.ID, ""), body(a, b))
 	if err := json.Unmarshal(rec.Body.Bytes(), &out.Body); err != nil || out.Body.Attached != 0 {
 		t.Errorf("repeat attached = %d (%v), want 0", out.Body.Attached, err)
 	}
 	// One unknown session fails the whole call, labelling none.
 	l2 := rig.create(t, "later", "blue")
 	none := "00000000-0000-4000-8000-000000000001"
-	if c := rig.as(t, bob, http.MethodPost, rig.path(ProjectLabelSessionsPath, l2.ID, ""), body(a, none)).Code; c != http.StatusNotFound {
+	if c := rig.as(t, lena, http.MethodPost, rig.path(ProjectLabelSessionsPath, l2.ID, ""), body(a, none)).Code; c != http.StatusNotFound {
 		t.Errorf("bulk with an unknown session = %d, want 404", c)
 	}
 	if got := rig.listed(t, alice, a); !slices.Equal(got, []string{"bug:red"}) {
 		t.Errorf("a failed bulk attach labelled: %v", got)
 	}
-	// The permission is the read, so dave is refused; an empty list is 422.
-	if c := rig.as(t, dave, http.MethodPost, rig.path(ProjectLabelSessionsPath, l.ID, ""), body(a)).Code; c != http.StatusForbidden {
-		t.Errorf("bulk as dave = %d, want 403", c)
+	// The permission is Patch: bob (read only) and dave are refused; an empty list is 422.
+	for _, user := range []string{bob, dave} {
+		if c := rig.as(t, user, http.MethodPost, rig.path(ProjectLabelSessionsPath, l.ID, ""), body(a)).Code; c != http.StatusForbidden {
+			t.Errorf("bulk as %s = %d, want 403", user, c)
+		}
 	}
-	if c := rig.as(t, bob, http.MethodPost, rig.path(ProjectLabelSessionsPath, l.ID, ""), body()).Code; c != http.StatusUnprocessableEntity {
+	if c := rig.as(t, lena, http.MethodPost, rig.path(ProjectLabelSessionsPath, l.ID, ""), body()).Code; c != http.StatusUnprocessableEntity {
 		t.Errorf("bulk with no sessions = %d, want 422", c)
 	}
 }
@@ -411,7 +460,7 @@ func TestDeletingALabelTakesItOffItsSessions(t *testing.T) {
 	keep, drop := rig.create(t, "keep", "green"), rig.create(t, "drop", "red")
 	id := rig.started(t)
 	for _, l := range []Label{keep, drop} {
-		if c := rig.status(t, bob, http.MethodPut, SessionLabelPath, l.ID, id, ""); c != http.StatusNoContent {
+		if c := rig.status(t, lena, http.MethodPut, SessionLabelPath, l.ID, id, ""); c != http.StatusNoContent {
 			t.Fatalf("attach = %d", c)
 		}
 	}
@@ -429,5 +478,27 @@ func TestDeletingALabelTakesItOffItsSessions(t *testing.T) {
 	}
 	if c := rig.status(t, lena, http.MethodDelete, ProjectLabelPath, drop.ID, "", ""); c != http.StatusNotFound {
 		t.Errorf("second delete = %d, want 404", c)
+	}
+}
+
+func TestLabelsPerProjectAreCapped(t *testing.T) {
+	rig := newLabelRig(t)
+	for i := 0; i < maxLabelsPerProject; i++ {
+		rig.create(t, fmt.Sprintf("label %03d", i), "blue")
+	}
+	body := `{"name":"one too many","color":"red"}`
+	rec := rig.as(t, lena, http.MethodPost, rig.path(ProjectLabelsPath, "", ""), body)
+	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "at most 200 labels") {
+		t.Fatalf("label 201 = %d: %s, want 422 naming the cap", rec.Code, rec.Body)
+	}
+	if got := rig.list(t, lena); len(got) != maxLabelsPerProject {
+		t.Errorf("labels after the refused create = %d, want %d", len(got), maxLabelsPerProject)
+	}
+	// Deleting one makes room again.
+	if c := rig.status(t, lena, http.MethodDelete, ProjectLabelPath, rig.list(t, lena)[0].ID, "", ""); c != http.StatusNoContent {
+		t.Fatalf("delete = %d", c)
+	}
+	if c := rig.as(t, lena, http.MethodPost, rig.path(ProjectLabelsPath, "", ""), body).Code; c != http.StatusCreated {
+		t.Errorf("create after a delete = %d, want 201", c)
 	}
 }

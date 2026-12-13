@@ -29,7 +29,10 @@ CREATE UNIQUE INDEX labels_project_name ON labels (project_id, lower(name));
 
 -- The labels on a session. Deleting a label or the session drops its rows.
 -- The project is stored so the label's own (id, project_id) key can hold the
--- same-project rule; the routes also check that the session is in the project.
+-- same-project rule. session_labels.project_id has no foreign key of its own,
+-- because sessions has no UNIQUE (id, project_id) to point one at: consistency
+-- with the session's project is enforced by the attach queries (AttachLabelToSessions
+-- joins sessions.project_id = labels.project_id) and by the routes, not by the schema.
 CREATE TABLE session_labels (
     session_id uuid NOT NULL,
     label_id uuid NOT NULL,

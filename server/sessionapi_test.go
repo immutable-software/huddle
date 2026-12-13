@@ -1435,9 +1435,9 @@ func newConvAPIRigWith(t *testing.T, plan *sessionPlan, launcher LabLauncher) *c
 		Register(r, Operation{OperationID: "create-label", Method: http.MethodPost, Path: ProjectLabelsPath, Permission: InProject(convPatch), DefaultStatus: http.StatusCreated}, rig.api.CreateLabel),
 		Register(r, op(http.MethodPatch, ProjectLabelPath, InProject(convPatch)), rig.api.PatchLabel),
 		Register(r, Operation{OperationID: "delete-label", Method: http.MethodDelete, Path: ProjectLabelPath, Permission: InProject(convPatch), DefaultStatus: http.StatusNoContent}, rig.api.DeleteLabel),
-		Register(r, op(http.MethodPost, ProjectLabelSessionsPath, InProject(convRead)), rig.api.AttachLabelBulk),
-		Register(r, Operation{OperationID: "attach-label", Method: http.MethodPut, Path: SessionLabelPath, Permission: InProject(convRead), DefaultStatus: http.StatusNoContent}, rig.api.AttachLabel),
-		Register(r, Operation{OperationID: "detach-label", Method: http.MethodDelete, Path: SessionLabelPath, Permission: InProject(convRead), DefaultStatus: http.StatusNoContent}, rig.api.DetachLabel),
+		Register(r, op(http.MethodPost, ProjectLabelSessionsPath, InProject(convPatch)), rig.api.AttachLabelBulk),
+		Register(r, Operation{OperationID: "attach-label", Method: http.MethodPut, Path: SessionLabelPath, Permission: InProject(convPatch), DefaultStatus: http.StatusNoContent}, rig.api.AttachLabel),
+		Register(r, Operation{OperationID: "detach-label", Method: http.MethodDelete, Path: SessionLabelPath, Permission: InProject(convPatch), DefaultStatus: http.StatusNoContent}, rig.api.DetachLabel),
 		// Three routes that are not sessions, for the token tests: a
 		// project route, a global one and an Authenticated one.
 		Register(r, op(http.MethodGet, ProjectPath, InProject(Permission{Resource: Projects, Verb: Read})), okHandler),

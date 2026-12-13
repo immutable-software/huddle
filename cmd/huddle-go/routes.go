@@ -1932,9 +1932,9 @@ func registerSessions(router *server.Router, c *server.SessionAPI, sessions serv
 				Method:      http.MethodPost,
 				Path:        server.ProjectLabelSessionsPath,
 				Summary:     "Put a label on several sessions",
-				Description: "IMM-3301. Body `{session_ids}`, 1 to 200 sessions of the project. Answers `attached`, how many did not carry the label yet. All or none: a session the caller cannot see or that is of another project fails the call with 404 and labels nothing. Needs AgentConversations: Read in the project: anyone who can see a session can label it.",
+				Description: "IMM-3301. Body `{session_ids}`, 1 to 200 sessions of the project. Answers `attached`, how many did not carry the label yet. All or none: a session the caller cannot see or that is of another project fails the call with 404 and labels nothing. Needs AgentConversations: Patch in the project, as create does: anyone who may edit a session can label it.",
 				Tags:        []string{"conversations", "labels"},
-				Permission:  sessionsRead,
+				Permission:  sessionsPatch,
 			}, c.AttachLabelBulk)
 		},
 		func() error {
@@ -1943,9 +1943,9 @@ func registerSessions(router *server.Router, c *server.SessionAPI, sessions serv
 				Method:        http.MethodPut,
 				Path:          server.SessionLabelPath,
 				Summary:       "Put a label on a session",
-				Description:   "IMM-3301. Idempotent. 204. 404 for an unknown session or label, or one of another project. Needs AgentConversations: Read in the project: anyone who can see the session can label it.",
+				Description:   "IMM-3301. Idempotent. 204. 404 for an unknown session or label, or one of another project. Needs AgentConversations: Patch in the project: anyone who may edit the session can label it.",
 				Tags:          []string{"conversations", "labels"},
-				Permission:    sessionsRead,
+				Permission:    sessionsPatch,
 				DefaultStatus: http.StatusNoContent,
 			}, c.AttachLabel)
 		},
@@ -1955,9 +1955,9 @@ func registerSessions(router *server.Router, c *server.SessionAPI, sessions serv
 				Method:        http.MethodDelete,
 				Path:          server.SessionLabelPath,
 				Summary:       "Take a label off a session",
-				Description:   "IMM-3301. Idempotent. 204. 404 for an unknown session or label, or one of another project. Needs AgentConversations: Read in the project, as attach does.",
+				Description:   "IMM-3301. Idempotent. 204. 404 for an unknown session or label, or one of another project. Needs AgentConversations: Patch in the project, as attach does.",
 				Tags:          []string{"conversations", "labels"},
-				Permission:    sessionsRead,
+				Permission:    sessionsPatch,
 				DefaultStatus: http.StatusNoContent,
 			}, c.DetachLabel)
 		},

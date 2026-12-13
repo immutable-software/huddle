@@ -17,11 +17,11 @@ import (
 // colour) and puts any of them on its sessions, so the session list can show
 // and filter by them.
 //
-// Who may do what: anyone who can see a session may attach and detach labels
-// on it (AgentConversations: Read, and the session read's own-only check), so
-// a label is as open as the session is. Creating, renaming, recolouring and
-// deleting a label change what every member sees, so they follow the project
-// member's rights: AgentConversations: Patch, a Contributor's (docs/roles.md).
+// Who may do what: anyone who may edit a session may attach and detach labels
+// on it (AgentConversations: Patch, a Contributor's, as renaming a session
+// is), and listing labels needs AgentConversations: Read (docs/roles.md).
+// Creating, renaming, recolouring and deleting a label change what every
+// member sees, so they need the same Patch right.
 //
 // The colour is a name from the UI's tone palette, never a hex value; the
 // migration's CHECK holds the same list. A name is unique in its project,
@@ -31,6 +31,8 @@ const (
 	maxLabelName = 40
 	// maxLabelBulk bounds the sessions of one bulk attach.
 	maxLabelBulk = 200
+	// maxLabelsPerProject bounds the labels a project may define.
+	maxLabelsPerProject = 200
 )
 
 // labelColors are the colours a label may take: the UI's tone palette, the
@@ -175,6 +177,15 @@ func (a *SessionAPI) CreateLabel(ctx context.Context, in *CreateLabelInput) (*La
 	color, err := cleanLabelColor(in.Body.Color)
 	if err != nil {
 		return nil, err
+	}
+	// Counted in the handler, not the insert, so two creates racing at the
+	// limit can both pass it; the cap is a guard against runaway use, not a quota.
+	existing, err := a.q.ListProjectLabels(ctx, p.ID)
+	if err != nil {
+		return nil, a.internal(ctx, "count labels", err)
+	}
+	if len(existing) >= maxLabelsPerProject {
+		return nil, huma.Error422UnprocessableEntity("a project holds at most 200 labels; delete one before creating another")
 	}
 	id, err := newUUID()
 	if err != nil {
