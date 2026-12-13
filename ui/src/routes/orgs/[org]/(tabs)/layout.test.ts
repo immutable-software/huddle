@@ -52,20 +52,20 @@ beforeEach(() => {
 	getMeMock.mockResolvedValue(acmeAdmin);
 });
 
-describe('the breadcrumb (IMM-2797)', () => {
-	it('is Organizations / the organization, the organization being the current page', async () => {
+describe('the page (IMM-3298)', () => {
+	it('has no breadcrumb, h1 or tab strip: the side menu names the organization and the page keeps its content', async () => {
 		render(Host, { layout: Layout, children: child });
-		await screen.findByRole('heading', { name: 'Acme' });
-		const nav = screen.getByRole('navigation', { name: 'Breadcrumb' });
-		expect(within(nav).getByRole('link', { name: 'Organizations' }).getAttribute('href')).toBe('/orgs');
-		expect(nav.querySelector('[aria-current="page"]')?.textContent).toBe('Acme');
+		await screen.findByTestId('section-menu');
+		expect(screen.queryByRole('navigation', { name: 'Breadcrumb' })).toBeNull();
+		expect(screen.queryByRole('heading', { level: 1 })).toBeNull();
+		expect(screen.getByText('tab page')).toBeTruthy();
 	});
 });
 
 describe('organization layout (IMM-2365)', () => {
-	it('loads the organization and its projects once, and shows the name above the tabs and the page', async () => {
+	it('loads the organization and its projects once, and shows the name in the menu', async () => {
 		render(Host, { layout: Layout, children: child });
-		expect(await screen.findByRole('heading', { name: 'Acme' })).toBeTruthy();
+		expect(await screen.findByTestId('section-menu')).toBeTruthy();
 		expect(listProjectsMock).toHaveBeenCalledWith(undefined, { organization: acme.id });
 		expect(screen.getByText('tab page')).toBeTruthy();
 	});
@@ -73,35 +73,35 @@ describe('organization layout (IMM-2365)', () => {
 	it('shows all fourteen tabs, in order, to an Organization Admin', async () => {
 		getMeMock.mockResolvedValue(acmeOwner);
 		render(Host, { layout: Layout, children: child });
-		await screen.findByRole('heading', { name: 'Acme' });
-		expect(tabNames()).toEqual(['Details', 'Projects', 'Providers', 'Instructions', 'Email', 'MCP servers', 'Skills', 'Profiles', 'Integrations', 'Workflows', 'Permissions', 'Tokens', 'Roles and Access', 'Invitations']);
+		await screen.findByTestId('section-menu');
+		expect(tabNames()).toEqual(['General', 'Projects', 'Providers', 'Instructions', 'Email', 'MCP Servers', 'Skills', 'Profiles', 'Integrations', 'Workflows', 'Permissions', 'Tokens', 'Roles and Access', 'Invitations']);
 	});
 
 	it('hides Roles and Access and Invitations from a Provider Manager', async () => {
 		getMeMock.mockResolvedValue(providerManager);
 		render(Host, { layout: Layout, children: child });
-		await screen.findByRole('heading', { name: 'Acme' });
-		expect(tabNames()).toEqual(['Details', 'Projects', 'Providers']);
+		await screen.findByTestId('section-menu');
+		expect(tabNames()).toEqual(['General', 'Projects', 'Providers']);
 	});
 
 	it('shows the Workflows tab to every role that reads workflows in the organization, and to no other (IMM-2028)', async () => {
 		for (const role of ['Workflow Manager', 'Organization Manager', 'Organization Admin', 'Organization Owner']) {
 			getMeMock.mockResolvedValue(user([{ role, domain: `org:${acme.id}` }]));
 			render(Host, { layout: Layout, children: child });
-			await screen.findByRole('heading', { name: 'Acme' });
+			await screen.findByTestId('section-menu');
 			expect(tabNames(), role).toContain('Workflows');
 			cleanup();
 		}
 		// A Workflow Manager sees Workflows beside the two every member sees, and nothing else.
 		getMeMock.mockResolvedValue(user([{ role: 'Workflow Manager', domain: `org:${acme.id}` }]));
 		render(Host, { layout: Layout, children: child });
-		await screen.findByRole('heading', { name: 'Acme' });
-		expect(tabNames()).toEqual(['Details', 'Projects', 'Workflows']);
+		await screen.findByTestId('section-menu');
+		expect(tabNames()).toEqual(['General', 'Projects', 'Workflows']);
 		cleanup();
 		for (const me of [providerManager, contributor, user([{ role: 'Workflow Manager', domain: `org:${other.id}` }])]) {
 			getMeMock.mockResolvedValue(me);
 			render(Host, { layout: Layout, children: child });
-			await screen.findByRole('heading', { name: 'Acme' });
+			await screen.findByTestId('section-menu');
 			expect(tabNames()).not.toContain('Workflows');
 			cleanup();
 		}
@@ -110,19 +110,19 @@ describe('organization layout (IMM-2365)', () => {
 	it('shows only Details and Projects to a lesser role, and to an Admin of another organization', async () => {
 		getMeMock.mockResolvedValue(contributor);
 		render(Host, { layout: Layout, children: child });
-		await screen.findByRole('heading', { name: 'Acme' });
-		expect(tabNames()).toEqual(['Details', 'Projects']);
+		await screen.findByTestId('section-menu');
+		expect(tabNames()).toEqual(['General', 'Projects']);
 		cleanup();
 		getMeMock.mockResolvedValue(user([{ role: 'Organization Admin', domain: `org:${other.id}` }]));
 		render(Host, { layout: Layout, children: child });
-		await screen.findByRole('heading', { name: 'Acme' });
-		expect(tabNames()).toEqual(['Details', 'Projects']);
+		await screen.findByTestId('section-menu');
+		expect(tabNames()).toEqual(['General', 'Projects']);
 	});
 
 	it('links each tab to its own path, under the slug', async () => {
 		getMeMock.mockResolvedValue(acmeOwner);
 		render(Host, { layout: Layout, children: child });
-		await screen.findByRole('heading', { name: 'Acme' });
+		await screen.findByTestId('section-menu');
 		const nav = screen.getByRole('navigation', { name: 'Organization sections' });
 		expect(within(nav).getAllByRole('link').map((a) => a.getAttribute('href'))).toEqual([
 			'/orgs/acme',
@@ -143,14 +143,14 @@ describe('organization layout (IMM-2365)', () => {
 	});
 
 	it.each([
-		['/orgs/acme', 'Details'],
-		['/orgs/acme/', 'Details'],
+		['/orgs/acme', 'General'],
+		['/orgs/acme/', 'General'],
 		['/orgs/acme/projects', 'Projects'],
 		['/orgs/acme/providers', 'Providers'],
 		['/orgs/acme/instructions', 'Instructions'],
 		['/orgs/acme/integrations', 'Integrations'],
 		['/orgs/acme/email', 'Email'],
-		['/orgs/acme/mcp-servers', 'MCP servers'],
+		['/orgs/acme/mcp-servers', 'MCP Servers'],
 		['/orgs/acme/workflows', 'Workflows'],
 		['/orgs/acme/workflows/11111111-1111-4111-8111-111111111111', 'Workflows'],
 		['/orgs/acme/tokens', 'Tokens'],
@@ -160,7 +160,7 @@ describe('organization layout (IMM-2365)', () => {
 		getMeMock.mockResolvedValue(acmeOwner);
 		at(pathname);
 		render(Host, { layout: Layout, children: child });
-		await screen.findByRole('heading', { name: 'Acme' });
+		await screen.findByTestId('section-menu');
 		expect(currentTab().filter((t) => tabNames().includes(t))).toEqual([label]);
 	});
 
@@ -168,10 +168,10 @@ describe('organization layout (IMM-2365)', () => {
 		getMeMock.mockResolvedValue(acmeOwner);
 		at(`/orgs/${acme.id}/invitations`, acme.id);
 		render(Host, { layout: Layout, children: child });
-		await screen.findByRole('heading', { name: 'Acme' });
+		await screen.findByTestId('section-menu');
 		expect(currentTab()).toEqual(['Invitations']);
 		// The links use the slug whichever way the page was reached.
-		expect(screen.getByRole('link', { name: 'Details' }).getAttribute('href')).toBe('/orgs/acme');
+		expect(screen.getByRole('link', { name: 'General' }).getAttribute('href')).toBe('/orgs/acme');
 	});
 
 	it('says not found, with no tabs, for an organization the caller is not in', async () => {
@@ -184,27 +184,28 @@ describe('organization layout (IMM-2365)', () => {
 });
 
 describe('the section menu (IMM-2941)', () => {
-	it('is in the left pane, not in the page, with Back to Sessions above the entries', async () => {
+	it('is in the left pane, not in the page, with Back above the entries and the organization name as its heading', async () => {
 		getMeMock.mockResolvedValue(acmeOwner);
 		render(Host, { layout: Layout, children: child });
-		await screen.findByRole('heading', { name: 'Acme' });
+		await screen.findByTestId('section-menu');
 		const pane = screen.getByTestId('left-pane');
 		const menu = within(pane).getByRole('navigation', { name: 'Organization sections' });
 		expect(within(menu).getByRole('button', { name: /Back/ })).toBeTruthy();
+		expect(within(menu).getByText('Acme')).toBeTruthy();
 		// The page itself carries no tab bar any more.
 		expect(screen.getAllByRole('navigation', { name: 'Organization sections' })).toHaveLength(1);
 		expect(pane.contains(screen.getByText('tab page'))).toBe(false);
 	});
 
-	it('goes back to Sessions on Back and on Escape', async () => {
+	it('goes back to the Organizations list on Back and on Escape', async () => {
 		getMeMock.mockResolvedValue(acmeOwner);
 		render(Host, { layout: Layout, children: child });
-		await screen.findByRole('heading', { name: 'Acme' });
+		await screen.findByTestId('section-menu');
 		await fireEvent.click(screen.getByRole('button', { name: /Back/ }));
-		expect(gotoMock).toHaveBeenLastCalledWith('/');
+		expect(gotoMock).toHaveBeenLastCalledWith('/orgs');
 		gotoMock.mockClear();
 		window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
-		expect(gotoMock).toHaveBeenCalledWith('/');
+		expect(gotoMock).toHaveBeenCalledWith('/orgs');
 	});
 });
 
@@ -213,7 +214,7 @@ describe('document title and scrolling', () => {
 		getMeMock.mockResolvedValue(acmeOwner);
 		at('/orgs/acme/access');
 		render(Host, { layout: Layout, children: child });
-		await screen.findByRole('heading', { name: 'Acme' });
+		await screen.findByTestId('section-menu');
 		await vi.waitFor(() => expect(document.title).toBe('Roles and Access - Acme'));
 	});
 });
@@ -224,7 +225,6 @@ describe('providers tab inside the layout', () => {
 		vi.mocked(listOrganizationProviders).mockResolvedValue([]);
 		at('/orgs/acme/providers');
 		render(ProvidersInLayout);
-		await screen.findByRole('heading', { name: 'Acme' });
 		expect(await screen.findByText('No providers yet. Add one to get started.')).toBeTruthy();
 		expect(listOrgsMock).toHaveBeenCalledTimes(1);
 		expect(getMeMock).toHaveBeenCalledTimes(1);
@@ -300,19 +300,17 @@ describe('tab helpers', () => {
 });
 
 describe('the title in the phone bar (IMM-3066)', () => {
-	it('registers the organization name in the bar on a phone and hides the in-page h1 from sight, not from screen readers', async () => {
+	it('registers the organization name in the bar on a phone', async () => {
 		narrow.current = true;
 		render(Host, { layout: Layout, children: child });
-		const h1 = await screen.findByRole('heading', { level: 1, name: 'Acme' });
+		await screen.findByTestId('section-menu');
 		expect(within(screen.getByTestId('phone-title')).getByTestId('bar-name').textContent).toBe('Acme');
-		expect(h1.classList.contains('visually-hidden')).toBe(true);
 	});
 
-	it('registers nothing on desktop and keeps the h1 visible', async () => {
+	it('registers nothing on desktop', async () => {
 		render(Host, { layout: Layout, children: child });
-		const h1 = await screen.findByRole('heading', { level: 1, name: 'Acme' });
+		await screen.findByTestId('section-menu');
 		expect(within(screen.getByTestId('phone-title')).queryByTestId('bar-name')).toBeNull();
 		expect(barTitle.current).toBeNull();
-		expect(h1.classList.contains('visually-hidden')).toBe(false);
 	});
 });

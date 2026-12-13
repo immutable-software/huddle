@@ -3353,6 +3353,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{projectID}/conversations/{conversationID}/pin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Pin a conversation for the caller
+         * @deprecated
+         * @description IMM-3299. A pin is the caller's own and private: nobody else sees it and it changes nothing for anyone else. It shows as `pinned` on GET .../conversations and GET .../conversations/{id}. Idempotent: pinning a pinned conversation changes nothing. 200 with {"pinned": true}. Needs AgentConversations: Read in the project (a ReadOwn caller only for its own conversations; another's, or one of another project, answers 404). A project token answers 403: a pin is a person's.
+         */
+        put: operations["pin-conversation"];
+        post?: never;
+        /**
+         * Unpin a conversation for the caller
+         * @deprecated
+         * @description IMM-3299. Removes the caller's own pin. Idempotent: a conversation that is not pinned answers the same. 200 with {"pinned": false}. Same permission and refusals as PUT.
+         */
+        delete: operations["unpin-conversation"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{projectID}/conversations/{conversationID}/questions/{requestID}": {
         parameters: {
             query?: never;
@@ -5272,6 +5298,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{projectID}/sessions/{sessionID}/pin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Pin a session for the caller
+         * @description The /sessions form of pin-conversation, which is deprecated: the same route and permission, with session where its JSON says conversation (sessionID in the path; session, sessions and undelivered_sessions in the body; `event: session` on the state stream). IMM-3299. A pin is the caller's own and private: nobody else sees it and it changes nothing for anyone else. It shows as `pinned` on GET .../conversations and GET .../conversations/{id}. Idempotent: pinning a pinned conversation changes nothing. 200 with {"pinned": true}. Needs AgentConversations: Read in the project (a ReadOwn caller only for its own conversations; another's, or one of another project, answers 404). A project token answers 403: a pin is a person's.
+         */
+        put: operations["pin-session"];
+        post?: never;
+        /**
+         * Unpin a session for the caller
+         * @description The /sessions form of unpin-conversation, which is deprecated: the same route and permission, with session where its JSON says conversation (sessionID in the path; session, sessions and undelivered_sessions in the body; `event: session` on the state stream). IMM-3299. Removes the caller's own pin. Idempotent: a conversation that is not pinned answers the same. 200 with {"pinned": false}. Same permission and refusals as PUT.
+         */
+        delete: operations["unpin-session"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{projectID}/sessions/{sessionID}/questions/{requestID}": {
         parameters: {
             query?: never;
@@ -5631,6 +5681,30 @@ export interface paths {
          */
         post: operations["cancel-workflow-run"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectID}/workflow-runs/{runID}/pin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Pin a workflow run for the caller
+         * @description IMM-3299. A pin is the caller's own and private: nobody else sees it. It shows as `pinned` on the run list and the run read. Idempotent. 200 with {"pinned": true}. 404 for a run of another project. Every project, organization and install token answers 403, and a personal token is not let onto this route: a pin is a person's. Needs WorkflowRuns: Read in the project (every member: a Contributor and above); every project, organization and install token is refused (a personal token with run_workflows is not, and is decided as its user).
+         */
+        put: operations["pin-workflow-run"];
+        post?: never;
+        /**
+         * Unpin a workflow run for the caller
+         * @description IMM-3299. Removes the caller's own pin. Idempotent: a run that is not pinned answers the same. 200 with {"pinned": false}. Same permission and refusals as PUT.
+         */
+        delete: operations["unpin-workflow-run"];
         options?: never;
         head?: never;
         patch?: never;
@@ -6374,6 +6448,8 @@ export interface components {
             permission_mode_capped?: boolean;
             /** @description Absent unless true, on the session read only (IMM-2928). The caller lacks PermissionRules: Create in the project, so a switch to auto or accept_edits would be refused: a client offers only ask. Advisory; the API decides. */
             permission_mode_locked?: boolean;
+            /** @description Absent unless true. Whether the caller pinned this session (PUT .../pin). Personal: another person's pins never show. Always false for a project token and on a response that is not the caller's (the Activity listing and the state stream do not fill it). On the session read and its list. */
+            pinned?: boolean;
             /** Format: uuid */
             project_id: string;
             /**
@@ -6577,10 +6653,10 @@ export interface components {
         };
         ConversationSummary: {
             /**
-             * @description What ended the harness, once something has: stopped (the user, or a single-reply session's own stop), idle_timeout (legacy: no longer written since IMM-2638; stored rows carry it), interrupted (a single-reply session the server's shutdown ended before its turn completed, which ends failed), lost (the harness stopped responding and was stopped: failed mid-turn, idle between turns; IMM-2201), run_cap (work for a message ran past its provider's run_cap_seconds and was stopped, failed; IMM-2201), no_hello (a new session's harness did not say Hello within the start deadline plus a minute, failed; IMM-2201), out_of_memory (the harness's container was killed for using more than its memory limit, OOMKilled; the summary's errors say so; IMM-2619), rollout (the server's restart ended it: the startup sweep marked it interrupted, or the server shutting down stopped it; a relaunch then keeps the permission mode; IMM-2635), or restart (a person restarted the session with POST .../restart so the next launch reads the current secrets and settings; a relaunch then keeps the permission mode; IMM-2641). deadline is only on sessions stored before IMM-2201 removed the 2-hour max run. Empty while in flight and for any other ending.
+             * @description What ended the harness, once something has: stopped (the user, or a single-reply session's own stop), idle_timeout (legacy: no longer written since IMM-2638; stored rows carry it), interrupted (a single-reply session the server's shutdown ended before its turn completed, which ends failed), lost (the harness stopped responding and was stopped: failed mid-turn, idle between turns; IMM-2201), run_cap (work for a message ran past its provider's run_cap_seconds and was stopped, failed; IMM-2201), no_hello (a new session's harness did not say Hello within the start deadline plus a minute, failed; IMM-2201), out_of_memory (the harness's container was killed for using more than its memory limit, OOMKilled; the summary's errors say so; IMM-2619), evicted (the kubelet evicted the harness pod, or preempted (the scheduler preempted it), and it could not be resumed: a single-reply sub-agent, or a pod lost before Hello; the summary's errors say why; IMM-3133), rollout (the server's restart ended it: the startup sweep marked it interrupted, or the server shutting down stopped it; a relaunch then keeps the permission mode; IMM-2635), or restart (a person restarted the session with POST .../restart so the next launch reads the current secrets and settings; a relaunch then keeps the permission mode; IMM-2641). deadline is only on sessions stored before IMM-2201 removed the 2-hour max run. Empty while in flight and for any other ending.
              * @enum {string}
              */
-            end_reason: "" | "stopped" | "idle_timeout" | "deadline" | "interrupted" | "lost" | "run_cap" | "no_hello" | "out_of_memory" | "rollout" | "restart";
+            end_reason: "" | "stopped" | "idle_timeout" | "deadline" | "interrupted" | "lost" | "run_cap" | "no_hello" | "out_of_memory" | "evicted" | "preempted" | "rollout" | "restart";
             /**
              * Format: int64
              * @description Every error seen; errors lists at most the first 50.
@@ -9666,6 +9742,10 @@ export interface components {
             /** @description 1 to 40 characters. */
             name: string;
         };
+        SessionPinOutputBody: {
+            /** @description Whether the caller has the session pinned after the call: true for PUT, false for DELETE. */
+            pinned: boolean;
+        };
         SessionPullRequest: {
             /**
              * @description The checks of the pull request's head commit: failure when any failed, else pending when any is not finished, else success; none when none was seen. Absent when state is.
@@ -10475,6 +10555,8 @@ export interface components {
              * @enum {string|null}
              */
             permission_mode: "ask" | "accept_edits" | "auto" | null;
+            /** @description Whether the caller pinned this run (PUT .../pin). Personal: another person's pins never show. Set on the run list and the run read; false elsewhere. */
+            pinned: boolean;
             /** Format: uuid */
             project_id: string;
             /**
@@ -10584,6 +10666,8 @@ export interface components {
              * @enum {string|null}
              */
             permission_mode: "ask" | "accept_edits" | "auto" | null;
+            /** @description Whether the caller pinned this run (PUT .../pin). Personal: another person's pins never show. Set on the run list and the run read; false elsewhere. */
+            pinned: boolean;
             /** Format: uuid */
             project_id: string;
             /**
@@ -10618,6 +10702,10 @@ export interface components {
         };
         WorkflowRunOutputBody: {
             run: components["schemas"]["WorkflowRunDetail"];
+        };
+        WorkflowRunPinOutputBody: {
+            /** @description Whether the caller has the run pinned after the call: true for PUT, false for DELETE. */
+            pinned: boolean;
         };
         WorkflowRunSnapshot: {
             /** @description The workflows this run can call, by workflow id, each once; the top workflow too when something calls it back. An entry has no called map of its own. */
@@ -18752,6 +18840,80 @@ export interface operations {
             };
         };
     };
+    "pin-conversation": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The organization a project slug in the path is resolved in, by id or slug. Without it, a project token's own organization, else the signed-in caller's only one (400 when there is more than one). A project id works without it; an id outside the named organization is not found. A project token should not send it. */
+                "Huddle-Organization"?: string;
+            };
+            path: {
+                /** @description The project's id or its slug. */
+                projectID: string;
+                /** @description Session id. */
+                conversationID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionPinOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "unpin-conversation": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The organization a project slug in the path is resolved in, by id or slug. Without it, a project token's own organization, else the signed-in caller's only one (400 when there is more than one). A project id works without it; an id outside the named organization is not found. A project token should not send it. */
+                "Huddle-Organization"?: string;
+            };
+            path: {
+                /** @description The project's id or its slug. */
+                projectID: string;
+                /** @description Session id. */
+                conversationID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionPinOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "answer-agent-question": {
         parameters: {
             query?: never;
@@ -23628,6 +23790,80 @@ export interface operations {
             };
         };
     };
+    "pin-session": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The organization a project slug in the path is resolved in, by id or slug. Without it, a project token's own organization, else the signed-in caller's only one (400 when there is more than one). A project id works without it; an id outside the named organization is not found. A project token should not send it. */
+                "Huddle-Organization"?: string;
+            };
+            path: {
+                /** @description The project's id or its slug. */
+                projectID: string;
+                /** @description Session id. */
+                sessionID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionPinOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "unpin-session": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The organization a project slug in the path is resolved in, by id or slug. Without it, a project token's own organization, else the signed-in caller's only one (400 when there is more than one). A project id works without it; an id outside the named organization is not found. A project token should not send it. */
+                "Huddle-Organization"?: string;
+            };
+            path: {
+                /** @description The project's id or its slug. */
+                projectID: string;
+                /** @description Session id. */
+                sessionID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionPinOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "answer-session-agent-question": {
         parameters: {
             query?: never;
@@ -24502,6 +24738,80 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WorkflowRunOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "pin-workflow-run": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The organization a project slug in the path is resolved in, by id or slug. Without it, a project token's own organization, else the signed-in caller's only one (400 when there is more than one). A project id works without it; an id outside the named organization is not found. A project token should not send it. */
+                "Huddle-Organization"?: string;
+            };
+            path: {
+                /** @description The project's id or its slug. */
+                projectID: string;
+                /** @description The run's id. */
+                runID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowRunPinOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "unpin-workflow-run": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The organization a project slug in the path is resolved in, by id or slug. Without it, a project token's own organization, else the signed-in caller's only one (400 when there is more than one). A project id works without it; an id outside the named organization is not found. A project token should not send it. */
+                "Huddle-Organization"?: string;
+            };
+            path: {
+                /** @description The project's id or its slug. */
+                projectID: string;
+                /** @description The run's id. */
+                runID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowRunPinOutputBody"];
                 };
             };
             /** @description Error */

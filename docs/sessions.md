@@ -1883,7 +1883,17 @@ it as its own `ConversationSummary`: `prompts` is called `messages`, and
 ended before its turn completed, `lost`, `run_cap` and `no_hello`
 (IMM-2201), `out_of_memory` (IMM-2619: the harness's container was killed at its
 memory limit, `OOMKilled`; the summary's `errors` say the agent ran out of
-memory), and `deadline` on rows stored before IMM-2201).
+memory), `evicted` and `preempted` (IMM-3133: the kubelet evicted the harness's
+pod, usually for node memory pressure, or the scheduler preempted it, and the
+session could not be resumed: a single-reply sub-agent, or a pod lost before
+Hello; the summary's `errors` and a notice say why, e.g. "its node ran out of
+memory (it was using 3.4 GiB against a 512 MiB request)", and a dispatched
+child's error result to its parent says the pod was evicted and its work is
+lost; a resumable session keeps `infra_killed`), and `deadline` on rows stored
+before IMM-2201). A dispatched child that ends abnormally for any other reason
+also gets a `subagent_ended` notice. The kube driver's `harness pod failed:`
+reason is never empty: it falls back to the containers' waiting or terminated
+reasons, the pod's message and conditions, and the pod's latest events.
 
 **Startup.** `serve` starts the API after the hub; starting first marks every
 session a previous server left `running` as `interrupted` (or `failed`
@@ -3247,6 +3257,10 @@ A session can have a **goal**: a short objective and free-text criteria that say
   - *Deciding.* `POST .../goal/proposal/approve` and `.../reject` take `{proposed_at}`, the version the person was shown, and are gated exactly as PUT: the session's starter or a Project Manager, a project token only on a session it started. Approve applies the proposal as that person's PUT would (status `active`, no evidence or reason, a new `updated_at`, pushed to the live run, a `goal_changed` notice) and deletes it in one statement. Reject deletes it and stores a `goal_proposed` notice ("<name> rejected the agent's proposed goal"), leaving the goal alone. A `proposed_at` that is not the pending one (replaced since, already decided, none pending) is 409 and changes nothing, so a person never approves a goal they did not read. The harness has no message that approves or rejects.
   - *UI.* `GoalPanel.svelte` prefills the dialog's fields from the pending proposal and says "Proposed by the agent: <note>. Nothing changes until you Set it." Set with the fields still equal to the proposal approves it (`proposed_at`); Set with them edited PUTs the edit and then rejects the proposal so it does not linger; Clear rejects the proposal and, only if the goal is active, also clears it. Everyone else reads the proposal as text and that the owner decides; it reads again on `goal_proposed` as on `goal_changed`.
   - *Tests.* `server/sessiongoalproposal_test.go`, `db/session_goal_test.go` (`TestSessionGoalProposal`), `harnesses/claude/src/goal.test.ts` (`goal_propose`), `runner.test.ts`, the `goal-proposal` wire fixture, and the proposal block of `GoalPanel.test.ts`.
+
+## Pins (IMM-3299, part of IMM-3129)
+
+A person can pin a session so a list can show it first. A pin is **personal**: it is keyed by the caller's own subject, nobody else sees it and no route reads another person's. `PUT` and `DELETE /api/v1/projects/{projectID}/sessions/{sessionID}/pin` (and the deprecated `/conversations/...` twin) pin and unpin, each answering `{"pinned": true|false}`. Both are idempotent: pinning a pinned session, or unpinning one that is not pinned, answers 200 and changes nothing. They need the permission that reads the session (`AgentConversations: Read` in the project, a ReadOwn caller only for its own sessions), so a session the caller cannot see answers 404 and stores nothing; a project token answers 403. `pinned` is on the session read and on `GET .../sessions` (absent when false, as `dismissed` is, so the old `/conversations` shapes stay byte for byte). The Activity listing and the state stream do not fill it yet. Storage is `session_pins` (migration `000132`, primary key `(user_id, session_id)`, dropped with the session); the list reads the page's pins in one query (`ListPinnedSessionIDs`). Workflow runs have the same pins: see `docs/workflows.md`.
 
 ## MCP servers in a session: notices and the session read (IMM-2678)
 

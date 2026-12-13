@@ -111,6 +111,8 @@ type memConvDB struct {
 	// dismissals is session_dismissals: when each was dismissed
 	// (IMM-2618).
 	dismissals map[pgtype.UUID]time.Time
+	// pins is session_pins (IMM-3299): the sessions each person pinned.
+	pins map[string]map[pgtype.UUID]bool
 	// failRulesList makes only ListProjectPermissionRules fail.
 	failRulesList bool
 	// Rules above the project, as ListEffectivePermissionRules reads them
@@ -1387,6 +1389,8 @@ func newConvAPIRigWith(t *testing.T, plan *sessionPlan, launcher LabLauncher) *c
 		Register(r, Operation{OperationID: "send", Method: http.MethodPost, Path: ConversationMessagesPath, Permission: InProject(msgCreate), DefaultStatus: http.StatusAccepted}, rig.api.SendMessage),
 		Register(r, op(http.MethodGet, ConversationEventsPath, InProject(msgRead)), rig.api.Events),
 		Register(r, op(http.MethodPut, ConversationReadPath, InProject(convRead)), rig.api.MarkRead),
+		Register(r, op(http.MethodPut, ConversationPinPath, InProject(convRead)), rig.api.PinSession),
+		Register(r, op(http.MethodDelete, ConversationPinPath, InProject(convRead)), rig.api.UnpinSession),
 		Register(r, Operation{OperationID: "stream", Method: http.MethodGet, Path: ConversationEventsStreamPath, Permission: InProject(msgRead), EventStream: true}, rig.api.StreamEvents),
 		Register(r, op(http.MethodPost, ConversationStopPath, InProject(msgCreate)), rig.api.Stop),
 		Register(r, op(http.MethodPost, ConversationResumePath, InProject(msgCreate)), rig.api.Resume),

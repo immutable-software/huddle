@@ -31,7 +31,6 @@ import { orgSelection } from '$lib/orgSelection.svelte';
 import { NARROW_QUERY, narrow } from '$lib/narrow.svelte';
 import { dropSessions } from '$lib/sessionsStore.svelte';
 import { setSharedListingFeed, type ListingFeed, type ListingReason } from '$lib/listingFeed';
-import { orgNotice } from '$lib/orgNotice.svelte';
 import type { Me } from '$lib/api';
 
 void fake;
@@ -61,7 +60,6 @@ beforeEach(() => {
 afterEach(() => {
 	cleanup();
 	dropSessions();
-	orgNotice.clear();
 	vi.unstubAllGlobals();
 	vi.restoreAllMocks();
 	narrow.watch();
@@ -747,7 +745,7 @@ describe('the shell\'s services', () => {
 	});
 });
 
-// The invitation toast (IMM-2609) and the organization notice (IMM-2796) outlived the old menu: the services draw them.
+// The invitation toast (IMM-2609) outlived the old menu: the services draw it.
 describe('the toasts', () => {
 	function liveFeed() {
 		const subs = new Set<(r: ListingReason) => void>();
@@ -811,15 +809,6 @@ describe('the toasts', () => {
 		expect(fakeRoute.href).toBe('https://huddle.test/?session=s1');
 	});
 
-	it('shows the organization notice and closes it', async () => {
-		render(Shell);
-		await ready();
-		orgNotice.show('Switched to Acme');
-		const toast = await screen.findByTestId('org-toast');
-		expect(toast.textContent).toContain('Switched to Acme');
-		await fireEvent.click(within(toast).getByRole('button', { name: 'Close the notice' }));
-		expect(screen.queryByTestId('org-toast')).toBeNull();
-	});
 });
 
 describe('why there is no user (a page waiting on the organizations reads it)', () => {

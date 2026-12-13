@@ -11,7 +11,8 @@
 	import type { SessionInvitation } from '$lib/api';
 	import DeleteQueued from '$lib/components/DeleteQueued.svelte';
 	import SharedGlyph from '$lib/components/SharedGlyph.svelte';
-	import PullRequestChip from '$lib/components/PullRequestChip.svelte';
+	import RowChips from '$lib/components/RowChips.svelte';
+	import SessionRow from '$lib/components/SessionRow.svelte';
 	import StateIcon from '$lib/components/StateIcon.svelte';
 	import { DEFAULT_ROW_FIELDS, type RowField } from '$lib/sessionViewOptions.svelte';
 	import type { SessionSelection } from '$lib/sessionSelection.svelte';
@@ -119,6 +120,11 @@
 	function branchOf(r: DashboardSession): string {
 		return fields.includes('branch') ? (r.branch ?? '') : '';
 	}
+	/** The people in a session: the row's participant ids when it has them, else the one owner. */
+	function participantsOf(r: DashboardSession): string[] {
+		const ids = (r as { participant_ids?: string[] }).participant_ids;
+		return ids?.length ? ids : r.created_by ? [r.created_by] : [];
+	}
 	const picking = $derived(!!selection?.on);
 	// A workflow run's step sessions sit under one line with the run's name and status (IMM-3173).
 	const entries = $derived(groupByRun(rows));
@@ -180,27 +186,31 @@
 					<input type="checkbox" checked={!!selection?.picked[r.id] && !why} disabled={!!why} aria-label="Select {r.title || 'Untitled'}" onchange={(e) => selection!.pick(r.id, e.currentTarget.checked)} />
 				</label>
 			{/if}
-			<a class="row" data-acc-item href={hrefOf(r.id)} aria-current={r.id === selectedID ? 'true' : undefined} onclick={(e) => onRowClick(e, r)}>
-				<span class="pip" role="img" aria-label={sessionStateText(r)}>{#if sessionState(r) === 'working' || sessionState(r) === 'starting'}<StateIcon state="running" size={12} stroke={3} />{/if}</span>
-				<span class="text">
-					<span class="line1" title={label}><span class="name">{r.title || 'Untitled'}</span></span>
-					{#if line2 || branch || r.workflow_run?.step_workflow_name}
+			<SessionRow name={r.title || 'Untitled'} title={label} href={hrefOf(r.id)} participants={participantsOf(r)} lastMessage={(r as { last_message?: string }).last_message ?? ''} selected={r.id === selectedID} onopen={(e) => onRowClick(e, r)}>
+				{#snippet state()}
+					<span class="pip" role="img" aria-label={sessionStateText(r)}>{#if sessionState(r) === 'working' || sessionState(r) === 'starting'}<StateIcon state="running" size={12} stroke={3} />{/if}</span>
+				{/snippet}
+				{#snippet meta()}
+					{#if line2 || r.workflow_run?.step_workflow_name}
 						<span class="line2">
 							{#if line2}<span class="orgname" data-testid="row-details">{line2}</span>{/if}
 							{#if r.workflow_run?.step_workflow_name}<span class="orgname" data-testid="row-child-workflow">{r.workflow_run.step_workflow_name}: {r.workflow_run.step_name}</span>{/if}
-							{#if branch}<span class="branch" data-testid="row-branch" title={branch}>{branch}</span>{/if}
 						</span>
 					{/if}
-				</span>
-				<span class="when" data-testid="row-time">{formatSince(r.updated_at, now)}</span>
-				<SharedGlyph count={r.participant_count} />
-			</a>
+				{/snippet}
+				{#snippet chips()}
+					<RowChips pr={r.pull_request} {branch} labels={(r as { labels?: { name: string; color?: string }[] }).labels ?? []} />
+				{/snippet}
+				{#snippet trailing()}
+					<span class="when" data-testid="row-time">{formatSince(r.updated_at, now)}</span>
+					<SharedGlyph count={r.participant_count} />
+				{/snippet}
+			</SessionRow>
 			<!-- Outside the row's link: a link may not nest in a link (IMM-2954). -->
 			{#if r.parent_session_id}
 				{@const parent = rows.find((x) => x.id === r.parent_session_id)}
 				<span class="prline subof" data-testid="row-sub-agent-of">sub-agent of <a href={hrefOf(r.parent_session_id)}>{parent ? parent.title || 'Untitled' : 'its parent session'}</a></span>
 			{/if}
-			{#if r.pull_request}<span class="prline"><PullRequestChip pr={r.pull_request} /></span>{/if}
 		</li>
 	{/snippet}
 	{#if !loaded}
@@ -345,19 +355,6 @@
 		height: 1.1rem;
 	}
 
-	.row {
-		display: flex;
-		gap: 0.5rem;
-		align-items: center;
-		min-height: var(--touch, 44px);
-		padding: 0.4rem 0.75rem;
-	}
-
-	.row[aria-current='true'] {
-		background: var(--selected);
-		box-shadow: inset 3px 0 0 var(--accent);
-	}
-
 	.when {
 		flex: none;
 		font-size: 0.75rem;
@@ -403,43 +400,12 @@
 		background: var(--tone-red);
 	}
 
-	.text {
-		display: grid;
-		flex: 1 1 auto;
-		min-width: 0;
-	}
-
-	/* One line, cropped with an ellipsis at the menu edge; the full text is the title (IMM-2918). */
-	.line1 {
-		display: block;
-		min-width: 0;
-		overflow: hidden;
-		white-space: nowrap;
-		text-overflow: ellipsis;
-	}
-
-	/* Line 2: the details, then the branch chip. Chips (the PR's, later) join this row. */
+	/* Line 2: the details. The chips (PR, branch, issue, labels) are RowChips, at the row's right edge. */
 	.line2 {
 		display: flex;
 		gap: 0.4rem;
 		align-items: center;
 		min-width: 0;
-	}
-
-	/* The branch: a compact chip, cropped with an ellipsis; the full name is its title. Text only, never HTML. */
-	.branch {
-		flex: 0 1 auto;
-		min-width: 0;
-		max-width: 60%;
-		overflow: hidden;
-		white-space: nowrap;
-		text-overflow: ellipsis;
-		font-size: 0.7rem;
-		font-family: var(--mono, ui-monospace, monospace);
-		padding: 0 0.4rem;
-		border: var(--edge-control, 1px) solid var(--border);
-		border-radius: 0.6rem;
-		color: var(--ink-dim);
 	}
 
 	/* Organization, project and model, under the name. */
@@ -463,10 +429,6 @@
 	.name {
 		font-weight: 600;
 		overflow-wrap: anywhere;
-	}
-
-	.text .name {
-		font-weight: 600;
 	}
 
 	.line {

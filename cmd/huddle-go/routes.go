@@ -2062,6 +2062,28 @@ func registerSessions(router *server.Router, c *server.SessionAPI, sessions serv
 		},
 		func() error {
 			return server.Register(router, server.Operation{
+				OperationID: "pin-conversation",
+				Method:      http.MethodPut,
+				Path:        server.ConversationPinPath,
+				Summary:     "Pin a conversation for the caller",
+				Description: "IMM-3299. A pin is the caller's own and private: nobody else sees it and it changes nothing for anyone else. It shows as `pinned` on GET .../conversations and GET .../conversations/{id}. Idempotent: pinning a pinned conversation changes nothing. 200 with {\"pinned\": true}. Needs AgentConversations: Read in the project (a ReadOwn caller only for its own conversations; another's, or one of another project, answers 404). A project token answers 403: a pin is a person's.",
+				Tags:        []string{"conversations"},
+				Permission:  sessionsRead,
+			}, c.PinSession)
+		},
+		func() error {
+			return server.Register(router, server.Operation{
+				OperationID: "unpin-conversation",
+				Method:      http.MethodDelete,
+				Path:        server.ConversationPinPath,
+				Summary:     "Unpin a conversation for the caller",
+				Description: "IMM-3299. Removes the caller's own pin. Idempotent: a conversation that is not pinned answers the same. 200 with {\"pinned\": false}. Same permission and refusals as PUT.",
+				Tags:        []string{"conversations"},
+				Permission:  sessionsRead,
+			}, c.UnpinSession)
+		},
+		func() error {
+			return server.Register(router, server.Operation{
 				OperationID: "stream-conversation-events",
 				Method:      http.MethodGet,
 				Path:        server.ConversationEventsStreamPath,

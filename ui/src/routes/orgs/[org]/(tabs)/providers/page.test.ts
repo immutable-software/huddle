@@ -111,7 +111,7 @@ describe('organization providers page (IMM-2243)', () => {
 		expect(screen.getByText('Local models')).toBeTruthy();
 		expect(screen.getByText('Credential set')).toBeTruthy();
 		expect(screen.getByText('No credential')).toBeTruthy();
-		expect(screen.getByRole('heading', { name: 'Model providers' })).toBeTruthy();
+		expect(screen.getByRole('region', { name: 'Model providers' })).toBeTruthy();
 	});
 
 	it('shows add, edit and delete to a Provider Manager and an Owner', async () => {
@@ -286,7 +286,7 @@ describe('organization providers page (IMM-2243)', () => {
 		expect(d?.textContent).toMatch(/credential is deleted/);
 	});
 
-	it('lands focus on the heading, not the body, after a successful delete', async () => {
+	it('lands focus on the page, not the body, after a successful delete', async () => {
 		listMock.mockResolvedValueOnce([anthropic, local]).mockResolvedValue([local]);
 		render(Page);
 		await screen.findByText('Anthropic');
@@ -295,7 +295,7 @@ describe('organization providers page (IMM-2243)', () => {
 		fireEvent.click(del);
 		fireEvent.click(await screen.findByRole('button', { name: 'Remove' }));
 		await waitFor(() => expect(screen.queryByText('Anthropic')).toBeNull());
-		await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Model providers' })));
+		await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('region', { name: 'Model providers' })));
 	});
 
 	it('cancels from a tap on the scrim', async () => {

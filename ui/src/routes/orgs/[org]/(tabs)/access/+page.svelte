@@ -142,9 +142,7 @@
 </script>
 
 {#if allowed}
-	<section aria-labelledby="org-bindings">
-		<h2 id="org-bindings">Role bindings</h2>
-		<p class="lede">A binding on the whole organization applies in every project of it. Global bindings are not listed.</p>
+	<section aria-label="Role bindings">
 		{#if unbindError}
 			<p class="error" role="alert" tabindex="-1" bind:this={unbindErrorEl}>{unbindError}</p>
 		{/if}

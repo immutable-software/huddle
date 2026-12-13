@@ -714,6 +714,12 @@ type SessionPersonalMcp struct {
 	SharedAt  pgtype.Timestamptz
 }
 
+type SessionPin struct {
+	UserID    string
+	SessionID pgtype.UUID
+	CreatedAt pgtype.Timestamptz
+}
+
 type SessionProfile struct {
 	SessionID    pgtype.UUID
 	Profile      string
@@ -880,6 +886,12 @@ type WorkflowRun struct {
 	Output                []byte
 	Item                  []byte
 	PermissionMode        pgtype.Text
+}
+
+type WorkflowRunPin struct {
+	UserID        string
+	WorkflowRunID pgtype.UUID
+	CreatedAt     pgtype.Timestamptz
 }
 
 type WorkflowRunStep struct {

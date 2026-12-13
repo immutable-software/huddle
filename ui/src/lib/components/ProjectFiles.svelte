@@ -167,6 +167,8 @@
 	let selected = $state<string[]>([]);
 	let fileInput: HTMLInputElement | undefined = $state();
 	let dragging = $state(false);
+	/** Drag enters minus leaves: a child element's enter comes before the parent's leave, so the highlight holds (IMM-3289). */
+	let dragDepth = 0;
 	let heading: HTMLElement | undefined = $state();
 	let uploadAbort: AbortController | null = null;
 	let zipAbort: AbortController | null = null;
@@ -214,7 +216,7 @@
 				const f = list[i];
 				const target = joinPath(dir, f.name);
 				if (abort.signal.aborted) break;
-				if (view.kind === 'ready' && view.entries.some((x) => x.name === f.name && x.kind === 'dir')) {
+				if (view.kind === 'ready' && shownDir === dir && view.entries.some((x) => x.name === f.name && x.kind === 'dir')) {
 					problem = `${f.name} is a folder here, so a file cannot take its name. Rename the file and try again.`;
 					continue;
 				}
@@ -265,10 +267,17 @@
 		if (list.length > 0) uploadAll(list);
 	}
 
+	/** A drag of files is taken while a folder is on screen or a file is open (its folder is the target). */
+	const canDrop = (e: DragEvent) => (viewing !== '' || view.kind === 'ready') && !!e.dataTransfer?.types.includes('Files');
+
 	function onDrop(e: DragEvent) {
 		e.preventDefault();
+		dragDepth = 0;
 		dragging = false;
-		if (busy) return;
+		if (busy) {
+			problem = 'Wait for the upload in progress to finish, then drop the files again.';
+			return;
+		}
 		const { files: list, folders } = filesOfDrop(e.dataTransfer);
 		if (list.length > 0) uploadAll(list, folders);
 		else if (folders > 0) problem = FOLDERS_TEXT;
@@ -384,17 +393,32 @@
 	class="files"
 	class:dragging
 	role="presentation"
+	ondragenter={(e) => {
+		if (!canDrop(e)) return;
+		e.preventDefault();
+		dragDepth++;
+		dragging = true;
+	}}
 	ondragover={(e) => {
-		if (viewing === '' && view.kind === 'ready' && e.dataTransfer?.types.includes('Files')) {
-			e.preventDefault();
-			dragging = true;
+		if (!canDrop(e)) return;
+		e.preventDefault();
+		dragging = true;
+	}}
+	ondragleave={() => {
+		if (dragDepth > 0) dragDepth--;
+		if (dragDepth === 0) dragging = false;
+	}}
+	ondrop={(e) => {
+		if (canDrop(e)) onDrop(e);
+		else {
+			dragDepth = 0;
+			dragging = false;
 		}
 	}}
-	ondragleave={() => (dragging = false)}
-	ondrop={(e) => {
-		if (viewing === '' && view.kind === 'ready') onDrop(e);
-	}}
 >
+	{#if dragging}
+		<div class="drop-overlay" aria-hidden="true">Drop to upload to {dir === '' ? 'All files' : dir}</div>
+	{/if}
 	<h1 class="visually-hidden" bind:this={heading} tabindex="-1" data-files-focus>Files</h1>
 
 	<nav class="crumbs" aria-label="Folder">
@@ -431,13 +455,14 @@
 				<label class="selectall"><input type="checkbox" checked={allSelected} onchange={toggleAll} />Select all</label>
 			{/if}
 		</div>
-		{#if notice !== ''}<p role="status" class="calm">{notice}</p>{/if}
-		{#if problem !== ''}
-			<p role="alert" class="error">
-				{problem}
-				{#if retryFn}<button type="button" class="button" onclick={() => retryFn?.()}>Retry</button>{/if}
-			</p>
-		{/if}
+	{/if}
+	<!-- Progress and errors show with a file open too: a drop there uploads to its folder (IMM-3289). -->
+	{#if notice !== ''}<p role="status" class="calm">{notice}</p>{/if}
+	{#if problem !== ''}
+		<p role="alert" class="error">
+			{problem}
+			{#if retryFn}<button type="button" class="button" onclick={() => retryFn?.()}>Retry</button>{/if}
+		</p>
 	{/if}
 
 	{#if viewing !== ''}
@@ -576,6 +601,7 @@
 	.files {
 		/* The width the rows answer to is this pane's, not the window's: the session view puts the browser in a narrower column (IMM-2564). */
 		container: files / inline-size;
+		position: relative;
 		display: grid;
 		grid-template-columns: minmax(0, 1fr);
 		gap: var(--space-m, 1rem);
@@ -740,6 +766,23 @@
 	.files.dragging .entries {
 		outline: 2px dashed var(--accent-text);
 		outline-offset: 2px;
+	}
+
+	.drop-overlay {
+		position: absolute;
+		inset: 0;
+		z-index: 1;
+		display: grid;
+		place-items: center;
+		padding: var(--space-m, 1rem);
+		border: 2px dashed var(--accent-text);
+		border-radius: var(--radius-m);
+		background: var(--surface-raised);
+		color: var(--accent-text);
+		font-weight: 600;
+		text-align: center;
+		overflow-wrap: anywhere;
+		pointer-events: none;
 	}
 
 	form {

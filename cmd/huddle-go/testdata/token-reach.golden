@@ -2,12 +2,14 @@
 # Some handlers then refuse a token themselves (project secret names, audit list, instructions, personal MCP, members, participants).
 # Regenerate with: go test ./cmd/huddle-go -run TestTokenReach -update-token-reach
 
-## project agent-client (74)
+## project agent-client (78)
 DELETE /api/v1/projects/{projectID}/conversations/{conversationID}/goal
 DELETE /api/v1/projects/{projectID}/conversations/{conversationID}/participants/{userID}
+DELETE /api/v1/projects/{projectID}/conversations/{conversationID}/pin
 DELETE /api/v1/projects/{projectID}/conversations/{conversationID}/subscription-share
 DELETE /api/v1/projects/{projectID}/sessions/{sessionID}/goal
 DELETE /api/v1/projects/{projectID}/sessions/{sessionID}/participants/{userID}
+DELETE /api/v1/projects/{projectID}/sessions/{sessionID}/pin
 DELETE /api/v1/projects/{projectID}/sessions/{sessionID}/subscription-share
 GET /api/v1/projects
 GET /api/v1/projects/{projectID}/conversations
@@ -70,20 +72,24 @@ POST /api/v1/projects/{projectID}/sessions/{sessionID}/stop
 PUT /api/v1/projects/{projectID}/conversations/{conversationID}/goal
 PUT /api/v1/projects/{projectID}/conversations/{conversationID}/image
 PUT /api/v1/projects/{projectID}/conversations/{conversationID}/model
+PUT /api/v1/projects/{projectID}/conversations/{conversationID}/pin
 PUT /api/v1/projects/{projectID}/conversations/{conversationID}/read
 PUT /api/v1/projects/{projectID}/conversations/{conversationID}/subscription-share
 PUT /api/v1/projects/{projectID}/sessions/{sessionID}/goal
 PUT /api/v1/projects/{projectID}/sessions/{sessionID}/image
 PUT /api/v1/projects/{projectID}/sessions/{sessionID}/model
+PUT /api/v1/projects/{projectID}/sessions/{sessionID}/pin
 PUT /api/v1/projects/{projectID}/sessions/{sessionID}/read
 PUT /api/v1/projects/{projectID}/sessions/{sessionID}/subscription-share
 
-## project project-agent-client (66)
+## project project-agent-client (70)
 DELETE /api/v1/projects/{projectID}/conversations/{conversationID}/goal
 DELETE /api/v1/projects/{projectID}/conversations/{conversationID}/participants/{userID}
+DELETE /api/v1/projects/{projectID}/conversations/{conversationID}/pin
 DELETE /api/v1/projects/{projectID}/conversations/{conversationID}/subscription-share
 DELETE /api/v1/projects/{projectID}/sessions/{sessionID}/goal
 DELETE /api/v1/projects/{projectID}/sessions/{sessionID}/participants/{userID}
+DELETE /api/v1/projects/{projectID}/sessions/{sessionID}/pin
 DELETE /api/v1/projects/{projectID}/sessions/{sessionID}/subscription-share
 GET /api/v1/projects
 GET /api/v1/projects/{projectID}/conversations
@@ -138,11 +144,13 @@ POST /api/v1/projects/{projectID}/sessions/{sessionID}/stop
 PUT /api/v1/projects/{projectID}/conversations/{conversationID}/goal
 PUT /api/v1/projects/{projectID}/conversations/{conversationID}/image
 PUT /api/v1/projects/{projectID}/conversations/{conversationID}/model
+PUT /api/v1/projects/{projectID}/conversations/{conversationID}/pin
 PUT /api/v1/projects/{projectID}/conversations/{conversationID}/read
 PUT /api/v1/projects/{projectID}/conversations/{conversationID}/subscription-share
 PUT /api/v1/projects/{projectID}/sessions/{sessionID}/goal
 PUT /api/v1/projects/{projectID}/sessions/{sessionID}/image
 PUT /api/v1/projects/{projectID}/sessions/{sessionID}/model
+PUT /api/v1/projects/{projectID}/sessions/{sessionID}/pin
 PUT /api/v1/projects/{projectID}/sessions/{sessionID}/read
 PUT /api/v1/projects/{projectID}/sessions/{sessionID}/subscription-share
 
@@ -161,12 +169,14 @@ POST /api/v1/projects/{projectID}/files/mkdir
 POST /api/v1/projects/{projectID}/files/move
 PUT /api/v1/projects/{projectID}/files/content
 
-## organization agent-client (75)
+## organization agent-client (79)
 DELETE /api/v1/projects/{projectID}/conversations/{conversationID}/goal
 DELETE /api/v1/projects/{projectID}/conversations/{conversationID}/participants/{userID}
+DELETE /api/v1/projects/{projectID}/conversations/{conversationID}/pin
 DELETE /api/v1/projects/{projectID}/conversations/{conversationID}/subscription-share
 DELETE /api/v1/projects/{projectID}/sessions/{sessionID}/goal
 DELETE /api/v1/projects/{projectID}/sessions/{sessionID}/participants/{userID}
+DELETE /api/v1/projects/{projectID}/sessions/{sessionID}/pin
 DELETE /api/v1/projects/{projectID}/sessions/{sessionID}/subscription-share
 GET /api/v1/orgs
 GET /api/v1/projects
@@ -230,20 +240,24 @@ POST /api/v1/projects/{projectID}/sessions/{sessionID}/stop
 PUT /api/v1/projects/{projectID}/conversations/{conversationID}/goal
 PUT /api/v1/projects/{projectID}/conversations/{conversationID}/image
 PUT /api/v1/projects/{projectID}/conversations/{conversationID}/model
+PUT /api/v1/projects/{projectID}/conversations/{conversationID}/pin
 PUT /api/v1/projects/{projectID}/conversations/{conversationID}/read
 PUT /api/v1/projects/{projectID}/conversations/{conversationID}/subscription-share
 PUT /api/v1/projects/{projectID}/sessions/{sessionID}/goal
 PUT /api/v1/projects/{projectID}/sessions/{sessionID}/image
 PUT /api/v1/projects/{projectID}/sessions/{sessionID}/model
+PUT /api/v1/projects/{projectID}/sessions/{sessionID}/pin
 PUT /api/v1/projects/{projectID}/sessions/{sessionID}/read
 PUT /api/v1/projects/{projectID}/sessions/{sessionID}/subscription-share
 
-## organization project-agent-client (68)
+## organization project-agent-client (72)
 DELETE /api/v1/projects/{projectID}/conversations/{conversationID}/goal
 DELETE /api/v1/projects/{projectID}/conversations/{conversationID}/participants/{userID}
+DELETE /api/v1/projects/{projectID}/conversations/{conversationID}/pin
 DELETE /api/v1/projects/{projectID}/conversations/{conversationID}/subscription-share
 DELETE /api/v1/projects/{projectID}/sessions/{sessionID}/goal
 DELETE /api/v1/projects/{projectID}/sessions/{sessionID}/participants/{userID}
+DELETE /api/v1/projects/{projectID}/sessions/{sessionID}/pin
 DELETE /api/v1/projects/{projectID}/sessions/{sessionID}/subscription-share
 GET /api/v1/activity
 GET /api/v1/orgs
@@ -300,11 +314,13 @@ POST /api/v1/projects/{projectID}/sessions/{sessionID}/stop
 PUT /api/v1/projects/{projectID}/conversations/{conversationID}/goal
 PUT /api/v1/projects/{projectID}/conversations/{conversationID}/image
 PUT /api/v1/projects/{projectID}/conversations/{conversationID}/model
+PUT /api/v1/projects/{projectID}/conversations/{conversationID}/pin
 PUT /api/v1/projects/{projectID}/conversations/{conversationID}/read
 PUT /api/v1/projects/{projectID}/conversations/{conversationID}/subscription-share
 PUT /api/v1/projects/{projectID}/sessions/{sessionID}/goal
 PUT /api/v1/projects/{projectID}/sessions/{sessionID}/image
 PUT /api/v1/projects/{projectID}/sessions/{sessionID}/model
+PUT /api/v1/projects/{projectID}/sessions/{sessionID}/pin
 PUT /api/v1/projects/{projectID}/sessions/{sessionID}/read
 PUT /api/v1/projects/{projectID}/sessions/{sessionID}/subscription-share
 
@@ -324,8 +340,10 @@ POST /api/v1/projects/{projectID}/files/mkdir
 POST /api/v1/projects/{projectID}/files/move
 PUT /api/v1/projects/{projectID}/files/content
 
-## organization custom (Projects: Create+Read, AgentConversations: Read) (28)
+## organization custom (Projects: Create+Read, AgentConversations: Read) (32)
 DELETE /api/v1/projects/{projectID}/bindings/me
+DELETE /api/v1/projects/{projectID}/conversations/{conversationID}/pin
+DELETE /api/v1/projects/{projectID}/sessions/{sessionID}/pin
 GET /api/v1/activity
 GET /api/v1/orgs
 GET /api/v1/projects
@@ -351,7 +369,9 @@ POST /api/v1/projects/{projectID}/conversations/{conversationID}/participants/le
 POST /api/v1/projects/{projectID}/sessions/{sessionID}/participants/dismiss
 POST /api/v1/projects/{projectID}/sessions/{sessionID}/participants/join
 POST /api/v1/projects/{projectID}/sessions/{sessionID}/participants/leave
+PUT /api/v1/projects/{projectID}/conversations/{conversationID}/pin
 PUT /api/v1/projects/{projectID}/conversations/{conversationID}/read
+PUT /api/v1/projects/{projectID}/sessions/{sessionID}/pin
 PUT /api/v1/projects/{projectID}/sessions/{sessionID}/read
 
 ## other organization project-agent-client (3)
