@@ -42,6 +42,8 @@ describe('organization Skills tab (IMM-2880)', () => {
 		const reg = stub();
 		renderTab(Page, { me });
 		const list = await screen.findByRole('list', { name: 'Skills' });
+		// The menu names the page, so the section has no heading of its own (IMM-3312).
+		expect(screen.queryByRole('heading', { name: 'Skills' })).toBeNull();
 		expect(within(list).getByText('pdf', { selector: 'code' })).toBeTruthy();
 		expect(registryMock).toHaveBeenCalledWith({ tier: 'organization', id: acme.id });
 		expect(reg.list).toHaveBeenCalled();

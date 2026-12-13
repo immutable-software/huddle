@@ -49,7 +49,8 @@
 		orgEmailHref = null,
 		callback = null,
 		onCallbackHandled,
-		navigate = (url: string) => window.location.assign(url)
+		navigate = (url: string) => window.location.assign(url),
+		heading = true
 	}: {
 		projectID?: string;
 		// The project's slug and organization, for the link to its Secrets page.
@@ -67,6 +68,8 @@
 		onCallbackHandled?: () => void;
 		// Where the browser goes to sign in; a test replaces it.
 		navigate?: (url: string) => void;
+		// The section's own "MCP servers" heading; off where the page's name is already shown (the menu).
+		heading?: boolean;
 	} = $props();
 
 	const sc: McpScope = $derived(scope ?? { tier: 'project', id: projectID });
@@ -436,8 +439,8 @@ const STATUS: Record<string, { icon: string; label: string }> = {
 	}
 </script>
 
-<section class="mcp" aria-labelledby="mcp-heading">
-	<h2 id="mcp-heading">MCP servers</h2>
+<section class="mcp" aria-labelledby={heading ? 'mcp-heading' : undefined} aria-label={heading ? undefined : 'MCP servers'}>
+	{#if heading}<h2 id="mcp-heading">MCP servers</h2>{/if}
 	{#if tier === 'project'}
 		<p class="lede">
 			Remote MCP servers give this project’s agents more tools. A server’s tools are asked about like any other tool, and a

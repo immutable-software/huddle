@@ -35,6 +35,7 @@
 				goto(`${organizationHref(org)}/mcp-servers?${withoutMcpCallback(page.url.searchParams).toString()}`.replace(/\?$/, ''), {
 					replaceState: true
 				})}
+			heading={false}
 		/>
 	{/key}
 {/if}
