@@ -54,6 +54,17 @@ func NewAdminVolumeClassesAPI(c StorageClassCatalog, log *zap.Logger) *AdminVolu
 
 // List is GET /api/v1/admin/integrations/volumes/storage-classes.
 func (a *AdminVolumeClassesAPI) List(ctx context.Context, _ *struct{}) (*AdminStorageClassesOutput, error) {
+	return a.list(ctx)
+}
+
+// ListForOrganization is GET /api/v1/organizations/{orgID}/integrations/volumes/storage-classes:
+// the same list for the organization's integration managers (IMM-3323). The
+// permission is checked by the route; the list is cluster-wide, not the organization's.
+func (a *AdminVolumeClassesAPI) ListForOrganization(ctx context.Context, _ *OrganizationIntegrationsInput) (*AdminStorageClassesOutput, error) {
+	return a.list(ctx)
+}
+
+func (a *AdminVolumeClassesAPI) list(ctx context.Context) (*AdminStorageClassesOutput, error) {
 	cctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	classes, err := a.catalog.StorageClasses(cctx)

@@ -229,10 +229,10 @@ export function levelSchema(levels: { level: string; schema: Record<string, unkn
 	return (levels ?? []).find((l) => l.level === level)?.schema;
 }
 
-/** A blank row for a row editor: toggles off, inputs empty, a schema default filled in. */
+/** A blank row for a row editor: toggles unset, inputs empty, a schema default filled in. */
 export function emptyDraft(items: FormField[]): RowDraft {
 	const d: RowDraft = {};
-	for (const f of items) d[f.name] = f.kind === 'boolean' ? f.defaultValue === 'true' : (f.defaultValue ?? '');
+	for (const f of items) d[f.name] = f.kind === 'boolean' ? (f.defaultValue === undefined ? '' : f.defaultValue === 'true') : (f.defaultValue ?? '');
 	return d;
 }
 
@@ -246,7 +246,7 @@ export function draftsOf(items: FormField[], value: unknown): RowDraft[] {
 			const d: RowDraft = {};
 			for (const f of items) {
 				const v = row[f.name];
-				d[f.name] = f.kind === 'boolean' ? v === true : v === undefined || v === null ? '' : String(v);
+				d[f.name] = f.kind === 'boolean' ? (typeof v === 'boolean' ? v : '') : v === undefined || v === null ? '' : String(v);
 			}
 			return d;
 		});
@@ -260,7 +260,8 @@ export function rowsFromDrafts(f: FormField, drafts: RowDraft[]): Record<string,
 		for (const it of items) {
 			const raw = d[it.name];
 			if (it.kind === 'boolean') {
-				row[it.name] = raw === true;
+				// An absent optional toggle stays absent: only a stored or chosen value is written back.
+				if (typeof raw === 'boolean') row[it.name] = raw;
 				continue;
 			}
 			const text = typeof raw === 'string' ? raw.trim() : '';

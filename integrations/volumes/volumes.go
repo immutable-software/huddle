@@ -650,6 +650,11 @@ func (i *Integration) GuardProjectConfig(ctx context.Context, in integrations.Pr
 			if !sameSize(o.Size, v.Size) || o.Class != asked {
 				return nil, integrations.Refusal(fmt.Sprintf("volume %q was removed and its data is kept as %s of class %s: add it back with the same size and class", v.Name, o.Size, o.Class))
 			}
+			// Reattaching creates the claim again, so the class must still be
+			// admitted: refuse here, not later at claim create.
+			if ok, why := i.admittedOrLegacy(ctx)(o.Class); !ok {
+				return nil, integrations.Refusal(fmt.Sprintf("volume %q was removed and its data is kept in storage class %q, which the platform no longer admits, so it cannot be added back: %s", v.Name, o.Class, why))
+			}
 			v = o
 			delete(retained, v.Name)
 			provision = append(provision, v)

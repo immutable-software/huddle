@@ -38,8 +38,8 @@
 	let { orgID, orgName }: { orgID: string; orgName: string } = $props();
 
 	let loading = $state(true);
-	// The storage class list for a form's x-options pickers: the admin route here; a text input when it fails.
-	const loadOptions = $derived(optionLoader({}));
+	// The storage class list for a form's x-options pickers: the organization's own route here; a text input when it fails.
+	const loadOptions = $derived(optionLoader({ orgID }));
 	let loadError: string | null = $state(null);
 	let kinds = $state<IntegrationKind[]>([]);
 	let installed = $state<OrgIntegration[]>([]);
