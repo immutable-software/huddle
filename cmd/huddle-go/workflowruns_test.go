@@ -1,6 +1,7 @@
 package main
 
 import (
+	"net/http"
 	"sort"
 	"strings"
 	"testing"
@@ -63,7 +64,8 @@ func TestWorkflowRunRoutesPermissionMatrix(t *testing.T) {
 	}
 	routes := map[string]server.RouteInfo{}
 	for _, r := range router.Routes() {
-		if strings.Contains(r.Path, "/workflow-runs") || r.Path == "/api/v1/projects/{projectID}/workflows" {
+		// The organization's list (IMM-3304) is not a project route: its own test follows.
+		if r.OperationID != "list-organization-workflow-runs" && (strings.Contains(r.Path, "/workflow-runs") || r.Path == "/api/v1/projects/{projectID}/workflows") {
 			routes[r.OperationID] = r
 		}
 	}
@@ -153,4 +155,27 @@ func TestWorkflowRunRoutesPermissionMatrix(t *testing.T) {
 			}
 		}
 	}
+}
+
+// The organization's run list (IMM-3304) needs only a signed-in person: the
+// handler asks WorkflowRuns: Read project by project, so a Contributor bound in
+// one project reaches it, and it has no {orgID} to be an organization route.
+func TestOrganizationWorkflowRunsRouteIsSignedInOnly(t *testing.T) {
+	router, err := newRouter(specDeps(app.Deps{Sessions: specOnlyStore{}}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range router.Routes() {
+		if r.OperationID != "list-organization-workflow-runs" {
+			continue
+		}
+		if r.Method != http.MethodGet || r.Path != "/api/v1/workflow-runs" {
+			t.Errorf("route is %s %s", r.Method, r.Path)
+		}
+		if r.Permission != server.Authenticated {
+			t.Errorf("permission = %v, want Authenticated", r.Permission)
+		}
+		return
+	}
+	t.Error("no list-organization-workflow-runs route")
 }

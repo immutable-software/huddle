@@ -267,6 +267,8 @@ func TestTokenReachOverTheRealRouter(t *testing.T) {
 		for _, op := range []string{"list-project-workflows", "list-workflow-runs", "start-workflow-run", "get-workflow-run", "cancel-workflow-run", "answer-workflow-gate"} {
 			must(tok.name, op, isRun)
 		}
+		// The organization's run list (IMM-3304) is for signed-in people: no token reaches it.
+		must(tok.name, "list-organization-workflow-runs", false)
 	}
 	must(installTok, "list-projects", false)
 	must(installTok, "list-organizations", false)

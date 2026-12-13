@@ -5644,6 +5644,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workflow-runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the workflow runs of an organization the caller may read
+         * @description IMM-3304, for the side menu: the top runs of the organization's projects in which the caller holds WorkflowRuns: Read, most recent activity first, without snapshots, inputs or steps (a row's steps come from get-workflow-run when it expands). Each run has its project, workflow name, state, its current step (the newest open one, else the last that ran) with that step's status, started_at and last_activity_at (the later of the run's and the current step's last change). organization (id or slug) is required; project narrows it to one project, state to one state, limit (1 to 200, default 50) bounds it, and cursor (the next_cursor of the last page) pages to older activity. A run of a project the caller may not read runs in is never in the list, and an organization that does not exist, or in which the caller reads no runs, is an empty list. Any signed-in person may call it; every project, organization and install token is refused (403).
+         */
+        get: operations["list-organization-workflow-runs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -8205,6 +8225,50 @@ export interface components {
             secret: string;
             /** @description The replacement: the old token's role and permissions, named <name>-2 (or the first free <name>-N). */
             token: components["schemas"]["OrganizationToken"];
+        };
+        OrganizationWorkflowRun: {
+            /**
+             * Format: date-time
+             * @description The latest change of the run or of its current step.
+             */
+            last_activity_at: string;
+            /** Format: uuid */
+            project_id: string;
+            project_slug: string;
+            /**
+             * Format: uuid
+             * @description The run. Its detail, with the steps, is GET /projects/{project_id}/workflow-runs/{run_id}.
+             */
+            run_id: string;
+            /**
+             * Format: date-time
+             * @description When the run was stored.
+             */
+            started_at: string;
+            /**
+             * @description The run's state. waiting while an approval gate of the run waits for a person.
+             * @enum {string}
+             */
+            state: "pending" | "running" | "waiting" | "finished" | "failed" | "cancelled";
+            /** @description The run's current step: the newest step still open, or the last one that ran when none is. Absent for a run with no step yet. */
+            step_name?: string;
+            /**
+             * @description The status of step_name; absent when it is.
+             * @enum {string}
+             */
+            step_status?: "pending" | "running" | "waiting" | "finished" | "failed" | "cancelled";
+            /**
+             * Format: uuid
+             * @description The workflow the run was started from; absent once that workflow is deleted (the run stays).
+             */
+            workflow_id?: string;
+            /** @description The workflow's name when the run started. */
+            workflow_name: string;
+        };
+        OrganizationWorkflowRunsOutputBody: {
+            /** @description Present when there may be older runs: pass it as cursor for the next page. Absent on the last page. */
+            next_cursor?: string;
+            runs: components["schemas"]["OrganizationWorkflowRun"][] | null;
         };
         OutputField: {
             /**
@@ -24272,6 +24336,46 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ListUsersOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-organization-workflow-runs": {
+        parameters: {
+            query?: {
+                /** @description The organization, by id or slug. One that does not exist, or in which the caller may read no runs, gives an empty list. */
+                organization?: string;
+                /** @description Only the runs of this project of the organization, by id or slug. */
+                project?: string;
+                /** @description Only the runs in this state. */
+                state?: "pending" | "running" | "waiting" | "finished" | "failed" | "cancelled";
+                /** @description At most this many runs, most recent activity first. */
+                limit?: number;
+                /** @description The next_cursor of the previous page: only runs with older activity. An opaque value; 422 if it is not one this API returned. */
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrganizationWorkflowRunsOutputBody"];
                 };
             };
             /** @description Error */

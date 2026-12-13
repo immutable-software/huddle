@@ -1189,10 +1189,25 @@ type Querier interface {
 	// organization, or the project's id for a project binding (db.OrganizationDomain).
 	ListOrganizationCounts(ctx context.Context) ([]ListOrganizationCountsRow, error)
 	ListOrganizationIntegrations(ctx context.Context, organizationID pgtype.UUID) ([]OrganizationIntegration, error)
+	// IMM-3304: the id and slug of each project of an organization, for the
+	// organization's run list to check the caller's rights project by project.
+	ListOrganizationProjectRefs(ctx context.Context, organizationID pgtype.UUID) ([]ListOrganizationProjectRefsRow, error)
 	// An organization's own tokens for the management API (IMM-2839), newest
 	// first, revoked and expired ones included. Never the secret's hash. The
 	// tokens of its projects are project tokens and are not listed.
 	ListOrganizationTokens(ctx context.Context, organizationID pgtype.UUID) ([]ListOrganizationTokensRow, error)
+	// IMM-3304: the top runs of the given projects (the ones the caller may read runs
+	// in, and so of one organization: the handler picks them), newest activity
+	// first, at most row_limit, without snapshot, inputs or steps. A project id not
+	// in project_ids is never read, so a run of a project the caller cannot see
+	// cannot appear. status NULL means every status. step_* are the run's current
+	// execution (empty when the run has none yet): the newest one still open (pending, running, waiting) else the
+	// last one that ran; no steps yet leaves them NULL. last_activity_at is the
+	// later of the run's own change and the current execution's last change
+	// (created, started, finished). The keyset cursor is the (last_activity_at, id)
+	// of the last row of the previous page; both before_* NULL is the first page.
+	// The execution is found by the run's (run_id, seq) key, one probe per run.
+	ListOrganizationWorkflowRuns(ctx context.Context, arg ListOrganizationWorkflowRunsParams) ([]ListOrganizationWorkflowRunsRow, error)
 	// Every section of the organization's workflows, by workflow, then in order.
 	ListOrganizationWorkflowSections(ctx context.Context, organizationID pgtype.UUID) ([]WorkflowSection, error)
 	ListOrganizations(ctx context.Context) ([]Organization, error)

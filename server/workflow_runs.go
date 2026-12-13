@@ -731,6 +731,11 @@ type workflowRunStore interface {
 	List(ctx context.Context, p sqlc.ListWorkflowRunsParams) ([]sqlc.ListWorkflowRunsRow, error)
 	Get(ctx context.Context, project, id pgtype.UUID) (runRow, error)
 	Cancel(ctx context.Context, project, id pgtype.UUID, actor string) (sqlc.WorkflowRun, error)
+	// The organization's run list (IMM-3304).
+	GetOrganization(ctx context.Context, id pgtype.UUID) (sqlc.Organization, error)
+	GetOrganizationBySlug(ctx context.Context, slug string) (sqlc.Organization, error)
+	ListOrganizationProjectRefs(ctx context.Context, organizationID pgtype.UUID) ([]sqlc.ListOrganizationProjectRefsRow, error)
+	ListOrganizationWorkflowRuns(ctx context.Context, p sqlc.ListOrganizationWorkflowRunsParams) ([]sqlc.ListOrganizationWorkflowRunsRow, error)
 }
 
 type pgWorkflowRunStore struct {

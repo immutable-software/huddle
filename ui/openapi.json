@@ -6548,6 +6548,102 @@
         ],
         "type": "object"
       },
+      "OrganizationWorkflowRun": {
+        "additionalProperties": false,
+        "properties": {
+          "last_activity_at": {
+            "description": "The latest change of the run or of its current step.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "project_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "project_slug": {
+            "type": "string"
+          },
+          "run_id": {
+            "description": "The run. Its detail, with the steps, is GET /projects/{project_id}/workflow-runs/{run_id}.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "started_at": {
+            "description": "When the run was stored.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "state": {
+            "description": "The run's state. waiting while an approval gate of the run waits for a person.",
+            "enum": [
+              "pending",
+              "running",
+              "waiting",
+              "finished",
+              "failed",
+              "cancelled"
+            ],
+            "type": "string"
+          },
+          "step_name": {
+            "description": "The run's current step: the newest step still open, or the last one that ran when none is. Absent for a run with no step yet.",
+            "type": "string"
+          },
+          "step_status": {
+            "description": "The status of step_name; absent when it is.",
+            "enum": [
+              "pending",
+              "running",
+              "waiting",
+              "finished",
+              "failed",
+              "cancelled"
+            ],
+            "type": "string"
+          },
+          "workflow_id": {
+            "description": "The workflow the run was started from; absent once that workflow is deleted (the run stays).",
+            "format": "uuid",
+            "type": "string"
+          },
+          "workflow_name": {
+            "description": "The workflow's name when the run started.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "project_id",
+          "project_slug",
+          "workflow_name",
+          "state",
+          "started_at",
+          "last_activity_at"
+        ],
+        "type": "object"
+      },
+      "OrganizationWorkflowRunsOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "next_cursor": {
+            "description": "Present when there may be older runs: pass it as cursor for the next page. Absent on the last page.",
+            "type": "string"
+          },
+          "runs": {
+            "items": {
+              "$ref": "#/components/schemas/OrganizationWorkflowRun"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "runs"
+        ],
+        "type": "object"
+      },
       "OutputField": {
         "additionalProperties": false,
         "properties": {
@@ -35036,6 +35132,102 @@
         "summary": "Resolve user ids to names",
         "tags": [
           "users"
+        ]
+      }
+    },
+    "/api/v1/workflow-runs": {
+      "get": {
+        "description": "IMM-3304, for the side menu: the top runs of the organization's projects in which the caller holds WorkflowRuns: Read, most recent activity first, without snapshots, inputs or steps (a row's steps come from get-workflow-run when it expands). Each run has its project, workflow name, state, its current step (the newest open one, else the last that ran) with that step's status, started_at and last_activity_at (the later of the run's and the current step's last change). organization (id or slug) is required; project narrows it to one project, state to one state, limit (1 to 200, default 50) bounds it, and cursor (the next_cursor of the last page) pages to older activity. A run of a project the caller may not read runs in is never in the list, and an organization that does not exist, or in which the caller reads no runs, is an empty list. Any signed-in person may call it; every project, organization and install token is refused (403).",
+        "operationId": "list-organization-workflow-runs",
+        "parameters": [
+          {
+            "description": "The organization, by id or slug. One that does not exist, or in which the caller may read no runs, gives an empty list.",
+            "explode": false,
+            "in": "query",
+            "name": "organization",
+            "schema": {
+              "description": "The organization, by id or slug. One that does not exist, or in which the caller may read no runs, gives an empty list.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only the runs of this project of the organization, by id or slug.",
+            "explode": false,
+            "in": "query",
+            "name": "project",
+            "schema": {
+              "description": "Only the runs of this project of the organization, by id or slug.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only the runs in this state.",
+            "explode": false,
+            "in": "query",
+            "name": "state",
+            "schema": {
+              "description": "Only the runs in this state.",
+              "enum": [
+                "pending",
+                "running",
+                "waiting",
+                "finished",
+                "failed",
+                "cancelled"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "At most this many runs, most recent activity first.",
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 50,
+              "description": "At most this many runs, most recent activity first.",
+              "format": "int64",
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "The next_cursor of the previous page: only runs with older activity. An opaque value; 422 if it is not one this API returned.",
+            "explode": false,
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "description": "The next_cursor of the previous page: only runs with older activity. An opaque value; 422 if it is not one this API returned.",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationWorkflowRunsOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List the workflow runs of an organization the caller may read",
+        "tags": [
+          "workflows"
         ]
       }
     },
