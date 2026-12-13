@@ -813,17 +813,17 @@ steps:
     commands:
       - |
         set -eu
-        # Mint the token (stdlib only, so this compiles in seconds). It lives in
-        # an environment variable that only the credential helper reads, so it
-        # is never part of a URL, a remote or the log.
+        # Mint the token (stdlib only, so this compiles in seconds). It stays an
+        # unexported shell variable, handed only to the two git commands that
+        # need it and read only by a credential helper scoped to github.com, so
+        # it is never part of a URL, a remote, the log or another command's env.
         if ! PINS_TOKEN="$$(go run ./cmd/huddle-pins-token)"; then
           echo "bump-prod-pins: could not mint the push token: check the huddle_go_pins_app_* repo secrets, manual events only (docs/deploy-config.md, Deploying prod)" >&2
           exit 1
         fi
-        export PINS_TOKEN
         unset PINS_APP_KEY
-        git config --global credential.helper '!f() { echo username=x-access-token; echo "password=$${PINS_TOKEN}"; }; f'
-        if ! git clone --quiet --branch deploy --single-branch https://github.com/immutable-software/huddle.git /tmp/deploy; then
+        git config --global credential.https://github.com.helper '!f() { echo username=x-access-token; echo "password=$${PINS_TOKEN}"; }; f'
+        if ! PINS_TOKEN="$$PINS_TOKEN" git clone --quiet --branch deploy --single-branch https://github.com/immutable-software/huddle.git /tmp/deploy; then
           echo "bump-prod-pins: could not clone the deploy branch: it must exist and the App must be installed on the repository (docs/deploy-config.md, Deploying prod)" >&2
           exit 1
         fi
@@ -835,5 +835,5 @@ steps:
           exit 0
         fi
         git -c user.name='huddle-go prod pins' -c user.email='noreply@users.noreply.github.com' commit --quiet -m "Pin prod to the charts built from $${CI_COMMIT_SHA}" -m "Woodpecker pipeline $${CI_PIPELINE_NUMBER}."
-        git push origin HEAD:deploy
+        PINS_TOKEN="$$PINS_TOKEN" git push origin HEAD:deploy
         git log --stat -1

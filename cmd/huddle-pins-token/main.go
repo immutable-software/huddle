@@ -47,17 +47,21 @@ func main() {
 }
 
 func run(getenv func(string) string, now time.Time) (string, error) {
-	clientID := getenv("PINS_APP_CLIENT_ID")
-	installation := getenv("PINS_APP_INSTALLATION_ID")
+	// Trim what a pasted secret may carry; the PEM is left as it is.
+	clientID := strings.TrimSpace(getenv("PINS_APP_CLIENT_ID"))
+	installation := strings.TrimSpace(getenv("PINS_APP_INSTALLATION_ID"))
 	keyPEM := getenv("PINS_APP_KEY")
-	repo := getenv("PINS_REPO")
-	for name, v := range map[string]string{
-		"PINS_APP_CLIENT_ID": clientID, "PINS_APP_INSTALLATION_ID": installation,
-		"PINS_APP_KEY": keyPEM, "PINS_REPO": repo,
+	repo := strings.TrimSpace(getenv("PINS_REPO"))
+	for _, v := range []struct{ name, val string }{
+		{"PINS_APP_CLIENT_ID", clientID}, {"PINS_APP_INSTALLATION_ID", installation},
+		{"PINS_APP_KEY", keyPEM}, {"PINS_REPO", repo},
 	} {
-		if strings.TrimSpace(v) == "" {
-			return "", fmt.Errorf("%s is empty or missing", name)
+		if strings.TrimSpace(v.val) == "" {
+			return "", fmt.Errorf("%s is empty or missing", v.name)
 		}
+	}
+	if strings.Trim(installation, "0123456789") != "" {
+		return "", fmt.Errorf("PINS_APP_INSTALLATION_ID %q is not a number", installation)
 	}
 	owner, name, ok := strings.Cut(repo, "/")
 	if !ok || owner == "" || name == "" || strings.Contains(name, "/") {

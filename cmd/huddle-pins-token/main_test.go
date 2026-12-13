@@ -69,11 +69,14 @@ func TestRunRequestsANarrowToken(t *testing.T) {
 		_, _ = w.Write([]byte(`{"token":"ghs_test"}`))
 	}))
 	defer srv.Close()
+	old := apiBase
 	apiBase = srv.URL
+	t.Cleanup(func() { apiBase = old })
 	env := map[string]string{
 		"PINS_APP_CLIENT_ID": "Iv-client", "PINS_APP_INSTALLATION_ID": "42",
 		"PINS_APP_KEY": keyPEM, "PINS_REPO": "immutable-software/huddle",
 	}
+	env["PINS_APP_INSTALLATION_ID"] += "\n" // a pasted secret's newline is trimmed
 	tok, err := run(func(k string) string { return env[k] }, now)
 	if err != nil || tok != "ghs_test" {
 		t.Fatalf("run = %q, %v", tok, err)
@@ -93,6 +96,7 @@ func TestRunRejectsBadInput(t *testing.T) {
 		"bare repo":     {"PINS_REPO", "huddle"},
 		"nested repo":   {"PINS_REPO", "a/b/c"},
 		"missing owner": {"PINS_REPO", "/huddle"},
+		"id not number": {"PINS_APP_INSTALLATION_ID", "42/x"},
 	} {
 		env := map[string]string{}
 		for k, v := range base {
@@ -112,7 +116,9 @@ func TestRunReportsRefusal(t *testing.T) {
 		_, _ = w.Write([]byte(`{"message":"There is at least one repository that does not exist"}`))
 	}))
 	defer srv.Close()
+	old := apiBase
 	apiBase = srv.URL
+	t.Cleanup(func() { apiBase = old })
 	env := map[string]string{
 		"PINS_APP_CLIENT_ID": "Iv-client", "PINS_APP_INSTALLATION_ID": "42",
 		"PINS_APP_KEY": keyPEM, "PINS_REPO": "immutable-software/huddle",
