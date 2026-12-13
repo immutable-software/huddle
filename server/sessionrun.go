@@ -843,6 +843,9 @@ type sessionRun struct {
 	// worktreeOrphan once its stream ended with none from a child that owed
 	// one. Both under mu.
 	worktreeReported, worktreeOrphan bool
+	// endWhy is the clause saying why the cluster evicted or preempted the
+	// harness's pod (IMM-3133), for the dispatch result.
+	endWhy string
 	// parentID is the session that started this one (IMM-2652), empty
 	// for a root. A run's children are the runs in c.active that name it.
 	parentID string
@@ -2312,6 +2315,25 @@ func (r *sessionRun) drive(base context.Context, launcher LabLauncher) string {
 		r.counter.addError(r.scrub.text(text))
 		r.mu.Unlock()
 		r.log.Warn("session harness ran out of memory", zap.String("image", r.spec.Image), zap.Error(e))
+	}
+	r.mu.Lock()
+	resumable := helloed && !r.fatal && !r.userStopped && !r.singleReply
+	byPerson := r.userStopped
+	r.mu.Unlock()
+	if reason, code, why := infraEnd(exitErrOf(sess)); reason != "" && !resumable {
+		// Evicted or preempted and not resumable (IMM-3133): name it for the
+		// parent and the person. A resumable session keeps infra_killed.
+		r.mu.Lock()
+		r.endedLocked(reason)
+		r.endWhy = why
+		text := evictedNoticeText(reason, why)
+		r.counter.addError(r.scrub.text(text))
+		r.noticeLocked(SessionNotice{Code: code, Text: r.scrub.text(text)})
+		r.mu.Unlock()
+	} else if e := exitErrOf(sess); e != nil && helloed && r.parentID != "" && !byPerson && !runtime.IsOutOfMemory(e) && reason == "" {
+		// A dispatched child that ended abnormally says why on its own
+		// session, not only in the parent's result (IMM-3133).
+		r.notice(SessionNotice{Code: NoticeSubagentEnded, Text: r.scrub.text("The sub-agent's harness ended abnormally: " + e.Error() + ".")})
 	}
 	if !helloed && !interrupted {
 		reason := "the harness ended before it said Hello"

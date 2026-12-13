@@ -1015,6 +1015,8 @@ func (r *sessionRun) dispatchOutcome(res *harnessv1.DispatchResult) {
 		res.Text = first.reply
 	case r.endReason == SessionEndOutOfMemory:
 		res.Error = "the sub-agent ran out of memory and was killed, so its work is lost. Your own pod was not affected. Try a smaller task"
+	case r.endReason == SessionEndEvicted || r.endReason == SessionEndPreempted:
+		res.Error = evictedParentText(r.endReason, r.endWhy)
 	case first != nil && first.done && first.turnError != "":
 		// Before userStopped: a single-reply run stops itself once its turn
 		// has completed, failed or not.
