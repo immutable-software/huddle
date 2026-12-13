@@ -187,10 +187,12 @@ describe('inherited servers (IMM-2742)', () => {
 
 describe('the add form', () => {
 	const form = () => screen.getByRole('form', { name: 'Add an MCP server' });
+	const openForm = () => fireEvent.click(screen.getByRole('button', { name: 'Add server...' }));
 
 	it('defaults to OAuth and HTTP', async () => {
 		mount();
 		await row('monarch');
+		await openForm();
 		expect((within(form()).getByLabelText('OAuth') as HTMLInputElement).checked).toBe(true);
 		expect((within(form()).getByLabelText('Transport') as HTMLSelectElement).value).toBe('http');
 	});
@@ -198,6 +200,7 @@ describe('the add form', () => {
 	it('shows the name rule broken as it is typed, tied to the field', async () => {
 		mount();
 		await row('monarch');
+		await openForm();
 		const name = within(form()).getByLabelText('Server name') as HTMLInputElement;
 		expect(name.getAttribute('aria-invalid')).toBeNull();
 		await fireEvent.input(name, { target: { value: 'Bad__name' } });
@@ -218,6 +221,7 @@ describe('the add form', () => {
 	it('shows the address rule, tied to the field', async () => {
 		mount();
 		await row('monarch');
+		await openForm();
 		const url = within(form()).getByLabelText('Server address') as HTMLInputElement;
 		expect(url.getAttribute('aria-invalid')).toBeNull();
 		await fireEvent.input(url, { target: { value: 'http://x.example/mcp' } });
@@ -233,6 +237,7 @@ describe('the add form', () => {
 	it('does not send an invalid form, and says what is missing', async () => {
 		mount();
 		await row('monarch');
+		await openForm();
 		await fireEvent.submit(form());
 		expect(createMock).not.toHaveBeenCalled();
 		expect(screen.getByText('Enter a name.')).toBeTruthy();
@@ -243,6 +248,7 @@ describe('the add form', () => {
 		secretsMock.mockResolvedValue([]);
 		mount();
 		await row('monarch');
+		await openForm();
 		const set = async (label: string, value: string) => fireEvent.input(within(form()).getByLabelText(label), { target: { value } });
 		await fireEvent.click(within(form()).getByLabelText('A secret in a request header'));
 		await set('Server address', 'https://ok.example/mcp');
@@ -268,6 +274,7 @@ describe('the add form', () => {
 	it('reads the project secrets only once header auth is chosen', async () => {
 		mount();
 		await row('monarch');
+		await openForm();
 		expect(secretsMock).not.toHaveBeenCalled();
 		await fireEvent.click(within(form()).getByLabelText('A secret in a request header'));
 		await waitFor(() => expect(secretsMock).toHaveBeenCalledTimes(1));
@@ -276,6 +283,7 @@ describe('the add form', () => {
 	it('adds an OAuth server, clears the form and points at Connect', async () => {
 		mount();
 		await row('monarch');
+		await openForm();
 		await fireEvent.input(within(form()).getByLabelText('Server address'), { target: { value: ' https://notes.example/mcp ' } });
 		await fireEvent.input(within(form()).getByLabelText('Server name'), { target: { value: 'notes' } });
 		await fireEvent.submit(form());
@@ -290,12 +298,15 @@ describe('the add form', () => {
 			})
 		);
 		expect(await screen.findByText('notes added. Connect it to sign in.')).toBeTruthy();
+		await waitFor(() => expect(screen.queryByRole('form', { name: 'Add an MCP server' })).toBeNull());
+		await openForm();
 		expect((within(form()).getByLabelText('Server name') as HTMLInputElement).value).toBe('');
 	});
 
 	it('sends the address and name trimmed', async () => {
 		mount();
 		await row('monarch');
+		await openForm();
 		await fireEvent.input(within(form()).getByLabelText('Server address'), { target: { value: '   https://pad.example/mcp  ' } });
 		await fireEvent.input(within(form()).getByLabelText('Server name'), { target: { value: 'padded' } });
 		await fireEvent.submit(form());
@@ -307,6 +318,7 @@ describe('the add form', () => {
 		createMock.mockRejectedValue(problem(422, 'url host resolves to a private address'));
 		mount();
 		await row('monarch');
+		await openForm();
 		await fireEvent.input(within(form()).getByLabelText('Server address'), { target: { value: 'https://internal.example/mcp' } });
 		await fireEvent.input(within(form()).getByLabelText('Server name'), { target: { value: 'internal' } });
 		await fireEvent.submit(form());
@@ -320,6 +332,7 @@ describe('the add form', () => {
 		secretsMock.mockResolvedValue([{ name: 'MONARCH_KEY' } as never]);
 		mount({ canLinkSecrets: true });
 		await row('monarch');
+		await openForm();
 		await fireEvent.click(within(form()).getByLabelText('A secret in a request header'));
 		await waitFor(() => expect(document.querySelector('#mcp-secret-names option')?.getAttribute('value')).toBe('MONARCH_KEY'));
 		expect(within(form()).getByRole('link', { name: 'Open the Secrets page' }).getAttribute('href')).toBe(projectSectionHref({ slug: 'research', organization_slug: 'acme' }, 'secrets'));
@@ -340,6 +353,7 @@ describe('the add form', () => {
 		secretsMock.mockRejectedValue(new ApiError(403, 'GET x'));
 		mount({ canLinkSecrets: false });
 		await row('monarch');
+		await openForm();
 		await fireEvent.click(within(form()).getByLabelText('A secret in a request header'));
 		expect(within(form()).queryByRole('link')).toBeNull();
 		expect(within(form()).getByLabelText('Project secret')).toBeTruthy();
@@ -892,5 +906,39 @@ describe('ProjectMcpServers heading (IMM-3312)', () => {
 		mount({ heading: false });
 		await screen.findByRole('region', { name: 'MCP servers' });
 		expect(screen.queryByRole('heading', { name: 'MCP servers' })).toBeNull();
+	});
+});
+
+describe('the add form behind a button (IMM-3333)', () => {
+	it('has no opening paragraph, hides the form until Add server..., and puts it above the list', async () => {
+		mount({ showIntro: false });
+		const list = await screen.findByRole('list', { name: 'MCP servers' });
+		expect(screen.queryByText(/Remote MCP servers/)).toBeNull();
+		expect(screen.queryByRole('form', { name: 'Add an MCP server' })).toBeNull();
+		const button = screen.getByRole('button', { name: 'Add server...' });
+		expect(button.getAttribute('aria-expanded')).toBe('false');
+		await fireEvent.click(button);
+		const form = screen.getByRole('form', { name: 'Add an MCP server' });
+		expect(button.getAttribute('aria-expanded')).toBe('true');
+		expect(form.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+		await waitFor(() => expect(document.activeElement).toBe(within(form).getByLabelText('Server address')));
+	});
+
+	it('hides on Cancel and after a successful add, returning focus to the button', async () => {
+		mount();
+		await row('monarch');
+		const button = screen.getByRole('button', { name: 'Add server...' });
+		await fireEvent.click(button);
+		await fireEvent.click(within(screen.getByRole('form', { name: 'Add an MCP server' })).getByRole('button', { name: 'Cancel' }));
+		expect(screen.queryByRole('form', { name: 'Add an MCP server' })).toBeNull();
+		await waitFor(() => expect(document.activeElement).toBe(button));
+
+		await fireEvent.click(button);
+		const form = screen.getByRole('form', { name: 'Add an MCP server' });
+		await fireEvent.input(within(form).getByLabelText('Server address'), { target: { value: 'https://notes.example/mcp' } });
+		await fireEvent.input(within(form).getByLabelText('Server name'), { target: { value: 'notes' } });
+		await fireEvent.submit(form);
+		await waitFor(() => expect(screen.queryByRole('form', { name: 'Add an MCP server' })).toBeNull());
+		await waitFor(() => expect(document.activeElement).toBe(button));
 	});
 });

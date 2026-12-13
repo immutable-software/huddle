@@ -137,6 +137,7 @@
 				callback={mcpCallback}
 				onCallbackHandled={onMcpCallbackHandled}
 				heading={false}
+				showIntro={false}
 			/>
 			{#if canEdit}
 				<PersonalMcpSwitch scope="project" id={project.id} />
@@ -144,7 +145,7 @@
 		{:else if shown === 'skills'}
 			<ProjectSkills projectID={project.id} canManage={canManageSkills} heading={false} />
 		{:else if shown === 'profiles'}
-			<ProjectProfiles projectID={project.id} canManage={canManageProfiles} heading={false} />
+			<ProjectProfiles projectID={project.id} canManage={canManageProfiles} heading={false} showIntro={false} />
 		{:else if shown === 'integrations'}
 			<ProjectIntegrations projectID={project.id} canManage={canManageIntegrations} heading={false} />
 		{:else if shown === 'instructions'}
@@ -156,7 +157,7 @@
 				{/snippet}
 			</ProjectTokens>
 		{:else if shown === 'permissions'}
-			<DefaultPermissionMode scope={{ tier: 'project', id: project.id }} />
+			<DefaultPermissionMode scope={{ tier: 'project', id: project.id }} showIntro={false} />
 			<ProjectPermissionRules projectID={project.id} />
 		{:else if shown === 'secrets'}
 			<ProjectSecrets projectID={project.id} heading={false} />

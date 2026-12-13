@@ -531,7 +531,7 @@ describe('project Profiles tab', () => {
 		listProjectsMock.mockResolvedValue([research]);
 		await openPage('profiles');
 		expect(await within(profilesPanel()).findByRole('checkbox', { name: /Use in this project/ })).toBeTruthy();
-		expect(within(profilesPanel()).getByRole('button', { name: 'Add a profile' })).toBeTruthy();
+		expect(within(profilesPanel()).getByRole('button', { name: 'Add profile...' })).toBeTruthy();
 		expect(within(profilesPanel()).getByRole('button', { name: 'Edit mine' })).toBeTruthy();
 		expect(within(profilesPanel()).getByRole('button', { name: 'Delete mine' })).toBeTruthy();
 	});
@@ -567,7 +567,7 @@ describe('project Integrations tab', () => {
 		listProjectsMock.mockResolvedValue([research]);
 		await openPage('integrations');
 		expect(await within(panel()).findByRole('button', { name: /Unlink/ })).toBeTruthy();
-		expect(within(panel()).getByRole('form', { name: 'Link a resource' })).toBeTruthy();
+		expect(within(panel()).getByRole('button', { name: 'Link a resource...' })).toBeTruthy();
 	});
 });
 
@@ -615,7 +615,7 @@ describe('project MCP servers tab', () => {
 		listProjectsMock.mockResolvedValue([research]);
 		await openPage('mcp');
 		expect(await within(mcpPanel()).findByRole('button', { name: /^Connect/ })).toBeTruthy();
-		expect(within(mcpPanel()).getByRole('form', { name: 'Add an MCP server' })).toBeTruthy();
+		expect(within(mcpPanel()).getByRole('button', { name: 'Add server...' })).toBeTruthy();
 	});
 
 	it('links the Secrets page only to a caller who can open it', async () => {
@@ -626,6 +626,7 @@ describe('project MCP servers tab', () => {
 		] as const) {
 			getMeMock.mockResolvedValue(me);
 			await openPage('mcp');
+			fireEvent.click(await within(mcpPanel()).findByRole('button', { name: 'Add server...' }));
 			const form = await within(mcpPanel()).findByRole('form', { name: 'Add an MCP server' });
 			fireEvent.click(within(form).getByLabelText('A secret in a request header'));
 			await within(form).findByLabelText('Header name');
@@ -676,9 +677,9 @@ describe('project pages without a repeated heading (IMM-3312)', () => {
 	const pages: [string, string, RegExp][] = [
 		['secrets', 'Secrets', /Each secret is an environment variable/],
 		['network', 'Network', /Allow internet access/],
-		['mcp', 'MCP servers', /Remote MCP servers give/],
+		['mcp', 'MCP servers', /^Add server\.\.\.$/],
 		['skills', 'Skills', /A skill is a folder/],
-		['profiles', 'Profiles', /A profile names a sub-agent role/],
+		['profiles', 'Profiles', /No profiles yet/],
 		['integrations', 'Integrations', /The repositories, channels/]
 	];
 
