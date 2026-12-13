@@ -40,6 +40,9 @@ type sessionQueries interface {
 	sessionStore
 	// IMM-2606, sessionparticipants.go.
 	participantQueries
+	// IMM-3321, sessioninvitationmail.go: the inviter's address and the names
+	// of the people invited.
+	GetUsersBySubject(ctx context.Context, subjects []string) ([]sqlc.User, error)
 	// IMM-3301, labels.go.
 	labelQueries
 	// IMM-2581, permissionmode.go.
@@ -227,6 +230,11 @@ type SessionAPI struct {
 	// projectSecrets opens a project's secrets for a launch
 	// (ProjectSecretAPI.LaunchEnv, IMM-2461); nil launches with none.
 	projectSecrets func(ctx context.Context, project pgtype.UUID) (map[string]string, error)
+	// inviteSenders is the organization's email backend for the inviter's
+	// confirmation of an invitation (IMM-3321, HuddleMailSenders), and
+	// publicURL the instance's address for its link; nil senders send none.
+	inviteSenders HuddleMailSenders
+	publicURL     string
 	// instructions composes the agent instructions of a launch, the
 	// organization's and the project's
 	// (ProjectInstructionAPI.LaunchInstructions, IMM-2566); nil launches with

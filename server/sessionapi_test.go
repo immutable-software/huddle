@@ -177,7 +177,9 @@ type memConvDB struct {
 	// orgs are the organizations ListActivity joins (IMM-2153), by id;
 	// activity records each ListActivity's params, and failActivity makes
 	// it fail.
-	orgs          map[pgtype.UUID]sqlc.Organization
+	orgs map[pgtype.UUID]sqlc.Organization
+	// users are the people GetUsersBySubject reads (IMM-3321), by subject.
+	users         map[string]sqlc.User
 	activity      []sqlc.ListActivityParams
 	counted       []sqlc.CountActivityByOrganizationParams
 	liveScoped    []sqlc.ListLiveActivityScopeParams

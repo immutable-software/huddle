@@ -70,3 +70,7 @@ Huddle Mail is a built-in MCP server the API's MCP proxy serves itself ([mcp-ser
 **Audit and notice.** Each attempt writes a `huddle_mail_sends` row (project, organization, session, who started the session, recipients, subject, status `pending`, then `sent`, `failed` or `unknown`, and the backend's message id). Rows outlive a deleted project (`project_id` becomes NULL and `project_name` keeps its name) and a deleted session. A send raises the session notice `mail_sent`, "Email sent to ...".
 
 **Not covered.** Bounces and replies are not read. Bcc does not exist. Two replicas can briefly exceed a rate limit, as above. No test sends real mail: the sender is `mail.Fake`.
+
+## Session invitations: the inviter's confirmation (IMM-3321)
+
+When someone invites people to a session (the Participants tab, or an @mention that invites someone new), the person who made the invitation gets one email, sent through the organization's email backend and not failing the invite: "You invited Bob Brown to <session>" (or "You invited 3 people to <session>", listing them, for one action), with the session's title and link, the project, the organization and the time. Nothing is sent when the organization has no enabled backend, when the inviter has no address, or when the invitation was not stored (a repeat of a live invitation). The invitee is not emailed. The code is `server/sessioninvitationmail.go`, wired in `cmd/huddle-go/wiring.go`.

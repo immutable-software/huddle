@@ -322,9 +322,12 @@ func (a *SessionAPI) InviteParticipant(ctx context.Context, in *InviteParticipan
 	if !a.isProjectMember(ctx, target, row.ProjectID) {
 		return nil, huma.Error422UnprocessableEntity("not a member of the project", &huma.ErrorDetail{Location: "body.user_id", Message: "only members of the session's project can be invited"})
 	}
-	p, err := a.invite(ctx, row, target, s.UserID, pgtype.Int4{})
+	p, created, err := a.invite(ctx, row, target, s.UserID, pgtype.Int4{})
 	if err != nil {
 		return nil, a.internal(ctx, "invite participant", err)
+	}
+	if created {
+		a.confirmInvites(ctx, row, s.UserID, []string{target})
 	}
 	out := &ParticipantOutput{}
 	out.Body.Participant = participantFrom(p)
@@ -332,28 +335,30 @@ func (a *SessionAPI) InviteParticipant(ctx context.Context, in *InviteParticipan
 }
 
 // invite invites target to row, or finds the live row they already hold. It
-// does no authorization.
-func (a *SessionAPI) invite(ctx context.Context, row sqlc.Session, target, by string, messageN pgtype.Int4) (sqlc.SessionParticipant, error) {
+// does no authorization. created is false when the live row was left as it
+// was, so no invitation was made.
+func (a *SessionAPI) invite(ctx context.Context, row sqlc.Session, target, by string, messageN pgtype.Int4) (p sqlc.SessionParticipant, created bool, err error) {
 	auditID, err := newUUID()
 	if err != nil {
-		return sqlc.SessionParticipant{}, err
+		return sqlc.SessionParticipant{}, false, err
 	}
 	defer a.listingChanged(row.ProjectID, target, by)
 	r, err := a.q.InviteSessionParticipant(ctx, sqlc.InviteSessionParticipantParams{
 		SessionID: row.ID, UserID: target, InvitedBy: by, InviteMessageN: messageN, AuditID: auditID, ProjectID: row.ProjectID,
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
-		return a.q.GetSessionParticipant(ctx, sqlc.GetSessionParticipantParams{SessionID: row.ID, UserID: target})
+		p, err = a.q.GetSessionParticipant(ctx, sqlc.GetSessionParticipantParams{SessionID: row.ID, UserID: target})
+		return p, false, err
 	}
 	if err != nil {
-		return sqlc.SessionParticipant{}, err
+		return sqlc.SessionParticipant{}, false, err
 	}
 	a.log.Info("session participant invited",
 		zap.String("scope", logging.ScopeAPI),
 		zap.String("request_id", RequestIDFromContext(ctx)),
 		zap.String("session_id", uuidString(row.ID)),
 		zap.String("by", by), zap.String("user_id", target))
-	return sqlc.SessionParticipant(r), nil
+	return sqlc.SessionParticipant(r), true, nil
 }
 
 // answerInvitation is what join and dismiss share: the caller's own
@@ -612,6 +617,7 @@ func (a *SessionAPI) applyMentions(ctx context.Context, row sqlc.Session, n int,
 	if err := a.q.InsertSessionMentions(ctx, sqlc.InsertSessionMentionsParams{SessionID: row.ID, N: int32(n), UserIds: plan.ids}); err != nil {
 		a.log.Warn("session: record mentions failed", zap.String("session_id", uuidString(row.ID)), zap.Int("n", n), zap.Error(err))
 	}
+	var invited []string
 	for _, id := range plan.ids {
 		// Anyone who has a row, whatever its state, is only recorded: a
 		// person who left or dismissed is not asked again by every later
@@ -623,10 +629,13 @@ func (a *SessionAPI) applyMentions(ctx context.Context, row sqlc.Session, n int,
 			}
 			continue
 		}
-		if _, err := a.invite(ctx, row, id, by, pgtype.Int4{Int32: int32(n), Valid: true}); err != nil {
+		if _, created, err := a.invite(ctx, row, id, by, pgtype.Int4{Int32: int32(n), Valid: true}); err != nil {
 			a.log.Warn("session: invite a mentioned person failed", zap.String("session_id", uuidString(row.ID)), zap.Int("n", n), zap.Error(err))
+		} else if created {
+			invited = append(invited, id)
 		}
 	}
+	a.confirmInvites(ctx, row, by, invited)
 }
 
 // mentionsByMessage is the stored mentions of a session by message n.
