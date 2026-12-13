@@ -44,12 +44,22 @@ func TestOrganizationWorkflowRunsOverPostgres(t *testing.T) {
 	if _, err := q.InsertWorkflow(ctx, sqlc.InsertWorkflowParams{ID: wf, OrganizationID: org, Name: "flow", CreatedBy: testSub}); err != nil {
 		t.Fatal(err)
 	}
+	// The other organization's project needs a workflow of its own
+	// organization: InsertWorkflowRun refuses a cross-organization pair.
+	wfOther := newID()
+	if _, err := q.InsertWorkflow(ctx, sqlc.InsertWorkflowParams{ID: wfOther, OrganizationID: otherOrg, Name: "flow", CreatedBy: testSub}); err != nil {
+		t.Fatal(err)
+	}
 	// mkRun stores a run with the times and status given. A final run needs
 	// finished_at (workflow_runs_final_check), so the helper sets it with the
 	// status.
 	mkRun := func(project pgtype.UUID, status, created, updated string) pgtype.UUID {
 		id := newID()
-		if _, err := q.InsertWorkflowRun(ctx, sqlc.InsertWorkflowRunParams{ID: id, ProjectID: project, WorkflowID: wf, Inputs: []byte(`{}`), Snapshot: []byte(`{}`), StartedBy: testSub}); err != nil {
+		w := wf
+		if project == foreign {
+			w = wfOther
+		}
+		if _, err := q.InsertWorkflowRun(ctx, sqlc.InsertWorkflowRunParams{ID: id, ProjectID: project, WorkflowID: w, Inputs: []byte(`{}`), Snapshot: []byte(`{}`), StartedBy: testSub}); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := pool.Exec(ctx, `UPDATE workflow_runs SET status = $2, created_at = $3::timestamptz, updated_at = $4::timestamptz,
