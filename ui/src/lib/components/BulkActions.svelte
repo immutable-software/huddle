@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { onDestroy, tick } from 'svelte';
 	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
+	import LabelsDialog from '$lib/components/LabelsDialog.svelte';
+	import type { SessionLabels } from '$lib/sessionLabels.svelte';
 	import { BULK_ACTIONS, runBulk, SUB_SESSIONS_UNKNOWN, sessions as plural, summarize, type BulkAction, type BulkPermissions, type BulkRow, type RowOutcome } from '$lib/bulkActions';
 
 	/**
@@ -14,10 +16,13 @@
 	let {
 		rows,
 		perms,
+		labels,
 		onfinished
 	}: {
 		rows: BulkRow[];
 		perms: BulkPermissions;
+		/** The labels store (IMM-3302): with it, the menu offers Add label, over the selected sessions of one project. */
+		labels?: SessionLabels;
 		/** After a run, with each row's outcome: the page clears the rows that were done and reads the listing again. */
 		onfinished?: (outcomes: RowOutcome[]) => void;
 	} = $props();
@@ -43,6 +48,19 @@
 
 	const items = () => [...(menu?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])];
 	const busy = $derived(running !== null);
+
+	// Add label (IMM-3302): the picker lists one project's labels, so the selection must be of one project; the sessions the
+	// caller may not label are left out, and with none the item is not offered at all.
+	const labelable = $derived(rows.filter((r) => perms.canLabel?.(r.project.id, r.organization.id)));
+	const labelProjects = $derived([...new Set(labelable.map((r) => r.project.id))]);
+	const canAddLabel = $derived(!!labels && !!perms.canLabel && labelable.length > 0);
+	const labelReason = $derived(labelProjects.length > 1 ? `Select sessions of one project to add a label (these are of ${labelProjects.length}).` : '');
+	let labelling = $state(false);
+	function addLabel() {
+		close(false);
+		if (labelReason) return;
+		labelling = true;
+	}
 
 	async function show(focus: 'first' | 'last' | null) {
 		if (busy || rows.length === 0) return;
@@ -165,9 +183,16 @@
 				{#each BULK_ACTIONS as a (a.id)}
 					<button type="button" role="menuitem" class="item" class:danger={a.destructive} tabindex="-1" onclick={() => choose(a)}>{a.label}</button>
 				{/each}
+				{#if canAddLabel}
+					<button type="button" role="menuitem" class="item" data-testid="bulk-add-label" tabindex="-1" aria-disabled={labelReason ? 'true' : undefined} title={labelReason || undefined} onclick={addLabel}>Add label{#if labelReason}<span class="why"> (one project at a time)</span>{/if}</button>
+				{/if}
 			</div>
 		{/if}
 	</span>
+
+	{#if labelling && labels}
+		<LabelsDialog store={labels} rows={labelable} projectID={labelProjects[0]} projectName={labelable[0]?.project.name} bulk canManage onclose={() => { labelling = false; button?.focus(); }} />
+	{/if}
 
 	{#if asking}
 		<ConfirmDialog
@@ -254,6 +279,15 @@
 		font: inherit;
 		text-align: left;
 		cursor: pointer;
+	}
+
+	.item[aria-disabled='true'] {
+		color: var(--ink-dim);
+		cursor: not-allowed;
+	}
+
+	.why {
+		font-size: var(--text-s);
 	}
 
 	.item:hover,

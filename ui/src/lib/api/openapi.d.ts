@@ -5947,6 +5947,8 @@ export interface components {
             image_id?: string;
             /** @description The name of that image in the catalog (IMM-2495): the stock image's name when image_id is absent. Absent when the image has since been deleted from the catalog (the conversation keeps running it, and image_id is still given). */
             image_name?: string;
+            /** @description IMM-3302. The project's labels on the session, by name (ignoring case), as on the project listing. Absent when the session has none. */
+            labels?: components["schemas"]["SessionLabel"][];
             /** @description IMM-3303. The text of the last message a person sent in the session, as on the session read. */
             last_message?: string;
             /** @description With last_turn_failed, why that turn failed: its stored error, redacted when it was stored, at most 500 characters. Absent when the turn recorded none. */

@@ -18,6 +18,8 @@
 	import DeleteQueued from '$lib/components/DeleteQueued.svelte';
 	import SharedGlyph from '$lib/components/SharedGlyph.svelte';
 	import RowChips from '$lib/components/RowChips.svelte';
+	import LabelsDialog from '$lib/components/LabelsDialog.svelte';
+	import type { SessionLabels } from '$lib/sessionLabels.svelte';
 	import SessionRow from '$lib/components/SessionRow.svelte';
 	import StateIcon from '$lib/components/StateIcon.svelte';
 	import { DEFAULT_ROW_FIELDS, type RowField } from '$lib/sessionViewOptions.svelte';
@@ -53,6 +55,8 @@
 		fields = DEFAULT_ROW_FIELDS,
 		groupDate = false,
 		pinned,
+		labels,
+		canLabel,
 		selection,
 		reasonFor,
 		empty = 'No active sessions.',
@@ -93,6 +97,10 @@
 		groupDate?: boolean;
 		/** Whether the caller pinned a row (the Activity listing's `pinned`). A pinned row goes to a PINNED group on top, grouped by date or not (IMM-3300). */
 		pinned?: (r: DashboardSession) => boolean;
+		/** The labels store (IMM-3302): the chips of each row, and the Labels... action. */
+		labels?: SessionLabels;
+		/** Whether the caller may label the sessions of a project: offers Labels... on a row. */
+		canLabel?: (projectID: string, organizationID: string) => boolean;
 		/** Select items (IMM-2943): when `selection.on`, each row has a checkbox and a click on the row ticks it instead of opening it. */
 		selection?: SessionSelection;
 		/** Why a row cannot be acted on (its checkbox is off), or null. */
@@ -213,6 +221,8 @@
 	let busy = $state(false);
 	let failure = $state('');
 	let renameInput = $state<HTMLInputElement>();
+	// The row whose Labels... picker is open (IMM-3302).
+	let labelling = $state<DashboardSession | null>(null);
 
 	function rowActions(r: DashboardSession): RowAction[] {
 		const out: RowAction[] = [
@@ -222,6 +232,7 @@
 		];
 		if (stoppable(r.status, false) && canStop?.(r.project.id, r.organization.id)) out.push({ id: 'stop', label: 'Stop', icon: ROW_ICONS.stop, toolbar: true, run: () => void ask('stop', r) });
 		if (canDelete?.(r.project.id, r.organization.id)) out.push({ id: 'delete', label: 'Delete', icon: ROW_ICONS.delete, danger: true, toolbar: true, run: () => void ask('delete', r) });
+		if (labels && canLabel?.(r.project.id, r.organization.id)) out.push({ id: 'labels', label: 'Labels...', run: () => void (labelling = r) });
 		out.push({ id: 'copy-link', label: 'Copy link', run: () => void navigator.clipboard?.writeText(new URL(hrefOf(r.id), window.location.href).href).catch(() => {}) });
 		if (r.status === 'failed' || r.status === 'interrupted') out.push({ id: 'dismiss', label: 'Dismiss', run: () => void dismiss(r) });
 		return out;
@@ -380,7 +391,7 @@
 					{/if}
 				{/snippet}
 				{#snippet chips()}
-					<RowChips offset pr={r.pull_request} {branch} issue={r.linked_issue ? { key: r.linked_issue.key, url: r.linked_issue.url ?? '' } : null} labels={(r as { labels?: { name: string; color?: string }[] }).labels ?? []} />
+					<RowChips offset pr={r.pull_request} {branch} issue={r.linked_issue ? { key: r.linked_issue.key, url: r.linked_issue.url ?? '' } : null} labels={labels ? labels.labelsOf(r) : (r.labels ?? [])} />
 				{/snippet}
 				{#snippet trailing()}
 					{#if isPinnedRow(r)}<span class="pinmark" role="img" aria-label="Pinned" data-testid="row-pinned"><svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true" focusable="false"><path d={ROW_ICONS.pin} /></svg></span>{/if}
@@ -451,6 +462,11 @@
 	{/if}
 	{#if capped}<p class="dim" data-testid="sessions-capped">Showing the latest {PANE_OPEN}</p>{/if}
 </div>
+
+{#if labelling && labels}
+	{@const rowID = labelling.id}
+	<LabelsDialog store={labels} rows={[labelling]} projectID={labelling.project.id} projectName={labelling.project.name} canManage restoreFocus={() => list?.querySelector<HTMLElement>(`li[data-id="${rowID}"] [data-acc-item]`)} onclose={() => (labelling = null)} />
+{/if}
 
 {#if pending}
 	{@const name = pending.row.title || 'Untitled'}

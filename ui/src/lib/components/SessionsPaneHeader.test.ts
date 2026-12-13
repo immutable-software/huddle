@@ -3,12 +3,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { ApiError } from '$lib/api';
 import { goto } from '$app/navigation';
+import { page } from '$app/state';
 import { parseListFilters } from '$lib/sessionFilters';
 import { SessionSelection } from '$lib/sessionSelection.svelte';
 import { sessionViewOptions } from '$lib/sessionViewOptions.svelte';
 import { newSessionAsk } from '$lib/sessionsStore.svelte';
 import { workflowRunsRegistry } from '$lib/api/workflowRuns';
 import SessionsPaneHeader from './SessionsPaneHeader.svelte';
+import { SessionLabels } from '$lib/sessionLabels.svelte';
+import { fakeLabelsApi } from '$lib/testing/labelsFixtures';
 
 // The + button of the sessions pane (IMM-3172): a menu with New session and Run workflow for a person who may run
 // workflows in some project, the plain New session link for everyone else.
@@ -196,5 +199,55 @@ describe('the header row', () => {
 		await fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Group by date' }));
 		expect(sessionViewOptions.groupByDate()).toBe(false);
 		sessionViewOptions.reset();
+	});
+});
+
+// IMM-3302: the label filter lives under the Filter button, with the other filters, in the address.
+describe('the label filter', () => {
+	afterEach(() => {
+		(page as { url: URL }).url = new URL('https://huddle.test/');
+	});
+	const rows = [
+		{ id: 'a', project: { id: 'p-1', name: 'Web', slug: 'web' }, organization: { id: 'o-1', name: 'Acme', slug: 'acme' } },
+		{ id: 'b', project: { id: 'p-2', name: 'Site', slug: 'site' }, organization: { id: 'o-1', name: 'Acme', slug: 'acme' } }
+	];
+	const labelsOf = async (projects: Record<string, { id: string; name: string; color: string }[]>) => {
+		const store = new SessionLabels({
+			api: fakeLabelsApi({ list: vi.fn(async (p: string) => (projects[p] ?? []).map((l) => ({ ...l, project_id: p }))) })
+		});
+		await store.sync(rows as never);
+		return store;
+	};
+	const bug = { id: 'l-1', name: 'bug', color: 'red' };
+	const idea = { id: 'l-2', name: 'idea', color: 'blue' };
+
+	it('is under the Filter button, listing the labels of the visible projects with their project when several have some', async () => {
+		const labels = await labelsOf({ 'p-1': [bug], 'p-2': [idea], 'p-9': [{ id: 'l-9', name: 'elsewhere', color: 'gray' }] });
+		show({ rows, labels });
+		expect(screen.queryByTestId('label-filter')).toBeNull();
+		await fireEvent.click(screen.getByRole('button', { name: 'Filters' }));
+		const group = within(screen.getByTestId('label-filter'));
+		expect(group.getAllByRole('checkbox').map((c) => c.parentElement?.textContent?.trim())).toEqual(['bug Web', 'idea Site']);
+	});
+
+	it('writes the ticked labels to the address, and shows them ticked and counted from it', async () => {
+		const labels = await labelsOf({ 'p-1': [bug], 'p-2': [idea] });
+		const view = show({ rows, labels });
+		await fireEvent.click(screen.getByRole('button', { name: 'Filters' }));
+		await fireEvent.click(screen.getByRole('checkbox', { name: /bug/ }));
+		expect(goto).toHaveBeenCalledWith('/?label=l-1', expect.anything());
+		(page as { url: URL }).url = new URL('https://huddle.test/?label=l-1');
+		await view.rerender({ filters: parseListFilters(new URLSearchParams('label=l-1')) } as never);
+		expect((screen.getByRole('checkbox', { name: /bug/ }) as HTMLInputElement).checked).toBe(true);
+		expect(screen.getByRole('button', { name: 'Filters, 1 active' })).toBeTruthy();
+		await fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+		expect(goto).toHaveBeenLastCalledWith('/', expect.anything());
+		(page as { url: URL }).url = new URL('https://huddle.test/');
+	});
+
+	it('is not there when no listed project has a label', async () => {
+		show({ rows, labels: await labelsOf({}) });
+		await fireEvent.click(screen.getByRole('button', { name: 'Filters' }));
+		expect(screen.queryByTestId('label-filter')).toBeNull();
 	});
 });
