@@ -6,21 +6,21 @@
  * `form` tabs are panes of the one ProjectForm (a single Save, one PATCH of
  * name and allowed_providers); `own` tabs hold sections that save themselves;
  * `member` tabs save themselves too and show to every member, read-only for
- * those without write (Images, IMM-2484; MCP servers, IMM-2677; Skills, IMM-2880; Profiles, IMM-2894; Kubernetes, IMM-2964; Integrations, IMM-2999).
+ * those without write (Images, IMM-2484; MCP servers, IMM-2677; Skills, IMM-2880; Profiles, IMM-2894; Integrations, IMM-2999).
+ * Since IMM-3310 each is a page of its own under /projects/<slug>/ (projectMenu.ts), not a tab: the Default model
+ * section lives in Providers, and the Kubernetes page is gone from the UI (the API stays).
  */
 export type SettingsTab = { key: string; label: string; marked?: boolean };
 
 export const PROJECT_SETTINGS_TABS = [
 	{ key: 'general', label: 'General', kind: 'form' },
 	{ key: 'providers', label: 'Providers', kind: 'form' },
-	{ key: 'default', label: 'Default model', kind: 'own' },
 	{ key: 'instructions', label: 'Instructions', kind: 'own' },
 	{ key: 'images', label: 'Images', kind: 'member' },
 	{ key: 'tokens', label: 'Tokens', kind: 'own' },
 	{ key: 'permissions', label: 'Permissions', kind: 'own' },
 	{ key: 'secrets', label: 'Secrets', kind: 'own' },
 	{ key: 'network', label: 'Network', kind: 'own' },
-	{ key: 'kubernetes', label: 'Kubernetes', kind: 'member' },
 	{ key: 'mcp', label: 'MCP servers', kind: 'member' },
 	{ key: 'skills', label: 'Skills', kind: 'member' },
 	{ key: 'profiles', label: 'Profiles', kind: 'member' },

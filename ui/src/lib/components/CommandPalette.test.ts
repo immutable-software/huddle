@@ -138,7 +138,7 @@ describe('the Go to palette (IMM-2800)', () => {
 		const { onclose } = mount();
 		await fireEvent.click(await screen.findByRole('option', { name: /Beta/ }));
 		expect(orgSelection.selectedID).toBe('o-2');
-		expect(goto).toHaveBeenCalledWith('/projects/beta?org=bolt', { noScroll: true });
+		expect(goto).toHaveBeenCalledWith('/projects/beta/sessions?org=bolt', { noScroll: true });
 		expect(onclose).toHaveBeenCalledWith(false);
 	});
 
@@ -365,7 +365,7 @@ describe('the page list in the switcher (IMM-2942)', () => {
 		expect(names(dialog)).toEqual(['Beta']);
 		await fireEvent.keyDown(screen.getByRole('combobox'), { key: 'Enter' });
 		expect(orgSelection.selectedID).toBe('o-2');
-		expect(goto).toHaveBeenCalledWith('/projects/beta?org=bolt', { noScroll: true });
+		expect(goto).toHaveBeenCalledWith('/projects/beta/sessions?org=bolt', { noScroll: true });
 	});
 
 	it('moves with ArrowDown and opens that row with Enter', async () => {

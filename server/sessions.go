@@ -73,6 +73,8 @@ type sessionQueries interface {
 	ListSessionParentLinks(ctx context.Context, ids []pgtype.UUID) ([]sqlc.ListSessionParentLinksRow, error)
 	// IMM-2952, sessionbranch.go: the branch of each session of a page.
 	ListSessionBranches(ctx context.Context, ids []pgtype.UUID) ([]sqlc.ListSessionBranchesRow, error)
+	// IMM-3303, sessionrowdata.go: the last message and the participants of each session of a page.
+	ListSessionRowData(ctx context.Context, ids []pgtype.UUID) ([]sqlc.ListSessionRowDataRow, error)
 	// IMM-2954, sessionpullrequest.go: the pull request to show for each session of a page.
 	ListSessionPullRequests(ctx context.Context, ids []pgtype.UUID) ([]sqlc.ListSessionPullRequestsRow, error)
 	// IMM-3173, sessionworkflowrun.go: the workflow run each session of a page is a step of.
@@ -161,6 +163,8 @@ type sessionQueries interface {
 	PinSession(ctx context.Context, arg sqlc.PinSessionParams) error
 	UnpinSession(ctx context.Context, arg sqlc.UnpinSessionParams) error
 	ListPinnedSessionIDs(ctx context.Context, arg sqlc.ListPinnedSessionIDsParams) ([]pgtype.UUID, error)
+	// IMM-3300, the Activity listing's pins on its workflow runs (activity.go).
+	ListPinnedWorkflowRunIDs(ctx context.Context, arg sqlc.ListPinnedWorkflowRunIDsParams) ([]pgtype.UUID, error)
 	// IMM-2747.
 	// IMM-2749, personalmcpswitches.go.
 	GetProjectPersonalMCPSwitches(ctx context.Context, projectID pgtype.UUID) (sqlc.GetProjectPersonalMCPSwitchesRow, error)
@@ -1745,6 +1749,9 @@ func (a *SessionAPI) List(ctx context.Context, in *ListSessionsInput) (*ListConv
 	if err := a.fillLabels(ctx, out.Body.Sessions); err != nil {
 		return nil, err
 	}
+	if err := a.fillRowData(ctx, out.Body.Sessions); err != nil {
+		return nil, err
+	}
 	dismissed, err := a.dismissedIDs(ctx, out.Body.Sessions)
 	if err != nil {
 		return nil, a.internal(ctx, "read dismissals", err)
@@ -1918,6 +1925,11 @@ func (a *SessionAPI) detailMessages(ctx context.Context, row sqlc.Session, since
 		return nil, err
 	}
 	out.Body.Conversation.Branch = branches[out.Body.Conversation.ID]
+	rowOne := []Conversation{out.Body.Conversation}
+	if err := a.fillRowData(ctx, rowOne); err != nil {
+		return nil, err
+	}
+	out.Body.Conversation.LastMessage, out.Body.Conversation.LinkedIssue, out.Body.Conversation.ParticipantIDs = rowOne[0].LastMessage, rowOne[0].LinkedIssue, rowOne[0].ParticipantIDs
 	prs, err := a.pullRequestsOf(ctx, []pgtype.UUID{row.ID})
 	if err != nil {
 		return nil, err
@@ -3254,6 +3266,10 @@ type Conversation struct {
 	// IMM-2954.
 	WorkflowRun *SessionWorkflowRun `json:"workflow_run,omitempty" required:"false" doc:"IMM-3173. Present on the project listing only, for a session that is a step of a workflow run, and only when the caller holds WorkflowRuns: Read in the project; absent otherwise, so a caller who cannot read runs sees an ordinary session."`
 	PullRequest *SessionPullRequest `json:"pull_request,omitempty" required:"false" doc:"IMM-2954. The GitHub pull request for the session: the one its agent reported (the URL of a tool's output, for a repository the project links) or else the open one whose head branch is the session's branch in a linked repository. Its state arrives by webhook from the Huddle GitHub App, so it is only as fresh as the last delivery and is absent for a repository that is not linked or a pull request opened before it was. The same value on the project listing, the session read and the Activity listing."`
+	// IMM-3303.
+	LastMessage    string        `json:"last_message,omitempty" required:"false" doc:"IMM-3303. The text of the last message a person sent in the session (a sub-agent's result card is not one), its whitespace collapsed to single spaces and cut to 200 characters. Absent when no person has sent one. On the project listing and the session read, and the Activity listing."`
+	LinkedIssue    *SessionIssue `json:"linked_issue,omitempty" required:"false" doc:"IMM-3303. The issue the session is for, derived from its branch: the first path segment after the type prefix starts with a key (fix/imm-1234-slug is IMM-1234). Absent when the branch names none. On the project listing and the session read, and the Activity listing."`
+	ParticipantIDs []string      `json:"participant_ids,omitempty" required:"false" nullable:"false" doc:"IMM-3303. The ids of the people who joined the session, its owner first and then in the order they joined, at most 5 (participant_count says how many there are in all). Absent when the starter is the only one (created_by says who), and for a session a project token started, which has no owner row. On the project listing and the session read, and the Activity listing."`
 	// IMM-3301.
 	Labels []SessionLabel `json:"labels,omitempty" required:"false" nullable:"false" doc:"IMM-3301. The project's labels on the session, by name (ignoring case). On the project listing only, and absent when the session has none."`
 	// IMM-2483.

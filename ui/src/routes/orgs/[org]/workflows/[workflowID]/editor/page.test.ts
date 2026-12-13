@@ -2592,7 +2592,7 @@ describe('workflow editor page: Run and Stop (IMM-3212)', () => {
 		const line = screen.getByTestId('editor-run-bar');
 		expect(line.textContent).toContain('Run pending');
 		expect(line.textContent).toContain('in Research');
-		expect(within(line).getByRole('link', { name: 'Open run' }).getAttribute('href')).toMatch(/^\/projects\/research\?tab=workflows&run=[0-9a-f-]+&org=acme$/);
+		expect(within(line).getByRole('link', { name: 'Open run' }).getAttribute('href')).toMatch(/^\/projects\/research\/workflows\?run=[0-9a-f-]+&org=acme$/);
 	});
 
 	it('holds Run, saying why, when no project qualifies', async () => {

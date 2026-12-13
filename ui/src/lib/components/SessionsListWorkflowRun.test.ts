@@ -20,6 +20,7 @@ const run = (id: string, o: Partial<OrganizationWorkflowRun> = {}): Organization
 	step_status: 'running',
 	started_at: '2026-12-13T10:00:00Z',
 	last_activity_at: '2026-12-13T10:30:00Z',
+	pinned: false,
 	...o
 });
 const detail = (): WorkflowRunDetail =>
@@ -90,7 +91,7 @@ describe('workflow runs in the sessions list (IMM-3309)', () => {
 	it('opens the run in the main view from the > link, with its organization', () => {
 		render(SessionsList, props([]));
 		const open = screen.getByRole('link', { name: 'Open run Issue flow' });
-		expect(open.getAttribute('href')).toBe('/projects/app?tab=workflows&run=run-1&org=acme');
+		expect(open.getAttribute('href')).toBe('/projects/app/workflows?run=run-1&org=acme');
 	});
 
 	it('expands on a row click, loads the steps once, lists them in order and links a step with a session', async () => {

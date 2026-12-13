@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount, tick } from 'svelte';
+	import { onMount, tick, untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { sessionHref, sessionState, sessionStateText, type DashboardSession } from '$lib/sessions';
 	import { followLink } from '$lib/menuAccordion';
@@ -8,7 +8,7 @@
 	import { userDirectory } from '$lib/userDirectory.svelte';
 	import { MenuButton } from '$lib/menuButton.svelte';
 	import type { SessionsController } from '$lib/sessionsController.svelte';
-	import { createApiClient, deleteSession, dismissSession, renameSession, stopSession, problemText, type SessionInvitation } from '$lib/api';
+	import { createApiClient, deleteSession, dismissSession, renameSession, setSessionPinned, setWorkflowRunPinned, stopSession, problemText, type SessionInvitation } from '$lib/api';
 	import { dropSessionDrafts } from '$lib/drafts';
 	import { stoppable } from '$lib/components/sessions/sessionState';
 	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
@@ -91,7 +91,7 @@
 		fields?: readonly RowField[];
 		/** Group the rows under TODAY, YESTERDAY, PREVIOUS 7 DAYS and OLDER by last activity (IMM-3130, the view option). */
 		groupDate?: boolean;
-		/** A pinned row goes to a PINNED group on top when the rows are grouped by date (IMM-3300 gives the pins). */
+		/** Whether the caller pinned a row (the Activity listing's `pinned`). A pinned row goes to a PINNED group on top, grouped by date or not (IMM-3300). */
 		pinned?: (r: DashboardSession) => boolean;
 		/** Select items (IMM-2943): when `selection.on`, each row has a checkbox and a click on the row ticks it instead of opening it. */
 		selection?: SessionSelection;
@@ -158,17 +158,46 @@
 	const picking = $derived(!!selection?.on);
 	// A workflow run is one row among the sessions, its step sessions its steps when it expands (IMM-3309).
 	const entries = $derived(mergeRuns(rows, loadRun ? runs : []));
-	// Grouped by date (IMM-3130): a run by its last activity, a session by its own; pinned as the row or run says.
+	// Grouped by date (IMM-3130): a run by its last activity, a session by its own.
 	const activityOf = (e: ListEntry<DashboardSession>) => Date.parse(e.kind === 'run' ? e.run.last_activity_at : e.row.updated_at);
+	// The pins (IMM-3300). A pin or unpin this list made shows at once, keyed `s:<session>` or `r:<run>`, until the rows
+	// say the same (see below).
+	let pinOverride = $state<Record<string, boolean>>({});
+	let pinNote = $state('');
+	const isPinnedRow = (r: DashboardSession) => pinOverride[`s:${r.id}`] ?? (pinned?.(r) ?? false);
+	const isPinnedRun = (run: OrganizationWorkflowRun) => pinOverride[`r:${run.run_id}`] ?? (run.pinned ?? false);
+	const entryPinned = (e: ListEntry<DashboardSession>) => (e.kind === 'run' ? isPinnedRun(e.run) : isPinnedRow(e.row));
 	const dated = $derived(
 		groupDate
 			? groupByDate(entries, {
 					now,
 					at: (e) => activityOf(e),
-					pinned: (e) => (e.kind === 'run' ? !!(e.run as { pinned?: boolean }).pinned : (pinned?.(e.row) ?? false))
+					pinned: entryPinned
 				})
 			: []
 	);
+	// Ungrouped, the pinned entries go to a PINNED group on top and the rest keep their order.
+	const pinnedTop = $derived(groupDate ? [] : entries.filter(entryPinned));
+	const unpinnedRest = $derived(groupDate ? [] : entries.filter((e) => !entryPinned(e)));
+	// A pin this list made is dropped once the rows agree with it: the page reads the list again after a pin.
+	$effect(() => {
+		void rows;
+		untrack(() => {
+			for (const key of Object.keys(pinOverride)) {
+				const want = pinOverride[key];
+				const agrees = key.startsWith('s:')
+					? (() => {
+							const r = rows.find((x) => `s:${x.id}` === key);
+							return !r || !!pinned?.(r) === want;
+						})()
+					: (() => {
+							const r = rows.find((x) => x.workflow_run && `r:${x.workflow_run.run_id}` === key);
+							return !r || !!r.workflow_run?.pinned === want;
+						})();
+				if (agrees) delete pinOverride[key];
+			}
+		});
+	});
 	// Projects with a queued session among the rows, once each, where the caller may delete (IMM-2449).
 	const queuedIn = $derived.by(() => {
 		const seen = new Map<string, { id: string; name: string; org: string }>();
@@ -188,13 +217,54 @@
 	function rowActions(r: DashboardSession): RowAction[] {
 		const out: RowAction[] = [
 			{ id: 'open', label: 'Open in new tab', icon: ROW_ICONS.open, toolbar: true, run: () => void window.open(hrefOf(r.id), '_blank', 'noopener,noreferrer') },
-			{ id: 'rename', label: 'Rename', icon: ROW_ICONS.rename, toolbar: true, run: () => void ask('rename', r) }
+			{ id: 'rename', label: 'Rename', icon: ROW_ICONS.rename, toolbar: true, run: () => void ask('rename', r) },
+			pinAction(r)
 		];
 		if (stoppable(r.status, false) && canStop?.(r.project.id, r.organization.id)) out.push({ id: 'stop', label: 'Stop', icon: ROW_ICONS.stop, toolbar: true, run: () => void ask('stop', r) });
 		if (canDelete?.(r.project.id, r.organization.id)) out.push({ id: 'delete', label: 'Delete', icon: ROW_ICONS.delete, danger: true, toolbar: true, run: () => void ask('delete', r) });
 		out.push({ id: 'copy-link', label: 'Copy link', run: () => void navigator.clipboard?.writeText(new URL(hrefOf(r.id), window.location.href).href).catch(() => {}) });
 		if (r.status === 'failed' || r.status === 'interrupted') out.push({ id: 'dismiss', label: 'Dismiss', run: () => void dismiss(r) });
 		return out;
+	}
+	/** Pin or Unpin a session (IMM-3300): the toolbar and the menu show it, the label says what a press does. */
+	function pinAction(r: DashboardSession): RowAction {
+		const on = isPinnedRow(r);
+		return {
+			id: 'pin',
+			label: on ? 'Unpin' : 'Pin',
+			icon: ROW_ICONS.pin,
+			toolbar: true,
+			run: () => togglePin(`s:${r.id}`, !on, (client) => setSessionPinned(client, r.project.id, r.id, !on))
+		};
+	}
+	/** Pin or Unpin a workflow run (IMM-3300), the run's line's actions. */
+	function runActions(run: OrganizationWorkflowRun): RowAction[] {
+		const on = isPinnedRun(run);
+		return [
+			{
+				id: 'pin',
+				label: on ? 'Unpin' : 'Pin',
+				icon: ROW_ICONS.pin,
+				toolbar: true,
+				run: () => togglePin(`r:${run.run_id}`, !on, (client) => setWorkflowRunPinned(client, run.project_id, run.run_id, !on))
+			}
+		];
+	}
+	/**
+	 * Shows the pin at once, calls the server and reads the list again (onchanged). A refusal or a lost connection puts the
+	 * row back as it was and says so above the list.
+	 */
+	async function togglePin(key: string, want: boolean, call: (client: ReturnType<typeof createApiClient>) => Promise<void>) {
+		pinNote = '';
+		pinOverride[key] = want;
+		try {
+			await call(createApiClient());
+			onchanged?.();
+		} catch (e) {
+			delete pinOverride[key];
+			const why = (e as { problem?: unknown })?.problem ? problemText((e as { problem: never }).problem) || 'It did not work; try again.' : 'Could not reach the server.';
+			pinNote = `Could not ${want ? 'pin' : 'unpin'} that. ${why}`;
+		}
 	}
 	async function dismiss(r: DashboardSession) {
 		try {
@@ -258,6 +328,7 @@
 <div class="acc" bind:this={list} onkeydown={keys.onMenuKey} role="presentation">
 	{#if error}<p class="error" role="alert">{error}</p>{/if}
 	{#if notice}<p class="dim" role="status" data-testid="sessions-notice">{notice}</p>{/if}
+	{#if pinNote}<p class="error" role="alert" data-testid="pin-error">{pinNote}</p>{/if}
 	{#if invites.length > 0}
 		<h3 class="head" id="{uid}-invites">Invitations <span class="count">{invites.length}</span></h3>
 		<ul class="rows" aria-labelledby="{uid}-invites">
@@ -309,9 +380,10 @@
 					{/if}
 				{/snippet}
 				{#snippet chips()}
-					<RowChips offset pr={r.pull_request} {branch} labels={(r as { labels?: { name: string; color?: string }[] }).labels ?? []} />
+					<RowChips offset pr={r.pull_request} {branch} issue={r.linked_issue ? { key: r.linked_issue.key, url: r.linked_issue.url ?? '' } : null} labels={(r as { labels?: { name: string; color?: string }[] }).labels ?? []} />
 				{/snippet}
 				{#snippet trailing()}
+					{#if isPinnedRow(r)}<span class="pinmark" role="img" aria-label="Pinned" data-testid="row-pinned"><svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true" focusable="false"><path d={ROW_ICONS.pin} /></svg></span>{/if}
 					<span class="when" data-testid="row-time">{formatSince(r.updated_at, now)}</span>
 					<SharedGlyph count={r.participant_count} />
 				{/snippet}
@@ -331,7 +403,11 @@
 		{#each items as e (e.kind === 'run' ? `run-${e.run.run_id}` : e.row.id)}
 			{#if e.kind === 'run'}
 				<li class="run" data-run={e.run.run_id}>
-					<WorkflowRunEntry run={e.run} organizationSlug={runOrganization} loadRun={loadRun!} sessionHrefOf={hrefOf} />
+					<RowMenu actions={runActions(e.run)} label={e.run.workflow_name}>
+						<WorkflowRunEntry run={e.run} organizationSlug={runOrganization} loadRun={loadRun!} sessionHrefOf={hrefOf} pinned={isPinnedRun(e.run)}>
+							{#snippet actions()}<RowActions actions={runActions(e.run)} label={e.run.workflow_name} />{/snippet}
+						</WorkflowRunEntry>
+					</RowMenu>
 				</li>
 			{:else}
 				{@render sessionRow(e.row)}
@@ -352,6 +428,18 @@
 					</ul>
 				</div>
 			{/each}
+		</div>
+	{:else if pinnedTop.length > 0}
+		<div class="groups" data-testid="sessions-rows">
+			<div class="group" data-bucket="pinned">
+				<div class="head bucket" id="{uid}-pinned" role="heading" aria-level="3">Pinned</div>
+				<ul class="rows" aria-labelledby="{uid}-pinned">
+					{@render entriesOf(pinnedTop)}
+				</ul>
+			</div>
+			<ul class="rows" data-testid="sessions-unpinned">
+				{@render entriesOf(unpinnedRest)}
+			</ul>
 		</div>
 	{:else}
 		<ul class="rows" data-testid="sessions-rows">
@@ -450,6 +538,21 @@
 		display: grid;
 		gap: 0.1rem;
 		min-width: 0;
+	}
+
+	/* The pin mark of a pinned row or run (IMM-3300), in the dim ink beside the name or the time. */
+	.pinmark {
+		display: inline-flex;
+		flex: none;
+		color: var(--ink-dim);
+	}
+
+	.pinmark svg {
+		fill: none;
+		stroke: currentColor;
+		stroke-width: 2;
+		stroke-linecap: round;
+		stroke-linejoin: round;
 	}
 
 	/* The pull request chip (IMM-2954), under the row, in line with its text. */

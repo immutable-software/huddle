@@ -4,6 +4,8 @@
 	import { sessionHref } from '$lib/sessions';
 	import RunStateIcon, { RUN_STATUS_LABEL, type RunStatus } from '$lib/components/RunStateIcon.svelte';
 	import WorkflowRunRow from '$lib/components/WorkflowRunRow.svelte';
+	import { ROW_ICONS } from '$lib/components/rowActions';
+	import type { Snippet } from 'svelte';
 
 	/**
 	 * One workflow run in the side menu's sessions list (IMM-3309): the run's row (IMM-3305) from the organization's run
@@ -15,7 +17,9 @@
 		organizationSlug = '',
 		loadRun,
 		sessionHrefOf = sessionHref,
-		onopen
+		onopen,
+		pinned = false,
+		actions
 	}: {
 		run: OrganizationWorkflowRun;
 		/** The run's organization, kept in the run page's address when known. */
@@ -24,6 +28,10 @@
 		loadRun: (projectID: string, runID: string) => Promise<WorkflowRunDetail>;
 		sessionHrefOf?: (id: string) => string;
 		onopen?: (e: MouseEvent) => void;
+		/** Pinned by the person (IMM-3300): a pin mark beside the state icon. */
+		pinned?: boolean;
+		/** The row's quick actions (IMM-3128, IMM-3300), passed to the row's actions slot. */
+		actions?: Snippet;
 	} = $props();
 
 	let expanded = $state(false);
@@ -55,8 +63,8 @@
 	const stepLine = $derived(run.step_name ? run.step_name : '');
 </script>
 
-<WorkflowRunRow name={run.workflow_name} step={stepLine} {href} bind:expanded {onopen}>
-	{#snippet state()}<RunStateIcon status={run.state} />{/snippet}
+<WorkflowRunRow name={run.workflow_name} step={stepLine} {href} bind:expanded {onopen} {actions}>
+	{#snippet state()}{#if pinned}<span class="pinmark" role="img" aria-label="Pinned" data-testid="run-pinned"><svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true" focusable="false"><path d={ROW_ICONS.pin} /></svg></span>{/if}<RunStateIcon status={run.state} />{/snippet}
 	{#snippet steps()}
 		{#if loading}
 			<p class="note" role="status">Loading steps…</p>
@@ -128,5 +136,19 @@
 
 	a.stepname:hover {
 		text-decoration: underline;
+	}
+	.pinmark {
+		display: inline-flex;
+		flex: none;
+		color: var(--ink-dim);
+		margin-right: 0.25rem;
+	}
+
+	.pinmark svg {
+		fill: none;
+		stroke: currentColor;
+		stroke-width: 2;
+		stroke-linecap: round;
+		stroke-linejoin: round;
 	}
 </style>

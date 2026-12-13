@@ -474,8 +474,8 @@
 <svelte:head><title>{title}</title></svelte:head>
 <svelte:window onkeydown={onWindowKey} />
 
-{#snippet editLink(projectID: string)}
-	<a class="bar-edit" href={projectEditHref({ id: projectID })} aria-label="Edit project" title="Edit project">
+{#snippet editLink(project: { slug: string; organization: string })}
+	<a class="bar-edit" href={projectEditHref({ slug: project.slug, organization_slug: project.organization })} aria-label="Edit project" title="Edit project">
 		<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" /></svg>
 	</a>
 {/snippet}
@@ -489,7 +489,7 @@
 				<div class="bar-title" data-testid="bar-title">
 					<SessionTitle title={ctrl.session.session.title} projectName={barTarget.projectName} canRename={canRenameAnyIn(barTarget.projectID) || (!!me?.id && ctrl.session.session.created_by === me.id)} save={ctrl.rename} />
 				</div>
-				<SessionBarActions {tab} hrefOf={tabHref} {runnable} projectID={barTarget.projectID} editHref={canEditProject(barTarget.projectID) ? projectEditHref({ id: barTarget.projectID }) : ''} peopleCount={participants?.loaded ? participants.count : undefined} />
+				<SessionBarActions {tab} hrefOf={tabHref} {runnable} projectID={barTarget.projectID} editHref={canEditProject(barTarget.projectID) ? projectEditHref({ slug: barTarget.projectSlug, organization_slug: barTarget.organization }) : ''} peopleCount={participants?.loaded ? participants.count : undefined} />
 			</div>
 		{/if}
 	</BarTitle>
@@ -506,7 +506,7 @@
 				<span class="grow"></span>
 			{/if}
 			{#if canEditProject(barTarget.projectID)}
-				{@render editLink(barTarget.projectID)}
+				{@render editLink({ slug: barTarget.projectSlug, organization: barTarget.organization })}
 			{/if}
 			<div class="bar-tabs" data-testid="bar-tabs">
 				<ProjectTabs glyphs={phone} tabs={['chat', 'files', 'participants']} current={tab} hrefOf={tabHref} counts={participants?.loaded ? { participants: participants.count } : {}} />
@@ -579,6 +579,7 @@
 			{hrefOf}
 			fields={sessionViewOptions.fields()}
 			groupDate={sessionViewOptions.groupByDate()}
+			pinned={(r) => r.pinned === true}
 			{selection}
 			reasonFor={(r) => rowReason(bulkPerms, r)}
 			empty={allListed.length > 0 ? 'No sessions match the search and filters.' : filters.state || filters.scope === 'all' || filters.updated || filters.org || filters.project || filters.model ? 'No sessions match the filters.' : 'No active sessions.'}

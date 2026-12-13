@@ -48,7 +48,7 @@
 		projectID: string;
 		/**
 		 * The project's slug, for the project's Files page links (projectFilesHref, IMM-2779). Folder, breadcrumb and file
-		 * links use `hrefOf` when it is given; without it they are `/projects/<slug>?tab=files...`.
+		 * links use `hrefOf` when it is given; without it they are `/projects/<slug>/files?...`.
 		 */
 		slug: string;
 		organization?: string;

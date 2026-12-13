@@ -37,7 +37,7 @@ type OrganizationWorkflowRun struct {
 	StepStatus     string    `json:"step_status,omitempty" required:"false" enum:"pending,running,waiting,finished,failed,cancelled" doc:"The status of step_name; absent when it is."`
 	StartedAt      time.Time `json:"started_at" doc:"When the run was stored."`
 	LastActivityAt time.Time `json:"last_activity_at" doc:"The latest change of the run or of its current step."`
-	// TODO(IMM-3299): add a pinned flag here once the pins table (PR #244) is on main.
+	Pinned         bool      `json:"pinned" doc:"Whether the caller pinned this run (PUT .../pin). Personal: another person's pins never show."`
 }
 
 // OrganizationWorkflowRunsOutput is a page of the organization's runs.
@@ -116,11 +116,20 @@ func (a *WorkflowRunAPI) ListOrganizationRuns(ctx context.Context, in *Organizat
 		last := rows[len(rows)-1]
 		out.Body.NextCursor = activityCursor(last.LastActivityAt.Time, last.ID)
 	}
+	ids := make([]pgtype.UUID, 0, len(rows))
+	for _, r := range rows {
+		ids = append(ids, r.ID)
+	}
+	pinned, err := a.pinnedRuns(ctx, ids)
+	if err != nil {
+		return nil, a.internal(ctx, "read pins", err)
+	}
 	for _, r := range rows {
 		run := OrganizationWorkflowRun{
 			RunID: uuidString(r.ID), ProjectID: uuidString(r.ProjectID), ProjectSlug: slugs[r.ProjectID],
 			WorkflowName: r.WorkflowName, State: r.Status, StepName: r.StepName, StepStatus: r.StepStatus,
 			StartedAt: r.CreatedAt.Time.UTC(), LastActivityAt: r.LastActivityAt.Time.UTC(),
+			Pinned: pinned[uuidString(r.ID)],
 		}
 		if r.WorkflowID.Valid {
 			run.WorkflowID = uuidString(r.WorkflowID)

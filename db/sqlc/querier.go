@@ -1449,6 +1449,15 @@ type Querier interface {
 	// when it is the very pull request the branch names. Its state is '' when no
 	// webhook has delivered it.
 	ListSessionPullRequests(ctx context.Context, ids []pgtype.UUID) ([]ListSessionPullRequestsRow, error)
+	// What a session list row shows beyond the session itself (IMM-3303): the
+	// text of the last message a person sent (not a sub-agent's result card,
+	// created_by subagent:...; cut to 1000 characters here, the API trims it
+	// further) and the ids of the joined participants, the owner first, then by
+	// when they joined, at most 5. One row per id, in one read for a page; the
+	// last message is an index range scan back from the end of
+	// session_messages_pkey (session_id, n). Scoping is the caller's: it passes
+	// the ids of rows it was already allowed to read.
+	ListSessionRowData(ctx context.Context, ids []pgtype.UUID) ([]ListSessionRowDataRow, error)
 	// IMM-3173: the workflow run each of ids is a step session of, one row at most
 	// per session (the newest run's latest execution that used it), for the sessions lists.
 	// IMM-3181: the line is the TOP run's (a child run's step sessions group under it); the run the
