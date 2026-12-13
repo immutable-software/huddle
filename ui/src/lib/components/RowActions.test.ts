@@ -3,6 +3,7 @@ import { cleanup, render, screen, fireEvent } from '@testing-library/svelte';
 import { createRawSnippet } from 'svelte';
 
 import Harness from '$lib/testing/RowActionsHarness.svelte';
+import RunRowHarness from '$lib/testing/WorkflowRunRowActionsHarness.svelte';
 import RowActions from './RowActions.svelte';
 import WorkflowRunRow from './WorkflowRunRow.svelte';
 import type { RowAction } from './rowActions';
@@ -29,6 +30,48 @@ describe('RowActions (IMM-3128)', () => {
 		expect(bar().getAttribute('data-shown')).toBe('false');
 		await fireEvent.focusIn(screen.getByRole('link', { name: /Fix the avatar/ }));
 		expect(bar().getAttribute('data-shown')).toBe('true');
+	});
+
+	it('hides after a mouse click and pointer leave (IMM-3328)', async () => {
+		const { container } = render(Harness, { list: acts() });
+		const bar = () => screen.getByTestId('row-toolbar');
+		const r = container.querySelector('[data-testid="session-row"]') as HTMLElement;
+		await fireEvent.pointerEnter(r, { pointerType: 'mouse' });
+		const link = screen.getByRole('link', { name: /Fix the avatar/ });
+		await fireEvent.pointerDown(link, { pointerType: 'mouse' });
+		link.focus();
+		await fireEvent.focusIn(link);
+		await fireEvent.pointerLeave(r, { pointerType: 'mouse' });
+		expect(bar().getAttribute('data-shown')).toBe('false');
+	});
+
+	it('keeps the toolbar for keyboard focus inside the row, and hides once focus leaves', async () => {
+		const { container } = render(Harness, { list: acts() });
+		const bar = () => screen.getByTestId('row-toolbar');
+		const r = container.querySelector('[data-testid="session-row"]') as HTMLElement;
+		const link = screen.getByRole('link', { name: /Fix the avatar/ });
+		await fireEvent.keyDown(link, { key: 'Tab' });
+		link.focus();
+		await fireEvent.focusIn(link);
+		expect(bar().getAttribute('data-shown')).toBe('true');
+		await fireEvent.pointerLeave(r, { pointerType: 'mouse' });
+		expect(bar().getAttribute('data-shown')).toBe('true');
+		await fireEvent.focusOut(link, { relatedTarget: document.body });
+		link.blur();
+		expect(bar().getAttribute('data-shown')).toBe('false');
+	});
+
+	it('hides a workflow run row\'s toolbar after a mouse click and pointer leave (IMM-3328)', async () => {
+		const { container } = render(RunRowHarness, { list: acts() });
+		const r = container.querySelector('[data-testid="workflow-run-row"]') as HTMLElement;
+		const toggle = container.querySelector('.toggle') as HTMLButtonElement;
+		await fireEvent.pointerEnter(r, { pointerType: 'mouse' });
+		expect(screen.getByTestId('row-toolbar').getAttribute('data-shown')).toBe('true');
+		await fireEvent.pointerDown(toggle, { pointerType: 'mouse' });
+		toggle.focus();
+		await fireEvent.focusIn(toggle);
+		await fireEvent.pointerLeave(r, { pointerType: 'mouse' });
+		expect(screen.getByTestId('row-toolbar').getAttribute('data-shown')).toBe('false');
 	});
 
 	it('shows only the toolbar entries, as named buttons, each calling its handler', async () => {
