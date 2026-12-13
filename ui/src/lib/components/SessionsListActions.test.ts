@@ -115,7 +115,7 @@ describe('the quick actions of a session row (IMM-3128)', () => {
 		render(SessionsList, props([sessionRow({ id: 'a', status: 'running' })]));
 		await fireEvent.contextMenu(screen.getByRole('link', { name: /A session/ }), { clientX: 10, clientY: 10 });
 		await flush();
-		expect(screen.getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Open in new tab', 'Rename', 'Stop', 'Delete', 'Copy link']);
+		expect(screen.getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Open in new tab', 'Rename', 'Pin', 'Stop', 'Delete', 'Copy link']);
 		await fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
 		await fireEvent.click((await dlg()).getByRole('button', { name: 'Delete' }));
 		await waitFor(() => expect(api.deleteSession).toHaveBeenCalledOnce());

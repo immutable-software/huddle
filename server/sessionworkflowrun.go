@@ -24,6 +24,7 @@ type SessionWorkflowRun struct {
 	StepRunID        string `json:"step_run_id,omitempty" format:"uuid" doc:"The child run the step ran in (IMM-3181), when it is not the run above; absent for a step of the top run."`
 	StepWorkflowName string `json:"step_workflow_name,omitempty" doc:"The child run's workflow name; absent when step_run_id is."`
 	At               string `json:"at,omitempty" format:"date-time" doc:"When the step started, to order the steps of a run tree under one line (seq is per run)."`
+	Pinned           bool   `json:"pinned,omitempty" required:"false" doc:"Absent unless true (IMM-3300). Whether the caller pinned the run above (PUT .../workflow-runs/{runID}/pin): the top run, as run_id names it. Personal."`
 }
 
 var workflowRunsRead = Permission{Resource: WorkflowRuns, Verb: Read}
