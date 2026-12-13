@@ -412,7 +412,7 @@ describe('the Files page, URL and no session (IMM-2760, IMM-2779, IMM-3310)', ()
 		expect(within(list).getByRole('link', { name: /docs/ }).getAttribute('href')).toBe('/projects/research/files?path=docs&org=default');
 		expect(listSessionPage).not.toHaveBeenCalled();
 		expect(createSession).not.toHaveBeenCalled();
-		expect(listProjectFiles).toHaveBeenCalledWith(expect.anything(), mine.id, '');
+		expect(listProjectFiles).toHaveBeenCalledWith(expect.anything(), mine.id, '', '');
 	});
 
 	it('keeps working for a caller who may not read sessions', async () => {
@@ -434,7 +434,7 @@ describe('the Files page, URL and no session (IMM-2760, IMM-2779, IMM-3310)', ()
 		at('research', '?path=docs', 'files');
 		open(FilesPage);
 		await screen.findByRole('list', { name: 'Files in docs' }, { timeout: 4000 });
-		expect(listProjectFiles).toHaveBeenCalledWith(expect.anything(), mine.id, 'docs');
+		expect(listProjectFiles).toHaveBeenCalledWith(expect.anything(), mine.id, 'docs', '');
 	});
 
 	it('opens a file from the deep link by its path from the root, with its folder\'s Back link', async () => {

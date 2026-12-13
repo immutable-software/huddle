@@ -190,7 +190,7 @@ describe('the organization switcher in the main menu (IMM-2599)', () => {
 
 	it("lands on /projects from a project's page after a switch, and stays when the same organization is chosen (IMM-2796)", async () => {
 		localStorage.setItem(STORAGE_PREFIX + 'u-1', 'a');
-		page.url = new URL('https://huddle.test/projects/ops?org=acme&tab=files') as unknown as typeof page.url;
+		page.url = new URL('https://huddle.test/projects/ops/files?org=acme') as unknown as typeof page.url;
 		render(ShellHarness);
 		await fireEvent.click(await screen.findByRole('button', { name: /Acme/ }));
 		await fireEvent.click(screen.getByRole('menuitemradio', { name: 'Acme' }));

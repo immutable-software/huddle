@@ -46,8 +46,8 @@ describe('links into this app open in place (IMM-2779)', () => {
 	const link = (md: string) => dom(renderMarkdown(md)).querySelector('a')!;
 
 	it('leaves a relative project file link without target or rel', () => {
-		const a = link('[the notes](/projects/research?tab=files&file=docs%2Fnotes.md)');
-		expect(a.getAttribute('href')).toBe('/projects/research?tab=files&file=docs%2Fnotes.md');
+		const a = link('[the notes](/projects/research/files?file=docs%2Fnotes.md)');
+		expect(a.getAttribute('href')).toBe('/projects/research/files?file=docs%2Fnotes.md');
 		expect(a.hasAttribute('target')).toBe(false);
 		expect(a.hasAttribute('rel')).toBe(false);
 	});

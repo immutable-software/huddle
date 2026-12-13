@@ -6,8 +6,8 @@ beforeEach(() => sessionStorage.clear());
 
 describe('signInReturn', () => {
 	it('gives back the remembered path once', () => {
-		rememberSignInReturn('/projects/research?tab=files&file=docs%2Fa.md', 1000);
-		expect(takeSignInReturn(2000)).toBe('/projects/research?tab=files&file=docs%2Fa.md');
+		rememberSignInReturn('/projects/research/files?file=docs%2Fa.md', 1000);
+		expect(takeSignInReturn(2000)).toBe('/projects/research/files?file=docs%2Fa.md');
 		expect(takeSignInReturn(2000)).toBeNull();
 	});
 
