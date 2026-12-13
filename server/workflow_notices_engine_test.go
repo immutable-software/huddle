@@ -306,6 +306,18 @@ func (s *noticeSessions) StartStep(_ context.Context, l StepLaunch) error {
 	return nil
 }
 
+// launchTitled is the last launch with the title, or the zero value. The
+// caller holds s.mu. A cancelled loser's launch can be recorded after the
+// step that follows the join, so the last launch is not always that step.
+func (s *noticeSessions) launchTitled(title string) StepLaunch {
+	for i := len(s.launches) - 1; i >= 0; i-- {
+		if s.launches[i].Title == title {
+			return s.launches[i]
+		}
+	}
+	return StepLaunch{}
+}
+
 func (s *noticeSessions) AwaitStep(ctx context.Context, id pgtype.UUID) (StepResult, error) {
 	s.mu.Lock()
 	step := s.title[id]

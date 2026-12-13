@@ -274,7 +274,7 @@ func TestJoinFirstReleasesAndCancelsTheOthers(t *testing.T) {
 	}
 	// D sees B, never the cancelled C.
 	f.sess.mu.Lock()
-	d := f.sess.launches[len(f.sess.launches)-1]
+	d := f.sess.launchTitled("flow: D")
 	f.sess.mu.Unlock()
 	if d.Title != "flow: D" || !strings.Contains(d.Prompt, "### B (") || strings.Contains(d.Prompt, "### C (") {
 		t.Fatalf("D's prompt:\n%s", d.Prompt)
