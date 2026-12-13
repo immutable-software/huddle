@@ -17,7 +17,7 @@ describe('workflow step sessions in the sessions list (IMM-3173)', () => {
 		render(SessionsList, props([step('b', 1), sessionRow({ id: 'plain', title: 'Ordinary' }), step('a', 0)]));
 		const head = screen.getByTestId('run-heading');
 		expect(head.textContent).toBe('Issue flow - Running');
-		expect(head.getAttribute('href')).toContain('tab=workflows&run=run-1');
+		expect(head.getAttribute('href')).toContain('workflows?run=run-1');
 		const group = head.closest('li')!;
 		const titles = within(group).getAllByTestId('row-time').length;
 		expect(titles).toBe(2);

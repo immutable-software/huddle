@@ -1,7 +1,7 @@
 // The paths below that say conversations are the legacy links this file keeps redirecting (IMM-2662): they are the old names on purpose.
 import { describe, it, expect, vi } from 'vitest';
 import { ApiError, type Organization, type Project } from '$lib/api';
-import { isPersonalOrgSlug, usesOrgPath, legacySessionOf, activityHref, activityOf, activityUnder, isMultiOrg, projectHref, projectPageHref, projectFilesHref, resolveProjectSlug, resolvePath, type ResolverDeps } from './routing';
+import { isPersonalOrgSlug, usesOrgPath, legacySessionOf, activityHref, activityOf, activityUnder, isMultiOrg, projectHref, projectPageHref, projectFilesHref, projectEditHref, projectSectionHref, projectSectionOfTab, projectWorkflowsHref, resolveProjectSlug, resolvePath, type ResolverDeps } from './routing';
 
 const org = (slug: string, id: string): Organization => ({
 	id,
@@ -61,7 +61,7 @@ describe('projectHref', () => {
 });
 
 // IMM-2554: the old project page is gone, so every path it served redirects.
-const sessionsOf = (p: Project) => `/projects/${p.slug}?org=${p.organization_slug}`;
+const sessionsOf = (p: Project) => `/projects/${p.slug}/sessions?org=${p.organization_slug}`;
 
 describe('resolvePath with one organization', () => {
 	const orgs = { multiOrg: false, organizations: [defaultOrg] };
@@ -288,17 +288,42 @@ describe('conversation URLs (IMM-2401, IMM-2554)', () => {
 
 describe('projectPageHref and projectFilesHref (IMM-2779)', () => {
 	it('the page is by slug, encoded, and names the organization when it is known', () => {
-		expect(projectPageHref({ slug: 'a b' })).toBe('/projects/a%20b');
-		expect(projectPageHref(research)).toBe('/projects/research?org=default');
-		expect(projectPageHref({ slug: 'general', organization_slug: 'u-0123 456' })).toBe('/projects/general?org=u-0123%20456');
+		expect(projectPageHref({ slug: 'a b' })).toBe('/projects/a%20b/sessions');
+		expect(projectPageHref(research)).toBe('/projects/research/sessions?org=default');
+		expect(projectPageHref({ slug: 'general', organization_slug: 'u-0123 456' })).toBe('/projects/general/sessions?org=u-0123%20456');
 	});
 
-	it('every folder and file link is one form: ?tab=files&path=<folder>&file=<path>, then org', () => {
-		expect(projectFilesHref({ slug: 'research' })).toBe('/projects/research?tab=files');
-		expect(projectFilesHref({ slug: 'research' }, { path: 'docs/a b' })).toBe('/projects/research?tab=files&path=docs%2Fa%20b');
-		expect(projectFilesHref({ slug: 'research' }, { file: 'notes.md' })).toBe('/projects/research?tab=files&file=notes.md');
-		expect(projectFilesHref(research, { path: 'docs', file: 'docs/n#1.md' })).toBe('/projects/research?tab=files&path=docs&file=docs%2Fn%231.md&org=default');
-		expect(projectFilesHref(acmeResearch)).toBe('/projects/research?tab=files&org=acme');
+	it('every folder and file link is one form: /files?path=<folder>&file=<path>, then org', () => {
+		expect(projectFilesHref({ slug: 'research' })).toBe('/projects/research/files');
+		expect(projectFilesHref({ slug: 'research' }, { path: 'docs/a b' })).toBe('/projects/research/files?path=docs%2Fa%20b');
+		expect(projectFilesHref({ slug: 'research' }, { file: 'notes.md' })).toBe('/projects/research/files?file=notes.md');
+		expect(projectFilesHref(research, { path: 'docs', file: 'docs/n#1.md' })).toBe('/projects/research/files?path=docs&file=docs%2Fn%231.md&org=default');
+		expect(projectFilesHref(acmeResearch)).toBe('/projects/research/files?org=acme');
+	});
+});
+
+describe('the project pages\' links (IMM-3310)', () => {
+	it('projectEditHref is the General page, by slug, naming the organization when known', () => {
+		expect(projectEditHref({ slug: 'research' })).toBe('/projects/research/general');
+		expect(projectEditHref(acmeResearch)).toBe('/projects/research/general?org=acme');
+	});
+
+	it('each page has a route, MCP servers at mcp-servers', () => {
+		expect(projectSectionHref(research, 'mcp')).toBe('/projects/research/mcp-servers?org=default');
+		expect(projectSectionHref({ slug: 'a b' }, 'providers')).toBe('/projects/a%20b/providers');
+		expect(projectWorkflowsHref(research, { run: 'r 1' })).toBe('/projects/research/workflows?run=r%201&org=default');
+	});
+
+	it.each([
+		['default', 'sessions', 'providers'],
+		['kubernetes', 'sessions', 'general'],
+		['mcp', 'general', 'mcp'],
+		['network', 'general', 'network'],
+		['bogus', 'general', 'general'],
+		['bogus', 'sessions', 'sessions'],
+		[null, 'sessions', 'sessions']
+	])('the old tab %s with fallback %s is the page %s', (tab, fallback, want) => {
+		expect(projectSectionOfTab(tab, fallback as 'general' | 'sessions')).toBe(want);
 	});
 });
 

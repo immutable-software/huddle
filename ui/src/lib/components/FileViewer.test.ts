@@ -252,7 +252,7 @@ describe('the view frame (IMM-2687)', () => {
 			show('README.md', 'docs/sub dir/README.md');
 			await frameOf('Rendered README.md');
 			await fireEvent.click(screen.getByRole('button', { name: 'Copy link' }));
-			expect(writeText).toHaveBeenCalledWith(window.location.origin + '/projects/research?tab=files&path=docs%2Fsub%20dir&file=docs%2Fsub%20dir%2FREADME.md');
+			expect(writeText).toHaveBeenCalledWith(window.location.origin + '/projects/research/files?path=docs%2Fsub%20dir&file=docs%2Fsub%20dir%2FREADME.md');
 		});
 	});
 
@@ -283,7 +283,7 @@ describe('the view frame (IMM-2687)', () => {
 		show(name, `docs/${name}`);
 		await statusText(/too large|not text/);
 		await fireEvent.click(screen.getByRole('button', { name: 'Copy link' }));
-		expect(writeText).toHaveBeenCalledWith(window.location.origin + `/projects/research?tab=files&path=docs&file=docs%2F${name}`);
+		expect(writeText).toHaveBeenCalledWith(window.location.origin + `/projects/research/files?path=docs&file=docs%2F${name}`);
 	});
 
 	describe('a load the frame cannot report', () => {
@@ -421,7 +421,7 @@ describe('actions', () => {
 		show('a b.svg', 'docs/sub dir/a b.svg');
 		await screen.findByRole('region', { name: 'Contents of a b.svg' });
 		await fireEvent.click(screen.getByRole('button', { name: 'Copy link' }));
-		expect(writeText).toHaveBeenCalledWith(window.location.origin + '/projects/research?tab=files&path=docs%2Fsub%20dir&file=docs%2Fsub%20dir%2Fa%20b.svg');
+		expect(writeText).toHaveBeenCalledWith(window.location.origin + '/projects/research/files?path=docs%2Fsub%20dir&file=docs%2Fsub%20dir%2Fa%20b.svg');
 		expect((await screen.findByText('Link copied.')).getAttribute('role')).toBe('status');
 	});
 

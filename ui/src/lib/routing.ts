@@ -71,10 +71,6 @@ export function projectHref(
 	return page === '' ? base : `${base}/${page}`;
 }
 
-/** The projects page's edit view of a project (IMM-2670): `?edit=` names it, as that page's own Edit button does. */
-export function projectEditHref(project: Pick<Project, 'id'>): string {
-	return `/projects?edit=${encodeURIComponent(project.id)}`;
-}
 
 /**
  * A project path's rest as one session under its old name (IMM-2401): the legacy
@@ -270,8 +266,49 @@ export async function resolvePath(
  * the selected organization (resolveProjectSlug). The old `/projects/{id}` and `/projects/{id}/sessions` redirect here.
  */
 export function projectPageHref(project: Pick<Project, 'slug'> & { organization_slug?: string }): string {
-	const base = `/projects/${encodeURIComponent(project.slug)}`;
+	return projectSectionHref(project, 'sessions');
+}
+
+/**
+ * The pages of a project (IMM-3310), each its own route under `/projects/<slug>/`: the segment is the key for all
+ * but MCP servers. The bare `/projects/<slug>` and the old `?tab=` and `?edit=` links redirect to these.
+ */
+export const PROJECT_SEGMENTS = {
+	general: 'general',
+	sessions: 'sessions',
+	workflows: 'workflows',
+	files: 'files',
+	providers: 'providers',
+	instructions: 'instructions',
+	images: 'images',
+	tokens: 'tokens',
+	permissions: 'permissions',
+	secrets: 'secrets',
+	network: 'network',
+	mcp: 'mcp-servers',
+	skills: 'skills',
+	profiles: 'profiles',
+	integrations: 'integrations'
+} as const;
+
+export type ProjectSectionKey = keyof typeof PROJECT_SEGMENTS;
+
+/** The old `?tab=` / `?edit=&tab=` values that name a page: `default` moved into Providers, `kubernetes` is gone (General). */
+export function projectSectionOfTab(tab: string | null | undefined, fallback: ProjectSectionKey): ProjectSectionKey {
+	if (tab === 'default') return 'providers';
+	if (tab === 'kubernetes') return 'general';
+	return tab && Object.hasOwn(PROJECT_SEGMENTS, tab) ? (tab as ProjectSectionKey) : fallback;
+}
+
+/** A project's page `<section>`: `/projects/<slug>/<segment>`, then `?org=<organization slug>` when the caller knows it. */
+export function projectSectionHref(project: Pick<Project, 'slug'> & { organization_slug?: string }, section: ProjectSectionKey): string {
+	const base = `/projects/${encodeURIComponent(project.slug)}/${PROJECT_SEGMENTS[section]}`;
 	return project.organization_slug ? `${base}?${ORG_PARAM}=${encodeURIComponent(project.organization_slug)}` : base;
+}
+
+/** The General page, the edit form (IMM-2670, IMM-3310). */
+export function projectEditHref(project: Pick<Project, 'slug'> & { organization_slug?: string }): string {
+	return projectSectionHref(project, 'general');
 }
 
 /**
@@ -282,7 +319,7 @@ export function projectPageHref(project: Pick<Project, 'slug'> & { organization_
 export const ORG_PARAM = 'org';
 
 /**
- * THE link to a folder or a file of a project (IMM-2779): `/projects/<slug>?tab=files&path=<folder>&file=<path>`,
+ * THE link to a folder or a file of a project (IMM-2779): `/projects/<slug>/files?path=<folder>&file=<path>`,
  * then `&org=<organization slug>` when the caller knows it. Breadcrumbs, the viewer, Copy link, the log's attachments
  * and the links agents write all use it, and no link to a file names a session. `file` is the file's path from the
  * project's root; `path` is its folder (`path` alone is a folder). Both are left out when empty.
@@ -291,22 +328,22 @@ export function projectFilesHref(
 	project: Pick<Project, 'slug'> & { organization_slug?: string },
 	at: { path?: string; file?: string } = {}
 ): string {
-	let h = `/projects/${encodeURIComponent(project.slug)}?tab=files`;
-	if (at.path) h += `&path=${encodeURIComponent(at.path)}`;
-	if (at.file) h += `&file=${encodeURIComponent(at.file)}`;
-	if (project.organization_slug) h += `&${ORG_PARAM}=${encodeURIComponent(project.organization_slug)}`;
-	return h;
+	const q: string[] = [];
+	if (at.path) q.push(`path=${encodeURIComponent(at.path)}`);
+	if (at.file) q.push(`file=${encodeURIComponent(at.file)}`);
+	if (project.organization_slug) q.push(`${ORG_PARAM}=${encodeURIComponent(project.organization_slug)}`);
+	return `/projects/${encodeURIComponent(project.slug)}/files${q.length ? `?${q.join('&')}` : ''}`;
 }
 
 /**
- * A project's Workflows tab (IMM-3036): `/projects/<slug>?tab=workflows`, and `&run=<id>` for one run's view,
+ * A project's Workflows page (IMM-3036, IMM-3310): `/projects/<slug>/workflows`, and `?run=<id>` for one run's view,
  * then `&org=<organization slug>` when the caller knows it.
  */
 export function projectWorkflowsHref(project: Pick<Project, 'slug'> & { organization_slug?: string }, at: { run?: string } = {}): string {
-	let h = `/projects/${encodeURIComponent(project.slug)}?tab=workflows`;
-	if (at.run) h += `&run=${encodeURIComponent(at.run)}`;
-	if (project.organization_slug) h += `&${ORG_PARAM}=${encodeURIComponent(project.organization_slug)}`;
-	return h;
+	const q: string[] = [];
+	if (at.run) q.push(`run=${encodeURIComponent(at.run)}`);
+	if (project.organization_slug) q.push(`${ORG_PARAM}=${encodeURIComponent(project.organization_slug)}`);
+	return `/projects/${encodeURIComponent(project.slug)}/workflows${q.length ? `?${q.join('&')}` : ''}`;
 }
 
 /** What a slug names, read from the caller's projects (resolveProjectSlug). */

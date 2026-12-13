@@ -150,7 +150,7 @@ describe('Open and Open folder', () => {
 	it('Open is the project Files tab at the file, in the same tab', async () => {
 		show(['chat_attachments/u1/a.txt']);
 		const open = within(await openMenu('a.txt')).getByRole('menuitem', { name: 'Open' });
-		expect(open.getAttribute('href')).toBe(`/projects/${slug}?tab=files&path=chat_attachments%2Fu1&file=chat_attachments%2Fu1%2Fa.txt`);
+		expect(open.getAttribute('href')).toBe(`/projects/${slug}/files?path=chat_attachments%2Fu1&file=chat_attachments%2Fu1%2Fa.txt`);
 		expect(open.getAttribute('target')).toBeNull();
 	});
 
@@ -158,27 +158,27 @@ describe('Open and Open folder', () => {
 		vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener() {}, removeEventListener() {} }));
 		show(['chat_attachments/u1/a.txt']);
 		const open = within(await openMenu('a.txt')).getByRole('menuitem', { name: 'Open' });
-		expect(open.getAttribute('href')).toBe(`/projects/${slug}?tab=files&path=chat_attachments%2Fu1&file=chat_attachments%2Fu1%2Fa.txt`);
+		expect(open.getAttribute('href')).toBe(`/projects/${slug}/files?path=chat_attachments%2Fu1&file=chat_attachments%2Fu1%2Fa.txt`);
 		expect(open.getAttribute('target')).toBeNull();
 	});
 
 	it('names the project\'s organization in both links when it is known', async () => {
 		show(['chat_attachments/u1/a.txt'], { organization: 'acme' });
 		const menu = await openMenu('a.txt');
-		expect(within(menu).getByRole('menuitem', { name: 'Open' }).getAttribute('href')).toBe(`/projects/${slug}?tab=files&path=chat_attachments%2Fu1&file=chat_attachments%2Fu1%2Fa.txt&org=acme`);
-		expect(within(menu).getByRole('menuitem', { name: 'Open folder' }).getAttribute('href')).toBe(`/projects/${slug}?tab=files&path=chat_attachments%2Fu1&org=acme`);
+		expect(within(menu).getByRole('menuitem', { name: 'Open' }).getAttribute('href')).toBe(`/projects/${slug}/files?path=chat_attachments%2Fu1&file=chat_attachments%2Fu1%2Fa.txt&org=acme`);
+		expect(within(menu).getByRole('menuitem', { name: 'Open folder' }).getAttribute('href')).toBe(`/projects/${slug}/files?path=chat_attachments%2Fu1&org=acme`);
 	});
 
 	it('Open folder is the project Files tab at the folder', async () => {
 		show(['chat_attachments/u1/a.txt']);
 		const folder = within(await openMenu('a.txt')).getByRole('menuitem', { name: 'Open folder' });
-		expect(folder.getAttribute('href')).toBe(`/projects/${slug}?tab=files&path=chat_attachments%2Fu1`);
+		expect(folder.getAttribute('href')).toBe(`/projects/${slug}/files?path=chat_attachments%2Fu1`);
 	});
 
 	it('Open folder for a file in the root is the tab at its root', async () => {
 		tree = { '': ['r.txt'] };
 		show(['r.txt']);
-		expect(within(await openMenu('r.txt')).getByRole('menuitem', { name: 'Open folder' }).getAttribute('href')).toBe(`/projects/${slug}?tab=files`);
+		expect(within(await openMenu('r.txt')).getByRole('menuitem', { name: 'Open folder' }).getAttribute('href')).toBe(`/projects/${slug}/files`);
 	});
 });
 
@@ -207,7 +207,7 @@ describe('Move', () => {
 		expect(li.textContent).toContain('Moved to docs/b.txt');
 		expect(screen.queryByRole('form')).toBeNull();
 		// the menu now acts on the new path
-		expect(within(await openMenu('b.txt')).getByRole('menuitem', { name: 'Open folder' }).getAttribute('href')).toBe(`/projects/${slug}?tab=files&path=docs`);
+		expect(within(await openMenu('b.txt')).getByRole('menuitem', { name: 'Open folder' }).getAttribute('href')).toBe(`/projects/${slug}/files?path=docs`);
 	});
 
 	it('refuses a bad path without calling the API', async () => {
@@ -295,7 +295,7 @@ describe('a folder as the attachment path', () => {
 		show(['chat_attachments/u1']);
 		const menu = await openMenu('u1');
 		expect(within(menu).getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Open folder']);
-		expect(within(menu).getByRole('menuitem').getAttribute('href')).toBe(`/projects/${slug}?tab=files&path=chat_attachments%2Fu1`);
+		expect(within(menu).getByRole('menuitem').getAttribute('href')).toBe(`/projects/${slug}/files?path=chat_attachments%2Fu1`);
 	});
 });
 

@@ -131,12 +131,12 @@ describe('ActivityFullView (IMM-2187)', () => {
 		expect([...crumb.querySelectorAll('a')].map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
 			['Sessions', '/sessions'],
 			['beta', '/orgs/beta'],
-			['Donk', expect.stringMatching(/^\/projects\/[^/]+$/)]
+			['Donk', expect.stringMatching(/^\/projects\/[^/]+\/sessions(\?|$)/)]
 		]);
 		cleanup();
 		await mount(undefined, false);
 		const one = screen.getByRole('navigation', { name: 'Breadcrumb' });
-		expect([...one.querySelectorAll('a')].map((a) => a.getAttribute('href'))).toEqual(['/sessions', expect.stringMatching(/^\/projects\/[^/]+$/)]);
+		expect([...one.querySelectorAll('a')].map((a) => a.getAttribute('href'))).toEqual(['/sessions', expect.stringMatching(/^\/projects\/[^/]+\/sessions(\?|$)/)]);
 	});
 
 	it("goes to an agent's own URL when the tree picks it, and to the session's from a sub-agent", async () => {

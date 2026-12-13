@@ -1,13 +1,12 @@
 <script lang="ts">
 	import { onMount, untrack } from 'svelte';
 	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
-	import { goto, beforeNavigate } from '$app/navigation';
+	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import {
 		listProjects,
 		listOrganizations,
 		createOrganizationProject,
-		patchProject,
 		deleteProject,
 		leaveProject,
 		listOrganizationProviders,
@@ -30,33 +29,22 @@
 	} from '$lib/api';
 	import ProjectForm from '$lib/components/ProjectForm.svelte';
 	import ProjectsMenuPane from '$lib/components/ProjectsMenuPane.svelte';
-	import ProjectSettings from '$lib/components/ProjectSettings.svelte';
-	import { parseTab } from '$lib/components/settingsTabs';
-	import { parseMcpCallback } from '$lib/mcpCallback';
-	import { isMultiOrg, organizationHref, projectPageHref } from '$lib/routing';
+	import { isMultiOrg, organizationHref, projectPageHref, projectSectionHref, projectSectionOfTab, type ProjectSectionKey } from '$lib/routing';
 	import OrgFilter from '$lib/components/OrgFilter.svelte';
 	import { orgSelection } from '$lib/orgSelection.svelte';
 	import { orgFilter, ALL_ORGANIZATIONS } from '$lib/orgFilter.svelte';
 
-	let view: 'list' | 'add' | 'edit' = $state('list');
-	let editing: Project | null = $state(null);
+	let view: 'list' | 'add' = $state('list');
 	let toDelete: Project | null = $state(null);
 	// The project the caller is asked to confirm leaving (IMM-2764).
 	let toLeave: Project | null = $state(null);
-	// The edit page lives in the URL (IMM-2459): ?edit=<project id>&tab=<tab>,
-	// so a reload or a pasted link lands on the same tab. The add form is not
+	// The edit page moved to /projects/<slug>/<page> (IMM-3310): an old ?edit=<project id>[&tab=<tab>] link, which
+	// the MCP sign-in callback also uses, goes to the page the tab names (General without one). The add form is not
 	// addressable (nothing exists yet to link to).
 	const editParam = $derived(page.url.searchParams.get('edit'));
-	const tabParam = $derived(page.url.searchParams.get('tab'));
-	// The MCP OAuth callback's result, while it is in the URL (IMM-2677); the tab takes it out once shown.
-	const mcpCallback = $derived(parseMcpCallback(page.url.searchParams));
 	// ?new=<organization id> opens the add form on that organization (IMM-2558:
 	// the organization page's + New Project). Ignored unless the caller may create there.
 	const newParam = $derived(page.url.searchParams.get('new'));
-	// The edit form holds a change not yet saved.
-	let dirty = $state(false);
-	// Where the caller was going when the unsaved-changes question stopped them.
-	let pendingLeave: string | null = $state(null);
 
 	let projects: Project[] = $state([]);
 	// The organizations the caller is bound in, and whether the instance has
@@ -87,8 +75,7 @@
 	// fetched for the form, and only for a caller with Providers: Read there
 	// (anyone else would get a 403).
 	let providers: Provider[] = $state([]);
-	// The organization whose providers the open form offers: the project's own
-	// when editing, the chosen one when adding.
+	// The organization whose providers the open form offers: the chosen one when adding.
 	let formOrg = $state('');
 	// /me has answered (or failed), so the providers can be decided.
 	let accessReady = $state(false);
@@ -194,7 +181,6 @@
 
 	function startAdd(organizationID?: string) {
 		view = 'add';
-		editing = null;
 		formOrg = organizationID ?? creatable[0]?.id ?? '';
 		actionError = null;
 	}
@@ -203,36 +189,24 @@
 		return projects.find((x) => x.id === idOrSlug || x.slug === idOrSlug);
 	}
 
-	function editHref(id: string, tab?: string): string {
-		return `/projects?edit=${encodeURIComponent(id)}${tab && parseTab(tab) !== 'general' ? `&tab=${parseTab(tab)}` : ''}`;
-	}
-
 	function startEdit(p: Project) {
-		goto(editHref(p.id));
+		goto(projectSectionHref(p, 'general'));
 	}
 
-	// Follow the URL: ?edit= names the project being edited, nothing else means the list.
+	// An old ?edit= link: go to the page of the project it names, keeping the rest of the query (the MCP sign-in result).
 	$effect(() => {
 		const id = editParam;
-		if (loading || view === 'add') return;
+		if (loading || !id) return;
 		untrack(() => {
-			const p = id ? findProject(id) : undefined;
-			if (p) {
-				if (editing?.id === p.id) {
-					// A reload (a saved default) brings a fresher copy.
-					editing = p;
-				} else {
-					view = 'edit';
-					editing = p;
-					formOrg = p.organization_id;
-					actionError = null;
-					dirty = false;
-				}
-			} else if (view === 'edit') {
-				view = 'list';
-				editing = null;
-				actionError = null;
-			}
+			const p = findProject(id);
+			if (!p) return;
+			const rest = new URLSearchParams(page.url.searchParams);
+			const section: ProjectSectionKey = projectSectionOfTab(rest.get('tab'), 'general');
+			rest.delete('edit');
+			rest.delete('tab');
+			const base = projectSectionHref(p, section);
+			const extra = rest.toString();
+			void goto(extra ? `${base}${base.includes('?') ? '&' : '?'}${extra}` : base, { replaceState: true });
 		});
 	});
 
@@ -245,21 +219,11 @@
 		});
 	});
 
-	function selectTab(key: string) {
-		if (editing) goto(editHref(editing.id, key));
-	}
-
 	function backToList() {
-		if (view === 'edit' && dirty) {
-			pendingLeave = '/projects';
-			return;
-		}
 		leave('/projects');
 	}
 
 	function leave(href: string) {
-		pendingLeave = null;
-		dirty = false;
 		if (view === 'add') {
 			view = 'list';
 			actionError = null;
@@ -267,32 +231,11 @@
 		goto(href);
 	}
 
-	// Leaving the edit page by any other route (a menu link, Back) with a change
-	// unsaved: stop and ask. Moving between tabs of the same project is not leaving.
-	beforeNavigate(({ cancel, to }) => {
-		if (!dirty || view !== 'edit' || !to) return;
-		// The same project, whether ?edit= names it by id or by slug.
-		const target = to.url.searchParams.get('edit');
-		if (to.url.pathname === '/projects' && target !== null && findProject(target)?.id === editing?.id) return;
-		cancel();
-		pendingLeave = to.url.pathname + to.url.search;
-	});
-
-	// A reload or closing the tab with a change unsaved.
-	$effect(() => {
-		if (!dirty) return;
-		const warn = (e: BeforeUnloadEvent) => e.preventDefault();
-		window.addEventListener('beforeunload', warn);
-		return () => window.removeEventListener('beforeunload', warn);
-	});
-
 	async function submit(payload: CreateProjectInput | PatchProjectInput) {
 		busy = true;
 		actionError = null;
 		try {
-			if (view === 'edit' && editing) {
-				await patchProject(undefined, editing.id, payload as PatchProjectInput);
-			} else {
+			{
 				// POST /orgs/{org}/projects needs Projects: Create only in that
 				// organization, so an Organization Manager can use it too.
 				const { organization, ...body } = payload as CreateProjectInput;
@@ -422,7 +365,7 @@
 										<button type="button" class="button" onclick={() => startEdit(p)}>Edit</button>
 									{:else if access.canManageImages(p.id, p.organization_id)}
 										<!-- A Project Manager edits no project field but chooses its images (IMM-2484). -->
-										<button type="button" class="button" onclick={() => goto(editHref(p.id, 'images'))} aria-label={`Images of ${p.name}`}>Images</button>
+										<button type="button" class="button" onclick={() => goto(projectSectionHref(p, 'images'))} aria-label={`Images of ${p.name}`}>Images</button>
 									{/if}
 									{#if access.canLeave(p.id)}
 										<button type="button" class="button" aria-label={`Leave ${p.name}`} onclick={() => (toLeave = p)}>Leave project</button>
@@ -438,7 +381,7 @@
 			{/each}
 		{/if}
 	{:else}
-		<h2>{view === 'add' ? 'Add a project' : `Edit ${editing?.name ?? 'project'}`}</h2>
+		<h2>Add a project</h2>
 		{#if actionError}
 			<p class="error" role="alert">{actionError}</p>
 		{/if}
@@ -454,47 +397,8 @@
 				preselectedOrganization={formOrg}
 				onSubmit={submit}
 			/>
-		{:else if editing}
-			{#key editing.id}
-				<ProjectSettings
-					project={editing}
-					tab={tabParam}
-					onTabChange={selectTab}
-					providers={providers}
-					providersStatus={providersStatus}
-					loadModels={(id) => listOrganizationProviderModels(undefined, formOrg, id)}
-					busy={busy}
-					onSubmit={submit}
-					onDirtyChange={(d) => (dirty = d)}
-					onDefaultSaved={() => load()}
-					canEdit={access.canEdit(editing.id, editing.organization_id)}
-					canEditEgress={access.canEditEgress(editing.id, editing.organization_id)}
-					isGlobalAdmin={globalAdmin}
-					canEditImages={access.canManageImages(editing.id, editing.organization_id)}
-					canManageMcp={access.canManageMcp(editing.id, editing.organization_id)}
-					canManageSkills={access.canManageSkills(editing.id, editing.organization_id)}
-					canManageProfiles={access.canManageProfiles(editing.id, editing.organization_id)}
-					canManageIntegrations={access.canManageIntegrations(editing.id, editing.organization_id)}
-					orgEmailHref={orgPerms.canManageEmail(editing.organization_id) ? `${organizationHref({ slug: editing.organization_slug })}/email` : null}
-					{mcpCallback}
-					onMcpCallbackHandled={() => editing && goto(editHref(editing.id, 'mcp'), { replaceState: true })}
-				/>
-			{/key}
 		{/if}
 		<button type="button" class="button" onclick={backToList} disabled={busy}>Back to projects</button>
-	{/if}
-
-	{#if pendingLeave}
-		<ConfirmDialog
-			title="Discard unsaved changes?"
-			cancelLabel="Keep editing"
-			confirmLabel="Discard changes"
-			busyLabel="Discarding…"
-			oncancel={() => (pendingLeave = null)}
-			onconfirm={() => leave(pendingLeave ?? '/projects')}
-		>
-			<p>This project has changes that are not saved. Leaving now loses them.</p>
-		</ConfirmDialog>
 	{/if}
 
 	{#if toLeave}

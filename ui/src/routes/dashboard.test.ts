@@ -810,7 +810,7 @@ describe('the dashboard bar Edit project link (IMM-2703)', () => {
 	it('shows the link to an editor, to the project edit page, between the title and the tabs', async () => {
 		await open(owner);
 		const link = await within(bar()).findByRole('link', { name: 'Edit project' });
-		expect(link.getAttribute('href')).toBe('/projects?edit=p-1');
+		expect(link.getAttribute('href')).toBe('/projects/web/general?org=acme');
 		const kids = Array.from(bar().children);
 		expect(kids.indexOf(link)).toBe(kids.findIndex((c) => c.matches('[data-testid="bar-title"]')) + 1);
 		expect(kids[kids.indexOf(link) + 1].matches('[data-testid="bar-tabs"]')).toBe(true);
@@ -838,7 +838,7 @@ describe('the dashboard bar Edit project link (IMM-2703)', () => {
 		await open(owner);
 		const phoneBar = screen.getByTestId('phone-bar');
 		const link = await within(phoneBar).findByRole('link', { name: 'Edit project' });
-		expect(link.getAttribute('href')).toBe('/projects?edit=p-1');
+		expect(link.getAttribute('href')).toBe('/projects/web/general?org=acme');
 		const title = within(phoneBar).getByTestId('bar-title');
 		expect(title.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 		// The page draws no bar of its own on a phone (IMM-3104), so the link is not in a second place.
@@ -1098,7 +1098,7 @@ describe('Files from the session view (IMM-2779)', () => {
 	it('links Files to the project page, and keeps Chat the session; Files is never current here', async () => {
 		await open();
 		expect(link(bar(), 'Chat').getAttribute('href')).toBe(`/?session=${C}`);
-		expect(link(bar(), 'Files').getAttribute('href')).toBe('/projects/web?tab=files&org=acme');
+		expect(link(bar(), 'Files').getAttribute('href')).toBe('/projects/web/files?org=acme');
 		expect(link(bar(), 'Chat').getAttribute('aria-current')).toBe('page');
 		expect(link(bar(), 'Files').getAttribute('aria-current')).toBeNull();
 	});
@@ -1106,17 +1106,17 @@ describe('Files from the session view (IMM-2779)', () => {
 	it('on a phone, the bar links Files to the same project page', async () => {
 		viewport(true);
 		await open();
-		expect(link(screen.getByTestId('phone-bar'), 'Files').getAttribute('href')).toBe('/projects/web?tab=files&org=acme');
+		expect(link(screen.getByTestId('phone-bar'), 'Files').getAttribute('href')).toBe('/projects/web/files?org=acme');
 	});
 
 	it('redirects an old session Files URL to the project page, carrying the folder and file across', async () => {
 		start('&tab=files&path=docs&file=notes.md');
-		await waitFor(() => expect(fakeRoute.href).toBe('https://huddle.test/projects/web?tab=files&path=docs&file=docs%2Fnotes.md&org=acme'));
+		await waitFor(() => expect(fakeRoute.href).toBe('https://huddle.test/projects/web/files?path=docs&file=docs%2Fnotes.md&org=acme'));
 	});
 
 	it('redirects a bare old Files URL to the project\'s root files, and does not read the folder here', async () => {
 		start('&tab=files');
-		await waitFor(() => expect(fakeRoute.href).toBe('https://huddle.test/projects/web?tab=files&org=acme'));
+		await waitFor(() => expect(fakeRoute.href).toBe('https://huddle.test/projects/web/files?org=acme'));
 		expect(api.listProjectFiles).not.toHaveBeenCalled();
 	});
 
@@ -1204,7 +1204,7 @@ describe('the dashboard breadcrumb (IMM-2791, IMM-2797)', () => {
 	it('links to the project page as the first line of the session stage, not in the bar', async () => {
 		const nav = await open(me);
 		const link = within(nav).getByRole('link');
-		expect(link.getAttribute('href')).toBe('/projects/web?org=acme');
+		expect(link.getAttribute('href')).toBe('/projects/web/sessions?org=acme');
 		expect(bar().contains(nav)).toBe(false);
 		expect(nav.closest('section[aria-label="Selected session"]')?.firstElementChild).toBe(nav);
 		expect(nav.getAttribute('aria-label')).toBe('Breadcrumb');

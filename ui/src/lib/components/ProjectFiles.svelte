@@ -40,7 +40,7 @@
 		file = ''
 	}: {
 		projectID: string;
-		/** The project's slug: every folder and file link is `/projects/<slug>?tab=files...` (projectFilesHref, IMM-2779). */
+		/** The project's slug: every folder and file link is `/projects/<slug>/files?...` (projectFilesHref, IMM-2779). */
 		slug: string;
 		organization?: string;
 		/** The folder, relative to the project's folder; '' is the root. Tidied by folderPath. */

@@ -39,7 +39,7 @@ beforeEach(() => {
 
 describe('project sessions list (IMM-2553)', () => {
 	it('builds the project page path from the slug', () => {
-		expect(projectPageHref(project)).toBe('/projects/research?org=default');
+		expect(projectPageHref(project)).toBe('/projects/research/sessions?org=default');
 	});
 
 	it('lists active and closed sessions in their own groups', async () => {
@@ -376,7 +376,7 @@ describe('workflow step sessions (IMM-3173)', () => {
 		render(ProjectSessions, { project });
 		const head = await screen.findByTestId('run-heading');
 		expect(head.textContent).toBe('Issue flow - Running');
-		expect(head.getAttribute('href')).toBe('/projects/research?tab=workflows&run=run-1&org=default');
+		expect(head.getAttribute('href')).toBe('/projects/research/workflows?run=run-1&org=default');
 		const group = head.closest('li')!;
 		expect(group.textContent!.indexOf('First')).toBeLessThan(group.textContent!.indexOf('Second'));
 		expect(group.textContent).not.toContain('Ordinary');
