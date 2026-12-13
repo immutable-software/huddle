@@ -491,7 +491,7 @@ describe('ProjectProfiles heading (IMM-3312)', () => {
 describe('the form behind a button (IMM-3333)', () => {
 	it('has no opening paragraph, hides the form until Add profile..., and puts it above the list', async () => {
 		stub();
-		render(ProjectProfiles, { projectID: PROJECT, canManage: true });
+		render(ProjectProfiles, { projectID: PROJECT, canManage: true, showIntro: false });
 		await row('mine');
 		const list = screen.getByRole('list', { name: 'Profiles' });
 		expect(screen.queryByText(/A profile names a sub-agent role/)).toBeNull();
@@ -521,5 +521,19 @@ describe('the form behind a button (IMM-3333)', () => {
 		await screen.findByText('writer added.');
 		expect(screen.queryByRole('form')).toBeNull();
 		await waitFor(() => expect(document.activeElement).toBe(button));
+	});
+});
+
+describe('the opening paragraph (IMM-3333)', () => {
+	it('shows the organization’s and the installation’s opening paragraphs', async () => {
+		stub();
+		const { unmount } = render(ProjectProfiles, { scope: { tier: 'organization', id: 'acme' }, canManage: true });
+		await screen.findByRole('button', { name: 'Add profile...' });
+		expect(screen.getByText(/Profiles added here are inherited by every project of this organization/)).toBeTruthy();
+		unmount();
+		stub();
+		render(ProjectProfiles, { scope: { tier: 'install' }, canManage: true });
+		await screen.findByRole('button', { name: 'Add profile...' });
+		expect(screen.getByText(/inherited by every project of every organization on this installation/)).toBeTruthy();
 	});
 });

@@ -166,12 +166,18 @@ describe('the default permission mode select (IMM-2928)', () => {
 });
 
 describe('the opening paragraph (IMM-3333)', () => {
-	it('is gone from every tier', async () => {
-		for (const scope of [{ tier: 'project', id: PROJECT }, { tier: 'organization', id: ORG }, { tier: 'install' }] as const) {
+	it('is off on a project page that passes showIntro={false}', async () => {
+		render(DefaultPermissionMode, { scope: { tier: 'project', id: PROJECT }, showIntro: false });
+		await screen.findByRole('combobox');
+		expect(screen.queryByText(/In Ask, every tool call/)).toBeNull();
+		expect(document.querySelector('.lede')).toBeNull();
+	});
+
+	it('is shown on the organization and install pages by default', async () => {
+		for (const scope of [{ tier: 'organization', id: ORG }, { tier: 'install' }] as const) {
 			render(DefaultPermissionMode, { scope });
 			await screen.findByRole('combobox');
-			expect(screen.queryByText(/In Ask, every tool call/)).toBeNull();
-			expect(document.querySelector('.lede')).toBeNull();
+			expect(screen.getByText(/In Ask, every tool call/)).toBeTruthy();
 			cleanup();
 		}
 	});

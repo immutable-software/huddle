@@ -24,7 +24,8 @@
 	 * land on Auto.
 	 */
 	type Scope = { tier: 'project'; id: string } | { tier: 'organization'; id: string } | { tier: 'install' };
-	let { scope }: { scope: Scope } = $props();
+	// The opening paragraph on what each mode does; off where the page already says it (the project's settings).
+	let { scope, showIntro = true }: { scope: Scope; showIntro?: boolean } = $props();
 
 	const MODE_NAMES: Record<PermissionMode, string> = { ask: 'Ask', accept_edits: 'Auto-accept edits', auto: 'Auto' };
 	const SOURCE_NAMES: Record<PermissionDefaultSource, string> = {
@@ -135,6 +136,15 @@
 
 <section class="mode" aria-labelledby="mode-heading-{scope.tier}">
 	<h2 id="mode-heading-{scope.tier}">Default permission mode</h2>
+	{#if showIntro}
+		<p class="lede">
+			In Ask, every tool call an agent is held on waits for a person. In Auto-accept edits, a file edit inside the working
+			directory is allowed at once and the rest waits. In Auto, each is allowed at once and shown in the session as allowed
+			by Auto mode. A new session takes the nearest default that is set (project, then organization, then install, else
+			Ask); a session started with a project token always starts in Ask. A session can be switched on its own afterwards, and
+			changing a default here moves no session that already exists.
+		</p>
+	{/if}
 	{#if loading}
 		<p role="status">Loading…</p>
 	{:else if loadError}
@@ -172,9 +182,14 @@
 		min-width: 0;
 	}
 
+	.lede,
 	.effective,
 	h2 {
 		margin: 0;
+	}
+
+	.lede {
+		color: var(--ink-dim);
 	}
 
 	.field {

@@ -38,13 +38,16 @@
 		scope = undefined,
 		canManage = false,
 		// The section's own "Profiles" heading; off where the page's name is already shown (the menu).
-		heading = true
+		heading = true,
+		// The opening paragraph on what a profile is; off where the page already says it (the project's pages).
+		showIntro = true
 	}: {
 		projectID?: string;
 		// Which tier to edit; omitted, the project's own and what it inherits.
 		scope?: ProfileScope;
 		canManage?: boolean;
 		heading?: boolean;
+		showIntro?: boolean;
 	} = $props();
 
 	const sc: ProfileScope = $derived(scope ?? { tier: 'project', id: projectID });
@@ -283,6 +286,24 @@
 
 <section class="profiles" aria-labelledby={heading ? 'profiles-heading' : undefined} aria-label={heading ? undefined : 'Profiles'}>
 	{#if heading}<h2 id="profiles-heading">Profiles</h2>{/if}
+	{#if showIntro && tier === 'project'}
+		<p class="lede">
+			A profile names a sub-agent role, such as coder or reviewer, and sets the model, tools and system prompt it runs with. A skill
+			asks for a sub-agent by that name. Profiles marked Organization or Install are inherited: they are managed in
+			{MANAGED_AT.organization} and {MANAGED_AT.install}, and here you can only turn one off for this project. A profile of the same
+			name in this project takes the place of an inherited one.
+		</p>
+	{:else if showIntro && tier === 'organization'}
+		<p class="lede">
+			Profiles added here are inherited by every project of this organization. A project’s own profile of the same name takes its
+			place in that project.
+		</p>
+	{:else if showIntro}
+		<p class="lede">
+			Profiles added here are inherited by every project of every organization on this installation. An organization’s or a
+			project’s own profile of the same name takes its place there.
+		</p>
+	{/if}
 
 	{#if actionError}
 		<p class="error" role="alert">{actionError}</p>
@@ -457,6 +478,7 @@
 		min-width: 0;
 	}
 
+	.lede,
 	.empty {
 		margin: 0;
 		color: var(--ink-dim);

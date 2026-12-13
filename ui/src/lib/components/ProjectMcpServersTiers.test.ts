@@ -263,3 +263,23 @@ describe('the Admin page', () => {
 		expect((await screen.findByRole('alert')).textContent).toContain('do not have permission to change the installation’s MCP servers');
 	});
 });
+
+describe('the opening paragraph (IMM-3333)', () => {
+	it('is shown on the organization and install pages, which the project pages drop', async () => {
+		stubRegistry([server()]);
+		const { unmount } = render(ProjectMcpServers, { scope: { tier: 'organization', id: 'acme' }, canManage: true });
+		await row('wiki');
+		expect(screen.getByText(/Remote MCP servers registered here are inherited by every project of this organization/)).toBeTruthy();
+		unmount();
+		stubRegistry([server({ tier: 'install' })]);
+		render(ProjectMcpServers, { scope: { tier: 'install' }, canManage: true });
+		await row('wiki');
+		expect(screen.getByText(/inherited by every project of every organization on this installation/)).toBeTruthy();
+	});
+
+	it('is off on a project page that passes showIntro={false}', async () => {
+		render(ProjectMcpServers, { projectID: PROJECT, canManage: true, showIntro: false });
+		await screen.findByRole('button', { name: 'Add server...' });
+		expect(screen.queryByText(/Remote MCP servers give/)).toBeNull();
+	});
+});

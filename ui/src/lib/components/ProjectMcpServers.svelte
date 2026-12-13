@@ -51,7 +51,8 @@
 		callback = null,
 		onCallbackHandled,
 		navigate = (url: string) => window.location.assign(url),
-		heading = true
+		heading = true,
+		showIntro = true
 	}: {
 		projectID?: string;
 		// The project's slug and organization, for the link to its Secrets page.
@@ -71,6 +72,8 @@
 		navigate?: (url: string) => void;
 		// The section's own "MCP servers" heading; off where the page's name is already shown (the menu).
 		heading?: boolean;
+		// The opening paragraph on inheritance and shared connections; off where the page already says it (the project's pages).
+		showIntro?: boolean;
 	} = $props();
 
 	const sc: McpScope = $derived(scope ?? { tier: 'project', id: projectID });
@@ -449,6 +452,25 @@ const STATUS: Record<string, { icon: string; label: string }> = {
 
 <section class="mcp" aria-labelledby={heading ? 'mcp-heading' : undefined} aria-label={heading ? undefined : 'MCP servers'}>
 	{#if heading}<h2 id="mcp-heading">MCP servers</h2>{/if}
+	{#if showIntro && tier === 'project'}
+		<p class="lede">
+			Remote MCP servers give this project’s agents more tools. A server’s tools are asked about like any other tool, and a
+			session’s agent uses the servers the project has when the session starts. Servers marked Organization or Install are
+			inherited: they are managed in {MANAGED_AT.organization} and {MANAGED_AT.install}, and here you can only turn one off for
+			this project.
+		</p>
+	{:else if showIntro}
+		<p class="lede">
+			{#if tier === 'organization'}
+				Remote MCP servers registered here are inherited by every project of this organization. A project’s own server of the
+				same name takes its place in that project.
+			{:else}
+				Remote MCP servers registered here are inherited by every project of every organization on this installation. An
+				organization’s or a project’s own server of the same name takes its place there.
+			{/if}
+			A connection is shared: everyone it reaches acts as the account that connected it. Use it for shared data only.
+		</p>
+	{/if}
 
 	{#if callbackNote}
 		<p class={callbackNote.ok ? 'notice' : 'error'} role={callbackNote.ok ? 'status' : 'alert'}>
@@ -808,6 +830,7 @@ const STATUS: Record<string, { icon: string; label: string }> = {
 		min-width: 0;
 	}
 
+	.lede,
 	.empty {
 		margin: 0;
 		color: var(--ink-dim);

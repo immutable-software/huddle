@@ -911,7 +911,7 @@ describe('ProjectMcpServers heading (IMM-3312)', () => {
 
 describe('the add form behind a button (IMM-3333)', () => {
 	it('has no opening paragraph, hides the form until Add server..., and puts it above the list', async () => {
-		mount();
+		mount({ showIntro: false });
 		const list = await screen.findByRole('list', { name: 'MCP servers' });
 		expect(screen.queryByText(/Remote MCP servers/)).toBeNull();
 		expect(screen.queryByRole('form', { name: 'Add an MCP server' })).toBeNull();
