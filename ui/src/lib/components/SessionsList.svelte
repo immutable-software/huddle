@@ -8,8 +8,7 @@
 	import { userDirectory } from '$lib/userDirectory.svelte';
 	import { MenuButton } from '$lib/menuButton.svelte';
 	import type { SessionsController } from '$lib/sessionsController.svelte';
-	import { createApiClient, deleteSession, dismissSession, renameSession, setSessionPinned, setWorkflowRunPinned, stopSession, problemText, type SessionInvitation } from '$lib/api';
-	import { dropSessionDrafts } from '$lib/drafts';
+	import { createApiClient, dismissSession, renameSession, setSessionArchived, setSessionHidden, setSessionPinned, setWorkflowRunArchived, setWorkflowRunHidden, setWorkflowRunPinned, stopSession, problemText, type SessionInvitation } from '$lib/api';
 	import { stoppable } from '$lib/components/sessions/sessionState';
 	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
 	import RowActions from '$lib/components/RowActions.svelte';
@@ -47,6 +46,10 @@
 		more,
 		notice = '',
 		canDelete,
+		canArchive,
+		showHidden = false,
+		showArchived = false,
+		runOrganizationID = '',
 		ondeleted,
 		canStop,
 		onchanged,
@@ -82,11 +85,19 @@
 		notice?: string;
 		/** Whether the caller may delete the sessions of a project (IMM-2449): offers Delete queued for it. */
 		canDelete?: (projectID: string, organizationID: string) => boolean;
+		/** Whether the caller may archive the sessions and runs of a project (IMM-3327, AgentConversations: Delete): offers Archive. Hide is for everyone. */
+		canArchive?: (projectID: string, organizationID: string) => boolean;
+		/** The list was read with `hidden=true` (IMM-3327): hidden rows stay, marked, and offer Unhide. */
+		showHidden?: boolean;
+		/** The list was read with `archived=true` (IMM-3327): archived rows stay, marked, and offer Unarchive. */
+		showArchived?: boolean;
+		/** The id of the runs' organization, for the Archive right of a run. */
+		runOrganizationID?: string;
 		/** After a Delete queued, so the page reads the list again. */
 		ondeleted?: () => void;
 		/** Whether the caller may stop the sessions of a project (IMM-3128): offers Stop on a running row. */
 		canStop?: (projectID: string, organizationID: string) => boolean;
-		/** After a row's Stop, Rename, Delete or Dismiss, so the page reads the list again. */
+		/** After a row's Stop, Rename, Hide, Archive or Dismiss, so the page reads the list again. */
 		onchanged?: () => void;
 		/** The invitations to answer here: the same set the shell's badge counts. */
 		invites: readonly SessionInvitation[];
@@ -165,7 +176,19 @@
 	}
 	const picking = $derived(!!selection?.on);
 	// A workflow run is one row among the sessions, its step sessions its steps when it expands (IMM-3309).
-	const entries = $derived(mergeRuns(rows, loadRun ? runs : []));
+	// Hide and Archive (IMM-3327) show at once, keyed `s:<session>` or `r:<run>`, until the rows say the same (see below).
+	type Flags = { hidden?: boolean; archived?: boolean };
+	let flagOverride = $state<Record<string, Flags>>({});
+	let hideNote = $state('');
+	let undo = $state<{ text: string; run: () => void } | null>(null);
+	const flagsOf = (key: string, r: Flags): Required<Flags> => ({ hidden: flagOverride[key]?.hidden ?? r.hidden ?? false, archived: flagOverride[key]?.archived ?? r.archived ?? false });
+	const flagsOfRow = (r: DashboardSession) => flagsOf(`s:${r.id}`, r as Flags);
+	const flagsOfRun = (run: OrganizationWorkflowRun) => flagsOf(`r:${run.run_id}`, run);
+	/** Whether the list leaves a row with these flags out: hidden or archived, unless the filter asks for those. */
+	const leftOut = (f: Required<Flags>) => (f.hidden && !showHidden) || (f.archived && !showArchived);
+	const visibleRows = $derived(rows.filter((r) => !leftOut(flagsOfRow(r))));
+	const visibleRuns = $derived(runs.filter((r) => !leftOut(flagsOfRun(r))));
+	const entries = $derived(mergeRuns(visibleRows, loadRun ? visibleRuns : []));
 	// Grouped by date (IMM-3130): a run by its last activity, a session by its own.
 	const activityOf = (e: ListEntry<DashboardSession>) => Date.parse(e.kind === 'run' ? e.run.last_activity_at : e.row.updated_at);
 	// The pins (IMM-3300). A pin or unpin this list made shows at once, keyed `s:<session>` or `r:<run>`, until the rows
@@ -206,6 +229,18 @@
 			}
 		});
 	});
+	// A flag this list made is dropped once the rows agree with it, or no longer hold the row (the page reads again).
+	$effect(() => {
+		void rows;
+		void runs;
+		untrack(() => {
+			for (const key of Object.keys(flagOverride)) {
+				const held: Flags | undefined = key.startsWith('s:') ? rows.find((x) => `s:${x.id}` === key) : runs.find((x) => `r:${x.run_id}` === key);
+				const o = flagOverride[key];
+				if (!held || ((o.hidden === undefined || !!held.hidden === o.hidden) && (o.archived === undefined || !!held.archived === o.archived))) delete flagOverride[key];
+			}
+		});
+	});
 	// Projects with a queued session among the rows, once each, where the caller may delete (IMM-2449).
 	const queuedIn = $derived.by(() => {
 		const seen = new Map<string, { id: string; name: string; org: string }>();
@@ -215,7 +250,9 @@
 
 	// The row's actions (IMM-3128): the hover toolbar and the context menu read the same array. Pin and Unpin (IMM-3300)
 	// is one more entry here, with `toolbar: true` to show on the toolbar too.
-	type Pending = { kind: 'rename' | 'stop' | 'delete'; row: DashboardSession };
+	type Pending = { kind: 'rename' | 'stop'; row: DashboardSession };
+	// The Archive awaiting its confirm (IMM-3327): a session's or a run's.
+	let archiving = $state<{ key: string; name: string; call: (on: boolean) => Promise<void>; focus: string } | null>(null);
 	let pending = $state<Pending | null>(null);
 	let draft = $state('');
 	let busy = $state(false);
@@ -231,11 +268,48 @@
 			pinAction(r)
 		];
 		if (stoppable(r.status, false) && canStop?.(r.project.id, r.organization.id)) out.push({ id: 'stop', label: 'Stop', icon: ROW_ICONS.stop, toolbar: true, run: () => void ask('stop', r) });
-		if (canDelete?.(r.project.id, r.organization.id)) out.push({ id: 'delete', label: 'Delete', icon: ROW_ICONS.delete, danger: true, toolbar: true, run: () => void ask('delete', r) });
+		out.push(...hideActions(`s:${r.id}`, flagsOfRow(r), r.title || 'Untitled', canArchive?.(r.project.id, r.organization.id) ?? false, (hidden) => setSessionHidden(createApiClient(), r.project.id, r.id, hidden), (archived) => setSessionArchived(createApiClient(), r.project.id, r.id, archived), `li[data-id="${r.id}"] [data-acc-item]`));
 		if (labels && canLabel?.(r.project.id, r.organization.id)) out.push({ id: 'labels', label: 'Labels...', run: () => void (labelling = r) });
 		out.push({ id: 'copy-link', label: 'Copy link', run: () => void navigator.clipboard?.writeText(new URL(hrefOf(r.id), window.location.href).href).catch(() => {}) });
 		if (r.status === 'failed' || r.status === 'interrupted') out.push({ id: 'dismiss', label: 'Dismiss', run: () => void dismiss(r) });
 		return out;
+	}
+	/**
+	 * Hide, Archive and their undoing (IMM-3327), for a session or a run. Hide is the caller's own and offered on every
+	 * row; Archive is for everyone and only with the right, after a confirm (`focus` is where focus returns). A row already hidden or
+	 * archived (shown by the filters) offers Unhide or Unarchive instead.
+	 */
+	function hideActions(key: string, f: Required<Flags>, name: string, mayArchive: boolean, hide: (on: boolean) => Promise<void>, archive: (on: boolean) => Promise<void>, focus: string): RowAction[] {
+		const out: RowAction[] = [{ id: 'hide', label: f.hidden ? 'Unhide' : 'Hide', icon: ROW_ICONS.hide, toolbar: true, run: () => void setFlag(key, { hidden: !f.hidden }, name, hide) }];
+		if (mayArchive) {
+			out.push(f.archived ? { id: 'archive', label: 'Unarchive', icon: ROW_ICONS.archive, run: () => void setFlag(key, { archived: false }, name, archive) } : { id: 'archive', label: 'Archive', icon: ROW_ICONS.archive, run: () => void (archiving = { key, name, call: archive, focus }) });
+		}
+		return out;
+	}
+	/**
+	 * Shows the new flag at once, calls the server and reads the list again (onchanged). A refusal or a lost connection
+	 * puts the row back and says so above the list. A Hide or an Archive that took a row out offers Undo.
+	 */
+	async function setFlag(key: string, flags: Flags, name: string, call: (on: boolean) => Promise<void>) {
+		hideNote = '';
+		undo = null;
+		const on = flags.hidden ?? flags.archived ?? false;
+		const noun = flags.hidden !== undefined ? 'hide' : 'archive';
+		const prev = flagOverride[key];
+		flagOverride[key] = { ...prev, ...flags };
+		try {
+			await call(on);
+			if (on) {
+				const reverse = () => void setFlag(key, flags.hidden !== undefined ? { hidden: false } : { archived: false }, name, call);
+				undo = { text: `${noun === 'hide' ? 'Hid' : 'Archived'} ${name}.`, run: reverse };
+			}
+			onchanged?.();
+		} catch (e) {
+			if (prev) flagOverride[key] = prev;
+			else delete flagOverride[key];
+			const why = (e as { problem?: unknown })?.problem ? problemText((e as { problem: never }).problem) || 'It did not work; try again.' : 'Could not reach the server.';
+			hideNote = `Could not ${on ? noun : `un${noun}`} ${name}. ${why}`;
+		}
 	}
 	/** Pin or Unpin a session (IMM-3300): the toolbar and the menu show it, the label says what a press does. */
 	function pinAction(r: DashboardSession): RowAction {
@@ -258,7 +332,8 @@
 				icon: ROW_ICONS.pin,
 				toolbar: true,
 				run: () => togglePin(`r:${run.run_id}`, !on, (client) => setWorkflowRunPinned(client, run.project_id, run.run_id, !on))
-			}
+			},
+			...hideActions(`r:${run.run_id}`, flagsOfRun(run), run.workflow_name, canArchive?.(run.project_id, runOrganizationID) ?? false, (hidden) => setWorkflowRunHidden(createApiClient(), run.project_id, run.run_id, hidden), (archived) => setWorkflowRunArchived(createApiClient(), run.project_id, run.run_id, archived), `li[data-run="${run.run_id}"] [data-acc-item]`)
 		];
 	}
 	/**
@@ -308,11 +383,7 @@
 		busy = true;
 		try {
 			if (kind === 'rename') await renameSession(createApiClient(), row.project.id, row.id, title);
-			else if (kind === 'stop') await stopSession(createApiClient(), row.project.id, row.id);
-			else {
-				await deleteSession(createApiClient(), row.project.id, row.id);
-				dropSessionDrafts(row.id);
-			}
+			else await stopSession(createApiClient(), row.project.id, row.id);
 			pending = null;
 			onchanged?.();
 		} catch (e) {
@@ -320,6 +391,12 @@
 		} finally {
 			busy = false;
 		}
+	}
+	async function confirmArchive() {
+		if (!archiving) return;
+		const { key, name, call } = archiving;
+		archiving = null;
+		await setFlag(key, { archived: true }, name, call);
 	}
 	function restoreRowFocus() {
 		return pending ? list?.querySelector<HTMLElement>(`li[data-id="${pending.row.id}"] [data-acc-item]`) : null;
@@ -339,6 +416,8 @@
 <div class="acc" bind:this={list} onkeydown={keys.onMenuKey} role="presentation">
 	{#if error}<p class="error" role="alert">{error}</p>{/if}
 	{#if notice}<p class="dim" role="status" data-testid="sessions-notice">{notice}</p>{/if}
+	{#if hideNote}<p class="error" role="alert" data-testid="hide-error">{hideNote}</p>{/if}
+	{#if undo}<p class="dim" role="status" data-testid="hide-undo">{undo.text} <button type="button" class="undo" onclick={() => { const u = undo; undo = null; u?.run(); }}>Undo</button></p>{/if}
 	{#if pinNote}<p class="error" role="alert" data-testid="pin-error">{pinNote}</p>{/if}
 	{#if invites.length > 0}
 		<h3 class="head" id="{uid}-invites">Invitations <span class="count">{invites.length}</span></h3>
@@ -395,6 +474,7 @@
 				{/snippet}
 				{#snippet trailing()}
 					{#if isPinnedRow(r)}<span class="pinmark" role="img" aria-label="Pinned" data-testid="row-pinned"><svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true" focusable="false"><path d={ROW_ICONS.pin} /></svg></span>{/if}
+					{#if flagsOfRow(r).archived}<span class="flagmark" data-testid="row-flag">Archived</span>{:else if flagsOfRow(r).hidden}<span class="flagmark" data-testid="row-flag">Hidden</span>{/if}
 					<span class="when" data-testid="row-time">{formatSince(r.updated_at, now)}</span>
 					<SharedGlyph count={r.participant_count} />
 				{/snippet}
@@ -415,7 +495,7 @@
 			{#if e.kind === 'run'}
 				<li class="run" data-run={e.run.run_id}>
 					<RowMenu actions={runActions(e.run)} label={e.run.workflow_name}>
-						<WorkflowRunEntry run={e.run} organizationSlug={runOrganization} loadRun={loadRun!} sessionHrefOf={hrefOf} pinned={isPinnedRun(e.run)}>
+						<WorkflowRunEntry run={e.run} organizationSlug={runOrganization} loadRun={loadRun!} sessionHrefOf={hrefOf} pinned={isPinnedRun(e.run)} flag={flagsOfRun(e.run).archived ? 'Archived' : flagsOfRun(e.run).hidden ? 'Hidden' : ''}>
 							{#snippet actions()}<RowActions actions={runActions(e.run)} label={e.run.workflow_name} />{/snippet}
 						</WorkflowRunEntry>
 					</RowMenu>
@@ -471,10 +551,9 @@
 {#if pending}
 	{@const name = pending.row.title || 'Untitled'}
 	<ConfirmDialog
-		title={pending.kind === 'rename' ? `Rename ${name}` : pending.kind === 'stop' ? `Stop ${name}?` : `Delete ${name}?`}
-		confirmLabel={pending.kind === 'rename' ? 'Rename' : pending.kind === 'stop' ? 'Stop' : 'Delete'}
-		busyLabel={pending.kind === 'rename' ? 'Renaming…' : pending.kind === 'stop' ? 'Stopping…' : 'Deleting…'}
-		danger={pending.kind === 'delete'}
+		title={pending.kind === 'rename' ? `Rename ${name}` : `Stop ${name}?`}
+		confirmLabel={pending.kind === 'rename' ? 'Rename' : 'Stop'}
+		busyLabel={pending.kind === 'rename' ? 'Renaming…' : 'Stopping…'}
 		{busy}
 		restoreFocus={restoreRowFocus}
 		oncancel={() => (pending = null)}
@@ -482,12 +561,17 @@
 	>
 		{#if pending.kind === 'rename'}
 			<input class="rename" bind:this={renameInput} bind:value={draft} aria-label="Session title" maxlength="200" onkeydown={(e) => e.key === 'Enter' && (e.preventDefault(), void confirmPending())} />
-		{:else if pending.kind === 'stop'}
-			<p>The session stops. It cannot be resumed.</p>
 		{:else}
-			<p>Its messages and events are deleted for good. This cannot be undone.</p>
+			<p>The session stops. It cannot be resumed.</p>
 		{/if}
 		{#if failure}<p class="error" role="alert">{failure}</p>{/if}
+	</ConfirmDialog>
+{/if}
+
+{#if archiving}
+	{@const focus = archiving.focus}
+	<ConfirmDialog title="Archive {archiving.name}?" confirmLabel="Archive" busyLabel="Archiving…" busy={false} restoreFocus={() => list?.querySelector<HTMLElement>(focus) ?? null} oncancel={() => (archiving = null)} onconfirm={confirmArchive}>
+		<p>Archive for everyone in the project? It leaves every list until it is unarchived.</p>
 	</ConfirmDialog>
 {/if}
 
@@ -557,6 +641,23 @@
 	}
 
 	/* The pin mark of a pinned row or run (IMM-3300), in the dim ink beside the name or the time. */
+	/* The Hidden or Archived marker of a row the filters brought back (IMM-3327). */
+	.flagmark {
+		flex: none;
+		font-size: 0.7rem;
+		color: var(--ink-dim);
+	}
+
+	.undo {
+		font: inherit;
+		color: var(--ink);
+		background: none;
+		border: 0;
+		padding: 0;
+		text-decoration: underline;
+		cursor: pointer;
+	}
+
 	.pinmark {
 		display: inline-flex;
 		flex: none;

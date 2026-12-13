@@ -183,7 +183,7 @@
 	// takes ids; until they are in, the pane holds rather than listing every project's sessions as the filtered ones.
 	const refs = $derived(resolveListRefs(filters, organizations, projects ?? [], view.kind === 'signed-in' && view.organizations !== null && projects !== null));
 	const spec = $derived<PaneSpec | null>(
-		me && !refs.pending ? { mine: filters.scope === 'mine', chips: filters.state, orgID: refs.orgID, projectID: refs.projectID, model: filters.model, updated: filters.updated } : null
+		me && !refs.pending ? { mine: filters.scope === 'mine', chips: filters.state, orgID: refs.orgID, projectID: refs.projectID, model: filters.model, updated: filters.updated, hidden: filters.hidden, archived: filters.archived } : null
 	);
 	$effect(() => pane.configure(spec));
 	// The organization's workflow runs among the rows (IMM-3309): the organization the filter names, else the selected
@@ -193,10 +193,11 @@
 	$effect(() => {
 		const org = runOrg?.id;
 		const project = refs.projectID;
+		const { hidden, archived } = filters;
 		void runTick;
 		if (!me || !org || refs.pending) return;
 		let live = true;
-		listOrganizationWorkflowRuns(org, project ? { project } : {})
+		listOrganizationWorkflowRuns(org, { ...(project ? { project } : {}), ...(hidden ? { hidden } : {}), ...(archived ? { archived } : {}) })
 			.then((r) => live && (runList = r.runs))
 			.catch(() => live && (runList = []));
 		return () => (live = false);
@@ -576,6 +577,10 @@
 			more={pane.hasMore ? { loading: pane.loadingMore, onmore: () => pane.more() } : undefined}
 			notice={droppedNote}
 			canDelete={bulkPerms.canDelete}
+			canArchive={bulkPerms.canDelete}
+			showHidden={filters.hidden}
+			showArchived={filters.archived}
+			runOrganizationID={runOrg?.id ?? ''}
 			ondeleted={refreshLists}
 			runs={shownRuns}
 			runOrganization={runOrg?.slug ?? ''}

@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, cleanup, within } from '@testing-library/svelte';
 import source from './ProjectSessions.svelte?raw';
 import ProjectSessions from './ProjectSessions.svelte';
-import { getMe, listSessionPage, listUsers, resumeSession, dismissSession, ApiError, type Session, type Me, type Project } from '$lib/api';
+import { getMe, listSessionPage, listUsers, resumeSession, dismissSession, setSessionHidden, setSessionArchived, ApiError, type Session, type Me, type Project } from '$lib/api';
 import { goto } from '$app/navigation';
 import { projectPageHref } from '$lib/routing';
 
@@ -14,7 +14,9 @@ vi.mock('$lib/api', async (importOriginal) => ({
 	listSessionPage: vi.fn(),
 	listUsers: vi.fn(),
 	resumeSession: vi.fn(),
-	dismissSession: vi.fn()
+	dismissSession: vi.fn(),
+	setSessionHidden: vi.fn(),
+	setSessionArchived: vi.fn()
 }));
 
 const ORG = '22222222-2222-4222-8222-222222222222';
@@ -41,6 +43,8 @@ beforeEach(() => {
 	vi.mocked(listSessionPage).mockReset();
 	vi.mocked(resumeSession).mockReset();
 	vi.mocked(dismissSession).mockReset();
+	vi.mocked(setSessionHidden).mockReset().mockResolvedValue(undefined);
+	vi.mocked(setSessionArchived).mockReset().mockResolvedValue(undefined);
 });
 
 describe('project sessions table (IMM-3331)', () => {
@@ -238,5 +242,70 @@ describe('opening, resuming and dismissing', () => {
 		render(ProjectSessions, { project });
 		await screen.findByText('This project has no sessions yet.');
 		await waitFor(() => expect(screen.queryByRole('link', { name: 'New session' })).toBeNull());
+	});
+});
+
+// IMM-3327: Hide and Archive replace Delete on a row; Show hidden and Show archived read the list again.
+describe('hide and archive in the project sessions list (IMM-3327)', () => {
+	it('has no Delete; Hide removes the row and calls the hide route, and Undo brings it back', async () => {
+		vi.mocked(listSessionPage).mockResolvedValue({ sessions: [conv(A, 'idle', 'Alpha'), conv(B, 'idle', 'Beta')] });
+		render(ProjectSessions, { project });
+		await screen.findByText('Alpha');
+		expect(screen.queryByRole('button', { name: /Delete/ })).toBeNull();
+		await fireEvent.click(screen.getByRole('button', { name: 'Hide Alpha' }));
+		expect(screen.queryByText('Alpha')).toBeNull();
+		await waitFor(() => expect(setSessionHidden).toHaveBeenCalledWith(expect.anything(), PID, A, true));
+		await fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+		await waitFor(() => expect(setSessionHidden).toHaveBeenLastCalledWith(expect.anything(), PID, A, false));
+		await screen.findByText('Alpha');
+	});
+
+	it('puts the row back with a message when the hide fails', async () => {
+		vi.mocked(setSessionHidden).mockRejectedValue(new Error('offline'));
+		vi.mocked(listSessionPage).mockResolvedValue({ sessions: [conv(A, 'idle', 'Alpha')] });
+		render(ProjectSessions, { project });
+		await fireEvent.click(await screen.findByRole('button', { name: 'Hide Alpha' }));
+		expect((await screen.findByTestId('hide-error')).textContent).toMatch(/Could not change Alpha/);
+		expect(screen.getByText('Alpha')).toBeTruthy();
+	});
+
+	it('offers Archive only to a Project Manager, after a confirm', async () => {
+		vi.mocked(listSessionPage).mockResolvedValue({ sessions: [conv(A, 'idle', 'Alpha')] });
+		render(ProjectSessions, { project });
+		await screen.findByText('Alpha');
+		expect(screen.queryByRole('button', { name: 'Archive Alpha' })).toBeNull();
+		cleanup();
+		vi.mocked(getMe).mockResolvedValue(as('Project Manager'));
+		render(ProjectSessions, { project });
+		await fireEvent.click(await screen.findByRole('button', { name: 'Archive Alpha' }));
+		const dialog = within(await screen.findByRole('alertdialog'));
+		expect(dialog.getByText(/Archive for everyone in the project\?/)).toBeTruthy();
+		expect(setSessionArchived).not.toHaveBeenCalled();
+		await fireEvent.click(dialog.getByRole('button', { name: 'Archive' }));
+		await waitFor(() => expect(setSessionArchived).toHaveBeenCalledWith(expect.anything(), PID, A, true));
+		expect(screen.queryByText('Alpha')).toBeNull();
+	});
+
+	it('Show hidden and Show archived read the list with hidden and archived, mark the rows and offer Unhide and Unarchive', async () => {
+		vi.mocked(getMe).mockResolvedValue(as('Project Manager'));
+		vi.mocked(listSessionPage).mockResolvedValueOnce({ sessions: [conv(A, 'idle', 'Alpha')] });
+		render(ProjectSessions, { project });
+		await screen.findByText('Alpha');
+		vi.mocked(listSessionPage).mockResolvedValue({ sessions: [conv(A, 'idle', 'Alpha'), { ...conv(B, 'idle', 'Beta'), hidden: true } as never, { ...conv(C, 'idle', 'Gamma'), archived: true } as never] });
+		await fireEvent.click(screen.getByRole('checkbox', { name: 'Show hidden' }));
+		await fireEvent.click(screen.getByRole('checkbox', { name: 'Show archived' }));
+		await waitFor(() => expect(listSessionPage).toHaveBeenLastCalledWith(undefined, PID, { limit: 25, hidden: true, archived: true }));
+		await screen.findByText('Beta');
+		expect(screen.getAllByTestId('row-flag').map((f) => f.textContent)).toEqual(['Hidden', 'Archived']);
+		await fireEvent.click(screen.getByRole('button', { name: 'Unhide Beta' }));
+		await waitFor(() => expect(setSessionHidden).toHaveBeenCalledWith(expect.anything(), PID, B, false));
+		await fireEvent.click(screen.getByRole('button', { name: 'Unarchive Gamma' }));
+		await waitFor(() => expect(setSessionArchived).toHaveBeenCalledWith(expect.anything(), PID, C, false));
+	});
+
+	it('keeps Dismiss for a failed session', async () => {
+		vi.mocked(listSessionPage).mockResolvedValue({ sessions: [conv(A, 'failed', 'Broken')] });
+		render(ProjectSessions, { project });
+		expect(await screen.findByRole('button', { name: 'Dismiss Broken' })).toBeTruthy();
 	});
 });

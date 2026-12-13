@@ -19,7 +19,7 @@ const ids = (f: ListFilters) => filterRows(rows, f, NOW).map((r) => r.id);
 describe('parseListFilters', () => {
 	it('is no filter at all for a bare query: every listed state, failed included', () => {
 		const f = none();
-		expect(f).toEqual({ search: '', state: null, org: '', project: '', model: '', updated: '', sort: null, scope: 'mine', labels: [] });
+		expect(f).toEqual({ search: '', state: null, org: '', project: '', model: '', updated: '', sort: null, scope: 'mine', labels: [], hidden: false, archived: false });
 		expect(ids(f)).toEqual(['a', 'b', 'c', 'd']);
 	});
 
@@ -262,5 +262,17 @@ describe('the label filter', () => {
 
 	it('is kept on a link to a session with the other filters', () => {
 		expect(withFilterParams('/s/1', new URLSearchParams('label=l-1'))).toBe('/s/1?label=l-1');
+	});
+});
+
+// IMM-3327: Show hidden and Show archived live in the address.
+describe('the hidden and archived filters', () => {
+	it('are read from, and written to, the hidden and archived parameters, and count as filters', () => {
+		const f = parseListFilters(new URLSearchParams('hidden=1&archived=1'));
+		expect(f).toMatchObject({ hidden: true, archived: true });
+		expect(parseListFilters(new URLSearchParams('hidden=0'))).toMatchObject({ hidden: false, archived: false });
+		expect(withListFilters(new URL('https://h.test/?session=s'), none(), { hidden: true })).toBe('/?session=s&hidden=1');
+		expect(withListFilters(new URL('https://h.test/?hidden=1&archived=1'), f, { hidden: false, archived: false })).toBe('/');
+		expect(activeCount(f)).toBe(2);
 	});
 });

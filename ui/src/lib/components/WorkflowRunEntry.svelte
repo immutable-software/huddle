@@ -19,6 +19,7 @@
 		sessionHrefOf = sessionHref,
 		onopen,
 		pinned = false,
+		flag = '',
 		actions
 	}: {
 		run: OrganizationWorkflowRun;
@@ -30,6 +31,8 @@
 		onopen?: (e: MouseEvent) => void;
 		/** Pinned by the person (IMM-3300): a pin mark beside the state icon. */
 		pinned?: boolean;
+		/** 'Hidden' or 'Archived' when the list shows such a run (IMM-3327): a small marker beside the state icon. */
+		flag?: string;
 		/** The row's quick actions (IMM-3128, IMM-3300), passed to the row's actions slot. */
 		actions?: Snippet;
 	} = $props();
@@ -64,7 +67,7 @@
 </script>
 
 <WorkflowRunRow name={run.workflow_name} step={stepLine} {href} bind:expanded {onopen} {actions}>
-	{#snippet state()}{#if pinned}<span class="pinmark" role="img" aria-label="Pinned" data-testid="run-pinned"><svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true" focusable="false"><path d={ROW_ICONS.pin} /></svg></span>{/if}<RunStateIcon status={run.state} />{/snippet}
+	{#snippet state()}{#if flag}<span class="flagmark" data-testid="run-flag">{flag}</span>{/if}{#if pinned}<span class="pinmark" role="img" aria-label="Pinned" data-testid="run-pinned"><svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true" focusable="false"><path d={ROW_ICONS.pin} /></svg></span>{/if}<RunStateIcon status={run.state} />{/snippet}
 	{#snippet steps()}
 		{#if loading}
 			<p class="note" role="status">Loading steps…</p>
@@ -137,6 +140,13 @@
 	a.stepname:hover {
 		text-decoration: underline;
 	}
+	.flagmark {
+		flex: none;
+		margin-right: 0.25rem;
+		font-size: 0.7rem;
+		color: var(--ink-dim);
+	}
+
 	.pinmark {
 		display: inline-flex;
 		flex: none;

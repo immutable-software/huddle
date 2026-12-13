@@ -1,7 +1,7 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import { cleanup, render, screen, fireEvent, waitFor, within } from '@testing-library/svelte';
 
-const api = vi.hoisted(() => ({ stopSession: vi.fn(), deleteSession: vi.fn(), renameSession: vi.fn(), dismissSession: vi.fn() }));
+const api = vi.hoisted(() => ({ stopSession: vi.fn(), renameSession: vi.fn(), dismissSession: vi.fn() }));
 vi.mock('$lib/api', async (orig) => ({ ...(await orig<typeof import('$lib/api')>()), ...api, createApiClient: () => ({}) }));
 
 import SessionsList from './SessionsList.svelte';
@@ -18,7 +18,7 @@ const props = (rows: ReturnType<typeof sessionRow>[], o: Record<string, unknown>
 	invites: [],
 	onjoined: () => {},
 	canStop: () => true,
-	canDelete: () => true,
+	canArchive: () => true,
 	onchanged,
 	...o
 });
@@ -30,8 +30,13 @@ const flush = () => new Promise((r) => setTimeout(r, 0));
 beforeEach(() => {
 	for (const f of Object.values(api)) f.mockReset().mockResolvedValue({});
 	onchanged.mockReset();
+	// The rows' avatars ask the user directory over fetch; answer it here so no read reaches a socket.
+	vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 404, headers: { 'content-type': 'application/json' } })));
 });
-afterEach(cleanup);
+afterEach(() => {
+	cleanup();
+	vi.unstubAllGlobals();
+});
 
 describe('the quick actions of a session row (IMM-3128)', () => {
 	it('shows the toolbar on hover, with Stop only for a running session', async () => {
@@ -53,10 +58,11 @@ describe('the quick actions of a session row (IMM-3128)', () => {
 		expect(stack.getAttribute('data-shifted')).toBe('true');
 	});
 
-	it('leaves Stop and Delete out where the caller may not', () => {
-		render(SessionsList, props([sessionRow({ id: 'a' })], { canStop: () => false, canDelete: () => false }));
+	it('leaves Stop out where the caller may not, and never offers Delete (IMM-3327)', () => {
+		render(SessionsList, props([sessionRow({ id: 'a' })], { canStop: () => false, canArchive: () => false }));
 		expect(btn('a', 'stop')).toBeNull();
 		expect(btn('a', 'delete')).toBeNull();
+		expect(btn('a', 'hide')).toBeTruthy();
 	});
 
 	it('opens the session in a new tab', async () => {
@@ -77,16 +83,6 @@ describe('the quick actions of a session row (IMM-3128)', () => {
 		await fireEvent.click(btn('a', 'stop')!);
 		await fireEvent.click((await dlg()).getByRole('button', { name: 'Stop' }));
 		await waitFor(() => expect(api.stopSession).toHaveBeenCalledWith(expect.anything(), 'p-1', 'a'));
-		await waitFor(() => expect(onchanged).toHaveBeenCalled());
-	});
-
-	it('deletes after a confirm', async () => {
-		render(SessionsList, props([sessionRow({ id: 'a' })]));
-		await fireEvent.click(btn('a', 'delete')!);
-		await screen.findByRole('alertdialog');
-		expect(api.deleteSession).not.toHaveBeenCalled();
-		await fireEvent.click((await dlg()).getByRole('button', { name: 'Delete' }));
-		await waitFor(() => expect(api.deleteSession).toHaveBeenCalledWith(expect.anything(), 'p-1', 'a'));
 		await waitFor(() => expect(onchanged).toHaveBeenCalled());
 	});
 
@@ -115,10 +111,11 @@ describe('the quick actions of a session row (IMM-3128)', () => {
 		render(SessionsList, props([sessionRow({ id: 'a', status: 'running' })]));
 		await fireEvent.contextMenu(screen.getByRole('link', { name: /A session/ }), { clientX: 10, clientY: 10 });
 		await flush();
-		expect(screen.getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Open in new tab', 'Rename', 'Pin', 'Stop', 'Delete', 'Copy link']);
-		await fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
-		await fireEvent.click((await dlg()).getByRole('button', { name: 'Delete' }));
-		await waitFor(() => expect(api.deleteSession).toHaveBeenCalledOnce());
+		expect(screen.getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Open in new tab', 'Rename', 'Pin', 'Stop', 'Hide', 'Archive', 'Copy link']);
+		expect(screen.queryByRole('menuitem', { name: 'Delete' })).toBeNull();
+		await fireEvent.click(screen.getByRole('menuitem', { name: 'Stop' }));
+		await fireEvent.click((await dlg()).getByRole('button', { name: 'Stop' }));
+		await waitFor(() => expect(api.stopSession).toHaveBeenCalledOnce());
 	});
 
 	it('offers Dismiss in the menu for a failed session', async () => {

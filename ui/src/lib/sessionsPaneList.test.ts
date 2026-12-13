@@ -432,3 +432,22 @@ describe('SessionsPaneList', () => {
 		c.destroy();
 	});
 });
+
+// IMM-3327: Show hidden and Show archived pass hidden=true and archived=true on every read, the counts included.
+describe('paneReads: hidden and archived', () => {
+	it('leaves both out by default', () => {
+		const r = paneReads(spec(), NOW, PANE_PAGE);
+		expect(r.open).not.toHaveProperty('hidden');
+		expect(r.open).not.toHaveProperty('archived');
+	});
+
+	it('asks for hidden and archived sessions on the open read, the ended reads and the counts', () => {
+		const s = spec({ hidden: true, archived: true });
+		const r = paneReads(s, NOW, PANE_PAGE);
+		expect(r.open).toMatchObject({ hidden: true, archived: true });
+		for (const q of r.ended) expect(q).toMatchObject({ hidden: true, archived: true });
+		expect(paneCountsQuery(s, NOW)).toMatchObject({ hidden: true, archived: true });
+		expect(paneReads(spec({ hidden: true }), NOW, PANE_PAGE).open).toEqual(expect.objectContaining({ hidden: true }));
+		expect(paneReads(spec({ hidden: true }), NOW, PANE_PAGE).open).not.toHaveProperty('archived');
+	});
+});

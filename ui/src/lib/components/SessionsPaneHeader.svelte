@@ -182,7 +182,7 @@
 	}
 
 	function clearFilters() {
-		go({ state: null, org: '', project: '', model: '', updated: '', scope: 'mine', labels: [] });
+		go({ state: null, org: '', project: '', model: '', updated: '', scope: 'mine', labels: [], hidden: false, archived: false });
 		panelOpen = false;
 	}
 
@@ -311,6 +311,11 @@
 				<button type="button" role="radio" aria-checked={filters.scope === 'all'} onclick={() => chooseScope('all')}>Everyone I can see</button>
 			</div>
 			<TupleFilter {tuples} fields={panelFields} values={valuesFor} onchange={changeTuples} />
+			<!-- IMM-3327: Hide and Archive take a row out of the list; these bring them back, with Unhide and Unarchive on their menus. -->
+			<div class="showfilter" role="group" aria-label="Hidden and archived" data-testid="show-filter">
+				<label class="lopt"><input type="checkbox" checked={filters.hidden} onchange={(e) => go({ hidden: e.currentTarget.checked })} /><span class="lname">Show hidden</span></label>
+				<label class="lopt"><input type="checkbox" checked={filters.archived} onchange={(e) => go({ archived: e.currentTarget.checked })} /><span class="lname">Show archived</span></label>
+			</div>
 			{#if labelChoices.length > 0 || filters.labels.length > 0}
 				<div class="labelfilter" role="group" aria-label="Labels" data-testid="label-filter">
 					<p class="mh">Labels</p>
@@ -540,7 +545,8 @@
 	}
 
 	/* The label filter (IMM-3302): one tickable line per label, a 44px target each. */
-	.labelfilter {
+	.labelfilter,
+	.showfilter {
 		display: grid;
 		margin-top: 0.5rem;
 	}

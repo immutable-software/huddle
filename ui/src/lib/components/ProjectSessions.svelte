@@ -1,7 +1,8 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
-	import { canCreateSession, canStopSession, createApiClient, dismissSession, getMe, listSessionPage, listUsers, resumeSession, ApiError, type Session, type SessionStatusFilter, type Me, type Project } from '$lib/api';
+	import { canCreateSession, canDeleteSession, canStopSession, createApiClient, dismissSession, getMe, listSessionPage, listUsers, resumeSession, setSessionArchived, setSessionHidden, problemText, ApiError, type Session, type SessionStatusFilter, type Me, type Project } from '$lib/api';
+	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
 	import { statusLabel } from '$lib/components/sessions/sessionState';
 	import { resumeFailureText } from '$lib/sessionsController.svelte';
 	import { isDismissable, openProjectSession } from '$lib/projectSessions';
@@ -28,6 +29,8 @@
 			statuses: (p.get('status') ?? '').split(',').filter((x): x is SessionStatusFilter => (STATUSES as string[]).includes(x)),
 			owner: p.get('owner') ?? '',
 			q: p.get('q') ?? '',
+			hidden: p.get('hidden') === 'true',
+			archived: p.get('archived') === 'true',
 			cursor: p.get('cursor') ?? ''
 		};
 	}
@@ -38,6 +41,9 @@
 	let statuses: SessionStatusFilter[] = $state(initial.statuses);
 	let owner = $state(initial.owner);
 	let q = $state(initial.q);
+	// Show hidden and Show archived (IMM-3327): the list is read again with `hidden=true` and `archived=true`.
+	let showHidden = $state(initial.hidden);
+	let showArchived = $state(initial.archived);
 	let cursor = $state(initial.cursor);
 	// The cursors of the pages before this one, for Previous.
 	let trail: string[] = $state([]);
@@ -56,13 +62,15 @@
 		return 'Could not load the sessions. Please try again.';
 	}
 
-	const filtered = $derived(statuses.length > 0 || owner !== '' || q.trim() !== '');
+	const filtered = $derived(statuses.length > 0 || owner !== '' || q.trim() !== '' || showHidden || showArchived);
 
 	function syncUrl() {
 		const p = new URLSearchParams();
 		if (statuses.length) p.set('status', statuses.join(','));
 		if (owner) p.set('owner', owner);
 		if (q.trim()) p.set('q', q.trim());
+		if (showHidden) p.set('hidden', 'true');
+		if (showArchived) p.set('archived', 'true');
 		if (cursor) p.set('cursor', cursor);
 		const base = typeof window === 'undefined' ? '' : window.location.pathname;
 		const org = typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('org');
@@ -81,7 +89,9 @@
 				...(cursor ? { cursor } : {}),
 				...(statuses.length ? { statuses } : {}),
 				...(owner ? { owner } : {}),
-				...(q.trim() ? { q: q.trim() } : {})
+				...(q.trim() ? { q: q.trim() } : {}),
+				...(showHidden ? { hidden: true } : {}),
+				...(showArchived ? { archived: true } : {})
 			});
 			if (mine !== seq) return;
 			rows = page.sessions;
@@ -133,6 +143,8 @@
 		statuses = [];
 		owner = '';
 		q = '';
+		showHidden = false;
+		showArchived = false;
 		refilter();
 	}
 	function next() {
@@ -188,6 +200,40 @@
 		} finally {
 			dismissing = dismissing.filter((id) => id !== c.id);
 		}
+	}
+
+	// Hide (the caller's own) and Archive (everyone's, with the right and a confirm) replace Delete (IMM-3327). The row
+	// changes at once and is put back, with the reason, when the server refuses.
+	const mayArchive = $derived.by(() => {
+		const p: Project = project;
+		return me === null || canDeleteSession(me, p.id, p.organization_id);
+	});
+	let flagErrors: Record<string, string> = $state({});
+	let archiving: Session | null = $state(null);
+	let undo: { id: string; text: string; flags: { hidden?: boolean; archived?: boolean } } | null = $state(null);
+	const leftOut = (c: Session) => (c.hidden === true && !showHidden) || (c.archived === true && !showArchived);
+	const shown = $derived(rows.filter((c) => !leftOut(c)));
+	async function setFlag(c: Session, flags: { hidden?: boolean; archived?: boolean }) {
+		flagErrors = Object.fromEntries(Object.entries(flagErrors).filter(([id]) => id !== c.id));
+		undo = null;
+		const before = { hidden: c.hidden, archived: c.archived };
+		rows = rows.map((r) => (r.id === c.id ? { ...r, ...flags } : r));
+		try {
+			const client = createApiClient({ organization: project.organization_slug });
+			if (flags.hidden !== undefined) await setSessionHidden(client, projectID, c.id, flags.hidden);
+			else await setSessionArchived(client, projectID, c.id, flags.archived === true);
+			const on = flags.hidden ?? flags.archived;
+			if (on) undo = { id: c.id, text: `${flags.hidden !== undefined ? 'Hid' : 'Archived'} ${label(c)}.`, flags: flags.hidden !== undefined ? { hidden: false } : { archived: false } };
+		} catch (e) {
+			rows = rows.map((r) => (r.id === c.id ? { ...r, ...before } : r));
+			const why = e instanceof ApiError ? problemText(e.problem as never) || 'It did not work; try again.' : 'Could not reach the server.';
+			flagErrors = { ...flagErrors, [c.id]: `Could not change ${label(c)}. ${why}` };
+		}
+	}
+	async function confirmArchive() {
+		const c = archiving;
+		archiving = null;
+		if (c) await setFlag(c, { archived: true });
 	}
 
 	// Resuming a closed session needs AgentMessages: Create, which a reader of the project may lack (IMM-2554, the
@@ -267,19 +313,23 @@
 						<td></td>
 						<td></td>
 						<td>
+							<div class="showfilter" role="group" aria-label="Hidden and archived" data-testid="show-filter">
+								<label><input type="checkbox" checked={showHidden} onchange={(e) => { showHidden = e.currentTarget.checked; refilter(); }} /> Show hidden</label>
+								<label><input type="checkbox" checked={showArchived} onchange={(e) => { showArchived = e.currentTarget.checked; refilter(); }} /> Show archived</label>
+							</div>
 							{#if filtered}<button type="button" class="link" onclick={clearFilters}>Clear</button>{/if}
 						</td>
 					</tr>
 				</thead>
 				<tbody>
-					{#if loading && rows.length === 0}
+					{#if loading && shown.length === 0}
 						<tr><td colspan="8"><span role="status">Loading sessions…</span></td></tr>
-					{:else if rows.length === 0}
+					{:else if shown.length === 0}
 						<tr>
 							<td colspan="8" class="empty">{filtered ? 'No sessions match these filters.' : 'This project has no sessions yet.'}</td>
 						</tr>
 					{/if}
-					{#each rows as c (c.id)}
+					{#each shown as c (c.id)}
 						<tr data-session={c.id}>
 							<td class="cell title">
 								<a
@@ -301,6 +351,15 @@
 							<td class="cell" title={new Date(c.updated_at).toLocaleString()}>{new Date(c.updated_at).toLocaleString()}</td>
 							<td class="cell" title={c.created_at ? new Date(c.created_at).toLocaleString() : ''}>{c.created_at ? new Date(c.created_at).toLocaleString() : ''}</td>
 							<td class="cell">
+								{#if c.archived}<span class="flagmark" data-testid="row-flag">Archived</span>{:else if c.hidden}<span class="flagmark" data-testid="row-flag">Hidden</span>{/if}
+								<button type="button" class="button dismiss" aria-label="{c.hidden ? 'Unhide' : 'Hide'} {label(c)}" title={c.hidden ? 'Show in my lists again' : 'Hide from my view'} onclick={() => setFlag(c, { hidden: !c.hidden })}>{c.hidden ? 'Unhide' : 'Hide'}</button>
+								{#if mayArchive}
+									{#if c.archived}
+										<button type="button" class="button dismiss" aria-label="Unarchive {label(c)}" onclick={() => setFlag(c, { archived: false })}>Unarchive</button>
+									{:else}
+										<button type="button" class="button dismiss" aria-label="Archive {label(c)}" title="Hide from everyone in the project" onclick={() => (archiving = c)}>Archive</button>
+									{/if}
+								{/if}
 								{#if isDismissable(c.status) && c.dismissed !== true && mayDismiss}
 									<button type="button" class="button dismiss" disabled={dismissing.includes(c.id)} aria-label="Dismiss {label(c)}" title="Mark as handled" onclick={() => dismiss(c)}>
 										{dismissing.includes(c.id) ? 'Dismissing…' : 'Dismiss'}
@@ -308,20 +367,30 @@
 								{/if}
 							</td>
 						</tr>
-						{#if dismissErrors[c.id] || openErrors[c.id]}
-							<tr><td colspan="8" class="error"><span role="alert">{dismissErrors[c.id] ?? openErrors[c.id]}</span></td></tr>
+						{#if dismissErrors[c.id] || openErrors[c.id] || flagErrors[c.id]}
+							<tr><td colspan="8" class="error"><span role="alert" data-testid={flagErrors[c.id] ? 'hide-error' : undefined}>{dismissErrors[c.id] ?? openErrors[c.id] ?? flagErrors[c.id]}</span></td></tr>
 						{/if}
 					{/each}
 				</tbody>
 			</table>
 		</div>
+		{#if undo}
+			{@const u = undo}
+			<p role="status" data-testid="hide-undo">{u.text} <button type="button" class="undo" onclick={() => { const c = rows.find((r) => r.id === u.id); if (c) void setFlag(c, u.flags); }}>Undo</button></p>
+		{/if}
 		<nav class="pager" aria-label="Sessions pages">
 			<button type="button" class="button" onclick={previous} disabled={loading || (trail.length === 0 && cursor === '')}>Previous</button>
-			<span class="dim">{rows.length} {rows.length === 1 ? 'session' : 'sessions'} on this page</span>
+			<span class="dim">{shown.length} {shown.length === 1 ? 'session' : 'sessions'} on this page</span>
 			<button type="button" class="button" onclick={next} disabled={loading || !nextCursor}>Next</button>
 		</nav>
 	{/if}
 </div>
+
+{#if archiving}
+	<ConfirmDialog title="Archive {label(archiving)}?" confirmLabel="Archive" busyLabel="Archiving…" busy={false} oncancel={() => (archiving = null)} onconfirm={confirmArchive}>
+		<p>Archive for everyone in the project? It leaves every list until it is unarchived.</p>
+	</ConfirmDialog>
+{/if}
 
 <style>
 	.stack {
@@ -461,6 +530,23 @@
 	.dismiss[disabled] {
 		opacity: 0.5;
 		cursor: not-allowed;
+	}
+	.flagmark {
+		font-size: var(--text-s);
+		color: var(--ink-dim);
+	}
+	.showfilter {
+		display: flex;
+		flex-direction: column;
+	}
+	.undo {
+		font: inherit;
+		color: var(--ink);
+		background: none;
+		border: 0;
+		padding: 0;
+		text-decoration: underline;
+		cursor: pointer;
 	}
 	.visually-hidden {
 		position: absolute;
