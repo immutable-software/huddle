@@ -12,6 +12,7 @@
 	import DeleteQueued from '$lib/components/DeleteQueued.svelte';
 	import SharedGlyph from '$lib/components/SharedGlyph.svelte';
 	import PullRequestChip from '$lib/components/PullRequestChip.svelte';
+	import SessionRow from '$lib/components/SessionRow.svelte';
 	import StateIcon from '$lib/components/StateIcon.svelte';
 	import { DEFAULT_ROW_FIELDS, type RowField } from '$lib/sessionViewOptions.svelte';
 	import type { SessionSelection } from '$lib/sessionSelection.svelte';
@@ -119,6 +120,11 @@
 	function branchOf(r: DashboardSession): string {
 		return fields.includes('branch') ? (r.branch ?? '') : '';
 	}
+	/** The people in a session: the row's participant ids when it has them, else the one owner. */
+	function participantsOf(r: DashboardSession): string[] {
+		const ids = (r as { participant_ids?: string[] }).participant_ids;
+		return ids?.length ? ids : r.created_by ? [r.created_by] : [];
+	}
 	const picking = $derived(!!selection?.on);
 	// A workflow run's step sessions sit under one line with the run's name and status (IMM-3173).
 	const entries = $derived(groupByRun(rows));
@@ -180,10 +186,11 @@
 					<input type="checkbox" checked={!!selection?.picked[r.id] && !why} disabled={!!why} aria-label="Select {r.title || 'Untitled'}" onchange={(e) => selection!.pick(r.id, e.currentTarget.checked)} />
 				</label>
 			{/if}
-			<a class="row" data-acc-item href={hrefOf(r.id)} aria-current={r.id === selectedID ? 'true' : undefined} onclick={(e) => onRowClick(e, r)}>
-				<span class="pip" role="img" aria-label={sessionStateText(r)}>{#if sessionState(r) === 'working' || sessionState(r) === 'starting'}<StateIcon state="running" size={12} stroke={3} />{/if}</span>
-				<span class="text">
-					<span class="line1" title={label}><span class="name">{r.title || 'Untitled'}</span></span>
+			<SessionRow name={r.title || 'Untitled'} title={label} href={hrefOf(r.id)} participants={participantsOf(r)} lastMessage={(r as { last_message?: string }).last_message ?? ''} selected={r.id === selectedID} onopen={(e) => onRowClick(e, r)}>
+				{#snippet state()}
+					<span class="pip" role="img" aria-label={sessionStateText(r)}>{#if sessionState(r) === 'working' || sessionState(r) === 'starting'}<StateIcon state="running" size={12} stroke={3} />{/if}</span>
+				{/snippet}
+				{#snippet meta()}
 					{#if line2 || branch || r.workflow_run?.step_workflow_name}
 						<span class="line2">
 							{#if line2}<span class="orgname" data-testid="row-details">{line2}</span>{/if}
@@ -191,10 +198,12 @@
 							{#if branch}<span class="branch" data-testid="row-branch" title={branch}>{branch}</span>{/if}
 						</span>
 					{/if}
-				</span>
-				<span class="when" data-testid="row-time">{formatSince(r.updated_at, now)}</span>
-				<SharedGlyph count={r.participant_count} />
-			</a>
+				{/snippet}
+				{#snippet trailing()}
+					<span class="when" data-testid="row-time">{formatSince(r.updated_at, now)}</span>
+					<SharedGlyph count={r.participant_count} />
+				{/snippet}
+			</SessionRow>
 			<!-- Outside the row's link: a link may not nest in a link (IMM-2954). -->
 			{#if r.parent_session_id}
 				{@const parent = rows.find((x) => x.id === r.parent_session_id)}
@@ -345,19 +354,6 @@
 		height: 1.1rem;
 	}
 
-	.row {
-		display: flex;
-		gap: 0.5rem;
-		align-items: center;
-		min-height: var(--touch, 44px);
-		padding: 0.4rem 0.75rem;
-	}
-
-	.row[aria-current='true'] {
-		background: var(--selected);
-		box-shadow: inset 3px 0 0 var(--accent);
-	}
-
 	.when {
 		flex: none;
 		font-size: 0.75rem;
@@ -401,21 +397,6 @@
 	li[data-state='failed'] .pip,
 	li[data-state='interrupted'] .pip {
 		background: var(--tone-red);
-	}
-
-	.text {
-		display: grid;
-		flex: 1 1 auto;
-		min-width: 0;
-	}
-
-	/* One line, cropped with an ellipsis at the menu edge; the full text is the title (IMM-2918). */
-	.line1 {
-		display: block;
-		min-width: 0;
-		overflow: hidden;
-		white-space: nowrap;
-		text-overflow: ellipsis;
 	}
 
 	/* Line 2: the details, then the branch chip. Chips (the PR's, later) join this row. */
@@ -463,10 +444,6 @@
 	.name {
 		font-weight: 600;
 		overflow-wrap: anywhere;
-	}
-
-	.text .name {
-		font-weight: 600;
 	}
 
 	.line {
