@@ -667,7 +667,11 @@ func TestWorkflowRunListPagingAndOutputCap(t *testing.T) {
 	api := NewWorkflowRunAPI(pool, nil)
 	page := func(limit int, before, status string) *ListWorkflowRunsOutput {
 		t.Helper()
-		out, err := api.List(sctx, &WorkflowRunsInput{ProjectID: uuidString(proj), Limit: limit, Before: before, Status: status})
+		var statuses []string
+		if status != "" {
+			statuses = []string{status}
+		}
+		out, err := api.List(sctx, &WorkflowRunsInput{ProjectID: uuidString(proj), Limit: limit, Before: before, Status: statuses})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -808,5 +812,116 @@ func TestListProjectWorkflowsOverPostgres(t *testing.T) {
 	var se interface{ GetStatus() int }
 	if !errors.As(err, &se) || se.GetStatus() != http.StatusNotFound {
 		t.Errorf("unknown project: %v, want 404", err)
+	}
+}
+
+// TestWorkflowRunListFiltersAndStepOverPostgres (IMM-3332): the project run list
+// takes several statuses (any of them) and a starter (the exact id), both
+// composing with the cursor, and each row carries the current step by the
+// organization list's rule: the newest open step, else the last that ran.
+func TestWorkflowRunListFiltersAndStepOverPostgres(t *testing.T) {
+	t.Parallel()
+	pool := testDBPool(t)
+	ctx := context.Background()
+	q := sqlc.New(pool)
+	newID := func() pgtype.UUID {
+		u, err := newUUID()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return u
+	}
+	org, proj := newID(), newID()
+	if _, err := q.CreateOrganization(ctx, sqlc.CreateOrganizationParams{ID: org, Slug: "wf-a", Name: "o", CreatedBy: testSub}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := q.CreateProject(ctx, sqlc.CreateProjectParams{ID: proj, Slug: "wf-p", Name: "p", CreatedBy: testSub, OrganizationID: org}); err != nil {
+		t.Fatal(err)
+	}
+	wf := newID()
+	if _, err := q.InsertWorkflow(ctx, sqlc.InsertWorkflowParams{ID: wf, OrganizationID: org, Name: "w", CreatedBy: testSub}); err != nil {
+		t.Fatal(err)
+	}
+	// A final run needs finished_at (workflow_runs_final_check).
+	mkRun := func(by, status string, hours int) string {
+		id := newID()
+		if _, err := q.InsertWorkflowRun(ctx, sqlc.InsertWorkflowRunParams{ID: id, ProjectID: proj, WorkflowID: wf, Inputs: []byte(`{}`), Snapshot: []byte(`{}`), StartedBy: by}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := pool.Exec(ctx, `UPDATE workflow_runs SET status = $2, created_at = timestamptz '2026-12-01 00:00:00+00' - make_interval(hours => $3),
+			finished_at = CASE WHEN $2 IN ('finished', 'failed', 'cancelled') THEN now() END WHERE id = $1`, id, status, hours); err != nil {
+			t.Fatal(err)
+		}
+		return uuidString(id)
+	}
+	mkStep := func(run string, seq int, name, status string) {
+		t.Helper()
+		if _, err := pool.Exec(ctx, `INSERT INTO workflow_run_steps (id, run_id, seq, step_id, step_name, status, finished_at)
+			VALUES ($1, $2, $3, $4, $5, $6, CASE WHEN $6 IN ('finished', 'failed', 'cancelled') THEN now() END)`,
+			newID(), run, seq, newID(), name, status); err != nil {
+			t.Fatal(err)
+		}
+	}
+	running := mkRun("alice", "running", 0)
+	mkStep(running, 0, "fetch", "finished")
+	mkStep(running, 1, "load", "running")
+	mkStep(running, 2, "later", "finished") // seq 2 ran after the open one: the open one still wins
+	failed := mkRun("bob", "failed", 1)
+	mkStep(failed, 0, "first", "finished")
+	mkStep(failed, 1, "boom", "failed")
+	cancelled := mkRun("alice", "cancelled", 2)
+	finished := mkRun("alice", "finished", 3)
+
+	api := NewWorkflowRunAPI(pool, nil)
+	sctx := noteRequestSession(ctx, &Session{UserID: testSub})
+	list := func(in WorkflowRunsInput) *ListWorkflowRunsOutput {
+		t.Helper()
+		in.ProjectID = uuidString(proj)
+		out, err := api.List(sctx, &in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	idsOf := func(out *ListWorkflowRunsOutput) []string {
+		got := []string{}
+		for _, r := range out.Body.Runs {
+			got = append(got, r.ID)
+		}
+		return got
+	}
+	same := func(label string, got, want []string) {
+		t.Helper()
+		if strings.Join(got, ",") != strings.Join(want, ",") {
+			t.Errorf("%s = %v, want %v", label, got, want)
+		}
+	}
+	same("no filter", idsOf(list(WorkflowRunsInput{})), []string{running, failed, cancelled, finished})
+	same("two statuses", idsOf(list(WorkflowRunsInput{Status: []string{"failed", "cancelled"}})), []string{failed, cancelled})
+	same("one status", idsOf(list(WorkflowRunsInput{Status: []string{"finished"}})), []string{finished})
+	same("started_by", idsOf(list(WorkflowRunsInput{StartedBy: "alice"})), []string{running, cancelled, finished})
+	same("started_by is exact", idsOf(list(WorkflowRunsInput{StartedBy: "ali"})), []string{})
+	same("statuses and started_by", idsOf(list(WorkflowRunsInput{Status: []string{"failed", "cancelled", "finished"}, StartedBy: "alice"})), []string{cancelled, finished})
+	// The filters compose with the cursor.
+	p1 := list(WorkflowRunsInput{StartedBy: "alice", Status: []string{"running", "finished", "cancelled"}, Limit: 2})
+	same("filtered page 1", idsOf(p1), []string{running, cancelled})
+	if p1.Body.NextBefore == "" {
+		t.Fatal("filtered page 1 has no cursor")
+	}
+	p2 := list(WorkflowRunsInput{StartedBy: "alice", Status: []string{"running", "finished", "cancelled"}, Limit: 2, Before: p1.Body.NextBefore})
+	same("filtered page 2", idsOf(p2), []string{finished})
+	if p2.Body.NextBefore != "" {
+		t.Errorf("last filtered page has cursor %q", p2.Body.NextBefore)
+	}
+	// The current step: the open one, else the last that ran, else none.
+	step := map[string][2]string{}
+	for _, r := range list(WorkflowRunsInput{}).Body.Runs {
+		step[r.ID] = [2]string{r.StepName, r.StepStatus}
+	}
+	want := map[string][2]string{running: {"load", "running"}, failed: {"boom", "failed"}, cancelled: {"", ""}, finished: {"", ""}}
+	for id, w := range want {
+		if step[id] != w {
+			t.Errorf("run %s step = %v, want %v", id, step[id], w)
+		}
 	}
 }

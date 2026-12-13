@@ -10759,6 +10759,13 @@ export interface components {
              * @enum {string}
              */
             status: "pending" | "running" | "waiting" | "finished" | "failed" | "cancelled";
+            /** @description The run's current step: the newest step still open, or the last one that ran when none is. Set on the run list only; absent for a run with no step yet. */
+            step_name?: string;
+            /**
+             * @description The status of step_name; absent when it is.
+             * @enum {string}
+             */
+            step_status?: "pending" | "running" | "waiting" | "finished" | "failed" | "cancelled";
             /** Format: date-time */
             updated_at: string;
             /**
@@ -10871,6 +10878,13 @@ export interface components {
              * @enum {string}
              */
             status: "pending" | "running" | "waiting" | "finished" | "failed" | "cancelled";
+            /** @description The run's current step: the newest step still open, or the last one that ran when none is. Set on the run list only; absent for a run with no step yet. */
+            step_name?: string;
+            /**
+             * @description The status of step_name; absent when it is.
+             * @enum {string}
+             */
+            step_status?: "pending" | "running" | "waiting" | "finished" | "failed" | "cancelled";
             /** @description The executions in the order they ran; empty until the engine starts. */
             steps: components["schemas"]["WorkflowRunStep"][] | null;
             /** Format: date-time */
@@ -24940,8 +24954,10 @@ export interface operations {
             query?: {
                 /** @description Only the runs of this workflow. */
                 workflow_id?: string;
-                /** @description Only the runs in this status. */
-                status?: "pending" | "running" | "waiting" | "finished" | "failed" | "cancelled";
+                /** @description Only the runs in this status. Repeat it to take any of several (status=failed&status=cancelled). */
+                status?: ("pending" | "running" | "waiting" | "finished" | "failed" | "cancelled")[] | null;
+                /** @description Only the runs started by this person: the exact OIDC subject, as started_by of a run. */
+                started_by?: string;
                 /** @description At most this many runs, newest first. */
                 limit?: number;
                 /** @description The next_before of the previous page: only runs older than it. An opaque value; 422 if it is not one this API returned. */
