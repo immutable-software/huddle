@@ -1,6 +1,6 @@
 # Provider egress proxy
 
-`cmd/huddle-egress-proxy` and the `egressproxy` package (IMM-3317, part of IMM-2985). Phase 1 of three: the proxy exists and is deployed by the `huddle` chart, but nothing sends traffic through it yet. The API's provider fetches move onto it, with the private allowlist as an install-admin setting, in IMM-3318; harness egress to private providers and the removal of `HUDDLE_PROVIDER_IP` and the `/32:9100` pin follow in IMM-3319.
+`cmd/huddle-egress-proxy` and the `egressproxy` package (IMM-3317, part of IMM-2985). Phase 1 of three: the proxy exists in the `huddle` chart but is off by default (`egressProxy.enabled: false`), and nothing sends traffic through it yet. The API's provider fetches move onto it, with the private allowlist as an install-admin setting, in IMM-3318; harness egress to private providers and the removal of `HUDDLE_PROVIDER_IP` and the `/32:9100` pin follow in IMM-3319.
 
 ## Why
 
@@ -21,14 +21,37 @@ A forward proxy: `CONNECT host:port` for HTTPS and an absolute-URI request for p
 
 ## Deployment
 
-`charts/huddle/templates/egress-proxy.yaml`, in the release (app) namespace, switched by `egressProxy.enabled` (values under `egressProxy`):
+`charts/huddle/templates/egress-proxy.yaml`, in the release (app) namespace, switched by `egressProxy.enabled` (default `false`; values under `egressProxy`):
 
 - `Deployment huddle-egress-proxy` (image `huddle-go-egress-proxy@<digest>`, built by the `build-egress-proxy` step from `deploy/egress-proxy.Dockerfile`, filled into `egressProxy.image.digest` by `scripts/publish-charts.sh`), uid 10001, read-only root, all capabilities dropped, no ServiceAccount token, requests 25m CPU and 32Mi.
 - `Service huddle-egress-proxy` on port 3128: `huddle-egress-proxy.<namespace>.svc.cluster.local:3128`.
 - `NetworkPolicy huddle-egress-proxy`. Ingress: TCP 3128 from the API pods in this namespace and from pods labelled `app.kubernetes.io/component=harness` in the agents namespace. Egress: cluster DNS; `0.0.0.0/0` and `::/0` excepting the private, CGNAT, link-local, loopback and multicast blocks, the control host and the nodes; and each CIDR in `egressProxy.privateCIDRs` (empty by default, so the public internet only). The proxy's own check enforces the same, so a bug in one layer is not enough.
-- The key is Secret `huddle-go-egress-proxy` (name in `secrets.egressProxy.name`), key `key`, at least 32 bytes, shared with the API (IMM-3318 reads the same Secret). Like every secret in these charts it is created outside the chart; until it exists the pod stays in `CreateContainerConfigError`.
+- The key is Secret `huddle-go-egress-proxy` (name in `secrets.egressProxy.name`), key `key`, at least 32 bytes, shared with the API (IMM-3318 reads the same Secret). Like every secret in these charts it is created outside the chart; until it exists the pod stays in `CreateContainerConfigError`, which is why the chart ships disabled.
+
+### Enabling it
+
+Create the Secret in the app namespace first, then switch the chart on (IMM-3318 turns it on for the API):
+
+```sh
+kubectl -n <app-namespace> create secret generic huddle-go-egress-proxy --from-literal=key="$(openssl rand -base64 48)"
+# then in the install's values:  egressProxy: { enabled: true }
+```
+
+The CI kind install leaves it disabled.
 
 `egressProxy.clusterCIDRs` (default `10.0.0.0/8,10.96.0.0/12,172.16.0.0/12`) feeds `HUDDLE_EGRESS_PROXY_DENY_CIDRS`: set it to the install's real Service and pod ranges. The nodes and control host come from the existing `nodeCIDRs` and `hostIP` values.
+
+## Details worth knowing
+
+- **Host header.** For plain HTTP the upstream `Host` is the host of the authorized absolute URL, never the client's `Host` header (Go's server already discards a differing one; a request that still carries a disagreeing header is refused with 400).
+- **DNS.** The proxy looks up `host.` (fully qualified) and the Deployment sets `dnsConfig.options ndots: 1`, so cluster search domains are never tried first and a provider name cannot be answered by a cluster Service.
+- **Audit.** Every allowed destination is logged at info with `dest` (host:port) and `ip` (the address dialed). The token is never logged.
+- **Also never reachable** (guard and NetworkPolicy `except`): 192.0.0.0/24, 192.0.2.0/24, 198.18.0.0/15, 198.51.100.0/24, 203.0.113.0/24, 240.0.0.0/4, `::/96`, `64:ff9b:1::/48`, `100::/64` and Teredo `2001::/32`.
+- **Key.** `Mint`, `Verify` and `CheckKey` all trim surrounding whitespace, so a Secret value with a trailing newline works on both sides.
+
+## Cilium
+
+This repo's CNI is Cilium. Cilium may not match pod or node IPs against `ipBlock` CIDRs the way upstream Kubernetes does (cluster-internal endpoints are identity-based, so an `except` entry may not stop traffic to a pod or node). Treat the NetworkPolicy here as defence in depth. The network-layer baseline is IMM-3139 (Cilium policies in homelab). `egressProxy.clusterCIDRs` must list the real Service and pod ranges, including IPv6 ranges if the cluster uses them, because the proxy's own check relies on it.
 
 ## Environment
 
@@ -39,6 +62,10 @@ A forward proxy: `CONNECT host:port` for HTTPS and an absolute-URI request for p
 | `HUDDLE_EGRESS_PROXY_NEVER_CIDRS` | Comma list no token can open (nodes, control host). |
 | `HUDDLE_EGRESS_PROXY_DENY_CIDRS` | Comma list a token's private CIDRs can open (Service and pod ranges). |
 | `HUDDLE_EGRESS_PROXY_MAX_TUNNEL` | Longest CONNECT tunnel, default `1h`. |
+| `HUDDLE_EGRESS_PROXY_IDLE_TUNNEL` | Close a CONNECT tunnel after this long with no bytes either way, default `5m` (`egressProxy.idleTunnel`). `MAX_TUNNEL` stays the absolute cap. |
+| `HUDDLE_EGRESS_PROXY_MAX_CONNS` | Most simultaneous client connections, default `512` (`egressProxy.maxConns`); the rest wait in the accept backlog. |
+| `HUDDLE_EGRESS_PROXY_MAX_BODY` | Largest plain-HTTP request body in bytes, default 32 MiB (`egressProxy.maxBody`). |
+| `HUDDLE_EGRESS_PROXY_REQUEST_TIMEOUT` | Longest plain-HTTP exchange, default `10m`; also sets the server read and write timeouts. |
 | `HUDDLE_EGRESS_PROXY_LOG_LEVEL` | `debug`, `info`, `warn`, `error`; default `info`. |
 
 `GET /healthz` (a non-proxy request, no token) answers `ok` for the probes.

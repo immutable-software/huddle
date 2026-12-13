@@ -16,9 +16,9 @@
 # Nothing uses it yet: the API's provider fetches move onto it in IMM-3318 and
 # the harnesses in IMM-3319.
 #
-# The key is the Secret named by secrets.egressProxy (key `key`, at least 32
-# bytes, shared with the API). Until it exists the container stays in
-# CreateContainerConfigError, which is the intended failure.
+# Off by default. The key is the Secret named by secrets.egressProxy (key `key`,
+# at least 32 bytes, shared with the API); create it before enabling. Until it
+# exists the container stays in CreateContainerConfigError.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -33,6 +33,12 @@ spec:
       labels: { app.kubernetes.io/name: huddle-egress-proxy, app.kubernetes.io/component: egress-proxy, {{ include "huddle.partOf" . }} }
     spec:
       automountServiceAccountToken: false
+      # ndots 1 so a name with a dot is looked up as written; the proxy also
+      # asks for the fully qualified name, so cluster search domains never
+      # turn a provider hostname into a cluster Service.
+      dnsConfig:
+        options:
+          - { name: ndots, value: "1" }
       securityContext:
         runAsNonRoot: true
         runAsUser: 10001
@@ -48,6 +54,9 @@ spec:
             - { name: HUDDLE_EGRESS_PROXY_NEVER_CIDRS, value: {{ printf "%s/32,%s" $hostIP $nodes | quote }} }
             # Reachable only when the token's private CIDRs name them.
             - { name: HUDDLE_EGRESS_PROXY_DENY_CIDRS, value: {{ join "," $p.clusterCIDRs | quote }} }
+            - { name: HUDDLE_EGRESS_PROXY_MAX_CONNS, value: {{ $p.maxConns | quote }} }
+            - { name: HUDDLE_EGRESS_PROXY_IDLE_TUNNEL, value: {{ $p.idleTunnel | quote }} }
+            - { name: HUDDLE_EGRESS_PROXY_MAX_BODY, value: {{ $p.maxBody | int64 | quote }} }
             - name: HUDDLE_EGRESS_PROXY_KEY
               valueFrom: { secretKeyRef: { name: {{ .Values.secrets.egressProxy.name }}, key: key } }
           ports:
@@ -120,6 +129,11 @@ spec:
               - 172.16.0.0/12
               - 192.168.0.0/16
               - 224.0.0.0/4
+              - 192.0.0.0/24
+              - 192.0.2.0/24
+              - 198.18.0.0/15
+              - 198.51.100.0/24
+              - 203.0.113.0/24
               - 240.0.0.0/4
               - {{ $hostIP }}/32
               {{- range $.Values.nodeCIDRs }}
@@ -128,7 +142,11 @@ spec:
         - ipBlock:
             cidr: ::/0
             except:
+              - ::/96
               - ::1/128
+              - 64:ff9b:1::/48
+              - 100::/64
+              - 2001::/32
               - fc00::/7
               - fe80::/10
               - ff00::/8

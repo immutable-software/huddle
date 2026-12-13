@@ -14,8 +14,14 @@ import (
 // hardBlocked are never reachable, whatever a token says: unspecified,
 // loopback, link-local (169.254.169.254 and fe80::/10), the IPv6 metadata
 // address fd00:ec2::254, multicast and reserved space.
+// It also covers documentation, benchmarking and protocol-assignment space
+// (192.0.0.0/24, 192.0.2.0/24, 198.18.0.0/15, 198.51.100.0/24, 203.0.113.0/24),
+// Teredo (2001::/32), IPv4-compatible ::/96 (which includes :: and ::1), the
+// local-use NAT64 prefix 64:ff9b:1::/48 and the discard prefix 100::/64.
 var hardBlocked = mustPrefixes("0.0.0.0/8", "127.0.0.0/8", "169.254.0.0/16", "224.0.0.0/4", "240.0.0.0/4",
-	"::/128", "::1/128", "fe80::/10", "ff00::/8", "fd00:ec2::/32")
+	"192.0.0.0/24", "192.0.2.0/24", "198.18.0.0/15", "198.51.100.0/24", "203.0.113.0/24",
+	"::/96", "::/128", "::1/128", "fe80::/10", "ff00::/8", "fd00:ec2::/32",
+	"2001::/32", "64:ff9b:1::/48", "100::/64")
 
 // privateRanges need a token's PrivateCIDRs: RFC 1918, CGNAT, IPv6 ULA.
 var privateRanges = mustPrefixes("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "fc00::/7")
@@ -191,7 +197,10 @@ func (d *Dialer) DialChecked(ctx context.Context, hostport string, allow []netip
 		if res == nil {
 			res = net.DefaultResolver
 		}
-		ips, err = res.LookupNetIP(ctx, "ip", host)
+		// The trailing dot makes the name fully qualified, so the resolver does
+		// not try the cluster's search domains first (a name with fewer dots
+		// than ndots would otherwise resolve inside the cluster).
+		ips, err = res.LookupNetIP(ctx, "ip", host+".")
 		if err != nil {
 			return nil, fmt.Errorf("resolve %s: %w", host, err)
 		}

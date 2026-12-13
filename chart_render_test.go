@@ -59,6 +59,9 @@ func deployFixtureValues() string {
 	// values.yaml (IMM-3121).
 	const ph = "sha256:set-by-pipeline"
 	fmt.Fprintf(&b, "api: { image: { digest: %s } }\nui: { image: { digest: %s } }\nfilesBroker: { image: { digest: %s } }\n", ph, ph, ph)
+	// The proxy is off by default (no Secret exists until an install makes one);
+	// these tests render it to pin its objects.
+	b.WriteString("egressProxy: { enabled: true }\n")
 	fmt.Fprintf(&b, "harnessClaude: { image: { digest: %s } }\nharnessCli: { image: { digest: %s } }\n", ph, ph)
 	return b.String()
 }

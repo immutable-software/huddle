@@ -99,3 +99,28 @@ func TestMintRefusesBadInput(t *testing.T) {
 		t.Error("zero ttl minted")
 	}
 }
+
+// The Secret value usually ends in a newline. CheckKey trims it, and Mint and
+// Verify must agree with that however the key reaches them.
+func TestKeyWhitespaceIsNormalised(t *testing.T) {
+	raw := string(testKey) + "\n"
+	trimmed, err := CheckKey(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := Claims{Hosts: []string{"provider.example:443"}}
+	tok, err := Mint([]byte(raw), c, time.Hour, t0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Verify(trimmed, tok, t0); err != nil {
+		t.Fatalf("token minted with a newline-terminated key does not verify with the trimmed key: %v", err)
+	}
+	if _, err := Verify([]byte(" "+raw), tok, t0); err != nil {
+		t.Fatalf("verify with a padded key: %v", err)
+	}
+	short := strings.Repeat("k", MinKeyLen-1) + "\n"
+	if _, err := Mint([]byte(short), c, time.Hour, t0); err == nil {
+		t.Fatal("a key short once trimmed was accepted")
+	}
+}

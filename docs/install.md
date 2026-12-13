@@ -506,7 +506,7 @@ The admin's class list (`GET /api/v1/admin/integrations/volumes/storage-classes`
 | `filesBroker.volumeName` | empty | PersistentVolume the claim names. Empty means `<agentsNamespace>-files-root`, the one the platform chart renders. |
 | `filesBroker.resources` | requests 50m, 64Mi; limits 500m, 256Mi | Broker container resources. |
 | `filesBroker.external.url` | empty | URL of an existing broker. Required when disabled. |
-| `egressProxy.enabled` | `true` | Render the provider egress proxy in the app namespace (IMM-3317, `docs/egress-proxy.md`). Nothing uses it before IMM-3318. |
+| `egressProxy.enabled` | `false` | Render the provider egress proxy in the app namespace (IMM-3317, `docs/egress-proxy.md`). Create the `secrets.egressProxy` Secret first, then enable; IMM-3318 turns it on. |
 | `egressProxy.image.repository` | `huddle-go-egress-proxy` | Proxy image path under `registry`. |
 | `egressProxy.image.digest` | `sha256:set-by-pipeline` | Proxy image digest. |
 | `egressProxy.replicas` | `2` | Proxy pods. |
@@ -514,6 +514,9 @@ The admin's class list (`GET /api/v1/admin/integrations/volumes/storage-classes`
 | `egressProxy.logLevel` | `info` (dev `debug`) | Proxy log level. |
 | `egressProxy.clusterCIDRs` | `10.0.0.0/8`, `10.96.0.0/12`, `172.16.0.0/12` | Ranges a token must name before the proxy dials them: set the real Service and pod ranges. |
 | `egressProxy.privateCIDRs` | empty | Private ranges the proxy's NetworkPolicy lets it reach (private providers). Empty means the public internet only. |
+| `egressProxy.maxConns` | `512` | Most simultaneous client connections to the proxy. |
+| `egressProxy.idleTunnel` | `5m` | Close a CONNECT tunnel after this long with no bytes either way. |
+| `egressProxy.maxBody` | `33554432` | Largest plain-HTTP request body the proxy forwards, in bytes. |
 | `egressProxy.resources` | requests 25m, 32Mi; limits 500m, 128Mi | Proxy container resources. |
 | `ui.image.repository` | `huddle-go-ui` | UI image path under `registry`. |
 | `ui.image.digest` | `sha256:set-by-pipeline` | UI image digest. |

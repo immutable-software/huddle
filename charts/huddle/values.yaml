@@ -164,9 +164,11 @@ filesBroker:
 
 # ---- provider egress proxy (IMM-3317, rendered into the release namespace) ----
 # Stateless: it verifies a signed token from the API and holds no database or
-# Kubernetes access. Nothing sends traffic through it until IMM-3318.
+# Kubernetes access. Nothing sends traffic through it until IMM-3318, so it is
+# off by default: create the Secret named by secrets.egressProxy first (see
+# docs/egress-proxy.md), then set enabled: true.
 egressProxy:
-  enabled: true
+  enabled: false
   image:
     repository: huddle-go-egress-proxy
     digest: sha256:set-by-pipeline
@@ -180,6 +182,10 @@ egressProxy:
   # Private ranges the NetworkPolicy lets the proxy reach, for private
   # providers (a LAN model server). Empty reaches the public internet only.
   privateCIDRs: []
+  # Limits (see docs/egress-proxy.md).
+  maxConns: 512
+  idleTunnel: 5m
+  maxBody: 33554432
   resources:
     requests: { cpu: 25m, memory: 32Mi }
     limits: { cpu: 500m, memory: 128Mi }

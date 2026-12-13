@@ -56,6 +56,11 @@ func sign(key []byte, payload string) []byte {
 	return m.Sum(nil)
 }
 
+// normKey applies CheckKey's normalisation (surrounding whitespace trimmed) to
+// a key already held as bytes, so Mint and Verify agree with CheckKey even when
+// a caller passes the raw Secret value with a trailing newline.
+func normKey(key []byte) []byte { return []byte(strings.TrimSpace(string(key))) }
+
 // CheckKey trims surrounding whitespace and requires MinKeyLen bytes.
 func CheckKey(key string) ([]byte, error) {
 	k := strings.TrimSpace(key)
@@ -86,6 +91,7 @@ func (c Claims) validate() error {
 // Mint signs claims with key and returns the token, valid for ttl from now.
 // Expires in c is ignored.
 func Mint(key []byte, c Claims, ttl time.Duration, now time.Time) (string, error) {
+	key = normKey(key)
 	if len(key) < MinKeyLen {
 		return "", ErrKey
 	}
@@ -107,6 +113,7 @@ func Mint(key []byte, c Claims, ttl time.Duration, now time.Time) (string, error
 // Verify checks the signature, then the expiry, then the claims' shape.
 func Verify(key []byte, token string, now time.Time) (Claims, error) {
 	var c Claims
+	key = normKey(key)
 	if len(key) < MinKeyLen {
 		return c, ErrKey
 	}

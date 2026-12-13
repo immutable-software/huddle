@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -26,6 +27,14 @@ type Proxy struct {
 	Now func() time.Time
 	// MaxTunnel caps one CONNECT tunnel's life; zero is one hour.
 	MaxTunnel time.Duration
+	// IdleTunnel closes a CONNECT tunnel after this long without a byte in
+	// either direction; zero is five minutes.
+	IdleTunnel time.Duration
+	// MaxBody caps a plain-HTTP request body in bytes; zero is 32 MiB.
+	MaxBody int64
+	// RequestTimeout bounds one plain-HTTP exchange end to end; zero is ten
+	// minutes.
+	RequestTimeout time.Duration
 
 	once sync.Once
 	rt   *http.Transport
@@ -139,6 +148,7 @@ func (p *Proxy) connect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer up.Close()
+	p.log().Info("allowed", "method", "CONNECT", "dest", dest, "ip", up.RemoteAddr().String())
 	hj, ok := w.(http.Hijacker)
 	if !ok {
 		http.Error(w, "cannot hijack", http.StatusInternalServerError)
@@ -153,15 +163,48 @@ func (p *Proxy) connect(w http.ResponseWriter, r *http.Request) {
 	if max <= 0 {
 		max = time.Hour
 	}
+	idle := p.IdleTunnel
+	if idle <= 0 {
+		idle = 5 * time.Minute
+	}
 	dl := time.Now().Add(max)
 	cl.SetDeadline(dl)
 	up.SetDeadline(dl)
 	io.WriteString(cl, "HTTP/1.1 200 Connection Established\r\n\r\n")
+	// Each side's deadline is the earlier of the absolute one and idle after
+	// the last byte moved in either direction.
+	var last atomic.Int64
+	last.Store(time.Now().UnixNano())
+	touch := func() {
+		now := time.Now()
+		last.Store(now.UnixNano())
+		d := now.Add(idle)
+		if d.After(dl) {
+			d = dl
+		}
+		cl.SetDeadline(d)
+		up.SetDeadline(d)
+	}
+	touch()
 	done := make(chan struct{}, 2)
-	go func() { io.Copy(up, buf); closeWrite(up); done <- struct{}{} }()
-	go func() { io.Copy(cl, up); closeWrite(cl); done <- struct{}{} }()
+	go func() { io.Copy(&touchWriter{up, touch}, buf); closeWrite(up); done <- struct{}{} }()
+	go func() { io.Copy(&touchWriter{cl, touch}, up); closeWrite(cl); done <- struct{}{} }()
 	<-done
 	<-done
+}
+
+// touchWriter calls touch after every write that moved bytes.
+type touchWriter struct {
+	w     io.Writer
+	touch func()
+}
+
+func (t *touchWriter) Write(b []byte) (int, error) {
+	n, err := t.w.Write(b)
+	if n > 0 {
+		t.touch()
+	}
+	return n, err
 }
 
 func closeWrite(c net.Conn) {
@@ -179,7 +222,11 @@ func (p *Proxy) transport() *http.Transport {
 			// re-checks the resolved address and dials the checked IP.
 			DialContext: func(ctx context.Context, _, addr string) (net.Conn, error) {
 				allow, _ := ctx.Value(allowKey{}).([]netip.Prefix)
-				return p.Dialer.DialChecked(ctx, addr, allow)
+				c, err := p.Dialer.DialChecked(ctx, addr, allow)
+				if err == nil {
+					p.log().Info("allowed", "method", "HTTP", "dest", addr, "ip", c.RemoteAddr().String())
+				}
+				return c, err
 			},
 			Proxy:                 nil,
 			DisableKeepAlives:     true,
@@ -206,10 +253,32 @@ func (p *Proxy) forward(w http.ResponseWriter, r *http.Request) {
 		deny(w, status, msg)
 		return
 	}
-	out := r.Clone(context.WithValue(r.Context(), allowKey{}, allow))
+	// The token authorized r.URL.Host, so that is the upstream's Host. Go's
+	// server already drops a differing Host header for an absolute-form
+	// request; if one is still present it must agree, or the request could
+	// reach another virtual host on the allowed address.
+	if hh := r.Header.Get("Host"); hh != "" && !sameAuthority(hh, r.URL.Host) {
+		http.Error(w, "Host header disagrees with the request URL", http.StatusBadRequest)
+		return
+	}
+	timeout := p.RequestTimeout
+	if timeout <= 0 {
+		timeout = 10 * time.Minute
+	}
+	maxBody := p.MaxBody
+	if maxBody <= 0 {
+		maxBody = 32 << 20
+	}
+	ctx, cancel := context.WithTimeout(context.WithValue(r.Context(), allowKey{}, allow), timeout)
+	defer cancel()
+	out := r.Clone(ctx)
 	out.RequestURI = ""
 	out.URL.Host = host
-	out.Host = r.Host
+	out.Host = r.URL.Host
+	out.Header.Del("Host")
+	if r.Body != nil && r.Body != http.NoBody {
+		out.Body = http.MaxBytesReader(w, r.Body, maxBody)
+	}
 	for _, h := range hopHeaders {
 		out.Header.Del(h)
 	}
@@ -228,4 +297,18 @@ func (p *Proxy) forward(w http.ResponseWriter, r *http.Request) {
 	}
 	w.WriteHeader(resp.StatusCode)
 	io.Copy(w, resp.Body)
+}
+
+// sameAuthority compares two host[:port] strings, case-insensitively and
+// treating a missing port as 80 (only http is forwarded).
+func sameAuthority(a, b string) bool {
+	norm := func(s string) string {
+		s = strings.ToLower(s)
+		h, port, err := net.SplitHostPort(s)
+		if err != nil {
+			h, port = strings.Trim(s, "[]"), "80"
+		}
+		return net.JoinHostPort(strings.TrimSuffix(h, "."), port)
+	}
+	return norm(a) == norm(b)
 }
