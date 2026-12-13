@@ -22,7 +22,8 @@
 		projectID,
 		path,
 		name,
-		link
+		link,
+		volume = ''
 	}: {
 		projectID: string;
 		/** The file's path in the project. */
@@ -30,6 +31,8 @@
 		name: string;
 		/** The file's link to share: the project's Files tab at this file (projectFilesHref, IMM-2779). */
 		link: string;
+		/** The volume the file is in; '' is the project files volume. Another volume has no framed view, so its markdown and HTML show as text. */
+		volume?: string;
 	} = $props();
 
 	type State =
@@ -60,8 +63,8 @@
 	let slowTimer: ReturnType<typeof setTimeout> | undefined;
 	let copied = $state<'' | 'done' | 'failed'>('');
 
-	const contentUrl = $derived(projectFileUrl(projectID, path, 'content'));
-	const downloadUrl = $derived(projectFileUrl(projectID, path, 'download'));
+	const contentUrl = $derived(projectFileUrl(projectID, path, 'content', volume));
+	const downloadUrl = $derived(projectFileUrl(projectID, path, 'download', volume));
 	/** The stable chromeless link: the frame's src and "Open full page" (Copy link copies the project Files link, `link`). */
 	const viewHref = $derived(projectFileViewPath(projectID, path));
 
@@ -107,7 +110,7 @@
 		}
 		// Markdown and HTML go straight to the frame; the server renders them and
 		// its own limits apply. Their source is read only if asked for.
-		if (type === 'markdown' || type === 'html') {
+		if (!volume && (type === 'markdown' || type === 'html')) {
 			view = { kind: 'frame' };
 			startFrame();
 			return;
@@ -117,7 +120,7 @@
 		view = { kind: 'loading' };
 		const ctl = (aborter = new AbortController());
 		try {
-			const head = await readProjectFileHead(projectID, path, VIEW_CAP_BYTES, { signal: ctl.signal });
+			const head = await readProjectFileHead(projectID, path, VIEW_CAP_BYTES, { signal: ctl.signal, volume });
 			if (mine !== run) return;
 			if (head.tooLarge) {
 				view = { kind: 'download', why: 'large', size: head.size };
@@ -126,7 +129,7 @@
 			const text = decodeText(head.bytes);
 			if (text === null) {
 				view = { kind: 'download', why: 'binary', size: head.size };
-			} else if (text !== '' && isFramed(type)) {
+			} else if (text !== '' && isFramed(type) && !volume) {
 				source = text;
 				view = { kind: 'frame' };
 				startFrame();
@@ -147,7 +150,7 @@
 		sourceNote = '';
 		const ctl = (aborter = new AbortController());
 		try {
-			const head = await readProjectFileHead(projectID, path, VIEW_CAP_BYTES, { signal: ctl.signal });
+			const head = await readProjectFileHead(projectID, path, VIEW_CAP_BYTES, { signal: ctl.signal, volume });
 			if (mine !== run) return;
 			const text = head.tooLarge ? null : decodeText(head.bytes);
 			if (head.tooLarge) sourceNote = `The source is too large to show here. (${formatSize(head.size)})`;

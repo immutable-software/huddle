@@ -55,6 +55,7 @@
 	const runID = $derived(page.url.searchParams.get('run') ?? '');
 	const filesPath = $derived(page.url.searchParams.get('path') ?? '');
 	const filesFile = $derived(page.url.searchParams.get('file') ?? '');
+	const filesVolume = $derived(page.url.searchParams.get('volume') ?? '');
 
 	let loading = $state(true);
 	let error: string | null = $state(null);
@@ -196,7 +197,7 @@
 				<ProjectWorkflows {project} run={runID} canRun={mayRunWorkflows} canRead={mayReadRuns} canReadMode={mayReadMode} canChooseMode={mayChooseMode} />
 			{/key}
 		{:else if tab === 'files'}
-			<ProjectFiles projectID={project.id} slug={project.slug} organization={project.organization_slug} path={filesPath} file={filesFile} />
+			<ProjectFiles projectID={project.id} slug={project.slug} organization={project.organization_slug} path={filesPath} file={filesFile} volume={filesVolume} />
 		{:else}
 			{#key project.id}
 				<ProjectSessions {project} />
