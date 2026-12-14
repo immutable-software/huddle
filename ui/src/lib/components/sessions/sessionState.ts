@@ -120,6 +120,37 @@ export function newConv(conv: Session): Conv {
 	};
 }
 
+/**
+ * IMM-3353: why a participant's message goes to the chat but not to the agent. `owner` is the subscription owner's
+ * name, as the stream and the composer show it.
+ */
+export function notSentNote(owner: string): string {
+	return `Not sent to the agent: only ${owner} can run this session's model.`;
+}
+
+/**
+ * IMM-3353: whether the signed-in user may post to this session but may not run its model: it runs on its owner's
+ * Claude subscription, the user is not the owner, and the owner has not shared it. Their messages reach the chat, not
+ * the agent. Unknown user: false (the server decides either way).
+ */
+export function cannotRunModel(session: Pick<Session, 'subscription_id' | 'created_by' | 'subscription_shared'>, meID: string | undefined): boolean {
+	return !!session.subscription_id && !!meID && session.created_by !== meID && !session.subscription_shared;
+}
+
+/** IMM-3353: whether a message was posted to the chat and never sent to the agent. */
+export function notSentToAgent(m: Pick<SessionMessage, 'agent_delivery'>): boolean {
+	return m.agent_delivery === 'not_sent';
+}
+
+/**
+ * A failed send's text (IMM-3353): a 403 says the server's reason (a project token refused on a subscription, say)
+ * rather than the generic permission line, which says nothing about what to do. Other errors read as describe.
+ */
+export function sendErrorText(e: unknown, fallback: string): string {
+	if (e instanceof ApiError && e.status === 403) return problemText(e.problem) || 'You do not have permission to do that.';
+	return describe(e, fallback);
+}
+
 export function describe(e: unknown, fallback: string): string {
 	if (e instanceof ApiError) {
 		if (e.status === 403) return 'You do not have permission to do that.';

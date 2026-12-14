@@ -222,6 +222,10 @@ WHERE c.status IN ('running', 'queued');
 -- attachments lists its attachments (IMM-2220), NULL for none.
 -- idempotency_key and request_hash are its key (IMM-2218), both NULL for a
 -- message sent without one.
+-- agent_delivery is '' for a message for the agent, or 'not_sent' for one
+-- the agent never receives (IMM-3353), with agent_delivery_reason saying
+-- why: such a message is stored settled (not queued, completed_at its
+-- sent_at, no turn), so nothing ever sends it.
 WITH fence AS (
     SELECT c.id
     FROM sessions c
@@ -230,9 +234,12 @@ WITH fence AS (
     FOR SHARE
 )
 INSERT INTO session_messages (session_id, n, prompt_id, prompt, sent_at, created_by, output_schema, queued, temperature, fresh, attachments,
-                                   idempotency_key, request_hash)
-SELECT fence.id, sqlc.arg(n), sqlc.arg(prompt_id), sqlc.arg(prompt), sqlc.arg(sent_at), sqlc.arg(created_by), sqlc.narg(output_schema), true, sqlc.narg(temperature), sqlc.arg(fresh), sqlc.narg(attachments),
-       sqlc.narg(idempotency_key), sqlc.narg(request_hash)
+                                   idempotency_key, request_hash, completed_at, agent_delivery, agent_delivery_reason)
+SELECT fence.id, sqlc.arg(n), sqlc.arg(prompt_id), sqlc.arg(prompt), sqlc.arg(sent_at), sqlc.arg(created_by), sqlc.narg(output_schema),
+       sqlc.arg(agent_delivery)::text = '', sqlc.narg(temperature), sqlc.arg(fresh), sqlc.narg(attachments),
+       sqlc.narg(idempotency_key), sqlc.narg(request_hash),
+       CASE WHEN sqlc.arg(agent_delivery)::text = '' THEN NULL ELSE sqlc.arg(sent_at)::timestamptz END,
+       sqlc.arg(agent_delivery)::text, sqlc.arg(agent_delivery_reason)::text
 FROM fence;
 
 -- name: CompleteSessionMessage :execrows
@@ -317,6 +324,7 @@ JOIN session_messages m ON m.session_id = c.id
 WHERE c.status IN ('idle', 'interrupted')
   AND (NOT c.single_reply OR c.status = 'interrupted')
   AND m.queued
+  AND m.agent_delivery = ''
 GROUP BY c.id
 ORDER BY MIN(m.sent_at), c.id;
 
@@ -346,7 +354,7 @@ WHERE m.session_id = fence.id
 -- added, so the row is sqlc.SessionMessage.
 SELECT session_id, n, prompt_id, prompt, sent_at, turn_id, completed_at, success, created_by,
        output_schema, structured_output, error, failure, reply, consumed_at, queued, temperature, fresh, attachments,
-       idempotency_key, request_hash, priority
+       idempotency_key, request_hash, priority, agent_delivery, agent_delivery_reason
 FROM session_messages
 WHERE session_id = sqlc.arg(session_id)
 ORDER BY n;
@@ -360,7 +368,7 @@ ORDER BY n;
 -- n >= NULL holds for none. Same columns as ListSessionMessages.
 SELECT m.session_id, m.n, m.prompt_id, m.prompt, m.sent_at, m.turn_id, m.completed_at, m.success, m.created_by,
        m.output_schema, m.structured_output, m.error, m.failure, m.reply, m.consumed_at, m.queued, m.temperature, m.fresh, m.attachments,
-       m.idempotency_key, m.request_hash, m.priority
+       m.idempotency_key, m.request_hash, m.priority, m.agent_delivery, m.agent_delivery_reason
 FROM session_messages m
 WHERE m.session_id = sqlc.arg(session_id)
   AND m.n >= (SELECT min(s.n)

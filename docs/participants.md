@@ -37,6 +37,8 @@ For a session a **person** started:
 | join, dismiss | the invitee, for their own invitation |
 | leave | a joined participant (not the starter) |
 
+On a session that runs on its owner's Claude subscription, a joined participant's message reaches the agent only when the owner has shared the subscription (`PUT .../subscription-share`). Otherwise it is still sent to the chat (201): stored and shown to everyone, marked `agent_delivery: "not_sent"` with the reason `subscription_owner_only`, and never delivered to the agent, then or later (IMM-3353, `docs/subscriptions.md`). Their composer says so before they send, and the message shows "Not sent to the agent: only <owner> can run this session's model." Resuming such a session stays the owner's.
+
 An invited person who has not joined is **not** a participant: they cannot send, answer or invite until they join. A Project Manager who is not in the session may act in it, but it is not in their My sessions until they join.
 
 **Outside the model.** A **project token** is never a participant, and a session a token started (or one with no recorded starter) has no participants, so for both the routes' role checks apply alone, as before. A person with the roles may still act in a token's session without joining it. Inviting into a token's session needs a Project Manager, since it has no participant to invite. This is why the checks are `requireParticipant` and `requireStarter` in `server/sessionparticipants.go` and why they return early for a token session: it keeps every integration that drives a session with a token working.
@@ -74,7 +76,7 @@ Join, dismiss and leave answer the caller's own row, so there is no "invitation 
 
 ## What the agent sees
 
-Unchanged (IMM-2023, `docs/sessions.md`): each message is prefixed `[From <name>]` on the wire. Mentions are not sent to the agent as such: the text is what the person typed.
+Unchanged (IMM-2023, `docs/sessions.md`): each message is prefixed `[From <name>]` on the wire. Mentions are not sent to the agent as such: the text is what the person typed. A message marked `agent_delivery: "not_sent"` (IMM-3353) is not sent at all: the agent never sees it.
 
 ## Gaps for the siblings
 
