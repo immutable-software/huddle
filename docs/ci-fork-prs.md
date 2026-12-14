@@ -70,13 +70,25 @@ Differences from Woodpecker, all deliberate:
 - The Woodpecker check steps on a push to `main` do the same (IMM-3345):
   after the cache guard each runs
   `if sh scripts/ci-unchanged.sh <group>; then exit 0; fi`, which asks
-  `ci-changes.sh` about the range from the previous pipeline's commit
-  (`CI_PREV_COMMIT_SHA`) to this one. The step runs in full when the previous
-  pipeline was not a successful push, or that commit is missing or
-  unreachable. The `build-*`, `publish-charts` and `bump-prod-pins` steps
-  never exit early, so every main commit still builds and publishes its
-  images and charts. `TestCheckStepsSucceedEarly` and
-  `TestCIUnchangedScript` (`pipeline_test.go`) pin this.
+  `ci-changes.sh` about the range from a base commit to this one. The base is
+  the last commit where this step passed (IMM-3365), not the previous
+  pipeline, which is often still running or aborted when pushes come in quick
+  succession. The last command of each such step is `sh scripts/ci-pass.sh`;
+  it runs only if every earlier command passed and, on a push to `main`,
+  writes `CI_COMMIT_SHA` atomically to
+  `/ci-cache/ci-pass/<repo>/<step name>` (`CI_PASS_DIR` overrides the
+  directory), so the shards are tracked separately. Base order: (1) that
+  record, if it is an ancestor of this commit (a shallow clone is deepened a
+  bounded number of times to find it; Woodpecker clones with `depth: 0`, a
+  full clone); (2) else the previous pipeline's commit
+  (`CI_PREV_COMMIT_SHA`) if it was a successful push; (3) else the step runs.
+  An early exit moves the record to this commit; a step that runs, fails or
+  is cancelled leaves it alone; parallel pipelines are last writer wins.
+  Each step logs the base used and why. The `build-*`, `publish-charts` and
+  `bump-prod-pins` steps never exit early, so every main commit still builds
+  and publishes its images and charts. `TestCheckStepsSucceedEarly`,
+  `TestCIUnchangedScript` (`pipeline_test.go`), `TestCIUnchangedPassRecord`
+  and `TestCIPassScript` (`ci_pass_test.go`) pin this.
 
 Security properties, pinned by `TestPRWorkflowSecurity` in
 `pr_workflow_test.go`: triggers are exactly `pull_request` and
