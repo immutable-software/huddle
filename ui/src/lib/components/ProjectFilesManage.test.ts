@@ -558,3 +558,16 @@ describe('toolbar glyphs (IMM-3351)', () => {
 		expect(within(bar).getByRole('button', { name: 'Upload' }).title).toBe('Upload');
 	});
 });
+
+describe('Select all placement (IMM-3351)', () => {
+	it('is a checkbox with no visible text, before the list and its row checkboxes, outside the toolbar', async () => {
+		await ready();
+		const all = screen.getByRole('checkbox', { name: 'Select all' });
+		expect(screen.queryByText('Select all')).toBeNull();
+		expect(all.closest('[role="toolbar"]')).toBeNull();
+		const list = screen.getByRole('list', { name: 'Files' });
+		expect(all.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+		expect(all.className).toContain('pick');
+		expect(all.parentElement?.className).toContain('selecthead');
+	});
+});

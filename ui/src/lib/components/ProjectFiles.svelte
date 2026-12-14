@@ -619,9 +619,6 @@
 			<button type="button" class="button primary" onclick={() => fileInput?.click()} disabled={busy || readOnly} title={readOnly ? `${READ_ONLY_WHY} Upload is not available.` : 'Upload'}>{@render glyph(FILE_ICONS.upload, 18)}<span class="txt">Upload</span></button>
 			{@const zipLabel = selected.length > 0 ? `Download ${selected.length} selected as zip` : 'Download folder'}
 			<button type="button" class="button" onclick={() => startZip()} disabled={busy} title={zipLabel}>{@render glyph(FILE_ICONS.download, 18)}<span class="txt">{zipLabel}</span></button>
-			{#if selectable.length > 0}
-				<label class="selectall"><input type="checkbox" checked={allSelected} onchange={toggleAll} />Select all</label>
-			{/if}
 			{/if}
 			{#if volumes !== null && volumes.length > 0}
 				<div class="volwrap vol-end">
@@ -684,6 +681,10 @@
 		{/if}
 		{#if view.truncated}
 			<p role="status" class="calm">Only the first files are listed. Open a folder to see the rest.</p>
+		{/if}
+		{#if selectable.length > 0}
+			<!-- IMM-3351: Select all sits over the rows' checkbox column, with no visible text. -->
+			<div class="selecthead"><input type="checkbox" class="pick" aria-label="Select all" checked={allSelected} onchange={toggleAll} /></div>
 		{/if}
 		<ul class="entries" aria-label={dir === '' ? 'Files' : `Files in ${dir}`}>
 			{#if parentDir !== null}{@render upRow(parentDir)}{/if}
@@ -1018,16 +1019,11 @@
 		display: none;
 	}
 
-	.selectall {
-		display: inline-flex;
+	.selecthead {
+		display: grid;
+		grid-template-columns: 44px;
 		align-items: center;
-		gap: var(--space-xs, 0.25rem);
 		min-height: 44px;
-	}
-
-	.selectall input {
-		width: 22px;
-		height: 22px;
 	}
 
 	.files.dragging .entries {
