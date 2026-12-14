@@ -34,6 +34,7 @@
 	import WorkflowNotice from './sessions/WorkflowNotice.svelte';
 	import { workflowNoticeOf } from '$lib/workflowNotice';
 	import { SUBAGENT_PREFIX, subAgentResult } from '$lib/subagentMessage';
+	import { avatarInitial, avatarSlot } from '$lib/avatarColor';
 
 	/**
 	 * A session as one chronological stream (IMM-2111): one line per
@@ -60,7 +61,8 @@
 		times = false,
 		readonly = false,
 		answerHref,
-		ownerID
+		ownerID,
+		model
 	}: {
 		entries: StreamEntry[];
 		/** The key of the reply that types itself out (IMM-2863); its prose is shown whole again when this changes. */
@@ -106,6 +108,8 @@
 		answerHref?: string;
 		/** Who started the session (IMM-3353): a message not sent to the agent names them as the one who can run its model. */
 		ownerID?: string;
+		/** The model that wrote the agent's messages (IMM-3359): the green sender line over each of them names it. */
+		model?: string;
 	} = $props();
 
 	/** The stored event of an entry, for an event. */
@@ -219,6 +223,11 @@
 		const by = x.type === 'user' && x.source === 'message' ? ((x.json as SessionMessage).created_by ?? '') : '';
 		// A finished sub-agent's result is no person's message (IMM-3098): it has no sender to look up or show.
 		return by.startsWith(SUBAGENT_PREFIX) ? '' : by;
+	}
+
+	/** The name an avatar takes its letter from: the person's label without a "(you)" suffix. */
+	function avatarName(by: string): string {
+		return userDirectory.author(by, meID).replace(/\s*\(you\)$/, '');
 	}
 
 	/** A finished background sub-agent's result message (IMM-3098), rendered as its own card. */
@@ -550,7 +559,11 @@
 				data-tone={x.type === 'repo_clone' && x.result?.failed ? 'error' : isGoalNotice(x) ? 'goal' : tone(x.type)}
 				data-kind={x.source === 'event' ? x.kind : undefined}
 				data-turn={x.turn ?? undefined}
+				data-person={x.type === 'user' && senderOf(x) ? '' : undefined}
 			>
+				{#if x.type === 'user' && senderOf(x)}
+					<span class="sender-avatar" data-testid="sender-avatar" data-avatar={avatarSlot(senderOf(x))} aria-hidden="true">{avatarInitial(avatarName(senderOf(x)))}</span>
+				{/if}
 				<div class="line">
 					<button
 						type="button"
@@ -560,11 +573,16 @@
 						onclick={() => toggle(x.key)}>{expanded ? '▾' : '▸'}</button
 					>
 					{@render clock(x.at, true)}
+					{#if x.type === 'user' && senderOf(x)}
+						<!-- IMM-3359: a person's message opens with their name, in blue; the avatar sits at the right edge. -->
+						<span class="author sender" data-role="person" data-testid="sender" title={userDirectory.title(senderOf(x))}>{userDirectory.author(senderOf(x), meID)}</span>
+					{:else if x.type === 'assistant' && x.source === 'event'}
+						<!-- IMM-3359: the agent's message opens with the model that wrote it, in green. -->
+						<span class="type sender" data-role="agent" data-testid="sender">{model || 'assistant'}</span>
+					{:else}
 					<span class="type"
 						>{#if isGoalNotice(x)}<svg class="goalflag" data-testid="goal-notice-icon" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false"><path d="M6 21V4" /><path d="M6 4h11l-2.5 4 2.5 4H6" /></svg>{/if}{x.type}</span
 					>
-					{#if senderOf(x)}
-						<span class="author" title={userDirectory.title(senderOf(x))}>{userDirectory.author(senderOf(x), meID)}</span>
 					{/if}
 					{#if isProse(x)}
 						<!-- The text is the body below, in full. -->
@@ -715,11 +733,61 @@
 		font-size: var(--text-s);
 	}
 
+	/* IMM-3359: no bubble and no side bar. The disclosure arrow sits in a narrow gutter (--gutter); the sender line and the
+	   body start to its right, at --indent, and run the full width. */
 	.entry {
 		--tone: var(--tone-gray);
-		border-left: 3px solid var(--tone);
-		padding: 0.1rem 0.4rem 0.1rem 0.2rem;
+		--gutter: 1.25rem;
+		--indent: calc(var(--gutter) + var(--space-s, 0.5rem));
+		--avatar-size: 42px;
+		position: relative;
+		padding: 0.1rem 0;
 		min-width: 0;
+	}
+
+	/* A person's message leaves room at the right edge for their avatar, level with the message. */
+	.entry[data-person] {
+		padding-right: calc(var(--avatar-size) + var(--space-s, 0.5rem));
+		min-height: var(--avatar-size);
+	}
+
+	.sender-avatar {
+		position: absolute;
+		top: 0.1rem;
+		right: 0;
+		width: var(--avatar-size);
+		height: var(--avatar-size);
+		box-sizing: border-box;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		border: var(--edge-control, 1px) solid var(--border);
+		border-radius: 50%;
+		font-weight: var(--font-semibold);
+		line-height: 1;
+		user-select: none;
+		background: var(--avatar-1-bg);
+		color: var(--avatar-1-fg);
+	}
+	.sender-avatar[data-avatar='2'] {
+		background: var(--avatar-2-bg);
+		color: var(--avatar-2-fg);
+	}
+	.sender-avatar[data-avatar='3'] {
+		background: var(--avatar-3-bg);
+		color: var(--avatar-3-fg);
+	}
+	.sender-avatar[data-avatar='4'] {
+		background: var(--avatar-4-bg);
+		color: var(--avatar-4-fg);
+	}
+	.sender-avatar[data-avatar='5'] {
+		background: var(--avatar-5-bg);
+		color: var(--avatar-5-fg);
+	}
+	.sender-avatar[data-avatar='6'] {
+		background: var(--avatar-6-bg);
+		color: var(--avatar-6-fg);
 	}
 
 	.entry[data-tone='user'] {
@@ -732,8 +800,9 @@
 		--tone: var(--tone-green);
 		font-style: italic;
 	}
+	/* Tool activity is one orange line (IMM-3359). */
 	.entry[data-tone='tool'] {
-		--tone: var(--tone-amber);
+		--tone: var(--tone-orange);
 	}
 	.entry[data-tone='hook'] {
 		--tone: var(--tone-purple);
@@ -788,7 +857,7 @@
 		flex: none;
 		font: inherit;
 		line-height: 1;
-		width: 1.5rem;
+		width: var(--gutter, 1.25rem);
 		min-height: 1.5rem;
 		padding: 0;
 		border: none;
@@ -829,6 +898,24 @@
 		white-space: nowrap;
 		text-overflow: ellipsis;
 		color: var(--ink-dim);
+	}
+
+	/* The sender line (IMM-3359): the person's name in blue, the agent's model in green; the tone is the entry's. */
+	.sender {
+		flex: 0 1 auto;
+		min-width: 0;
+		max-width: 16rem;
+		overflow: hidden;
+		white-space: nowrap;
+		text-overflow: ellipsis;
+		font-weight: var(--font-semibold);
+		color: var(--tone);
+	}
+
+	/* The one orange line of tool activity: "Ran 2 tools" (IMM-3359). */
+	.entry[data-tone='tool'] .toolrun,
+	.entry[data-tone='tool'] .runline {
+		color: var(--tone);
 	}
 
 	.detail {
@@ -1007,7 +1094,7 @@
 	}
 
 	.toolbody {
-		margin: 0.2rem 0 0.4rem 2rem;
+		margin: 0.2rem 0 0.4rem var(--indent, 2rem);
 	}
 
 	.truncnote {
@@ -1041,7 +1128,7 @@
 	}
 
 	.prose {
-		margin: 0.15rem 0 0.4rem 2rem;
+		margin: 0.15rem 0 0.4rem var(--indent, 2rem);
 		min-width: 0;
 		overflow-wrap: anywhere;
 		line-height: 1.45;
@@ -1151,7 +1238,7 @@
 	}
 
 	.attached {
-		margin: 0.25rem 0 0.4rem 2rem;
+		margin: 0.25rem 0 0.4rem var(--indent, 2rem);
 		padding: 0;
 		display: grid;
 		justify-items: start;
@@ -1169,7 +1256,7 @@
 	}
 
 	.jsonbox {
-		margin: 0.25rem 0 0.4rem 2rem;
+		margin: 0.25rem 0 0.4rem var(--indent, 2rem);
 	}
 
 	.json {
@@ -1252,23 +1339,10 @@
 			align-items: center;
 		}
 
-		.prose,
-		.toolbody,
-		.jsonbox,
-		.attached {
-			margin-left: var(--space-xs, 0.4rem);
-		}
-
 		.prose {
 			/* UI text follows this size (IMM-3352): --text-ui is 1rem on a phone. */
 			font-size: var(--text-ui);
 			line-height: 1.5;
-		}
-
-		/* IMM-2573: a thinner side bar and no inset beyond the text's own, so message text starts about 10px from the edge. */
-		.entry {
-			border-left-width: 2px;
-			padding-left: 0.1rem;
 		}
 
 		.block,

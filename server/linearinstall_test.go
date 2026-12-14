@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -44,8 +43,6 @@ type fakeLinearAPI struct {
 	seq         int
 	workspaceID string
 	urlKey      string
-	// issues answers the issue state query (IMM-3370) when set.
-	issues func(w http.ResponseWriter, body []byte)
 }
 
 func newFakeLinearAPI(t *testing.T) *fakeLinearAPI {
@@ -78,10 +75,6 @@ func newFakeLinearAPI(t *testing.T) *fakeLinearAPI {
 		case "/graphql":
 			if !strings.HasPrefix(r.Header.Get("Authorization"), "Bearer "+fakeLinearAccess) {
 				w.WriteHeader(http.StatusUnauthorized)
-				return
-			}
-			if body, _ := io.ReadAll(r.Body); f.issues != nil && bytes.Contains(body, []byte("HuddleIssues")) {
-				f.issues(w, body)
 				return
 			}
 			_, _ = fmt.Fprintf(w, `{"data":{"organization":{"id":"%s","name":"Acme Inc","urlKey":"%s"}}}`, f.workspaceID, f.urlKey)

@@ -191,9 +191,9 @@ describe('a phone session has one top row (IMM-3104)', () => {
 		expect(within(bar).getByRole('button', { name: 'Back to sessions' })).toBeTruthy();
 		expect(within(bar).getByTestId('back-icon')).toBeTruthy();
 		expect(within(bar).getByTestId('bar-title')).toBeTruthy();
-		// IMM-3313: New, Communication, Files and More at the right; the rest is in More.
-		expect(within(bar).getByRole('button', { name: 'New' })).toBeTruthy();
-		expect(within(bar).getByRole('link', { name: 'Communication' })).toBeTruthy();
+		// IMM-3358: the stream, Files and More at the right, and no New; the rest is in More.
+		expect(within(bar).queryByRole('button', { name: 'New' })).toBeNull();
+		expect(within(bar).getByRole('link', { name: 'Stream' })).toBeTruthy();
 		expect(within(bar).getByRole('link', { name: 'Files' })).toBeTruthy();
 		expect(within(bar).getByRole('button', { name: 'More' })).toBeTruthy();
 		expect(within(bar).queryByTestId('agent-switcher')).toBeNull();
@@ -215,7 +215,7 @@ describe('a phone session has one top row (IMM-3104)', () => {
 		api.listActivity.mockResolvedValue([sessionOf(A)]);
 		fakeRoute.reset(`https://huddle.test/?session=${A}`);
 		render(Harness);
-		await screen.findByTestId('bar-tabs');
+		await screen.findByTestId('bar-actions');
 		expect(document.querySelector('header.topbar')).toBeTruthy();
 		expect(screen.queryByTestId('session-bar')).toBeNull();
 		await screen.findByTestId('status-row');
@@ -233,19 +233,20 @@ describe('the session view chip row and bar actions (IMM-3313)', () => {
 		api.getSession.mockImplementation(async (_c: unknown, _p: string, id: string) => session(id));
 		fakeRoute.reset(`https://huddle.test/?session=${A}`);
 		render(Harness);
-		await screen.findByTestId('bar-tabs').catch(() => screen.findByTestId('session-bar'));
+		await screen.findByTestId('bar-actions');
 		await waitFor(() => expect(screen.getAllByTestId('composer')).toHaveLength(1));
 	}
 
 	for (const mode of ['phone', 'desktop'] as const) {
-		it(`shows PR, issue, branch and labels under the bar on a ${mode}`, async () => {
+		it(`shows the PR, issue and labels pips under the bar on a ${mode}`, async () => {
 			if (mode === 'phone') phone();
 			await open(withChips, [{ name: 'bug', color: 'red' }]);
 			const row = await screen.findByTestId('session-chips');
-			expect(Array.from(row.children).map((c) => (c as HTMLElement).dataset.kind)).toEqual(['pr', 'issue', 'branch', 'label']);
+			expect(Array.from(row.children).map((c) => (c as HTMLElement).dataset.kind)).toEqual(['pr', 'issue', 'label']);
 			expect(within(row).getByTestId('pr-chip').textContent).toContain('233');
 			expect(within(row).getByTestId('issue-chip').textContent).toBe('IMM-1234');
-			expect(within(row).getByTestId('session-branch').getAttribute('title')).toBe('fix/avatar-upload-with-a-very-long-name');
+			// The branch pip is for a branch with no pull request yet (IMM-3358).
+			expect(within(row).queryByTestId('session-branch')).toBeNull();
 			expect(within(row).getByTestId('label-chip').textContent).toBe('bug');
 			// Below the bar, above the stream.
 			await waitFor(() => expect(screen.getAllByTestId('composer')).toHaveLength(1));
@@ -259,18 +260,22 @@ describe('the session view chip row and bar actions (IMM-3313)', () => {
 		});
 	}
 
-	it('keeps the desktop bar as it was: title, tabs, no phone actions', async () => {
+	it('the desktop header has the same three buttons and no Back button (IMM-3358)', async () => {
 		await open(withChips);
-		expect(screen.getByTestId('bar-tabs')).toBeTruthy();
-		expect(screen.queryByTestId('bar-actions')).toBeNull();
+		const bar = document.querySelector('header.topbar') as HTMLElement;
+		const actions = within(bar).getByTestId('bar-actions');
+		expect(Array.from(actions.querySelectorAll('a, button')).map((e) => e.getAttribute('aria-label'))).toEqual(['Stream', 'Files', 'More']);
+		expect(screen.queryByTestId('back-icon')).toBeNull();
+		expect(screen.queryByRole('button', { name: 'Back to sessions' })).toBeNull();
+		expect(within(bar).queryByRole('button', { name: 'New' })).toBeNull();
 	});
 
-	it('Files switches to the Files tab and Communication back to the chat', async () => {
+	it('Files switches to the Files tab and the stream back to the chat', async () => {
 		phone();
 		await open(detail);
 		const bar = screen.getByTestId('session-bar');
 		expect(within(bar).getByRole('link', { name: 'Files' }).getAttribute('href')).toBe(`/?session=${A}&tab=files`);
-		expect(within(bar).getByRole('link', { name: 'Communication' }).getAttribute('href')).toBe(`/?session=${A}`);
+		expect(within(bar).getByRole('link', { name: 'Stream' }).getAttribute('href')).toBe(`/?session=${A}`);
 	});
 
 	it('More opens the menu with Participants and Copy link', async () => {

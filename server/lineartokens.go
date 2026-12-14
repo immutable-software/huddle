@@ -44,10 +44,10 @@ type LinearTokens struct {
 var (
 	// ErrLinearNotConnected: the organization has no enabled linear row with
 	// a grant (never connected, or turned off).
-	ErrLinearNotConnected = linear.ErrNotConnected
+	ErrLinearNotConnected = errors.New("linear is not connected for this organization")
 	// ErrLinearReconnect: Linear refused the stored grant; an admin must
 	// connect Linear again.
-	ErrLinearReconnect = linear.ErrReconnect
+	ErrLinearReconnect = errors.New("linear refused the stored grant; connect Linear again")
 )
 
 // linearRefreshMargin refreshes an access token this long before it expires.
@@ -216,27 +216,4 @@ func linearNeedsReconnect(raw []byte) bool {
 	}
 	v, _ := cfg["needs_reconnect"].(bool)
 	return v
-}
-
-// ForOrganization is the token source the Linear kind's Linker uses: the same
-// store addressed by the organization id as text (integrations.Config
-// .OrganizationID).
-func (t *LinearTokens) ForOrganization() linear.TokenSource { return linearOrgTokens{t} }
-
-type linearOrgTokens struct{ t *LinearTokens }
-
-func (o linearOrgTokens) AccessToken(ctx context.Context, org string) (string, error) {
-	id, err := orgUUID(org)
-	if err != nil {
-		return "", linear.ErrNotConnected
-	}
-	return o.t.AccessToken(ctx, id)
-}
-
-func (o linearOrgTokens) MarkNeedsReconnect(ctx context.Context, org string) error {
-	id, err := orgUUID(org)
-	if err != nil {
-		return nil
-	}
-	return o.t.MarkNeedsReconnect(ctx, id)
 }

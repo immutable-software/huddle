@@ -47,6 +47,7 @@ export const ORG_INTEGRATION_KINDS_PATH = '/api/v1/orgs/{orgID}/integrations/kin
 export const ORG_INTEGRATIONS_PATH = '/api/v1/orgs/{orgID}/integrations' satisfies keyof paths;
 export const ORG_INTEGRATION_PATH = '/api/v1/orgs/{orgID}/integrations/{kind}' satisfies keyof paths;
 export const GITHUB_INSTALL_PATH = '/api/v1/orgs/{orgID}/integrations/github/install' satisfies keyof paths;
+export const LINEAR_INSTALL_PATH = '/api/v1/orgs/{orgID}/integrations/linear/install' satisfies keyof paths;
 export const INSTALL_INTEGRATIONS_PATH = '/api/v1/admin/integrations' satisfies keyof paths;
 export const INSTALL_INTEGRATION_PATH = '/api/v1/admin/integrations/{kind}' satisfies keyof paths;
 export const GITHUB_MANIFEST_PATH = '/api/v1/admin/integrations/github/manifest' satisfies keyof paths;
@@ -94,6 +95,36 @@ export async function startGitHubInstall(client: ApiClient = createApiClient(), 
 	if (!response.ok || !data) throw fail(`POST ${org(orgID)}/github/install`, response, error);
 	return data.url;
 }
+
+/** POST .../integrations/linear/install (OrganizationIntegrations: Patch): Linear's authorize URL, carrying a one-time state. 409 while the operator has not configured the Linear OAuth app. */
+export async function startLinearInstall(client: ApiClient = createApiClient(), orgID: string): Promise<string> {
+	const { data, error, response } = await client.POST(LINEAR_INSTALL_PATH, { params: { path: { orgID } } });
+	if (!response.ok || !data) throw fail(`POST ${org(orgID)}/linear/install`, response, error);
+	return data.url;
+}
+
+/** What the Integrations page says for the ?linear=<code> the OAuth callback redirects with. */
+export const LINEAR_INSTALL_MESSAGES: Record<string, { ok: boolean; text: string }> = {
+	installed: { ok: true, text: 'Linear is connected.' },
+	denied: { ok: false, text: 'Linear was not connected: the request was declined on Linear.' },
+	linear_refused: { ok: false, text: 'Linear refused the connection. Start again from here.' },
+	linear_unavailable: { ok: false, text: 'Linear could not be reached to finish connecting. Try again in a moment.' },
+	workspace_invalid: { ok: false, text: 'Linear did not send a usable workspace. Start again from here.' },
+	workspace_claimed: { ok: false, text: 'That Linear workspace is already connected to another organization.' }
+};
+
+/** The stages a Linear workflow state name can be mapped to. */
+export const LINEAR_STAGES = ['todo', 'in_progress', 'blocked', 'in_review', 'done', 'canceled'] as const;
+
+/** How each stage is named in the UI, with the colour the issue pip uses (owner's rule, IMM-3362). */
+export const LINEAR_STAGE_LABELS: Record<(typeof LINEAR_STAGES)[number], string> = {
+	todo: 'Todo (grey)',
+	in_progress: 'In progress (yellow)',
+	blocked: 'Blocked (orange)',
+	in_review: 'In review (green)',
+	done: 'Done (grey)',
+	canceled: 'Canceled (grey)'
+};
 
 /** The page on github.com where the account that installed the App uninstalls or configures it. */
 export function githubManageUrl(installationID: number, login: string, accountType?: string): string {

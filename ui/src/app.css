@@ -72,6 +72,21 @@
 	--tone-gray: light-dark(#4b5563, #cbd5e1);
 	--tone-red: light-dark(#b3261e, #fca5a5);
 	--tone-orange: light-dark(#c2410c, #fdba74);
+	/* IMM-3359: a person's avatar in the session stream. Each person takes one of six (pale ground, dark letter) pairs,
+	   chosen from their subject (avatarColor.ts), so the colour is theirs in every session. Each pair is contrast
+	   checked for the letter in theme.test.ts. */
+	--avatar-1-bg: light-dark(#e0e7ff, #312e81);
+	--avatar-1-fg: light-dark(#3730a3, #c7d2fe);
+	--avatar-2-bg: light-dark(#fef3c7, #78350f);
+	--avatar-2-fg: light-dark(#92400e, #fde68a);
+	--avatar-3-bg: light-dark(#dcfce7, #14532d);
+	--avatar-3-fg: light-dark(#166534, #bbf7d0);
+	--avatar-4-bg: light-dark(#fce7f3, #831843);
+	--avatar-4-fg: light-dark(#9d174d, #fbcfe8);
+	--avatar-5-bg: light-dark(#ccfbf1, #134e4a);
+	--avatar-5-fg: light-dark(#115e59, #99f6e4);
+	--avatar-6-bg: light-dark(#f3e8ff, #581c87);
+	--avatar-6-fg: light-dark(#6b21a8, #e9d5ff);
 	/* IMM-3234: a workflow variable: indigo, between a group's purple and a
 	   step's blue, so it reads apart from both. */
 	--wf-variable: color-mix(in srgb, var(--tone-purple) 50%, var(--tone-blue));
