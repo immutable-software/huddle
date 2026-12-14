@@ -341,6 +341,10 @@ type Querier interface {
 	DeleteInvitationsByInviter(ctx context.Context, invitedBy string) (int64, error)
 	// Its session_labels rows go with it (ON DELETE CASCADE).
 	DeleteLabel(ctx context.Context, arg DeleteLabelParams) (int64, error)
+	// A webhook remove event (IMM-3372): the issue is gone on Linear, so its row
+	// goes. Matched by Linear's issue id, which a remove always carries, within
+	// the organization the delivery was routed to.
+	DeleteLinearIssueByID(ctx context.Context, arg DeleteLinearIssueByIDParams) (int64, error)
 	DeleteMCPServerHeaderSecret(ctx context.Context, serverID pgtype.UUID) (int64, error)
 	// Its OAuth row and its project_mcp_overrides rows go with it (the foreign
 	// keys cascade).
@@ -582,6 +586,9 @@ type Querier interface {
 	GetInstallToken(ctx context.Context, id pgtype.UUID) (GetInstallTokenRow, error)
 	GetIntegrationOutbox(ctx context.Context, id int64) (IntegrationOutbox, error)
 	GetInvitation(ctx context.Context, arg GetInvitationParams) (OrganizationInvitation, error)
+	// The enabled Linear integration bound to a Linear workspace (organization) id
+	// (IMM-3372); the unique index of migration 000139 makes it at most one.
+	GetLinearIntegrationByWorkspace(ctx context.Context, workspaceID string) (GetLinearIntegrationByWorkspaceRow, error)
 	GetMCPServerHeaderSecret(ctx context.Context, serverID pgtype.UUID) ([]byte, error)
 	GetMCPServerIDByNameInRealm(ctx context.Context, arg GetMCPServerIDByNameInRealmParams) (pgtype.UUID, error)
 	// owner_user_id is set only by the personal realm (IMM-2746): the owner's own

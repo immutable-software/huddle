@@ -3,8 +3,8 @@
 // its client id, client secret and webhook signing secret) and, per
 // organization, the workspace it is installed on (server-set, bound only by
 // the OAuth callback) and the organization's stage overrides. This file is the
-// kind and its schemas; oauth.go is the OAuth client (IMM-3368). The issue
-// client and the webhook come in later issues.
+// kind and its schemas; oauth.go is the OAuth client (IMM-3368).
+// webhook.go is the webhook (IMM-3372).
 package linear
 
 import (
@@ -29,7 +29,7 @@ const globalSchema = `{
  "properties": {
   "client_id": {"type": "string", "title": "OAuth client ID", "pattern": "^[A-Za-z0-9._-]{1,100}$"},
   "client_secret": {"type": "string", "title": "OAuth client secret", "writeOnly": true, "minLength": 8, "maxLength": 512},
-  "webhook_secret": {"type": "string", "title": "Webhook signing secret (used once webhooks are built)", "writeOnly": true, "minLength": 16, "maxLength": 512}
+  "webhook_secret": {"type": "string", "title": "Webhook signing secret (the OAuth app's webhook, POST /api/v1/integrations/linear/events)", "writeOnly": true, "minLength": 16, "maxLength": 512}
  }
 }`
 
@@ -59,7 +59,10 @@ var (
 )
 
 // Linear is the integration.
-type Linear struct{ globalReader }
+type Linear struct {
+	globalReader
+	hooks webhookSeams
+}
 
 // New returns the integration.
 func New() *Linear { return &Linear{} }
