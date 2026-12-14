@@ -1471,7 +1471,8 @@ type Querier interface {
 	// repository (a fork's branch name proves nothing): an open one before a
 	// closed, then the latest. The pull request the agent reported (any tool
 	// output can hold a URL) comes next, and wins only when no branch matches, or
-	// when it is the very pull request the branch names. Its state is '' when no
+	// when it is the very pull request the branch names. merged_at (IMM-3361) is
+	// set only while the state is merged, NULL otherwise. Its state is '' when no
 	// webhook has delivered it.
 	ListSessionPullRequests(ctx context.Context, ids []pgtype.UUID) ([]ListSessionPullRequestsRow, error)
 	// What a session list row shows beyond the session itself (IMM-3303): the

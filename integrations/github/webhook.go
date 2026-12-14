@@ -88,6 +88,9 @@ type RepoEvent struct {
 	// UpdatedAt is the pull request's own updated_at (pull_request only; zero
 	// when the payload had none). A sink compares it to ignore an older event.
 	UpdatedAt time.Time
+	// MergedAt is the pull request's merged_at (pull_request only; zero unless
+	// the pull request is merged and the payload carried a time).
+	MergedAt time.Time
 }
 
 type webhookSeams struct {
@@ -259,7 +262,9 @@ type repoPayload struct {
 		Number int    `json:"number"`
 		State  string `json:"state"`
 		Merged bool   `json:"merged"`
-		Draft  bool   `json:"draft"`
+		// MergedAt is RFC 3339, null until merged; a value that does not parse is ignored.
+		MergedAt string `json:"merged_at"`
+		Draft    bool   `json:"draft"`
 		// UpdatedAt is RFC 3339; a value that does not parse is ignored.
 		UpdatedAt string `json:"updated_at"`
 		Head      struct {
@@ -321,6 +326,9 @@ func normalise(typ string, payload []byte) ([]RepoEvent, bool, bool) {
 		}
 		if p.PullRequest.Merged {
 			base.State = "merged"
+			if t, err := time.Parse(time.RFC3339, p.PullRequest.MergedAt); err == nil {
+				base.MergedAt = t.UTC()
+			}
 		}
 		return []RepoEvent{base}, true, false
 	case "check_suite", "check_run":

@@ -10116,6 +10116,11 @@ export interface components {
             /** @description Absent unless true. */
             draft?: boolean;
             /**
+             * Format: date-time
+             * @description RFC 3339 time GitHub merged the pull request (IMM-3361). Absent unless state is merged and the webhook carried the time; not backfilled.
+             */
+            merged_at?: string;
+            /**
              * Format: int64
              * @description The pull request number.
              */
