@@ -1,29 +1,23 @@
 <script lang="ts">
-	import type { RunnableProject } from '$lib/components/RunWorkflowDialog.svelte';
-	import NewMenu from '$lib/components/NewMenu.svelte';
 	import { MenuButton } from '$lib/menuButton.svelte';
 	import { PROJECT_TABS, type ProjectPage } from '$lib/routing';
 	import { sessionChrome } from './sessionChrome.svelte';
 	import { switcherSections } from './agentSwitcherList';
 
 	/**
-	 * The action buttons at the right of a phone's session bar (IMM-3313): New session (the side menu header's New menu),
-	 * Communication (the Chat tab), Files (the Files tab) and More, a menu of the secondary actions: Edit project, the
-	 * Participants tab, Copy link and the agent switcher's list. Each is a 44px target.
+	 * The three square icon buttons at the right of the session header's first row, on a phone and a desktop (IMM-3358):
+	 * the stream (the Chat tab), Files (the Files tab) and More (...), a menu of the rest: Edit project, the Participants
+	 * tab, Copy link and the agent switcher's list. There is no New button: the side menu has one. Each is a 44px target.
 	 */
 	let {
 		tab,
 		hrefOf,
-		runnable = [],
-		projectID,
 		editHref = '',
 		peopleCount
 	}: {
 		/** The open tab. */
 		tab?: ProjectPage;
 		hrefOf: (tab: ProjectPage) => string;
-		runnable?: readonly RunnableProject[];
-		projectID?: string;
 		/** Where Edit project goes; empty when the caller may not edit the project. */
 		editHref?: string;
 		/** The people in the session, once known. */
@@ -52,11 +46,10 @@
 </script>
 
 <div class="actions" data-testid="bar-actions">
-	<NewMenu {runnable} initialProject={projectID} />
-	<a class="act" class:current={tab === 'chat'} href={hrefOf('chat')} data-sveltekit-noscroll="" aria-label="Communication" title="Communication" aria-current={tab === 'chat' ? 'page' : undefined}>
+	<a class="act" class:current={tab === 'chat'} href={hrefOf('chat')} data-sveltekit-noscroll="" aria-label="Stream" title="Stream" data-testid="bar-stream" aria-current={tab === 'chat' ? 'page' : undefined}>
 		<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false"><path d={icon('chat')} /></svg>
 	</a>
-	<a class="act" class:current={tab === 'files'} href={hrefOf('files')} data-sveltekit-noscroll="" aria-label="Files" title="Files" aria-current={tab === 'files' ? 'page' : undefined}>
+	<a class="act" class:current={tab === 'files'} href={hrefOf('files')} data-sveltekit-noscroll="" aria-label="Files" title="Files" data-testid="bar-files" aria-current={tab === 'files' ? 'page' : undefined}>
 		<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false"><path d={icon('files')} /></svg>
 	</a>
 	<div class="wrap">
@@ -108,8 +101,8 @@
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
-		min-width: var(--touch, 44px);
-		min-height: var(--touch, 44px);
+		width: var(--touch, 44px);
+		height: var(--touch, 44px);
 		padding: 0;
 		font: inherit;
 		color: var(--ink-dim);

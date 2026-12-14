@@ -4,53 +4,43 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/sve
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
 
 import SessionBarActions from './SessionBarActions.svelte';
+import source from './SessionBarActions.svelte?raw';
 import { sessionChrome } from './sessionChrome.svelte';
-import { newSessionAsk } from '$lib/sessionsStore.svelte';
 
-// IMM-3313: the phone session bar's right side: New, Communication, Files, More.
 const hrefOf = (t: string) => `/?session=s1${t === 'chat' ? '' : `&tab=${t}`}`;
-const runnable = [{ id: 'p-1', slug: 'web', name: 'Web', organization_id: 'o-1', organization_slug: 'acme', canReadMode: false, canChooseMode: false }] as never;
 afterEach(() => {
 	cleanup();
-	newSessionAsk.pending = false;
 	Reflect.deleteProperty(navigator, 'clipboard');
 });
 
-describe('SessionBarActions (IMM-3313)', () => {
-	it('has the four actions, each with a name', () => {
-		render(SessionBarActions, { hrefOf, runnable, tab: 'chat' });
-		expect(screen.getByRole('button', { name: 'New' })).toBeTruthy();
-		expect(screen.getByRole('link', { name: 'Communication' }).getAttribute('href')).toBe('/?session=s1');
+// IMM-3358: the session header's three square icon buttons: the stream, Files and More (...). No New.
+describe('SessionBarActions (IMM-3358)', () => {
+	it('has the stream, Files and More buttons, in that order, each with a glyph and a name, and no New', () => {
+		render(SessionBarActions, { hrefOf, tab: 'chat' });
+		const all = Array.from(screen.getByTestId('bar-actions').querySelectorAll('a, button'));
+		expect(all.map((e) => e.getAttribute('aria-label'))).toEqual(['Stream', 'Files', 'More']);
+		expect(all.every((e) => e.querySelector('svg') && e.getAttribute('title') === e.getAttribute('aria-label'))).toBe(true);
+		expect(screen.getByRole('link', { name: 'Stream' }).getAttribute('href')).toBe('/?session=s1');
 		expect(screen.getByRole('link', { name: 'Files' }).getAttribute('href')).toBe('/?session=s1&tab=files');
-		expect(screen.getByRole('button', { name: 'More' })).toBeTruthy();
+		expect(screen.queryByRole('button', { name: 'New' })).toBeNull();
+		expect(screen.queryByRole('link', { name: 'New session' })).toBeNull();
 	});
 
-	it('marks the open tab and keeps 44px targets', () => {
-		render(SessionBarActions, { hrefOf, runnable, tab: 'files' });
+	it('marks the open tab and keeps square 44px targets', () => {
+		render(SessionBarActions, { hrefOf, tab: 'files' });
 		expect(screen.getByRole('link', { name: 'Files' }).getAttribute('aria-current')).toBe('page');
-		expect(screen.getByRole('link', { name: 'Communication' }).getAttribute('aria-current')).toBeNull();
+		expect(screen.getByRole('link', { name: 'Stream' }).getAttribute('aria-current')).toBeNull();
+		expect(source).toMatch(/\.act \{[^}]*width: var\(--touch, 44px\);[^}]*height: var\(--touch, 44px\);/);
 	});
 
-	it('New opens the side menu header\'s New menu', async () => {
-		render(SessionBarActions, { hrefOf, runnable });
-		await fireEvent.click(screen.getByRole('button', { name: 'New' }));
-		const menu = screen.getByRole('menu', { name: 'New' });
-		expect(within(menu).getByRole('menuitem', { name: 'New session' })).toBeTruthy();
-		expect(within(menu).getByRole('menuitem', { name: 'Run workflow' })).toBeTruthy();
-	});
-
-	it('New is a plain New session link when nothing is runnable', () => {
-		render(SessionBarActions, { hrefOf });
-		expect(screen.getByRole('link', { name: 'New session' })).toBeTruthy();
-	});
-
-	it('More holds Edit project (when allowed), Participants and Copy link', async () => {
+	it('More holds Edit project (when allowed), Participants, Copy link and nothing the three buttons already are', async () => {
 		render(SessionBarActions, { hrefOf, editHref: '/projects/p-1/edit', peopleCount: 3 });
 		await fireEvent.click(screen.getByRole('button', { name: 'More' }));
 		const menu = screen.getByRole('menu', { name: 'More' });
 		expect(within(menu).getByRole('menuitem', { name: 'Edit project' }).getAttribute('href')).toBe('/projects/p-1/edit');
 		expect(within(menu).getByRole('menuitem', { name: 'Participants (3)' }).getAttribute('href')).toBe('/?session=s1&tab=participants');
 		expect(within(menu).getByRole('menuitem', { name: 'Copy link' })).toBeTruthy();
+		expect(within(menu).queryByRole('menuitem', { name: /Stream|Files/ })).toBeNull();
 	});
 
 	it('More leaves Edit project out for a caller who may not edit', async () => {

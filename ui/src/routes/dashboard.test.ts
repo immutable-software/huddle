@@ -807,30 +807,32 @@ describe('the dashboard bar Edit project link (IMM-2703)', () => {
 		await screen.findByTestId('bar-title');
 	};
 
-	it('shows the link to an editor, to the project edit page, between the title and the tabs', async () => {
+	// IMM-3358: the link is in the ... menu of the header's buttons, on a desktop as on a phone.
+	const editItem = async () => {
+		await fireEvent.click(within(bar()).getByRole('button', { name: 'More' }));
+		return within(bar()).queryByRole('menuitem', { name: 'Edit project' });
+	};
+
+	it('shows the link to an editor, in the ... menu, to the project edit page', async () => {
 		await open(owner);
-		const link = await within(bar()).findByRole('link', { name: 'Edit project' });
-		expect(link.getAttribute('href')).toBe('/projects/web/general?org=acme');
-		const kids = Array.from(bar().children);
-		expect(kids.indexOf(link)).toBe(kids.findIndex((c) => c.matches('[data-testid="bar-title"]')) + 1);
-		expect(kids[kids.indexOf(link) + 1].matches('[data-testid="bar-tabs"]')).toBe(true);
-		expect(link.getAttribute('title')).toBe('Edit project');
+		const link = await editItem();
+		expect(link?.getAttribute('href')).toBe('/projects/web/general?org=acme');
 	});
 
 	it('hides the link from a caller who may not edit', async () => {
 		await open(me);
-		expect(within(bar()).queryByRole('link', { name: 'Edit project' })).toBeNull();
+		expect(await editItem()).toBeNull();
 	});
 
 	it('hides the link when the caller edits another project only', async () => {
 		await open({ ...me, roles: [{ role: 'Organization Manager', domain: 'p-other' }] } as Me);
-		expect(within(bar()).queryByRole('link', { name: 'Edit project' })).toBeNull();
+		expect(await editItem()).toBeNull();
 	});
 
 	it('hides the link while the open session\'s project is not in the loaded projects', async () => {
 		api.listProjects.mockResolvedValue([]);
 		await open(owner);
-		expect(within(bar()).queryByRole('link', { name: 'Edit project' })).toBeNull();
+		expect(await editItem()).toBeNull();
 	});
 
 	it('on a phone sits in the shell bar after the name, not in the page bar (IMM-3067)', async () => {
@@ -858,10 +860,6 @@ describe('the dashboard bar Edit project link (IMM-2703)', () => {
 		expect(screen.queryByRole('menuitem', { name: 'Edit project' })).toBeNull();
 	});
 
-	it('is a 44px target', () => {
-		const css = readFileSync('src/routes/+page.svelte', 'utf8');
-		expect(css).toMatch(/\.bar-edit \{[^}]*min-width: var\(--touch, 44px\);[^}]*min-height: var\(--touch, 44px\);/);
-	});
 });
 
 // IMM-2551: the dashboard header at each width. happy-dom does no layout, so the structure is pinned as DOM order
@@ -875,7 +873,7 @@ describe('the dashboard header at each width (IMM-2551)', () => {
 	};
 	const bar = () => document.querySelector('header.topbar') as HTMLElement;
 
-	it('on a phone is one row: back, the name, and New, Communication, Files and More, and no Sessions toggle or avatar (IMM-2600, IMM-3313)', async () => {
+	it('on a phone is one row: back, the name, and the stream, Files and More (no New), and no Sessions toggle or avatar (IMM-2600, IMM-3313)', async () => {
 		viewport(true);
 		await open();
 		await screen.findByTestId('bar-title');
@@ -885,7 +883,7 @@ describe('the dashboard header at each width (IMM-2551)', () => {
 		expect(phoneBar.querySelector('button.toggle')).toBeNull();
 		const actions = within(phoneBar).getByTestId('bar-actions');
 		const names = Array.from(actions.querySelectorAll('a[aria-label], button[aria-label]')).map((e) => e.getAttribute('aria-label'));
-		expect(names).toEqual(['New', 'Communication', 'Files', 'More']);
+		expect(names).toEqual(['Stream', 'Files', 'More']);
 		// Glyph buttons: no visible label, the name is the aria-label and the tooltip.
 		expect(Array.from(actions.querySelectorAll('a[aria-label], button[aria-label]')).every((e) => e.querySelector('svg') && e.getAttribute('title') === e.getAttribute('aria-label'))).toBe(true);
 		expect(within(phoneBar).queryByTestId('people-menu-button')).toBeNull();
@@ -918,11 +916,11 @@ describe('the dashboard header at each width (IMM-2551)', () => {
 		expect(screen.queryAllByRole('navigation', { name: 'Project' })).toHaveLength(0);
 	});
 
-	it('on a desktop keeps the title in the page bar, left of the tabs, and draws no phone bar', async () => {
+	it('on a desktop keeps the title in the page bar, left of the buttons, and draws no phone bar', async () => {
 		await open();
 		const title = await within(bar()).findByTestId('bar-title');
 		expect(screen.queryByTestId('phone-bar')).toBeNull();
-		expect(title.compareDocumentPosition(within(bar()).getByTestId('bar-tabs')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+		expect(title.compareDocumentPosition(within(bar()).getByTestId('bar-actions')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 	});
 
 	it('shows the project name in the bar and the hidden heading when the session has no title, and a titled one unchanged (IMM-2669)', async () => {
@@ -955,20 +953,18 @@ describe('the dashboard header at each width (IMM-2551)', () => {
 		expect(bar().querySelector('.grow')).not.toBeNull();
 	});
 
-	it('on a desktop is the same one row: title, then tabs with their labels, then the avatar (IMM-2668)', async () => {
+	it('on a desktop is one row: title, then the stream, Files and More buttons (IMM-2668, IMM-3358)', async () => {
 		viewport(false);
 		await open();
 		await screen.findByTestId('bar-title');
-		const kids = Array.from(bar().children).map((c) => (c.matches('[data-testid="bar-tabs"]') ? 'tabs' : c.matches('[data-testid="bar-title"]') ? 'title' : 'account'));
-		expect(kids.slice(0, 2)).toEqual(['title', 'tabs']);
+		const kids = Array.from(bar().children).map((c) => (c.matches('[data-testid="bar-actions"]') ? 'actions' : c.matches('[data-testid="bar-title"]') ? 'title' : 'account'));
+		expect(kids.slice(0, 2)).toEqual(['title', 'actions']);
 		expect(kids.slice(2).every((k) => k === 'account')).toBe(true);
 		const thread = screen.getByRole('region', { name: 'Session' });
 		expect(within(thread).queryByRole('navigation', { name: 'Project' })).toBeNull();
 		expect(within(thread).queryByTestId('session-head')).toBeNull();
-		// Glyph and label both: the label is not visually hidden, only a phone's is.
-		const links = within(within(bar()).getByRole('navigation', { name: 'Project' })).getAllByRole('link');
-		expect(links.every((a) => a.querySelector('svg') && !a.querySelector(':scope > span:not(.count)')?.classList.contains('visually-hidden'))).toBe(true);
-		expect(links.map((a) => a.getAttribute('title'))).toEqual(['Chat', 'Files', 'Participants']);
+		const names = Array.from(within(bar()).getByTestId('bar-actions').querySelectorAll('a[aria-label], button[aria-label]')).map((e) => e.getAttribute('aria-label'));
+		expect(names).toEqual(['Stream', 'Files', 'More']);
 		expect(within(bar()).getByTestId('bar-title').querySelector('h2')?.textContent?.trim()).toBe('Conv 33');
 	});
 
@@ -1033,25 +1029,6 @@ describe('the dashboard header at each width (IMM-2551)', () => {
 		expect(rule).toContain('background: var(--page);');
 		expect(rule).toContain('box-shadow: 0 1px 0 var(--divider);');
 		expect(rule).not.toMatch(/border/);
-	});
-
-	it('lets a desktop tab give up its label before the title is squeezed out (IMM-2668)', () => {
-		const page = readFileSync('src/routes/+page.svelte', 'utf8');
-		const wide = page.slice(page.indexOf('@media (min-width: 761px)'));
-		expect(wide).toMatch(/\.bar-title \{[^}]*min-width: 6rem;/);
-		expect(wide).toMatch(/\.bar-tabs :global\(\.tabs a:not\(\.back\)\) \{[^}]*min-width: 0;/);
-		expect(page).toMatch(/\.bar-tabs \{[^}]*flex: 0 1 auto;[^}]*min-width: 0;/);
-	});
-
-	it('drops the labels for glyphs in a bar too narrow for them, keeping the name and tooltip (IMM-2668)', () => {
-		const page = readFileSync('src/routes/+page.svelte', 'utf8');
-		expect(page).toMatch(/\.topbar \{[^}]*container: topbar \/ inline-size;/);
-		const q = page.slice(page.indexOf('@container topbar (max-width: 20rem)'));
-		expect(q).toMatch(/\.bar-title \{[^}]*min-width: 0;/);
-		expect(q).toMatch(/a:not\(\.back\)\) \{[^}]*min-width: var\(--touch, 44px\);/);
-		// Clipped, not display: none, so the label stays the accessible name.
-		expect(q).toMatch(/a > span:not\(\.count\)\) \{[^}]*clip-path: inset\(50%\);/);
-		expect(q).not.toMatch(/display:\s*none/);
 	});
 
 	it('offers the person who started the session the rename, in the bar (IMM-2610, IMM-2668)', async () => {
