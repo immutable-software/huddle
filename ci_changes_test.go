@@ -278,6 +278,17 @@ func TestCIChangesCoversTestReads(t *testing.T) {
 		testRead
 		group string
 	}
+	// Only tracked files can change in a diff: a build output a test reads
+	// (harnesses/claude/dist, built into the shared Woodpecker workspace by
+	// the harness step) is not an input a PR can touch.
+	lsOut, err := exec.Command("git", "ls-files", "-z").Output()
+	if err != nil {
+		t.Fatalf("git ls-files: %v", err)
+	}
+	tracked := map[string]bool{}
+	for _, f := range strings.Split(string(lsOut), "\x00") {
+		tracked[f] = true
+	}
 	var needs []need
 	changes := map[string]bool{}
 	for _, dir := range strings.Fields(string(out)) {
@@ -286,6 +297,9 @@ func TestCIChangesCoversTestReads(t *testing.T) {
 			g = "test"
 		}
 		for _, r := range testReads(t, root, dir) {
+			if r.status == "M" && !tracked[r.path] {
+				continue
+			}
 			needs = append(needs, need{r, g})
 			changes[r.status+"\t"+r.path] = true
 		}
