@@ -107,6 +107,9 @@ steps:
   # not exhaust the Postgres server's connections. The four CPU requests add
   # up to the 1000m the single step asked for, so the 2500m budget for the
   # check steps (IMM-2162) is unchanged; the limits are what grew.
+  # IMM-3378: the server shards run at -parallel 4 (db stays at 8): at 8 the
+  # server test binaries were OOM-killed at the 4Gi limit on main. lint has 4Gi
+  # for the same reason.
   - name: test-db-1
     image: registry.registry.svc.cluster.local:5000/ci-mirror/golang:1.26@sha256:5f240956f965ebed294243ca174e775f8357e25d3a7bce8923d69c0909b08f7f
     depends_on: []
@@ -194,7 +197,7 @@ steps:
       - sh scripts/ci-cache-guard.sh
       - if sh scripts/ci-unchanged.sh server; then exit 0; fi
       - for v in HUDDLE_TEST_DATABASE_URL HUDDLE_TEST_REDIS_ADDR HUDDLE_TEST_REDIS_PASSWORD; do eval "test -n \"\$$v\"" || { echo "$v is not set; add it as a Woodpecker repo secret" >&2; exit 1; }; done
-      - sh scripts/ci-go-shard.sh ./server 1 2 -timeout 20m -parallel 8
+      - sh scripts/ci-go-shard.sh ./server 1 2 -timeout 20m -parallel 4
       - sh "$${CI_WORKSPACE}/scripts/ci-pass.sh"
 
   - name: test-server-2
@@ -217,7 +220,7 @@ steps:
       - sh scripts/ci-cache-guard.sh
       - if sh scripts/ci-unchanged.sh server; then exit 0; fi
       - for v in HUDDLE_TEST_DATABASE_URL HUDDLE_TEST_REDIS_ADDR HUDDLE_TEST_REDIS_PASSWORD; do eval "test -n \"\$$v\"" || { echo "$v is not set; add it as a Woodpecker repo secret" >&2; exit 1; }; done
-      - sh scripts/ci-go-shard.sh ./server 2 2 -timeout 20m -parallel 8
+      - sh scripts/ci-go-shard.sh ./server 2 2 -timeout 20m -parallel 4
       - sh "$${CI_WORKSPACE}/scripts/ci-pass.sh"
 
   # Every package but db and server. A new package is covered here without
@@ -294,7 +297,7 @@ steps:
             memory: 1Gi
           limits:
             cpu: "2"
-            memory: 3Gi
+            memory: 4Gi
     # Same shared build and module caches as the test step (IMM-2160,
     # IMM-2543); see there.
     environment:

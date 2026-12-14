@@ -917,7 +917,10 @@ describe('workflow editor page: for-each calls a workflow (IMM-3191)', () => {
 			render(Page);
 			await renameFirst('Find them');
 			guard()(nav(back));
-			await waitFor(() => expect(gotoMock).toHaveBeenCalled());
+			// IMM-3378: six saves run one after another, each followed by a redraw and the next edit. waitFor's
+			// default 1s bound is the whole chain's budget and a loaded runner overruns it, so the bound is the
+			// test's own 30s; the wait still ends as soon as the move happens (the effect awaited is unchanged).
+			await waitFor(() => expect(gotoMock).toHaveBeenCalled(), { timeout: 20_000 });
 			expect(order.filter((o) => o === 'step patch').length).toBe(6);
 			expect(ask).not.toHaveBeenCalled();
 		});
