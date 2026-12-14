@@ -140,6 +140,11 @@ Without this config the kind is listed as "needs operator configuration" and can
 
 **Org level.** `installation_id`, `account_login` and `account_type` are server-set (`readOnly`): only the install callback (IMM-2981, below) writes them, never a request. Until then the organization shows "Not installed yet". The org PUT accepts an empty config.
 
+**Team association (IMM-3369).** `Linear` is a `Linker`. The resource kind is `team`; the resource id is Linear's team id, the label is `KEY Name` (for example `IMM Huddle`) and the team key is stored as the link's external id, so a link holds both. Issue keys match only teams a project has linked (owner decision, IMM-3362).
+
+- *Candidates* are the teams of the workspace the organization connected: one read-only GraphQL query to the fixed Linear host with the organization's access token (`LinearTokens`, refreshed as needed; the server puts the organization id in `Config.OrganizationID`, never from a request). Each carries `attributes` `key` and `name`. It is refused with a plain reason (422) while Linear is not connected, while `needs_reconnect` is set, or when the grant belongs to another workspace than the stored `workspace_id`. When Linear answers 401 or 403 to the token, the grant is marked `needs_reconnect`.
+- *Link* re-verifies against Linear: `Allowed` lists the workspace's teams again and takes the offered team only if its id is among them and its key matches the stored key. A team of another workspace, or a made-up id, is refused.
+
 **Repository association (IMM-2983).** `GitHub` is a `Linker`, so a project links repositories through the project link routes above; nothing GitHub-specific is added to the routes. The resource kind is `repository`; the resource id is the lowercased `owner/name` (the webhook lowercases names too) and the label keeps GitHub's casing.
 
 - *Candidates* are the repositories the organization's installation can see: `GET /installation/repositories` (paged, at most 2000 and the answer says `truncated: true` when the cap was hit, so a manager is told a repository may be missing), read with an installation token narrowed to `metadata: read`. Each carries `attributes` `visibility` (`public` or `private`), `default_branch` and `archived`. Candidates is refused with 422 while the organization has no installation or the installation is `suspended`.

@@ -675,6 +675,9 @@ func (w *wiring) buildStores(d *deps, cd app.Deps, cfg settings.Config, box *sec
 		if lin, ok := i.(*linear.Linear); ok {
 			lin.SetGlobal(func() (integrations.Config, bool) { return integrationGlobal.Config(integrations.KindLinear) })
 			d.linearInstall = server.NewLinearInstallAPI(pool, box, lin, d.authorizer, cfg.PublicURL, log)
+			// The team Linker (IMM-3369) reads the organization's access token
+			// from the same refreshing store.
+			lin.SetTokens(server.NewLinearTokens(pool, box, lin, log).ForOrganization())
 		}
 	}
 	// The Admin sets a kind's global config from the UI (IMM-3040): stored,
