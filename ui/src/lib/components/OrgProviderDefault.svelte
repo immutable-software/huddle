@@ -270,6 +270,6 @@
 		cursor: default;
 	}
 	.actions :global(.button) {
-		min-height: 44px;
+		min-height: var(--control-h);
 	}
 </style>

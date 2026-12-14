@@ -310,7 +310,7 @@
 	}
 
 	.button {
-		min-height: var(--touch, 44px);
+		min-height: var(--control-h);
 	}
 
 	.button.danger {

@@ -322,6 +322,6 @@
 		flex-wrap: wrap;
 	}
 	.button {
-		min-height: 44px;
+		min-height: var(--control-h);
 	}
 </style>

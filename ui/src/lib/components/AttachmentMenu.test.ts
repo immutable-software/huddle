@@ -478,6 +478,7 @@ describe('the menu button pattern', () => {
 		const src = Object.values(css)[0] as string;
 		expect(src).toMatch(/\.trigger,\s*\.attach-menu a,\s*\.attach-menu button\s*\{[^}]*min-height: var\(--touch, 44px\);[^}]*min-width: var\(--touch, 44px\)/);
 		expect(src).toMatch(/\.panel input \{[^}]*min-height: var\(--touch, 44px\)/);
-		expect(src).toMatch(/\.buttons \.button \{[^}]*min-height: var\(--touch, 44px\)/);
+		// The dialog's buttons are one compact control high, like every .button (IMM-3352).
+		expect(src).toMatch(/\.buttons \.button \{[^}]*min-height: var\(--control-h\)/);
 	});
 });

@@ -99,7 +99,7 @@
 	}
 	.field select,
 	.button {
-		min-height: 44px;
+		min-height: var(--control-h);
 		min-width: 44px;
 	}
 	ul {

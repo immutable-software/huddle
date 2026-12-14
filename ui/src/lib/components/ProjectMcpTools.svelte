@@ -186,7 +186,7 @@
 		flex-wrap: wrap;
 	}
 	.tools :global(.button) {
-		min-height: 44px;
+		min-height: var(--control-h);
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;

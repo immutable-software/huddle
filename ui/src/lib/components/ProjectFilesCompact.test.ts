@@ -111,7 +111,7 @@ describe('names, tiers and the two-line layout (CSS text)', () => {
 
 	it('at 520px and below each row is two lines: the name alone on the first, size, date and buttons under it, nothing hidden', () => {
 		const c = container(520);
-		expect(rule('.entries li', c)).toMatch(/grid-template-columns:\s*44px minmax\(0, 1fr\) auto/);
+		expect(rule('.entries li', c)).toMatch(/grid-template-columns:\s*var\(--row-h\) minmax\(0, 1fr\) auto/);
 		expect(rule('.name', c)).toMatch(/grid-row:\s*1/);
 		expect(rule('.name', c)).toMatch(/grid-column:\s*2 \/ -1/);
 		expect(rule('.actions', c)).toMatch(/grid-row:\s*2/);
@@ -119,8 +119,8 @@ describe('names, tiers and the two-line layout (CSS text)', () => {
 		expect(rule('.meta time', c)).toMatch(/grid-row:\s*2/);
 	});
 
-	it('the font is smaller at that width, and the rows answer to the pane (a container), not the window', () => {
-		expect(rule('.entries', container(520))).toMatch(/font-size:\s*0\.875rem/);
+	it('the text stays at the UI size (IMM-3352) at that width, and the rows answer to the pane (a container), not the window', () => {
+		expect(rule('.entries', container(520))).toMatch(/font-size:\s*var\(--text-ui\)/);
 		expect(rule('.files')).toMatch(/container:\s*files \/ inline-size/);
 		expect(css).not.toMatch(/@media \(max-width: 640px\)/);
 	});

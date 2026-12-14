@@ -443,7 +443,7 @@
 
 	.button {
 		font: inherit;
-		min-height: var(--touch, 44px);
+		min-height: var(--control-h);
 		padding: 0 0.6rem;
 		background: transparent;
 		color: inherit;

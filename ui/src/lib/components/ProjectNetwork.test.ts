@@ -670,7 +670,8 @@ describe('ProjectNetwork custom CIDR rules (IMM-2762)', () => {
 		// jsdom has no layout, so the 44px floor is pinned on the stylesheet text.
 		const css = (await import('./ProjectNetwork.svelte?raw')).default as string;
 		expect(css).toMatch(/\.field input,\s*\.field select \{[^}]*min-height: 44px/);
-		expect(css).toMatch(/\.rule \.button \{\s*min-height: 44px/);
+		// The rule's button is one compact control high, like every .button (IMM-3352).
+		expect(css).toMatch(/\.rule \.button \{\s*min-height: var\(--control-h\)/);
 	});
 });
 

@@ -43,7 +43,7 @@ describe('phone layout (IMM-2405)', () => {
 		expect(read(`${CONV}NewSession.svelte`)).toContain('minmax(min(220px, 100%), 1fr)');
 	});
 
-	it('sizes the shell\'s phone bar, close button and footer as touch targets, and .button (IMM-2938)', () => {
+	it('sizes the shell\'s phone bar, close button and footer as touch targets, and .button compact (IMM-2938, IMM-3352)', () => {
 		const css = read('app.css');
 		expect(css).toContain('--touch: 44px');
 		const inner = block(css, css.indexOf(PHONE));
@@ -52,7 +52,10 @@ describe('phone layout (IMM-2405)', () => {
 		expect(block(shell, shell.indexOf('.shell.phone .phone-close {'))).toContain('min-height: var(--touch)');
 		const footer = read('lib/components/ShellFooter.svelte');
 		expect(block(footer, footer.indexOf('.foot-button {'))).toContain('min-height: var(--touch, 44px)');
-		expect(block(inner, inner.indexOf('.button'))).toContain('min-height: var(--touch)');
+		// .button is compact everywhere (IMM-3352): one control high, and a touch screen raises the control height to 36px.
+		expect(block(css, css.indexOf('.button {'))).toContain('min-height: var(--control-h)');
+		expect(block(css, css.indexOf('@media (pointer: coarse)'))).toMatch(/--control-h:\s*2\.25rem/);
+		expect(inner).toMatch(/--text-ui:\s*1rem/);
 	});
 
 	it('fits the tab bar: tabs share the width and the bar scrolls inside itself', () => {
@@ -136,7 +139,8 @@ describe('phone layout (IMM-2405)', () => {
 		// IMM-2572: the caret's 44px touch target is its ::after (see the IMM-2572 block below), not its own box.
 		expect(phone(f, '.arrow::after')).toContain('position: absolute');
 		expect(phone(f, '.more')).toContain('min-height: var(--touch, 44px)');
-		expect(phone(f, '.prose')).toContain('font-size: 1rem');
+		// The UI text size is 1rem on a phone, and the stream's prose follows it (IMM-3352).
+		expect(phone(f, '.prose')).toContain('font-size: var(--text-ui)');
 		// Code, tables and JSON scroll inside their own boxes, at every width.
 		const src = read(f);
 		expect(src).toMatch(/\.prose :global\(pre\)\s*{[^}]*overflow-x:\s*auto/);

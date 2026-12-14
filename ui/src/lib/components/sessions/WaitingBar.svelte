@@ -157,7 +157,7 @@
 
 	.actions .button {
 		flex: 1 1 0;
-		min-height: var(--touch, 44px);
+		min-height: var(--control-h);
 	}
 
 	.error {

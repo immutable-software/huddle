@@ -1260,7 +1260,8 @@
 		}
 
 		.prose {
-			font-size: 1rem;
+			/* UI text follows this size (IMM-3352): --text-ui is 1rem on a phone. */
+			font-size: var(--text-ui);
 			line-height: 1.5;
 		}
 

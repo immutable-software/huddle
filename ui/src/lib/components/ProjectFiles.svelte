@@ -824,13 +824,13 @@
 		display: inline-flex;
 		align-items: center;
 		gap: var(--space-xs, 0.25rem);
-		min-height: 44px;
+		min-height: var(--row-h);
 	}
 
 	.crumbs a {
 		display: inline-flex;
 		align-items: center;
-		min-height: 44px;
+		min-height: var(--row-h);
 	}
 
 	.crumbs [aria-current='page'] {
@@ -849,11 +849,11 @@
 
 	.entries li {
 		display: grid;
-		grid-template-columns: 44px minmax(0, 1fr) auto auto;
+		grid-template-columns: var(--row-h) minmax(0, 1fr) auto auto;
 		align-items: center;
 		gap: var(--space-m, 1rem);
-		min-height: 44px;
-		padding: 0 var(--space-m, 1rem) 0 0;
+		min-height: var(--row-h);
+		padding: var(--row-pad-y) var(--row-pad-x) var(--row-pad-y) 0;
 		border-top: 1px solid var(--border);
 	}
 
@@ -864,7 +864,7 @@
 	.name {
 		display: inline-flex;
 		align-items: center;
-		min-height: 44px;
+		min-height: var(--row-h);
 		min-width: 0;
 	}
 
@@ -891,7 +891,7 @@
 	}
 
 	.meta {
-		font-size: 0.9rem;
+		font-size: var(--text-ui);
 		white-space: nowrap;
 		min-width: 0;
 		overflow: hidden;
@@ -911,9 +911,9 @@
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
-		min-height: 44px;
-		min-width: 44px;
-		padding: 0 var(--space-s, 0.5rem);
+		min-height: var(--control-h);
+		min-width: var(--control-h);
+		padding: 0 var(--space-xs, 0.25rem);
 		border: 0;
 		background: none;
 		color: var(--accent-text);
@@ -932,8 +932,8 @@
 
 	.pick {
 		justify-self: center;
-		width: 22px;
-		height: 22px;
+		width: 1rem;
+		height: 1rem;
 		margin: 0;
 	}
 
@@ -955,6 +955,7 @@
 		display: inline-flex;
 		align-items: center;
 		gap: var(--space-xs, 0.25rem);
+		min-height: var(--control-h);
 	}
 
 	.menu {
@@ -975,8 +976,8 @@
 	.menu button {
 		display: flex;
 		align-items: center;
-		min-height: var(--touch, 44px);
-		padding: 0 0.6rem;
+		min-height: var(--row-h);
+		padding: var(--row-pad-y) var(--row-pad-x);
 		font: inherit;
 		text-align: left;
 		color: inherit;
@@ -1011,19 +1012,15 @@
 		gap: var(--space-s, 0.5rem);
 	}
 
-	.toolbar .button {
-		min-height: 44px;
-	}
-
 	.picker {
 		display: none;
 	}
 
 	.selecthead {
 		display: grid;
-		grid-template-columns: 44px;
+		grid-template-columns: var(--row-h);
 		align-items: center;
-		min-height: 44px;
+		min-height: var(--control-h);
 	}
 
 	.files.dragging .entries {
@@ -1054,14 +1051,14 @@
 	}
 
 	form input {
-		min-height: 44px;
+		min-height: var(--control-h);
 		font: inherit;
 		color: inherit;
 	}
 
 	.hint {
 		margin: 0;
-		font-size: 0.9rem;
+		font-size: var(--text-ui);
 	}
 
 	.dialog-actions {
@@ -1073,7 +1070,7 @@
 	}
 
 	.dialog-actions .button {
-		min-height: 44px;
+		min-height: var(--control-h);
 		display: inline-flex;
 		align-items: center;
 	}
@@ -1081,7 +1078,7 @@
 	.back {
 		display: inline-flex;
 		align-items: center;
-		min-height: 44px;
+		min-height: var(--control-h);
 	}
 
 	.calm {
@@ -1133,11 +1130,11 @@
 
 	@container files (max-width: 520px) {
 		.entries {
-			font-size: 0.875rem;
+			font-size: var(--text-ui);
 		}
 
 		.entries li {
-			grid-template-columns: 44px minmax(0, 1fr) auto;
+			grid-template-columns: var(--row-h) minmax(0, 1fr) auto;
 			gap: 0 var(--space-s, 0.5rem);
 			padding-right: var(--space-s, 0.5rem);
 		}

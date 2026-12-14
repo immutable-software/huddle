@@ -291,7 +291,7 @@
 
 	.actions :global(.button),
 	.allow :global(.button) {
-		min-height: 44px;
+		min-height: var(--control-h);
 	}
 
 	.allow {
