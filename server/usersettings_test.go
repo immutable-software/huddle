@@ -579,6 +579,10 @@ func TestPaletteListsAgree(t *testing.T) {
 		}
 		for _, line := range strings.Split(strings.TrimRight(b[2], "\n"), "\n") {
 			want := "\t" + strings.TrimSpace(strings.Replace(line, "--shadow-card: none;", "--shadow-card: 0 0 0 transparent;", 1))
+			// The generator puts Inter first in every palette's body stack (IMM-3339).
+			if strings.HasPrefix(want, "\t--font-body: ") && !strings.HasPrefix(want, "\t--font-body: 'Inter'") {
+				want = strings.Replace(want, "\t--font-body: ", "\t--font-body: 'Inter', ", 1)
+			}
 			if !strings.Contains(string(palettesCSS), want+"\n") {
 				t.Errorf("gallery .t%s declares %q, which ui/src/lib/palettes.css lacks: run `node scripts/gen-palettes.mjs` in ui/", b[1], strings.TrimSpace(line))
 			}
