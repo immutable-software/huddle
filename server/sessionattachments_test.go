@@ -557,3 +557,26 @@ func TestSessionSweepDeletesSpentAttachments(t *testing.T) {
 		t.Errorf("spent sweeps = %v, want one over every session at start", rig.store.spentSweeps)
 	}
 }
+
+// TestSessionAttachmentOnlyMessage (IMM-3344): a blank message is
+// accepted by create and by a follow-up when it carries an attachment, and
+// is still 422 without one.
+func TestSessionAttachmentOnlyMessage(t *testing.T) {
+	t.Parallel()
+	host := newFileHost(t, false, map[string][]byte{"/a.png": testPNG}, nil)
+	rig := attachmentRig(t, nil, attachmentPolicyFor(t, "127.0.0.1/32", host))
+
+	if rec := rig.createWith(t, "  ", []map[string]string{}); rec.Code != http.StatusUnprocessableEntity {
+		t.Errorf("blank create without attachments = %d, want 422: %s", rec.Code, rec.Body)
+	}
+	id := createdID(t, rig.createWith(t, "", attachmentsBody(host.srv.URL+"/a.png")))
+	rig.waitTurns(t, id, 1)
+
+	if rec := rig.sendWith(t, id, " ", []map[string]string{}); rec.Code != http.StatusUnprocessableEntity {
+		t.Errorf("blank send without attachments = %d, want 422: %s", rec.Code, rec.Body)
+	}
+	if rec := rig.sendWith(t, id, "", attachmentsBody(host.srv.URL+"/a.png")); rec.Code != http.StatusAccepted {
+		t.Fatalf("blank send with an attachment = %d: %s", rec.Code, rec.Body)
+	}
+	rig.waitTurns(t, id, 2)
+}

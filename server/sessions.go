@@ -671,7 +671,7 @@ func (a *SessionAPI) Create(ctx context.Context, in *CreateConversationInput) (*
 		return nil, huma.Error503ServiceUnavailable(errSessionsUnavailable.Error())
 	}
 	b := in.Body
-	if strings.TrimSpace(b.Message) == "" {
+	if strings.TrimSpace(b.Message) == "" && len(b.Attachments) == 0 {
 		return nil, huma.Error422UnprocessableEntity("message must not be blank")
 	}
 	if err := checkMessageNUL(b.Message); err != nil {
@@ -2155,7 +2155,7 @@ func (a *SessionAPI) sendMessage(ctx context.Context, in *SendConversationMessag
 	if !ok {
 		return nil, huma.Error401Unauthorized("not signed in")
 	}
-	if strings.TrimSpace(in.Body.Message) == "" {
+	if strings.TrimSpace(in.Body.Message) == "" && len(in.Body.Attachments) == 0 {
 		return nil, huma.Error422UnprocessableEntity("message must not be blank")
 	}
 	if err := checkMessageNUL(in.Body.Message); err != nil {
@@ -3409,7 +3409,7 @@ type CreateConversationInput struct {
 		SubscriptionID string `json:"subscription_id,omitempty" required:"false" format:"uuid" doc:"Run the conversation on your own Claude subscription (IMM-2958) instead of a provider: the id of one of your active subscriptions (GET /me/subscriptions). Needs model, a Claude model (an alias such as sonnet or opus, or a name starting claude-). Not with provider_id. Another user's id is 404 and one that is not signed in is 409. A project that restricts its providers to a list with no Anthropic provider in it refuses this with 409 (ask a project manager to allow one); a project with no restriction allows it. The subscription's login is used as it is, never replaced by an API key. Only you can resume the conversation, and other participants can message it only if you share it (PUT .../subscription-share)."`
 		Model          string `json:"model,omitempty" required:"false" maxLength:"200" doc:"Must be allowed by the provider and by the project's allowed_providers. Required with provider_id. Omitted with provider_id omitted too, the project's default model; sent alone, a model on the project's default provider. Either needs a project default, or the answer is 422."`
 		Harness        string `json:"harness,omitempty" required:"false" enum:"claude-agent-sdk" doc:"Default claude-agent-sdk."`
-		Message        string `json:"message" minLength:"1" maxLength:"100000" doc:"The first message, sent once the harness says Hello."`
+		Message        string `json:"message" required:"false" maxLength:"100000" doc:"The first message, sent once the harness says Hello. May be blank when attachments is not empty."`
 		Title          string `json:"title,omitempty" required:"false" maxLength:"200"`
 		// IMM-2218.
 		IdempotencyKey string `json:"idempotency_key,omitempty" required:"false" minLength:"1" maxLength:"255" pattern:"^[!-~]+$" doc:"Optional (IMM-2218). 1 to 255 printable ASCII characters, no space (so no NUL or control character). Kept for 7 days, then a new key. Unique per caller in the project: a repeat of this create with the key answers the first one's session and first message as they are now, with replayed true, and starts nothing. The same key with a different request (any field: sender, message, harness, provider_id, model, title, single_reply, unattended, output_schema, temperature, image_id, goal, attachments) is 422; an attachment counts by its URL without the query string, its media_type and its name, so a re-signed URL replays. A repeat while another server has not yet stored the first message waits up to 10 s, then 409 (try again). If that session ended without storing its first message, the repeat is 410 with idempotency_key_lost at body.idempotency_key: the message is never sent again; use a new key."`
@@ -3500,7 +3500,7 @@ type SendConversationMessageInput struct {
 	ProjectID string `path:"projectID" doc:"The project's id or its slug."`
 	SessionID string `path:"conversationID" format:"uuid" doc:"Session id."`
 	Body      struct {
-		Message string `json:"message" minLength:"1" maxLength:"100000"`
+		Message string `json:"message" required:"false" maxLength:"100000" doc:"The message. May be blank when attachments is not empty."`
 		// IMM-2606.
 		Mentions []string `json:"mentions,omitempty" required:"false" nullable:"false" maxItems:"20" doc:"The people the message @mentions (IMM-2606): their ids, as GET .../participants returns them, at most 20. Each must be a member of the project (a project token cannot mention: 422), and the sender must be a participant or a Project Manager. Once the message is accepted, each mentioned person who has no row in the session is invited (one who left or dismissed is only recorded, not asked again; an explicit invite asks again), with this message shown on their invitation; a participant is recorded as mentioned, for a notification. A mention of the sender is ignored. The message answers them back as mentions, and so does the session."`
 		// IMM-2218.
