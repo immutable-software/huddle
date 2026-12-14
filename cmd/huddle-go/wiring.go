@@ -677,7 +677,11 @@ func (w *wiring) buildStores(d *deps, cd app.Deps, cfg settings.Config, box *sec
 			d.linearInstall = server.NewLinearInstallAPI(pool, box, lin, d.authorizer, cfg.PublicURL, log)
 			// The team Linker (IMM-3369) reads the organization's access token
 			// from the same refreshing store.
-			lin.SetTokens(server.NewLinearTokens(pool, box, lin, log).ForOrganization())
+			linTokens := server.NewLinearTokens(pool, box, lin, log)
+			lin.SetTokens(linTokens.ForOrganization())
+			// The issue state store (IMM-3370): read by the session read,
+			// filled in the background with the same tokens.
+			d.linearIssues = server.NewLinearIssues(pool, linTokens, log)
 		}
 	}
 	// The Admin sets a kind's global config from the UI (IMM-3040): stored,
