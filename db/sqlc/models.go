@@ -672,28 +672,30 @@ type SessionLabel struct {
 }
 
 type SessionMessage struct {
-	SessionID        pgtype.UUID
-	N                int32
-	PromptID         string
-	Prompt           string
-	SentAt           pgtype.Timestamptz
-	TurnID           string
-	CompletedAt      pgtype.Timestamptz
-	Success          pgtype.Bool
-	CreatedBy        string
-	OutputSchema     []byte
-	StructuredOutput []byte
-	Error            string
-	Failure          string
-	Reply            string
-	ConsumedAt       pgtype.Timestamptz
-	Queued           bool
-	Temperature      pgtype.Float8
-	Fresh            bool
-	Attachments      []byte
-	IdempotencyKey   pgtype.Text
-	RequestHash      []byte
-	Priority         int64
+	SessionID           pgtype.UUID
+	N                   int32
+	PromptID            string
+	Prompt              string
+	SentAt              pgtype.Timestamptz
+	TurnID              string
+	CompletedAt         pgtype.Timestamptz
+	Success             pgtype.Bool
+	CreatedBy           string
+	OutputSchema        []byte
+	StructuredOutput    []byte
+	Error               string
+	Failure             string
+	Reply               string
+	ConsumedAt          pgtype.Timestamptz
+	Queued              bool
+	Temperature         pgtype.Float8
+	Fresh               bool
+	Attachments         []byte
+	IdempotencyKey      pgtype.Text
+	RequestHash         []byte
+	Priority            int64
+	AgentDelivery       string
+	AgentDeliveryReason string
 }
 
 type SessionMessageMention struct {
