@@ -116,6 +116,16 @@ export const LINEAR_INSTALL_MESSAGES: Record<string, { ok: boolean; text: string
 /** The stages a Linear workflow state name can be mapped to. */
 export const LINEAR_STAGES = ['todo', 'in_progress', 'blocked', 'in_review', 'done', 'canceled'] as const;
 
+/** How each stage is named in the UI, with the colour the issue pip uses (owner's rule, IMM-3362). */
+export const LINEAR_STAGE_LABELS: Record<(typeof LINEAR_STAGES)[number], string> = {
+	todo: 'Todo (grey)',
+	in_progress: 'In progress (yellow)',
+	blocked: 'Blocked (orange)',
+	in_review: 'In review (green)',
+	done: 'Done (grey)',
+	canceled: 'Canceled (grey)'
+};
+
 /** The page on github.com where the account that installed the App uninstalls or configures it. */
 export function githubManageUrl(installationID: number, login: string, accountType?: string): string {
 	if (accountType === 'Organization' && login) {

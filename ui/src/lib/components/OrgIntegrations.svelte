@@ -238,6 +238,7 @@
 					{#if needsOperator(kind)}
 						<p class="meta" data-testid="needs-operator" id={kind.kind === 'linear' ? 'linear-disabled' : undefined}>
 							Needs operator configuration: the server administrator must set up {kind.name} before it can be installed. See the documentation.
+							{#if kind.kind === 'linear'}The global Admin enters the Linear OAuth app's client id and secret at Settings, Integrations, Linear.{/if}
 						</p>
 						{#if kind.kind === 'linear'}
 							<button type="button" class="button primary" disabled title="The server administrator has not configured the Linear app" aria-describedby="linear-disabled">
