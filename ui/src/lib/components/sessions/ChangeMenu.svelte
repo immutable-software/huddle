@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import { MenuButton } from '$lib/menuButton.svelte';
 
 	/**
@@ -22,6 +23,7 @@
 		failure = null,
 		busy = false,
 		testid,
+		list = false,
 		onopen,
 		onpick
 	}: {
@@ -39,6 +41,8 @@
 		/** A change is under way: the link is disabled. */
 		busy?: boolean;
 		testid: string;
+		/** IMM-3377: the choices are drawn as a list, with no link and no popup: for a dialog, where the link would only open a second menu. */
+		list?: boolean;
 		/** Called each time the menu opens, so the options are read fresh. */
 		onopen?: () => void;
 		onpick: (value: string) => void;
@@ -71,12 +75,33 @@
 		if (mb.open && options.length > 0 && mb.menu && document.activeElement === mb.menu) mb.focusCurrent();
 	});
 
+	// A list has no menu to open: it reads its options when it appears.
+	$effect(() => {
+		// Read once on appearing; what the reader touches (its loading flag) must not re-run this.
+		if (list) untrack(() => onopen?.());
+	});
+
 	function pick(o: MenuOption) {
 		mb.close(true);
 		if (!o.current) onpick(o.value);
 	}
 </script>
 
+{#if list}
+	<div class="choice-list" role="group" aria-label={menuLabel} data-testid={`${testid}-list`}>
+		{#if failure}
+			<p class="note error" role="alert">{failure}</p>
+		{:else if loading && options.length === 0}
+			<p class="note" role="status">Loading…</p>
+		{:else}
+			{#each options as o (o.value)}
+				<button type="button" class="item" role="radio" aria-checked={o.current} disabled={busy} data-testid={`${testid}-option`} onclick={() => pick(o)}>
+					{o.label}
+				</button>
+			{/each}
+		{/if}
+	</div>
+{:else}
 <span class="wrap">
 	<button
 		type="button"
@@ -111,8 +136,14 @@
 		</div>
 	{/if}
 </span>
+{/if}
 
 <style>
+	.choice-list {
+		display: grid;
+		gap: 0.1rem;
+	}
+
 	.wrap {
 		position: relative;
 		min-width: 0;
@@ -168,7 +199,7 @@
 		align-items: center;
 		gap: 0.4rem;
 		font: inherit;
-		min-height: var(--touch, 44px);
+		min-height: var(--row-h, 2rem);
 		padding: 0 0.6rem;
 		border: 0;
 		border-radius: calc(var(--radius-s) * 0.7);

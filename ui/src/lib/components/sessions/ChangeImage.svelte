@@ -17,10 +17,16 @@
 	 */
 	let {
 		ctrl,
-		s
+		s,
+		list = false,
+		ondone
 	}: {
 		ctrl: Pick<SessionController, 'imageChoices' | 'imageOf' | 'changeImage' | 'changingImage' | 'imageError'>;
 		s: Conv;
+		/** IMM-3377: the choices as a list, for the chevron panel's dialog (no link, no popup). */
+		list?: boolean;
+		/** Called once a choice has been made and applied without an error, so the dialog can close. */
+		ondone?: () => void;
 	} = $props();
 
 	let choices: ProjectImages | null = $state(null);
@@ -34,9 +40,9 @@
 	const currentID = $derived(s.session.image_id || STOCK_IMAGE_ID);
 	// The allowed images, plus the session's own when the project no longer allows it, so the picker reads true.
 	const options = $derived.by(() => {
-		const list = (choices?.images ?? []).map((i) => ({ value: i.id, label: i.name, current: i.id === currentID }));
-		if (choices && !list.some((o) => o.current)) list.unshift({ value: currentID, label: 'An image no longer allowed', current: true });
-		return list;
+		const opts = (choices?.images ?? []).map((i) => ({ value: i.id, label: i.name, current: i.id === currentID }));
+		if (choices && !opts.some((o) => o.current)) opts.unshift({ value: currentID, label: 'An image no longer allowed', current: true });
+		return opts;
 	});
 	const turnRunning = $derived(runningTurnID(s) !== '' || s.session.status === 'running' || s.session.status === 'queued');
 	let confirmBox: HTMLElement | undefined = $state();
@@ -63,6 +69,7 @@
 		const id = pending;
 		pending = '';
 		if (id) await ctrl.changeImage(id);
+		if (!ctrl.imageError) ondone?.();
 	}
 	function pick(value: string) {
 		pending = value;
@@ -84,6 +91,7 @@
 			{loading}
 			failure={loadError}
 			busy={ctrl.changingImage}
+			{list}
 			onopen={read}
 			onpick={pick}
 		/>

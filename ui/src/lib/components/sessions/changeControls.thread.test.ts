@@ -53,10 +53,14 @@ async function thread(status: string) {
 }
 
 describe('model and image links in the session thread (IMM-2790)', () => {
-	it('sit under the input, and the Agents dialog has no Change model button', async () => {
+	it('sit in the chevron panel, not beside the field, and the Agents dialog has no Change model button', async () => {
 		const ctrl = await thread('idle');
-		expect(screen.getByTestId('model-link').textContent).toBe('m-1');
-		expect(screen.getByTestId('image-link').textContent).toBe('Stock');
+		// IMM-3377: the model and the image are in the chevron's panel, not beside the field.
+		expect(screen.queryByTestId('model-link')).toBeNull();
+		expect(screen.queryByTestId('image-link')).toBeNull();
+		await fireEvent.click(screen.getByTestId('composer-details-toggle'));
+		expect(screen.getByTestId('details-model').textContent).toContain('m-1');
+		expect(screen.getByTestId('details-image').textContent).toContain('Stock');
 		await fireEvent.click(screen.getByTestId('agents-running'));
 		await screen.findByTestId('agents-head').catch(() => null);
 		expect(screen.queryByTestId('agents-change-model')).toBeNull();

@@ -38,15 +38,15 @@ function phone(extra: Record<string, unknown> = {}) {
 }
 
 describe('the phone composer, unfocused (IMM-3314)', () => {
-	it('shows attach, the chevron, the context ring with its value, the permission mode and the model', () => {
+	it('shows attach, the chevron, the context ring with its value, and no model (the model and shield are in the panel, IMM-3377)', () => {
 		const { ctrl } = phone();
 		expect(screen.getByRole('button', { name: 'Attach files' })).toBeTruthy();
 		expect(screen.queryByRole('button', { name: 'Options' })).toBeNull();
 		expect(screen.getByTestId('composer-details-toggle')).toBeTruthy();
 		const row = screen.getByTestId('composer-row-tools');
 		expect(within(row).getByTestId('context-button').textContent).toContain('61%');
-		expect(within(row).getByRole('button', { name: /Permission mode/ })).toBeTruthy();
-		expect(within(row).getByTestId('change-model')).toBeTruthy();
+		expect(within(row).queryByRole('button', { name: /Permission mode/ })).toBeNull();
+		expect(within(row).queryByTestId('change-model')).toBeNull();
 		expect(screen.getByTestId('composer').classList.contains('focused')).toBe(false);
 		ctrl.destroy();
 	});

@@ -1,3 +1,4 @@
+import { flushSync } from 'svelte';
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
@@ -26,7 +27,7 @@ function msg(extra: Partial<SessionMessage>): SessionMessage {
 	return { turn_id: 't1', queued: false, completed_at: null, sent_at: '2026-01-01T00:00:00Z', consumed_at: '2026-01-01T00:00:01Z', ...extra } as SessionMessage;
 }
 
-function box(opts: { running?: boolean; mode?: 'ask' | 'auto'; status?: string; waiting?: boolean; capped?: boolean; locked?: boolean } = {}) {
+function box(opts: { running?: boolean; mode?: 'ask' | 'auto'; status?: string; waiting?: boolean; capped?: boolean; locked?: boolean; panel?: boolean } = {}) {
 	const ctrl = new SessionController('proj');
 	ctrl.session = newConv({
 		id: 'c1',
@@ -52,6 +53,11 @@ function box(opts: { running?: boolean; mode?: 'ask' | 'auto'; status?: string; 
 	ctrl.session.view = { roots: [agent], lost: false } as never;
 	ctrl.session.messages = opts.running ? [msg({})] : [msg({ completed_at: '2026-01-01T00:00:09Z', success: true, failure: '' })];
 	const result = render(FollowUpBox, { ctrl, s: ctrl.session, onfilters: () => {}, onagents: () => {}, oncontext: () => {} });
+	// IMM-3377: the shield and the image are in the chevron's panel, so it starts open here unless a test wants it shut.
+	if (opts.panel !== false) {
+		screen.getByTestId('composer-details-toggle').click();
+		flushSync();
+	}
 	return { ctrl, ...result };
 }
 
@@ -61,9 +67,10 @@ describe('the merged status line (IMM-2586)', () => {
 		expect(screen.queryByTestId('status-row')).toBeNull();
 		expect(within(screen.getByTestId('composer-action')).getByTestId('stop-turn')).toBeTruthy();
 		const row = screen.getByTestId('composer-row-tools');
-		for (const t of ['permission-mode', 'context-button', 'agents-running']) expect(within(row).getByTestId(t)).toBeTruthy();
+		for (const t of ['context-button', 'agents-running']) expect(within(row).getByTestId(t)).toBeTruthy();
+		expect(within(row).queryByTestId('permission-mode')).toBeNull();
 		expect(within(row).queryByRole('button', { name: 'Filters' })).toBeNull();
-		await fireEvent.click(screen.getByTestId('composer-details-toggle'));
+		expect(within(screen.getByTestId('composer-details')).getByTestId('permission-mode')).toBeTruthy();
 		expect(within(screen.getByTestId('composer-details')).getByRole('button', { name: 'Filters' })).toBeTruthy();
 	});
 
@@ -74,50 +81,52 @@ describe('the merged status line (IMM-2586)', () => {
 		expect((screen.getByRole('button', { name: 'Turn on Auto' }) as HTMLButtonElement).disabled).toBe(true);
 	});
 
-	it('orders the controls beside the field: context, agents, image, model, permission mode (IMM-3360)', () => {
-		box({ mode: 'ask' });
+	it('orders the controls beside the field: context, agents; the model, shield and image are in the panel (IMM-3360, IMM-3377)', () => {
+		box({ mode: 'ask', panel: false });
 		const row = screen.getByTestId('composer-row-tools');
 		const names = [...row.querySelectorAll('button')]
 			.map((b) => b.getAttribute('data-testid') ?? b.getAttribute('aria-label') ?? '')
 			.filter((n) => ['context-button', 'agents-running', 'image-link', 'model-link'].includes(n) || n.startsWith('Permission mode'));
-		expect(names).toEqual(['context-button', 'agents-running', 'image-link', 'model-link', 'Permission mode: Manual']);
+		expect(names).toEqual(['context-button', 'agents-running']);
+		expect(row.querySelector('[data-testid="image-link"], [data-testid="model-link"]')).toBeNull();
 	});
 
 	it('is the composer and nothing else: the controls are in its row (IMM-3360)', () => {
-		const { container } = box({ running: false });
+		const { container } = box({ running: false, panel: false });
 		const follow = container.querySelector('.follow')!;
 		expect([...follow.children].map((c) => c.getAttribute('data-testid'))).toEqual(['composer']);
 		expect(screen.queryByTestId('stop-turn')).toBeNull();
 	});
 
 	it('renders no waiting bar, and no padding or border for one, when nothing waits', () => {
-		const { container } = box({ running: true });
+		const { container } = box({ running: true, panel: false });
 		expect(screen.queryByTestId('waiting-bar')).toBeNull();
 		expect(container.querySelector('.waiting')).toBeNull();
 		expect([...container.querySelector('.follow')!.children].map((c) => c.getAttribute('data-testid'))).toEqual(['composer']);
 	});
 
 	it('puts the waiting bar above the composer while something waits', () => {
-		const { container } = box({ running: true, waiting: true });
+		const { container } = box({ running: true, waiting: true, panel: false });
 		expect([...container.querySelector('.follow')!.children].map((c) => c.getAttribute('data-testid'))).toEqual(['waiting-bar', 'composer']);
 	});
 
-	it('shows the model and the image beside the field (IMM-2868, IMM-3360)', () => {
+	it('shows the model and the image in the panel, not beside the field (IMM-2868, IMM-3360, IMM-3377)', () => {
 		box();
 		const row = screen.getByTestId('composer-row-tools');
-		const links = within(row).getByTestId('session-links');
-		expect(links.textContent).toContain('model-x');
-		expect(links.textContent).toContain('Stock');
+		expect(within(row).queryByTestId('session-links')).toBeNull();
+		expect(row.textContent).not.toContain('model-x');
+		expect(screen.getByTestId('details-model').textContent).toContain('model-x');
+		expect(screen.getByTestId('details-image').textContent).toContain('Stock');
 		expect(screen.queryByTestId('status-model')).toBeNull();
 		expect(screen.queryByTestId('session-image')).toBeNull();
 	});
 
 	it('gives each name its full text as title and in its accessible name, so a clipped one is still readable', () => {
 		box();
-		const model = screen.getByTestId('model-link');
+		const model = screen.getByTestId('details-model');
 		expect(model.getAttribute('title')).toBe('model-x');
 		expect(model.getAttribute('aria-label')).toBe('Change model: model-x');
-		const image = screen.getByTestId('image-link');
+		const image = screen.getByTestId('details-image');
 		expect(image.getAttribute('aria-label')).toBe('Change image: Stock');
 		expect(image.getAttribute('title')).toBe('Stock');
 	});
@@ -146,7 +155,6 @@ describe('the merged status line (IMM-2586)', () => {
 
 	it('keeps every existing control reachable by name, the gear gone (IMM-3360)', async () => {
 		box({ running: true });
-		await fireEvent.click(screen.getByTestId('composer-details-toggle'));
 		expect(screen.queryByRole('button', { name: 'Options' })).toBeNull();
 		for (const name of ['Stop turn', 'Filters', 'Attach files']) expect(screen.getAllByRole('button', { name: new RegExp(`^${name}`) }).length).toBeGreaterThan(0);
 		expect(screen.getByRole('button', { name: /^Permission mode/ })).toBeTruthy();
@@ -164,7 +172,7 @@ describe('Auto in the status row (IMM-2586)', () => {
 
 	it('shows the Auto chip while Auto is on, and the button is named Auto', () => {
 		box({ mode: 'auto' });
-		expect(within(screen.getByTestId('composer-row-tools')).getByTestId('auto-badge').getAttribute('aria-label')).toContain('Auto');
+		expect(within(screen.getByTestId('composer-details')).getByTestId('auto-badge').getAttribute('aria-label')).toContain('Auto');
 		expect(screen.getByRole('button', { name: 'Permission mode: Auto' })).toBeTruthy();
 	});
 
@@ -247,7 +255,7 @@ describe('focus after turning Auto on (IMM-2586 review)', () => {
 
 	describe('the waiting row on a phone (IMM-2586 review)', () => {
 	it('marks the row while something waits, and hides filters and agents then on a phone only', () => {
-		box({ running: true, waiting: true, status: 'stopped' });
+		box({ running: true, waiting: true, status: 'stopped', panel: false });
 		expect(screen.getByTestId('status-row').classList.contains('waiting')).toBe(true);
 		const css = read('StatusRow.svelte');
 		const phone = css.slice(css.indexOf('@media (max-width: 640px)'));
@@ -258,7 +266,7 @@ describe('focus after turning Auto on (IMM-2586 review)', () => {
 	});
 
 	it('does not mark the row when nothing waits', () => {
-		box({ running: true, status: 'stopped' });
+		box({ running: true, status: 'stopped', panel: false });
 		expect(screen.getByTestId('status-row').classList.contains('waiting')).toBe(false);
 	});
 });
