@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgtype"
@@ -90,8 +91,12 @@ func (r *prRig) fire(typ, delivery, body string) {
 }
 
 func prHookBody(repoID int, repo string, number int, state string, merged, draft bool, branch, sha, updated string) string {
-	return fmt.Sprintf(`{"action":"synchronize","repository":{"id":%d,"full_name":%q},"pull_request":{"number":%d,"state":%q,"merged":%v,"draft":%v,"updated_at":%q,"head":{"ref":%q,"sha":%q,"repo":{"id":%d}}}}`,
-		repoID, repo, number, state, merged, draft, updated, branch, sha, repoID)
+	mergedAt := "null"
+	if merged {
+		mergedAt = strconv.Quote(updated) // GitHub's merged_at is the merge time; the updated time stands in
+	}
+	return fmt.Sprintf(`{"action":"synchronize","repository":{"id":%d,"full_name":%q},"pull_request":{"number":%d,"state":%q,"merged":%v,"merged_at":%s,"draft":%v,"updated_at":%q,"head":{"ref":%q,"sha":%q,"repo":{"id":%d}}}}`,
+		repoID, repo, number, state, merged, mergedAt, draft, updated, branch, sha, repoID)
 }
 
 // prForkBody is prHookBody for a pull request whose head is in another repository.
@@ -413,5 +418,41 @@ func TestForkPullRequestIsNeverMatchedByBranch(t *testing.T) {
 	r.fire("pull_request", "d3", prHookBody(12, "acme/web", 5, "open", false, false, "main", "s3", "2026-12-01T10:00:00Z"))
 	if got := r.shown(r.sessA); got == nil || got.Number != 5 {
 		t.Fatalf("the same-repository pull request shows %+v", got)
+	}
+}
+
+// IMM-3361. Killed by: dropping merged_at from the upsert (never stored);
+// not resetting it on the upsert's update (a reopened pull request keeps it);
+// dropping it from the read query (the session shows none).
+func TestGitHubWebhookSetsAndClearsMergedAt(t *testing.T) {
+	t.Parallel()
+	r := newPRRig(t)
+	mergedAt := func() (at pgtype.Timestamptz) {
+		t.Helper()
+		if err := r.pool.QueryRow(context.Background(), `SELECT merged_at FROM github_pull_requests WHERE project_id = $1 AND number = 7`, r.projA).Scan(&at); err != nil {
+			t.Fatal(err)
+		}
+		return at
+	}
+	r.fire("pull_request", "d1", prHookBody(12, "acme/web", 7, "open", false, false, "feat/x", "s1", "2026-12-01T10:00:00Z"))
+	if mergedAt().Valid {
+		t.Fatal("an open pull request has merged_at")
+	}
+	r.fire("pull_request", "d2", prHookBody(12, "acme/web", 7, "closed", true, false, "feat/x", "s1", "2026-12-01T11:00:00Z"))
+	got := mergedAt()
+	if !got.Valid || got.Time.UTC().Format("2006-01-02T15:04:05Z") != "2026-12-01T11:00:00Z" {
+		t.Fatalf("after merge: %+v", got)
+	}
+	// Closed without merging, and reopened, clear it.
+	r.fire("pull_request", "d3", prHookBody(12, "acme/web", 7, "open", false, false, "feat/x", "s1", "2026-12-01T12:00:00Z"))
+	if mergedAt().Valid {
+		t.Fatal("a reopened pull request kept merged_at")
+	}
+	// The read carries it only while merged.
+	r.fire("pull_request", "d4", prHookBody(12, "acme/web", 7, "closed", true, false, "feat/x", "s1", "2026-12-01T13:00:00Z"))
+	r.branch(r.sessA, "feat/x")
+	shown := r.shown(r.sessA)
+	if shown == nil || shown.State != "merged" || !shown.MergedAt.Valid || shown.MergedAt.Time.UTC().Hour() != 13 {
+		t.Fatalf("the read shows %+v", shown)
 	}
 }

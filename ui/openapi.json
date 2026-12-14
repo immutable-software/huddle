@@ -10504,6 +10504,11 @@
             "description": "Absent unless true.",
             "type": "boolean"
           },
+          "merged_at": {
+            "description": "RFC 3339 time GitHub merged the pull request (IMM-3361). Absent unless state is merged and the webhook carried the time; not backfilled.",
+            "format": "date-time",
+            "type": "string"
+          },
           "number": {
             "description": "The pull request number.",
             "format": "int64",

@@ -53,6 +53,7 @@ type GithubPullRequest struct {
 	Checks           string
 	GithubUpdatedAt  pgtype.Timestamptz
 	UpdatedAt        pgtype.Timestamptz
+	MergedAt         pgtype.Timestamptz
 }
 
 type HarnessImage struct {

@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/andrewmyhre/huddle/integrations"
 )
@@ -62,6 +63,9 @@ func TestNormalise(t *testing.T) {
 		name, typ, body string
 		want            []RepoEvent
 	}{
+		{"merged pr with time", "pull_request",
+			`{"action":"closed","repository":{"full_name":"Acme/W"},"pull_request":{"number":3,"state":"closed","merged":true,"merged_at":"2026-12-01T11:00:00+01:00","head":{"ref":"b","sha":"s"}}}`,
+			[]RepoEvent{{Type: "pull_request", Action: "closed", Repository: "acme/w", PRNumber: 3, HeadBranch: "b", HeadSHA: "s", State: "merged", MergedAt: time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)}}},
 		{"merged pr", "pull_request",
 			`{"action":"closed","repository":{"full_name":"Acme/W"},"pull_request":{"number":3,"state":"closed","merged":true,"head":{"ref":"b","sha":"s"}}}`,
 			[]RepoEvent{{Type: "pull_request", Action: "closed", Repository: "acme/w", PRNumber: 3, HeadBranch: "b", HeadSHA: "s", State: "merged"}}},

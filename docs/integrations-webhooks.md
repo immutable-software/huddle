@@ -154,7 +154,10 @@ kind on the shared route above.
 
 - `github_pull_requests`: per project, repository (numeric id) and pull request
   number: head branch and sha, state (`open`, `closed`, `merged`), draft, checks
-  summary (`none`, `pending`, `success`, `failure`) and GitHub's own `updated_at`.
+  summary (`none`, `pending`, `success`, `failure`), `merged_at` (IMM-3361, migration
+  000136: GitHub's merge time, set when a `pull_request` event says merged and
+  carries the time, cleared by any later event that does not, such as a reopen;
+  nullable, not backfilled) and GitHub's own `updated_at`.
   A `pull_request` event older than the stored `updated_at` is ignored; an equal
   one applies (the later delivery wins).
 - `github_check_outcomes`: one row per check of a commit (a `check_run` by name,
@@ -172,7 +175,8 @@ kind on the shared route above.
   (checked in the write), and fenced on the run's generation like the branch. It
   is display only.
 - The session read, the project listing and the Activity listing return
-  `pull_request` (number, url, repository, state, draft, checks, reported). The
+  `pull_request` (number, url, repository, state, draft, checks, `merged_at` (RFC 3339, only
+  while merged), reported). The
   reported pull request wins; otherwise the open (then latest) pull request whose
   head branch is the session's branch in one of the project's linked
   repositories. Everything is scoped to the session's project and to repositories
