@@ -193,7 +193,10 @@ func checkAPIRunsTheKubernetesDriverAndHub(t *testing.T, d deployEnv) {
 		cfg.KubeImageRepo != settings.DefaultKubeImageRepo || cfg.KubeHubNamespace != d.ns ||
 		cfg.KubeHubPodLabels != "app.kubernetes.io/name=huddle-go-api" ||
 		cfg.KubeProviderEgress != "160.79.104.0/23:443" ||
-		cfg.KubePrivateProviderEgress != "192.168.77.11/32:9100" ||
+		// The fixture has the egress proxy on (IMM-3319): the launch's policy
+		// names the proxy Service and the API gets no provider /32 pin.
+		// chart_egressproxy_test.go pins the proxy-off values.
+		cfg.KubePrivateProviderEgress != "" || cfg.KubeEgressProxy != d.ns+":3128" ||
 		cfg.KubeEgressFloorCIDRs != "10.0.0.0/8,10.96.0.0/12,172.16.0.0/12,192.168.77.10/32,192.168.77.67/32,192.168.77.68/32,192.168.77.69/32" {
 		t.Errorf("%s runtime config = %+v", d.name, cfg)
 	}

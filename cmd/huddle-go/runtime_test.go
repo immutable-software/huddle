@@ -120,6 +120,8 @@ func TestKubeDriverRefusesIncompleteSettings(t *testing.T) {
 		"env label":       {"HUDDLE_RUNTIME_KUBERNETES_ENV", func(c *settings.Config) { c.KubeEnv = "not a label" }},
 		"memory request":  {"HUDDLE_RUNTIME_KUBERNETES_MEMORY_REQUEST", func(c *settings.Config) { c.KubeMemoryRequest = "lots" }},
 		"preferred nodes": {"HUDDLE_RUNTIME_KUBERNETES_PREFERRED_NODES", func(c *settings.Config) { c.KubePreferredNodes = "class Sideways laptop" }},
+		"proxy no port":   {"HUDDLE_RUNTIME_KUBERNETES_EGRESS_PROXY", func(c *settings.Config) { c.KubeEgressProxy = "huddle-go-dev" }},
+		"proxy bad port":  {"HUDDLE_RUNTIME_KUBERNETES_EGRESS_PROXY", func(c *settings.Config) { c.KubeEgressProxy = "huddle-go-dev:70000" }},
 		"hub port":        {"HUDDLE_RUNTIME_KUBERNETES_HUB_PORT", func(c *settings.Config) { c.KubeHubPort = 0 }},
 		"provider":        {"HUDDLE_RUNTIME_KUBERNETES_PROVIDER_EGRESS", func(c *settings.Config) { c.KubeProviderEgress = "api.anthropic.com:443" }},
 		"private host":    {priv, func(c *settings.Config) { c.KubePrivateProviderEgress = "llama-swap:9100" }},
@@ -208,5 +210,28 @@ func TestKubeDriverChecksPolicyAccessAtStartup(t *testing.T) {
 	}
 	if build(nil).PolicyUpdatesEnabled() {
 		t.Error("updates on though both are denied")
+	}
+}
+
+// IMM-3319: with the egress proxy setting a launch through it gets a policy
+// rule for the proxy Service in the named namespace.
+func TestKubeDriverEgressProxyPeer(t *testing.T) {
+	cfg := kubeCfg()
+	cfg.KubeEgressProxy = "huddle-go-dev:3128"
+	d, err := kubeDriver(fake.NewClientset(), "huddle-go-dev", cfg, zap.NewNop())
+	if err != nil {
+		t.Fatal(err)
+	}
+	np := d.NetworkPolicy("Ab-_launch-id", runtime.Spec{ProjectID: "0b6c2a1e-6c8f-4a52-9a43-3f1d2e7c9b10", EgressProxy: true})
+	var found bool
+	for _, r := range np.Spec.Egress {
+		p := r.To[0].PodSelector
+		if p != nil && p.MatchLabels["app.kubernetes.io/name"] == "huddle-egress-proxy" &&
+			r.To[0].NamespaceSelector.MatchLabels["kubernetes.io/metadata.name"] == "huddle-go-dev" && r.Ports[0].Port.IntVal == 3128 {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("no rule for the proxy Service in %+v", np.Spec.Egress)
 	}
 }

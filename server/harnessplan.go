@@ -58,6 +58,9 @@ type labPlan struct {
 	harness  LabHarness
 	// egress is the provider's resolved addresses (runtime.Spec.ProviderEgress).
 	egress []runtime.Endpoint
+	// proxy is set instead of egress when the egress proxy carries the
+	// launch's provider traffic (IMM-3319); its env is already in env.
+	proxy *LaunchProxy
 	// projectEnv is the project's secrets, opened, for a session's
 	// launch only (IMM-2461, SessionAPI.withProjectSecrets); a lab run
 	// has none. A name env also sets is the server's (launchSession).
@@ -182,6 +185,29 @@ func (l *HarnessPlanner) plan(ctx context.Context, org pgtype.UUID, c LabConfig)
 // provider whose address cannot be allowed refuses the launch with a 422,
 // never a fallback.
 func (l *HarnessPlanner) withEgress(ctx context.Context, p labPlan) (labPlan, error) {
+	if l.providers.EgressProxyOn() {
+		// IMM-3319: the provider is reached through the egress proxy, so the
+		// launch's policy names the proxy and not the provider's addresses.
+		var lp *LaunchProxy
+		var err error
+		if p.subscription != "" {
+			lp, err = l.providers.LaunchProxyForHosts(ctx, SubscriptionHosts)
+		} else {
+			lp, err = l.providers.LaunchProxyFor(ctx, p.provider)
+		}
+		if err != nil {
+			return labPlan{}, huma.Error422UnprocessableEntity(err.Error())
+		}
+		env := make(map[string]string, len(p.env)+3)
+		for k, v := range p.env {
+			env[k] = v
+		}
+		for k, v := range lp.Env() {
+			env[k] = v
+		}
+		p.env, p.proxy, p.egress = env, lp, nil
+		return p, nil
+	}
 	var egress []runtime.Endpoint
 	var err error
 	if p.subscription != "" {

@@ -18,6 +18,7 @@ import { bundledCli, MODE_ENV, runLoginMode } from './loginMain.js';
 import { claudeConfigDir, loadSkills, SKILLS_ENV, SkillBroker, skillsLoadedMessage } from './skills.js';
 import { applyFilesUmask } from './umask.js';
 import { sdkEnv, startAccountScrub } from './subscription.js';
+import { readProxyConfig, startForwarder, withForwarder } from './egressProxy.js';
 import { Mapper } from './mapper.js';
 import { ALLOWED_TOOLS_ENV, answerFromWire, decisionFromWire, HOOK_NAMES, Runner } from './runner.js';
 import { SESSION_CONTEXT_ENV, refreshSessionContext, setRepoSection, writeSessionContext } from './sessionContext.js';
@@ -180,9 +181,13 @@ async function main(): Promise<number> {
       ? undefined
       : new GoalEnforcer({ limit: goalStopLimit(process.env[GOAL_STOP_LIMIT_ENV]), send: (o) => hubGoalOutcome(o), sendProposal: (p) => hubGoalProposal(p) });
   goal?.set(parseGoalEnv(process.env[SESSION_GOAL_ENV]));
+  // IMM-3319: provider traffic through the egress proxy, by a loopback
+  // forwarder the CLI's proxy variables name (egressProxy.ts); none without one.
+  const proxyCfg = readProxyConfig();
+  const forwarder = proxyCfg ? await startForwarder(proxyCfg, report) : undefined;
   const runner = new Runner(
     mapper,
-    runnerOptions(config, { env: sdkEnv(), onError: report, session, dispatch, agents, mcp, skillsPlugin: () => skillsPluginDir, goal }),
+    runnerOptions(config, { env: forwarder ? withForwarder(sdkEnv(), forwarder.port) : sdkEnv(), onError: report, session, dispatch, agents, mcp, skillsPlugin: () => skillsPluginDir, goal }),
     branchWatcher.tap((ev) => hubSend(ev)),
   );
   const onPrompt = promptHandler(runner);

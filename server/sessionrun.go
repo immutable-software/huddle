@@ -1258,6 +1258,10 @@ func (c *sessionRunner) launchSession(row sqlc.Session, p labPlan, first string,
 	applyVolumeMounts(env, p.mounts)
 	names, values := projectSecretsDelivered(p.projectEnv, env)
 	names, values = append(names, ghNames...), append(values, ghValues...)
+	if p.proxy != nil {
+		// The proxy token is redacted from output like a project secret.
+		values = append(values, []byte(p.proxy.Token))
+	}
 	if len(names) > 0 {
 		// Names only, so the harness redacts these values whatever their
 		// names look like (harnesses/claude, secretValues).
@@ -1363,6 +1367,8 @@ func (c *sessionRunner) launchSession(row sqlc.Session, p labPlan, first string,
 			SessionID: id,
 			// The provider's own addresses (IMM-2260).
 			ProviderEgress: p.egress,
+			// The provider is reached through the egress proxy (IMM-3319).
+			EgressProxy: p.proxy != nil,
 			// The project's in-cluster Services (IMM-2464).
 			ServiceEgress: p.serviceEgress,
 			// The project's internet egress toggle (IMM-2486).
