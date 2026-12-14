@@ -1,0 +1,53 @@
+{{- if .Values.agentsObservers }}
+{{- $app := required "appNamespace is required when agentsObservers is set (app-observer-rbac.yaml)" .Values.appNamespace }}
+# Lets the same ServiceAccounts as agents-observer-rbac.yaml (values
+# agentsObservers, the Huddle project's proj-<uuid> accounts in
+# {{ .Values.agentsNamespace }}, IMM-3349) read the app's pods and their logs in
+# {{ $app }}, so an agent can debug the API (for example an invitation email
+# that was not sent) without asking a person for the logs. Exactly:
+#
+# - pods: get, list, watch.
+# - pods/log: get.
+# - deployments, replicasets (apps): get, list, to find the API's pods.
+#
+# No secrets, no events, no pods/exec, no write verb, nothing else. Pod logs
+# can hold anything a process printed, so list only trusted projects'
+# accounts. The default (an empty list) renders nothing.
+#
+# Rendered by the huddle-platform chart: a cluster admin applies it with
+# `helm upgrade huddle-platform`, or Sync on the huddle-platform Argo
+# Application (syncs only by hand).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: huddle-app-observer
+  namespace: {{ $app }}
+  labels: {{ include "huddle-platform.labels" . }}
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list, watch]
+  - apiGroups: [""]
+    resources: [pods/log]
+    verbs: [get]
+  - apiGroups: [apps]
+    resources: [deployments, replicasets]
+    verbs: [get, list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: huddle-app-observer
+  namespace: {{ $app }}
+  labels: {{ include "huddle-platform.labels" . }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: huddle-app-observer
+subjects:
+{{- range .Values.agentsObservers }}
+  - kind: ServiceAccount
+    name: {{ . }}
+    namespace: {{ $.Values.agentsNamespace }}
+{{- end }}
+{{- end }}

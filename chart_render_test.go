@@ -211,7 +211,11 @@ var chartFiles = map[string][]chartItem{
 // render them (IMM-3126).
 var chartEnvFiles = map[string]map[string][]chartItem{
 	// IMM-3141: only prod lists an observer; dev renders nothing for this file.
-	"prod": {"agents-observer-rbac.yaml": {{"Role", "huddle-agents-observer", "{agents}"}, {"RoleBinding", "huddle-agents-observer", "{agents}"}}},
+	// IMM-3349: the same accounts read the app's pods and logs.
+	"prod": {
+		"agents-observer-rbac.yaml": {{"Role", "huddle-agents-observer", "{agents}"}, {"RoleBinding", "huddle-agents-observer", "{agents}"}},
+		"app-observer-rbac.yaml":    {{"Role", "huddle-app-observer", "{ns}"}, {"RoleBinding", "huddle-app-observer", "{ns}"}},
+	},
 }
 
 // chartFileNames lists the logical files an environment has, sorted.
