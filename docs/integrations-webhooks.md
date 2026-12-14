@@ -155,7 +155,7 @@ kind on the shared route above.
 - `github_pull_requests`: per project, repository (numeric id) and pull request
   number: head branch and sha, state (`open`, `closed`, `merged`), draft, checks
   summary (`none`, `pending`, `success`, `failure`), `merged_at` (IMM-3361, migration
-  000136: GitHub's merge time, set when a `pull_request` event says merged and
+  000137: GitHub's merge time, set when a `pull_request` event says merged and
   carries the time, cleared by any later event that does not, such as a reopen;
   nullable, not backfilled) and GitHub's own `updated_at`.
   A `pull_request` event older than the stored `updated_at` is ignored; an equal
