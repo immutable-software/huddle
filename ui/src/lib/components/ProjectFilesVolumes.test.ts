@@ -47,20 +47,27 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
+const volumeButton = (name: string) => screen.findByRole('button', { name: `Volume: ${name}` });
+async function openMenu(current = 'files') {
+	await fireEvent.click(await volumeButton(current));
+	return screen.getByRole('menu', { name: 'Volumes' });
+}
+const items = (menu: HTMLElement) => within(menu).getAllByRole('menuitemradio');
+
 describe('the volume selector', () => {
 	it('lists the volumes with the default selected and the project files volume sent without volume=', async () => {
 		await ready();
-		const select = (await screen.findByLabelText('Volume')) as HTMLSelectElement;
-		expect(within(select).getAllByRole('option').map((o) => o.getAttribute('value'))).toEqual(['files', 'data', 'scratch']);
-		await waitFor(() => expect(select.value).toBe('files'));
+		const menu = await openMenu();
+		expect(items(menu).map((o) => o.textContent)).toEqual(['files', 'data (read-only)', 'scratch (not browsable)']);
+		expect(items(menu).map((o) => o.getAttribute('aria-checked'))).toEqual(['true', 'false', 'false']);
 		expect(listMock.mock.calls[0][3]).toBe('');
 	});
 
 	it('a volume in the URL is browsed: every list call and link carries volume=', async () => {
 		await ready({ volume: 'data' });
 		expect(listMock.mock.calls[0][3]).toBe('data');
-		const select = (await screen.findByLabelText('Volume')) as HTMLSelectElement;
-		await waitFor(() => expect(select.value).toBe('data'));
+		const menu = await openMenu('data');
+		expect(items(menu).map((o) => o.getAttribute('aria-checked'))).toEqual(['false', 'true', 'false']);
 		const list = screen.getByRole('list', { name: 'Files' });
 		expect(within(list).getByRole('link', { name: /docs/ }).getAttribute('href')).toBe('/projects/research/files?volume=data&path=docs');
 		expect(within(list).getByRole('link', { name: /^a\.txt/ }).getAttribute('href')).toBe('/projects/research/files?volume=data&file=a.txt');
@@ -69,29 +76,28 @@ describe('the volume selector', () => {
 
 	it('choosing a volume goes to its link (so Back returns), at the root; choosing the default drops volume=', async () => {
 		await ready();
-		const select = (await screen.findByLabelText('Volume')) as HTMLSelectElement;
-		await waitFor(() => expect(within(select).getAllByRole('option')).toHaveLength(3));
-		await fireEvent.change(select, { target: { value: 'data' } });
+		await openMenu();
+		await fireEvent.click(screen.getByRole('menuitemradio', { name: /^data/ }));
 		expect(vi.mocked(goto).mock.calls[0][0]).toBe('/projects/research/files?volume=data');
 	});
 
 	it('the session tab links keep the session URL and carry the volume', async () => {
 		const hrefOf = vi.fn((at: { path?: string; file?: string; volume?: string }) => `/?session=s1&tab=files${at.volume ? `&volume=${at.volume}` : ''}${at.path ? `&path=${at.path}` : ''}`);
 		await ready({ volume: 'data', hrefOf });
-		const select = (await screen.findByLabelText('Volume')) as HTMLSelectElement;
-		await waitFor(() => expect(within(select).getAllByRole('option')).toHaveLength(3));
+		await openMenu('data');
 		expect(within(screen.getByRole('list', { name: 'Files' })).getByRole('link', { name: /docs/ }).getAttribute('href')).toBe('/?session=s1&tab=files&volume=data&path=docs');
-		await fireEvent.change(select, { target: { value: 'files' } });
+		await fireEvent.click(screen.getByRole('menuitemradio', { name: /^files/ }));
 		expect(vi.mocked(goto).mock.calls[0][0]).toBe('/?session=s1&tab=files');
 	});
 
 	it('a volume that cannot be browsed is disabled with its reason', async () => {
 		await ready();
-		const opt = (await screen.findByRole('option', { name: /scratch/ })) as HTMLOptionElement;
+		await openMenu();
+		const opt = screen.getByRole('menuitemradio', { name: /scratch/ }) as HTMLButtonElement;
 		expect(opt.disabled).toBe(true);
 		expect(opt.title).toContain('only volumes of class nfs');
 		expect(screen.getByText(/scratch cannot be browsed: the files service reaches only volumes of class nfs/)).toBeTruthy();
-		expect(screen.getByRole('option', { name: /^data/ })).toHaveProperty('disabled', false);
+		expect(screen.getByRole('menuitemradio', { name: /^data/ })).toHaveProperty('disabled', false);
 	});
 
 	it('uploads, new folders and zips carry volume= too', async () => {
@@ -157,7 +163,7 @@ describe('a read-only volume', () => {
 
 	it('leaves them enabled on a writable volume', async () => {
 		await ready();
-		await waitFor(() => expect(within(screen.getByLabelText('Volume') as HTMLElement).getAllByRole('option')).toHaveLength(3));
+		await volumeButton('files');
 		for (const b of Object.values(writes())) expect(b.disabled).toBe(false);
 	});
 
