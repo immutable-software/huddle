@@ -15,6 +15,7 @@
 	}
 	let {
 		label,
+		title,
 		menuLabel,
 		options,
 		loading = false,
@@ -26,6 +27,8 @@
 	}: {
 		/** The link's text: what the session has now. */
 		label: string;
+		/** The link's hover text and accessible detail, when it says more than label (IMM-3354). */
+		title?: string;
 		/** The menu's accessible name, e.g. "Change model". */
 		menuLabel: string;
 		options: MenuOption[];
@@ -83,8 +86,8 @@
 		aria-haspopup="menu"
 		aria-expanded={mb.open}
 		aria-controls={mb.open ? `${uid}-menu` : undefined}
-		aria-label={`${menuLabel}: ${label}`}
-		title={label}
+		aria-label={`${menuLabel}: ${title ?? label}`}
+		title={title ?? label}
 		aria-disabled={busy ? 'true' : undefined}
 		onclick={() => {
 			if (busy) return;

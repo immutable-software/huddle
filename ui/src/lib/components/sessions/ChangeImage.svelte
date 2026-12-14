@@ -4,7 +4,7 @@
 	import { STOCK_IMAGE_ID } from '$lib/api';
 	import { choicesFailure } from '$lib/requestActions';
 	import ChangeMenu from './ChangeMenu.svelte';
-	import { launchChangeable, runningTurnID, sessionImage, type Conv } from './sessionState';
+	import { imageLinkLabel, launchChangeable, runningTurnID, sessionImage, type Conv } from './sessionState';
 	import type { SessionController } from './sessionController.svelte';
 
 	/**
@@ -40,7 +40,9 @@
 	});
 	const turnRunning = $derived(runningTurnID(s) !== '' || s.session.status === 'running' || s.session.status === 'queued');
 	let confirmBox: HTMLElement | undefined = $state();
-	const label = $derived(sessionImage(s.session, (id) => ctrl.imageOf(id) ?? choices?.images.find((i) => i.id === id)).name);
+	const fullName = $derived(sessionImage(s.session, (id) => ctrl.imageOf(id) ?? choices?.images.find((i) => i.id === id)).name);
+	// IMM-3354: a name that is a full reference shows only its repository here; the menu and the hover keep it whole.
+	const label = $derived(imageLinkLabel(fullName));
 
 	// Read on each open of the menu, so an image the project allowed since shows without a reload.
 	function read() {
@@ -76,6 +78,7 @@
 		<ChangeMenu
 			testid="image"
 			{label}
+			title={fullName}
 			menuLabel="Change image"
 			{options}
 			{loading}
