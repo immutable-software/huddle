@@ -9,6 +9,9 @@ once and never copied for a forced theme. A token that reads the same in both mo
 plain value. `app.html` has two `theme-color` metas (light `#ffffff`, dark `#121212`, each the mode's `--page`),
 each with a `prefers-color-scheme` media query, so the browser bar follows the device too.
 
+Text size, compact control and row sizes, glyphs and page chrome are in
+[design-guidelines.md](design-guidelines.md) (IMM-3352).
+
 ## The user's choice (IMM-2710)
 
 - **Stored on the server**, as the user setting `theme` (`system`, `light`, `dark`; default `system`; column

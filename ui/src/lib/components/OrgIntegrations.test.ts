@@ -8,13 +8,14 @@ import {
 	removeOrgIntegration,
 	setOrgIntegration,
 	startGitHubInstall,
+	startLinearInstall,
 	type IntegrationKind,
 	type OrgIntegration
 } from '$lib/api/integrations';
 
 vi.mock('$lib/api/integrations', async (importOriginal) => {
 	const actual = (await importOriginal()) as Record<string, unknown>;
-	return { ...actual, listIntegrationKinds: vi.fn(), listOrgIntegrations: vi.fn(), setOrgIntegration: vi.fn(), removeOrgIntegration: vi.fn(), startGitHubInstall: vi.fn() };
+	return { ...actual, listIntegrationKinds: vi.fn(), listOrgIntegrations: vi.fn(), setOrgIntegration: vi.fn(), removeOrgIntegration: vi.fn(), startGitHubInstall: vi.fn(), startLinearInstall: vi.fn() };
 });
 
 const kindsMock = vi.mocked(listIntegrationKinds);
@@ -22,6 +23,7 @@ const listMock = vi.mocked(listOrgIntegrations);
 const setMock = vi.mocked(setOrgIntegration);
 const removeMock = vi.mocked(removeOrgIntegration);
 const installMock = vi.mocked(startGitHubInstall);
+const linearInstallMock = vi.mocked(startLinearInstall);
 
 const ORG = '00000000-0000-4000-8000-000000000002';
 const TOKEN = 'xoxb-secret-value-0001';
@@ -380,5 +382,132 @@ describe('app-install kinds (IMM-2980)', () => {
 			expect(screen.queryByRole('button', { name })).toBeNull();
 		}
 		expect(screen.queryByRole('checkbox')).toBeNull();
+	});
+});
+
+describe('Linear (IMM-3376)', () => {
+	const linear: IntegrationKind = {
+		kind: 'linear',
+		name: 'Linear',
+		description: 'Issue stages.',
+		auth_model: 'app_install',
+		linkable: true,
+		requires: [],
+		global: { present: true, valid: true },
+		levels: [
+			{
+				level: 'org',
+				schema: {
+					type: 'object',
+					properties: {
+						workspace_id: { type: 'string', readOnly: true },
+						workspace_name: { type: 'string', title: 'Linear workspace', readOnly: true },
+						needs_reconnect: { type: 'boolean', readOnly: true },
+						stage_overrides: { type: 'object', additionalProperties: { type: 'string' } }
+					}
+				}
+			}
+		]
+	};
+	const connected = (config: Record<string, unknown> = {}) =>
+		row({ kind: 'linear', config: { workspace_id: 'w1', workspace_name: 'Acme Linear', ...config }, secrets_set: [] });
+
+	beforeEach(() => {
+		kindsMock.mockResolvedValue([linear]);
+		window.history.replaceState({}, '', '/orgs/acme/integrations');
+	});
+
+	it('Connect calls install and navigates to the returned URL', async () => {
+		linearInstallMock.mockResolvedValue('https://linear.app/oauth/authorize?state=x');
+		const assign = vi.fn();
+		const real = window.location;
+		Object.defineProperty(window, 'location', { configurable: true, value: { ...real, href: real.href, assign } });
+		try {
+			render(OrgIntegrations, { orgID: ORG, orgName: 'Acme' });
+			await fireEvent.click(await screen.findByRole('button', { name: /Connect Linear/ }));
+			await waitFor(() => expect(assign).toHaveBeenCalledWith('https://linear.app/oauth/authorize?state=x'));
+			expect(linearInstallMock).toHaveBeenCalledWith(undefined, ORG);
+		} finally {
+			Object.defineProperty(window, 'location', { configurable: true, value: real });
+		}
+	});
+
+	it('shows an install error', async () => {
+		linearInstallMock.mockRejectedValue(problem(409, 'the Linear app is not configured'));
+		render(OrgIntegrations, { orgID: ORG, orgName: 'Acme' });
+		await fireEvent.click(await screen.findByRole('button', { name: /Connect Linear/ }));
+		expect((await screen.findByRole('alert')).textContent).toContain('not configured');
+	});
+
+	it('disables Connect with a reason when the Linear app is not configured', async () => {
+		kindsMock.mockResolvedValue([{ ...linear, global: { present: false, valid: false } }]);
+		render(OrgIntegrations, { orgID: ORG, orgName: 'Acme' });
+		const b = (await screen.findByRole('button', { name: /Connect Linear/ })) as HTMLButtonElement;
+		expect(b.disabled).toBe(true);
+		expect(screen.getByTestId('needs-operator')).toBeTruthy();
+	});
+
+	it.each([
+		['installed', /Linear is connected/, 'status'],
+		['denied', /declined/, 'alert'],
+		['linear_refused', /refused/, 'alert'],
+		['linear_unavailable', /could not be reached/, 'alert'],
+		['workspace_invalid', /usable workspace/, 'alert'],
+		['workspace_claimed', /another organization/, 'alert']
+	])('says what happened for ?linear=%s', async (code, text, role) => {
+		window.history.replaceState({}, '', `/orgs/acme/integrations?linear=${code}`);
+		render(OrgIntegrations, { orgID: ORG, orgName: 'Acme' });
+		expect((await screen.findByRole(role)).textContent).toMatch(text);
+		expect(window.location.search).toBe('');
+	});
+
+	it('shows the connected workspace and no Reconnect while healthy', async () => {
+		listMock.mockResolvedValue([connected()]);
+		render(OrgIntegrations, { orgID: ORG, orgName: 'Acme' });
+		expect((await screen.findByTestId('linear-connected')).textContent).toContain('Acme Linear');
+		expect(screen.queryByRole('button', { name: /Reconnect/ })).toBeNull();
+	});
+
+	it('offers Reconnect when needs_reconnect, which starts the install again', async () => {
+		listMock.mockResolvedValue([connected({ needs_reconnect: true })]);
+		linearInstallMock.mockResolvedValue('https://linear.app/oauth/authorize?state=y');
+		const assign = vi.fn();
+		const real = window.location;
+		Object.defineProperty(window, 'location', { configurable: true, value: { ...real, href: real.href, assign } });
+		try {
+			render(OrgIntegrations, { orgID: ORG, orgName: 'Acme' });
+			await fireEvent.click(await screen.findByRole('button', { name: /Reconnect Linear/ }));
+			await waitFor(() => expect(assign).toHaveBeenCalledWith('https://linear.app/oauth/authorize?state=y'));
+		} finally {
+			Object.defineProperty(window, 'location', { configurable: true, value: real });
+		}
+	});
+
+	it('adds, edits and removes stage overrides and saves the payload', async () => {
+		listMock.mockResolvedValue([connected({ stage_overrides: { Blocked: 'blocked', QA: 'in_review' } })]);
+		setMock.mockResolvedValue(connected({ stage_overrides: { Shipped: 'done', Hold: 'blocked' } }));
+		render(OrgIntegrations, { orgID: ORG, orgName: 'Acme' });
+		await screen.findByTestId('linear-connected');
+		expect((input('State name 1')).value).toBe('Blocked');
+		await fireEvent.click(screen.getAllByRole('button', { name: /^Remove override 2/ })[0]);
+		await fireEvent.input(input('State name 1'), { target: { value: 'Shipped' } });
+		await fireEvent.change(screen.getByLabelText('Stage 1'), { target: { value: 'done' } });
+		await fireEvent.click(screen.getByRole('button', { name: /Add override/ }));
+		await fireEvent.input(input('State name 2'), { target: { value: 'Hold' } });
+		await fireEvent.change(screen.getByLabelText('Stage 2'), { target: { value: 'blocked' } });
+		await fireEvent.click(screen.getByRole('button', { name: /Save overrides/ }));
+		await waitFor(() =>
+			expect(setMock).toHaveBeenCalledWith(undefined, ORG, 'linear', { enabled: true, config: { stage_overrides: { Shipped: 'done', Hold: 'blocked' } } })
+		);
+		expect((await screen.findByText('Stage overrides saved.'))).toBeTruthy();
+	});
+
+	it('shows the server error when saving overrides is refused', async () => {
+		listMock.mockResolvedValue([connected()]);
+		setMock.mockRejectedValue(problem(422, 'stage_overrides: "x" is not a stage'));
+		render(OrgIntegrations, { orgID: ORG, orgName: 'Acme' });
+		await fireEvent.click(await screen.findByRole('button', { name: /Add override/ }));
+		await fireEvent.click(screen.getByRole('button', { name: /Save overrides/ }));
+		expect((await screen.findByRole('alert')).textContent).toContain('is not a stage');
 	});
 });

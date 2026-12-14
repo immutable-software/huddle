@@ -23,7 +23,6 @@
 	import type { ParticipantsController } from '$lib/components/sessions/participants.svelte';
 	import NewSessionForm from '$lib/components/NewSessionForm.svelte';
 	import OrganizationForm from '$lib/components/OrganizationForm.svelte';
-	import ProjectTabs from '$lib/components/ProjectTabs.svelte';
 	import BarTitle from '$lib/components/BarTitle.svelte';
 	import SessionBarActions from '$lib/components/sessions/SessionBarActions.svelte';
 	import SessionChipRow from '$lib/components/SessionChipRow.svelte';
@@ -476,11 +475,6 @@
 <svelte:head><title>{title}</title></svelte:head>
 <svelte:window onkeydown={onWindowKey} />
 
-{#snippet editLink(project: { slug: string; organization: string })}
-	<a class="bar-edit" href={projectEditHref({ slug: project.slug, organization_slug: project.organization })} aria-label="Edit project" title="Edit project">
-		<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" /></svg>
-	</a>
-{/snippet}
 
 {#if view.kind === 'signed-in' && merged && barTarget && ctrl?.session}
 	<!-- The one row above a phone's stream (IMM-3104, IMM-3313): Back (the shell's button), the name, then New, Communication,
@@ -491,15 +485,15 @@
 				<div class="bar-title" data-testid="bar-title">
 					<SessionTitle title={ctrl.session.session.title} projectName={barTarget.projectName} canRename={canRenameAnyIn(barTarget.projectID) || (!!me?.id && ctrl.session.session.created_by === me.id)} save={ctrl.rename} />
 				</div>
-				<SessionBarActions {tab} hrefOf={tabHref} {runnable} projectID={barTarget.projectID} editHref={canEditProject(barTarget.projectID) ? projectEditHref({ slug: barTarget.projectSlug, organization_slug: barTarget.organization }) : ''} peopleCount={participants?.loaded ? participants.count : undefined} />
+				<SessionBarActions {tab} hrefOf={tabHref} editHref={canEditProject(barTarget.projectID) ? projectEditHref({ slug: barTarget.projectSlug, organization_slug: barTarget.organization }) : ''} peopleCount={participants?.loaded ? participants.count : undefined} />
 			</div>
 		{/if}
 	</BarTitle>
 {:else if view.kind === 'signed-in'}
 	<header class="topbar">
 		{#if barTarget}
-			<!-- The open session's title on the left, then its Chat, Files and Participants tabs, then the avatar, at every width
-			     (IMM-2551, IMM-2667, IMM-2668). A phone's tabs are glyphs; wider, a glyph and its label. -->
+			<!-- The open session's title on the left, then the stream, Files and ... buttons
+			     (IMM-2551, IMM-2667, IMM-2668, IMM-3358). -->
 			{#if ctrl?.session && ctrl.session.id === selectedID}
 				<div class="bar-title" data-testid="bar-title">
 					<SessionTitle title={ctrl.session.session.title} projectName={barTarget.projectName} canRename={canRenameAnyIn(barTarget.projectID) || (!!me?.id && ctrl.session.session.created_by === me.id)} save={ctrl.rename} />
@@ -507,12 +501,8 @@
 			{:else}
 				<span class="grow"></span>
 			{/if}
-			{#if canEditProject(barTarget.projectID)}
-				{@render editLink({ slug: barTarget.projectSlug, organization: barTarget.organization })}
-			{/if}
-			<div class="bar-tabs" data-testid="bar-tabs">
-				<ProjectTabs glyphs={phone} tabs={['chat', 'files', 'participants']} current={tab} hrefOf={tabHref} counts={participants?.loaded ? { participants: participants.count } : {}} />
-			</div>
+			<!-- IMM-3358: the same actions as a phone's bar, in the same order. There is no Back here: the side menu is beside the session, and its edge button collapses it. -->
+			<SessionBarActions {tab} hrefOf={tabHref} editHref={canEditProject(barTarget.projectID) ? projectEditHref({ slug: barTarget.projectSlug, organization_slug: barTarget.organization }) : ''} peopleCount={participants?.loaded ? participants.count : undefined} />
 		{:else}
 			<span class="grow"></span>
 		{/if}
@@ -679,26 +669,6 @@
 		flex: 1 1 auto;
 	}
 
-	/* A 44px glyph target between the title and the tabs (IMM-2703). */
-	.bar-edit {
-		flex: none;
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		min-width: var(--touch, 44px);
-		min-height: var(--touch, 44px);
-		color: var(--ink-dim);
-	}
-
-	/* The tabs are glyphs, as wide as they need; the title takes the rest of the row and is cut with an ellipsis, never
-	   wrapped, so the bar stays one 44px row (IMM-2646, IMM-2667). */
-	.bar-tabs {
-		flex: 0 1 auto;
-		min-width: 0;
-		/* Without the title in this row (a phone's sits in the shell's bar, IMM-3065) the tabs still end at the right. */
-		margin-left: auto;
-	}
-
 	/* Wider than a phone the tabs carry a label: when the row is short (large text, a long Participants count) they give up
 	   their labels' ends before the title is squeezed out, which keeps room for at least a few words of it. */
 	.bar-title {
@@ -706,7 +676,7 @@
 		min-width: 0;
 	}
 
-	/* A phone's name and the Edit project button share the shell's bar row: the name takes the rest, the button keeps its 44px (IMM-3067). */
+	/* A phone's name and the actions share the shell's bar row: the name takes the rest, the button keeps its 44px (IMM-3067). */
 	.bar-row {
 		display: flex;
 		align-items: center;
@@ -716,37 +686,6 @@
 	@media (min-width: 761px) {
 		.bar-title {
 			min-width: 6rem;
-		}
-
-		/* A tab's labelled width is its least width by default; let it shrink (its label is cut with an ellipsis). */
-		.bar-tabs :global(.tabs a:not(.back)) {
-			min-width: 0;
-		}
-
-		/* A bar narrower than 20rem (large text on a narrow desktop: the rem scales with the text, so this is "when the
-		   labels no longer fit with room for the title") drops the labels, as a phone does, rather than cut each to a few
-		   letters. A cut label ("Pa...") is unreadable; the glyph with the label as its name and tooltip is not. The label
-		   is clipped, not removed, so the accessible name stays. */
-		@container topbar (max-width: 20rem) {
-			/* The glyphs are what must fit; the title takes what is left, as on a phone. */
-			.bar-title {
-				min-width: 0;
-			}
-
-			.bar-tabs :global(.tabs a:not(.back)) {
-				flex: none;
-				min-width: var(--touch, 44px);
-				justify-content: center;
-				padding: 0 var(--space-xs, 0.25rem);
-			}
-
-			.bar-tabs :global(.tabs a > span:not(.count)) {
-				position: absolute;
-				width: 1px;
-				height: 1px;
-				overflow: hidden;
-				clip-path: inset(50%);
-			}
 		}
 	}
 
@@ -763,11 +702,6 @@
 		overflow: hidden;
 		white-space: nowrap;
 		text-overflow: ellipsis;
-	}
-
-	/* The bar is one row of 44px: the tab bar's own rule under it would make it 45. */
-	.bar-tabs :global(.tabs) {
-		border-bottom: none;
 	}
 
 	.first-run {

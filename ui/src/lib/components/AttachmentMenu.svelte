@@ -268,7 +268,7 @@
 	}
 
 	.buttons .button {
-		min-height: var(--touch, 44px);
+		min-height: var(--control-h);
 		min-width: var(--touch, 44px);
 	}
 

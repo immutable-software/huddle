@@ -72,6 +72,21 @@
 	--tone-gray: light-dark(#4b5563, #cbd5e1);
 	--tone-red: light-dark(#b3261e, #fca5a5);
 	--tone-orange: light-dark(#c2410c, #fdba74);
+	/* IMM-3359: a person's avatar in the session stream. Each person takes one of six (pale ground, dark letter) pairs,
+	   chosen from their subject (avatarColor.ts), so the colour is theirs in every session. Each pair is contrast
+	   checked for the letter in theme.test.ts. */
+	--avatar-1-bg: light-dark(#e0e7ff, #312e81);
+	--avatar-1-fg: light-dark(#3730a3, #c7d2fe);
+	--avatar-2-bg: light-dark(#fef3c7, #78350f);
+	--avatar-2-fg: light-dark(#92400e, #fde68a);
+	--avatar-3-bg: light-dark(#dcfce7, #14532d);
+	--avatar-3-fg: light-dark(#166534, #bbf7d0);
+	--avatar-4-bg: light-dark(#fce7f3, #831843);
+	--avatar-4-fg: light-dark(#9d174d, #fbcfe8);
+	--avatar-5-bg: light-dark(#ccfbf1, #134e4a);
+	--avatar-5-fg: light-dark(#115e59, #99f6e4);
+	--avatar-6-bg: light-dark(#f3e8ff, #581c87);
+	--avatar-6-fg: light-dark(#6b21a8, #e9d5ff);
 	/* IMM-3234: a workflow variable: indigo, between a group's purple and a
 	   step's blue, so it reads apart from both. */
 	--wf-variable: color-mix(in srgb, var(--tone-purple) 50%, var(--tone-blue));
@@ -121,12 +136,38 @@
 	outline-offset: 2px;
 }
 
+/* Compact density (IMM-3352, docs/design-guidelines.md). UI text is the session stream's message text: the same size
+   (--text-s, 0.85rem, what .stream sets; 1rem on a phone, what its prose sets) and the same face. Controls (buttons,
+   text fields, selects) are about two thirds of the old 38-44px, and list rows as tight. These tokens sit on html, not
+   in the :root palette block, because the phone and touch rules below set them again (the palette declares each
+   token once). */
+html {
+	--text-ui: var(--text-s);
+	--font-ui: var(--font-body);
+	--control-h: 1.75rem;
+	--control-pad-y: 0.2rem;
+	--control-pad-x: 0.6rem;
+	--row-h: 2rem;
+	--row-pad-y: 0.2rem;
+	--row-pad-x: 0.5rem;
+}
+
+/* A touch screen: compact, but a finger still lands. 36px controls and rows sit above WCAG 2.5.8's 24px minimum and
+   below the 44px of --touch, which the shell bar, its close button and the session components keep (IMM-3352). */
+@media (pointer: coarse) {
+	html {
+		--control-h: 2.25rem;
+		--row-h: 2.25rem;
+	}
+}
+
 body {
 	margin: 0;
 	min-height: 100vh;
 	background: var(--page);
 	color: var(--ink);
-	font-family: var(--font-body);
+	font-family: var(--font-ui);
+	font-size: var(--text-ui);
 }
 
 /* Text fields, selects and textareas (IMM-3042): tight padding and rounded edges, one change for the whole app. The
@@ -138,20 +179,21 @@ body {
 	select,
 	textarea
 ) {
-	padding: 0.2rem 0.45rem;
+	padding: var(--control-pad-y) var(--control-pad-x);
 	border: var(--edge-control) solid var(--border);
 	border-radius: var(--radius-xs);
 	background: var(--surface);
 	color: inherit;
+	font-family: var(--font-ui);
+	font-size: var(--text-ui);
 }
 
-@media (pointer: coarse) {
-	:where(
-		input:not([type='checkbox'], [type='radio'], [type='range'], [type='file'], [type='color'], [type='button'], [type='submit'], [type='reset'], [type='image'], [type='hidden']),
-		select
-	) {
-		min-height: var(--touch, 44px);
-	}
+/* One line fields and selects are one control high; a textarea grows with its rows. */
+:where(
+	input:not([type='checkbox'], [type='radio'], [type='range'], [type='file'], [type='color'], [type='button'], [type='submit'], [type='reset'], [type='image'], [type='hidden']),
+	select
+) {
+	min-height: var(--control-h);
 }
 
 /* The palette's heading and code faces (IMM-2802). Controls do not inherit a font by default, and most of the app's
@@ -362,15 +404,22 @@ samp {
 }
 
 .button {
-	display: inline-block;
-	padding: 0.5rem 1rem;
+	/* A flex box so the label (and a glyph before it) centre in the compact height. */
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 0.35rem;
+	min-height: var(--control-h);
+	padding: var(--control-pad-y) var(--control-pad-x);
+	font: inherit;
+	font-size: var(--text-ui);
+	line-height: 1.3;
 	border: var(--edge-control) solid var(--border);
 	border-radius: var(--radius-s);
 	background: none;
 	color: inherit;
 	text-decoration: none;
 	cursor: pointer;
-	font: inherit;
 }
 
 .button:hover {
@@ -414,19 +463,16 @@ main {
 	justify-items: start;
 }
 
-/* Phone width: the page and its buttons. */
+/* Phone width: the page, and its text. The stream's prose is 1rem there, so UI text is too (IMM-3352); 16px also keeps
+   iOS from zooming into a focused field. Buttons stay compact: --control-h, raised for a touch screen above. */
 @media (max-width: 640px) {
 	.content {
 		--content-pad-x: 1rem;
 		--content-pad-y: 1rem;
 	}
 
-	/* The page's own buttons and links-as-buttons are touch targets. */
-	.button {
-		min-height: var(--touch);
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
+	html {
+		--text-ui: 1rem;
 	}
 }
 

@@ -214,6 +214,10 @@ to the in-cluster OCI registry at `oci://registry.registry.svc.cluster.local:500
 The `chart-install` job in `.github/workflows/pr.yml` (`scripts/ci-kind-install.sh`)
 installs both charts into an empty kind cluster with test values.
 
+## Main pipelines run to completion
+
+The Woodpecker repository setting *Cancel previous pipelines* (`cancel_previous_pipeline_events`) lists `pull_request` only, not `push` (2026-12-14, owner's decision). A push to `main` no longer cancels the main pipeline still running for the commit before it: with `push` listed, merges in quick succession killed every pipeline before `publish-charts` (pipelines 334 to 336), so nothing was published to deploy. Main pipelines can now run side by side. That is safe for publishing: a chart version is `<major>.<minor>.<pipeline number>`, so a pipeline that finishes later than a newer one publishes a lower version and Argo keeps following the highest. The setting lives in Woodpecker, not in this repository: read or change it in the repository settings, or with `GET`/`PATCH /api/repos/<id>`.
+
 ## Session repository workspaces (IMM-3136)
 
 A session's repository workspace (`/repos`, the claim `session-<uuid>-repos`, `10Gi` by default) counts against the `harness` ResourceQuota (`requests.storage`) of the agents namespace. It used to live until the session row was deleted, so stopped, failed and abandoned sessions filled the quota and new sessions launched without `/repos`. A sweep now releases workspaces nothing uses:

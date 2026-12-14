@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
+	import LinearIntegration from '$lib/components/LinearIntegration.svelte';
 	import SchemaForm from '$lib/components/SchemaForm.svelte';
 	import { fieldsOf, keepConfig, levelSchema } from '$lib/integrationSchema';
 	import {
@@ -10,6 +11,8 @@
 		removeOrgIntegration,
 		setOrgIntegration,
 		startGitHubInstall,
+		startLinearInstall,
+		LINEAR_INSTALL_MESSAGES,
 		githubManageUrl,
 		GITHUB_INSTALL_MESSAGES,
 		type IntegrationKind,
@@ -82,8 +85,28 @@
 			url.searchParams.delete('github');
 			window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
 		}
+		const lcode = url.searchParams.get('linear');
+		if (lcode) {
+			const m = LINEAR_INSTALL_MESSAGES[lcode] ?? { ok: false, text: 'Linear could not be connected. Start again from here.' };
+			if (m.ok) notice = m.text;
+			else actionError = m.text;
+			url.searchParams.delete('linear');
+			window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
+		}
 		load();
 	});
+
+	/** Sends the browser to Linear's authorize page; Linear brings it back to the server's callback. */
+	async function connectLinear() {
+		busy = true;
+		actionError = notice = null;
+		try {
+			window.location.assign(await startLinearInstall(undefined, orgID));
+		} catch (err) {
+			actionError = integrationErrorText(err, 'install');
+			busy = false;
+		}
+	}
 
 	/** Sends the browser to the Huddle GitHub App's install page; GitHub brings it back to the server's Setup URL. */
 	async function installOnGitHub() {
@@ -213,16 +236,40 @@
 					</div>
 					{#if kind.description}<p class="description">{kind.description}</p>{/if}
 					{#if needsOperator(kind)}
-						<p class="meta" data-testid="needs-operator">
+						<p class="meta" data-testid="needs-operator" id={kind.kind === 'linear' ? 'linear-disabled' : undefined}>
 							Needs operator configuration: the server administrator must set up {kind.name} before it can be installed. See the documentation.
+							{#if kind.kind === 'linear'}The global Admin enters the Linear OAuth app's client id and secret at Settings, Integrations, Linear.{/if}
 						</p>
+						{#if kind.kind === 'linear'}
+							<button type="button" class="button primary" disabled title="The server administrator has not configured the Linear app" aria-describedby="linear-disabled">
+								<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false"><path d="M10 14l-2 2a3 3 0 01-4-4l3-3a3 3 0 014 0M14 10l2-2a3 3 0 014 4l-3 3a3 3 0 01-4 0" fill="none" stroke="currentColor" stroke-width="2" /></svg>
+								<span>{cur ? 'Reconnect' : 'Connect'} {kind.name}</span>
+							</button>
+						{/if}
 					{:else if notBound(kind, cur)}
 						<p class="meta" data-testid="not-installed-yet">
 							Not installed yet. Installing {kind.name} on your account happens on {kind.name}'s own site: you are sent there and brought back here.
 						</p>
 						{#if kind.kind === 'github'}
 							<button type="button" class="button primary" disabled={busy} onclick={installOnGitHub}>Install on {kind.name}</button>
+						{:else if kind.kind === 'linear'}
+							<button type="button" class="button primary" disabled={busy} onclick={connectLinear}>
+								<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false"><path d="M10 14l-2 2a3 3 0 01-4-4l3-3a3 3 0 014 0M14 10l2-2a3 3 0 014 4l-3 3a3 3 0 01-4 0" fill="none" stroke="currentColor" stroke-width="2" /></svg>
+								<span>Connect {kind.name}</span>
+							</button>
 						{/if}
+					{:else if kind.kind === 'linear' && cur}
+						<p class="meta" data-testid="linear-connected">
+							Connected to <strong>{cur.config?.workspace_name ?? 'a Linear workspace'}</strong>.
+						</p>
+						{#if cur.config?.needs_reconnect}
+							<p class="meta" data-testid="linear-needs-reconnect">Linear refused the stored connection. Reconnect to keep issue stages current.</p>
+							<button type="button" class="button primary" disabled={busy} onclick={connectLinear}>
+								<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false"><path d="M20 12a8 8 0 11-3-6.2M20 4v5h-5" fill="none" stroke="currentColor" stroke-width="2" /></svg>
+								<span>Reconnect {kind.name}</span>
+							</button>
+						{/if}
+						<LinearIntegration {orgID} {cur} {busy} onsaved={replace} />
 					{:else if kind.kind === 'github' && manageUrl(cur)}
 						<p class="meta" data-testid="github-installed">
 							Installed on <strong>{cur?.config?.account_login}</strong>.
@@ -255,7 +302,17 @@
 						</p>
 					{:else}
 					<div class="row-actions">
-						{#if cur}
+						{#if cur && kind.kind === 'linear'}
+							<label class="check">
+								<input type="checkbox" checked={cur.enabled} disabled={busy} onchange={(e) => toggle(kind, cur, e.currentTarget.checked)} />
+								<span>Enabled<span class="sr-only"> {kind.name}</span></span>
+							</label>
+							<button type="button" class="button danger" disabled={busy} onclick={() => ((confirmRemove = kind.kind), (actionError = notice = null))}>
+								Remove<span class="sr-only"> {kind.name}</span>
+							</button>
+						{:else if kind.kind === 'linear'}
+							<!-- Connect is shown above once the operator has configured the app -->
+						{:else if cur}
 							<label class="check">
 								<input type="checkbox" checked={cur.enabled} disabled={busy} onchange={(e) => toggle(kind, cur, e.currentTarget.checked)} />
 								<span>Enabled<span class="sr-only"> {kind.name}</span></span>
@@ -415,7 +472,7 @@
 	}
 
 	.integrations :global(.button) {
-		min-height: 44px;
+		min-height: var(--control-h);
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;

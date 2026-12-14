@@ -301,7 +301,7 @@
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
-		min-height: 44px;
+		min-height: var(--control-h);
 		min-width: 44px;
 	}
 

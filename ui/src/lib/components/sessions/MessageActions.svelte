@@ -484,7 +484,7 @@
 	.msg-menu .button {
 		text-align: left;
 		border: 0;
-		min-height: var(--touch, 44px);
+		min-height: var(--control-h);
 	}
 
 	.msg-menu .button:hover,

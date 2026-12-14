@@ -171,9 +171,9 @@
 		color: var(--ink-dim);
 	}
 
-	/* A 44px touch target on a phone. */
+	/* One compact control high, like every .button (IMM-3352). */
 	.actions :global(.button) {
-		min-height: 44px;
+		min-height: var(--control-h);
 	}
 
 	.actions {

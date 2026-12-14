@@ -90,6 +90,8 @@ for (const bg of SURFACES) {
 	for (const fg of ['--border', '--focus-ring']) pairs.push({ fg, bg, min: 3, kind: 'ui' });
 }
 for (const bg of SURFACES) for (const fg of TONES) pairs.push({ fg, bg, min: 4.5, kind: 'text' });
+// IMM-3359: the letter of each stream avatar on its own ground.
+for (let i = 1; i <= 6; i++) pairs.push({ fg: `--avatar-${i}-fg`, bg: `--avatar-${i}-bg`, min: 4.5, kind: 'text' });
 pairs.push({ fg: '--text-on-accent', bg: '--accent', min: 4.5, kind: 'text' });
 pairs.push({ fg: '--text-on-accent', bg: '--accent-hover', min: 4.5, kind: 'text' });
 pairs.push({ fg: '--text-on-red', bg: '--red-solid', min: 4.5, kind: 'text' });

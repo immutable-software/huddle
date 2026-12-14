@@ -43,7 +43,7 @@ describe('phone layout (IMM-2405)', () => {
 		expect(read(`${CONV}NewSession.svelte`)).toContain('minmax(min(220px, 100%), 1fr)');
 	});
 
-	it('sizes the shell\'s phone bar, close button and footer as touch targets, and .button (IMM-2938)', () => {
+	it('sizes the shell\'s phone bar, close button and footer as touch targets, and .button compact (IMM-2938, IMM-3352)', () => {
 		const css = read('app.css');
 		expect(css).toContain('--touch: 44px');
 		const inner = block(css, css.indexOf(PHONE));
@@ -52,7 +52,10 @@ describe('phone layout (IMM-2405)', () => {
 		expect(block(shell, shell.indexOf('.shell.phone .phone-close {'))).toContain('min-height: var(--touch)');
 		const footer = read('lib/components/ShellFooter.svelte');
 		expect(block(footer, footer.indexOf('.foot-button {'))).toContain('min-height: var(--touch, 44px)');
-		expect(block(inner, inner.indexOf('.button'))).toContain('min-height: var(--touch)');
+		// .button is compact everywhere (IMM-3352): one control high, and a touch screen raises the control height to 36px.
+		expect(block(css, css.indexOf('.button {'))).toContain('min-height: var(--control-h)');
+		expect(block(css, css.indexOf('@media (pointer: coarse)'))).toMatch(/--control-h:\s*2\.25rem/);
+		expect(inner).toMatch(/--text-ui:\s*1rem/);
 	});
 
 	it('fits the tab bar: tabs share the width and the bar scrolls inside itself', () => {
@@ -136,7 +139,8 @@ describe('phone layout (IMM-2405)', () => {
 		// IMM-2572: the caret's 44px touch target is its ::after (see the IMM-2572 block below), not its own box.
 		expect(phone(f, '.arrow::after')).toContain('position: absolute');
 		expect(phone(f, '.more')).toContain('min-height: var(--touch, 44px)');
-		expect(phone(f, '.prose')).toContain('font-size: 1rem');
+		// The UI text size is 1rem on a phone, and the stream's prose follows it (IMM-3352).
+		expect(phone(f, '.prose')).toContain('font-size: var(--text-ui)');
 		// Code, tables and JSON scroll inside their own boxes, at every width.
 		const src = read(f);
 		expect(src).toMatch(/\.prose :global\(pre\)\s*{[^}]*overflow-x:\s*auto/);
@@ -244,20 +248,19 @@ describe('phone edge to edge (IMM-2573)', () => {
 		}
 	});
 
-	it('budgets the text inset at under 12px from the screen edge (message body, 390px phone)', () => {
-		// Shell padding is cancelled by the section's margin, so the budget is what remains inside the stream.
-		const entry = phone(`${C}SessionStream.svelte`, '.entry');
-		const body = phone(`${C}SessionStream.svelte`, '.prose');
-		const bar = px(/border-left-width:\s*([0-9.]+px)/.exec(entry)![1]);
-		const barInset = px(/padding-left:\s*([0-9.]+rem)/.exec(entry)![1]);
-		// The margin is written as var(--space-xs, 0.4rem): a regex that misses it must fail, not default to 0.
-		const m = /margin-left:\s*(?:var\(--space-xs,\s*)?([0-9.]+rem)/.exec(body);
-		expect(m, 'prose margin-left in the phone block').not.toBeNull();
-		const bodyInset = px(m![1]);
-		const start = bar + barInset + bodyInset;
-		expect(start).toBeLessThan(12);
-		// The DoD says no nested box adds padding of its own: the attachment list and body boxes are not indented beyond it.
-		expect(phone(`${C}SessionStream.svelte`, '.attached')).toContain('margin-left: var(--space-xs, 0.4rem)');
+	it('keeps the text inset to a narrow gutter, with no side bar (IMM-3359; was the 12px budget of IMM-2573)', () => {
+		const src = read(`${C}SessionStream.svelte`);
+		const style = src.slice(src.indexOf('<style>'));
+		// No bubble and no bar: nothing but the disclosure arrow sits left of the text.
+		expect(style).not.toMatch(/border-left:/);
+		const gutter = px(/--gutter:\s*([0-9.]+rem)/.exec(style)![1]);
+		const gap = px('0.5rem');
+		// 20px gutter + 8px gap: the text starts about 28px from the stream's edge, and body, tool body, JSON and attachments share that line.
+		expect(gutter).toBeLessThanOrEqual(24);
+		expect(gutter + gap).toBeLessThan(32);
+		for (const sel of ['.prose', '.toolbody', '.jsonbox', '.attached']) {
+			expect(style, sel).toMatch(new RegExp(`\\${sel}\\s*\\{[^}]*margin:[^;]*var\\(--indent`));
+		}
 	});
 
 	it('tightens the body boxes (tool input and result, JSON) on a phone', () => {

@@ -1093,6 +1093,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/integrations/linear/callback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Finish connecting Linear (the OAuth app's redirect URI)
+         * @description Linear sends the admin's browser here with code and the state Start issued. The state must be unused, unexpired and issued to the signed-in caller (otherwise 400), and the caller must still hold OrganizationIntegrations: Patch in that organization (otherwise 403). The code is exchanged at Linear's fixed token endpoint, the workspace is read with one GraphQL call, the grant is sealed into the organization's linear row and the workspace id, URL key and name are written; a workspace another organization holds is refused. Answers 303 to the organization's Integrations page with ?linear=<code> (installed, denied, linear_refused, linear_unavailable, workspace_invalid, workspace_claimed).
+         */
+        get: operations["linear-install-callback"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/listing/stream": {
         parameters: {
             query?: never;
@@ -1768,6 +1788,26 @@ export interface paths {
         get: operations["list-organization-integration-kinds"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orgs/{orgID}/integrations/linear/install": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start connecting an organization to its Linear workspace
+         * @description Returns Linear's authorize URL for the deployment's OAuth app (actor=app, scope read) carrying a one-time state bound to this organization and caller (10 minutes, single use). 409 while the operator has not configured the Linear OAuth app or the deployment has no https public address. Needs OrganizationIntegrations: Patch in the organization (an Organization Admin or Owner). Every token (project, organization and install) is refused.
+         */
+        post: operations["start-linear-install"];
         delete?: never;
         options?: never;
         head?: never;
@@ -8218,6 +8258,15 @@ export interface components {
         LabelOutputBody: {
             label: components["schemas"]["Label"];
         };
+        LinearInstallOutputBody: {
+            /**
+             * Format: date-time
+             * @description The state works once, until this time (10 minutes).
+             */
+            expires_at: string;
+            /** @description Where to send the browser: Linear's authorize page for the deployment's OAuth app (actor=app, scope read), carrying a one-time state. */
+            url: string;
+        };
         ListActivityOutputBody: {
             /** @description Present when counts=true: the sessions in each state, as ActivityStateCounts says, over the readable set and the request's filters. A session can be in two of them (a running one that waits), so the numbers are not a partition. */
             counts?: components["schemas"]["ActivityStateCounts"];
@@ -13792,6 +13841,42 @@ export interface operations {
             };
         };
     };
+    "linear-install-callback": {
+        parameters: {
+            query?: {
+                /** @description Linear's authorization code, exchanged once for the grant. */
+                code?: string;
+                /** @description The one-time state issued by Start. */
+                state?: string;
+                /** @description Set by Linear when the person declined or the request was refused. */
+                error?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    "Cache-Control"?: string;
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "stream-listing": {
         parameters: {
             query?: never;
@@ -15302,6 +15387,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["IntegrationKindsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "start-linear-install": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The organization's id or its slug. */
+                orgID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LinearInstallOutputBody"];
                 };
             };
             /** @description Error */

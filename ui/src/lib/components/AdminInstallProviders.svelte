@@ -516,6 +516,6 @@
 	.actions :global(.button),
 	.list-head :global(.button),
 	.default-form :global(.button) {
-		min-height: 44px;
+		min-height: var(--control-h);
 	}
 </style>

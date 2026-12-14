@@ -156,15 +156,16 @@ describe('the personal list (IMM-2750)', () => {
 		expect(await screen.findByText('Could not load your MCP servers. Please try again.')).toBeTruthy();
 	});
 
-	it('gives every button and field a 44px floor', () => {
+	it('gives every field a 44px floor and every button the compact control height', () => {
 		const css = import.meta.glob('./PersonalMcpServers.svelte', {
 			query: '?raw',
 			import: 'default',
 			eager: true
 		});
 		const text = Object.values(css)[0] as string;
-		expect((text.match(/min-height: 44px/g) ?? []).length).toBeGreaterThanOrEqual(3);
-		expect(text).toMatch(/\.mcp :global\(\.button\)\s*\{[^}]*min-height: 44px/);
+		expect((text.match(/min-height: 44px/g) ?? []).length).toBeGreaterThanOrEqual(2);
+		// Buttons are one compact control high (IMM-3352); the fields keep their 44px floor.
+		expect(text).toMatch(/\.mcp :global\(\.button\)\s*\{[^}]*min-height: var\(--control-h\)/);
 	});
 });
 

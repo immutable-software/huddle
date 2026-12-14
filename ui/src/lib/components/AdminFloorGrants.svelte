@@ -147,7 +147,7 @@
 		max-width: 100%;
 	}
 	.button {
-		min-height: 44px;
+		min-height: var(--control-h);
 	}
 	.chosen {
 		margin: 0;
