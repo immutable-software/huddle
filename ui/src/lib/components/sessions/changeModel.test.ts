@@ -74,15 +74,16 @@ describe('Change model (IMM-2716, IMM-2790)', () => {
 		expect(providersMock).toHaveBeenCalledTimes(1);
 	});
 
-	it('sits beside the field, not in the chevron panel (IMM-2868, IMM-3360)', async () => {
+	it('sits beside the field, and the panel has a control that opens it in a dialog; the image is only in the panel (IMM-2868, IMM-3360, IMM-3377)', async () => {
 		const ctrl = open(conv('idle'));
 		render(FollowUpBox, { ctrl, s: ctrl.session! });
 		await fireEvent.click(screen.getByTestId('composer-details-toggle'));
 		const panel = screen.getByTestId('composer-details');
 		expect(panel.querySelector('[data-testid="change-model"], [data-testid="change-image"]')).toBeNull();
+		expect(panel.querySelector('[data-testid="details-model"]')).toBeTruthy();
 		const links = screen.getByTestId('session-links');
 		expect(links.querySelector('[data-testid="change-model"]')).toBeTruthy();
-		expect(links.querySelector('[data-testid="change-image"]')).toBeTruthy();
+		expect(links.querySelector('[data-testid="change-image"]')).toBeNull();
 		expect(screen.getByTestId('composer-row-tools').contains(links)).toBe(true);
 	});
 

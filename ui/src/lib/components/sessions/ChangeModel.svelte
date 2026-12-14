@@ -26,10 +26,16 @@
 	let {
 		ctrl,
 		s,
-		meID
+		meID,
+		list = false,
+		ondone
 	}: {
 		ctrl: Pick<SessionController, 'modelChoices' | 'changeModel' | 'switchToSubscription' | 'changingModel' | 'modelError'>;
 		s: Conv;
+		/** IMM-3377: the choices as a list, for the chevron panel's dialog (no link, no popup). */
+		list?: boolean;
+		/** Called once a choice has been made and applied without an error, so the dialog can close. */
+		ondone?: () => void;
 		/** The signed-in person's id; subscriptions are offered only when it is the session's starter. */
 		meID?: string;
 	} = $props();
@@ -111,6 +117,7 @@
 		if (so) {
 			crossed = false;
 			await ctrl.switchToSubscription(so.sub, so.model);
+			if (!ctrl.modelError) ondone?.();
 			return;
 		}
 		const o = providerOptions.find((x) => x.value === picked);
@@ -118,6 +125,8 @@
 		const cross = o.provider !== providerOptions.find((x) => x.current)?.provider;
 		crossed = false;
 		if (await ctrl.changeModel(o.provider, o.model)) crossed = cross;
+		// The cross-provider note shows in the dialog, which stays open to say it.
+		if (!ctrl.modelError && !crossed) ondone?.();
 	}
 	function pick(value: string) {
 		pending = value;
@@ -139,6 +148,7 @@
 			{loading}
 			failure={loadError}
 			busy={ctrl.changingModel}
+			{list}
 			onopen={read}
 			onpick={pick}
 		/>

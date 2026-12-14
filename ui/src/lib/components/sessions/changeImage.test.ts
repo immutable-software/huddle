@@ -34,7 +34,7 @@ function open(c: Session, messages: unknown[] = []) {
 }
 
 // IMM-2790: the links live under the message input, so this renders the follow-up box.
-const dialog = (ctrl: SessionController) => render(FollowUpBox, { ctrl, s: ctrl.session! });
+const dialog = (ctrl: SessionController) => render(ChangeImage, { ctrl, s: ctrl.session! });
 const openMenu = async () => {
 	await fireEvent.click(screen.getByTestId('image-link'));
 	return screen.findAllByRole('menuitemradio');

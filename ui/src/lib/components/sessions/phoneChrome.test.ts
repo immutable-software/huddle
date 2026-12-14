@@ -217,7 +217,7 @@ describe('the toolbar folds into the composer (IMM-3104)', () => {
 		ctrl.destroy();
 	});
 
-	it('keeps filters in the chevron panel, and the image, permission mode and context beside the field (IMM-3314, IMM-3360)', async () => {
+	it('keeps filters, the image and the permission mode in the chevron panel, and the context beside the field (IMM-3314, IMM-3360, IMM-3377)', async () => {
 		const ctrl = session({ status: 'idle', permission_mode: 'manual' });
 		const filters = vi.fn();
 		const context = vi.fn();
@@ -229,12 +229,13 @@ describe('the toolbar folds into the composer (IMM-3104)', () => {
 		expect(chev.getAttribute('aria-expanded')).toBe('true');
 		const tools = screen.getByTestId('composer-details');
 		expect(within(tools).queryByTestId('image-link')).toBeNull();
-		expect(within(tools).queryByRole('button', { name: /Permission mode/ })).toBeNull();
+		expect(within(tools).getByTestId('details-image')).toBeTruthy();
+		expect(within(tools).getByRole('button', { name: /Permission mode/ })).toBeTruthy();
 		await fireEvent.click(within(tools).getByRole('button', { name: 'Filters' }));
 		expect(filters).toHaveBeenCalledOnce();
 		const row = screen.getByTestId('composer-row-tools');
-		expect(within(row).getByTestId('image-link')).toBeTruthy();
-		expect(within(row).getByRole('button', { name: /Permission mode/ })).toBeTruthy();
+		expect(within(row).queryByTestId('image-link')).toBeNull();
+		expect(within(row).queryByRole('button', { name: /Permission mode/ })).toBeNull();
 		const ctx = within(row).getByTestId('context-button');
 		expect(ctx.textContent).toContain('50%');
 		await fireEvent.click(ctx);

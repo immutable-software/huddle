@@ -3,6 +3,7 @@
 	import Composer from './Composer.svelte';
 	import ChangeModel from './ChangeModel.svelte';
 	import ChangeImage from './ChangeImage.svelte';
+	import ModalDialog from './ModalDialog.svelte';
 	import { enterToSend } from './enterToSend';
 	import StatusRow from './StatusRow.svelte';
 	import StopTurn from './StopTurn.svelte';
@@ -104,8 +105,18 @@
 	let chevron: HTMLButtonElement | undefined = $state();
 	const uid = $props.id();
 	const detailsId = `${uid}-details`;
+	// IMM-3377: the panel's model and image open a dialog each. A subscription session's model is its owner's to change (IMM-3355).
+	const modelEditable = $derived(changeable && (!s.session.subscription_id || (!!meID && s.session.created_by === meID)));
+	let modelOpen = $state(false);
+	let imageOpen = $state(false);
+	let modelButton: HTMLButtonElement | undefined = $state();
+	let imageButton: HTMLButtonElement | undefined = $state();
 	const imageFull = $derived(sessionImage(s.session, (id) => ctrl.imageOf(id)).name);
 	const agents = $derived(runningAgents(s.view));
+	function closeTo(close: () => void, to?: HTMLElement) {
+		close();
+		void tick().then(() => to?.focus());
+	}
 	function detailsKey(e: KeyboardEvent) {
 		if (e.key !== 'Escape' || !detailsOpen) return;
 		e.stopPropagation();
@@ -130,7 +141,7 @@
 	<StopTurn {ctrl} {s} />
 {/snippet}
 {#snippet rowControls()}
-	<!-- IMM-3360: beside the field, unfocused: the context ring, the image, the model and the permission mode. The composer folds them while the field has focus. -->
+	<!-- IMM-3360, IMM-3377: beside the field, unfocused: the context ring, the agents count and the model (the image and the permission mode are in the chevron's panel). The composer folds them while the field has focus. -->
 	<div class="row-tools" data-testid="composer-row-tools">
 		{#if oncontext}
 			<button type="button" class="ctx" data-testid="context-button" aria-haspopup="dialog" aria-expanded={contextOpen} onclick={(e) => oncontext(e.currentTarget)}>
@@ -144,14 +155,7 @@
 				><span>{agents}</span><span class="visually-hidden">{` ${agents === 1 ? 'agent' : 'agents'} running`}</span>
 			</button>
 		{/if}
-		{#if changeable}<div class="links" data-testid={reopenable(s) ? 'stopped-change' : 'session-links'}><ChangeImage {ctrl} {s} /><ChangeModel {ctrl} {s} {meID} /></div>{/if}
-		<PermissionModeControl
-			mode={s.session.permission_mode}
-			locked={s.session.permission_mode_locked ?? false}
-			capped={s.session.permission_mode_capped ?? false}
-			title={s.session.title}
-			toggle={hasRunStatus(s.session.status)}
-			onset={ctrl.setPermissionMode} />
+		{#if changeable}<div class="links" data-testid={reopenable(s) ? 'stopped-change' : 'session-links'}><ChangeModel {ctrl} {s} {meID} /></div>{/if}
 	</div>
 {/snippet}
 {#snippet chevronButton()}
@@ -173,23 +177,48 @@
 	<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 	<div class="details" id={detailsId} role="region" aria-label="Session details" data-testid="composer-details" onkeydown={detailsKey}>
 		{#if composerWord}<p class="tool-state" data-testid="composer-state">{composerWord}</p>{/if}
-		<dl class="facts">
-			<dt>image</dt><dd data-testid="details-image">{imageLinkLabel(imageFull)}</dd>
-			<dt>profile</dt><dd data-testid="details-model">{s.session.model}</dd>
-		</dl>
-		<div class="tool-row">
+		<!-- One wrapping row (IMM-3377): the controls sit side by side and flow onto further lines when the width is short. -->
+		<div class="panel-row" data-testid="composer-details-row">
+			{#if changeable}
+				<button type="button" class="tool glyph" data-testid="details-image" aria-haspopup="dialog" aria-expanded={imageOpen} aria-label={`Change image: ${imageFull}`} title={imageFull} bind:this={imageButton} onclick={() => (imageOpen = true)}>
+					<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 3 7.5 12 12l9-4.5L12 3Z" /><path d="m3 12 9 4.5 9-4.5M3 16.5 12 21l9-4.5" /></svg
+					><span>{imageLinkLabel(imageFull)}</span>
+				</button>
+			{:else}
+				<span class="tool glyph static" data-testid="details-image">{imageLinkLabel(imageFull)}</span>
+			{/if}
+			{#if modelEditable}
+				<button type="button" class="tool glyph" data-testid="details-model" aria-haspopup="dialog" aria-expanded={modelOpen} aria-label={`Change model: ${s.session.model}`} title={s.session.model} bind:this={modelButton} onclick={() => (modelOpen = true)}>
+					<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="6" width="12" height="12" rx="2" /><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4" /></svg
+					><span>{s.session.model}</span>
+				</button>
+			{:else}
+				<span class="tool glyph static" data-testid="details-model">{s.session.model}</span>
+			{/if}
+			<PermissionModeControl
+				mode={s.session.permission_mode}
+				locked={s.session.permission_mode_locked ?? false}
+				capped={s.session.permission_mode_capped ?? false}
+				title={s.session.title}
+				toggle={hasRunStatus(s.session.status)}
+				onset={ctrl.setPermissionMode} />
 			{@render goal?.()}
 			{#if onfilters}
 				<button type="button" class="tool" aria-label={filtersFailed ? 'Filters (your display settings could not be loaded)' : 'Filters'} aria-haspopup="dialog" aria-expanded={filtersOpen} onclick={(e) => onfilters(e.currentTarget)}
 					>Filters{#if filtersFailed}<span data-testid="filters-failed"> !</span>{/if}</button
 				>
 			{/if}
-		</div>
-		<div class="tool-row actions">
 			<RestartSession {ctrl} {s} />
 			{#if turnRunning}<StopTurn {ctrl} {s} />{/if}
 		</div>
 	</div>
+	<!-- The model and image choices open in a dialog (the panel is small); the dialog's Done, Escape or a pick close it and focus goes back to the control. -->
+	<ModalDialog bind:open={modelOpen} opener={modelButton} title="Change model" titleID={`${uid}-model-title`} testid="change-model-backdrop">
+		{#if modelOpen}<ChangeModel {ctrl} {s} {meID} list ondone={() => closeTo(() => (modelOpen = false), modelButton)} />{/if}
+	</ModalDialog>
+	<ModalDialog bind:open={imageOpen} opener={imageButton} title="Change image" titleID={`${uid}-image-title`} testid="change-image-backdrop">
+		{#if imageOpen}<ChangeImage {ctrl} {s} list ondone={() => closeTo(() => (imageOpen = false), imageButton)} />{/if}
+	</ModalDialog>
 {/snippet}
 {#snippet tools()}
 	<!-- The status row's controls, folded into the options panel on a phone (IMM-3104): each keeps its own name. -->
@@ -455,7 +484,7 @@
 	}
 
 	.tool {
-		min-height: var(--touch, 44px);
+		min-height: var(--control-h, 1.75rem);
 		padding: 0 0.75rem;
 		font: inherit;
 		border: var(--edge-control) solid var(--border);
@@ -510,25 +539,36 @@
 		border-top: 1px solid var(--divider);
 	}
 
-	.facts {
-		display: grid;
-		grid-template-columns: auto 1fr;
-		gap: 0.15rem 0.75rem;
-		margin: 0;
-	}
-
-	.facts dt {
-		color: var(--ink-dim);
-	}
-
-	.facts dd {
-		margin: 0;
+	/* IMM-3377: one row that wraps, on a phone and a desktop alike. */
+	.panel-row {
+		display: flex;
+		flex-flow: row wrap;
+		align-items: center;
+		gap: 0.25rem 0.5rem;
 		min-width: 0;
-		overflow-wrap: anywhere;
 	}
 
-	.actions {
-		justify-content: flex-start;
+	.panel-row > :global(*) {
+		min-width: 0;
+	}
+
+	.glyph {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.3rem;
+		max-width: 100%;
+	}
+
+	.glyph > span {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.static {
+		border-color: transparent;
+		color: var(--ink-dim);
 	}
 
 	/* A phone: the composer stays reachable. It scrolls inside itself when the options (or the keyboard shrinking
