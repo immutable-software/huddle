@@ -113,15 +113,38 @@ describe('the viewer route', () => {
 	});
 });
 
-describe('the page head (IMM-3348)', () => {
-	it('has no breadcrumbs and no All files label', async () => {
+describe('the breadcrumbs (IMM-3350)', () => {
+	it('show on the project Files page: All files, then each folder linked, the current one plain', async () => {
 		listMock.mockResolvedValue({ path: 'a/b', truncated: false, entries: [] });
 		show({ path: 'a/b' });
 		await screen.findByText('This folder is empty.');
-		expect(screen.queryByRole('navigation', { name: 'Folder' })).toBeNull();
-		expect(screen.queryByText('All files')).toBeNull();
+		const nav = screen.getByRole('navigation', { name: 'Folder' });
+		expect(within(nav).getByRole('link', { name: 'All files' }).getAttribute('href')).toBe('/projects/research/files');
+		expect(within(nav).getByRole('link', { name: 'a' }).getAttribute('href')).toBe('/projects/research/files?path=a');
+		expect(within(nav).queryByRole('link', { name: 'b' })).toBeNull();
+		expect(within(nav).getByText('b').getAttribute('aria-current')).toBe('page');
 	});
 
+	it('at the root, All files is the current crumb', async () => {
+		listMock.mockResolvedValue({ path: '', truncated: false, entries: [] });
+		show();
+		await screen.findByText('No files yet.');
+		const nav = screen.getByRole('navigation', { name: 'Folder' });
+		expect(within(nav).queryAllByRole('link')).toHaveLength(0);
+		expect(within(nav).getByText('All files').getAttribute('aria-current')).toBe('page');
+	});
+
+	it('are left out with chrome off (inside Home), where .. is the way up', async () => {
+		listMock.mockResolvedValue({ path: 'a/b', truncated: false, entries: [] });
+		show({ path: 'a/b', chrome: false });
+		await screen.findByText('This folder is empty.');
+		expect(screen.queryByRole('navigation', { name: 'Folder' })).toBeNull();
+		expect(screen.queryByText('All files')).toBeNull();
+		expect(screen.getByTestId('files-up')).toBeTruthy();
+	});
+});
+
+describe('the page head (IMM-3348)', () => {
 	it('has no released-workspace notice', async () => {
 		listMock.mockResolvedValue({ path: '', truncated: false, entries: [] });
 		show();

@@ -24,7 +24,7 @@
 	} from '$lib/filesManage';
 	import { PROJECT_TABS, projectFilesHref } from '$lib/routing';
 	import { filesOfDrop } from '$lib/dropFiles';
-	import { folderPath, formatSize, joinPath, mergeEntries, sortEntries } from '$lib/files';
+	import { folderCrumbs, folderPath, formatSize, joinPath, mergeEntries, sortEntries } from '$lib/files';
 	import { openFilesStream } from '$lib/filesStream';
 	import { FILE_ICONS } from '$lib/fileIcons';
 
@@ -44,7 +44,8 @@
 		file = '',
 		volume = '',
 		sessionID = '',
-		hrefOf
+		hrefOf,
+		chrome = true
 	}: {
 		projectID: string;
 		/**
@@ -66,6 +67,11 @@
 		sessionID?: string;
 		/** Where a folder or a file links (IMM-3286); the session's Files tab links its own URL. Default: the project's Files page. A volume other than the default is given as `volume`. */
 		hrefOf?: (at: { path?: string; file?: string; volume?: string }) => string;
+		/**
+		 * The page's navigation chrome, the folder breadcrumbs (IMM-3350): on for the project's own Files page, off when
+		 * the browser is inside Home (a session's Files tab), where nothing shows navigation chrome and `..` goes up.
+		 */
+		chrome?: boolean;
 	} = $props();
 
 	type State =
@@ -126,6 +132,7 @@
 	});
 	const dir = $derived(target ? target.dir : folderPath(path));
 	/** The folder above `dir` for the list's `..` row (IMM-3350); null at the volume's root, which has none. */
+	const crumbs = $derived(folderCrumbs(dir));
 	const parentDir = $derived(dir === '' ? null : dir.split('/').slice(0, -1).join('/'));
 
 	/** The link to a folder of this tab ('' is the root, the tab's own path). */
@@ -503,6 +510,30 @@
 	{/if}
 	<h1 class="visually-hidden" bind:this={heading} tabindex="-1" data-files-focus>Files</h1>
 
+	{#if chrome}
+		<nav class="crumbs" aria-label="Folder">
+			<ol>
+				<li>
+					{#if crumbs.length === 0}
+						<span aria-current="page">All files</span>
+					{:else}
+						<a href={folderHref('')}>All files</a>
+					{/if}
+				</li>
+				{#each crumbs as c, i (c.path)}
+					<li>
+						<span aria-hidden="true">/</span>
+						{#if i === crumbs.length - 1}
+							<span aria-current="page">{c.name}</span>
+						{:else}
+							<a href={folderHref(c.path)}>{c.name}</a>
+						{/if}
+					</li>
+				{/each}
+			</ol>
+		</nav>
+	{/if}
+
 	{#if volumes !== null && volumes.length > 0}
 		{#each volumes.filter((v) => !v.browsable) as v (v.name)}
 			<p class="calm hint">{v.name} cannot be browsed: {v.reason}</p>
@@ -705,6 +736,35 @@
 		display: grid;
 		grid-template-columns: minmax(0, 1fr);
 		gap: var(--space-m, 1rem);
+	}
+
+	.crumbs ol {
+		list-style: none;
+		margin: 0;
+		padding: 0;
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: var(--space-xs, 0.25rem);
+		font-family: var(--font-mono);
+		overflow-wrap: anywhere;
+	}
+
+	.crumbs li {
+		display: inline-flex;
+		align-items: center;
+		gap: var(--space-xs, 0.25rem);
+		min-height: 44px;
+	}
+
+	.crumbs a {
+		display: inline-flex;
+		align-items: center;
+		min-height: 44px;
+	}
+
+	.crumbs [aria-current='page'] {
+		font-weight: 600;
 	}
 
 	.entries {
