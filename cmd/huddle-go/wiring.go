@@ -682,6 +682,8 @@ func (w *wiring) buildStores(d *deps, cd app.Deps, cfg settings.Config, box *sec
 			// The issue state store (IMM-3370): read by the session read,
 			// filled in the background with the same tokens.
 			d.linearIssues = server.NewLinearIssues(pool, linTokens, log)
+			// The session reads show the state it holds (IMM-3371).
+			d.sessionAPI.WithLinearIssues(d.linearIssues, server.NewLinearOrgSettingsReader(sqlc.New(pool)))
 		}
 	}
 	// The Admin sets a kind's global config from the UI (IMM-3040): stored,

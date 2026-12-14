@@ -22,8 +22,16 @@ const (
 
 // SessionIssue is the issue a session is for, as a session list shows it.
 type SessionIssue struct {
-	Key string `json:"key" doc:"The issue key in upper case, for example IMM-1234."`
-	URL string `json:"url,omitempty" required:"false" doc:"A link to the issue. Absent today: the key is derived from the branch name and no issue tracker is linked, so there is no address to give."`
+	Key   string             `json:"key" doc:"The issue key in upper case, for example IMM-1234."`
+	URL   string             `json:"url,omitempty" required:"false" doc:"IMM-3371. A link to the issue in Linear, built by the server from the organization's workspace URL key and the issue key. Present when the session's project links the issue's team and the issue is known; absent otherwise."`
+	State *SessionIssueState `json:"state,omitempty" required:"false" doc:"IMM-3371. The issue's Linear state. Absent while it is unknown (not fetched yet, no Linear connection, a team the project does not link, a state type with no stage): show the key alone. Never carries the issue's title."`
+}
+
+// SessionIssueState is the Linear workflow state of a session's linked issue.
+type SessionIssueState struct {
+	Stage string `json:"stage" enum:"todo,in_progress,blocked,in_review,done,canceled" doc:"The coarse stage the header pip is coloured by: the organization's stage_overrides for the state name, otherwise by Linear's state type (and, for a started state, whether its name says review or blocked)."`
+	Name  string `json:"name" doc:"The state's name in Linear, for example In Progress."`
+	Since string `json:"since,omitempty" required:"false" format:"date-time" doc:"When Linear last updated the issue, RFC 3339. For a done issue it is when it became done (within the store's freshness), from which a client hides the pip after 5 minutes. Absent when unknown."`
 }
 
 // issueKeyInSegment is a key at the start of a branch segment: letters, a hyphen
@@ -104,8 +112,9 @@ func (a *SessionAPI) rowDataOf(ctx context.Context, ids []pgtype.UUID) (map[stri
 }
 
 // fillRowData sets LastMessage, LinkedIssue and ParticipantIDs on each of cs
-// (whose Branch is set already): one read for the page.
-func (a *SessionAPI) fillRowData(ctx context.Context, cs []Conversation) error {
+// (whose Branch is set already): one read for the page. org is the
+// organization of the sessions' project, when the caller knows it.
+func (a *SessionAPI) fillRowData(ctx context.Context, org pgtype.UUID, cs []Conversation) error {
 	ids := make([]pgtype.UUID, 0, len(cs))
 	for i := range cs {
 		if id, err := parseUUID(cs[i].ID); err == nil {
@@ -122,5 +131,13 @@ func (a *SessionAPI) fillRowData(ctx context.Context, cs []Conversation) error {
 		cs[i].ParticipantIDs = rowParticipants(d.participantIDs, cs[i].CreatedBy)
 		cs[i].LinkedIssue = linkedIssueFromBranch(cs[i].Branch)
 	}
+	// IMM-3371: the Linear state of the issues, one lookup for the page.
+	refs := make([]linearIssueRef, 0, len(cs))
+	for i := range cs {
+		if p, err := parseUUID(cs[i].ProjectID); err == nil {
+			refs = append(refs, linearIssueRef{org: org, project: p, issue: cs[i].LinkedIssue})
+		}
+	}
+	a.fillLinearState(ctx, refs)
 	return nil
 }
