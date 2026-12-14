@@ -204,6 +204,10 @@ type SessionAPI struct {
 	q      sessionQueries
 	runner *sessionRunner
 	log    *zap.Logger
+	// linearIssues and linearOrg show the Linear state of a linked issue
+	// (WithLinearIssues, IMM-3371); nil shows the key alone.
+	linearIssues LinearIssueLookup
+	linearOrg    LinearOrgSettingsReader
 	// resumeWait, when set, runs just before a message waits for another
 	// request's resume (a test seam, so a test can tell the wait began).
 	resumeWait func()
@@ -1780,7 +1784,7 @@ func (a *SessionAPI) List(ctx context.Context, in *ListSessionsInput) (*ListConv
 	if err := a.fillLabels(ctx, out.Body.Sessions); err != nil {
 		return nil, err
 	}
-	if err := a.fillRowData(ctx, out.Body.Sessions); err != nil {
+	if err := a.fillRowData(ctx, project.OrganizationID, out.Body.Sessions); err != nil {
 		return nil, err
 	}
 	dismissed, err := a.dismissedIDs(ctx, out.Body.Sessions)
@@ -1963,7 +1967,7 @@ func (a *SessionAPI) detailMessages(ctx context.Context, row sqlc.Session, since
 	}
 	out.Body.Conversation.Branch = branches[out.Body.Conversation.ID]
 	rowOne := []Conversation{out.Body.Conversation}
-	if err := a.fillRowData(ctx, rowOne); err != nil {
+	if err := a.fillRowData(ctx, pgtype.UUID{}, rowOne); err != nil {
 		return nil, err
 	}
 	out.Body.Conversation.LastMessage, out.Body.Conversation.LinkedIssue, out.Body.Conversation.ParticipantIDs = rowOne[0].LastMessage, rowOne[0].LinkedIssue, rowOne[0].ParticipantIDs
@@ -3334,7 +3338,7 @@ type Conversation struct {
 	PullRequest *SessionPullRequest `json:"pull_request,omitempty" required:"false" doc:"IMM-2954. The GitHub pull request for the session: the one its agent reported (the URL of a tool's output, for a repository the project links) or else the open one whose head branch is the session's branch in a linked repository. Its state arrives by webhook from the Huddle GitHub App, so it is only as fresh as the last delivery and is absent for a repository that is not linked or a pull request opened before it was. The same value on the project listing, the session read and the Activity listing."`
 	// IMM-3303.
 	LastMessage    string        `json:"last_message,omitempty" required:"false" doc:"IMM-3303. The text of the last message a person sent in the session (a sub-agent's result card is not one), its whitespace collapsed to single spaces and cut to 200 characters. Absent when no person has sent one. On the project listing and the session read, and the Activity listing."`
-	LinkedIssue    *SessionIssue `json:"linked_issue,omitempty" required:"false" doc:"IMM-3303. The issue the session is for, derived from its branch: the first path segment after the type prefix starts with a key (fix/imm-1234-slug is IMM-1234). Absent when the branch names none. On the project listing and the session read, and the Activity listing."`
+	LinkedIssue    *SessionIssue `json:"linked_issue,omitempty" required:"false" doc:"IMM-3303. The issue the session is for, derived from its branch: the first path segment after the type prefix starts with a key (fix/imm-1234-slug is IMM-1234). Absent when the branch names none; carries the Linear url and state when known (IMM-3371). On the project listing and the session read, and the Activity listing."`
 	ParticipantIDs []string      `json:"participant_ids,omitempty" required:"false" nullable:"false" doc:"IMM-3303. The ids of the people who joined the session, its owner first and then in the order they joined, at most 5 (participant_count says how many there are in all). Absent when the starter is the only one (created_by says who), and for a session a project token started, which has no owner row. On the project listing and the session read, and the Activity listing."`
 	// IMM-3301.
 	Labels []SessionLabel `json:"labels,omitempty" required:"false" nullable:"false" doc:"IMM-3301. The project's labels on the session, by name (ignoring case). On the project listing only, and absent when the session has none."`

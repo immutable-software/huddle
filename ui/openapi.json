@@ -1435,7 +1435,7 @@
           },
           "linked_issue": {
             "$ref": "#/components/schemas/SessionIssue",
-            "description": "IMM-3303. The issue the session is for, derived from its branch: the first path segment after the type prefix starts with a key (fix/imm-1234-slug is IMM-1234). Absent when the branch names none. On the project listing and the session read, and the Activity listing."
+            "description": "IMM-3303. The issue the session is for, derived from its branch: the first path segment after the type prefix starts with a key (fix/imm-1234-slug is IMM-1234). Absent when the branch names none; carries the Linear url and state when known (IMM-3371). On the project listing and the session read, and the Activity listing."
           },
           "mcp_servers": {
             "description": "The MCP servers the session has (IMM-2678), each with its status now: the ones its running harness launched with, or, for a session not running on this server, the ones its next launch will list. Absent when it has none and for an unattended session. On the session read only (absent from the list).",
@@ -10478,13 +10478,48 @@
             "description": "The issue key in upper case, for example IMM-1234.",
             "type": "string"
           },
+          "state": {
+            "$ref": "#/components/schemas/SessionIssueState",
+            "description": "IMM-3371. The issue's Linear state. Absent while it is unknown (not fetched yet, no Linear connection, a team the project does not link, a state type with no stage): show the key alone. Never carries the issue's title."
+          },
           "url": {
-            "description": "A link to the issue. Absent today: the key is derived from the branch name and no issue tracker is linked, so there is no address to give.",
+            "description": "IMM-3371. A link to the issue in Linear, built by the server from the organization's workspace URL key and the issue key. Present when the session's project links the issue's team and the issue is known; absent otherwise.",
             "type": "string"
           }
         },
         "required": [
           "key"
+        ],
+        "type": "object"
+      },
+      "SessionIssueState": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "The state's name in Linear, for example In Progress.",
+            "type": "string"
+          },
+          "since": {
+            "description": "When Linear last updated the issue, RFC 3339. For a done issue it is when it became done (within the store's freshness), from which a client hides the pip after 5 minutes. Absent when unknown.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "stage": {
+            "description": "The coarse stage the header pip is coloured by: the organization's stage_overrides for the state name, otherwise by Linear's state type (and, for a started state, whether its name says review or blocked).",
+            "enum": [
+              "todo",
+              "in_progress",
+              "blocked",
+              "in_review",
+              "done",
+              "canceled"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "stage",
+          "name"
         ],
         "type": "object"
       },
