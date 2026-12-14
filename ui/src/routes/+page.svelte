@@ -208,7 +208,7 @@
 		return () => clearInterval(t);
 	});
 	// A state or model filter is about sessions: it leaves the runs out. The search and project narrow them.
-	const shownRuns = $derived(filters.state || filters.model ? [] : filterRuns(runList, { search: filters.search, project: refs.projectID || filters.project }));
+	const shownRuns = $derived(filters.state || filters.model ? [] : filterRuns(runList, { search: filters.search, project: refs.projectID || filters.project, pinnedOnly: filters.pinnedOnly }));
 	const loadRun = (projectID: string, runID: string) => workflowRunsRegistry(projectID).get(runID);
 	// A filter the address names that cannot apply (a slug nothing is called) is dropped, with a note saying why. The note
 	// shows only while the filters are those the drop left, so any later change of them clears it.
