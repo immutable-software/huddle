@@ -1,4 +1,4 @@
-# Generated from charts/huddle-platform/values-prod.yaml of commit 02dc40c872071e9e3a65a33fe8b26486df50cfbb,
+# Generated from charts/huddle-platform/values-prod.yaml of commit bfde08b641b9de1d2db4ba986cef3f79ec52f418,
 # nested under the dependency name. Do not edit by hand.
 huddle-platform:
   # Prod. The addresses are the documentation range (192.168.77.x)
@@ -16,3 +16,5 @@ huddle-platform:
   policyPrefix: huddle-go-prod-api
   filesGuardName: huddle-go-prod-agents-files-guard
   providerEndpointLabel: llama-swap
+  # The Huddle project's own account (IMM-3141).
+  agentsObservers: [proj-37a2fa50-7351-4313-ad6a-f330a4ae1813]
