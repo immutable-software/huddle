@@ -150,18 +150,25 @@ describe('the permission mode is not in the session header any more (IMM-2586)',
 		return ctrl;
 	}
 
-	it('keeps Auto out of the header and puts the chip and the button beside the composer field', () => {
+	// IMM-3377: the permission shield lives in the composer's chevron panel, not the row.
+	const openPanel = () => fireEvent.click(screen.getByTestId('composer-details-toggle'));
+
+	it('keeps Auto out of the header and the row, and puts the chip and the button in the chevron panel', async () => {
 		const ctrl = openWith('auto');
 		expect(screen.queryByTestId('session-head')).toBeNull();
-		expect(within(screen.getByTestId('composer-row-tools')).getByTestId('auto-badge')).toBeTruthy();
-		expect(within(screen.getByTestId('composer-row-tools')).getByRole('button', { name: 'Permission mode: Auto' })).toBeTruthy();
+		expect(within(screen.getByTestId('composer-row-tools')).queryByRole('button', { name: /Permission mode/ })).toBeNull();
+		await openPanel();
+		const panel = screen.getByTestId('composer-details');
+		expect(within(panel).getByTestId('auto-badge')).toBeTruthy();
+		expect(within(panel).getByRole('button', { name: 'Permission mode: Auto' })).toBeTruthy();
 		ctrl.destroy();
 	});
 
-	it('shows no chip in Ask, and still offers the button on an open session', () => {
+	it('shows no chip in Ask, and still offers the button on an open session', async () => {
 		const ctrl = openWith('ask');
+		await openPanel();
 		expect(screen.queryByTestId('auto-badge')).toBeNull();
-		expect(screen.getByRole('button', { name: 'Permission mode: Manual' })).toBeTruthy();
+		expect(within(screen.getByTestId('composer-details')).getByRole('button', { name: 'Permission mode: Manual' })).toBeTruthy();
 		ctrl.destroy();
 	});
 
