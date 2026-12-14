@@ -12,6 +12,7 @@
 		href,
 		expanded = $bindable(false),
 		onopen,
+		selected = false,
 		state,
 		steps,
 		actions
@@ -24,6 +25,8 @@
 		expanded?: boolean;
 		/** A click on the > link. */
 		onopen?: (e: MouseEvent) => void;
+		/** The run open in the main pane (IMM-3342): marked like a selected session row. */
+		selected?: boolean;
 		/** The state icon (running, done). */
 		state?: Snippet;
 		/** The steps under the row, shown while expanded. */
@@ -35,7 +38,7 @@
 </script>
 
 <div class="wrow" data-testid="workflow-run-row">
-	<div class="head">
+	<div class="head" class:selected>
 		<button type="button" class="toggle" data-acc-item aria-expanded={expanded} aria-controls="{uid}-steps" onclick={() => (expanded = !expanded)}>
 			<span class="text">
 				<span class="name" title={name}>{name}</span>
@@ -43,7 +46,7 @@
 			</span>
 			{#if state}<span class="state" data-testid="run-state">{@render state()}</span>{/if}
 		</button>
-		<a class="open" data-testid="run-open" {href} aria-label="Open run {name}" onclick={(e) => onopen?.(e)}>
+		<a class="open" data-testid="run-open" {href} aria-label="Open run {name}" aria-current={selected ? 'true' : undefined} onclick={(e) => onopen?.(e)}>
 			<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false"><path d="M9 6l6 6-6 6" /></svg>
 		</a>
 		{#if actions}<span class="actions" data-testid="row-actions">{@render actions()}</span>{/if}
@@ -57,6 +60,11 @@
 		display: flex;
 		align-items: center;
 		min-width: 0;
+	}
+
+	.head.selected {
+		background: var(--selected);
+		box-shadow: inset 3px 0 0 var(--accent);
 	}
 
 	.toggle {

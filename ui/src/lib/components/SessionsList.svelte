@@ -3,6 +3,7 @@
 	import { goto } from '$app/navigation';
 	import { sessionHref, sessionState, sessionStateText, type DashboardSession } from '$lib/sessions';
 	import { followLink } from '$lib/menuAccordion';
+	import { projectWorkflowsHref } from '$lib/routing';
 	import { formatSince, sessionLabel } from '$lib/activity';
 	import { PANE_OPEN } from '$lib/sessionsPaneList.svelte';
 	import { userDirectory } from '$lib/userDirectory.svelte';
@@ -67,6 +68,8 @@
 		runs = [],
 		runOrganization = '',
 		loadRun,
+		runHrefOf,
+		selectedRun = '',
 		onjoined
 	}: {
 		/** The shared controller: invitations and answering them. */
@@ -126,6 +129,10 @@
 		runOrganization?: string;
 		/** A run's detail with its steps, read when its row first expands. */
 		loadRun?: (projectID: string, runID: string) => Promise<WorkflowRunDetail>;
+		/** A run's link (IMM-3342): the dashboard opens it in its main pane. Unset, the project's Workflows page. */
+		runHrefOf?: (run: OrganizationWorkflowRun) => string;
+		/** The id of the run open in the main pane, marked as selected. */
+		selectedRun?: string;
 		/** A Join worked: open the session. */
 		onjoined: (id: string) => void;
 	} = $props();
@@ -333,8 +340,16 @@
 				toolbar: true,
 				run: () => togglePin(`r:${run.run_id}`, !on, (client) => setWorkflowRunPinned(client, run.project_id, run.run_id, !on))
 			},
-			...hideActions(`r:${run.run_id}`, flagsOfRun(run), run.workflow_name, canArchive?.(run.project_id, runOrganizationID) ?? false, (hidden) => setWorkflowRunHidden(createApiClient(), run.project_id, run.run_id, hidden), (archived) => setWorkflowRunArchived(createApiClient(), run.project_id, run.run_id, archived), `li[data-run="${run.run_id}"] [data-acc-item]`)
+			{ id: 'open', label: 'Open in new tab', icon: ROW_ICONS.open, run: () => void window.open(runLinkOf(run), '_blank', 'noopener,noreferrer') },
+			...hideActions(`r:${run.run_id}`, flagsOfRun(run), run.workflow_name, canArchive?.(run.project_id, runOrganizationID) ?? false, (hidden) => setWorkflowRunHidden(createApiClient(), run.project_id, run.run_id, hidden), (archived) => setWorkflowRunArchived(createApiClient(), run.project_id, run.run_id, archived), `li[data-run="${run.run_id}"] [data-acc-item]`),
+			{ id: 'copy-link', label: 'Copy link', run: () => void navigator.clipboard?.writeText(new URL(runLinkOf(run), window.location.href).href).catch(() => {}) }
 		];
+	}
+	/** A run's own address (IMM-3342): the page's, else the project's Workflows page. */
+	const runLinkOf = (run: OrganizationWorkflowRun) => (runHrefOf ? runHrefOf(run) : projectWorkflowsHref({ slug: run.project_slug, organization_slug: runOrganization || undefined }, { run: run.run_id }));
+	/** The run row's > opens the run in the main pane, as a session row does (IMM-3342): a plain click stays in the page. */
+	function onRunOpen(e: MouseEvent, run: OrganizationWorkflowRun) {
+		if (runHrefOf) followLink(e, goto, runHrefOf(run));
 	}
 	/**
 	 * Shows the pin at once, calls the server and reads the list again (onchanged). A refusal or a lost connection puts the
@@ -495,7 +510,7 @@
 			{#if e.kind === 'run'}
 				<li class="run" data-run={e.run.run_id}>
 					<RowMenu actions={runActions(e.run)} label={e.run.workflow_name}>
-						<WorkflowRunEntry run={e.run} organizationSlug={runOrganization} loadRun={loadRun!} sessionHrefOf={hrefOf} pinned={isPinnedRun(e.run)} flag={flagsOfRun(e.run).archived ? 'Archived' : flagsOfRun(e.run).hidden ? 'Hidden' : ''}>
+						<WorkflowRunEntry run={e.run} organizationSlug={runOrganization} loadRun={loadRun!} sessionHrefOf={hrefOf} {runHrefOf} selected={selectedRun !== '' && e.run.run_id === selectedRun} onopen={(ev) => onRunOpen(ev, e.run)} pinned={isPinnedRun(e.run)} flag={flagsOfRun(e.run).archived ? 'Archived' : flagsOfRun(e.run).hidden ? 'Hidden' : ''}>
 							{#snippet actions()}<RowActions actions={runActions(e.run)} label={e.run.workflow_name} />{/snippet}
 						</WorkflowRunEntry>
 					</RowMenu>

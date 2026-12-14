@@ -24,8 +24,18 @@
 		back,
 		canRun = false,
 		pollMs = 3000,
-		runHref
-	}: { projectID: string; runID: string; back: string; canRun?: boolean; pollMs?: number; runHref?: (runID: string) => string } = $props();
+		runHref,
+		sessionHrefOf = sessionHref
+	}: {
+		projectID: string;
+		runID: string;
+		back: string;
+		canRun?: boolean;
+		pollMs?: number;
+		runHref?: (runID: string) => string;
+		/** A step session's link (IMM-3342): the dashboard passes one that keeps its list filters. */
+		sessionHrefOf?: (id: string) => string;
+	} = $props();
 
 	const reg = $derived(workflowRunsRegistry(projectID));
 	let run: WorkflowRunDetail | null = $state(null);
@@ -100,7 +110,7 @@
 			unread = [];
 		}
 	});
-	const runLink = (id: string) => `${back}${back.includes('?') ? '&' : '?'}run=${id}`;
+	const runLink = (id: string) => (runHref ? runHref(id) : `${back}${back.includes('?') ? '&' : '?'}run=${id}`);
 	/** The approval gates waiting for an answer (IMM-3179). */
 	const gates = $derived(((run as WorkflowRunDetail | null)?.steps ?? []).filter((s) => s.status === 'waiting'));
 
@@ -219,7 +229,7 @@
 		{/if}
 		{#if (run.snapshot?.steps ?? []).length > 0}
 			<h3>Graph</h3>
-			<WorkflowRunGraph {run} {runHref} read={(id) => reg.get(id)} {pollMs} />
+			<WorkflowRunGraph {run} {runHref} {sessionHrefOf} read={(id) => reg.get(id)} {pollMs} />
 		{/if}
 		<h3>Steps</h3>
 		{#if (run.steps ?? []).length === 0}
@@ -246,7 +256,7 @@
 							{/if}
 						{/if}
 						{#if s.session_id}
-							<a class="session" href={sessionHref(s.session_id)}>Open session<span class="sr-only"> of {s.step_name}</span></a>
+							<a class="session" href={sessionHrefOf(s.session_id)}>Open session<span class="sr-only"> of {s.step_name}</span></a>
 						{/if}
 					</li>
 				{/each}

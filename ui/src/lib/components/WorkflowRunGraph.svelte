@@ -28,13 +28,16 @@
 		run,
 		runHref,
 		read,
-		pollMs = 3000
+		pollMs = 3000,
+		sessionHrefOf = sessionHref
 	}: {
 		run: Pick<WorkflowRunDetail, 'status' | 'snapshot' | 'steps'> & { id?: string; children?: WorkflowRunDetail['children'] };
 		runHref?: (runID: string) => string;
 		/** Reads a child run (a for-each item's) for its body; unset, none is read. */
 		read?: (runID: string) => Promise<WorkflowRunDetail>;
 		pollMs?: number;
+		/** A step session's link (IMM-3342). */
+		sessionHrefOf?: (id: string) => string;
 	} = $props();
 
 	const built = $derived(fromSnapshot(run.snapshot ?? { steps: [], links: [] }));
@@ -80,7 +83,7 @@
 		{now}
 		onstream={(_e, sid) => {
 			close();
-			void goto(sessionHref(sid));
+			void goto(sessionHrefOf(sid));
 		}} />
 {/snippet}
 
@@ -118,7 +121,7 @@
 					<li data-step-state={v?.state}>
 						<strong>{s.name || UNTITLED}</strong>
 						<span class="state {v?.state}">{v ? stateLabel[v.state] : ''}</span>
-						{#if sid}<a href={sessionHref(sid)}>Open session<span class="sr-only"> of {s.name}</span></a>{/if}
+						{#if sid}<a href={sessionHrefOf(sid)}>Open session<span class="sr-only"> of {s.name}</span></a>{/if}
 					</li>
 				{/each}
 			</ol>
