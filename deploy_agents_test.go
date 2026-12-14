@@ -269,3 +269,68 @@ func TestAgentsObserverRole(t *testing.T) {
 		t.Errorf("subjects = %+v, want %+v", subjects, w)
 	}
 }
+
+// TestAppObserverRole pins IMM-3349 (app-observer-rbac.yaml): dev renders
+// nothing; prod renders a read-only Role in the app namespace (pods, pod logs,
+// deployments and replicasets) bound to the same observer accounts as
+// agents-observer-rbac.yaml, in the agents namespace.
+func TestAppObserverRole(t *testing.T) {
+	if _, err := chartManifest("dev/app-observer-rbac.yaml"); err == nil {
+		t.Error("dev renders app-observer-rbac.yaml objects, want none")
+	}
+	data, err := chartManifest("prod/app-observer-rbac.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	type ref struct {
+		Kind      string `yaml:"kind"`
+		Name      string `yaml:"name"`
+		Namespace string `yaml:"namespace"`
+	}
+	var (
+		kinds    []string
+		rules    []rbacRule
+		roleRef  ref
+		subjects []ref
+	)
+	dec := yaml.NewDecoder(strings.NewReader(string(data)))
+	for {
+		var doc struct {
+			Kind     string     `yaml:"kind"`
+			Metadata ref        `yaml:"metadata"`
+			Rules    []rbacRule `yaml:"rules"`
+			RoleRef  ref        `yaml:"roleRef"`
+			Subjects []ref      `yaml:"subjects"`
+		}
+		if err := dec.Decode(&doc); err != nil {
+			break
+		}
+		if doc.Metadata.Name != "huddle-app-observer" || doc.Metadata.Namespace != prodEnv.ns {
+			t.Errorf("%s is %s/%s, want %s/huddle-app-observer", doc.Kind, doc.Metadata.Namespace, doc.Metadata.Name, prodEnv.ns)
+		}
+		kinds = append(kinds, doc.Kind)
+		switch doc.Kind {
+		case "Role":
+			rules = doc.Rules
+		case "RoleBinding":
+			roleRef, subjects = doc.RoleRef, doc.Subjects
+		}
+	}
+	if want := []string{"Role", "RoleBinding"}; !reflect.DeepEqual(kinds, want) {
+		t.Fatalf("kinds = %v, want %v", kinds, want)
+	}
+	want := []rbacRule{
+		{APIGroups: []string{""}, Resources: []string{"pods"}, Verbs: []string{"get", "list", "watch"}},
+		{APIGroups: []string{""}, Resources: []string{"pods/log"}, Verbs: []string{"get"}},
+		{APIGroups: []string{"apps"}, Resources: []string{"deployments", "replicasets"}, Verbs: []string{"get", "list"}},
+	}
+	if !reflect.DeepEqual(rules, want) {
+		t.Errorf("rules = %+v, want exactly %+v", rules, want)
+	}
+	if roleRef.Kind != "Role" || roleRef.Name != "huddle-app-observer" {
+		t.Errorf("roleRef = %+v", roleRef)
+	}
+	if w := []ref{{Kind: "ServiceAccount", Name: "proj-37a2fa50-7351-4313-ad6a-f330a4ae1813", Namespace: prodEnv.agentsNS}}; !reflect.DeepEqual(subjects, w) {
+		t.Errorf("subjects = %+v, want %+v", subjects, w)
+	}
+}
