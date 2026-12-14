@@ -30,7 +30,7 @@ beforeEach(() => {
 });
 const base = { status: 'finished', started_by: 'u', created_at: '2026-12-09T10:00:00Z', inputs: {}, error: '', snapshot: { name: 'x', description: '', workflow_id: 'w', inputs: [], steps: [], links: [] }, steps: [], children: [] };
 const href = (id: string) => `/p?tab=workflows&run=${id}`;
-const show = (runID: string) => render(WorkflowRunView, { props: { projectID: 'p1', runID, back: '/p?tab=workflows', runHref: href, pollMs: 100000 } });
+const show = (runID: string, o: Record<string, unknown> = {}) => render(WorkflowRunView, { props: { projectID: 'p1', runID, back: '/p?tab=workflows', runHref: href, pollMs: 100000, ...o } });
 
 describe('the run page of a child run (IMM-3181)', () => {
 	it('shows a breadcrumb from the runs list through every ancestor to this run', async () => {
@@ -116,5 +116,33 @@ describe('the run page’s graph (IMM-3248)', () => {
 		show('top');
 		expect((await screen.findByTestId('run-steps-fallback')).textContent).toContain('Code');
 		expect(screen.queryByTestId('run-graph')).toBeNull();
+	});
+});
+
+// IMM-3350: the project's Workflows page keeps its chrome; Home's main pane (chrome off) shows none.
+describe('the run page chrome (IMM-3350)', () => {
+	const runs: Record<string, unknown> = {
+		top: { ...base, id: 'top', workflow_name: 'Deliver' },
+		leaf: { ...base, id: 'leaf', workflow_name: 'Issue flow', parent_run_id: 'top', root_run_id: 'top' }
+	};
+	beforeEach(() => get.mockImplementation(async (id: string) => runs[id]));
+
+	it('on its own page: Back to runs, the ancestry breadcrumb and a visible run heading', async () => {
+		show('leaf');
+		const heading = await screen.findByRole('heading', { level: 2, name: 'Issue flow' });
+		expect(heading.classList.contains('visually-hidden')).toBe(false);
+		expect(screen.getByRole('link', { name: 'Back to runs' })).toBeTruthy();
+		expect(await screen.findByRole('navigation', { name: 'Run ancestry' })).toBeTruthy();
+	});
+
+	it('with chrome off: no Back to runs, no ancestry breadcrumb, the heading for screen readers only', async () => {
+		show('leaf', { chrome: false });
+		const heading = await screen.findByRole('heading', { level: 2, name: 'Issue flow' });
+		expect(heading.classList.contains('visually-hidden')).toBe(true);
+		// The region keeps its name from the hidden heading.
+		expect(screen.getByRole('region', { name: 'Issue flow' })).toBeTruthy();
+		expect(screen.queryByRole('link', { name: 'Back to runs' })).toBeNull();
+		await new Promise((r) => setTimeout(r, 20));
+		expect(screen.queryByRole('navigation', { name: 'Run ancestry' })).toBeNull();
 	});
 });

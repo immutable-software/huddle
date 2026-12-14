@@ -495,7 +495,7 @@
 	{/if}
 	{#if onFiles && projectFiles}
 		<div class="files" data-testid="session-files">
-			<ProjectFiles projectID={projectFiles.projectID} slug={projectFiles.slug} organization={projectFiles.organization} path={filesAt?.path ?? ''} file={filesAt?.file ?? ''} volume={filesAt?.volume ?? ''} sessionID={projectFiles.sessionID} hrefOf={filesHref} />
+			<ProjectFiles projectID={projectFiles.projectID} slug={projectFiles.slug} organization={projectFiles.organization} path={filesAt?.path ?? ''} file={filesAt?.file ?? ''} volume={filesAt?.volume ?? ''} sessionID={projectFiles.sessionID} hrefOf={filesHref} chrome={false} />
 		</div>
 	{/if}
 	<div class="chat" hidden={awayFromChat} data-testid="session-chat">

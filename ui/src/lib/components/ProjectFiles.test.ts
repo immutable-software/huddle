@@ -113,15 +113,38 @@ describe('the viewer route', () => {
 	});
 });
 
-describe('the page head (IMM-3348)', () => {
-	it('has no breadcrumbs and no All files label', async () => {
+describe('the breadcrumbs (IMM-3350)', () => {
+	it('show on the project Files page: All files, then each folder linked, the current one plain', async () => {
 		listMock.mockResolvedValue({ path: 'a/b', truncated: false, entries: [] });
 		show({ path: 'a/b' });
 		await screen.findByText('This folder is empty.');
-		expect(screen.queryByRole('navigation', { name: 'Folder' })).toBeNull();
-		expect(screen.queryByText('All files')).toBeNull();
+		const nav = screen.getByRole('navigation', { name: 'Folder' });
+		expect(within(nav).getByRole('link', { name: 'All files' }).getAttribute('href')).toBe('/projects/research/files');
+		expect(within(nav).getByRole('link', { name: 'a' }).getAttribute('href')).toBe('/projects/research/files?path=a');
+		expect(within(nav).queryByRole('link', { name: 'b' })).toBeNull();
+		expect(within(nav).getByText('b').getAttribute('aria-current')).toBe('page');
 	});
 
+	it('at the root, All files is the current crumb', async () => {
+		listMock.mockResolvedValue({ path: '', truncated: false, entries: [] });
+		show();
+		await screen.findByText('No files yet.');
+		const nav = screen.getByRole('navigation', { name: 'Folder' });
+		expect(within(nav).queryAllByRole('link')).toHaveLength(0);
+		expect(within(nav).getByText('All files').getAttribute('aria-current')).toBe('page');
+	});
+
+	it('are left out with chrome off (inside Home), where .. is the way up', async () => {
+		listMock.mockResolvedValue({ path: 'a/b', truncated: false, entries: [] });
+		show({ path: 'a/b', chrome: false });
+		await screen.findByText('This folder is empty.');
+		expect(screen.queryByRole('navigation', { name: 'Folder' })).toBeNull();
+		expect(screen.queryByText('All files')).toBeNull();
+		expect(screen.getByTestId('files-up')).toBeTruthy();
+	});
+});
+
+describe('the page head (IMM-3348)', () => {
 	it('has no released-workspace notice', async () => {
 		listMock.mockResolvedValue({ path: '', truncated: false, entries: [] });
 		show();
@@ -241,5 +264,53 @@ describe('the heading (IMM-2490)', () => {
 		show();
 		const h = await screen.findByRole('heading', { level: 1, name: 'Files' });
 		expect(h.classList.contains('visually-hidden')).toBe(true);
+	});
+});
+
+describe('the .. row (IMM-3350)', () => {
+	it('is the first row inside a folder and links up one folder', async () => {
+		listMock.mockResolvedValue({ path: 'docs/a', truncated: false, entries: [entry('sub', 'dir'), entry('x.md', 'file')] });
+		show({ path: 'docs/a' });
+		const list = await screen.findByRole('list', { name: 'Files in docs/a' });
+		const items = within(list).getAllByRole('listitem');
+		expect(items).toHaveLength(3);
+		const up = within(items[0]).getByRole('link');
+		expect(up.textContent).toContain('..');
+		expect(up.textContent).toContain('(up to docs)');
+		expect(up.getAttribute('href')).toBe('/projects/research/files?path=docs');
+		// Not a selectable entry: no checkbox, and Select all counts only the real entries.
+		expect(within(items[0]).queryByRole('checkbox')).toBeNull();
+	});
+
+	it('goes to the root from a top-level folder', async () => {
+		listMock.mockResolvedValue({ path: 'docs', truncated: false, entries: [entry('x.md', 'file')] });
+		show({ path: 'docs' });
+		const list = await screen.findByRole('list', { name: 'Files in docs' });
+		const up = within(list).getAllByRole('listitem')[0];
+		expect(within(up).getByRole('link').getAttribute('href')).toBe('/projects/research/files');
+		expect(up.textContent).toContain('(up to the top folder)');
+	});
+
+	it('is not shown at the volume root', async () => {
+		listMock.mockResolvedValue({ path: '', truncated: false, entries: [entry('docs', 'dir')] });
+		show();
+		const list = await screen.findByRole('list', { name: 'Files' });
+		expect(within(list).getAllByRole('listitem')).toHaveLength(1);
+		expect(screen.queryByTestId('files-up')).toBeNull();
+	});
+
+	it('shows in an empty folder', async () => {
+		listMock.mockResolvedValue({ path: 'a/b', truncated: false, entries: [] });
+		show({ path: 'a/b' });
+		await screen.findByText('This folder is empty.');
+		expect(within(screen.getByTestId('files-up')).getByRole('link').getAttribute('href')).toBe('/projects/research/files?path=a');
+	});
+
+	it('keeps the volume and uses the caller links (a session Files tab)', async () => {
+		listMock.mockResolvedValue({ path: 'a/b', truncated: false, entries: [entry('x', 'file')] });
+		const hrefOf = (at: { path?: string; file?: string; volume?: string }) => `/s/1?tab=files&path=${at.path ?? ''}&volume=${at.volume ?? ''}`;
+		show({ path: 'a/b', volume: 'scratch', hrefOf });
+		await screen.findByRole('list', { name: 'Files in a/b' });
+		expect(within(screen.getByTestId('files-up')).getByRole('link').getAttribute('href')).toBe('/s/1?tab=files&path=a&volume=scratch');
 	});
 });

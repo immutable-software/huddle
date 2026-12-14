@@ -25,7 +25,8 @@
 		canRun = false,
 		pollMs = 3000,
 		runHref,
-		sessionHrefOf = sessionHref
+		sessionHrefOf = sessionHref,
+		chrome = true
 	}: {
 		projectID: string;
 		runID: string;
@@ -36,6 +37,11 @@
 		runHref?: (runID: string) => string;
 		/** A step session's link (IMM-3342): the dashboard passes one that keeps its list filters. */
 		sessionHrefOf?: (id: string) => string;
+		/**
+		 * The page's chrome (IMM-3350): Back to runs, a child run's ancestry breadcrumb and the visible run name heading. On
+		 * for the project's Workflows page; off in Home's main pane, where the heading stays for screen readers only.
+		 */
+		chrome?: boolean;
 	} = $props();
 
 	const reg = $derived(workflowRunsRegistry(projectID));
@@ -179,8 +185,8 @@
 </script>
 
 <section class="run" aria-labelledby="run-heading" data-slot="workflow-run">
-	{#if back}<p><a class="back" href={back}>Back to runs</a></p>{/if}
-	{#if run && runHref && run.parent_run_id}<WorkflowRunBreadcrumb {projectID} {run} {back} {runHref} />{/if}
+	{#if chrome && back}<p><a class="back" href={back}>Back to runs</a></p>{/if}
+	{#if chrome && run && runHref && run.parent_run_id}<WorkflowRunBreadcrumb {projectID} {run} {back} {runHref} />{/if}
 	{#if missing}
 		<p role="alert">There is no such run in this project.</p>
 	{:else if error && !run}
@@ -188,7 +194,7 @@
 	{:else if !run}
 		<p role="status">Loading run…</p>
 	{:else}
-		<h2 id="run-heading">{run.workflow_name}</h2>
+		<h2 id="run-heading" class:visually-hidden={!chrome}>{run.workflow_name}</h2>
 		<p>
 			Status: <strong class="status" data-status={run.status}>{run.status === 'waiting' ? 'waiting for approval' : run.status}</strong>
 			<!-- IMM-3236: a run in Auto-accept edits or Auto says so. -->

@@ -28,20 +28,18 @@
 	import SessionBarActions from '$lib/components/sessions/SessionBarActions.svelte';
 	import SessionChipRow from '$lib/components/SessionChipRow.svelte';
 	import SessionTitle from '$lib/components/sessions/SessionTitle.svelte';
-	import Breadcrumb, { type Crumb } from '$lib/components/Breadcrumb.svelte';
 	import type { SessionController } from '$lib/components/sessions/sessionController.svelte';
 	import SessionView from '$lib/components/SessionView.svelte';
 	import { acquireSessions, newSessionAsk, releaseSessions, runnableProjects } from '$lib/sessionsStore.svelte';
 	import { tabActivity, tabTitle } from '$lib/tabTitle';
 	import { invitationsIn } from '$lib/invitations';
-	import { isMultiOrg, organizationHref, projectEditHref, projectPageHref, projectWorkflowsHref, type ProjectPage } from '$lib/routing';
+	import { isMultiOrg, projectEditHref, projectWorkflowsHref, type ProjectPage } from '$lib/routing';
 	import { forgetLastSession, readLastSession, writeLastSession } from '$lib/lastSession';
 	import { filesAt, newSessionHref, NEW_PARAM, PROJECT_PARAM, runHref, selectedRun, selectedSessionID, selectedTab, sessionHref, sessionTabHref } from '$lib/sessions';
 	import WorkflowRunView from '$lib/components/WorkflowRunView.svelte';
-	import { userDirectory } from '$lib/userDirectory.svelte';
 	import { orgSelection } from '$lib/orgSelection.svelte';
 	import { takeSignInReturn } from '$lib/signInReturn';
-	import { isOwnPersonal, orgLabel } from '$lib/orgLabel';
+	import { isOwnPersonal } from '$lib/orgLabel';
 	import NewSessionPane from '$lib/components/NewSessionPane.svelte';
 	import LeftPane from '$lib/components/LeftPane.svelte';
 	import SessionsList from '$lib/components/SessionsList.svelte';
@@ -269,7 +267,7 @@
 	const bareHome = $derived(selectedID === '' && !openRun && page.url.pathname === '/' && !page.url.searchParams.has(NEW_PARAM));
 	// A session just started: its row is not in the list until the next poll, so its project is kept here.
 	let started: { id: string; project: Project } | null = $state(null);
-	type Target = { id: string; projectID: string; projectName: string; projectSlug: string; organization: string; organizationName: string };
+	type Target = { id: string; projectID: string; projectName: string; projectSlug: string; organization: string };
 	// The project of the selected session, kept once known so the view does not unmount when its row leaves the list.
 	let target: Target | null = $state(null);
 
@@ -284,8 +282,8 @@
 				target = null;
 				return;
 			}
-			if (row) target = { id, projectID: row.project.id, projectName: row.project.name, projectSlug: row.project.slug, organization: row.organization.slug, organizationName: row.organization.name };
-			else if (fresh) target = { id, projectID: fresh.id, projectName: fresh.name, projectSlug: fresh.slug, organization: fresh.organization_slug, organizationName: orgSelection.organizations.find((o) => o.slug === fresh.organization_slug)?.name ?? '' };
+			if (row) target = { id, projectID: row.project.id, projectName: row.project.name, projectSlug: row.project.slug, organization: row.organization.slug };
+			else if (fresh) target = { id, projectID: fresh.id, projectName: fresh.name, projectSlug: fresh.slug, organization: fresh.organization_slug };
 		});
 	});
 
@@ -360,17 +358,6 @@
 	// The open session's people (IMM-2607): the phone bar shows how many on the Participants tab.
 	let participants: ParticipantsController | null = $state(null);
 	const phone = $derived(narrow.current);
-	// The open session's organization as the switcher names it (Personal, "<owner>'s projects"), the row's own name until the list of organizations is known.
-	const orgNameOf = (t: Target) => {
-		const o = orgSelection.organizations.find((x) => x.slug === t.organization);
-		return o ? orgLabel(o, me?.id ?? null, (s) => userDirectory.label(s)) : t.organizationName;
-	};
-	// The trail to the open session: its organization when there are several, its project, and the session itself.
-	const sessionTrail = (t: Target): Crumb[] => [
-		...(isMultiOrg(me) ? [{ label: orgNameOf(t), href: organizationHref({ slug: t.organization }) }] : []),
-		{ label: t.projectName, href: projectPageHref({ slug: t.projectSlug, organization_slug: t.organization }) },
-		{ label: (ctrl?.session?.session.id === t.id ? ctrl.session.session.title : '')?.trim() || 'Session' }
-	];
 	const barTarget = $derived(selectedID ? targetOf(selectedID) : null);
 	// A phone's one top row (IMM-3104): the shell's bar holds the menu button, the name with its agent switcher, and the
 	// tabs, so the page draws no bar of its own once the session is open.
@@ -626,13 +613,13 @@
 							canRun={!!runProject && projectAccess(me).canRunWorkflows(runProject.id, runProject.organization_id)}
 							runHref={(id) => runHrefOf({ project_id: openRun.projectID, run_id: id })}
 							sessionHrefOf={hrefOf}
+							chrome={false}
 						/>
 					</div>
 				{/if}
 			{:else if targetOf(selectedID)}
 				{@const t = targetOf(selectedID)!}
-				<!-- IMM-2791, IMM-2797: the first line of the page, above the session: its trail (organization, project, the session), the one breadcrumb. Not in the bar, which stays 44px. -->
-				<Breadcrumb items={sessionTrail(t)} />
+				<!-- IMM-3350: no breadcrumb trail above the session (it was IMM-2791's): Home's main pane shows no navigation chrome. -->
 				<SessionChipRow pr={chipSession?.pull_request} branch={chipSession?.branch ?? ''} issue={chipIssue} labels={chipRow?.labels ?? []} />
 				<SessionView
 					id={t.id}
