@@ -375,13 +375,65 @@ rename, can have its write replaced; and the account can be on disk for up to 30
 seconds after the CLI writes it. This narrows the exposure and does not close
 it; the owner's live check (IMM-2960) should look at the file.
 
-**Other participants.** Only the owner resumes. A message from anyone else is
-403 unless the owner opted the session in with
+**Other participants.** Only the owner resumes. Only the owner's messages reach
+the agent unless the owner opted the session in with
 `PUT .../conversations/{id}/subscription-share` (`DELETE` removes it; the
 `session_subscription_shares` table mirrors `session_personal_mcp`). Both are
 owner-only and 409 for a session on a provider. A share is for people: a
 project token (`token:`) never messages a subscription conversation, shared or
-not.
+not (403, with that reason).
+
+**Messages the agent never receives (IMM-3353).** Owner decision 2026-12-14: a
+participant who may post but may not run the model (not the owner, no share)
+still sends to the chat. `checkSubscriptionSend` answers a reason
+(`subscription_owner_only`) instead of a 403, and `sendMessage` hands the
+message to `sendNotSent` (`server/sessionnotsent.go`): it is stored in
+`session_messages` with `agent_delivery = 'not_sent'` and
+`agent_delivery_reason`, streamed to everyone like any other message, and
+answered **201** (an ordinary send is 202). It carries `agent_delivery` and
+`agent_delivery_reason` on every read; an ordinary message carries neither. It
+cannot carry attachments, `output_schema`, `temperature` or `fresh` (422). It
+is never delivered, not later and not folded into the owner's next turn: it is
+chat between people.
+
+How "never delivered" holds, path by path:
+
+- **A run in flight here.** The message goes through the run's accept loop
+  (so an idempotency key is checked in one place), which stores it
+  (`acceptNotSent`) under the next `n` and keeps it with the messages stored
+  before the launch. It is never one of the run's `prompts`, the only messages
+  the run sends (`pump`, `nextUnsentLocked`, `sess.Prompt`), so it cannot be
+  sent, moved up or sent now (`errMessageNotQueued`).
+- **No run here.** It is inserted directly, under the resume guard and fenced on
+  the session's generation, so a resume here either numbers after it or the
+  insert stores nothing and is tried again. Nothing is launched. A session in
+  flight on another server is 409, and a stopped or failed one 409, as an
+  ordinary send is.
+- **Resume, the sweep and the request queue.** The row is stored settled: not
+  queued, `completed_at` its `sent_at`, no turn id. A resume re-sends only queued
+  rows (and skips any not-sent one besides), `ListSessionsWithQueuedMessages`
+  lists only queued rows with `agent_delivery = ''`, and the request queue lists
+  only queued or consumed rows, so none of them picks it up.
+- **The table.** Migration `000136` adds the columns with a check: a `not_sent`
+  row is never queued, never has a turn id and never has `consumed_at`. So
+  `StartSessionMessage`, `ConsumeSessionMessage` or any write that would queue
+  it again fails rather than deliver it.
+- **History on resume and child sessions.** The harness resumes from its own
+  transcript, which never held the message, and nothing feeds stored messages
+  back to it. A dispatched child gets its own prompt from the parent's tool
+  call, not the parent's messages.
+
+The session read carries `subscription_shared` (true once the owner shared it;
+absent on lists), and a share change wakes the session's streams, so a
+participant's composer says before they send: "Not sent to the agent: only
+<owner> can run this session's model." Each not-sent message in the stream
+shows the same note. A 403 on send shows the server's reason, not the generic
+permission line (`sendErrorText` in `ui/src/lib/components/sessions/sessionState.ts`).
+Tests: `server/sessionnotsent_test.go` (run in flight, idle with no launch, the
+server's own resume and the owner's resume delivering only the owner's message,
+the key replay, the 201 over HTTP, shared and owner sends unchanged, the read's
+flag), `db/session_message_not_sent_test.go` (Postgres, in CI: the check and the
+sweep) and `ui/src/lib/components/sessions/notSentToAgent.test.ts`.
 
 **Failures during a run.** A provider error that says the login no longer works
 marks the subscription `signed_out` and raises `subscription_signed_out`. That
