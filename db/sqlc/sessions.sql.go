@@ -1116,31 +1116,36 @@ const insertSessionMessage = `-- name: InsertSessionMessage :execrows
 WITH fence AS (
     SELECT c.id
     FROM sessions c
-    WHERE c.id = $12
-      AND c.generation = $13
+    WHERE c.id = $14
+      AND c.generation = $15
     FOR SHARE
 )
 INSERT INTO session_messages (session_id, n, prompt_id, prompt, sent_at, created_by, output_schema, queued, temperature, fresh, attachments,
-                                   idempotency_key, request_hash)
-SELECT fence.id, $1, $2, $3, $4, $5, $6, true, $7, $8, $9,
-       $10, $11
+                                   idempotency_key, request_hash, completed_at, agent_delivery, agent_delivery_reason)
+SELECT fence.id, $1, $2, $3, $4, $5, $6,
+       $7::text = '', $8, $9, $10,
+       $11, $12,
+       CASE WHEN $7::text = '' THEN NULL ELSE $4::timestamptz END,
+       $7::text, $13::text
 FROM fence
 `
 
 type InsertSessionMessageParams struct {
-	N              int32
-	PromptID       string
-	Prompt         string
-	SentAt         pgtype.Timestamptz
-	CreatedBy      string
-	OutputSchema   []byte
-	Temperature    pgtype.Float8
-	Fresh          bool
-	Attachments    []byte
-	IdempotencyKey pgtype.Text
-	RequestHash    []byte
-	SessionID      pgtype.UUID
-	Generation     int64
+	N                   int32
+	PromptID            string
+	Prompt              string
+	SentAt              pgtype.Timestamptz
+	CreatedBy           string
+	OutputSchema        []byte
+	AgentDelivery       string
+	Temperature         pgtype.Float8
+	Fresh               bool
+	Attachments         []byte
+	IdempotencyKey      pgtype.Text
+	RequestHash         []byte
+	AgentDeliveryReason string
+	SessionID           pgtype.UUID
+	Generation          int64
 }
 
 // A message is written when the server accepts it, sent_at being that
@@ -1161,6 +1166,10 @@ type InsertSessionMessageParams struct {
 // attachments lists its attachments (IMM-2220), NULL for none.
 // idempotency_key and request_hash are its key (IMM-2218), both NULL for a
 // message sent without one.
+// agent_delivery is ” for a message for the agent, or 'not_sent' for one
+// the agent never receives (IMM-3353), with agent_delivery_reason saying
+// why: such a message is stored settled (not queued, completed_at its
+// sent_at, no turn), so nothing ever sends it.
 func (q *Queries) InsertSessionMessage(ctx context.Context, arg InsertSessionMessageParams) (int64, error) {
 	result, err := q.db.Exec(ctx, insertSessionMessage,
 		arg.N,
@@ -1169,11 +1178,13 @@ func (q *Queries) InsertSessionMessage(ctx context.Context, arg InsertSessionMes
 		arg.SentAt,
 		arg.CreatedBy,
 		arg.OutputSchema,
+		arg.AgentDelivery,
 		arg.Temperature,
 		arg.Fresh,
 		arg.Attachments,
 		arg.IdempotencyKey,
 		arg.RequestHash,
+		arg.AgentDeliveryReason,
 		arg.SessionID,
 		arg.Generation,
 	)
@@ -2631,7 +2642,7 @@ func (q *Queries) ListSessionEventsBefore(ctx context.Context, arg ListSessionEv
 const listSessionMessages = `-- name: ListSessionMessages :many
 SELECT session_id, n, prompt_id, prompt, sent_at, turn_id, completed_at, success, created_by,
        output_schema, structured_output, error, failure, reply, consumed_at, queued, temperature, fresh, attachments,
-       idempotency_key, request_hash, priority
+       idempotency_key, request_hash, priority, agent_delivery, agent_delivery_reason
 FROM session_messages
 WHERE session_id = $1
 ORDER BY n
@@ -2672,6 +2683,8 @@ func (q *Queries) ListSessionMessages(ctx context.Context, sessionID pgtype.UUID
 			&i.IdempotencyKey,
 			&i.RequestHash,
 			&i.Priority,
+			&i.AgentDelivery,
+			&i.AgentDeliveryReason,
 		); err != nil {
 			return nil, err
 		}
@@ -2686,7 +2699,7 @@ func (q *Queries) ListSessionMessages(ctx context.Context, sessionID pgtype.UUID
 const listSessionMessagesSince = `-- name: ListSessionMessagesSince :many
 SELECT m.session_id, m.n, m.prompt_id, m.prompt, m.sent_at, m.turn_id, m.completed_at, m.success, m.created_by,
        m.output_schema, m.structured_output, m.error, m.failure, m.reply, m.consumed_at, m.queued, m.temperature, m.fresh, m.attachments,
-       m.idempotency_key, m.request_hash, m.priority
+       m.idempotency_key, m.request_hash, m.priority, m.agent_delivery, m.agent_delivery_reason
 FROM session_messages m
 WHERE m.session_id = $1
   AND m.n >= (SELECT min(s.n)
@@ -2739,6 +2752,8 @@ func (q *Queries) ListSessionMessagesSince(ctx context.Context, arg ListSessionM
 			&i.IdempotencyKey,
 			&i.RequestHash,
 			&i.Priority,
+			&i.AgentDelivery,
+			&i.AgentDeliveryReason,
 		); err != nil {
 			return nil, err
 		}
@@ -3025,6 +3040,7 @@ JOIN session_messages m ON m.session_id = c.id
 WHERE c.status IN ('idle', 'interrupted')
   AND (NOT c.single_reply OR c.status = 'interrupted')
   AND m.queued
+  AND m.agent_delivery = ''
 GROUP BY c.id
 ORDER BY MIN(m.sent_at), c.id
 `

@@ -446,28 +446,23 @@ func TestOnlyTheOwnerResumesAndSends(t *testing.T) {
 	ctx := noteRequestSession(context.Background(), &Session{UserID: other})
 	row := rig.db.convs[id]
 
-	// The gate itself.
-	if err := rig.api.checkSubscriptionSend(ctx, row, other); err == nil || !strings.Contains(err.Error(), "only the owner can message it") {
-		t.Errorf("a participant's send = %v, want refused", err)
+	// The gate itself: a participant posts to the chat, not to the agent
+	// (IMM-3353).
+	if notSent, err := rig.api.checkSubscriptionSend(ctx, row, other); err != nil || notSent != NotSentSubscriptionOwnerOnly {
+		t.Errorf("a participant's send = %q, %v, want not sent to the agent", notSent, err)
 	}
-	if err := rig.api.checkSubscriptionSend(ctx, row, testSub); err != nil {
-		t.Errorf("the owner's send = %v", err)
-	}
-	// Through the route.
-	in := &SendConversationMessageInput{ProjectID: rig.project, SessionID: c.ID}
-	in.Body.Message = "can I use this?"
-	if _, err := rig.api.sendMessage(ctx, in); err == nil || !strings.Contains(err.Error(), "only the owner can message it") {
-		t.Errorf("sendMessage by a participant = %v, want the subscription gate", err)
+	if notSent, err := rig.api.checkSubscriptionSend(ctx, row, testSub); err != nil || notSent != "" {
+		t.Errorf("the owner's send = %q, %v", notSent, err)
 	}
 	// A session on a provider is not gated.
 	plain := rig.create(t, "plain")
 	pid := mustUUID(t, plain.ID)
-	if err := rig.api.checkSubscriptionSend(ctx, rig.db.convs[pid], other); err != nil {
-		t.Errorf("a provider session was gated: %v", err)
+	if notSent, err := rig.api.checkSubscriptionSend(ctx, rig.db.convs[pid], other); err != nil || notSent != "" {
+		t.Errorf("a provider session was gated: %q, %v", notSent, err)
 	}
 
 	// A project token is refused even once shared (checked below as well).
-	if err := rig.api.checkSubscriptionSend(ctx, row, "token:ci"); err == nil || !strings.Contains(err.Error(), "project token") {
+	if _, err := rig.api.checkSubscriptionSend(ctx, row, "token:ci"); err == nil || !strings.Contains(err.Error(), "project token") {
 		t.Errorf("a token's send = %v, want refused", err)
 	}
 
@@ -475,10 +470,10 @@ func TestOnlyTheOwnerResumesAndSends(t *testing.T) {
 	rig.db.mu.Lock()
 	rig.db.shares = map[pgtype.UUID]sqlc.SessionSubscriptionShare{id: {SessionID: id, SharedBy: testSub}}
 	rig.db.mu.Unlock()
-	if err := rig.api.checkSubscriptionSend(ctx, row, other); err != nil {
-		t.Errorf("a participant's send after the owner shared it = %v", err)
+	if notSent, err := rig.api.checkSubscriptionSend(ctx, row, other); err != nil || notSent != "" {
+		t.Errorf("a participant's send after the owner shared it = %q, %v", notSent, err)
 	}
-	if err := rig.api.checkSubscriptionSend(ctx, row, "token:ci"); err == nil {
+	if _, err := rig.api.checkSubscriptionSend(ctx, row, "token:ci"); err == nil {
 		t.Error("a project token could message a shared subscription conversation")
 	}
 

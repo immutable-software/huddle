@@ -38,7 +38,7 @@ WHERE project_id = sqlc.arg(project_id)
 -- The stored message a follow-up with this key sent, while the key is kept.
 SELECT session_id, n, prompt_id, prompt, sent_at, turn_id, completed_at, success, created_by,
        output_schema, structured_output, error, failure, reply, consumed_at, queued, temperature, fresh, attachments,
-       idempotency_key, request_hash, priority
+       idempotency_key, request_hash, priority, agent_delivery, agent_delivery_reason
 FROM session_messages
 WHERE session_id = sqlc.arg(session_id)
   AND idempotency_key = sqlc.arg(idempotency_key)

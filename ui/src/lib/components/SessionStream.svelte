@@ -7,6 +7,7 @@
 	import ImageLightbox from './ImageLightbox.svelte';
 	import { messageExtrasOf } from '$lib/messageExtras';
 	import { userDirectory } from '$lib/userDirectory.svelte';
+	import { notSentNote } from './sessions/sessionState';
 	import { onDestroy, tick, untrack, type Snippet } from 'svelte';
 	import { SvelteSet } from 'svelte/reactivity';
 	import {
@@ -58,7 +59,8 @@
 		typingDone,
 		times = false,
 		readonly = false,
-		answerHref
+		answerHref,
+		ownerID
 	}: {
 		entries: StreamEntry[];
 		/** The key of the reply that types itself out (IMM-2863); its prose is shown whole again when this changes. */
@@ -102,6 +104,8 @@
 		readonly?: boolean;
 		/** The session's page, where a read-only stream's held prompts and questions are answered. */
 		answerHref?: string;
+		/** Who started the session (IMM-3353): a message not sent to the agent names them as the one who can run its model. */
+		ownerID?: string;
 	} = $props();
 
 	/** The stored event of an entry, for an event. */
@@ -232,6 +236,12 @@
 		return x.type === 'user' && x.source === 'message' ? ((x.json as SessionMessage).mentions ?? []) : [];
 	}
 	$effect(() => userDirectory.want(entries.flatMap(mentionsOf)));
+	// The owner a message not sent to the agent names (IMM-3353).
+	$effect(() => userDirectory.want(ownerID && entries.some((x) => x.turn === 'not_sent') ? [ownerID] : []));
+	function ownerName(): string {
+		const u = ownerID ? userDirectory.user(ownerID) : undefined;
+		return u?.name.trim() || u?.email?.split('@')[0]?.trim() || 'the owner';
+	}
 	// Who allowed a settled tool call, for the row's "allowed by <name>" note (IMM-2681).
 	$effect(() => userDirectory.want(entries.flatMap((x) => [x, ...(x.members ?? [])]).flatMap((x) => (x.fold?.answerer ? [x.fold.answerer] : []))));
 
@@ -647,6 +657,7 @@
 					</div>
 				{/if}
 				{#if x.source === 'message'}
+					{#if x.turn === 'not_sent'}<p class="notsent" data-testid="not-sent-note">{notSentNote(ownerName())}</p>{/if}
 					{@const extras = messageExtrasOf(x.json)}
 					{#if extras}<MessageExtras {extras} />{/if}
 					{@const attached = messageAttachments(x.json)}
@@ -686,6 +697,11 @@
 {/if}
 
 <style>
+	.notsent {
+		margin: 0.15rem 0 0;
+		color: var(--ink-dim);
+		font-size: var(--text-s, 0.85rem);
+	}
 	.openchild {
 		margin-left: 0.5rem;
 		font-size: 0.8rem;

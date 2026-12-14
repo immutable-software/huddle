@@ -874,6 +874,10 @@ type Querier interface {
 	// attachments lists its attachments (IMM-2220), NULL for none.
 	// idempotency_key and request_hash are its key (IMM-2218), both NULL for a
 	// message sent without one.
+	// agent_delivery is '' for a message for the agent, or 'not_sent' for one
+	// the agent never receives (IMM-3353), with agent_delivery_reason saying
+	// why: such a message is stored settled (not queued, completed_at its
+	// sent_at, no turn), so nothing ever sends it.
 	InsertSessionMessage(ctx context.Context, arg InsertSessionMessageParams) (int64, error)
 	// A join: no session and no waiting, so its row is written already ended (a
 	// crash cannot leave one half done). Same rules as InsertWorkflowRunStep for

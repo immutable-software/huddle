@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { groupByRun, runHeading, runHref, type SessionRun } from './workflowSessionGroups';
+import { filterRuns, groupByRun, runHeading, runHref, type SessionRun } from './workflowSessionGroups';
 
 const run = (id: string, seq: number, status = 'running', name = 'Issue flow'): SessionRun => ({ run_id: id, workflow_name: name, status: status as SessionRun['status'], step_name: `step ${seq}`, seq });
 const row = (id: string, workflow_run?: SessionRun) => ({ id, workflow_run });
@@ -43,5 +43,15 @@ describe('groupByRun (IMM-3173)', () => {
 		const at = (t: string) => ({ ...run('top', 0), at: t });
 		const out = groupByRun([row('late', at('2026-12-09T10:00:00.5Z')), row('early', at('2026-12-09T10:00:00Z'))]);
 		expect(out[0].kind === 'run' && out[0].rows.map((r) => r.id)).toEqual(['early', 'late']);
+	});
+});
+
+// IMM-3363: Hide unpinned leaves only the caller's pinned runs.
+describe('filterRuns with Hide unpinned (IMM-3363)', () => {
+	it('keeps pinned runs only when asked', () => {
+		const run = (id: string, pinned: boolean) => ({ run_id: id, project_id: 'p', project_slug: 'p', workflow_name: 'w', pinned }) as never;
+		const runs = [run('a', true), run('b', false)];
+		expect(filterRuns(runs, { search: '', project: '', pinnedOnly: true }).map((r: { run_id: string }) => r.run_id)).toEqual(['a']);
+		expect(filterRuns(runs, { search: '', project: '' }).map((r: { run_id: string }) => r.run_id)).toEqual(['a', 'b']);
 	});
 });

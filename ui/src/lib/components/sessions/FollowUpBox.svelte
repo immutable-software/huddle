@@ -16,7 +16,7 @@
 	import { userDirectory } from '$lib/userDirectory.svelte';
 	import PermissionModeControl from './PermissionModeControl.svelte';
 	import { hasRunStatus } from '$lib/projectSessions';
-	import { composerState, contextPercent, composerPlaceholder, reopenable, launchChangeable, restarted, RESTARTED_NOTE, restartable, runningTurnID, type Conv } from './sessionState';
+	import { cannotRunModel, composerState, contextPercent, composerPlaceholder, notSentNote, reopenable, launchChangeable, restarted, RESTARTED_NOTE, restartable, runningTurnID, type Conv } from './sessionState';
 
 	/**
 	 * The comms area under an open session's stream (IMM-2399): one line (IMM-2586) of status text and Stop on the
@@ -89,6 +89,11 @@
 		if (people) userDirectory.want([...people.participants.map((p) => p.user_id), ...people.members]);
 	});
 
+	// IMM-3353: a participant who may not run the model is told before sending that the agent will not get it.
+	const chatOnly = $derived(cannotRunModel(s.session, meID));
+	$effect(() => {
+		if (chatOnly) userDirectory.want([s.session.created_by]);
+	});
 	const fill = $derived(s.session.context);
 	const percent = $derived(fill ? contextPercent(fill.used_tokens, fill.window_tokens) : null);
 	const composerWord = $derived(composerState(s, ctrl.stopping));
@@ -227,6 +232,9 @@
 		<!-- Restart ends the harness; it relaunches on the next message, not at once (IMM-2641). -->
 		<p class="restarted-note" role="status" data-testid="restarted-note">{RESTARTED_NOTE}</p>
 	{/if}
+	{#if chatOnly}
+		<p class="chat-only-note" data-testid="composer-not-sent">{notSentNote(nameOf(s.session.created_by) ?? 'the owner')} Your messages go to the chat for everyone here; the agent does not receive them.</p>
+	{/if}
 	<Composer
 		action={compact && turnRunning && !ctrl.hasFollowContent ? stopButton : undefined}
 		inline
@@ -308,6 +316,12 @@
 
 	.error {
 		color: var(--red);
+	}
+
+	.chat-only-note {
+		margin: 0;
+		color: var(--ink-dim);
+		font-size: var(--text-s, 0.85rem);
 	}
 
 	.settings-note,

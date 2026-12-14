@@ -255,7 +255,7 @@ func (q *Queries) GetSessionByIdempotencyKey(ctx context.Context, arg GetSession
 const getSessionMessageByIdempotencyKey = `-- name: GetSessionMessageByIdempotencyKey :one
 SELECT session_id, n, prompt_id, prompt, sent_at, turn_id, completed_at, success, created_by,
        output_schema, structured_output, error, failure, reply, consumed_at, queued, temperature, fresh, attachments,
-       idempotency_key, request_hash, priority
+       idempotency_key, request_hash, priority, agent_delivery, agent_delivery_reason
 FROM session_messages
 WHERE session_id = $1
   AND idempotency_key = $2
@@ -295,6 +295,8 @@ func (q *Queries) GetSessionMessageByIdempotencyKey(ctx context.Context, arg Get
 		&i.IdempotencyKey,
 		&i.RequestHash,
 		&i.Priority,
+		&i.AgentDelivery,
+		&i.AgentDeliveryReason,
 	)
 	return i, err
 }

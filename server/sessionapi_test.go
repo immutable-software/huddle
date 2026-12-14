@@ -578,11 +578,24 @@ func (m *memConvDB) InsertSessionMessage(_ context.Context, a sqlc.InsertSession
 			}
 		}
 	}
-	m.messages[a.SessionID] = append(m.messages[a.SessionID], sqlc.SessionMessage{
+	for _, have := range m.messages[a.SessionID] {
+		if have.N == a.N {
+			// The primary key (session_id, n).
+			return 0, &pgconn.PgError{Code: "23505", ConstraintName: "session_messages_pkey"}
+		}
+	}
+	// As the query: a message not sent to the agent (IMM-3353) is stored
+	// settled, never queued.
+	row := sqlc.SessionMessage{
 		SessionID: a.SessionID, N: a.N, PromptID: a.PromptID, Prompt: a.Prompt, SentAt: a.SentAt, CreatedBy: a.CreatedBy,
-		OutputSchema: a.OutputSchema, Queued: true, Temperature: a.Temperature, Fresh: a.Fresh, Attachments: a.Attachments,
+		OutputSchema: a.OutputSchema, Queued: a.AgentDelivery == "", Temperature: a.Temperature, Fresh: a.Fresh, Attachments: a.Attachments,
 		IdempotencyKey: a.IdempotencyKey, RequestHash: a.RequestHash,
-	})
+		AgentDelivery: a.AgentDelivery, AgentDeliveryReason: a.AgentDeliveryReason,
+	}
+	if a.AgentDelivery != "" {
+		row.CompletedAt = a.SentAt
+	}
+	m.messages[a.SessionID] = append(m.messages[a.SessionID], row)
 	return 1, nil
 }
 

@@ -31,6 +31,8 @@
 	let me = $state<Me | null>(null);
 	const phone = $derived(narrow.current);
 	const railed = $derived(!phone && shell.collapsed);
+	// Home (/) caps its main pane at --session-max-width; the side menu takes the rest (IMM-3357).
+	const home = $derived(page.url.pathname === '/');
 	// The gear opens the Settings section (IMM-2941) for a global Admin, the only person it admits. Everyone else's
 	// settings are their own appearance, Account > Appearance, so the gear never leads to a page that refuses them.
 	const settingsHref = $derived(isGlobalAdmin(me) ? '/settings' : '/account/appearance');
@@ -144,7 +146,7 @@
 
 <ShellServices bind:me />
 
-<div class="shell" class:phone class:dragging data-pane={shell.pane} style:--left-w="{shell.paneWidth}px">
+<div class="shell" class:phone class:railed class:home class:dragging data-pane={shell.pane} style:--left-w="{shell.paneWidth}px">
 	<!-- svelte-ignore a11y_no_noninteractive_element_interactions, a11y_click_events_have_key_events -->
 	<aside class="left" aria-label={railed ? 'Sidebar (collapsed)' : (entry?.label ?? 'Sidebar')} data-testid="left-pane" hidden={phone && shell.pane !== 'left'} onclick={onLeftClick} onkeydown={onLeftKey}>
 		{#if railed}
@@ -213,6 +215,13 @@
 		display: grid;
 		grid-template-columns: var(--left-w) minmax(0, 1fr);
 		min-height: 100vh;
+	}
+
+	/* Home (IMM-3357): the main pane stops at --session-max-width and the left pane takes every pixel beyond it. The left
+	   track is minmax(chosen width, 1fr): the chosen width (the divider, 420px by default) is its least, so a narrow
+	   window gives the main pane what is left, down to nothing as before. Collapsed to the rail, the main pane is free. */
+	.shell.home:not(.phone):not(.railed) {
+		grid-template-columns: minmax(var(--left-w), 1fr) minmax(0, var(--session-max-width));
 	}
 
 	/* The left pane is pinned to the viewport while the page scrolls past it (IMM-2550): a column of its content, which
