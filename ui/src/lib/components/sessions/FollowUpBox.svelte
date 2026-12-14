@@ -141,7 +141,7 @@
 	<StopTurn {ctrl} {s} />
 {/snippet}
 {#snippet rowControls()}
-	<!-- IMM-3360, IMM-3377: beside the field, unfocused: the context ring, the agents count and the model (the image and the permission mode are in the chevron's panel). The composer folds them while the field has focus. -->
+	<!-- IMM-3360, IMM-3377: beside the field, unfocused: the context ring and the agents count (the model, image and permission mode are in the chevron's panel, owner 2026-12-14). The composer folds them while the field has focus. -->
 	<div class="row-tools" data-testid="composer-row-tools">
 		{#if oncontext}
 			<button type="button" class="ctx" data-testid="context-button" aria-haspopup="dialog" aria-expanded={contextOpen} onclick={(e) => oncontext(e.currentTarget)}>
@@ -155,7 +155,6 @@
 				><span>{agents}</span><span class="visually-hidden">{` ${agents === 1 ? 'agent' : 'agents'} running`}</span>
 			</button>
 		{/if}
-		{#if changeable}<div class="links" data-testid={reopenable(s) ? 'stopped-change' : 'session-links'}><ChangeModel {ctrl} {s} {meID} /></div>{/if}
 	</div>
 {/snippet}
 {#snippet chevronButton()}
