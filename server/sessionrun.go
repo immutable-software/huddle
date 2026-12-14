@@ -1528,7 +1528,8 @@ func (c *sessionRunner) launchSession(row sqlc.Session, p labPlan, first string,
 	// resume with no message of its own (IMM-2209, resumeQueued) only
 	// sends the queued ones.
 	var sent LabPrompt
-	if first != "" {
+	// A first message of attachments alone has no text (IMM-3344).
+	if first != "" || len(attachments) > 0 {
 		var k keyedSend
 		if resume != nil {
 			k = resume.key
