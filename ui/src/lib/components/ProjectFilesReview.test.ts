@@ -73,7 +73,7 @@ describe('the size check can be cancelled', () => {
 			return new Promise((r) => (finish = r));
 		});
 		await ready();
-		await fireEvent.click(screen.getByRole('button', { name: 'Download all as zip' }));
+		await fireEvent.click(screen.getByRole('button', { name: 'Download folder' }));
 		const d = await screen.findByRole('dialog');
 		expect(within(d).getByText('Checking the size…')).toBeTruthy();
 		await fireEvent.click(within(d).getByRole('button', { name: 'Close' }));
@@ -91,7 +91,7 @@ describe('the size check can be cancelled', () => {
 			return new Promise(() => {});
 		});
 		await ready();
-		await fireEvent.click(screen.getByRole('button', { name: 'Download all as zip' }));
+		await fireEvent.click(screen.getByRole('button', { name: 'Download folder' }));
 		await fireEvent.keyDown(await screen.findByRole('dialog'), { key: 'Escape' });
 		expect(screen.queryByRole('dialog')).toBeNull();
 		expect(signal?.aborted).toBe(true);
@@ -200,9 +200,10 @@ describe('names that are folders, and focus', () => {
 	it('focus returns to the opener when it is still there, else to the Files heading', async () => {
 		fetchMock.mockResolvedValue(res(204));
 		await ready();
-		const opener = screen.getByRole('button', { name: 'New folder' });
+		const opener = screen.getByRole('button', { name: 'New' });
 		opener.focus();
 		await fireEvent.click(opener);
+		await fireEvent.click(screen.getByRole('menuitem', { name: /New folder/ }));
 		await fireEvent.click(within(dialog()).getByRole('button', { name: 'Cancel' }));
 		expect(document.activeElement).toBe(opener);
 		listMock.mockResolvedValue(listing([entry('docs', 'dir')])); // the delete's reload: a.txt is gone, so the opener goes with it
@@ -216,9 +217,10 @@ describe('names that are folders, and focus', () => {
 
 	it('a detached opener sends focus to the Files heading', async () => {
 		await ready();
-		const opener = screen.getByRole('button', { name: 'New folder' });
+		const opener = screen.getByRole('button', { name: 'New' });
 		opener.focus();
 		await fireEvent.click(opener);
+		await fireEvent.click(screen.getByRole('menuitem', { name: /New folder/ }));
 		opener.remove();
 		await fireEvent.click(within(dialog()).getByRole('button', { name: 'Cancel' }));
 		expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Files' }));
@@ -230,9 +232,9 @@ describe('stale answers and the replace request', () => {
 		const pending: ((r: Response) => void)[] = [];
 		fetchMock.mockImplementation(() => new Promise((r) => pending.push(r)));
 		await ready();
-		await fireEvent.click(screen.getByRole('button', { name: 'Download all as zip' }));
+		await fireEvent.click(screen.getByRole('button', { name: 'Download folder' }));
 		await fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Close' }));
-		await fireEvent.click(screen.getByRole('button', { name: 'Download all as zip' }));
+		await fireEvent.click(screen.getByRole('button', { name: 'Download folder' }));
 		await screen.findByText('Checking the size…');
 		pending[0](res(200, { ...pre, files: 99 }));
 		await wait();

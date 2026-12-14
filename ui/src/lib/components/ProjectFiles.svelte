@@ -115,6 +115,8 @@
 
 	const uid = $props.id();
 	const volMenu = new MenuButton();
+	/** The + menu left of Upload (IMM-3351): New folder... and New file... (no editor yet). */
+	const newMenu = new MenuButton();
 	function pickVolume(name: string) {
 		volMenu.close(true);
 		chooseVolume(name);
@@ -522,8 +524,8 @@
 	</li>
 {/snippet}
 
-{#snippet glyph(d: string)}
-	<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false">{@html d}</svg>
+{#snippet glyph(d: string, size = 20)}
+	<svg viewBox="0 0 24 24" width={size} height={size} aria-hidden="true" focusable="false">{@html d}</svg>
 {/snippet}
 
 <div
@@ -591,8 +593,35 @@
 
 	{#if volumes !== null && volumes.length > 0 || (viewing === '' && view.kind === 'ready')}
 		<div class="toolbar" role="toolbar" aria-label="Manage files">
+			{#if viewing === '' && view.kind === 'ready'}
+			<div class="volwrap">
+				<button
+					type="button"
+					class="button"
+					bind:this={newMenu.trigger}
+					aria-haspopup="menu"
+					aria-expanded={newMenu.open}
+					aria-controls="{uid}-new"
+					aria-label="New"
+					title={readOnly ? `${READ_ONLY_WHY} New folder is not available.` : 'New'}
+					disabled={busy || readOnly}
+					onclick={(e) => newMenu.toggle('first', e.currentTarget)}
+					onkeydown={(e) => newMenu.onTriggerKey(e)}
+				>{@render glyph(FILE_ICONS.plus)}</button>
+				{#if newMenu.open}
+					<div bind:this={newMenu.menu} class="menu" id="{uid}-new" role="menu" tabindex="-1" aria-label="New" onkeydown={newMenu.onMenuKey}>
+						<button type="button" role="menuitem" onclick={() => { newMenu.close(true); openDialog({ kind: 'mkdir' }); }}>{@render glyph(FILE_ICONS.folderPlus, 18)}New folder...</button>
+						<button type="button" role="menuitem" disabled title="There is no editor yet, so a new file cannot be made here.">{@render glyph(FILE_ICONS.filePlus, 18)}New file...</button>
+					</div>
+				{/if}
+			</div>
+			<input bind:this={fileInput} type="file" multiple class="picker" tabindex="-1" aria-hidden="true" onchange={onPick} />
+			<button type="button" class="button primary" onclick={() => fileInput?.click()} disabled={busy || readOnly} title={readOnly ? `${READ_ONLY_WHY} Upload is not available.` : 'Upload'}>{@render glyph(FILE_ICONS.upload, 18)}<span class="txt">Upload</span></button>
+			{@const zipLabel = selected.length > 0 ? `Download ${selected.length} selected as zip` : 'Download folder'}
+			<button type="button" class="button" onclick={() => startZip()} disabled={busy} title={zipLabel}>{@render glyph(FILE_ICONS.download, 18)}<span class="txt">{zipLabel}</span></button>
+			{/if}
 			{#if volumes !== null && volumes.length > 0}
-				<div class="volwrap">
+				<div class="volwrap vol-end">
 					<button
 						type="button"
 						class="button"
@@ -603,7 +632,7 @@
 						aria-label="Volume: {current?.name ?? defaultName}"
 						onclick={(e) => volMenu.toggle('current', e.currentTarget)}
 						onkeydown={(e) => volMenu.onTriggerKey(e)}
-					>{current?.name ?? defaultName}</button>
+					>{@render glyph(FILE_ICONS.drive, 18)}<span class="vname">{current?.name ?? defaultName}</span></button>
 					{#if volMenu.open}
 						<div bind:this={volMenu.menu} class="menu" id="{uid}-volumes" role="menu" tabindex="-1" aria-label="Volumes" onkeydown={volMenu.onMenuKey}>
 							{#each volumes as v (v.name)}
@@ -612,18 +641,7 @@
 						</div>
 					{/if}
 				</div>
-				<button type="button" class="button" onclick={() => (infoOpen = true)} disabled={current === null} aria-haspopup="dialog">Info<span class="sr"> about the volume</span></button>
-			{/if}
-			{#if viewing === '' && view.kind === 'ready'}
-			<input bind:this={fileInput} type="file" multiple class="picker" tabindex="-1" aria-hidden="true" onchange={onPick} />
-			<button type="button" class="button primary" onclick={() => fileInput?.click()} disabled={busy || readOnly} title={readOnly ? `${READ_ONLY_WHY} Upload is not available.` : undefined}>Upload</button>
-			<button type="button" class="button" onclick={() => openDialog({ kind: 'mkdir' })} disabled={busy || readOnly} title={readOnly ? `${READ_ONLY_WHY} New folder is not available.` : undefined}>New folder</button>
-			<button type="button" class="button" onclick={() => startZip()} disabled={busy}>
-				{selected.length > 0 ? `Download ${selected.length} selected as zip` : dir === '' ? 'Download all as zip' : 'Download this folder as zip'}
-			</button>
-			{#if selectable.length > 0}
-				<label class="selectall"><input type="checkbox" checked={allSelected} onchange={toggleAll} />Select all</label>
-			{/if}
+				<button type="button" class="button" onclick={() => (infoOpen = true)} disabled={current === null} aria-haspopup="dialog" title="Info about the volume">{@render glyph(FILE_ICONS.info, 18)}<span class="txt">Info<span class="sr"> about the volume</span></span></button>
 			{/if}
 		</div>
 	{/if}
@@ -663,6 +681,10 @@
 		{/if}
 		{#if view.truncated}
 			<p role="status" class="calm">Only the first files are listed. Open a folder to see the rest.</p>
+		{/if}
+		{#if selectable.length > 0}
+			<!-- IMM-3351: Select all sits over the rows' checkbox column, with no visible text. -->
+			<div class="selecthead"><input type="checkbox" class="pick" aria-label="Select all" checked={allSelected} onchange={toggleAll} /></div>
 		{/if}
 		<ul class="entries" aria-label={dir === '' ? 'Files' : `Files in ${dir}`}>
 			{#if parentDir !== null}{@render upRow(parentDir)}{/if}
@@ -919,6 +941,22 @@
 		position: relative;
 	}
 
+	/* IMM-3351: the volume picker and Info sit at the far right of the toolbar row; their menu opens leftward. */
+	.volwrap.vol-end {
+		margin-left: auto;
+	}
+
+	.volwrap.vol-end .menu {
+		left: auto;
+		right: 0;
+	}
+
+	.toolbar .button {
+		display: inline-flex;
+		align-items: center;
+		gap: var(--space-xs, 0.25rem);
+	}
+
 	.menu {
 		position: absolute;
 		top: calc(100% + 0.25rem);
@@ -948,6 +986,15 @@
 		cursor: pointer;
 	}
 
+	.menu button {
+		gap: var(--space-xs, 0.25rem);
+	}
+
+	.menu button:disabled {
+		opacity: 0.6;
+		cursor: default;
+	}
+
 	.menu button[aria-checked='true'] {
 		font-weight: 600;
 	}
@@ -972,16 +1019,11 @@
 		display: none;
 	}
 
-	.selectall {
-		display: inline-flex;
+	.selecthead {
+		display: grid;
+		grid-template-columns: var(--row-h);
 		align-items: center;
-		gap: var(--space-xs, 0.25rem);
 		min-height: var(--control-h);
-	}
-
-	.selectall input {
-		width: 1rem;
-		height: 1rem;
 	}
 
 	.files.dragging .entries {
@@ -1074,6 +1116,18 @@
 	@container files (max-width: 600px) {
 		.meta {
 			display: none;
+		}
+	}
+
+	/* IMM-3351: a toolbar button's text hides on a narrow list; the glyph stays, and the name and title are still there. */
+	@container files (max-width: 640px) {
+		.toolbar .txt {
+			position: absolute;
+			width: 1px;
+			height: 1px;
+			overflow: hidden;
+			clip-path: inset(50%);
+			white-space: nowrap;
 		}
 	}
 

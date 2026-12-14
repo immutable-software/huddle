@@ -227,7 +227,8 @@ describe('drop target', () => {
 describe('new folder', () => {
 	async function open() {
 		const r = await ready({ path: 'docs' });
-		await fireEvent.click(screen.getByRole('button', { name: 'New folder' }));
+		await fireEvent.click(screen.getByRole('button', { name: 'New' }));
+		await fireEvent.click(screen.getByRole('menuitem', { name: /New folder/ }));
 		return { ...r, d: dialog() };
 	}
 
@@ -393,7 +394,7 @@ describe('zip download', () => {
 	it('with no selection at the root it asks for the whole project with "."', async () => {
 		fetchMock.mockResolvedValue(res(200, pre()));
 		await ready();
-		await fireEvent.click(screen.getByRole('button', { name: 'Download all as zip' }));
+		await fireEvent.click(screen.getByRole('button', { name: 'Download folder' }));
 		await screen.findByRole('link', { name: 'Download zip' });
 		expect(calls()).toEqual(['GET /api/v1/projects/p-1/files/zip/preflight?path=.']);
 	});
@@ -401,7 +402,7 @@ describe('zip download', () => {
 	it('with no selection in a folder it asks for that folder', async () => {
 		fetchMock.mockResolvedValue(res(200, pre()));
 		await ready({ path: 'docs' });
-		await fireEvent.click(screen.getByRole('button', { name: 'Download this folder as zip' }));
+		await fireEvent.click(screen.getByRole('button', { name: 'Download folder' }));
 		await screen.findByRole('link', { name: 'Download zip' });
 		expect(calls()).toEqual(['GET /api/v1/projects/p-1/files/zip/preflight?path=docs']);
 	});
@@ -409,7 +410,7 @@ describe('zip download', () => {
 	it('exceeded explains the cap and offers no download', async () => {
 		fetchMock.mockResolvedValue(res(200, pre({ exceeded: true, max_bytes: 536870912, max_entries: 10000 })));
 		await ready();
-		await fireEvent.click(screen.getByRole('button', { name: 'Download all as zip' }));
+		await fireEvent.click(screen.getByRole('button', { name: 'Download folder' }));
 		const alert = await within(dialog()).findByRole('alert');
 		expect(alert.textContent).toContain('too big');
 		expect(alert.textContent).toContain('512 MB');
@@ -420,7 +421,7 @@ describe('zip download', () => {
 	it('notes skipped links', async () => {
 		fetchMock.mockResolvedValue(res(200, pre({ skipped: 3 })));
 		await ready();
-		await fireEvent.click(screen.getByRole('button', { name: 'Download all as zip' }));
+		await fireEvent.click(screen.getByRole('button', { name: 'Download folder' }));
 		await waitFor(() => expect(within(dialog()).getByRole('status').textContent).toContain('3 links or special files will be left out'));
 	});
 
@@ -431,7 +432,7 @@ describe('zip download', () => {
 	])('a preflight %i is shown with no download link', async (status, text) => {
 		fetchMock.mockResolvedValue(res(status));
 		await ready();
-		await fireEvent.click(screen.getByRole('button', { name: 'Download all as zip' }));
+		await fireEvent.click(screen.getByRole('button', { name: 'Download folder' }));
 		expect((await within(dialog()).findByRole('alert')).textContent).toMatch(text);
 		expect(within(dialog()).queryByRole('link')).toBeNull();
 	});
@@ -441,7 +442,7 @@ describe('zip download', () => {
 		await fireEvent.click(screen.getByRole('checkbox', { name: 'Select all' }));
 		expect(screen.getByRole('button', { name: 'Download 2 selected as zip' })).toBeTruthy();
 		await fireEvent.click(screen.getByRole('checkbox', { name: 'Select all' }));
-		expect(screen.getByRole('button', { name: 'Download all as zip' })).toBeTruthy();
+		expect(screen.getByRole('button', { name: 'Download folder' })).toBeTruthy();
 	});
 
 	it('moving to another folder clears the selection', async () => {
@@ -449,7 +450,7 @@ describe('zip download', () => {
 		await fireEvent.click(screen.getByRole('checkbox', { name: 'Select a.txt' }));
 		expect(screen.getByRole('button', { name: 'Download 1 selected as zip' })).toBeTruthy();
 		await rerender({ path: 'docs' });
-		await waitFor(() => expect(screen.getByRole('button', { name: 'Download this folder as zip' })).toBeTruthy());
+		await waitFor(() => expect(screen.getByRole('button', { name: 'Download folder' })).toBeTruthy());
 	});
 
 	it('symlinks and other entries have no checkbox or actions', async () => {
@@ -463,9 +464,10 @@ describe('zip download', () => {
 describe('dialog accessibility', () => {
 	it('is modal and labelled, traps Tab in both directions, restores focus, and makes the page inert', async () => {
 		await ready();
-		const opener = screen.getByRole('button', { name: 'New folder' });
+		const opener = screen.getByRole('button', { name: 'New' });
 		opener.focus();
 		await fireEvent.click(opener);
+		await fireEvent.click(screen.getByRole('menuitem', { name: /New folder/ }));
 		const d = dialog();
 		expect(d.getAttribute('aria-modal')).toBe('true');
 		expect(within(d).getByRole('heading', { name: 'New folder' }).id).toBe(d.getAttribute('aria-labelledby'));
@@ -497,7 +499,7 @@ describe('the toolbar shows only on a loaded listing', () => {
 		await screen.findByRole('alert');
 		// The toolbar now also holds the volume button, so it can show; the listing's actions must not.
 		expect(screen.queryByRole('button', { name: 'Upload' })).toBeNull();
-		expect(screen.queryByRole('button', { name: 'New folder' })).toBeNull();
+		expect(screen.queryByRole('button', { name: 'New' })).toBeNull();
 		unmount();
 	});
 
@@ -506,5 +508,66 @@ describe('the toolbar shows only on a loaded listing', () => {
 		show();
 		await screen.findByText('No files yet.');
 		expect(screen.getByRole('button', { name: 'Upload' })).toBeTruthy();
+	});
+});
+
+// IMM-3351: the + button left of Upload opens a menu of New folder... and a disabled New file....
+describe('the + menu (IMM-3351)', () => {
+	it('sits left of Upload with the side menu\'s + glyph, and offers New folder... and a disabled New file...', async () => {
+		await ready();
+		const plus = screen.getByRole('button', { name: 'New' });
+		const upload = screen.getByRole('button', { name: 'Upload' });
+		expect(plus.compareDocumentPosition(upload) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+		expect(plus.querySelector('svg path')?.getAttribute('d')).toBe('M12 5v14M5 12h14');
+		expect(plus.getAttribute('aria-haspopup')).toBe('menu');
+		await fireEvent.click(plus);
+		const menu = screen.getByRole('menu', { name: 'New' });
+		const file = within(menu).getByRole('menuitem', { name: /New file/ }) as HTMLButtonElement;
+		expect(file.disabled).toBe(true);
+		expect(file.title).toMatch(/no editor/);
+		await fireEvent.click(within(menu).getByRole('menuitem', { name: /New folder/ }));
+		expect(dialog()).toBeTruthy();
+		expect(screen.queryByRole('menu', { name: 'New' })).toBeNull();
+	});
+});
+
+describe('Download folder (IMM-3351)', () => {
+	it('is named Download folder at the root and in a folder, with a download glyph, and counts a selection', async () => {
+		await ready();
+		const b = screen.getByRole('button', { name: 'Download folder' });
+		expect(b.querySelector('svg')).toBeTruthy();
+		expect(b.title).toBe('Download folder');
+		expect(screen.queryByRole('button', { name: /Download all as zip|Download this folder as zip/ })).toBeNull();
+		await fireEvent.click(screen.getByRole('checkbox', { name: 'Select all' }));
+		expect(screen.getByRole('button', { name: 'Download 2 selected as zip' })).toBeTruthy();
+	});
+});
+
+describe('toolbar glyphs (IMM-3351)', () => {
+	it('every toolbar button has a glyph before its text, a name and a title', async () => {
+		await ready();
+		await screen.findByRole('button', { name: /^Volume:/ });
+		const bar = screen.getByRole('toolbar', { name: 'Manage files' });
+		const buttons = within(bar).getAllByRole('button');
+		expect(buttons.length).toBeGreaterThanOrEqual(4);
+		for (const b of buttons) {
+			expect(b.firstElementChild?.tagName.toLowerCase(), b.outerHTML).toBe('svg');
+			expect(b.getAttribute('aria-label') || b.textContent?.trim(), b.outerHTML).toBeTruthy();
+			expect(b.title || b.getAttribute('aria-label'), b.outerHTML).toBeTruthy();
+		}
+		expect(within(bar).getByRole('button', { name: 'Upload' }).title).toBe('Upload');
+	});
+});
+
+describe('Select all placement (IMM-3351)', () => {
+	it('is a checkbox with no visible text, before the list and its row checkboxes, outside the toolbar', async () => {
+		await ready();
+		const all = screen.getByRole('checkbox', { name: 'Select all' });
+		expect(screen.queryByText('Select all')).toBeNull();
+		expect(all.closest('[role="toolbar"]')).toBeNull();
+		const list = screen.getByRole('list', { name: 'Files' });
+		expect(all.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+		expect(all.className).toContain('pick');
+		expect(all.parentElement?.className).toContain('selecthead');
 	});
 });
