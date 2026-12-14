@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
 	"k8s.io/client-go/kubernetes/fake"
 
 	"github.com/andrewmyhre/huddle/files/volumepods"
@@ -80,7 +81,7 @@ func TestVolumeBrokerObjectsAreRenderedOnlyWithTheFlag(t *testing.T) {
 		t.Error("app chart with the flag off renders per-volume objects")
 	}
 	app = helmWith(t, "huddle", "filesBroker.perVolumePods=true")
-	for _, s := range []string{"HUDDLE_FILES_VOLUME_POD_IMAGE", "name: huddle-files-volume", "huddle-go-files@sha256:set-by-pipeline"} {
+	for _, s := range []string{"HUDDLE_FILES_VOLUME_POD_MAX", `value: "4"`, "HUDDLE_FILES_VOLUME_POD_IMAGE", "name: huddle-files-volume", "huddle-go-files@sha256:set-by-pipeline"} {
 		if !strings.Contains(app, s) {
 			t.Errorf("app chart with the flag on lacks %q", s)
 		}
@@ -178,11 +179,28 @@ func TestVolumeBrokerPolicyRefusesMutants(t *testing.T) {
 		},
 		"priority class": func(p *corev1.Pod) { p.Spec.PriorityClassName = "system-node-critical" },
 		"no limits":      func(p *corev1.Pod) { p.Spec.Containers[0].Resources.Limits = nil },
+		"no ephemeral-storage limit": func(p *corev1.Pod) {
+			delete(p.Spec.Containers[0].Resources.Limits, corev1.ResourceEphemeralStorage)
+		},
+		"sysctl": func(p *corev1.Pod) {
+			p.Spec.SecurityContext.Sysctls = []corev1.Sysctl{{Name: "net.ipv4.ip_local_port_range", Value: "1024 65535"}}
+		},
+		"supplemental groups": func(p *corev1.Pod) { p.Spec.SecurityContext.SupplementalGroups = []int64{0} },
+		"subPath":             func(p *corev1.Pod) { p.Spec.Containers[0].VolumeMounts[0].SubPath = "other" },
+		"subPathExpr":         func(p *corev1.Pod) { p.Spec.Containers[0].VolumeMounts[0].SubPathExpr = "$(POD_NAME)" },
+		"emptyDir without a size limit": func(p *corev1.Pod) {
+			p.Spec.Volumes = append(p.Spec.Volumes, corev1.Volume{Name: "scratch", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}})
+		},
 	} {
 		pod := volumeBrokerPod(t, false, "")
 		mut(pod)
 		mustRefuse(t, name, p.eval(t, "CREATE", celAPIUser, pod, nil))
 	}
+	// An emptyDir is fine when it is bounded.
+	lim := resource.MustParse("16Mi")
+	bounded := volumeBrokerPod(t, false, "")
+	bounded.Spec.Volumes = append(bounded.Spec.Volumes, corev1.Volume{Name: "scratch", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{SizeLimit: &lim}}})
+	mustAllow(t, "emptyDir with a size limit", p.eval(t, "CREATE", celAPIUser, bounded, nil))
 	// And the read-only claim with a writable mount.
 	ro := volumeBrokerPod(t, true, "")
 	ro.Spec.Containers[0].VolumeMounts[0].ReadOnly = false
@@ -193,5 +211,31 @@ func TestVolumeBrokerPolicyRefusesMutants(t *testing.T) {
 func TestVolumeBrokerClaimIsTheExtraClaim(t *testing.T) {
 	if got, want := volumeBrokerPod(t, false, "").Spec.Volumes[0].PersistentVolumeClaim.ClaimName, kv.ExtraClaim(celProject, "data"); got != want {
 		t.Errorf("claim %q, want %q", got, want)
+	}
+}
+
+// Per-volume pods keep their bookkeeping in one API process: the chart refuses
+// more than one replica with the flag on, and still allows it with the flag off.
+func TestVolumeBrokerPodsNeedASingleAPIReplica(t *testing.T) {
+	run := func(sets ...string) (string, error) {
+		args := []string{"template", "huddle", "charts/huddle", "-f", "charts/huddle/values-dev.yaml", "-f", "-", "-n", devEnv.ns}
+		for _, s := range sets {
+			args = append(args, "--set", s)
+		}
+		cmd := exec.Command("helm", args...)
+		cmd.Stdin = strings.NewReader(deployFixtureValues())
+		var stderr bytes.Buffer
+		cmd.Stderr = &stderr
+		out, err := cmd.Output()
+		return string(out) + stderr.String(), err
+	}
+	if out, err := run("filesBroker.perVolumePods=true", "api.replicas=2"); err == nil || !strings.Contains(out, "single API replica") {
+		t.Errorf("two replicas with the flag on rendered (err %v): %s", err, out)
+	}
+	if out, err := run("filesBroker.perVolumePods=true", "api.replicas=1", "filesBroker.maxVolumePods=7"); err != nil || !strings.Contains(out, `HUDDLE_FILES_VOLUME_POD_MAX, value: "7"`) {
+		t.Errorf("one replica with the flag on: %v, max not rendered", err)
+	}
+	if out, err := run("filesBroker.perVolumePods=false", "api.replicas=2"); err != nil {
+		t.Errorf("two replicas with the flag off refused: %v %s", err, out)
 	}
 }

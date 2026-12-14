@@ -34,9 +34,9 @@ func (d *Dispatcher) pick(project string) (c *brokerclient.Client, key string, p
 }
 
 // after drops the pod on a transport failure and marks the answer.
-func (d *Dispatcher) after(ctx context.Context, key string, pod bool, err error) error {
+func (d *Dispatcher) after(ctx context.Context, c *brokerclient.Client, key string, pod bool, err error) error {
 	if pod && errors.Is(err, brokerclient.ErrUnavailable) && ctx.Err() == nil {
-		d.m.Drop(context.WithoutCancel(ctx), key)
+		d.m.Drop(context.WithoutCancel(ctx), key, c)
 	}
 	return err
 }
@@ -64,7 +64,7 @@ func (d *Dispatcher) List(ctx context.Context, project, path string) (*broker.Li
 		return nil, err
 	}
 	r, err := c.List(ctx, key, path)
-	return r, d.after(ctx, key, pod, err)
+	return r, d.after(ctx, c, key, pod, err)
 }
 
 func (d *Dispatcher) Stat(ctx context.Context, project, path string) (*broker.Entry, error) {
@@ -73,7 +73,7 @@ func (d *Dispatcher) Stat(ctx context.Context, project, path string) (*broker.En
 		return nil, err
 	}
 	r, err := c.Stat(ctx, key, path)
-	return r, d.after(ctx, key, pod, err)
+	return r, d.after(ctx, c, key, pod, err)
 }
 
 func (d *Dispatcher) Content(ctx context.Context, project, path string, opt brokerclient.ReadOptions) (*brokerclient.Content, error) {
@@ -82,7 +82,7 @@ func (d *Dispatcher) Content(ctx context.Context, project, path string, opt brok
 		return nil, err
 	}
 	r, err := c.Content(ctx, key, path, opt)
-	return d.wrap(r, key, pod), d.after(ctx, key, pod, err)
+	return d.wrap(r, key, pod), d.after(ctx, c, key, pod, err)
 }
 
 func (d *Dispatcher) Download(ctx context.Context, project, path string, opt brokerclient.ReadOptions) (*brokerclient.Content, error) {
@@ -91,7 +91,7 @@ func (d *Dispatcher) Download(ctx context.Context, project, path string, opt bro
 		return nil, err
 	}
 	r, err := c.Download(ctx, key, path, opt)
-	return d.wrap(r, key, pod), d.after(ctx, key, pod, err)
+	return d.wrap(r, key, pod), d.after(ctx, c, key, pod, err)
 }
 
 func (d *Dispatcher) Zip(ctx context.Context, project string, paths []string) (*brokerclient.Content, error) {
@@ -100,7 +100,7 @@ func (d *Dispatcher) Zip(ctx context.Context, project string, paths []string) (*
 		return nil, err
 	}
 	r, err := c.Zip(ctx, key, paths)
-	return d.wrap(r, key, pod), d.after(ctx, key, pod, err)
+	return d.wrap(r, key, pod), d.after(ctx, c, key, pod, err)
 }
 
 func (d *Dispatcher) ZipPreflight(ctx context.Context, project string, paths []string) (*broker.ZipPreflight, error) {
@@ -109,7 +109,7 @@ func (d *Dispatcher) ZipPreflight(ctx context.Context, project string, paths []s
 		return nil, err
 	}
 	r, err := c.ZipPreflight(ctx, key, paths)
-	return r, d.after(ctx, key, pod, err)
+	return r, d.after(ctx, c, key, pod, err)
 }
 
 func (d *Dispatcher) Upload(ctx context.Context, project, path string, body io.Reader, size int64, opt brokerclient.WriteOptions) (*broker.Entry, bool, error) {
@@ -118,7 +118,7 @@ func (d *Dispatcher) Upload(ctx context.Context, project, path string, body io.R
 		return nil, false, err
 	}
 	e, created, err := c.Upload(ctx, key, path, body, size, opt)
-	return e, created, d.after(ctx, key, pod, err)
+	return e, created, d.after(ctx, c, key, pod, err)
 }
 
 func (d *Dispatcher) Mkdir(ctx context.Context, project, path string, parents bool) (*broker.Entry, error) {
@@ -127,7 +127,7 @@ func (d *Dispatcher) Mkdir(ctx context.Context, project, path string, parents bo
 		return nil, err
 	}
 	r, err := c.Mkdir(ctx, key, path, parents)
-	return r, d.after(ctx, key, pod, err)
+	return r, d.after(ctx, c, key, pod, err)
 }
 
 func (d *Dispatcher) Move(ctx context.Context, project, from, to string, overwrite bool) error {
@@ -135,7 +135,7 @@ func (d *Dispatcher) Move(ctx context.Context, project, from, to string, overwri
 	if err != nil {
 		return err
 	}
-	return d.after(ctx, key, pod, c.Move(ctx, key, from, to, overwrite))
+	return d.after(ctx, c, key, pod, c.Move(ctx, key, from, to, overwrite))
 }
 
 func (d *Dispatcher) DeleteEntry(ctx context.Context, project, path string, recursive bool) error {
@@ -143,5 +143,5 @@ func (d *Dispatcher) DeleteEntry(ctx context.Context, project, path string, recu
 	if err != nil {
 		return err
 	}
-	return d.after(ctx, key, pod, c.DeleteEntry(ctx, key, path, recursive))
+	return d.after(ctx, c, key, pod, c.DeleteEntry(ctx, key, path, recursive))
 }

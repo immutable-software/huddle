@@ -19,6 +19,7 @@ import (
 	"github.com/andrewmyhre/huddle/egress"
 	"github.com/andrewmyhre/huddle/files/brokerclient"
 	"github.com/andrewmyhre/huddle/harness/runtime"
+	"github.com/andrewmyhre/huddle/harness/runtime/kube"
 	"github.com/andrewmyhre/huddle/integrations"
 	emailkind "github.com/andrewmyhre/huddle/integrations/email"
 	"github.com/andrewmyhre/huddle/integrations/github"
@@ -814,6 +815,9 @@ func (w *wiring) buildStores(d *deps, cd app.Deps, cfg settings.Config, box *sec
 	var fileClient server.ProjectFolders
 	d.volumePods, fileClient = newVolumePods(cfg, folders, log)
 	d.projectFiles, d.filesWrite = filesAPIs(fileClient, log)
+	if kd, ok := d.runtime.(*kube.Driver); ok && d.volumePods != nil {
+		kd.SetClaimReleaser(d.volumePods)
+	}
 	if d.volumePods != nil && d.filesVolumes != nil {
 		d.filesVolumes.WithPods(d.volumePods)
 	}

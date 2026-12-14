@@ -26,6 +26,8 @@ import (
 
 	"github.com/andrewmyhre/huddle/egress"
 	"github.com/andrewmyhre/huddle/harness/runtime"
+	"github.com/andrewmyhre/huddle/integrations"
+	"github.com/andrewmyhre/huddle/volumes"
 )
 
 const (
@@ -1794,5 +1796,57 @@ func TestFailedPodWithNoReasonReportsEvents(t *testing.T) {
 	err = wait(t, h)
 	if err == nil || strings.HasSuffix(err.Error(), "failed: ") || !strings.Contains(err.Error(), "FailedMount: MountVolume.SetUp failed") {
 		t.Errorf("exit = %v, want the pod's events in the reason", err)
+	}
+}
+
+// recReleaser records the claims a launch asked to release.
+type recReleaser struct {
+	project string
+	claims  []string
+	err     error
+}
+
+func (r *recReleaser) ReleaseClaims(_ context.Context, project string, claims []string) error {
+	r.project, r.claims = project, claims
+	return r.err
+}
+
+func TestStartReleasesBrokerPodsHoldingItsMountsFirst(t *testing.T) {
+	d, cs, _ := newDriver(t)
+	rel := &recReleaser{}
+	d.SetClaimReleaser(rel)
+	sp := spec()
+	sp.Mounts = []integrations.Mount{{Name: "data", ClaimName: volumes.ExtraClaim(project, "data"), Path: "/mnt/data"}}
+	if _, err := d.Start(context.Background(), launch, sp, dial()); err != nil {
+		t.Fatal(err)
+	}
+	if rel.project != project || len(rel.claims) != 1 || rel.claims[0] != volumes.ExtraClaim(project, "data") {
+		t.Errorf("released %q %v", rel.project, rel.claims)
+	}
+	// A launch with no mounts asks for nothing.
+	rel2 := &recReleaser{}
+	d.SetClaimReleaser(rel2)
+	if _, err := d.Start(context.Background(), "22222222-2222-4222-8222-222222222222", spec(), dial()); err != nil {
+		t.Fatal(err)
+	}
+	if rel2.claims != nil {
+		t.Errorf("a launch with no mounts released %v", rel2.claims)
+	}
+	_ = cs
+}
+
+func TestStartFailsWithTheReasonWhenTheReleaseFails(t *testing.T) {
+	d, cs, _ := newDriver(t)
+	d.SetClaimReleaser(&recReleaser{err: errors.New("did not stop in time")})
+	sp := spec()
+	sp.Mounts = []integrations.Mount{{Name: "data", ClaimName: volumes.ExtraClaim(project, "data"), Path: "/mnt/data"}}
+	_, err := d.Start(context.Background(), launch, sp, dial())
+	if err == nil || !strings.Contains(err.Error(), "did not stop in time") {
+		t.Fatalf("err = %v, want the release failure", err)
+	}
+	for _, a := range cs.Actions() {
+		if a.GetVerb() == "create" {
+			t.Errorf("created %s after a failed release", a.GetResource().Resource)
+		}
 	}
 }

@@ -155,7 +155,11 @@ filesBroker:
   # the shared export (any class, a real read-only mount) and reaps it when
   # idle. Needs the same flag on the huddle-platform chart first (it renders
   # the admission policy and the quota). docs/files-broker.md.
+  # Needs api.replicas 1: the chart refuses to render with more.
   perVolumePods: false
+  # At most this many broker pods alive at once (HUDDLE_FILES_VOLUME_POD_MAX).
+  # Set it equal to the huddle-platform chart's filesBroker.maxVolumePods.
+  maxVolumePods: 4
   storage: 1Ti          # a label: NFS enforces no quota
   # The PersistentVolume is rendered by charts/huddle-platform. Empty derives
   # <agentsNamespace>-files-root.

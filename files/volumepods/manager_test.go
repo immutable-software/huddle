@@ -3,6 +3,7 @@ package volumepods
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -11,6 +12,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/kubernetes/fake"
 	k8stesting "k8s.io/client-go/testing"
 
@@ -52,7 +54,7 @@ func newFixture(t *testing.T, mut func(*Config), objs ...runtime.Object) *fixtur
 	f := &fixture{kube: fake.NewClientset(objs...), clk: &clock{t: time.Unix(1_700_000_000, 0)}}
 	f.kube.PrependReactor("create", "pods", func(a k8stesting.Action) (bool, runtime.Object, error) {
 		p := a.(k8stesting.CreateAction).GetObject().(*corev1.Pod)
-		f.creates.Add(1)
+		p.UID = types.UID(fmt.Sprintf("uid-%d", f.creates.Add(1)))
 		if !f.stuck.Load() {
 			p.Status = corev1.PodStatus{Phase: corev1.PodRunning, PodIP: "10.1.2.3", Conditions: []corev1.PodCondition{{Type: corev1.PodReady, Status: corev1.ConditionTrue}}}
 		}
@@ -297,7 +299,8 @@ func TestReleaseAndDrop(t *testing.T) {
 	ctx := context.Background()
 	_ = f.m.Ensure(ctx, spec("a"))
 	_ = f.m.Ensure(ctx, spec("b"))
-	f.m.Drop(ctx, broker.VolumeKey(proj, "a"))
+	ca, _ := f.m.ClientFor(broker.VolumeKey(proj, "a"))
+	f.m.Drop(ctx, broker.VolumeKey(proj, "a"), ca)
 	if len(f.pods(t)) != 1 {
 		t.Errorf("Drop left %d pods", len(f.pods(t)))
 	}
@@ -328,5 +331,159 @@ func TestDispatcherSendsPodKeysToThePod(t *testing.T) {
 	}
 	if _, _, _, err := d.pick(KeyPrefix + broker.VolumeKey(proj, "gone")); !errors.Is(err, ErrStarting) {
 		t.Errorf("a pod key with no pod = %v, want ErrStarting", err)
+	}
+}
+
+// deleteOptions records the options of each pod delete.
+func (f *fixture) deleteOptions() (names []string, opts []metav1.DeleteOptions) {
+	for _, a := range f.kube.Actions() {
+		if d, ok := a.(k8stesting.DeleteActionImpl); ok && a.GetResource().Resource == "pods" {
+			names = append(names, d.GetName())
+			opts = append(opts, d.DeleteOptions)
+		}
+	}
+	return
+}
+
+func TestDropDeletesWithAUIDPreconditionAndOnlyForTheCurrentClient(t *testing.T) {
+	f := newFixture(t, nil)
+	ctx := context.Background()
+	if err := f.m.Ensure(ctx, spec("a")); err != nil {
+		t.Fatal(err)
+	}
+	key := broker.VolumeKey(proj, "a")
+	c, _ := f.m.ClientFor(key)
+	other, _ := brokerclient.New(brokerclient.Config{BaseURL: "http://127.0.0.1:1", Token: token})
+	f.m.Drop(ctx, key, other) // a stale client: nothing happens
+	if len(f.pods(t)) != 1 {
+		t.Fatal("a stale client's failure deleted the current pod")
+	}
+	f.m.Drop(ctx, key, c)
+	if len(f.pods(t)) != 0 {
+		t.Fatal("Drop left the pod")
+	}
+	_, opts := f.deleteOptions()
+	if len(opts) != 1 || opts[0].Preconditions == nil || opts[0].Preconditions.UID == nil || *opts[0].Preconditions.UID != "uid-1" {
+		t.Errorf("delete options = %+v, want a UID precondition uid-1", opts)
+	}
+}
+
+func TestDropLeavesAPodThatReplacedTheOne(t *testing.T) {
+	f := newFixture(t, nil)
+	ctx := context.Background()
+	if err := f.m.Ensure(ctx, spec("a")); err != nil {
+		t.Fatal(err)
+	}
+	key := broker.VolumeKey(proj, "a")
+	c, _ := f.m.ClientFor(key)
+	// The pod was replaced (new UID) while the cached client still points at the old one.
+	name := "fvol-" + proj + "-a"
+	p, _ := f.kube.CoreV1().Pods("agents").Get(ctx, name, metav1.GetOptions{})
+	p.UID = "replacement"
+	if _, err := f.kube.CoreV1().Pods("agents").Update(ctx, p, metav1.UpdateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	f.m.Drop(ctx, key, c)
+	if len(f.pods(t)) != 1 {
+		t.Fatal("Drop deleted the replacement pod")
+	}
+	if _, err := f.m.ClientFor(key); err == nil {
+		t.Error("the stale entry was kept")
+	}
+	// The next Ensure adopts the replacement and builds a client for it.
+	if err := f.m.Ensure(ctx, spec("a")); err != nil {
+		t.Fatal(err)
+	}
+	if c2, err := f.m.ClientFor(key); err != nil || c2 == c {
+		t.Errorf("client not rebuilt: %v", err)
+	}
+}
+
+func TestReleaseClaimsStopsOnlyThePodsHoldingThem(t *testing.T) {
+	f := newFixture(t, nil)
+	ctx := context.Background()
+	_ = f.m.Ensure(ctx, spec("a"))
+	_ = f.m.Ensure(ctx, spec("b"))
+	if err := f.m.ReleaseClaims(ctx, proj, nil); err != nil || len(f.pods(t)) != 2 {
+		t.Fatalf("no claims must release nothing: %v, %d pods", err, len(f.pods(t)))
+	}
+	if err := f.m.ReleaseClaims(ctx, proj, []string{kv.ExtraClaim(proj, "a")}); err != nil {
+		t.Fatal(err)
+	}
+	ps := f.pods(t)
+	if len(ps) != 1 || ps[0].Labels[VolumeLabel] != "b" {
+		t.Fatalf("pods left = %v", ps)
+	}
+	if _, err := f.m.ClientFor(broker.VolumeKey(proj, "a")); err == nil {
+		t.Error("a released volume still has a client")
+	}
+	// Another project's pod with the same volume name is not touched.
+	if err := f.m.ReleaseClaims(ctx, "11111111-1111-4111-8111-111111111111", []string{kv.ExtraClaim(proj, "b")}); err != nil || len(f.pods(t)) != 1 {
+		t.Errorf("another project's release removed a pod: %v", err)
+	}
+}
+
+func TestReleaseClaimsWaitsForTheDeletionAndFailsWhenItDoesNot(t *testing.T) {
+	f := newFixture(t, func(c *Config) { c.ReleaseWait = 40 * time.Millisecond })
+	ctx := context.Background()
+	_ = f.m.Ensure(ctx, spec("a"))
+	// A pod that lingers (finalizer): the delete is accepted and the pod stays.
+	f.kube.PrependReactor("delete", "pods", func(k8stesting.Action) (bool, runtime.Object, error) { return true, nil, nil })
+	err := f.m.ReleaseClaims(ctx, proj, []string{kv.ExtraClaim(proj, "a")})
+	var pe *Error
+	if !errors.As(err, &pe) || !errors.Is(err, ErrStarting) || pe.Reason == "" {
+		t.Fatalf("err = %v, want an ErrStarting with a reason", err)
+	}
+}
+
+func TestAdoptionReplacesAPodThatIsNotWhatWouldBeCreated(t *testing.T) {
+	name := "fvol-" + proj + "-a"
+	for label, mut := range map[string]func(*corev1.Pod){
+		"image": func(p *corev1.Pod) {
+			p.Spec.Containers[0].Image = "evil.example/x@sha256:" + "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+		},
+		"label":   func(p *corev1.Pod) { p.Labels[ProjectLabel] = "11111111-1111-4111-8111-111111111111" },
+		"node":    func(p *corev1.Pod) { p.Spec.Affinity = nil },
+		"claim":   func(p *corev1.Pod) { p.Spec.Volumes[0].PersistentVolumeClaim.ClaimName = "other" },
+		"nolabel": func(p *corev1.Pod) { delete(p.Labels, ComponentLabel) },
+	} {
+		t.Run(label, func(t *testing.T) {
+			f := newFixture(t, nil)
+			s := spec("a")
+			s.AccessModes = []string{"ReadWriteOnce"}
+			s.PinnedNodes = []string{"n1"}
+			p := f.m.Pod(s, "n1")
+			mut(p)
+			p.Status = corev1.PodStatus{Phase: corev1.PodRunning, PodIP: "10.9.9.9", Conditions: []corev1.PodCondition{{Type: corev1.PodReady, Status: corev1.ConditionTrue}}}
+			if _, err := f.kube.CoreV1().Pods("agents").Create(context.Background(), p, metav1.CreateOptions{}); err != nil {
+				t.Fatal(err)
+			}
+			err := f.m.Ensure(context.Background(), s)
+			if !errors.Is(err, ErrStarting) {
+				t.Fatalf("err = %v, want ErrStarting (being replaced)", err)
+			}
+			if got, _ := f.kube.CoreV1().Pods("agents").Get(context.Background(), name, metav1.GetOptions{}); got != nil && got.Status.PodIP == "10.9.9.9" {
+				t.Fatal("the foreign pod was adopted")
+			}
+			if err := f.m.Ensure(context.Background(), s); err != nil {
+				t.Fatalf("after the replacement: %v", err)
+			}
+		})
+	}
+}
+
+func TestAdoptionKeepsAMatchingPod(t *testing.T) {
+	f := newFixture(t, nil)
+	s := spec("a")
+	p := f.m.Pod(s, "")
+	p.Status = corev1.PodStatus{Phase: corev1.PodRunning, PodIP: "10.9.9.9", Conditions: []corev1.PodCondition{{Type: corev1.PodReady, Status: corev1.ConditionTrue}}}
+	if _, err := f.kube.CoreV1().Pods("agents").Create(context.Background(), p, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.m.Ensure(context.Background(), s); err != nil {
+		t.Fatal(err)
+	}
+	if n, _ := f.deleteOptions(); len(n) != 0 {
+		t.Errorf("a matching pod was deleted: %v", n)
 	}
 }

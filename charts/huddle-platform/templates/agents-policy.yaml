@@ -1124,16 +1124,17 @@ spec:
     - expression: |-
         has(object.spec.volumes) &&
         object.spec.volumes.all(v,
-          has(v.emptyDir) ||
+          (has(v.emptyDir) && has(v.emptyDir.sizeLimit)) ||
           (has(v.persistentVolumeClaim) && v.persistentVolumeClaim.claimName == variables.claim)) &&
         size(object.spec.volumes.filter(v, has(v.persistentVolumeClaim))) == 1 &&
         object.spec.containers.all(c,
           has(c.volumeMounts) &&
+          c.volumeMounts.all(m, (!has(m.subPath) || m.subPath == '') && (!has(m.subPathExpr) || m.subPathExpr == '')) &&
           c.volumeMounts.all(m, m.mountPath == '/data/' + variables.claim || object.spec.volumes.exists(v, v.name == m.name && has(v.emptyDir))) &&
           c.volumeMounts.all(m, !object.spec.volumes.exists(v, v.name == m.name && has(v.persistentVolumeClaim)) ||
             (m.mountPath == '/data/' + variables.claim &&
              (has(m.readOnly) && m.readOnly) == object.spec.volumes.exists(v, v.name == m.name && has(v.persistentVolumeClaim) && has(v.persistentVolumeClaim.readOnly) && v.persistentVolumeClaim.readOnly))))
-      message: a volume broker pod may mount only the claim project-<project>-vol-<volume> named by its labels, at /data/<claim>, read-only exactly when its claim source is, plus emptyDirs
+      message: a volume broker pod may mount only the claim project-<project>-vol-<volume> named by its labels, at /data/<claim>, read-only exactly when its claim source is, plus emptyDirs that have a sizeLimit, never through a subPath
       reason: Forbidden
     - expression: |-
         has(object.spec.securityContext) &&
@@ -1141,12 +1142,14 @@ spec:
         (!has(object.spec.securityContext.runAsUser) || object.spec.securityContext.runAsUser != 0) &&
         has(object.spec.securityContext.seccompProfile) &&
         object.spec.securityContext.seccompProfile.type == 'RuntimeDefault' &&
+        (!has(object.spec.securityContext.sysctls) || size(object.spec.securityContext.sysctls) == 0) &&
+        (!has(object.spec.securityContext.supplementalGroups) || size(object.spec.securityContext.supplementalGroups) == 0) &&
         has(object.spec.automountServiceAccountToken) && object.spec.automountServiceAccountToken == false &&
         (!has(object.spec.serviceAccountName) || object.spec.serviceAccountName == 'default') &&
         (!has(object.spec.hostNetwork) || object.spec.hostNetwork == false) &&
         (!has(object.spec.hostPID) || object.spec.hostPID == false) &&
         (!has(object.spec.hostIPC) || object.spec.hostIPC == false)
-      message: a volume broker pod must run non-root with seccomp RuntimeDefault, no ServiceAccount token, the default ServiceAccount and no host namespace
+      message: a volume broker pod must run non-root with seccomp RuntimeDefault, no ServiceAccount token, the default ServiceAccount, no host namespace, no sysctls and no supplemental groups
       reason: Forbidden
     - expression: |-
         object.spec.containers.all(c,
@@ -1161,8 +1164,8 @@ spec:
           'ALL' in c.securityContext.capabilities.drop &&
           (!has(c.securityContext.capabilities.add) || size(c.securityContext.capabilities.add) == 0) &&
           has(c.resources) && has(c.resources.limits) &&
-          'cpu' in c.resources.limits && 'memory' in c.resources.limits)
-      message: the volume broker container must be unprivileged, without privilege escalation, with a read-only root filesystem, all capabilities dropped, and cpu and memory limits
+          'cpu' in c.resources.limits && 'memory' in c.resources.limits && 'ephemeral-storage' in c.resources.limits)
+      message: the volume broker container must be unprivileged, without privilege escalation, with a read-only root filesystem, all capabilities dropped, and cpu, memory and ephemeral-storage limits
       reason: Forbidden
     - expression: |-
         object.spec.containers.all(c,

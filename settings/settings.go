@@ -299,6 +299,11 @@ const (
 	// nfs volumes browsable. Needs the files broker URL and token, and the
 	// agents namespace. Environment HUDDLE_FILES_VOLUME_POD_IMAGE.
 	FilesVolumePodImageKey = "files_volume_pod_image"
+	// FilesVolumePodMaxKey caps the per-volume broker pods alive at once
+	// (IMM-3320); it must equal the platform chart's filesBroker.maxVolumePods,
+	// which sizes the agents quota. Empty or 0 is the built-in 4. Environment
+	// HUDDLE_FILES_VOLUME_POD_MAX.
+	FilesVolumePodMaxKey = "files_volume_pod_max"
 	// MCPOAuthCallbackURLKey is the absolute public url of the MCP OAuth
 	// callback, https://<host>/api/v1/mcp/oauth/callback (IMM-2674): where
 	// an MCP server's authorization server sends the browser back. Empty
@@ -348,7 +353,7 @@ var AppKeys = []string{
 	KubeHubNamespaceKey, KubeHubPodLabelsKey, KubeHubPortKey, KubeEnvKey, KubeMemoryRequestKey, KubePreferredNodesKey, HubListenAddrKey, HubAdvertiseAddrKey,
 	KubeProviderEgressKey, KubePrivateProviderEgressKey, KubeAPIServerEgressKey, KubeEgressFloorCIDRsKey, KubeStartDeadlineKey, KubeLaunchEgressKey,
 	KubeEgressDiscoveryKey, LabClaudeImageKey, LabClaudeCommandKey, PermissionTimeoutKey, SessionsChildRetentionKey, AttachmentOriginsKey,
-	AttachmentPrivateCIDRsKey, ProviderPrivateCIDRsKey, OrgProviderPrivateCIDRsKey, FilesBrokerURLKey, FilesTokenKey, FilesVolumePodImageKey, EgressProxyURLKey, EgressProxyKeyKey,
+	AttachmentPrivateCIDRsKey, ProviderPrivateCIDRsKey, OrgProviderPrivateCIDRsKey, FilesBrokerURLKey, FilesTokenKey, FilesVolumePodImageKey, FilesVolumePodMaxKey, EgressProxyURLKey, EgressProxyKeyKey,
 	MCPOAuthCallbackURLKey, PersonalOrgBackfillKey,
 	PublicURLKey, InviteEmailFromKey, SESRegionKey, SESAccessKeyIDKey, SESSecretAccessKeyKey,
 	SessionsReposRetentionKey,
@@ -548,6 +553,8 @@ type Config struct {
 	// FilesVolumePodImage is the image of per-volume broker pods; empty
 	// switches them off.
 	FilesVolumePodImage string
+	// FilesVolumePodMax caps live per-volume broker pods; 0 is the default.
+	FilesVolumePodMax int
 }
 
 // Default returns the default configuration.
@@ -643,6 +650,9 @@ func (st *Set) Declare(i *app.Installer) error {
 		return err
 	}
 	if err := i.String(FilesVolumePodImageKey, d.FilesVolumePodImage, "files broker image (repository@sha256:digest) for the per-volume broker pods the API starts to browse volumes that are not on the shared export; empty browses nfs volumes only"); err != nil {
+		return err
+	}
+	if err := i.String(FilesVolumePodMaxKey, strconv.Itoa(d.FilesVolumePodMax), "most per-volume broker pods alive at once; equal to the platform chart's filesBroker.maxVolumePods; empty or 0 is 4"); err != nil {
 		return err
 	}
 	if err := i.String(EgressProxyURLKey, d.EgressProxyURL, "address of the provider egress proxy (http://host:port); the API sends every provider request through it; empty dials providers directly"); err != nil {
@@ -766,6 +776,11 @@ func (st *Set) Load() (Config, error) {
 	if raw := s.String(KubeHubPortKey); raw != "" {
 		if cfg.KubeHubPort, err = strconv.Atoi(raw); err != nil {
 			return Config{}, fmt.Errorf("load config: %s %q is not a number", Env(KubeHubPortKey), raw)
+		}
+	}
+	if raw := strings.TrimSpace(s.String(FilesVolumePodMaxKey)); raw != "" {
+		if cfg.FilesVolumePodMax, err = strconv.Atoi(raw); err != nil || cfg.FilesVolumePodMax < 0 {
+			return Config{}, fmt.Errorf("load config: %s %q is not a whole number", Env(FilesVolumePodMaxKey), raw)
 		}
 	}
 	return cfg, cfg.validate()

@@ -28,7 +28,7 @@ func newVolumePods(cfg settings.Config, folders server.ProjectFolders, log *zap.
 		log.Warn("per-volume broker pods are off: no cluster client", zap.Error(err))
 		return nil, folders
 	}
-	m, err := volumepods.New(client, volumepods.Config{Namespace: cfg.AgentsNamespace, Image: cfg.FilesVolumePodImage, Token: cfg.FilesToken})
+	m, err := volumepods.New(client, volumepods.Config{Namespace: cfg.AgentsNamespace, Image: cfg.FilesVolumePodImage, Token: cfg.FilesToken, MaxPods: cfg.FilesVolumePodMax})
 	if err != nil {
 		log.Warn("per-volume broker pods are off", zap.Error(err))
 		return nil, folders
