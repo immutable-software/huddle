@@ -71,6 +71,7 @@ type UserStore interface {
 type User struct {
 	Subject string `json:"subject" doc:"The OIDC subject asked for."`
 	Name    string `json:"name" doc:"Display name from the user's last sign-in, at most 200 characters. Empty if the IdP gave none."`
+	Avatar  string `json:"avatar,omitempty" doc:"URL of the user's picture from the last sign-in. Visible to any signed-in user, like the name; left out when the IdP gave none."`
 	Email   string `json:"email,omitempty" doc:"Verified email from the last sign-in. Only for a global Admin, an Organization Admin of an organization the user is bound in (or in one of its projects), or the user themselves; left out otherwise, and when there is none."`
 }
 
@@ -141,7 +142,7 @@ func (u *UserAPI) List(ctx context.Context, in *ListUsersInput) (*ListUsersOutpu
 		if !ok {
 			continue
 		}
-		user := User{Subject: r.Subject, Name: r.Name}
+		user := User{Subject: r.Subject, Name: r.Name, Avatar: r.Picture}
 		if r.Email != "" && v.visible(sub) {
 			user.Email = r.Email
 		}
