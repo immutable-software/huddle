@@ -16,7 +16,8 @@
 	import { userDirectory } from '$lib/userDirectory.svelte';
 	import PermissionModeControl from './PermissionModeControl.svelte';
 	import { hasRunStatus } from '$lib/projectSessions';
-	import { cannotRunModel, composerState, contextPercent, composerPlaceholder, notSentNote, reopenable, launchChangeable, restarted, RESTARTED_NOTE, restartable, runningTurnID, type Conv } from './sessionState';
+	import { tick } from 'svelte';
+	import { sessionImage, imageLinkLabel, runningAgents, cannotRunModel, composerState, contextPercent, composerPlaceholder, notSentNote, reopenable, launchChangeable, restarted, RESTARTED_NOTE, restartable, runningTurnID, type Conv } from './sessionState';
 
 	/**
 	 * The comms area under an open session's stream (IMM-2399): one line (IMM-2586) of status text and Stop on the
@@ -34,7 +35,6 @@
 		contextOpen = false,
 		oncontext,
 		height = $bindable(0),
-		optionsOpen = $bindable(false),
 		people,
 		meID,
 		goal,
@@ -64,8 +64,6 @@
 		oncontext?: (opener: HTMLElement) => void;
 		/** The sticky area's measured height in px (IMM-2491), so the jump button floats just above it; 0 until measured. */
 		height?: number;
-		/** Whether the composer's options panel is open (IMM-2781): bindable so the thread can read it. */
-		optionsOpen?: boolean;
 		/** The session's people (IMM-2608): the @ in the field suggests them and the project's other members. Left out, no suggestions. */
 		people?: ParticipantsController;
 		meID?: string;
@@ -99,9 +97,21 @@
 	const composerWord = $derived(composerState(s, ctrl.stopping));
 	const changeable = $derived(s.session.status !== 'failed' && launchChangeable(s));
 	const composerShown = $derived(!(s.session.status === 'failed' || s.session.single_reply || reopenable(s)));
-	// On a phone the model, mode and context ring sit beside the field (IMM-3314), so the options panel leaves them out.
-	const rowShown = $derived(compact && composerShown);
+	// IMM-3360, phone and desktop alike: the context ring, image and model sit beside the field and the details panel is the chevron's.
+	const rowShown = $derived(composerShown);
 	let toolsOpen = $state(false);
+	let detailsOpen = $state(false);
+	let chevron: HTMLButtonElement | undefined = $state();
+	const uid = $props.id();
+	const detailsId = `${uid}-details`;
+	const imageFull = $derived(sessionImage(s.session, (id) => ctrl.imageOf(id)).name);
+	const agents = $derived(runningAgents(s.view));
+	function detailsKey(e: KeyboardEvent) {
+		if (e.key !== 'Escape' || !detailsOpen) return;
+		e.stopPropagation();
+		detailsOpen = false;
+		void tick().then(() => chevron?.focus());
+	}
 
 	// Measured, not assumed: Cancel, an error line or a taller box all change it (IMM-2491 review).
 	let box: HTMLElement | undefined = $state();
@@ -120,9 +130,21 @@
 	<StopTurn {ctrl} {s} />
 {/snippet}
 {#snippet rowControls()}
-	<!-- IMM-3314: beside the field on a phone, unfocused: the model, the permission mode and the context ring. The composer folds them while the field has focus. -->
+	<!-- IMM-3360: beside the field, unfocused: the context ring, the image, the model and the permission mode. The composer folds them while the field has focus. -->
 	<div class="row-tools" data-testid="composer-row-tools">
-		{#if changeable}<ChangeModel {ctrl} {s} {meID} />{/if}
+		{#if oncontext}
+			<button type="button" class="ctx" data-testid="context-button" aria-haspopup="dialog" aria-expanded={contextOpen} onclick={(e) => oncontext(e.currentTarget)}>
+				<span class="visually-hidden">Context used{s.session.compacting ? ', compacting' : ''}: </span>
+				<span class="donut" style:--ring="{Math.round((percent ?? 0) * 3.6)}deg" aria-hidden="true"><span>{percent === null ? '-' : `${percent}%`}</span></span>
+			</button>
+		{/if}
+		{#if onagents}
+			<button type="button" class="agents" data-testid="agents-running" title="Agents running: show the agents" aria-haspopup="dialog" aria-expanded={agentsOpen} onclick={(e) => onagents(e.currentTarget)}>
+				<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="9" cy="8" r="3.2" /><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6" /><path d="M16 5.2a3 3 0 0 1 0 5.6M18 14.4c1.8.9 3 2.9 3 5.6" /></svg
+				><span>{agents}</span><span class="visually-hidden">{` ${agents === 1 ? 'agent' : 'agents'} running`}</span>
+			</button>
+		{/if}
+		{#if changeable}<div class="links" data-testid={reopenable(s) ? 'stopped-change' : 'session-links'}><ChangeImage {ctrl} {s} /><ChangeModel {ctrl} {s} {meID} /></div>{/if}
 		<PermissionModeControl
 			mode={s.session.permission_mode}
 			locked={s.session.permission_mode_locked ?? false}
@@ -130,12 +152,43 @@
 			title={s.session.title}
 			toggle={hasRunStatus(s.session.status)}
 			onset={ctrl.setPermissionMode} />
-		{#if oncontext}
-			<button type="button" class="ctx" data-testid="context-button" aria-haspopup="dialog" aria-expanded={contextOpen} onclick={(e) => oncontext(e.currentTarget)}>
-				<span class="visually-hidden">Context used{s.session.compacting ? ', compacting' : ''}: </span>
-				<span class="donut" style:--ring="{Math.round((percent ?? 0) * 3.6)}deg" aria-hidden="true"><span>{percent === null ? '-' : `${percent}%`}</span></span>
-			</button>
-		{/if}
+	</div>
+{/snippet}
+{#snippet chevronButton()}
+	<button
+		type="button"
+		class="chevron"
+		data-testid="composer-details-toggle"
+		aria-label="Session details"
+		aria-expanded={detailsOpen}
+		aria-controls={detailsId}
+		bind:this={chevron}
+		onclick={() => (detailsOpen = !detailsOpen)}
+	>
+		<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false" class:flip={detailsOpen}><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="m6 9 6 6 6-6" /></svg>
+	</button>
+{/snippet}
+{#snippet details()}
+	<!-- The chevron's panel (IMM-3360), under a divider: the image and the profile or model, the status word, goal, filters and agents, then Restart and Stop. It replaces the gear's panel. -->
+	<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+	<div class="details" id={detailsId} role="region" aria-label="Session details" data-testid="composer-details" onkeydown={detailsKey}>
+		{#if composerWord}<p class="tool-state" data-testid="composer-state">{composerWord}</p>{/if}
+		<dl class="facts">
+			<dt>image</dt><dd data-testid="details-image">{imageLinkLabel(imageFull)}</dd>
+			<dt>profile</dt><dd data-testid="details-model">{s.session.model}</dd>
+		</dl>
+		<div class="tool-row">
+			{@render goal?.()}
+			{#if onfilters}
+				<button type="button" class="tool" aria-label={filtersFailed ? 'Filters (your display settings could not be loaded)' : 'Filters'} aria-haspopup="dialog" aria-expanded={filtersOpen} onclick={(e) => onfilters(e.currentTarget)}
+					>Filters{#if filtersFailed}<span data-testid="filters-failed"> !</span>{/if}</button
+				>
+			{/if}
+		</div>
+		<div class="tool-row actions">
+			<RestartSession {ctrl} {s} />
+			{#if turnRunning}<StopTurn {ctrl} {s} />{/if}
+		</div>
 	</div>
 {/snippet}
 {#snippet tools()}
@@ -179,7 +232,7 @@
 	</div>
 {/snippet}
 <div class="follow" bind:this={box} class:compact>
-	{#if !compact}
+	{#if !compact && !rowShown}
 	<StatusRow {ctrl} {s} {filtersOpen} {filtersFailed} {onfilters} {agentsOpen} {onagents} {contextOpen} {oncontext} {goal}>
 		{#snippet lead()}
 			{#if turnRunning}<StopTurn {ctrl} {s} />{/if}
@@ -236,7 +289,7 @@
 		<p class="chat-only-note" data-testid="composer-not-sent">{notSentNote(nameOf(s.session.created_by) ?? 'the owner')} Your messages go to the chat for everyone here; the agent does not receive them.</p>
 	{/if}
 	<Composer
-		action={compact && turnRunning && !ctrl.hasFollowContent ? stopButton : undefined}
+		action={rowShown && turnRunning && !ctrl.hasFollowContent ? stopButton : undefined}
 		inline
 		label="Follow-up"
 		bind:value={ctrl.followUp}
@@ -249,35 +302,16 @@
 		actionLabel={ctrl.sending ? 'Sending…' : 'Send'}
 		onaction={ctrl.sendFollowUp}
 		actionDisabled={!ctrl.canFollowUp}
-		showOptions={ctrl.followOpen || compact}
+		showOptions={false}
 		controls={rowShown ? rowControls : undefined}
+		trailing={rowShown ? chevronButton : undefined}
 		mentionCandidates={candidates}
 		mentionError={people?.membersError ? "Couldn't load project members" : ''}
 		bind:mentioned={ctrl.followMentions}
 		onmentionopen={people ? () => people.ensureMembers() : undefined}
-		bind:optionsOpen
-		optionsInvalid={!!(ctrl.followOptionErrors.temperature || ctrl.followOptionErrors.output_schema)}
-	>
-		{#snippet options()}
-			{#if compact}{@render tools()}{/if}
-			{#if ctrl.followOpen}
-			<div class="optbody">
-				<label class="field">
-					<span>Temperature (optional)</span>
-					<input type="text" inputmode="decimal" bind:value={ctrl.followTemperature} disabled={!!ctrl.followTemperatureRefusal} placeholder="Provider default" aria-label="Temperature" aria-invalid={ctrl.followOptionErrors.temperature ? 'true' : undefined} />
-					{#if ctrl.followOptionErrors.temperature}<small class="error" role="alert">{ctrl.followOptionErrors.temperature}</small>{/if}
-					{#if ctrl.followTemperatureRefusal}<small class="dim" data-testid="temperature-refusal">{ctrl.followTemperatureRefusal}</small>{:else}<small class="dim">0 to 2 on Ollama and OpenAI-compatible providers. Leave empty for the provider's default.</small>{/if}
-				</label>
-				<label class="field">
-					<span>Output schema (optional)</span>
-					<textarea bind:value={ctrl.followSchema} rows="5" spellcheck="false" placeholder={'{"type": "object", "properties": {}}'} aria-label="Output schema" aria-invalid={ctrl.followOptionErrors.output_schema ? 'true' : undefined}></textarea>
-					{#if ctrl.followOptionErrors.output_schema}<small class="error" role="alert">{ctrl.followOptionErrors.output_schema}</small>{/if}
-					<small class="dim">A JSON Schema object the reply must match. Leave empty for an ordinary reply.</small>
-				</label>
-			</div>
-			{/if}
-		{/snippet}
-	</Composer>
+	/>
+	{#if rowShown && detailsOpen}{@render details()}{/if}
+
 	{/if}
 	{#if compact && !composerShown}
 		<!-- Nothing to type into (stopped, failed, one reply), so the controls have no composer to fold into: one button opens them here. -->
@@ -290,30 +324,6 @@
 </div>
 
 <style>
-	.field {
-		display: grid;
-		gap: 0.25rem;
-		font-size: 0.9rem;
-	}
-
-	.field > span {
-		font-weight: 600;
-	}
-
-	input,
-	textarea {
-		font: inherit;
-		color: inherit;
-		width: 100%;
-		resize: vertical;
-		box-sizing: border-box;
-	}
-
-	.dim {
-		color: var(--ink-dim);
-		font-size: var(--text-s, 0.85rem);
-	}
-
 	.error {
 		color: var(--red);
 	}
@@ -455,17 +465,70 @@
 		cursor: pointer;
 	}
 
-	.optbody {
+	/* IMM-3360: the chevron at the row's far right, and the panel it opens under a divider. */
+	.agents {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.25rem;
+		min-height: var(--control-h, 1.75rem);
+		padding: 0 0.3rem;
+		font: inherit;
+		border: none;
+		background: transparent;
+		color: var(--ink-dim);
+		cursor: pointer;
+	}
+
+	.chevron {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		min-width: var(--control-h, 1.75rem);
+		min-height: var(--control-h, 1.75rem);
+		padding: 0;
+		border: none;
+		border-radius: 0.35rem;
+		background: transparent;
+		color: var(--ink-dim);
+		cursor: pointer;
+	}
+
+	.chevron:hover,
+	.chevron[aria-expanded='true'] {
+		color: inherit;
+		background: color-mix(in srgb, currentColor 10%, transparent);
+	}
+
+	.chevron svg.flip {
+		transform: rotate(180deg);
+	}
+
+	.details {
 		display: grid;
-		gap: 0.75rem;
+		gap: 0.5rem;
+		padding-top: 0.5rem;
+		border-top: 1px solid var(--divider);
 	}
 
-	small {
-		font-size: var(--text-s, 0.85rem);
+	.facts {
+		display: grid;
+		grid-template-columns: auto 1fr;
+		gap: 0.15rem 0.75rem;
+		margin: 0;
 	}
 
-	input[inputmode="decimal"] {
-		max-width: 12rem;
+	.facts dt {
+		color: var(--ink-dim);
+	}
+
+	.facts dd {
+		margin: 0;
+		min-width: 0;
+		overflow-wrap: anywhere;
+	}
+
+	.actions {
+		justify-content: flex-start;
 	}
 
 	/* A phone: the composer stays reachable. It scrolls inside itself when the options (or the keyboard shrinking
@@ -481,19 +544,6 @@
 		.resume {
 			min-height: var(--touch, 44px);
 			flex: 1 1 auto;
-		}
-
-		textarea,
-		input {
-			font-size: 1rem;
-		}
-
-		input {
-			min-height: var(--touch, 44px);
-		}
-
-		input[inputmode='decimal'] {
-			max-width: none;
 		}
 	}
 </style>

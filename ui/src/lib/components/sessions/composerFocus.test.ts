@@ -15,7 +15,7 @@ afterEach(() => {
 	vi.clearAllMocks();
 });
 
-// IMM-3314: the phone composer. Unfocused it shows attach, settings, the context ring, the permission mode and the model;
+// IMM-3314: the phone composer. Unfocused it shows attach, the chevron, the context ring, the permission mode and the model;
 // focus on the field (or its attach button) folds the ring, mode and model, and the field takes the width. happy-dom does no
 // layout, so the folding is pinned as the class the composer carries; the transition itself is checked by eye (unverified here).
 
@@ -38,10 +38,11 @@ function phone(extra: Record<string, unknown> = {}) {
 }
 
 describe('the phone composer, unfocused (IMM-3314)', () => {
-	it('shows attach, settings, the context ring with its value, the permission mode and the model', () => {
+	it('shows attach, the chevron, the context ring with its value, the permission mode and the model', () => {
 		const { ctrl } = phone();
 		expect(screen.getByRole('button', { name: 'Attach files' })).toBeTruthy();
-		expect(screen.getByRole('button', { name: 'Options' })).toBeTruthy();
+		expect(screen.queryByRole('button', { name: 'Options' })).toBeNull();
+		expect(screen.getByTestId('composer-details-toggle')).toBeTruthy();
 		const row = screen.getByTestId('composer-row-tools');
 		expect(within(row).getByTestId('context-button').textContent).toContain('61%');
 		expect(within(row).getByRole('button', { name: /Permission mode/ })).toBeTruthy();
@@ -81,9 +82,9 @@ describe('focus on the phone composer (IMM-3314)', () => {
 		ctrl.destroy();
 	});
 
-	it('does not fold when focus lands on the settings button, which is reached unfocused', async () => {
+	it('does not fold when focus lands on the chevron, which is reached unfocused', async () => {
 		const { ctrl, composer } = phone();
-		const gear = screen.getByRole('button', { name: 'Options' });
+		const gear = screen.getByTestId('composer-details-toggle');
 		await fireEvent.focusIn(gear);
 		expect(composer.classList.contains('focused')).toBe(false);
 		ctrl.destroy();

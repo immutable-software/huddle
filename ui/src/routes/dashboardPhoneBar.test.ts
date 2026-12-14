@@ -211,14 +211,15 @@ describe('a phone session has one top row (IMM-3104)', () => {
 		expect(screen.queryByTestId('status-row')).toBeNull();
 	});
 
-	it('keeps the page bar, the tab row and the status row on a desktop', async () => {
+	it('keeps the page bar, the tab row and the composer row on a desktop (IMM-3360)', async () => {
 		api.listActivity.mockResolvedValue([sessionOf(A)]);
 		fakeRoute.reset(`https://huddle.test/?session=${A}`);
 		render(Harness);
 		await screen.findByTestId('bar-actions');
 		expect(document.querySelector('header.topbar')).toBeTruthy();
 		expect(screen.queryByTestId('session-bar')).toBeNull();
-		await screen.findByTestId('status-row');
+		await screen.findByTestId('composer-row-tools');
+		expect(screen.queryByTestId('status-row')).toBeNull();
 	});
 });
 

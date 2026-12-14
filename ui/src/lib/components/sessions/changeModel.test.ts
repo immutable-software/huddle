@@ -74,15 +74,16 @@ describe('Change model (IMM-2716, IMM-2790)', () => {
 		expect(providersMock).toHaveBeenCalledTimes(1);
 	});
 
-	it('sits in the status row, not in the options panel (IMM-2868)', () => {
+	it('sits beside the field, not in the chevron panel (IMM-2868, IMM-3360)', async () => {
 		const ctrl = open(conv('idle'));
 		render(FollowUpBox, { ctrl, s: ctrl.session! });
-		const panel = document.getElementById(screen.getByLabelText('Options').getAttribute('aria-controls')!)!;
+		await fireEvent.click(screen.getByTestId('composer-details-toggle'));
+		const panel = screen.getByTestId('composer-details');
 		expect(panel.querySelector('[data-testid="change-model"], [data-testid="change-image"]')).toBeNull();
 		const links = screen.getByTestId('session-links');
 		expect(links.querySelector('[data-testid="change-model"]')).toBeTruthy();
 		expect(links.querySelector('[data-testid="change-image"]')).toBeTruthy();
-		expect(screen.getByTestId('status-row').contains(links)).toBe(true);
+		expect(screen.getByTestId('composer-row-tools').contains(links)).toBe(true);
 	});
 
 	it('leaves no empty links row for a single-reply session', () => {

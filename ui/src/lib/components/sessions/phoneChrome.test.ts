@@ -68,10 +68,12 @@ describe('the phone thread is the stream and one composer (IMM-3104)', () => {
 		}
 	});
 
-	it('keeps the status row on a desktop', () => {
+	it('has the same composer row on a desktop, with no status row (IMM-3360)', () => {
 		const ctrl = session({ dispatched_children: kids });
 		thread(ctrl);
-		expect(screen.getByTestId('status-row')).toBeTruthy();
+		expect(screen.queryByTestId('status-row')).toBeNull();
+		expect(screen.getByTestId('composer-row-tools')).toBeTruthy();
+		expect(screen.getByTestId('composer-details-toggle')).toBeTruthy();
 		expect(screen.queryByTestId('composer-tools')).toBeNull();
 		ctrl.destroy();
 	});
@@ -215,21 +217,23 @@ describe('the toolbar folds into the composer (IMM-3104)', () => {
 		ctrl.destroy();
 	});
 
-	it('keeps the image and filters in the gear, and the permission mode and context beside the field (IMM-3314)', async () => {
+	it('keeps filters in the chevron panel, and the image, permission mode and context beside the field (IMM-3314, IMM-3360)', async () => {
 		const ctrl = session({ status: 'idle', permission_mode: 'manual' });
 		const filters = vi.fn();
 		const context = vi.fn();
 		render(FollowUpBox, { ctrl, s: ctrl.session!, compact: true, onfilters: filters, oncontext: context });
 		expect(screen.queryByTestId('status-row')).toBeNull();
-		const gear = screen.getByRole('button', { name: 'Options' });
-		await fireEvent.click(gear);
-		expect(gear.getAttribute('aria-expanded')).toBe('true');
-		const tools = screen.getByTestId('composer-tools');
-		expect(within(tools).getByTestId('image-link')).toBeTruthy();
+		expect(screen.queryByRole('button', { name: 'Options' })).toBeNull();
+		const chev = screen.getByTestId('composer-details-toggle');
+		await fireEvent.click(chev);
+		expect(chev.getAttribute('aria-expanded')).toBe('true');
+		const tools = screen.getByTestId('composer-details');
+		expect(within(tools).queryByTestId('image-link')).toBeNull();
 		expect(within(tools).queryByRole('button', { name: /Permission mode/ })).toBeNull();
 		await fireEvent.click(within(tools).getByRole('button', { name: 'Filters' }));
 		expect(filters).toHaveBeenCalledOnce();
 		const row = screen.getByTestId('composer-row-tools');
+		expect(within(row).getByTestId('image-link')).toBeTruthy();
 		expect(within(row).getByRole('button', { name: /Permission mode/ })).toBeTruthy();
 		const ctx = within(row).getByTestId('context-button');
 		expect(ctx.textContent).toContain('50%');

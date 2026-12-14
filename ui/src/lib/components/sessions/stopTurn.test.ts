@@ -28,10 +28,10 @@ function box(messages: SessionMessage[]) {
 }
 
 describe('Stop in the status line (IMM-2578)', () => {
-	it('shows Stop, named Stop, in the status line during a turn, and no Cancel anywhere', () => {
+	it('shows Stop, named Stop, in the place of Send during a turn, and no Cancel anywhere (IMM-3360)', () => {
 		box([msg({})]);
 		const stop = screen.getByRole('button', { name: 'Stop turn' });
-		expect(within(screen.getByTestId('status-row')).getByTestId('stop-turn')).toBe(stop);
+		expect(within(screen.getByTestId('composer-action')).getByTestId('stop-turn')).toBe(stop);
 		expect(stop.querySelector('svg rect')).toBeTruthy();
 		expect(stop.textContent?.trim()).toBe('Stop');
 		expect(screen.queryByText(/cancel/i)).toBeNull();

@@ -81,12 +81,10 @@ describe('phone layout (IMM-2405)', () => {
 		expect(phone(`${CONV}SessionThread.svelte`, '.jump')).toContain('min-height: var(--touch, 44px)');
 	});
 
-	it('keeps the composer reachable: capped height that scrolls inside, 16px fields, touch-sized controls', () => {
+	it('keeps the composer reachable: capped height that scrolls inside (the chat has no option fields since IMM-3360)', () => {
 		const follow = phone(`${CONV}FollowUpBox.svelte`, '.follow');
 		expect(follow).toContain('max-height: 60dvh');
 		expect(follow).toContain('overflow-y: auto');
-		expect(phone(`${CONV}FollowUpBox.svelte`, 'textarea')).toContain('font-size: 1rem');
-		expect(phone(`${CONV}FollowUpBox.svelte`, 'input')).toContain('min-height: var(--touch, 44px)');
 		// The composer is the first thing laid out sticky: it must stay.
 		expect(read(`${CONV}FollowUpBox.svelte`)).toMatch(/\.follow\s*{[^}]*position:\s*sticky[^}]*bottom:\s*0/);
 	});

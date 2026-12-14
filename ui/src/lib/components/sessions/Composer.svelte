@@ -41,7 +41,8 @@
 		mentioned = $bindable([]),
 		mentionError = '',
 		onmentionopen,
-		controls
+		controls,
+		trailing
 	}: {
 		label: string;
 		value: string;
@@ -93,6 +94,8 @@
 		 * field takes the full width. The settings cog folds with them. Focus on the cog or the controls does not count, since they are reached unfocused.
 		 */
 		controls?: Snippet;
+		/** The far right of the row (IMM-3360): the chevron that opens the details panel. It stays while the field has focus. */
+		trailing?: Snippet;
 	} = $props();
 
 	const id = $props.id();
@@ -332,7 +335,7 @@
 	{/if}
 	{#if problem}<p class="mention-problem" role="status" data-testid="mention-problem">{problem}</p>{/if}
 	<div class="row" class:inline class:tooled={!!controls}>
-		<div class="box" class:withclip={!!tray}>
+		<div class="box" class:withclip={!!tray} class:nocog={!showOptions}>
 			<!-- With suggestions the field stays a multiline textbox that announces a popup: the focus stays in it and aria-activedescendant names the highlighted option. -->
 			<MessageEditor
 				bind:this={editor}
@@ -390,6 +393,7 @@
 			{/if}
 		</div>
 		{#if controls}<div class="inline-tools">{@render controls()}</div>{/if}
+		{#if trailing}<div class="trailing" data-testid="composer-trailing">{@render trailing()}</div>{/if}
 		{#snippet sendButton()}
 			<!-- IMM-2574: on a phone a Send is an icon; its name stays the accessible name (aria-label) and the visible text is hidden. -->
 			<button type="button" class="button primary send" class:iconic={actionLabel === 'Send' || actionLabel === 'Sending…'} aria-label={actionName ?? actionLabel} onclick={onaction} disabled={actionDisabled}>
@@ -896,6 +900,37 @@
 	.composer.focused .box .cog {
 		opacity: 0;
 		visibility: hidden;
+	}
+
+	/* IMM-3360: no cog (the chat has no settings gear), so the paperclip takes the field's right edge; Send follows the field, then the controls, then the chevron at the far right. */
+	.row.inline.tooled .box.nocog {
+		--editor-pr: calc(var(--touch, 44px) + 0.3rem);
+	}
+
+	.row.inline.tooled .box.nocog .clip {
+		right: 0.15rem;
+	}
+
+	.row.inline.tooled .box.nocog:not(.withclip) {
+		--editor-pr: 0.75rem;
+	}
+
+	.row.tooled .box {
+		order: 0;
+	}
+
+	.row.tooled .act,
+	.row.tooled .send {
+		order: 1;
+	}
+
+	.row.tooled .inline-tools {
+		order: 2;
+	}
+
+	.row.tooled .trailing {
+		order: 3;
+		flex: none;
 	}
 
 	@media (prefers-reduced-motion: reduce) {
