@@ -40,6 +40,16 @@
 # the build and deploy steps that carry one come after them.
 # pipeline_test.go pins all of this.
 #
+# IMM-3345: those check steps (and sqlc-drift) succeed early when the push
+# did not touch their inputs. Right after the cache guard each runs
+# `if sh scripts/ci-unchanged.sh <group>; then exit 0; fi`, which asks
+# scripts/ci-changes.sh (the pull request jobs' groups) about the range from
+# the previous pipeline's commit to this one, and runs the step in full when
+# that pipeline was not a successful push or the range cannot be listed.
+# The build-*, publish-charts and bump steps never exit early: every main
+# commit builds and publishes its images and charts, and publish-charts'
+# depends_on is satisfied by a check that succeeded early.
+#
 # IMM-3138: the only manual step, bump-prod-pins, moves prod. It commits the
 # exact chart versions the push pipeline of the same commit published to the
 # `deploy` branch, which the homelab prod Applications track; it never touches
@@ -127,6 +137,7 @@ steps:
       - ci-cache:/ci-cache
     commands:
       - sh scripts/ci-cache-guard.sh
+      - if sh scripts/ci-unchanged.sh db; then exit 0; fi
       - for v in HUDDLE_TEST_DATABASE_URL HUDDLE_TEST_REDIS_ADDR HUDDLE_TEST_REDIS_PASSWORD; do eval "test -n \"\$$v\"" || { echo "$v is not set; add it as a Woodpecker repo secret" >&2; exit 1; }; done
       - sh scripts/ci-go-shard.sh ./db 1 2 -timeout 20m -parallel 8
 
@@ -151,6 +162,7 @@ steps:
     volumes: *go-test-volumes
     commands:
       - sh scripts/ci-cache-guard.sh
+      - if sh scripts/ci-unchanged.sh db; then exit 0; fi
       - for v in HUDDLE_TEST_DATABASE_URL HUDDLE_TEST_REDIS_ADDR HUDDLE_TEST_REDIS_PASSWORD; do eval "test -n \"\$$v\"" || { echo "$v is not set; add it as a Woodpecker repo secret" >&2; exit 1; }; done
       - sh scripts/ci-go-shard.sh ./db 2 2 -timeout 20m -parallel 8
 
@@ -172,6 +184,7 @@ steps:
     volumes: *go-test-volumes
     commands:
       - sh scripts/ci-cache-guard.sh
+      - if sh scripts/ci-unchanged.sh server; then exit 0; fi
       - for v in HUDDLE_TEST_DATABASE_URL HUDDLE_TEST_REDIS_ADDR HUDDLE_TEST_REDIS_PASSWORD; do eval "test -n \"\$$v\"" || { echo "$v is not set; add it as a Woodpecker repo secret" >&2; exit 1; }; done
       - sh scripts/ci-go-shard.sh ./server 1 2 -timeout 20m -parallel 8
 
@@ -193,6 +206,7 @@ steps:
     volumes: *go-test-volumes
     commands:
       - sh scripts/ci-cache-guard.sh
+      - if sh scripts/ci-unchanged.sh server; then exit 0; fi
       - for v in HUDDLE_TEST_DATABASE_URL HUDDLE_TEST_REDIS_ADDR HUDDLE_TEST_REDIS_PASSWORD; do eval "test -n \"\$$v\"" || { echo "$v is not set; add it as a Woodpecker repo secret" >&2; exit 1; }; done
       - sh scripts/ci-go-shard.sh ./server 2 2 -timeout 20m -parallel 8
 
@@ -217,6 +231,7 @@ steps:
     volumes: *go-test-volumes
     commands:
       - sh scripts/ci-cache-guard.sh
+      - if sh scripts/ci-unchanged.sh test; then exit 0; fi
       - for v in HUDDLE_TEST_DATABASE_URL HUDDLE_TEST_REDIS_ADDR HUDDLE_TEST_REDIS_PASSWORD; do eval "test -n \"\$$v\"" || { echo "$v is not set; add it as a Woodpecker repo secret" >&2; exit 1; }; done
       # The chart tests (chart_*_test.go) run `helm template`; helm is a Go
       # program, so build the pinned version beside the go cache (IMM-3118).
@@ -244,6 +259,7 @@ steps:
     volumes: *go-test-volumes
     commands:
       - sh scripts/ci-cache-guard.sh
+      - if sh scripts/ci-unchanged.sh db; then exit 0; fi
       - for v in HUDDLE_TEST_DATABASE_URL HUDDLE_TEST_REDIS_ADDR HUDDLE_TEST_REDIS_PASSWORD; do eval "test -n \"\$$v\"" || { echo "$v is not set; add it as a Woodpecker repo secret" >&2; exit 1; }; done
       # The enforcer is shared by every request goroutine (IMM-2184 review
       # B1). Under -race these fail within seconds if it stops locking; the
@@ -276,6 +292,7 @@ steps:
       - ci-cache:/ci-cache
     commands:
       - sh scripts/ci-cache-guard.sh
+      - if sh scripts/ci-unchanged.sh lint; then exit 0; fi
       - test -z "$(gofmt -l .)"
       - go vet ./...
 
@@ -314,6 +331,7 @@ steps:
       - ci-cache:/ci-cache
     commands:
       - sh scripts/ci-cache-guard.sh
+      - if sh scripts/ci-unchanged.sh lint; then exit 0; fi
       - W=$(pwd)
       - T=$(mktemp -d)
       - mkdir -p "$${T}/db"
@@ -363,6 +381,7 @@ steps:
       - ci-cache:/ci-cache
     commands:
       - sh scripts/ci-cache-guard.sh
+      - if sh scripts/ci-unchanged.sh ui; then exit 0; fi
       - mkdir -p /tmp/ui-work && cp -a ui proto agentdocs /tmp/ui-work/ && cd /tmp/ui-work/ui
       - corepack enable
       - pnpm install --frozen-lockfile
@@ -386,6 +405,7 @@ steps:
     volumes: *ui-volumes
     commands:
       - sh scripts/ci-cache-guard.sh
+      - if sh scripts/ci-unchanged.sh ui; then exit 0; fi
       - mkdir -p /tmp/ui-work && cp -a ui proto agentdocs /tmp/ui-work/ && cd /tmp/ui-work/ui
       - corepack enable
       - pnpm install --frozen-lockfile
@@ -409,6 +429,7 @@ steps:
     volumes: *ui-volumes
     commands:
       - sh scripts/ci-cache-guard.sh
+      - if sh scripts/ci-unchanged.sh ui; then exit 0; fi
       - mkdir -p /tmp/ui-work && cp -a ui proto agentdocs /tmp/ui-work/ && cd /tmp/ui-work/ui
       - corepack enable
       - pnpm install --frozen-lockfile
@@ -443,6 +464,7 @@ steps:
       - ci-cache:/ci-cache
     commands:
       - sh scripts/ci-cache-guard.sh
+      - if sh scripts/ci-unchanged.sh harness; then exit 0; fi
       - cd harnesses/claude
       - corepack enable
       - pnpm install --frozen-lockfile

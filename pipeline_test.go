@@ -214,6 +214,7 @@ func TestHarnessClaudeStep(t *testing.T) {
 	}
 	want := []string{
 		"sh scripts/ci-cache-guard.sh",
+		"if sh scripts/ci-unchanged.sh harness; then exit 0; fi",
 		"cd harnesses/claude",
 		"corepack enable",
 		"pnpm install --frozen-lockfile",
@@ -1589,5 +1590,156 @@ func TestCatalogImagesComeFromTheRegistry(t *testing.T) {
 	deps := pipelineStepNamed(t, "publish-charts").DependsOn
 	if !slices.Contains(deps, "build-harness-cli") || slices.Contains(deps, "build-catalog-images") {
 		t.Errorf("publish-charts depends_on = %v, want build-harness-cli and no build-catalog-images", deps)
+	}
+}
+
+// ciCheckStepGroups is the scripts/ci-changes.sh group each Woodpecker check
+// step succeeds early on (IMM-3345), the same group as its pull request job.
+var ciCheckStepGroups = map[string]string{
+	"test-db-1":      "db",
+	"test-db-2":      "db",
+	"test-race":      "db",
+	"test-server-1":  "server",
+	"test-server-2":  "server",
+	"test":           "test",
+	"lint":           "lint",
+	"sqlc-drift":     "lint",
+	"ui-test-1":      "ui",
+	"ui-test-2":      "ui",
+	"ui-check":       "ui",
+	"harness-claude": "harness",
+}
+
+// TestCheckStepsSucceedEarly pins IMM-3345: every check step runs
+// scripts/ci-unchanged.sh for its group right after the cache guard and
+// exits 0 when the push did not touch the group's inputs, and no other step
+// does, so the build-*, publish-charts and bump steps always run and every
+// main commit publishes its images and charts. Each check step's group is
+// the one its pull request job uses (prJobGroups).
+func TestCheckStepsSucceedEarly(t *testing.T) {
+	data, err := os.ReadFile(".woodpecker.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Steps []pipelineStep `yaml:"steps"`
+	}
+	if err := yaml.Unmarshal(data, &doc); err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]bool{}
+	for _, s := range doc.Steps {
+		g, check := ciCheckStepGroups[s.Name]
+		var gates []int
+		for i, c := range s.Commands {
+			if strings.Contains(c, "ci-unchanged.sh") {
+				gates = append(gates, i)
+			}
+		}
+		if !check {
+			if len(gates) > 0 {
+				t.Errorf("step %s runs ci-unchanged.sh; only check steps may succeed early", s.Name)
+			}
+			continue
+		}
+		seen[s.Name] = true
+		want := "if sh scripts/ci-unchanged.sh " + g + "; then exit 0; fi"
+		if len(s.Commands) < 2 || s.Commands[1] != want || len(gates) != 1 {
+			t.Errorf("step %s commands = %q, want %q second (after the cache guard) and once", s.Name, s.Commands, want)
+		}
+		if pg, ok := prJobGroups[s.Name]; ok && pg != g {
+			t.Errorf("step %s gates on %s, its pull request job on %s", s.Name, g, pg)
+		}
+	}
+	for name := range ciCheckStepGroups {
+		if !seen[name] {
+			t.Errorf("no check step %s", name)
+		}
+	}
+	// publish-charts waits for the checks; one that succeeded early
+	// satisfies depends_on like one that ran.
+	pub := pipelineStepNamed(t, "publish-charts")
+	for name := range ciCheckStepGroups {
+		if !slices.Contains(pub.DependsOn, name) {
+			t.Errorf("publish-charts does not wait for %s", name)
+		}
+	}
+}
+
+// TestCIUnchangedScript runs scripts/ci-unchanged.sh against a scratch git
+// repository (IMM-3345): it exits 0 only when the previous pipeline was a
+// successful push and the range from its commit touched nothing the group
+// reads, and 1 (the step runs) otherwise. The ui group needs no go list.
+func TestCIUnchangedScript(t *testing.T) {
+	script, err := filepath.Abs("scripts/ci-unchanged.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo := t.TempDir()
+	git := func(args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"}, args...)...)
+		cmd.Dir = repo
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	commit := func(path string) string {
+		t.Helper()
+		f := filepath.Join(repo, path)
+		if err := os.MkdirAll(filepath.Dir(f), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(f, []byte(path+time.Now().String()), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		git("add", "-A")
+		git("commit", "-q", "-m", path)
+		return git("rev-parse", "HEAD")
+	}
+	git("init", "-q")
+	base := commit("ui/src/a.ts")
+	docs := commit("docs/notes.md")
+	ui := commit("ui/src/b.ts")
+	wp := commit(".woodpecker.yml")
+	for _, c := range []struct {
+		name             string
+		prev, head       string
+		event, status    string
+		wantSucceedEarly bool
+	}{
+		{"untouched", base, docs, "push", "success", true},
+		{"touched", docs, ui, "push", "success", false},
+		{"range touches", base, ui, "push", "success", false},
+		{"pipeline config", ui, wp, "push", "success", false},
+		{"previous failed", base, docs, "push", "failure", false},
+		{"previous running", base, docs, "push", "running", false},
+		{"previous manual", base, docs, "manual", "success", false},
+		{"no previous commit", "", docs, "push", "success", false},
+		{"unreachable previous", strings.Repeat("0", 40), docs, "push", "success", false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			cmd := exec.Command("sh", script, "ui")
+			cmd.Dir = repo
+			cmd.Env = append(os.Environ(),
+				"CI_PREV_COMMIT_SHA="+c.prev,
+				"CI_COMMIT_SHA="+c.head,
+				"CI_PREV_PIPELINE_EVENT="+c.event,
+				"CI_PREV_PIPELINE_STATUS="+c.status,
+				"CI_CHANGES_EVENT=",
+			)
+			out, err := cmd.CombinedOutput()
+			early := err == nil
+			if err != nil {
+				if ee, ok := err.(*exec.ExitError); !ok || ee.ExitCode() != 1 {
+					t.Fatalf("ci-unchanged.sh: %v\n%s", err, out)
+				}
+			}
+			if early != c.wantSucceedEarly {
+				t.Errorf("succeed early = %v, want %v\n%s", early, c.wantSucceedEarly, out)
+			}
+		})
 	}
 }
