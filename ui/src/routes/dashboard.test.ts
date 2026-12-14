@@ -410,8 +410,10 @@ describe('selection and the URL', () => {
 		const session = await within(stage).findByRole('region', { name: 'Session' });
 		// In the page bar at every width, with the title (IMM-2668); the thread has no tab bar of its own.
 		expect(within(session).queryByRole('navigation', { name: 'Project' })).toBeNull();
-		const nav = within(document.querySelector('header.topbar') as HTMLElement).getByRole('navigation', { name: 'Project' });
-		expect(within(nav).getAllByRole('link').map((a) => a.textContent?.trim())).toEqual(['Chat', 'Files', expect.stringMatching(/^Participants/)]);
+		// IMM-3358: the header's square buttons are Stream, Files and More; Participants moved into More.
+		const actions = within(document.querySelector('header.topbar') as HTMLElement).getByTestId('bar-actions');
+		expect(within(actions).getAllByRole('link').map((a) => a.getAttribute('aria-label'))).toEqual(['Stream', 'Files']);
+		expect(within(actions).getByRole('button', { name: 'More' })).toBeTruthy();
 		expect(session.querySelector('.status')).toBeNull();
 	});
 
@@ -1065,7 +1067,8 @@ describe('the Files tab in the session view (IMM-3286)', () => {
 		return screen.findByRole('region', { name: 'Session' });
 	};
 	const link = (root: HTMLElement, name: string) => within(root).getByRole('link', { name }) as HTMLAnchorElement;
-	const bar = () => within(document.querySelector('header.topbar') as HTMLElement).getByRole('navigation', { name: 'Project' });
+	// IMM-3358: the header's Stream, Files and More buttons.
+	const bar = () => within(document.querySelector('header.topbar') as HTMLElement).getByTestId('bar-actions');
 
 	it('links Files to the session\'s own tab URL, and marks it current when open', async () => {
 		await open();
@@ -1074,7 +1077,7 @@ describe('the Files tab in the session view (IMM-3286)', () => {
 		cleanup();
 		await open('&tab=files');
 		expect(link(bar(), 'Files').getAttribute('aria-current')).toBe('page');
-		expect(link(bar(), 'Chat').getAttribute('aria-current')).toBeNull();
+		expect(link(bar(), 'Stream').getAttribute('aria-current')).toBeNull();
 	});
 
 	it('on a phone, the bar links Files to the same tab', async () => {
@@ -1154,14 +1157,13 @@ describe('the Participants tab in the session view (IMM-2607)', () => {
 		return screen.findByRole('region', { name: 'Session' });
 	};
 
-	it('adds a Participants tab after Files, linked to tab=participants, with the number of people in the session', async () => {
-		const thread = await open();
-		const nav = within(document.querySelector('header.topbar') as HTMLElement).getByRole('navigation', { name: 'Project' });
-		const tab = within(nav).getByRole('link', { name: /Participants/ }) as HTMLAnchorElement;
-		expect(tab.getAttribute('href')).toBe(`/?session=${C}&tab=participants`);
-		expect(Array.from(nav.querySelectorAll('a')).map((a) => a.textContent?.replace(/\s+/g, ' ').trim())).toEqual(['Chat', 'Files', expect.stringMatching(/^Participants\s*,\s*2$/)]);
+	it('puts Participants in the More menu, linked to tab=participants, with the number of people in the session (IMM-3358)', async () => {
+		await open();
+		const actions = within(document.querySelector('header.topbar') as HTMLElement).getByTestId('bar-actions');
+		await fireEvent.click(within(actions).getByRole('button', { name: 'More' }));
 		// Two joined (the owner and Bo), one invited: the invitation is not counted.
-		await waitFor(() => expect(within(nav).getByTestId('tab-count-participants').textContent).toContain('2'));
+		const item = (await within(actions).findByRole('menuitem', { name: /^Participants \(2\)/ })) as HTMLAnchorElement;
+		expect(item.getAttribute('href')).toBe(`/?session=${C}&tab=participants`);
 		expect(api.listParticipants).toHaveBeenCalled();
 	});
 
@@ -1169,7 +1171,9 @@ describe('the Participants tab in the session view (IMM-2607)', () => {
 		const thread = await open('&tab=participants');
 		expect(await within(thread).findByRole('list', { name: 'People in this session' })).toBeTruthy();
 		expect((within(thread).getByTestId('session-chat') as HTMLElement).hidden).toBe(true);
-		expect(within(document.querySelector('header.topbar') as HTMLElement).getByRole('link', { name: /Participants/ }).getAttribute('aria-current')).toBe('page');
+		const actions = within(document.querySelector('header.topbar') as HTMLElement).getByTestId('bar-actions');
+		await fireEvent.click(within(actions).getByRole('button', { name: 'More' }));
+		expect((await within(actions).findByRole('menuitem', { name: /^Participants/ })).getAttribute('aria-current')).toBe('page');
 	});
 
 	it('reads the people again each time the tab is opened', async () => {
