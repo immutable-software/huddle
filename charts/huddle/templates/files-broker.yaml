@@ -116,4 +116,27 @@ spec:
       ports:
         - { protocol: TCP, port: 8081 }
   egress: []
+{{- if $f.perVolumePods }}
+---
+# The same for the per-volume broker pods the API starts (IMM-3320,
+# files/volumepods): ingress only from the API's pods on the broker's port, no
+# egress. Rendered with the flag; the pods are admitted by the platform chart's
+# volume-broker-pods policy.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: huddle-files-volume
+  namespace: {{ $agents }}
+  labels: { {{ include "huddle.partOf" . }} }
+spec:
+  podSelector: { matchLabels: { app.kubernetes.io/name: huddle-files-volume, app.kubernetes.io/component: volume-broker } }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: {{ $ns }} } }
+          podSelector: { matchLabels: { app.kubernetes.io/name: huddle-go-api } }
+      ports:
+        - { protocol: TCP, port: 8081 }
+  egress: []
+{{- end }}
 {{- end }}

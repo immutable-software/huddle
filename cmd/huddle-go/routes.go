@@ -9,6 +9,7 @@ import (
 
 	"github.com/andrewmyhre/huddle/db"
 	"github.com/andrewmyhre/huddle/egress"
+	"github.com/andrewmyhre/huddle/files/volumepods"
 	"github.com/andrewmyhre/huddle/harness/runtime"
 	"github.com/andrewmyhre/huddle/integrations/outbox"
 	"github.com/andrewmyhre/huddle/mcpclient"
@@ -223,6 +224,9 @@ type deps struct {
 	filesWrite *server.FilesWriteAPI
 	// filesVolumes lists the volumes the files routes can browse (IMM-3316).
 	filesVolumes *server.FilesVolumesAPI
+	// volumePods starts and reaps per-volume files broker pods (IMM-3320);
+	// nil when the setting is off. runBackground sweeps it.
+	volumePods *volumepods.Manager
 	// log is where handlers log; nil logs nothing.
 	log *zap.Logger
 	// runtime is the harness runtime driver HUDDLE_RUNTIME_DRIVER selects.

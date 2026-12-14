@@ -92,9 +92,12 @@ metadata:
   labels: {{ include "huddle-platform.labels" . }}
 spec:
   hard:
-    pods: "21"
-    requests.cpu: 5050m
-    requests.memory: 61504Mi
+    {{- /* IMM-3320: with per-volume broker pods on, room for maxVolumePods more (50m and 64Mi requested each). */}}
+    {{- $vp := 0 }}
+    {{- if .Values.filesBroker.perVolumePods }}{{ $vp = int .Values.filesBroker.maxVolumePods }}{{ end }}
+    pods: {{ add 21 $vp | quote }}
+    requests.cpu: {{ add 5050 (mul 50 $vp) }}m
+    requests.memory: {{ add 61504 (mul 64 $vp) }}Mi
     requests.storage: 3Ti
     persistentvolumeclaims: "400"
 ---

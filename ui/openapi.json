@@ -3708,7 +3708,7 @@
             "type": "array"
           },
           "browsable": {
-            "description": "True when the files routes can serve it: the project files volume and extra volumes of class nfs. Naming any other volume is a 409.",
+            "description": "True when the files routes can serve it: the project files volume, extra volumes of class nfs and, where the server runs per-volume broker pods, other bound extra volumes. Naming any other volume is a 409.",
             "type": "boolean"
           },
           "class": {
