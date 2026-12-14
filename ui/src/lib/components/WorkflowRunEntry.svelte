@@ -121,7 +121,7 @@
 		align-items: center;
 		justify-content: space-between;
 		min-height: var(--touch, 44px);
-		padding: 0 0.5rem;
+		padding: 0 0.75rem 0 1.75rem;
 		font-size: 0.85rem;
 	}
 
@@ -137,8 +137,9 @@
 		text-decoration: none;
 	}
 
-	a.stepname:hover {
-		text-decoration: underline;
+	a.stepname:focus-visible {
+		outline: 2px solid var(--accent);
+		outline-offset: 2px;
 	}
 	.flagmark {
 		flex: none;
