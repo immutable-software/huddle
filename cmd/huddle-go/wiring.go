@@ -23,6 +23,7 @@ import (
 	"github.com/andrewmyhre/huddle/integrations"
 	emailkind "github.com/andrewmyhre/huddle/integrations/email"
 	"github.com/andrewmyhre/huddle/integrations/github"
+	"github.com/andrewmyhre/huddle/integrations/linear"
 	intvolumes "github.com/andrewmyhre/huddle/integrations/volumes"
 	huddlemail "github.com/andrewmyhre/huddle/mail"
 	"github.com/andrewmyhre/huddle/mcpclient"
@@ -886,6 +887,9 @@ func newIntegrationKinds(kinds ...integrations.Integration) (*integrations.Regis
 	reg := integrations.NewRegistry()
 	if err := reg.Register(github.New()); err != nil {
 		return nil, fmt.Errorf("register the GitHub integration: %w", err)
+	}
+	if err := reg.Register(linear.New()); err != nil {
+		return nil, fmt.Errorf("register the Linear integration: %w", err)
 	}
 	for _, k := range kinds {
 		if err := reg.Register(k); err != nil {

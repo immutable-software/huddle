@@ -299,3 +299,12 @@ The full decision, with the code it was read from, is ADR 0004 section 3.3, "Ame
 ## Listed in session.md (IMM-3054)
 
 Every integration a launch has gets one line in the session's `session.md` (`## Integrations`). A kind may implement `integrations.SessionDescriber` (`SessionLine(SessionLaunch) (line, ok)`, pure, no queries: the launch hands it its mounts, linked repositories with clone paths, whether a GitHub token is set, and the attached MCP names); `ok` false leaves it out. A kind without it is listed as `<Name>: enabled`. A line never carries a secret or config value. See `docs/agent-instructions.md`.
+
+## Linear (IMM-3366, IMM-3367)
+
+Kind `linear`, auth model `org_oauth` (`integrations/linear`). Design: `docs/design/linear-integration.md`. Only the kind, its schemas, `Validate` and the stage mapping exist so far; the OAuth install flow, the Linear client, the issue store and the webhook are later issues of IMM-3362, so an organization cannot connect a workspace yet. Migration 000138 widens the kind checks on `organization_integrations` and `install_integrations`.
+
+- *Global level* (the deployment's one Linear OAuth app): `client_id` (required), `client_secret` (required, `writeOnly`), `webhook_secret` (optional, `writeOnly`, at least 16 characters; used once the webhook is built). While nothing is stored the kinds listing shows `global.present: false`; a stored config that fails `Validate` shows its reason (for example "client_secret is required").
+- *Org level*: `workspace_id`, `workspace_url_key` and `workspace_name` are `readOnly` (only the OAuth callback will write them, never a request), and `stage_overrides`, an object from Linear workflow state name to stage. `Validate` refuses an empty or untrimmed state name, a stage that is not one of `todo`, `in_progress`, `blocked`, `in_review`, `done`, `canceled`, two names equal case-insensitively, and more than 50 entries.
+
+**Stage mapping** (`linear.StageOf(stateType, stateName, overrides)`). First match wins: (1) an override whose state name equals the state's name, case-insensitively; (2) by type: `triage`, `backlog` and `unstarted` are `todo`, `completed` is `done`, `canceled` is `canceled`; (3) `started` is `blocked` when the name contains "block", `in_review` when it contains "review", otherwise `in_progress`. The name rules apply to `started` states only. An unknown or empty type with no override has no stage.
