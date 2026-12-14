@@ -1,6 +1,8 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import { userDirectory } from '$lib/userDirectory.svelte';
+	import { Avatar } from '@andrewmyhre/web-base-ui';
+	import { SvelteSet } from 'svelte/reactivity';
 	import { narrow } from '$lib/narrow.svelte';
 
 	/**
@@ -52,6 +54,15 @@
 	$effect(() => userDirectory.want(participants));
 	const shown = $derived(participants.slice(0, MAX_AVATARS));
 	const more = $derived(participants.length - shown.length);
+	// Pictures that failed to load (the shared Avatar has no error fallback): those rows show initials.
+	const broken = new SvelteSet<string>();
+	const pictureOf = (subject: string): string => {
+		const url = userDirectory.avatar(subject);
+		return url && !broken.has(url) ? url : '';
+	};
+	function markBroken(url: string): void {
+		if (url) broken.add(url);
+	}
 	function initials(subject: string): string {
 		const who = userDirectory.user(subject)?.name.trim() || subject.replace(/^token:/, '');
 		const words = who.split(/[\s@._-]+/).filter(Boolean);
@@ -65,7 +76,9 @@
 		{#if shown.length > 0}
 			<span class="avatars" data-testid="row-avatars" class:stack={shown.length > 1}>
 				{#each shown as s (s)}
-					<span class="avatar" data-testid="row-avatar" title={userDirectory.title(s) ?? userDirectory.author(s)} aria-hidden="true">{initials(s)}</span>
+					<span class="avatar" data-testid="row-avatar" title={userDirectory.title(s) ?? userDirectory.author(s)} aria-hidden="true" onerrorcapture={() => markBroken(pictureOf(s))}>
+						{#if pictureOf(s)}<Avatar name={userDirectory.author(s)} avatar={pictureOf(s)} size={24} />{:else}{initials(s)}{/if}
+					</span>
 				{/each}
 				{#if more > 0}<span class="avatar more" data-testid="row-avatar-more" aria-hidden="true">+{more}</span>{/if}
 			</span>
@@ -135,6 +148,12 @@
 		color: var(--ink);
 		font-size: 0.6rem;
 		font-weight: 600;
+		overflow: hidden;
+	}
+
+	.avatar :global(img) {
+		border-radius: 50%;
+		object-fit: cover;
 	}
 
 	.stack .avatar + .avatar {

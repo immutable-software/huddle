@@ -124,6 +124,9 @@ const (
 	usrPDel = "b5000000-0000-4000-8000-0000000000d0"
 )
 
+// usrPicture is the made-up picture URL of usrContribA.
+const usrPicture = "https://example.com/pictures/a.png"
+
 // usrEmail is the made-up address of a cast member.
 func usrEmail(sub string) string { return "u" + sub[len(sub)-2:] + "@example.com" }
 
@@ -168,6 +171,10 @@ func newUsersRig(t *testing.T) *usersRig {
 	for _, sub := range usrSigned {
 		store.rows[sub] = sqlc.User{Subject: sub, Name: "Name " + sub[len(sub)-2:], Email: usrEmail(sub)}
 	}
+	// One member has a picture; the rest have none.
+	withPic := store.rows[usrContribA]
+	withPic.Picture = usrPicture
+	store.rows[usrContribA] = withPic
 	sessions := newMemStore()
 	for _, sub := range append(slices.Clone(usrSigned), usrNeverSigned) {
 		sessions.data[sessionFor(sub)] = map[string]string{sessionSub: sub, sessionName: "n", sessionEmail: usrEmail(sub), sessionAvatar: ""}
@@ -494,5 +501,27 @@ func TestSignInRecordsTheUser(t *testing.T) {
 	refused.do(http.MethodGet, callback, stateCookie)
 	if refused.users.upserts != 0 {
 		t.Errorf("a refused sign-in recorded %d users", refused.users.upserts)
+	}
+}
+
+// TestUsersAvatar: the picture is shown to any signed-in user, like the
+// name, and left out of the body when the user has none (IMM-3374).
+func TestUsersAvatar(t *testing.T) {
+	t.Parallel()
+	rig := newUsersRig(t)
+	for _, caller := range []string{usrAdmin, usrContribB} {
+		rec := rig.get(t, caller, usrContribA, usrContribB)
+		for _, u := range decodeUsers(t, rec) {
+			want := ""
+			if u.Subject == usrContribA {
+				want = usrPicture
+			}
+			if u.Avatar != want {
+				t.Errorf("as %s: %s avatar %q, want %q", caller, u.Subject, u.Avatar, want)
+			}
+		}
+		if n := strings.Count(rec.Body.String(), `"avatar"`); n != 1 {
+			t.Errorf("as %s: %d avatar keys in %s, want 1 (omitted when empty)", caller, n, rec.Body)
+		}
 	}
 }

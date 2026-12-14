@@ -10682,6 +10682,8 @@ export interface components {
             url?: string;
         };
         User: {
+            /** @description URL of the user's picture from the last sign-in. Visible to any signed-in user, like the name; left out when the IdP gave none. */
+            avatar?: string;
             /** @description Verified email from the last sign-in. Only for a global Admin, an Organization Admin of an organization the user is bound in (or in one of its projects), or the user themselves; left out otherwise, and when there is none. */
             email?: string;
             /** @description Display name from the user's last sign-in, at most 200 characters. Empty if the IdP gave none. */

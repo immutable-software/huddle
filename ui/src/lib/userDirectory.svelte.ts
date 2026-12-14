@@ -114,6 +114,11 @@ export class UserDirectory {
 		return this.#known.get(subject) ?? undefined;
 	}
 
+	/** The picture URL of a subject (IMM-3374), or '' when none is known: not signed in yet, not answered, or no picture. */
+	avatar(subject: string): string {
+		return this.user(subject)?.avatar ?? '';
+	}
+
 	/**
 	 * What to show for a subject: "you" (when meID is given and matches), a token as is, the name, else the subject.
 	 * Lowercase because it sits mid-sentence ("by you"); author() is the standalone label, so it says "You".

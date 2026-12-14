@@ -2,6 +2,7 @@ import { describe, it, expect, afterEach, vi } from 'vitest';
 import { cleanup, render, screen, fireEvent } from '@testing-library/svelte';
 import { createRawSnippet } from 'svelte';
 
+import { userDirectory } from '$lib/userDirectory.svelte';
 import SessionRow from './SessionRow.svelte';
 import WorkflowRunRow from './WorkflowRunRow.svelte';
 
@@ -84,5 +85,34 @@ describe('WorkflowRunRow (IMM-3305)', () => {
 		await fireEvent.click(screen.getByTestId('run-open'));
 		expect(onopen).toHaveBeenCalledOnce();
 		expect(screen.queryByTestId('run-steps')).toBeNull();
+	});
+});
+
+describe('SessionRow avatar pictures (IMM-3374)', () => {
+	const ada = { subject: 'u-1', name: 'Ada Lovelace', avatar: 'https://example.com/ada.png' };
+	const grace = { subject: 'u-2', name: 'Grace Hopper' };
+
+	afterEach(() => userDirectory.clear());
+
+	it('shows the picture when there is one and initials when there is not', async () => {
+		vi.spyOn(userDirectory, 'user').mockImplementation((s) => [ada, grace].find((u) => u.subject === s) as never);
+		render(SessionRow, { ...base, participants: ['u-1', 'u-2'] });
+		const [first, second] = screen.getAllByTestId('row-avatar');
+		const img = first.querySelector('img');
+		expect(img?.getAttribute('src')).toBe(ada.avatar);
+		expect(first.textContent?.trim()).toBe('');
+		expect(second.querySelector('img')).toBeNull();
+		expect(second.textContent?.trim()).toBe('GH');
+		vi.restoreAllMocks();
+	});
+
+	it('falls back to initials when the picture fails to load', async () => {
+		vi.spyOn(userDirectory, 'user').mockImplementation((s) => (s === 'u-1' ? (ada as never) : undefined));
+		render(SessionRow, { ...base, participants: ['u-1'] });
+		const row = screen.getByTestId('row-avatar');
+		await fireEvent.error(row.querySelector('img')!);
+		expect(row.querySelector('img')).toBeNull();
+		expect(row.textContent?.trim()).toBe('AL');
+		vi.restoreAllMocks();
 	});
 });
