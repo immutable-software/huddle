@@ -180,7 +180,7 @@ describe('drop target', () => {
 	it('a drag over the children keeps the highlight until the last element is left', async () => {
 		const { container } = await ready();
 		const files = container.querySelector('.files')!;
-		const crumbs = container.querySelector('.crumbs')!;
+		const crumbs = container.querySelector('.toolbar')!;
 		const types = { dataTransfer: { types: ['Files'] } };
 		await fireEvent.dragEnter(files, types);
 		await fireEvent.dragEnter(crumbs, types);
@@ -495,7 +495,9 @@ describe('the toolbar shows only on a loaded listing', () => {
 		listMock.mockRejectedValue(Object.assign(new Error('x'), {}));
 		const { unmount } = show();
 		await screen.findByRole('alert');
-		expect(screen.queryByRole('toolbar')).toBeNull();
+		// The toolbar now also holds the volume button, so it can show; the listing's actions must not.
+		expect(screen.queryByRole('button', { name: 'Upload' })).toBeNull();
+		expect(screen.queryByRole('button', { name: 'New folder' })).toBeNull();
 		unmount();
 	});
 

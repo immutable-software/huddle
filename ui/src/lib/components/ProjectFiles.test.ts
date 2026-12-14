@@ -1,9 +1,11 @@
 import ProjectFiles from './ProjectFiles.svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
+import { listFilesVolumes } from '$lib/api/storage';
+import { goto } from '$app/navigation';
 import { ApiError, listProjectFiles, type ProjectFileEntry } from '$lib/api';
 
-// The Files tab (IMM-2429): listing, folders and the breadcrumb, and every state.
+// The Files tab (IMM-2429): listing and folders, and every state.
 
 vi.mock('$lib/api', async (importOriginal) => {
 	const original = await importOriginal<typeof import('$lib/api')>();
@@ -14,6 +16,8 @@ vi.mock('$lib/api/storage', async (importOriginal) => {
 	const original = await importOriginal<typeof import('$lib/api/storage')>();
 	return { ...original, listFilesVolumes: vi.fn().mockResolvedValue([{ name: 'files', default: true, browsable: true, read_only: false, class: 'nfs', access_modes: ['ReadWriteMany'], size: '5Gi' }]) };
 });
+vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
+const gotoMock = vi.mocked(goto);
 const listMock = vi.mocked(listProjectFiles);
 const fetchMock = vi.fn<typeof fetch>();
 vi.stubGlobal('fetch', fetchMock);
@@ -75,13 +79,12 @@ describe('the listing', () => {
 });
 
 describe('links carry the organization (IMM-2779)', () => {
-	it('puts org last in a folder link, a file link and the breadcrumb', async () => {
+	it('puts org last in a folder link, and a file link', async () => {
 		listMock.mockResolvedValue({ path: 'docs', truncated: false, entries: [entry('n.md', 'file'), entry('sub', 'dir')] });
 		show({ path: 'docs', organization: 'acme' });
 		const list = await screen.findByRole('list', { name: 'Files in docs' });
 		expect(within(list).getByRole('link', { name: /sub/ }).getAttribute('href')).toBe('/projects/research/files?path=docs%2Fsub&org=acme');
 		expect(within(list).getByRole('link', { name: /^n\.md/ }).getAttribute('href')).toBe('/projects/research/files?path=docs&file=docs%2Fn.md&org=acme');
-		expect(within(screen.getByRole('navigation', { name: 'Folder' })).getAllByRole('link')[0].getAttribute('href')).toBe('/projects/research/files?org=acme');
 	});
 });
 
@@ -110,28 +113,65 @@ describe('the viewer route', () => {
 	});
 });
 
-describe('the breadcrumb', () => {
-	it('at the root marks All files as the current place', async () => {
-		listMock.mockResolvedValue({ path: '', truncated: false, entries: [] });
-		show();
-		const nav = screen.getByRole('navigation', { name: 'Folder' });
-		expect(within(nav).queryAllByRole('link')).toHaveLength(0);
-		expect(within(nav).getByText('All files').getAttribute('aria-current')).toBe('page');
-		await screen.findByText('No files yet.');
-	});
-
-	it('links each ancestor, back to the root, and marks the last as current', async () => {
+describe('the page head (IMM-3348)', () => {
+	it('has no breadcrumbs and no All files label', async () => {
 		listMock.mockResolvedValue({ path: 'a/b', truncated: false, entries: [] });
 		show({ path: 'a/b' });
-		const nav = screen.getByRole('navigation', { name: 'Folder' });
-		expect(within(nav).getAllByRole('link').map((l) => [l.textContent, l.getAttribute('href')])).toEqual([
-			['All files', '/projects/research/files'],
-			['a', '/projects/research/files?path=a']
-		]);
-		expect(within(nav).getByText('b').getAttribute('aria-current')).toBe('page');
 		await screen.findByText('This folder is empty.');
+		expect(screen.queryByRole('navigation', { name: 'Folder' })).toBeNull();
+		expect(screen.queryByText('All files')).toBeNull();
 	});
 
+	it('has no released-workspace notice', async () => {
+		listMock.mockResolvedValue({ path: '', truncated: false, entries: [] });
+		show();
+		await screen.findByText('No files yet.');
+		expect(screen.queryByText(/was released on/)).toBeNull();
+	});
+});
+
+describe('the volume button (IMM-3348)', () => {
+	const vols = [
+		{ name: 'files', default: true, browsable: true, read_only: false, class: 'nfs', access_modes: ['ReadWriteMany'], size: '5Gi' },
+		{ name: 'data', default: false, browsable: true, read_only: true, class: 'nfs', access_modes: ['ReadWriteMany'], size: '20Gi' }
+	];
+	beforeEach(() => {
+		vi.mocked(listFilesVolumes).mockResolvedValue(vols as never);
+		listMock.mockResolvedValue({ path: '', truncated: false, entries: [] });
+	});
+
+	it('is a menu button labelled with the current volume, in the toolbar', async () => {
+		show();
+		const btn = await screen.findByRole('button', { name: 'Volume: files' });
+		expect(btn.textContent).toBe('files');
+		expect(btn.getAttribute('aria-haspopup')).toBe('menu');
+		expect(btn.getAttribute('aria-expanded')).toBe('false');
+		expect(within(screen.getByRole('toolbar', { name: 'Manage files' })).getByRole('button', { name: 'Volume: files' })).toBe(btn);
+		expect(screen.queryByRole('combobox')).toBeNull();
+	});
+
+	it('shows the URL volume as the label', async () => {
+		show({ volume: 'data' });
+		expect((await screen.findByRole('button', { name: 'Volume: data' })).textContent).toBe('data');
+	});
+
+	it('lists every volume, switches on choosing one, and Escape closes', async () => {
+		show();
+		const btn = await screen.findByRole('button', { name: 'Volume: files' });
+		await fireEvent.click(btn);
+		expect(btn.getAttribute('aria-expanded')).toBe('true');
+		const menu = screen.getByRole('menu', { name: 'Volumes' });
+		expect(within(menu).getAllByRole('menuitemradio').map((i) => i.textContent)).toEqual(['files', 'data (read-only)']);
+		await fireEvent.keyDown(menu, { key: 'Escape' });
+		expect(screen.queryByRole('menu')).toBeNull();
+		await fireEvent.click(btn);
+		await fireEvent.click(screen.getByRole('menuitemradio', { name: /data/ }));
+		expect(gotoMock).toHaveBeenCalledWith('/projects/research/files?volume=data', { noScroll: true });
+		expect(screen.queryByRole('menu')).toBeNull();
+	});
+});
+
+describe('following the path', () => {
 	it('follows a changed path prop to the new folder', async () => {
 		listMock.mockResolvedValue({ path: '', truncated: false, entries: [entry('docs', 'dir')] });
 		const { rerender } = show();
