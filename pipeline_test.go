@@ -20,6 +20,12 @@ import (
 // it must exist at the repository root and keep a test step that runs the
 // Go tests and a lint step that runs gofmt and go vet. Its `when:` runs it on
 // pushes to main (IMM-2984: pull requests run on GitHub Actions only).
+// ciPassCommand is how a check step records its pass (IMM-3365). An absolute
+// path from the workspace, since ui and harness steps cd elsewhere (pipeline
+// 331 failed on "cannot open scripts/ci-pass.sh"); $$ defers ${CI_WORKSPACE}
+// from Woodpecker's substitution to the step's shell.
+const ciPassCommand = `sh "$${CI_WORKSPACE}/scripts/ci-pass.sh"`
+
 func TestWoodpeckerPipeline(t *testing.T) {
 	data, err := os.ReadFile(".woodpecker.yml")
 	if err != nil {
@@ -221,7 +227,7 @@ func TestHarnessClaudeStep(t *testing.T) {
 		"pnpm typecheck",
 		"pnpm run test --maxWorkers=2",
 		"pnpm build",
-		"sh scripts/ci-pass.sh",
+		ciPassCommand,
 	}
 	if !reflect.DeepEqual(step.Commands, want) {
 		t.Errorf("harness-claude commands = %q, want %q", step.Commands, want)
@@ -1641,7 +1647,7 @@ func TestCheckStepsSucceedEarly(t *testing.T) {
 			if len(gates) > 0 {
 				t.Errorf("step %s runs ci-unchanged.sh; only check steps may succeed early", s.Name)
 			}
-			if slices.Contains(s.Commands, "sh scripts/ci-pass.sh") {
+			if slices.Contains(s.Commands, ciPassCommand) {
 				t.Errorf("step %s runs ci-pass.sh; only check steps record a pass", s.Name)
 			}
 			continue
@@ -1653,8 +1659,8 @@ func TestCheckStepsSucceedEarly(t *testing.T) {
 		}
 		// IMM-3365: the last command records the pass, and runs only if
 		// every earlier command passed.
-		if n := len(s.Commands); n == 0 || s.Commands[n-1] != "sh scripts/ci-pass.sh" || slices.Index(s.Commands, "sh scripts/ci-pass.sh") != n-1 {
-			t.Errorf("step %s commands = %q, want sh scripts/ci-pass.sh once, last", s.Name, s.Commands)
+		if n := len(s.Commands); n == 0 || s.Commands[n-1] != ciPassCommand || slices.Index(s.Commands, ciPassCommand) != n-1 {
+			t.Errorf("step %s commands = %q, want %s once, last", s.Name, s.Commands, ciPassCommand)
 		}
 		if pg, ok := prJobGroups[s.Name]; ok && pg != g {
 			t.Errorf("step %s gates on %s, its pull request job on %s", s.Name, g, pg)

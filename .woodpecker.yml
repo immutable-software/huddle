@@ -46,7 +46,7 @@
 # scripts/ci-changes.sh (the pull request jobs' groups) about the range from
 # a base commit to this one. IMM-3365: the base is the last commit where this
 # step passed, not the previous pipeline. Each such step ends with
-# `sh scripts/ci-pass.sh`, which records CI_COMMIT_SHA under
+# `sh "$${CI_WORKSPACE}/scripts/ci-pass.sh"` (an absolute path: ui and harness steps cd elsewhere), which records CI_COMMIT_SHA under
 # /ci-cache/ci-pass/<repo>/<step name> (push to main only, atomic, never fails
 # the step); ci-unchanged.sh uses that record when it is an ancestor of this
 # commit, else the previous pipeline's commit if it was a successful push,
@@ -146,7 +146,7 @@ steps:
       - if sh scripts/ci-unchanged.sh db; then exit 0; fi
       - for v in HUDDLE_TEST_DATABASE_URL HUDDLE_TEST_REDIS_ADDR HUDDLE_TEST_REDIS_PASSWORD; do eval "test -n \"\$$v\"" || { echo "$v is not set; add it as a Woodpecker repo secret" >&2; exit 1; }; done
       - sh scripts/ci-go-shard.sh ./db 1 2 -timeout 20m -parallel 8
-      - sh scripts/ci-pass.sh
+      - sh "$${CI_WORKSPACE}/scripts/ci-pass.sh"
 
   - name: test-db-2
     image: registry.registry.svc.cluster.local:5000/ci-mirror/golang:1.26@sha256:5f240956f965ebed294243ca174e775f8357e25d3a7bce8923d69c0909b08f7f
@@ -172,7 +172,7 @@ steps:
       - if sh scripts/ci-unchanged.sh db; then exit 0; fi
       - for v in HUDDLE_TEST_DATABASE_URL HUDDLE_TEST_REDIS_ADDR HUDDLE_TEST_REDIS_PASSWORD; do eval "test -n \"\$$v\"" || { echo "$v is not set; add it as a Woodpecker repo secret" >&2; exit 1; }; done
       - sh scripts/ci-go-shard.sh ./db 2 2 -timeout 20m -parallel 8
-      - sh scripts/ci-pass.sh
+      - sh "$${CI_WORKSPACE}/scripts/ci-pass.sh"
 
   - name: test-server-1
     image: registry.registry.svc.cluster.local:5000/ci-mirror/golang:1.26@sha256:5f240956f965ebed294243ca174e775f8357e25d3a7bce8923d69c0909b08f7f
@@ -195,7 +195,7 @@ steps:
       - if sh scripts/ci-unchanged.sh server; then exit 0; fi
       - for v in HUDDLE_TEST_DATABASE_URL HUDDLE_TEST_REDIS_ADDR HUDDLE_TEST_REDIS_PASSWORD; do eval "test -n \"\$$v\"" || { echo "$v is not set; add it as a Woodpecker repo secret" >&2; exit 1; }; done
       - sh scripts/ci-go-shard.sh ./server 1 2 -timeout 20m -parallel 8
-      - sh scripts/ci-pass.sh
+      - sh "$${CI_WORKSPACE}/scripts/ci-pass.sh"
 
   - name: test-server-2
     image: registry.registry.svc.cluster.local:5000/ci-mirror/golang:1.26@sha256:5f240956f965ebed294243ca174e775f8357e25d3a7bce8923d69c0909b08f7f
@@ -218,7 +218,7 @@ steps:
       - if sh scripts/ci-unchanged.sh server; then exit 0; fi
       - for v in HUDDLE_TEST_DATABASE_URL HUDDLE_TEST_REDIS_ADDR HUDDLE_TEST_REDIS_PASSWORD; do eval "test -n \"\$$v\"" || { echo "$v is not set; add it as a Woodpecker repo secret" >&2; exit 1; }; done
       - sh scripts/ci-go-shard.sh ./server 2 2 -timeout 20m -parallel 8
-      - sh scripts/ci-pass.sh
+      - sh "$${CI_WORKSPACE}/scripts/ci-pass.sh"
 
   # Every package but db and server. A new package is covered here without
   # a change to this file; pipeline_test.go pins that the three steps
@@ -247,7 +247,7 @@ steps:
       # program, so build the pinned version beside the go cache (IMM-3118).
       - export GOBIN=/ci-cache/tools/helm-v3.20.0 && export PATH="$GOBIN:$PATH" && { [ -x "$GOBIN/helm" ] || go install helm.sh/helm/v3/cmd/helm@v3.20.0; } && helm version --short
       - go test -timeout 20m $(go list ./... | grep -v -e '/db$' -e '/server$')
-      - sh scripts/ci-pass.sh
+      - sh "$${CI_WORKSPACE}/scripts/ci-pass.sh"
 
   # The -race build of package db and its dependencies is compiled from cold
   # when the cache has none, which took longer than the tests of every other
@@ -279,7 +279,7 @@ steps:
       # bound and took 76-101s on a quiet node, so a busy one ran it out of
       # 120s twice (pipelines 1209, 1212) with no hang at all.
       - go test -race -count=1 -timeout 300s -run 'TestEnforcerConcurrentUse|TestUnbindPeersAtOnce' ./db
-      - sh scripts/ci-pass.sh
+      - sh "$${CI_WORKSPACE}/scripts/ci-pass.sh"
 
   - name: lint
     image: registry.registry.svc.cluster.local:5000/ci-mirror/golang:1.26@sha256:5f240956f965ebed294243ca174e775f8357e25d3a7bce8923d69c0909b08f7f
@@ -307,7 +307,7 @@ steps:
       - if sh scripts/ci-unchanged.sh lint; then exit 0; fi
       - test -z "$(gofmt -l .)"
       - go vet ./...
-      - sh scripts/ci-pass.sh
+      - sh "$${CI_WORKSPACE}/scripts/ci-pass.sh"
 
   # IMM-2278: db/sqlc must be what sqlc 1.31.1 generates from db/migrations
   # and db/query, the version pinned in the header of every generated file.
@@ -353,7 +353,7 @@ steps:
       - cd "$${T}" && sh "$${W}/scripts/ci-sqlc.sh" generate
       - cd "$${W}"
       - diff -r db/sqlc "$${T}/db/sqlc"
-      - sh scripts/ci-pass.sh
+      - sh "$${CI_WORKSPACE}/scripts/ci-pass.sh"
 
   # The UI (ui/), IMM-2543: one step ran install, client check, vitest,
   # svelte-check and build in series and took 190 to 470s, the longest step of
@@ -400,7 +400,7 @@ steps:
       - corepack enable
       - pnpm install --frozen-lockfile
       - pnpm run test --shard=1/2 --maxWorkers=2
-      - sh scripts/ci-pass.sh
+      - sh "$${CI_WORKSPACE}/scripts/ci-pass.sh"
 
   - name: ui-test-2
     image: registry.registry.svc.cluster.local:5000/ci-mirror/node:22.23.4-bookworm@sha256:7702d8aa4d5910871692af4480eb3ba86f23047a6417a44d857d06c95d060d3f
@@ -425,7 +425,7 @@ steps:
       - corepack enable
       - pnpm install --frozen-lockfile
       - pnpm run test --shard=2/2 --maxWorkers=2
-      - sh scripts/ci-pass.sh
+      - sh "$${CI_WORKSPACE}/scripts/ci-pass.sh"
 
   - name: ui-check
     image: registry.registry.svc.cluster.local:5000/ci-mirror/node:22.23.4-bookworm@sha256:7702d8aa4d5910871692af4480eb3ba86f23047a6417a44d857d06c95d060d3f
@@ -452,7 +452,7 @@ steps:
       - pnpm run check:client
       - pnpm check
       - pnpm build
-      - sh scripts/ci-pass.sh
+      - sh "$${CI_WORKSPACE}/scripts/ci-pass.sh"
 
   # The Claude harness (harnesses/claude/): install from the lockfile,
   # then type check, test and build dist/main.js. pipeline_test.go pins it.
@@ -488,7 +488,7 @@ steps:
       - pnpm typecheck
       - pnpm run test --maxWorkers=2
       - pnpm build
-      - sh scripts/ci-pass.sh
+      - sh "$${CI_WORKSPACE}/scripts/ci-pass.sh"
 
   - name: build-api
     image: registry.registry.svc.cluster.local:5000/ci-mirror/buildkit:v0.28.1@sha256:a82d1ab899cda51aade6fe818d71e4b58c4079e047a0cf29dbb93b2b0465ea69
