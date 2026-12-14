@@ -10905,8 +10905,8 @@
             "type": "array"
           },
           "message": {
+            "description": "The message. May be blank when attachments is not empty.",
             "maxLength": 100000,
-            "minLength": 1,
             "type": "string"
           },
           "output_schema": {
@@ -10920,9 +10920,6 @@
             "type": "number"
           }
         },
-        "required": [
-          "message"
-        ],
         "type": "object"
       },
       "SetInstallDefaultInputBody": {
