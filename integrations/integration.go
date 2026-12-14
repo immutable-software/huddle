@@ -21,6 +21,7 @@ const (
 	KindSlack   = "slack"
 	KindGoogle  = "google"
 	KindVolumes = "volumes"
+	KindLinear  = "linear"
 )
 
 // AuthModel says how an integration's connection is made.
