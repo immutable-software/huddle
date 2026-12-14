@@ -209,9 +209,11 @@ describe('follow-up options', () => {
 		return ctrl;
 	}
 
-	it('shows the status row under the box, with no filter glyph when nothing opens filters (IMM-2490)', () => {
+	it('has no gear, and no filter glyph when nothing opens filters (IMM-2490, IMM-3360)', () => {
 		followBox();
-		expect(screen.getByTestId('status-row')).toBeTruthy();
+		expect(screen.queryByRole('button', { name: 'Options' })).toBeNull();
+		expect(screen.queryByLabelText('Temperature')).toBeNull();
+		expect(screen.queryByLabelText('Output schema')).toBeNull();
 		expect(screen.queryByRole('button', { name: 'Filters' })).toBeNull();
 	});
 
@@ -223,57 +225,12 @@ describe('follow-up options', () => {
 		expect(sendMock.mock.calls[0].slice(2)).toEqual(['c1', 'again']);
 	});
 
-	it('sends the temperature and schema of the follow-up', async () => {
-		const ctrl = followBox();
-		await type('Follow-up', 'again');
-		await type('Temperature', '0.7');
-		await type('Output schema', '{"type":"object"}');
-		await fireEvent.click(screen.getByRole('button', { name: 'Send' }));
-		await vi.waitFor(() => expect(sendMock).toHaveBeenCalled());
-		expect(sendMock.mock.calls[0].slice(2)).toEqual(['c1', 'again', { temperature: 0.7, output_schema: { type: 'object' } }]);
-		await vi.waitFor(() => expect(ctrl.followTemperature).toBe(''));
-		expect(ctrl.followSchema).toBe('');
-	});
-
-	it('refuses bad JSON before sending and keeps the text', async () => {
-		const ctrl = followBox();
-		await type('Follow-up', 'again');
-		await type('Output schema', '{oops');
-		await fireEvent.click(screen.getByRole('button', { name: 'Send' }));
-		expect(sendMock).not.toHaveBeenCalled();
-		expect(screen.getByText('The schema is not valid JSON.')).toBeTruthy();
-		expect(ctrl.followUp).toBe('again');
-	});
-
-	it('maps a 422 at body.temperature to the follow-up temperature field', async () => {
-		sendMock.mockRejectedValue(new ApiError(422, 'POST x', problem([{ location: 'body.temperature', message: 'refused here' }])));
-		const ctrl = followBox();
-		await type('Follow-up', 'again');
-		await type('Temperature', '1');
-		await fireEvent.click(screen.getByRole('button', { name: 'Send' }));
-		await vi.waitFor(() => expect(ctrl.followOptionErrors.temperature).toBe('refused here'));
-		expect(ctrl.followError).toBeNull();
-		expect(ctrl.followUp).toBe('again');
-	});
-
 	it('hides the options when the session takes no more messages', () => {
 		const ctrl = new SessionController('proj');
 		ctrl.session = newConv(conv('c1', 'stopped'));
 		render(FollowUpBox, { ctrl, s: ctrl.session });
 		expect(screen.queryByLabelText('Temperature')).toBeNull();
 		expect(screen.queryByRole('button', { name: 'Options' })).toBeNull();
-	});
-
-	it('opens the options panel when either option is invalid (IMM-2418)', async () => {
-		for (const field of ['temperature', 'output_schema'] as const) {
-			const ctrl = new SessionController('proj');
-			ctrl.session = newConv(conv('c1', 'idle'));
-			ctrl.followOptionErrors = { [field]: 'bad' };
-			const { unmount } = render(FollowUpBox, { ctrl, s: ctrl.session });
-			await Promise.resolve();
-			expect(screen.getByRole('button', { name: 'Options' }).getAttribute('aria-expanded'), field).toBe('true');
-			unmount();
-		}
 	});
 });
 
@@ -320,14 +277,4 @@ describe('temperature by provider', () => {
 		expect('temperature' in createMock.mock.calls[0][2]).toBe(false);
 	});
 
-	it('disables the follow-up temperature by the open session provider name', async () => {
-		const ctrl = await withKinds();
-		ctrl.session = newConv({ ...conv('c1', 'idle'), provider_name: 'Claude' } as Session);
-		render(FollowUpBox, { ctrl, s: ctrl.session });
-		expect((screen.getByLabelText('Temperature') as HTMLInputElement).disabled).toBe(true);
-		cleanup();
-		ctrl.session = newConv({ ...conv('c1', 'idle'), provider_name: 'Local' } as Session);
-		render(FollowUpBox, { ctrl, s: ctrl.session });
-		expect((screen.getByLabelText('Temperature') as HTMLInputElement).disabled).toBe(false);
-	});
 });

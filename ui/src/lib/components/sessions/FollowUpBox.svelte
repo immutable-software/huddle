@@ -138,6 +138,12 @@
 				<span class="donut" style:--ring="{Math.round((percent ?? 0) * 3.6)}deg" aria-hidden="true"><span>{percent === null ? '-' : `${percent}%`}</span></span>
 			</button>
 		{/if}
+		{#if onagents}
+			<button type="button" class="agents" data-testid="agents-running" title="Agents running: show the agents" aria-haspopup="dialog" aria-expanded={agentsOpen} onclick={(e) => onagents(e.currentTarget)}>
+				<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="9" cy="8" r="3.2" /><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6" /><path d="M16 5.2a3 3 0 0 1 0 5.6M18 14.4c1.8.9 3 2.9 3 5.6" /></svg
+				><span>{agents}</span><span class="visually-hidden">{` ${agents === 1 ? 'agent' : 'agents'} running`}</span>
+			</button>
+		{/if}
 		{#if changeable}<div class="links" data-testid={reopenable(s) ? 'stopped-change' : 'session-links'}><ChangeImage {ctrl} {s} /><ChangeModel {ctrl} {s} {meID} /></div>{/if}
 		<PermissionModeControl
 			mode={s.session.permission_mode}
@@ -164,6 +170,7 @@
 {/snippet}
 {#snippet details()}
 	<!-- The chevron's panel (IMM-3360), under a divider: the image and the profile or model, the status word, goal, filters and agents, then Restart and Stop. It replaces the gear's panel. -->
+	<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 	<div class="details" id={detailsId} role="region" aria-label="Session details" data-testid="composer-details" onkeydown={detailsKey}>
 		{#if composerWord}<p class="tool-state" data-testid="composer-state">{composerWord}</p>{/if}
 		<dl class="facts">
@@ -176,9 +183,6 @@
 				<button type="button" class="tool" aria-label={filtersFailed ? 'Filters (your display settings could not be loaded)' : 'Filters'} aria-haspopup="dialog" aria-expanded={filtersOpen} onclick={(e) => onfilters(e.currentTarget)}
 					>Filters{#if filtersFailed}<span data-testid="filters-failed"> !</span>{/if}</button
 				>
-			{/if}
-			{#if onagents}
-				<button type="button" class="tool" data-testid="agents-running" aria-haspopup="dialog" aria-expanded={agentsOpen} onclick={(e) => onagents(e.currentTarget)}>{agents} {agents === 1 ? 'agent' : 'agents'} running</button>
 			{/if}
 		</div>
 		<div class="tool-row actions">
@@ -320,11 +324,6 @@
 </div>
 
 <style>
-	.dim {
-		color: var(--ink-dim);
-		font-size: var(--text-s, 0.85rem);
-	}
-
 	.error {
 		color: var(--red);
 	}
@@ -466,11 +465,20 @@
 		cursor: pointer;
 	}
 
-	small {
-		font-size: var(--text-s, 0.85rem);
+	/* IMM-3360: the chevron at the row's far right, and the panel it opens under a divider. */
+	.agents {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.25rem;
+		min-height: var(--control-h, 1.75rem);
+		padding: 0 0.3rem;
+		font: inherit;
+		border: none;
+		background: transparent;
+		color: var(--ink-dim);
+		cursor: pointer;
 	}
 
-	/* IMM-3360: the chevron at the row's far right, and the panel it opens under a divider. */
 	.chevron {
 		display: inline-flex;
 		align-items: center;
