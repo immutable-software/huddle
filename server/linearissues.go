@@ -257,48 +257,65 @@ func (l *LinearIssues) Lookup(ctx context.Context, org, project pgtype.UUID, key
 		iss.Stale = !r.FetchedAt.Valid || now.Sub(r.FetchedAt.Time) >= LinearIssueStaleAfter
 		out[r.Identifier] = iss
 	}
+	var queue []linearQueued
 	for _, k := range ids {
 		if iss, ok := out[k]; ok && !iss.Stale {
 			continue
 		}
 		w := wanted[k]
-		l.enqueue(org, w.team, k, w.number)
+		queue = append(queue, linearQueued{team: w.team, key: k, number: w.number})
 	}
+	l.enqueue(org, queue)
 	return out, nil
 }
 
-// enqueue queues one key for its organization and team, unless it is queued
-// or in flight already, was a miss lately, or the queue is full. It starts the
-// queue's worker when none runs.
-func (l *LinearIssues) enqueue(org pgtype.UUID, team, key string, number int) {
+// linearQueued is one key to fetch.
+type linearQueued struct {
+	team, key string
+	number    int
+}
+
+// enqueue queues a read's keys for their organization and team, skipping a
+// key that is queued or in flight already, was a miss lately, or whose queue
+// is full. All are queued under one lock before any worker starts, so the
+// keys of one read share batches. It starts each queue's worker when none
+// runs.
+func (l *LinearIssues) enqueue(org pgtype.UUID, items []linearQueued) {
+	if len(items) == 0 {
+		return
+	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.ctx == nil || l.ctx.Err() != nil {
 		return
 	}
 	now := l.now()
-	if until, ok := l.miss[linearMissKey{org, key}]; ok {
-		if now.Before(until) {
-			return
+	var start []linearQueueKey
+	for _, it := range items {
+		mk := linearMissKey{org, it.key}
+		if until, ok := l.miss[mk]; ok {
+			if now.Before(until) {
+				continue
+			}
+			delete(l.miss, mk)
 		}
-		delete(l.miss, linearMissKey{org, key})
+		qk := linearQueueKey{org: org, team: it.team}
+		q := l.queues[qk]
+		if q == nil {
+			q = &linearQueue{queued: map[string]int{}, inflight: map[string]bool{}}
+			l.queues[qk] = q
+		}
+		if _, ok := q.queued[it.key]; ok || q.inflight[it.key] || len(q.queued) >= linearIssueQueueCap {
+			continue
+		}
+		q.queued[it.key] = it.number
+		q.order = append(q.order, it.key)
+		if !q.running {
+			q.running = true
+			start = append(start, qk)
+		}
 	}
-	qk := linearQueueKey{org: org, team: team}
-	q := l.queues[qk]
-	if q == nil {
-		q = &linearQueue{queued: map[string]int{}, inflight: map[string]bool{}}
-		l.queues[qk] = q
-	}
-	if _, ok := q.queued[key]; ok || q.inflight[key] {
-		return
-	}
-	if len(q.queued) >= linearIssueQueueCap {
-		return
-	}
-	q.queued[key] = number
-	q.order = append(q.order, key)
-	if !q.running {
-		q.running = true
+	for _, qk := range start {
 		l.wg.Add(1)
 		go l.run(l.ctx, qk)
 	}
@@ -409,9 +426,11 @@ func (l *LinearIssues) fetch(ctx context.Context, qk linearQueueKey, batch map[s
 		l.setPause(qk.org, LinearIssueStaleAfter)
 		return nil
 	case errors.As(err, &limited):
-		d := l.nextBackoff(qk.org)
+		var d time.Duration
 		if r := limited.Reset.Sub(l.now()); r > 0 {
 			d = min(r, linearBackoffMax)
+		} else {
+			d = l.nextBackoff(qk.org)
 		}
 		l.log.Warn("linear issues: rate limited", zap.String("organization", org), zap.Duration("wait", d))
 		l.setPause(qk.org, d)

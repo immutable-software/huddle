@@ -175,6 +175,9 @@ type deps struct {
 	githubInstall *server.GitHubInstallAPI
 	// linearInstall is the Linear OAuth install (IMM-3368).
 	linearInstall *server.LinearInstallAPI
+	// linearIssues is the Linear issue state store and its background fetch
+	// (IMM-3370); runBackground starts it.
+	linearIssues *server.LinearIssues
 	// installIntegrations is the install tier of an integration's config and
 	// the GitHub App manifest flow (IMM-3040).
 	installIntegrations *server.InstallIntegrationsAPI
