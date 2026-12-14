@@ -117,17 +117,36 @@ describe('ProjectNetwork (IMM-2465)', () => {
 		expect(discoveredMock).toHaveBeenCalledTimes(1);
 	});
 
-	it('adds a single Service and a whole namespace', async () => {
+	it('adds a single Service and a whole namespace in one open picker', async () => {
 		render(ProjectNetwork, { projectID: PROJECT, canEdit: true });
-		await pick('tv');
+		const filter = await pick('tv');
 		fireEvent.click(await box('Service media / tv'));
 		await waitFor(() => expect(addMock).toHaveBeenCalledWith(undefined, PROJECT, { kind: 'service', namespace: 'media', service: 'tv' }));
 		expect(await screen.findByRole('status')).toBeTruthy();
-		// A change closes the picker (IMM-3335): wait for it before opening it again, or the close lands on the new filter.
-		await waitFor(() => expect(screen.queryByLabelText('Filter by namespace or service')).toBeNull());
-		await pick('tools');
+		// A change keeps the picker open (IMM-3337): the filter stays, and the next tick needs no reopening.
+		expect(screen.getByLabelText('Filter by namespace or service')).toBe(filter);
+		expect(filter.value).toBe('tv');
+		await fireEvent.input(filter, { target: { value: 'tools' } });
 		fireEvent.click(await box('Namespace tools'));
 		await waitFor(() => expect(addMock).toHaveBeenCalledWith(undefined, PROJECT, { kind: 'namespace', namespace: 'tools' }));
+		expect(screen.getByLabelText('Filter by namespace or service')).toBeTruthy();
+	});
+
+	it('picks several namespaces and Services with no reopening, each saved as it is ticked', async () => {
+		render(ProjectNetwork, { projectID: PROJECT, canEdit: true });
+		await pick('');
+		fireEvent.click(await box('Whole network'));
+		// Each tick saves on its own; the count shows one request per tick.
+		await waitFor(() => expect(addMock).toHaveBeenCalledTimes(1));
+		const filter = screen.getByLabelText('Filter by namespace or service') as HTMLInputElement;
+		await fireEvent.input(filter, { target: { value: 'media' } });
+		fireEvent.click(await box('Namespace media'));
+		await waitFor(() => expect(addMock).toHaveBeenCalledTimes(2));
+		await fireEvent.input(filter, { target: { value: 'graf' } });
+		fireEvent.click(await box('Service tools / grafana'));
+		await waitFor(() => expect(addMock).toHaveBeenCalledTimes(3));
+		expect(addMock).toHaveBeenLastCalledWith(undefined, PROJECT, { kind: 'service', namespace: 'tools', service: 'grafana' });
+		expect(screen.getByLabelText('Filter by namespace or service')).toBe(filter);
 	});
 
 	it('shows a selected namespace as implying its Services, which cannot be toggled on their own', async () => {
@@ -258,18 +277,40 @@ describe('ProjectNetwork (IMM-2465)', () => {
 		expect(screen.queryByRole('checkbox', { name: 'Namespace tools' })).toBeNull();
 	});
 
-	it('hides the access picker on Cancel and after a successful add, returning focus to the button', async () => {
+	it('hides the access picker on Cancel, returning focus to the button', async () => {
 		render(ProjectNetwork, { projectID: PROJECT, canEdit: true });
 		await pick('tools');
 		await fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
 		await waitFor(() => expect(screen.queryByLabelText('Filter by namespace or service')).toBeNull());
 		const button = screen.getByRole('button', { name: 'Add access...' });
 		await waitFor(() => expect(document.activeElement).toBe(button));
+	});
+
+	it('hides the access picker on Done, returning focus to the button', async () => {
+		render(ProjectNetwork, { projectID: PROJECT, canEdit: true });
 		await pick('tools');
-		fireEvent.click(await box('Namespace tools'));
-		await waitFor(() => expect(addMock).toHaveBeenCalled());
+		await fireEvent.click(screen.getByRole('button', { name: 'Done' }));
 		await waitFor(() => expect(screen.queryByLabelText('Filter by namespace or service')).toBeNull());
 		await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Add access...' })));
+	});
+
+	it('hides the access picker on Escape, returning focus to the button', async () => {
+		render(ProjectNetwork, { projectID: PROJECT, canEdit: true });
+		const filter = await pick('tools');
+		await fireEvent.keyDown(filter, { key: 'Escape' });
+		await waitFor(() => expect(screen.queryByLabelText('Filter by namespace or service')).toBeNull());
+		await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Add access...' })));
+	});
+
+	it('keeps the access picker open after a successful add, with its filter text', async () => {
+		render(ProjectNetwork, { projectID: PROJECT, canEdit: true });
+		const filter = await pick('tools');
+		fireEvent.click(await box('Namespace tools'));
+		await waitFor(() => expect(addMock).toHaveBeenCalled());
+		await screen.findByRole('status');
+		expect(screen.getByLabelText('Filter by namespace or service')).toBe(filter);
+		expect(filter.value).toBe('tools');
+		expect(await box('Namespace tools')).toBeTruthy();
 	});
 
 	it('has one Network access heading and none of the removed text or sections', async () => {
@@ -282,16 +323,25 @@ describe('ProjectNetwork (IMM-2465)', () => {
 		expect(screen.queryByText(/Protected namespaces/i)).toBeNull();
 	});
 
-	it('places Add rule... above the internet option, and Add access... below the list', async () => {
+	it('puts Add rule... and Add access... side by side in one row above the internet option, each form below the row', async () => {
 		render(ProjectNetwork, { projectID: PROJECT, canEdit: true });
 		const rule = await screen.findByRole('button', { name: 'Add rule...' });
-		const internet = await screen.findByRole('checkbox', { name: 'Allow internet access' });
 		const access = await screen.findByRole('button', { name: 'Add access...' });
-		expect(rule.compareDocumentPosition(internet) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-		expect(internet.compareDocumentPosition(access) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+		const internet = await screen.findByRole('checkbox', { name: 'Allow internet access' });
+		expect(rule.parentElement).toBe(access.parentElement);
+		expect(rule.compareDocumentPosition(access) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+		expect(access.compareDocumentPosition(internet) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+		// jsdom has no layout: the row wraps on the stylesheet (390px phones).
+		const css = (await import('./ProjectNetwork.svelte?raw')).default as string;
+		expect(css).toMatch(/\.actions \{[^}]*flex-wrap: wrap/);
 		await fireEvent.click(rule);
 		const form = await screen.findByRole('form', { name: 'Add custom rule' });
+		expect(rule.compareDocumentPosition(form) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 		expect(form.compareDocumentPosition(internet) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+		await fireEvent.click(access);
+		const filter = await screen.findByLabelText('Filter by namespace or service');
+		expect(access.compareDocumentPosition(filter) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+		expect(filter.compareDocumentPosition(internet) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 	});
 
 	it('says discovery is off on a 503, still shows the allow-list, and can check again', async () => {
