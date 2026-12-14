@@ -239,7 +239,7 @@ export type StreamEntry = {
 	 * interrupted when it ended mid-turn (IMM-2017), and cancelled when a
 	 * person cancelled its turn (IMM-2452), which is not a failure.
 	 */
-	turn: 'queued' | 'unsent' | 'interrupted' | 'open' | 'ok' | 'failed' | 'cancelled' | null;
+	turn: 'queued' | 'unsent' | 'not_sent' | 'interrupted' | 'open' | 'ok' | 'failed' | 'cancelled' | null;
 	/**
 	 * For a message: it asked for a fresh turn (IMM-2221), which saw none of
 	 * the session's earlier turns.
@@ -311,9 +311,12 @@ function oneLine(s: string): string {
  * (`live` false) a message with no completion was interrupted mid-turn if it
  * has a turn id, and never reached the agent if it has none. A message the
  * agent has not taken in is queued, live or not: an idle or interrupted
- * session sends it when it resumes, on its own (IMM-2209).
+ * session sends it when it resumes, on its own (IMM-2209). One posted to the
+ * chat but not sent to the agent (IMM-3353) is not_sent, whatever else.
  */
 function turnOf(m: SessionMessage, live: boolean): StreamEntry['turn'] {
+	// Posted to the chat, never sent to the agent (IMM-3353): it has no turn, now or later.
+	if (m.agent_delivery === 'not_sent') return 'not_sent';
 	if (m.queued) return 'queued';
 	if (m.completed_at === null) {
 		if (live) return 'open';
