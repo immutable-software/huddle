@@ -1,7 +1,7 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { getContext, onMount } from 'svelte';
 	import { narrow } from '$lib/narrow.svelte';
-	import type { RowAction } from '$lib/components/rowActions';
+	import { ROW_ICONS, ROW_MENU_KEY, type RowAction, type RowMenuOpener } from '$lib/components/rowActions';
 
 	/**
 	 * The hover toolbar of a session row (IMM-3128, slice of IMM-3288): quick-action icon buttons at the row's right
@@ -23,6 +23,20 @@
 	} = $props();
 
 	const quick = $derived(actions.filter((a) => a.toolbar));
+	// More (IMM-3338): the other actions are in the row's menu, which this button opens (RowMenu provides the opener).
+	const menu = getContext<RowMenuOpener | undefined>(ROW_MENU_KEY);
+	const hasMore = $derived(!!menu && actions.some((a) => !a.toolbar));
+	let more = $state<HTMLButtonElement>();
+	function openMore() {
+		if (more) menu?.toggle(more);
+	}
+	// Enter and Space click the button; ArrowDown (and ArrowUp) open it too.
+	function moreKey(e: KeyboardEvent) {
+		if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+			e.preventDefault();
+			if (!menu?.open) openMore();
+		}
+	}
 	let root = $state<HTMLElement>();
 	let shown = $state(false);
 
@@ -64,13 +78,18 @@
 	});
 </script>
 
-{#if !mobile && quick.length > 0}
+{#if !mobile && (quick.length > 0 || hasMore)}
 	<span class="rowactions" bind:this={root} data-testid="row-toolbar" data-shown={shown ? 'true' : 'false'} class:shown role="group" aria-label={label ? `Actions for ${label}` : 'Session actions'}>
 		{#each quick as a (a.id)}
 			<button type="button" class="qa" class:danger={a.danger} data-testid="row-action-{a.id}" aria-label={a.label} title={a.label} onclick={() => void a.run()}>
 				<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false"><path d={a.icon ?? ''} /></svg>
 			</button>
 		{/each}
+		{#if hasMore}
+			<button type="button" class="qa" bind:this={more} data-testid="row-action-more" aria-label={label ? `More actions for ${label}` : 'More actions'} title="More" aria-haspopup="menu" aria-expanded={menu?.open ?? false} onclick={openMore} onkeydown={moreKey}>
+				<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false"><path d={ROW_ICONS.more} /></svg>
+			</button>
+		{/if}
 	</span>
 {/if}
 

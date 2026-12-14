@@ -112,6 +112,13 @@
 		min-width: var(--touch, 44px);
 		min-height: var(--touch, 44px);
 		color: var(--ink-dim);
+		text-decoration: none;
+	}
+
+	.toggle:focus-visible,
+	.open:focus-visible {
+		outline: 2px solid var(--accent);
+		outline-offset: -2px;
 	}
 
 	.open svg {
@@ -131,9 +138,9 @@
 		transform: translateY(-50%);
 	}
 
+	/* Flush with the panel (IMM-3338): no margin or border inset; the steps indent inside their own padding. */
 	.steps {
-		margin-left: 1rem;
-		padding-left: 0.5rem;
-		border-left: var(--edge-control, 1px) solid var(--border);
+		margin: 0;
+		padding: 0;
 	}
 </style>

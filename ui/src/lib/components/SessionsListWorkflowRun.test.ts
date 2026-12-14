@@ -99,7 +99,7 @@ describe('workflow runs in the sessions list (IMM-3309)', () => {
 	it('expands on a row click, loads the steps once, lists them in order and links a step with a session', async () => {
 		const loadRun = vi.fn(async () => detail());
 		render(SessionsList, props([], [run('run-1')], loadRun));
-		const toggle = screen.getByRole('button', { name: /Issue flow/ });
+		const toggle = screen.getByRole('button', { name: /^Issue flow/ });
 		expect(toggle.getAttribute('aria-expanded')).toBe('false');
 		await fireEvent.click(toggle);
 		expect(toggle.getAttribute('aria-expanded')).toBe('true');
@@ -123,7 +123,7 @@ describe('workflow runs in the sessions list (IMM-3309)', () => {
 			return detail();
 		});
 		render(SessionsList, props([], [run('run-1')], loadRun));
-		await fireEvent.click(screen.getByRole('button', { name: /Issue flow/ }));
+		await fireEvent.click(screen.getByRole('button', { name: /^Issue flow/ }));
 		await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('Could not load the steps'));
 		await fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
 		await waitFor(() => expect(screen.getAllByTestId('run-step-item')).toHaveLength(3));
@@ -134,7 +134,7 @@ describe('workflow runs in the sessions list (IMM-3309)', () => {
 		let release: (d: WorkflowRunDetail) => void = () => {};
 		const loadRun = vi.fn(() => new Promise<WorkflowRunDetail>((r) => (release = r)));
 		render(SessionsList, props([], [run('run-1')], loadRun));
-		await fireEvent.click(screen.getByRole('button', { name: /Issue flow/ }));
+		await fireEvent.click(screen.getByRole('button', { name: /^Issue flow/ }));
 		expect(screen.getByRole('status').textContent).toContain('Loading steps');
 		release(detail());
 		await waitFor(() => expect(screen.getAllByTestId('run-step-item')).toHaveLength(3));
@@ -142,7 +142,7 @@ describe('workflow runs in the sessions list (IMM-3309)', () => {
 
 	it('is keyboard operable: the row is a native button (Enter and Space click it) and the > is the next focusable link', async () => {
 		render(SessionsList, props([]));
-		const toggle = screen.getByRole('button', { name: /Issue flow/ });
+		const toggle = screen.getByRole('button', { name: /^Issue flow/ });
 		const open = screen.getByRole('link', { name: 'Open run Issue flow' });
 		// jsdom does not turn Enter or Space into a click as a browser does a button; the click is what they send.
 		expect(toggle.tagName).toBe('BUTTON');
@@ -167,8 +167,8 @@ describe('workflow runs in the sessions list (IMM-3309)', () => {
 			render(SessionsList, props([]));
 			const open = screen.getByRole('link', { name: 'Open run Issue flow' });
 			expect(open.getAttribute('href')).toContain('run=run-1');
-			await fireEvent.click(screen.getByRole('button', { name: /Issue flow/ }));
-			expect(screen.getByRole('button', { name: /Issue flow/ }).getAttribute('aria-expanded')).toBe('true');
+			await fireEvent.click(screen.getByRole('button', { name: /^Issue flow/ }));
+			expect(screen.getByRole('button', { name: /^Issue flow/ }).getAttribute('aria-expanded')).toBe('true');
 		} finally {
 			Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: original });
 		}

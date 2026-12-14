@@ -1,7 +1,7 @@
 <script lang="ts">
-	import { onDestroy, type Snippet } from 'svelte';
+	import { onDestroy, setContext, type Snippet } from 'svelte';
 	import { MenuButton } from '$lib/menuButton.svelte';
-	import type { RowAction } from '$lib/components/rowActions';
+	import { ROW_MENU_KEY, type RowAction, type RowMenuOpener } from '$lib/components/rowActions';
 
 	/**
 	 * The context menu of a session row (IMM-3128, slice of IMM-3288). It wraps the row and opens on a right-click, on a
@@ -25,6 +25,8 @@
 	const LONG_PRESS_MS = 500;
 	const SLOP = 10;
 	const MARGIN = 8;
+	/** The menu's min-width (12rem), to right-align it under the More button. */
+	const MENU_W = 192;
 
 	let host = $state<HTMLElement>();
 	let at = { x: 0, y: 0 };
@@ -58,6 +60,24 @@
 		at = { x, y };
 		void mb.show('first', rowItem());
 	}
+
+	/** The More button of the hover toolbar (IMM-3338): the menu opens under it and Esc returns focus to it. */
+	const fromButton: RowMenuOpener = {
+		toggle(button) {
+			if (actions.length === 0) return;
+			if (mb.open) {
+				mb.close(false);
+				return;
+			}
+			const r = button.getBoundingClientRect();
+			at = { x: r.right - MENU_W, y: r.bottom };
+			void mb.show('first', button);
+		},
+		get open() {
+			return mb.open;
+		}
+	};
+	setContext(ROW_MENU_KEY, fromButton);
 
 	function contextmenu(e: MouseEvent) {
 		if (actions.length === 0) return;

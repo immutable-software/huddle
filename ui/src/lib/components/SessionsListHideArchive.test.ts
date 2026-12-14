@@ -48,6 +48,15 @@ const runLi = (id: string) => document.querySelector(`li[data-run="${id}"]`) as 
 const btn = (el: HTMLElement | null, action: string) => el?.querySelector(`[data-testid="row-action-${action}"]`) as HTMLElement | null;
 const dlg = async () => within(await screen.findByRole('alertdialog'));
 const flush = () => new Promise((r) => setTimeout(r, 0));
+/** The row's menu item, opened through the toolbar's More button (IMM-3338); null when the menu has no such action. */
+async function item(scope: HTMLElement | null, action: string): Promise<HTMLElement | null> {
+	if (!document.querySelector('[data-testid="row-menu"]')) {
+		await fireEvent.click(scope!.querySelector('[data-testid="row-action-more"]')!);
+		await flush();
+	}
+	return document.querySelector<HTMLElement>(`[data-testid="row-menu-${action}"]`);
+}
+
 
 beforeEach(() => {
 	for (const f of Object.values(api)) f.mockReset().mockResolvedValue(undefined);
@@ -62,8 +71,8 @@ afterEach(() => {
 describe('Hide and Archive of a session row (IMM-3327)', () => {
 	it('has no Delete in the toolbar or the menu, but Hide and Archive', async () => {
 		render(SessionsList, props([sessionRow({ id: 'a' })]));
-		expect(btn(li('a'), 'delete')).toBeNull();
-		expect(btn(li('a'), 'hide')).toBeTruthy();
+		expect(await item(li('a'), 'delete')).toBeNull();
+		expect(await item(li('a'), 'hide')).toBeTruthy();
 		await fireEvent.contextMenu(screen.getByRole('link', { name: /A session/ }), { clientX: 10, clientY: 10 });
 		await flush();
 		const names = screen.getAllByRole('menuitem').map((i) => i.textContent);
@@ -74,7 +83,7 @@ describe('Hide and Archive of a session row (IMM-3327)', () => {
 
 	it('Hide calls the hide route, removes the row at once and offers Undo', async () => {
 		render(SessionsList, props([sessionRow({ id: 'a' }), sessionRow({ id: 'b', title: 'Other' })]));
-		await fireEvent.click(btn(li('a'), 'hide')!);
+		await fireEvent.click((await item(li('a'), 'hide'))!);
 		expect(li('a')).toBeNull();
 		expect(li('b')).toBeTruthy();
 		await waitFor(() => expect(api.setSessionHidden).toHaveBeenCalledWith(expect.anything(), 'p-1', 'a', true));
@@ -87,16 +96,16 @@ describe('Hide and Archive of a session row (IMM-3327)', () => {
 	it('puts the row back and says why when the hide fails', async () => {
 		api.setSessionHidden.mockRejectedValue(new Error('offline'));
 		render(SessionsList, props([sessionRow({ id: 'a' })]));
-		await fireEvent.click(btn(li('a'), 'hide')!);
+		await fireEvent.click((await item(li('a'), 'hide'))!);
 		expect((await screen.findByTestId('hide-error')).textContent).toMatch(/Could not hide/);
 		expect(li('a')).toBeTruthy();
 		expect(onchanged).not.toHaveBeenCalled();
 	});
 
-	it('offers Archive only with the right', () => {
+	it('offers Archive only with the right', async () => {
 		render(SessionsList, props([sessionRow({ id: 'a' })], { canArchive: () => false }));
-		expect(btn(li('a'), 'hide')).toBeTruthy();
-		expect(document.querySelector('[data-testid="row-action-archive"]')).toBeNull();
+		expect(await item(li('a'), 'hide')).toBeTruthy();
+		expect(await item(li('a'), 'archive')).toBeNull();
 	});
 
 	it('Archive confirms, then calls the archive route and removes the row; cancel does nothing', async () => {
@@ -134,7 +143,7 @@ describe('Hide and Archive of a session row (IMM-3327)', () => {
 		expect(li('h')!.querySelector('[data-testid="row-flag"]')!.textContent).toBe('Hidden');
 		expect(li('x')!.querySelector('[data-testid="row-flag"]')!.textContent).toBe('Archived');
 		expect(li('n')!.querySelector('[data-testid="row-flag"]')).toBeNull();
-		await fireEvent.click(btn(li('h'), 'hide')!);
+		await fireEvent.click((await item(li('h'), 'hide'))!);
 		await waitFor(() => expect(api.setSessionHidden).toHaveBeenCalledWith(expect.anything(), 'p-1', 'h', false));
 		await fireEvent.contextMenu(within(li('x')!).getByRole('link'), { clientX: 10, clientY: 10 });
 		await flush();
@@ -156,7 +165,7 @@ describe('Hide and Archive of a session row (IMM-3327)', () => {
 describe('Hide and Archive of a workflow run row (IMM-3327)', () => {
 	it('Hide calls the run hide route and removes the run', async () => {
 		render(SessionsList, props([], { runs: [run('r1')], runOrganizationID: 'o-1' }));
-		await fireEvent.click(btn(runLi('r1'), 'hide')!);
+		await fireEvent.click((await item(runLi('r1'), 'hide'))!);
 		expect(runLi('r1')).toBeNull();
 		await waitFor(() => expect(api.setWorkflowRunHidden).toHaveBeenCalledWith(expect.anything(), 'p-1', 'r1', true));
 	});
@@ -164,7 +173,7 @@ describe('Hide and Archive of a workflow run row (IMM-3327)', () => {
 	it('rolls a failed run hide back with a message', async () => {
 		api.setWorkflowRunHidden.mockRejectedValue(new Error('offline'));
 		render(SessionsList, props([], { runs: [run('r1')], runOrganizationID: 'o-1' }));
-		await fireEvent.click(btn(runLi('r1'), 'hide')!);
+		await fireEvent.click((await item(runLi('r1'), 'hide'))!);
 		expect((await screen.findByTestId('hide-error')).textContent).toMatch(/Could not hide Issue flow/);
 		expect(runLi('r1')).toBeTruthy();
 	});
@@ -173,7 +182,7 @@ describe('Hide and Archive of a workflow run row (IMM-3327)', () => {
 		const canArchive = vi.fn(() => true);
 		render(SessionsList, props([], { runs: [run('r1')], runOrganizationID: 'o-1', canArchive }));
 		expect(canArchive).toHaveBeenCalledWith('p-1', 'o-1');
-		await fireEvent.contextMenu(screen.getByRole('button', { name: /Issue flow/ }), { clientX: 10, clientY: 10 });
+		await fireEvent.contextMenu(screen.getByRole('button', { name: /^Issue flow/ }), { clientX: 10, clientY: 10 });
 		await flush();
 		await fireEvent.click(screen.getByRole('menuitem', { name: 'Archive' }));
 		await fireEvent.click((await dlg()).getByRole('button', { name: 'Archive' }));
@@ -183,7 +192,7 @@ describe('Hide and Archive of a workflow run row (IMM-3327)', () => {
 
 	it('has no Archive without the right', async () => {
 		render(SessionsList, props([], { runs: [run('r1')], canArchive: () => false }));
-		await fireEvent.contextMenu(screen.getByRole('button', { name: /Issue flow/ }), { clientX: 10, clientY: 10 });
+		await fireEvent.contextMenu(screen.getByRole('button', { name: /^Issue flow/ }), { clientX: 10, clientY: 10 });
 		await flush();
 		expect(screen.queryByRole('menuitem', { name: 'Archive' })).toBeNull();
 		expect(screen.getByRole('menuitem', { name: 'Hide' })).toBeTruthy();
@@ -193,9 +202,9 @@ describe('Hide and Archive of a workflow run row (IMM-3327)', () => {
 		render(SessionsList, props([], { runs: [run('h', { hidden: true }), run('x', { archived: true, workflow_name: 'Old flow' })], showHidden: true, showArchived: true, runOrganizationID: 'o-1' }));
 		expect(within(runLi('h')!).getByTestId('run-flag').textContent).toBe('Hidden');
 		expect(within(runLi('x')!).getByTestId('run-flag').textContent).toBe('Archived');
-		await fireEvent.click(btn(runLi('h'), 'hide')!);
+		await fireEvent.click((await item(runLi('h'), 'hide'))!);
 		await waitFor(() => expect(api.setWorkflowRunHidden).toHaveBeenCalledWith(expect.anything(), 'p-1', 'h', false));
-		await fireEvent.contextMenu(screen.getByRole('button', { name: /Old flow/ }), { clientX: 10, clientY: 10 });
+		await fireEvent.contextMenu(screen.getByRole('button', { name: /^Old flow/ }), { clientX: 10, clientY: 10 });
 		await flush();
 		await fireEvent.click(screen.getByRole('menuitem', { name: 'Unarchive' }));
 		await waitFor(() => expect(api.setWorkflowRunArchived).toHaveBeenCalledWith(expect.anything(), 'p-1', 'x', false));
