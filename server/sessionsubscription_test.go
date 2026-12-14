@@ -410,17 +410,13 @@ func TestResumeOnSubscription(t *testing.T) {
 	}
 }
 
-// TestSubscriptionSessionsKeepTheirModel: a model or provider change, and a
-// temperature, are refused for a conversation on a subscription.
+// TestSubscriptionSessionsKeepTheirModel: a redirect of a queued message and a
+// temperature are refused for a conversation on a subscription. Its model
+// changes through Change model, by its owner (IMM-3355,
+// sessionsubscriptionchange_test.go).
 func TestSubscriptionSessionsKeepTheirModel(t *testing.T) {
 	t.Parallel()
 	rig, _ := newSubRig(t)
-	_, c := rig.createOnSubscription(t, subMine, "sonnet")
-	rig.waitTurns(t, c.ID, 1)
-	rec := rig.do(t, http.MethodPut, convPath(ConversationModelPath, rig.project, c.ID), `{"provider_id":"`+rig.provider+`","model":"claude-test"}`)
-	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "keeps its subscription") {
-		t.Errorf("change model = %d %s, want 422", rec.Code, rec.Body)
-	}
 	if _, err := redirectChoice(sqlc.Session{SubscriptionID: mustUUID(t, subMine)}, "", "opus"); err == nil {
 		t.Error("a redirect of a subscription session was accepted")
 	}

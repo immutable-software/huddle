@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
@@ -88,8 +89,9 @@ func TestChangeSessionModel(t *testing.T) {
 }
 
 // TestChangeSessionModelOntoASubscription (IMM-2968): the same statement sets
-// subscription_id (provider_id then NULL) for an idle session on a provider,
-// and never touches a session that already has one.
+// subscription_id (provider_id then NULL) for an idle session on a provider;
+// a session on one changes only by a write fenced on its subscription, within
+// it or off it onto a provider (IMM-3355), which keeps its share row.
 func TestChangeSessionModelOntoASubscription(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -125,12 +127,38 @@ func TestChangeSessionModelOntoASubscription(t *testing.T) {
 		t.Fatalf("stored %+v (%v), want subscription_id set and provider_id NULL", stored, err)
 	}
 
-	// A session on a subscription is never changed here, even with the choice it has.
-	again := args
-	again.AuditID = testUUID(t, "55555555-5555-4555-8555-555555555552")
-	again.Generation, again.OldProviderID, again.OldModel = stored.Generation, stored.ProviderID, stored.Model
-	again.Model = "opus"
-	if _, err := q.ChangeSessionModel(ctx, again); !errors.Is(err, pgx.ErrNoRows) {
-		t.Fatalf("a subscription session was changed: %v", err)
+	// The fence reads the subscription too (IMM-3355): a caller that read no
+	// subscription matches nothing now.
+	stale := args
+	stale.AuditID = testUUID(t, "55555555-5555-4555-8555-555555555552")
+	stale.Generation, stale.OldProviderID, stale.OldModel = stored.Generation, stored.ProviderID, stored.Model
+	stale.Model = "opus"
+	if _, err := q.ChangeSessionModel(ctx, stale); !errors.Is(err, pgx.ErrNoRows) {
+		t.Fatalf("a write fenced on no subscription changed a subscription session: %v", err)
+	}
+
+	// Within the subscription (IMM-3355): another of its models.
+	within := stale
+	within.OldSubscriptionID = sub
+	if got, err = q.ChangeSessionModel(ctx, within); err != nil || got.SubscriptionID != sub || got.Model != "opus" {
+		t.Fatalf("within the subscription = %+v, %v", got, err)
+	}
+
+	// Off it onto a provider: subscription_id cleared, the share row kept.
+	if _, err := pool.Exec(ctx, `INSERT INTO session_subscription_shares (session_id, shared_by) VALUES ($1, 'owner-sub')`, id); err != nil {
+		t.Fatalf("insert share: %v", err)
+	}
+	off := sqlc.ChangeSessionModelParams{ProviderID: before.ProviderID, ProviderName: "p", Model: "m", ID: id,
+		OldSubscriptionID: sub, Generation: got.Generation, OldProviderID: got.ProviderID, OldModel: got.Model,
+		AuditID: testUUID(t, "55555555-5555-4555-8555-555555555553"), ChangedBy: "owner-sub", OldLabel: "Claude subscription/opus"}
+	if got, err = q.ChangeSessionModel(ctx, off); err != nil || got.SubscriptionID.Valid || got.ProviderID != before.ProviderID {
+		t.Fatalf("onto a provider = %+v, %v", got, err)
+	}
+	if _, err := q.GetSessionSubscriptionShare(ctx, id); err != nil {
+		t.Fatalf("the share row went with the move: %v", err)
+	}
+	var subject string
+	if err := pool.QueryRow(ctx, `SELECT subject FROM project_audit_events WHERE id = $1`, off.AuditID).Scan(&subject); err != nil || !strings.HasSuffix(subject, ": Claude subscription/opus to p/m") {
+		t.Fatalf("audit subject %q (%v)", subject, err)
 	}
 }
