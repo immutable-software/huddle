@@ -394,7 +394,7 @@ describe('zip download', () => {
 	it('with no selection at the root it asks for the whole project with "."', async () => {
 		fetchMock.mockResolvedValue(res(200, pre()));
 		await ready();
-		await fireEvent.click(screen.getByRole('button', { name: 'Download all as zip' }));
+		await fireEvent.click(screen.getByRole('button', { name: 'Download folder' }));
 		await screen.findByRole('link', { name: 'Download zip' });
 		expect(calls()).toEqual(['GET /api/v1/projects/p-1/files/zip/preflight?path=.']);
 	});
@@ -402,7 +402,7 @@ describe('zip download', () => {
 	it('with no selection in a folder it asks for that folder', async () => {
 		fetchMock.mockResolvedValue(res(200, pre()));
 		await ready({ path: 'docs' });
-		await fireEvent.click(screen.getByRole('button', { name: 'Download this folder as zip' }));
+		await fireEvent.click(screen.getByRole('button', { name: 'Download folder' }));
 		await screen.findByRole('link', { name: 'Download zip' });
 		expect(calls()).toEqual(['GET /api/v1/projects/p-1/files/zip/preflight?path=docs']);
 	});
@@ -410,7 +410,7 @@ describe('zip download', () => {
 	it('exceeded explains the cap and offers no download', async () => {
 		fetchMock.mockResolvedValue(res(200, pre({ exceeded: true, max_bytes: 536870912, max_entries: 10000 })));
 		await ready();
-		await fireEvent.click(screen.getByRole('button', { name: 'Download all as zip' }));
+		await fireEvent.click(screen.getByRole('button', { name: 'Download folder' }));
 		const alert = await within(dialog()).findByRole('alert');
 		expect(alert.textContent).toContain('too big');
 		expect(alert.textContent).toContain('512 MB');
@@ -421,7 +421,7 @@ describe('zip download', () => {
 	it('notes skipped links', async () => {
 		fetchMock.mockResolvedValue(res(200, pre({ skipped: 3 })));
 		await ready();
-		await fireEvent.click(screen.getByRole('button', { name: 'Download all as zip' }));
+		await fireEvent.click(screen.getByRole('button', { name: 'Download folder' }));
 		await waitFor(() => expect(within(dialog()).getByRole('status').textContent).toContain('3 links or special files will be left out'));
 	});
 
@@ -432,7 +432,7 @@ describe('zip download', () => {
 	])('a preflight %i is shown with no download link', async (status, text) => {
 		fetchMock.mockResolvedValue(res(status));
 		await ready();
-		await fireEvent.click(screen.getByRole('button', { name: 'Download all as zip' }));
+		await fireEvent.click(screen.getByRole('button', { name: 'Download folder' }));
 		expect((await within(dialog()).findByRole('alert')).textContent).toMatch(text);
 		expect(within(dialog()).queryByRole('link')).toBeNull();
 	});
@@ -442,7 +442,7 @@ describe('zip download', () => {
 		await fireEvent.click(screen.getByRole('checkbox', { name: 'Select all' }));
 		expect(screen.getByRole('button', { name: 'Download 2 selected as zip' })).toBeTruthy();
 		await fireEvent.click(screen.getByRole('checkbox', { name: 'Select all' }));
-		expect(screen.getByRole('button', { name: 'Download all as zip' })).toBeTruthy();
+		expect(screen.getByRole('button', { name: 'Download folder' })).toBeTruthy();
 	});
 
 	it('moving to another folder clears the selection', async () => {
@@ -450,7 +450,7 @@ describe('zip download', () => {
 		await fireEvent.click(screen.getByRole('checkbox', { name: 'Select a.txt' }));
 		expect(screen.getByRole('button', { name: 'Download 1 selected as zip' })).toBeTruthy();
 		await rerender({ path: 'docs' });
-		await waitFor(() => expect(screen.getByRole('button', { name: 'Download this folder as zip' })).toBeTruthy());
+		await waitFor(() => expect(screen.getByRole('button', { name: 'Download folder' })).toBeTruthy());
 	});
 
 	it('symlinks and other entries have no checkbox or actions', async () => {
@@ -528,5 +528,17 @@ describe('the + menu (IMM-3351)', () => {
 		await fireEvent.click(within(menu).getByRole('menuitem', { name: /New folder/ }));
 		expect(dialog()).toBeTruthy();
 		expect(screen.queryByRole('menu', { name: 'New' })).toBeNull();
+	});
+});
+
+describe('Download folder (IMM-3351)', () => {
+	it('is named Download folder at the root and in a folder, with a download glyph, and counts a selection', async () => {
+		await ready();
+		const b = screen.getByRole('button', { name: 'Download folder' });
+		expect(b.querySelector('svg')).toBeTruthy();
+		expect(b.title).toBe('Download folder');
+		expect(screen.queryByRole('button', { name: /Download all as zip|Download this folder as zip/ })).toBeNull();
+		await fireEvent.click(screen.getByRole('checkbox', { name: 'Select all' }));
+		expect(screen.getByRole('button', { name: 'Download 2 selected as zip' })).toBeTruthy();
 	});
 });

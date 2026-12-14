@@ -617,9 +617,8 @@
 			</div>
 			<input bind:this={fileInput} type="file" multiple class="picker" tabindex="-1" aria-hidden="true" onchange={onPick} />
 			<button type="button" class="button primary" onclick={() => fileInput?.click()} disabled={busy || readOnly} title={readOnly ? `${READ_ONLY_WHY} Upload is not available.` : undefined}>Upload</button>
-			<button type="button" class="button" onclick={() => startZip()} disabled={busy}>
-				{selected.length > 0 ? `Download ${selected.length} selected as zip` : dir === '' ? 'Download all as zip' : 'Download this folder as zip'}
-			</button>
+			{@const zipLabel = selected.length > 0 ? `Download ${selected.length} selected as zip` : 'Download folder'}
+			<button type="button" class="button" onclick={() => startZip()} disabled={busy} title={zipLabel}>{@render glyph(FILE_ICONS.download, 18)}<span class="txt">{zipLabel}</span></button>
 			{#if selectable.length > 0}
 				<label class="selectall"><input type="checkbox" checked={allSelected} onchange={toggleAll} />Select all</label>
 			{/if}
