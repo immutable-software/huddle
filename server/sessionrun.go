@@ -1439,7 +1439,9 @@ func (c *sessionRunner) launchSession(row sqlc.Session, p labPlan, first string,
 		r.priorMessages = make([]ConversationMessage, 0, len(resume.messages))
 		for _, m := range resume.messages {
 			r.nBase = max(r.nBase, int(m.N))
-			if m.Queued {
+			// A message not sent to the agent (IMM-3353) is never queued
+			// (the table's check), and is never sent here either way.
+			if m.Queued && m.AgentDelivery == "" {
 				// Still queued when the last launch ended (IMM-2209): it is
 				// this launch's to send, first, under its own n and id.
 				schema, err := parseOutputSchema(m.OutputSchema)
@@ -2221,6 +2223,13 @@ func (r *sessionRun) drive(base context.Context, launcher LabLauncher) string {
 					continue
 				}
 			}
+			// A message the agent never receives (IMM-3353): stored for
+			// the chat, and nothing is sent or pumped.
+			if req.notSent != "" {
+				m := r.acceptNotSent(req.text, req.author, req.notSent, req.keyed)
+				req.reply <- labPromptResult{notSent: &m}
+				continue
+			}
 			// Accepted, and sent now if the provider has a slot: the one
 			// a turn in flight holds, or a free one (IMM-2209).
 			p := r.accept(req.text, req.author, req.schema, req.temperature, req.fresh, req.keyed, req.attachments...)
@@ -2476,6 +2485,48 @@ func (r *sessionRun) accept(text, by string, schema *outputSchema, temp *float64
 		r.ops = append(r.ops, r.statusOpLocked(SessionRunning))
 	}
 	return p.api()
+}
+
+// acceptNotSent records a message from by that the agent never receives
+// (IMM-3353), for reason, and returns it. It takes the next n, as accept
+// does, so the chat keeps one numbering, but it is never one of r.prompts:
+// every path that sends (pump, nextUnsentLocked, the resume of queued
+// messages) reads only those, or only queued rows, and this one is held with
+// the messages stored before the launch, settled (not queued, completed_at its
+// sent_at, no turn). Its row is stored with agent_delivery not_sent, which the
+// table's check keeps from ever being queued, started or consumed.
+func (r *sessionRun) acceptNotSent(text, by, reason string, k keyedSend) ConversationMessage {
+	r.mu.Lock()
+	n := r.nBase + 1
+	for _, q := range r.prompts {
+		n = max(n, q.n+1)
+	}
+	now := r.c.now()
+	cm := ConversationMessage{
+		N: n, PromptID: fmt.Sprintf("conv-%s-%d", r.idStr, n), Message: text, SentAt: now, CompletedAt: &now,
+		CreatedBy: by, AgentDelivery: AgentDeliveryNotSent, AgentDeliveryReason: reason,
+	}
+	// The next message numbers after this one.
+	r.nBase = n
+	r.priorMessages = append(r.priorMessages, cm)
+	if k.key != "" {
+		if r.priorKeys == nil {
+			r.priorKeys = map[string]priorKey{}
+		}
+		r.priorKeys[k.key] = priorKey{hash: k.hash, sentAt: now, message: cm}
+	}
+	r.ops = append(r.ops, sessionOp{insert: &sqlc.InsertSessionMessageParams{
+		SessionID: r.id, Generation: r.gen, N: int32(n), PromptID: cm.PromptID, Prompt: text,
+		SentAt: pgtype.Timestamptz{Time: now, Valid: true}, CreatedBy: by,
+		IdempotencyKey: pgtype.Text{String: k.key, Valid: k.key != ""}, RequestHash: k.hash,
+		AgentDelivery: AgentDeliveryNotSent, AgentDeliveryReason: reason,
+	}})
+	r.mu.Unlock()
+	select {
+	case r.flushNow <- struct{}{}:
+	default:
+	}
+	return cm
 }
 
 // promptAPI is this launch's message n as of now.

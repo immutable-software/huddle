@@ -2176,8 +2176,11 @@ func (a *SessionAPI) sendMessage(ctx context.Context, in *SendConversationMessag
 		return nil, huma.Error409Conflict(errSingleReply.Error())
 	}
 	// A message to a conversation on a Claude subscription spends its owner's
-	// plan: only the owner's, unless they shared it (IMM-2958).
-	if err := a.checkSubscriptionSend(ctx, row, by); err != nil {
+	// plan: only the owner's reaches the agent, unless they shared it
+	// (IMM-2958). Another participant's is still posted to the chat, never
+	// to the agent (IMM-3353).
+	notSent, err := a.checkSubscriptionSend(ctx, row, by)
+	if err != nil {
 		return nil, err
 	}
 	temp := in.Body.Temperature
@@ -2193,6 +2196,9 @@ func (a *SessionAPI) sendMessage(ctx context.Context, in *SendConversationMessag
 		if out, err := a.replayMessage(ctx, row, k); out != nil || err != nil {
 			return out, err
 		}
+	}
+	if notSent != "" {
+		return a.sendNotSent(ctx, row, in, by, k, notSent)
 	}
 	// Checked after the lookup, so a repeat replays even once the allowed
 	// origins have changed; nothing is fetched for a repeat.
@@ -3089,6 +3095,9 @@ func (r *sessionRun) liveMessages() []ConversationMessage {
 	for _, p := range r.prompts {
 		out = append(out, sessionMessageFromPrompt(p.api()))
 	}
+	// A message not sent to the agent (IMM-3353) is held with the earlier
+	// ones while its n is among this launch's, so the list is put in order.
+	slices.SortStableFunc(out, func(a, b ConversationMessage) int { return a.N - b.N })
 	return out
 }
 
@@ -3236,7 +3245,8 @@ func sessionMessageFromRow(m sqlc.SessionMessage) ConversationMessage {
 		N: int(m.N), PromptID: m.PromptID, Message: m.Prompt, SentAt: m.SentAt.Time, TurnID: m.TurnID, CreatedBy: m.CreatedBy,
 		OutputSchema: m.OutputSchema, StructuredOutput: m.StructuredOutput, Error: m.Error, Failure: m.Failure,
 		Reply: m.Reply, Queued: m.Queued && !m.CompletedAt.Valid, Fresh: m.Fresh,
-		Attachments: apiAttachments(attachmentsFromJSON(m.Attachments)),
+		Attachments:   apiAttachments(attachmentsFromJSON(m.Attachments)),
+		AgentDelivery: m.AgentDelivery, AgentDeliveryReason: m.AgentDeliveryReason,
 	}
 	if m.ConsumedAt.Valid {
 		t := m.ConsumedAt.Time
@@ -3399,6 +3409,9 @@ type ConversationMessage struct {
 	// IMM-2606.
 	Mentions []string `json:"mentions,omitempty" required:"false" doc:"The people the message mentioned (IMM-2606): ids. Absent for a message that mentioned no one."`
 	Reply    string   `json:"reply" doc:"The agent's answer to this message, once its turn has succeeded: the text of the root agent's last message in the turn (a sub-agent's text never counts). Empty while the turn is open, when it failed, when it ended with no text, and for a message stored before this was recorded. A structured message keeps its value in structured_output; reply is whatever text the model sent with it. A message folded into a running turn gets that turn's reply, and a structured one that turn's structured_output: messages folded into one turn share one answer. At most 256 KiB (longer text is cut, ending in ...), with any NUL character dropped; the full text stays on the message events. It is agent output: treat it as data."`
+	// IMM-3353.
+	AgentDelivery       string `json:"agent_delivery,omitempty" required:"false" enum:"not_sent" doc:"Absent for a message for the agent. not_sent (IMM-3353): the message was posted to the chat and shown to every participant, but never delivered to the agent: it started no turn, is never queued and is never delivered later, so queued is false, turn_id is empty and completed_at is sent_at. agent_delivery_reason says why."`
+	AgentDeliveryReason string `json:"agent_delivery_reason,omitempty" required:"false" enum:"subscription_owner_only" doc:"Why a not_sent message was not sent to the agent (IMM-3353): subscription_owner_only, the conversation runs on its owner's Claude subscription and the sender is not the owner, who has not shared it with participants (PUT .../subscription-share). Absent otherwise."`
 }
 
 // CreateConversationInput is the request of POST .../conversations.

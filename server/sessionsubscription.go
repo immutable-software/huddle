@@ -232,27 +232,43 @@ func checkSubscriptionResume(row sqlc.Session, by string) error {
 	return nil
 }
 
+// The agent delivery of a message the agent never receives (IMM-3353).
+const (
+	// AgentDeliveryNotSent marks a message stored and shown to everyone in
+	// the chat but never delivered to the harness: it starts no turn, is
+	// never queued and is never delivered later.
+	AgentDeliveryNotSent = "not_sent"
+	// NotSentSubscriptionOwnerOnly: the conversation runs on its owner's
+	// Claude subscription, the sender is not the owner, and the owner has
+	// not shared it, so the sender may post but may not run the model.
+	NotSentSubscriptionOwnerOnly = "subscription_owner_only"
+)
+
 // checkSubscriptionSend is the participant gate: a message to a conversation
-// on a subscription spends the owner's plan, so only the owner may send one
-// unless the owner has opted the session in (session_subscription_shares).
-func (a *SessionAPI) checkSubscriptionSend(ctx context.Context, row sqlc.Session, by string) error {
+// on a subscription spends the owner's plan, so only the owner's reaches the
+// agent unless the owner has opted the session in
+// (session_subscription_shares). Any other participant may still post
+// (IMM-3353): notSent is then NotSentSubscriptionOwnerOnly, and the message is
+// stored for the chat and never delivered to the harness. A project token is
+// refused outright (403): it is not a participant chatting with people.
+func (a *SessionAPI) checkSubscriptionSend(ctx context.Context, row sqlc.Session, by string) (notSent string, err error) {
 	if !isSubscriptionSession(row) || by == row.CreatedBy {
-		return nil
+		return "", nil
 	}
 	if strings.HasPrefix(by, "token:") {
 		// A share is for the owner's fellow participants, who are people. A
 		// project token is not one, so it spends the owner's plan never, shared
 		// or not.
-		return huma.Error403Forbidden("a project token cannot message a conversation on a Claude subscription")
+		return "", huma.Error403Forbidden("a project token cannot message a conversation on a Claude subscription")
 	}
-	_, err := a.q.GetSessionSubscriptionShare(ctx, row.ID)
+	_, err = a.q.GetSessionSubscriptionShare(ctx, row.ID)
 	switch {
 	case err == nil:
-		return nil
+		return "", nil
 	case errors.Is(err, pgx.ErrNoRows):
-		return huma.Error403Forbidden("this conversation runs on its owner's Claude subscription: only the owner can message it unless they share it with participants")
+		return NotSentSubscriptionOwnerOnly, nil
 	}
-	return a.internal(ctx, "read the subscription share", err)
+	return "", a.internal(ctx, "read the subscription share", err)
 }
 
 // SubscriptionShare is the answer of the subscription-share routes.
