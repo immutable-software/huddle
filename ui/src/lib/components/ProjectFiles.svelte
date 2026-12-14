@@ -955,6 +955,7 @@
 		display: inline-flex;
 		align-items: center;
 		gap: var(--space-xs, 0.25rem);
+		min-height: var(--control-h);
 	}
 
 	.menu {
@@ -1009,10 +1010,6 @@
 		flex-wrap: wrap;
 		align-items: center;
 		gap: var(--space-s, 0.5rem);
-	}
-
-	.toolbar .button {
-		min-height: var(--control-h);
 	}
 
 	.picker {
