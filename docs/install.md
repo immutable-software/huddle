@@ -414,6 +414,7 @@ differences and are not needed for an install.
 | `registry` | empty | Image registry `host:port`. The admission policies admit only images under it (harness pods and the files broker). |
 | `hostIP` | empty | The control host: Kubernetes API server endpoint and NFS server of the files volume. |
 | `providerIP` | empty | The private model provider, TCP 9100. The one private egress a harness pod may have. |
+| `egressProxyPort` | `3128` | TCP port of the provider egress proxy (the `huddle` chart's `egressProxy.port`). Non-zero admits a harness network policy that egresses to the `huddle-egress-proxy` pods in `appNamespace` on this one port, which a launch uses instead of the `providerIP` pin when the API has the proxy on (IMM-3319). `0` admits none. |
 | `nodeCIDRs` | `[]` | Every node's address as a `/32`. Part of the egress hard floor. Required, non-empty. |
 | `nfsRoot` | `/data/k8s-nfs` | NFS export root on `hostIP`. The files volume mounts `<nfsRoot>/<agentsNamespace>`. |
 | `appNamespace` | empty | Namespace of the api, ui and database. Rendered by this chart. |
@@ -512,7 +513,7 @@ The admin's class list (`GET /api/v1/admin/integrations/volumes/storage-classes`
 | `filesBroker.volumeName` | empty | PersistentVolume the claim names. Empty means `<agentsNamespace>-files-root`, the one the platform chart renders. |
 | `filesBroker.resources` | requests 50m, 64Mi; limits 500m, 256Mi | Broker container resources. |
 | `filesBroker.external.url` | empty | URL of an existing broker. Required when disabled. |
-| `egressProxy.enabled` | `false` | Render the provider egress proxy in the app namespace (IMM-3317, `docs/egress-proxy.md`). Create the `secrets.egressProxy` Secret first, then enable. Enabling also points the API at the proxy (`HUDDLE_EGRESS_PROXY_URL`, and the key from the same Secret as `HUDDLE_EGRESS_PROXY_KEY`), so every provider request the API makes goes through it (IMM-3318). The private provider allowlist is an install-admin setting (Settings, Providers), not a value. |
+| `egressProxy.enabled` | `false` | Render the provider egress proxy in the app namespace (IMM-3317, `docs/egress-proxy.md`). Create the `secrets.egressProxy` Secret first, then enable. Enabling also points the API at the proxy (`HUDDLE_EGRESS_PROXY_URL`, and the key from the same Secret as `HUDDLE_EGRESS_PROXY_KEY`), so every provider request the API makes goes through it (IMM-3318), and harness pods reach their provider through it too (IMM-3319: their NetworkPolicy names the proxy Service, `HUDDLE_RUNTIME_KUBERNETES_EGRESS_PROXY` replaces the `providerIP` pin in the API's env). The private provider allowlist is an install-admin setting (Settings, Providers), not a value. |
 | `egressProxy.image.repository` | `huddle-go-egress-proxy` | Proxy image path under `registry`. |
 | `egressProxy.image.digest` | `sha256:set-by-pipeline` | Proxy image digest. |
 | `egressProxy.replicas` | `2` | Proxy pods. |

@@ -5,7 +5,7 @@
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
-import type { AgentEvent, DispatchRequested, SkillFetch } from './gen/huddle/harness/v1/harness_pb.js';
+import type { AgentEvent, DispatchRequested, ProxyTokenRequest, SkillFetch } from './gen/huddle/harness/v1/harness_pb.js';
 import { readEnv, secretValues } from './env.js';
 import { redactionValues } from './redact-values.js';
 import { once } from './finish.js';
@@ -18,6 +18,7 @@ import { bundledCli, MODE_ENV, runLoginMode } from './loginMain.js';
 import { claudeConfigDir, loadSkills, SKILLS_ENV, SkillBroker, skillsLoadedMessage } from './skills.js';
 import { applyFilesUmask } from './umask.js';
 import { sdkEnv, startAccountScrub } from './subscription.js';
+import { ProxyTokenBroker, startForwarder, takeProxyConfig, withForwarder } from './egressProxy.js';
 import { Mapper } from './mapper.js';
 import { ALLOWED_TOOLS_ENV, answerFromWire, decisionFromWire, HOOK_NAMES, Runner } from './runner.js';
 import { SESSION_CONTEXT_ENV, refreshSessionContext, setRepoSection, writeSessionContext } from './sessionContext.js';
@@ -180,9 +181,18 @@ async function main(): Promise<number> {
       ? undefined
       : new GoalEnforcer({ limit: goalStopLimit(process.env[GOAL_STOP_LIMIT_ENV]), send: (o) => hubGoalOutcome(o), sendProposal: (p) => hubGoalProposal(p) });
   goal?.set(parseGoalEnv(process.env[SESSION_GOAL_ENV]));
+  // IMM-3319: provider traffic through the egress proxy, by a loopback
+  // forwarder the CLI's proxy variables name (egressProxy.ts); none without one.
+  // The settings are taken out of process.env at once, so the agent's tools
+  // cannot read the token from /proc/<pid>/environ; the forwarder asks the
+  // server for a fresh one over the hub stream before it expires.
+  const proxyCfg = takeProxyConfig();
+  let hubProxyToken: (r: ProxyTokenRequest) => boolean = () => false;
+  const proxyTokens = new ProxyTokenBroker((r) => hubProxyToken(r));
+  const forwarder = proxyCfg ? await startForwarder(proxyCfg, { onError: report, refresh: () => proxyTokens.fetch() }) : undefined;
   const runner = new Runner(
     mapper,
-    runnerOptions(config, { env: sdkEnv(), onError: report, session, dispatch, agents, mcp, skillsPlugin: () => skillsPluginDir, goal }),
+    runnerOptions(config, { env: forwarder ? withForwarder(sdkEnv(), forwarder.port, forwarder.secret) : sdkEnv(), onError: report, session, dispatch, agents, mcp, skillsPlugin: () => skillsPluginDir, goal }),
     branchWatcher.tap((ev) => hubSend(ev)),
   );
   const onPrompt = promptHandler(runner);
@@ -214,6 +224,7 @@ async function main(): Promise<number> {
     ...dispatchHandlers(dispatch, agents),
     ...(mcp ? mcpHandlers(mcp) : {}),
     ...skillHandlers(skillBroker),
+    onProxyToken: (t) => proxyTokens.resolve(t),
     onPermissionRules: (r) => {
       runner.setProjectRules(r.rules);
     },
@@ -250,6 +261,7 @@ async function main(): Promise<number> {
   hubDispatchDetach = (id) => hub.sendDispatchDetach(id);
   hubAgents = (req) => hub.sendAgents(req);
   hubSkillFetch = (r) => hub.sendSkillFetch(r);
+  hubProxyToken = (r) => hub.sendProxyTokenRequest(r);
   hubMcp = { list: (r) => hub.sendMcpListTools(r), call: (r) => hub.sendMcpCallTool(r), cancel: (id) => hub.sendMcpCancel(id) };
 
   // hub.run() resolves only after hub.close() has flushed the stream, and
@@ -295,6 +307,7 @@ async function main(): Promise<number> {
     agents.failAll();
     mcp?.failAll();
     skillBroker.failAll();
+    proxyTokens.failAll();
     for (const ev of mapper.finishAll()) hub.send(ev);
     hub.close();
     await hubDone;

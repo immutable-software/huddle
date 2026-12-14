@@ -11,6 +11,11 @@ registry: ""
 hostIP: ""
 # The private model provider's address (llama-swap, TCP 9100).
 providerIP: ""
+# TCP port of the provider egress proxy (the huddle chart's egressProxy.port,
+# IMM-3319; the two must be equal in both environments' values, which a test
+# pins). Non-zero admits a harness network policy that egresses to the
+# huddle-egress-proxy pods in appNamespace on this one port; 0 admits none.
+egressProxyPort: 3128
 # Every node's address as a /32. Part of the egress hard floor.
 nodeCIDRs: []
 # NFS export root on hostIP; the files volume mounts <nfsRoot>/<agentsNamespace>.

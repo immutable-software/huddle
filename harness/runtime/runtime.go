@@ -66,6 +66,12 @@ type Spec struct {
 	// off. The driver refuses a private address its own private list does
 	// not name; the local driver ignores it.
 	ProviderEgress []Endpoint
+	// EgressProxy says the harness reaches its provider through the egress
+	// proxy (IMM-3319): the Kubernetes driver adds a rule to the proxy
+	// Service (Options.EgressProxy) to the launch's NetworkPolicy and the
+	// provider's addresses are not pinned (ProviderEgress is empty). The
+	// driver refuses it when it has no proxy peer; the local driver ignores it.
+	EgressProxy bool
 	// ServiceEgress are the in-cluster Service ports the project's egress
 	// allow-list gives this launch (IMM-2464, ADR 0002 3.1), already
 	// resolved: the Kubernetes driver adds one rule per entry, in one of

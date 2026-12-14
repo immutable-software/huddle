@@ -33,7 +33,7 @@ export const SECURE_STORAGE_ENV = 'CLAUDE_SECURESTORAGE_CONFIG_DIR';
 // A subscription launch (IMM-2958) authenticates with the login in its mounted
 // credential store instead, which Claude Code reads and refreshes itself; it
 // gets no token variable either, and sdkEnv drops its API key and base URL too.
-const WITHHELD_ENV = ['HUDDLE_HUB_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN'];
+const WITHHELD_ENV = ['HUDDLE_HUB_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN', 'HUDDLE_EGRESS_PROXY_URL', 'HUDDLE_EGRESS_PROXY_TOKEN', 'HUDDLE_EGRESS_PROXY_DESTS'];
 
 /**
  * Whether name would take precedence over a subscription's login, or send the

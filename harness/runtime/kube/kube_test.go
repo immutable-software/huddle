@@ -1799,6 +1799,92 @@ func TestFailedPodWithNoReasonReportsEvents(t *testing.T) {
 	}
 }
 
+func proxyPeer() HubPeer {
+	return HubPeer{Namespace: "huddle-go-dev", PodLabels: map[string]string{"app.kubernetes.io/name": "huddle-egress-proxy"}, Port: 3128}
+}
+
+func newProxyDriver(t *testing.T, priv []Endpoint) *Driver {
+	t.Helper()
+	d, err := New(Options{
+		Client: fake.NewClientset(), Namespace: ns, ImageRepo: repo, Volumes: &recProvisioner{}, Hub: hub(),
+		EgressProxy: proxyPeer(), PrivateProviders: priv,
+		PollInterval: 5 * time.Millisecond,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return d
+}
+
+// IMM-3319: a launch through the egress proxy egresses to the proxy Service
+// for its provider, and to no provider address.
+func TestNetworkPolicyEgressProxy(t *testing.T) {
+	d := newProxyDriver(t, nil)
+	s := spec()
+	s.EgressProxy = true
+	np := d.NetworkPolicy(launch, s)
+	eg := np.Spec.Egress
+	if len(eg) != 3 {
+		t.Fatalf("egress rules = %d, want DNS, hub and the proxy", len(eg))
+	}
+	r := eg[2]
+	if len(r.To) != 1 || r.To[0].IPBlock != nil ||
+		r.To[0].NamespaceSelector.MatchLabels["kubernetes.io/metadata.name"] != "huddle-go-dev" ||
+		!reflect.DeepEqual(r.To[0].PodSelector.MatchLabels, proxyPeer().PodLabels) {
+		t.Errorf("proxy peer = %+v", r.To)
+	}
+	if len(r.Ports) != 1 || *r.Ports[0].Protocol != corev1.ProtocolTCP || r.Ports[0].Port.IntVal != 3128 {
+		t.Errorf("proxy ports = %+v", r.Ports)
+	}
+	// Without the flag the proxy is not allowed, even with one configured.
+	if n := len(d.NetworkPolicy(launch, spec()).Spec.Egress); n != 2 {
+		t.Errorf("a launch not through the proxy has %d egress rules, want DNS and hub", n)
+	}
+}
+
+// The private /32 pin stays when the proxy is off (the driver is given one).
+func TestNetworkPolicyKeepsPrivateProviderPinWithoutProxy(t *testing.T) {
+	d, err := New(Options{
+		Client: fake.NewClientset(), Namespace: ns, ImageRepo: repo, Volumes: &recProvisioner{}, Hub: hub(),
+		PrivateProviders: []Endpoint{{CIDR: "192.168.77.11/32", Port: 9100}},
+		PollInterval:     5 * time.Millisecond,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	eg := d.NetworkPolicy(launch, spec()).Spec.Egress
+	if len(eg) != 3 || eg[2].To[0].IPBlock == nil || eg[2].To[0].IPBlock.CIDR != "192.168.77.11/32" || eg[2].Ports[0].Port.IntVal != 9100 {
+		t.Errorf("egress = %+v, want DNS, hub and the /32:9100 pin", eg)
+	}
+}
+
+func TestEgressProxyLaunchValidation(t *testing.T) {
+	s := spec()
+	s.EgressProxy = true
+	// No proxy peer configured: the launch is refused, never left open.
+	d, _, _ := newDriver(t)
+	if err := d.validate(launch, s); err == nil || !strings.Contains(err.Error(), "egress proxy") {
+		t.Errorf("no peer: err = %v", err)
+	}
+	// Provider addresses beside the proxy would keep the pin.
+	d = newProxyDriver(t, nil)
+	s.ProviderEgress = []runtime.Endpoint{{CIDR: "203.0.113.7/32", Port: 443}}
+	if err := d.validate(launch, s); err == nil {
+		t.Error("a launch with the proxy and provider addresses was accepted")
+	}
+	s.ProviderEgress = nil
+	if err := d.validate(launch, s); err != nil {
+		t.Errorf("proxy launch refused: %v", err)
+	}
+}
+
+func TestNewRefusesHalfAnEgressProxyPeer(t *testing.T) {
+	_, err := New(Options{Client: fake.NewClientset(), Namespace: ns, ImageRepo: repo, Volumes: &recProvisioner{}, Hub: hub(), EgressProxy: HubPeer{Namespace: "x", Port: 3128}})
+	if err == nil {
+		t.Error("a proxy peer with no pod labels was accepted")
+	}
+}
+
 // recReleaser records the claims a launch asked to release.
 type recReleaser struct {
 	project string

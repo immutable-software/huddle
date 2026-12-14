@@ -277,10 +277,10 @@ func TestStructsCoverEveryProtoField(t *testing.T) {
 		}
 		if name == "DispatchRequested" || name == "DispatchCancel" || name == "DispatchDetach" || name == "ListAgentsRequested" || name == "ReadAgentRequested" || name == "StopAgentRequested" || name == "WorktreeReport" || name == "BranchReport" ||
 			name == "McpListTools" || name == "McpCallTool" || name == "McpCancel" || name == "SkillFetch" || name == "SkillsLoaded" || name == "SkillSkipped" ||
-			name == "LoginUrl" || name == "LoginResult" || name == "GoalOutcome" || name == "GoalProposal" {
+			name == "LoginUrl" || name == "LoginResult" || name == "GoalOutcome" || name == "GoalProposal" || name == "ProxyTokenRequest" {
 			// Never a stored event (IMM-2653, IMM-2656): the server answers
 			// or folds it into a notice and stores nothing (a BranchReport, IMM-2952, is kept as the session's branch, not as an event). The login kinds
-			// (IMM-2961) come from a claude-login launch, which is no session. A GoalOutcome (IMM-3058) is recorded on the session's goal and noticed, never stored as an event. A GoalProposal (IMM-3060) is kept as the session's pending proposal and noticed.
+			// (IMM-2961) come from a claude-login launch, which is no session. A GoalOutcome (IMM-3058) is recorded on the session's goal and noticed, never stored as an event. A GoalProposal (IMM-3060) is kept as the session's pending proposal and noticed. A ProxyTokenRequest (IMM-3319) is answered with a ProxyToken and stored as no event.
 			return
 		}
 		st, ok := protoStructs[name]

@@ -199,6 +199,11 @@ type Options struct {
 	Volumes volumes.Provisioner
 	// Hub is the NetworkPolicy's hub peer. Required.
 	Hub HubPeer
+	// EgressProxy is the provider egress proxy's Service pods (IMM-3319): a
+	// launch whose Spec.EgressProxy is set gets one NetworkPolicy rule to
+	// them on Port, in place of its provider's addresses. Zero means no
+	// proxy: such a launch is refused.
+	EgressProxy HubPeer
 	// Providers are the egress endpoints besides the hub and DNS.
 	Providers []Endpoint
 	// PrivateProviders are egress endpoints on the LAN, e.g. a local model
@@ -260,6 +265,7 @@ type Driver struct {
 	prefix    string
 	vols      volumes.Provisioner
 	hub       HubPeer
+	proxy     HubPeer
 	providers []Endpoint
 	priv      []Endpoint
 	apiserver Endpoint
@@ -320,6 +326,11 @@ func New(opts Options) (*Driver, error) {
 	}
 	if opts.Hub.Namespace == "" || len(opts.Hub.PodLabels) == 0 || opts.Hub.Port <= 0 || opts.Hub.Port > 65535 {
 		return nil, errors.New("kube: hub peer needs a namespace, pod labels and a port")
+	}
+	if px := opts.EgressProxy; px.Namespace != "" || len(px.PodLabels) > 0 || px.Port != 0 {
+		if px.Namespace == "" || len(px.PodLabels) == 0 || px.Port <= 0 || px.Port > 65535 {
+			return nil, errors.New("kube: egress proxy peer needs a namespace, pod labels and a port")
+		}
 	}
 	for _, e := range opts.Providers {
 		if err := externalCIDR(e.CIDR); err != nil {
@@ -396,7 +407,7 @@ func New(opts Options) (*Driver, error) {
 	return &Driver{
 		memFloor: memFloor, affinity: affinity,
 		client: opts.Client, ns: opts.Namespace, repo: repo, prefix: prefix, vols: opts.Volumes,
-		hub: opts.Hub, providers: opts.Providers, priv: opts.PrivateProviders, apiserver: opts.APIServer, floor: floor, env: env, resources: res, poll: poll,
+		hub: opts.Hub, proxy: opts.EgressProxy, providers: opts.Providers, priv: opts.PrivateProviders, apiserver: opts.APIServer, floor: floor, env: env, resources: res, poll: poll,
 		deadline: deadline, timeout: timeout, log: log,
 	}, nil
 }
@@ -647,6 +658,9 @@ func (d *Driver) validate(launchID string, spec runtime.Spec) error {
 	if err := d.validateLaunchEgress(spec.ProviderEgress); err != nil {
 		return err
 	}
+	if err := d.validateEgressProxy(spec); err != nil {
+		return err
+	}
 	return d.validateServiceEgress(spec.ServiceEgress)
 }
 
@@ -797,6 +811,23 @@ func validateClusterEgress(e runtime.ServiceEndpoint) error {
 	if e.Namespace != "" || e.Whole || e.Floor || len(e.Selector) != 0 || e.Port != 0 || len(e.Except) != 0 ||
 		e.Protocol != "" || len(e.Ports) != 0 {
 		return fmt.Errorf("kube: whole-network egress rule carries a namespace, selector, port, except list, protocol or floor grant")
+	}
+	return nil
+}
+
+// validateEgressProxy refuses a launch that reaches its provider through the
+// egress proxy when the driver has no proxy peer to allow, or that carries
+// per-address provider endpoints as well (IMM-3319): the proxy replaces the
+// pin, so both would leave the pin in place.
+func (d *Driver) validateEgressProxy(spec runtime.Spec) error {
+	if !spec.EgressProxy {
+		return nil
+	}
+	if d.proxy.Port == 0 {
+		return errors.New("kube: the launch uses the egress proxy but none is configured")
+	}
+	if len(spec.ProviderEgress) > 0 {
+		return errors.New("kube: a launch through the egress proxy carries no provider addresses")
 	}
 	return nil
 }
@@ -1036,6 +1067,9 @@ func (d *Driver) UpdatePolicy(ctx context.Context, launchID string, spec runtime
 		return errors.New("kube: project id is not a canonical lowercase uuid")
 	}
 	if err := d.validateLaunchEgress(spec.ProviderEgress); err != nil {
+		return err
+	}
+	if err := d.validateEgressProxy(spec); err != nil {
 		return err
 	}
 	if err := d.validateServiceEgress(spec.ServiceEgress); err != nil {
@@ -1330,6 +1364,17 @@ func (d *Driver) NetworkPolicy(launchID string, spec runtime.Spec) *networkingv1
 		egress = append(egress, networkingv1.NetworkPolicyEgressRule{
 			To:    []networkingv1.NetworkPolicyPeer{{IPBlock: &networkingv1.IPBlock{CIDR: e.CIDR}}},
 			Ports: []networkingv1.NetworkPolicyPort{port(tcp, e.Port)},
+		})
+	}
+	// The egress proxy Service (IMM-3319): the provider's traffic goes
+	// through it, so this is the only provider rule such a launch has.
+	if spec.EgressProxy && d.proxy.Port != 0 {
+		egress = append(egress, networkingv1.NetworkPolicyEgressRule{
+			To: []networkingv1.NetworkPolicyPeer{{
+				NamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"kubernetes.io/metadata.name": d.proxy.Namespace}},
+				PodSelector:       &metav1.LabelSelector{MatchLabels: copyMap(d.proxy.PodLabels)},
+			}},
+			Ports: []networkingv1.NetworkPolicyPort{port(tcp, d.proxy.Port)},
 		})
 	}
 	// The launch's own provider addresses (IMM-2260), besides the

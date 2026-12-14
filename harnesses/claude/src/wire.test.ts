@@ -478,6 +478,12 @@ const expected: Record<string, object> = {
   'mcp-cancel': {
     msg: { case: 'mcpCancel', value: { requestId: 'mcp-2' } },
   },
+  'proxy-token-request': {
+    msg: { case: 'proxyTokenRequest', value: { requestId: 'proxy-1' } },
+  },
+  'proxy-token': {
+    msg: { case: 'proxyToken', value: { requestId: 'proxy-1', token: 't.mac', ttlSeconds: 3600n, error: 'e' } },
+  },
   'skill-fetch': {
     msg: { case: 'skillFetch', value: { requestId: 'skill-1', skillId: 'aaaaaaaa-aaaa-4aaa-8aaa-000000000001' } },
   },

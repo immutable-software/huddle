@@ -127,7 +127,12 @@ spec:
             - { name: HUDDLE_HUB_ADVERTISE_ADDR, value: {{ printf "huddle-go-api.%s.svc.cluster.local:%v" $ns $a.hubPort | quote }} }
             - { name: HUDDLE_RUNTIME_KUBERNETES_PROVIDER_EGRESS, value: {{ $a.providerEgress | quote }} }
             - { name: HUDDLE_RUNTIME_KUBERNETES_EGRESS_DISCOVERY, value: {{ $a.egressDiscovery | quote }} }
+            {{- if .Values.egressProxy.enabled }}
+            # Harness provider traffic goes through the egress proxy (IMM-3319): the launch's policy names the proxy Service, not a provider /32.
+            - { name: HUDDLE_RUNTIME_KUBERNETES_EGRESS_PROXY, value: {{ printf "%s:%v" $ns .Values.egressProxy.port | quote }} }
+            {{- else }}
             - { name: HUDDLE_RUNTIME_KUBERNETES_PRIVATE_PROVIDER_EGRESS, value: {{ printf "%s/32:%v" $provider $a.privateProviderPort | quote }} }
+            {{- end }}
             - { name: HUDDLE_RUNTIME_KUBERNETES_APISERVER_EGRESS, value: {{ printf "%s/32:6443" $hostIP | quote }} }
             # The cluster's own ranges; a custom CIDR rule may never open them. agents-policy's floorCIDRs must agree.
             - { name: HUDDLE_RUNTIME_KUBERNETES_EGRESS_FLOOR_CIDRS, value: {{ printf "%s,%s" $a.egressFloorCIDRs $nodes | quote }} }

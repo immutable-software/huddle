@@ -826,8 +826,11 @@ type sessionRun struct {
 	skillSet   map[string]bool
 	skills     []skills.Launched
 	skillsBusy atomic.Int32
-	mcpLaunch  mcpLaunch
-	mcpCalls   map[string]*mcpCall
+	// proxy is the launch's egress proxy settings, nil without the proxy
+	// (IMM-3319); serveProxyToken re-issues its token while the run is live.
+	proxy     *LaunchProxy
+	mcpLaunch mcpLaunch
+	mcpCalls  map[string]*mcpCall
 	// mcpNoticed holds the MCP notices this run has raised, by server and
 	// slot ("<server>/auth" or "<server>/unreachable", see
 	// noticeMCPFailure), under mu: each is raised once per run (IMM-2678).
@@ -1258,6 +1261,10 @@ func (c *sessionRunner) launchSession(row sqlc.Session, p labPlan, first string,
 	applyVolumeMounts(env, p.mounts)
 	names, values := projectSecretsDelivered(p.projectEnv, env)
 	names, values = append(names, ghNames...), append(values, ghValues...)
+	if p.proxy != nil {
+		// The proxy token is redacted from output like a project secret.
+		values = append(values, []byte(p.proxy.Token))
+	}
 	if len(names) > 0 {
 		// Names only, so the harness redacts these values whatever their
 		// names look like (harnesses/claude, secretValues).
@@ -1363,6 +1370,8 @@ func (c *sessionRunner) launchSession(row sqlc.Session, p labPlan, first string,
 			SessionID: id,
 			// The provider's own addresses (IMM-2260).
 			ProviderEgress: p.egress,
+			// The provider is reached through the egress proxy (IMM-3319).
+			EgressProxy: p.proxy != nil,
 			// The project's in-cluster Services (IMM-2464).
 			ServiceEgress: p.serviceEgress,
 			// The project's internet egress toggle (IMM-2486).
@@ -1403,6 +1412,7 @@ func (c *sessionRunner) launchSession(row sqlc.Session, p labPlan, first string,
 		mcpAllowed:     mcpSet(launchMCP),
 		skills:         launchSkills,
 		skillSet:       skillIDs(launchSkills),
+		proxy:          p.proxy,
 		facts:          launchFacts,
 		integ:          integrationInputsOf(p),
 		cloneRoots:     cloneRootsOf(p.github.clones),
@@ -2025,6 +2035,11 @@ func (r *sessionRun) drive(base context.Context, launcher LabLauncher) string {
 			if r.serveAgents(sess, m) {
 				// A list_agents, read_agent or stop_agent request (IMM-3097):
 				// answered from the session's own children. Not stored.
+				continue
+			}
+			if r.serveProxyToken(sess, m) {
+				// A fresh egress proxy token (IMM-3319), only while the run is
+				// live. Not stored.
 				continue
 			}
 			if r.serveSkill(sess, m) {

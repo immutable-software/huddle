@@ -142,6 +142,12 @@ const (
 	KubeHubNamespaceKey = "runtime_kubernetes_hub_namespace"
 	KubeHubPodLabelsKey = "runtime_kubernetes_hub_pod_labels"
 	KubeHubPortKey      = "runtime_kubernetes_hub_port"
+	// KubeEgressProxyKey locates the provider egress proxy's pods for the
+	// harness NetworkPolicy (IMM-3319), as namespace:port (the chart sets
+	// it with egressProxy.enabled). A launch then reaches its provider
+	// through the proxy and its policy names the proxy Service, not the
+	// provider's address. Empty keeps the provider address pins.
+	KubeEgressProxyKey = "runtime_kubernetes_egress_proxy"
 	// KubeEnvKey names this install (dev, prod) on every harness pod as
 	// huddle-go/env (IMM-3203), so pods can be filtered across the cluster.
 	// A label value; empty leaves the label off.
@@ -350,7 +356,7 @@ var CoreKeys = []string{
 var AppKeys = []string{
 	SignupKey, CredentialsKeyKey, VolumesEnabledKey, FilesStorageClassKey, SessionsStorageClassKey,
 	FilesAccessModeKey, SessionsAccessModeKey, FilesSizeKey, SessionsSizeKey, RepoWorkspaceClassKey, RepoWorkspaceSizeKey, ClaudeAuthStorageClassKey, AgentsNamespaceKey, RuntimeDriverKey, KubeImageRepoKey, KubeImagePrefixKey, KubeImageRegistrySchemeKey, KubeTypeImagesKey, KubeHarnessCLIImageKey,
-	KubeHubNamespaceKey, KubeHubPodLabelsKey, KubeHubPortKey, KubeEnvKey, KubeMemoryRequestKey, KubePreferredNodesKey, HubListenAddrKey, HubAdvertiseAddrKey,
+	KubeHubNamespaceKey, KubeHubPodLabelsKey, KubeHubPortKey, KubeEgressProxyKey, KubeEnvKey, KubeMemoryRequestKey, KubePreferredNodesKey, HubListenAddrKey, HubAdvertiseAddrKey,
 	KubeProviderEgressKey, KubePrivateProviderEgressKey, KubeAPIServerEgressKey, KubeEgressFloorCIDRsKey, KubeStartDeadlineKey, KubeLaunchEgressKey,
 	KubeEgressDiscoveryKey, LabClaudeImageKey, LabClaudeCommandKey, PermissionTimeoutKey, SessionsChildRetentionKey, AttachmentOriginsKey,
 	AttachmentPrivateCIDRsKey, ProviderPrivateCIDRsKey, OrgProviderPrivateCIDRsKey, FilesBrokerURLKey, FilesTokenKey, FilesVolumePodImageKey, FilesVolumePodMaxKey, EgressProxyURLKey, EgressProxyKeyKey,
@@ -480,6 +486,8 @@ type Config struct {
 	KubeHubNamespace string
 	KubeHubPodLabels string
 	KubeHubPort      int
+	// KubeEgressProxy is the proxy's namespace:port, empty for none.
+	KubeEgressProxy string
 	// KubeEnv is KubeEnvKey: the huddle-go/env pod label value, or empty.
 	KubeEnv string
 	// KubeMemoryRequest is KubeMemoryRequestKey, or empty.
@@ -619,6 +627,7 @@ func (st *Set) Declare(i *app.Installer) error {
 		{KubeHubNamespaceKey, d.KubeHubNamespace, "namespace the hub runs in, for the harness NetworkPolicy; empty is the API's own"},
 		{KubeHubPodLabelsKey, d.KubeHubPodLabels, "labels of the hub's pods as k=v,k=v, for the harness NetworkPolicy"},
 		{KubeHubPortKey, strconv.Itoa(d.KubeHubPort), "TCP port of the hub, for the harness NetworkPolicy"},
+		{KubeEgressProxyKey, d.KubeEgressProxy, "namespace:port of the provider egress proxy, for the harness NetworkPolicy; a launch's provider traffic then goes through it; empty keeps the provider address pins"},
 		{KubeEnvKey, d.KubeEnv, "install name (for example dev or prod) set as the huddle-go/env label on harness pods, a label value; empty leaves the label off"},
 		{KubeMemoryRequestKey, d.KubeMemoryRequest, "memory request of every harness container, a quantity such as 3Gi, also the floor under an image's own request; empty keeps the driver default"},
 		{KubePreferredNodesKey, d.KubePreferredNodes, "preferred (never required) node affinity of harness pods as `key NotIn v1,v2` terms separated by ;, operators In, NotIn, Exists, DoesNotExist; empty sets none"},
@@ -721,6 +730,7 @@ func (st *Set) Load() (Config, error) {
 		KubeHarnessCLIImage:       strings.TrimSpace(s.String(KubeHarnessCLIImageKey)),
 		KubeHubNamespace:          s.String(KubeHubNamespaceKey),
 		KubeHubPodLabels:          s.String(KubeHubPodLabelsKey),
+		KubeEgressProxy:           strings.TrimSpace(s.String(KubeEgressProxyKey)),
 		KubeEnv:                   strings.TrimSpace(s.String(KubeEnvKey)),
 		KubeMemoryRequest:         strings.TrimSpace(s.String(KubeMemoryRequestKey)),
 		KubePreferredNodes:        strings.TrimSpace(s.String(KubePreferredNodesKey)),

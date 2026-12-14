@@ -16,6 +16,8 @@ import {
   type McpCallToolResult,
   type SkillBundle,
   type SkillFetch,
+  type ProxyToken,
+  type ProxyTokenRequest,
   type SkillsLoaded,
   type LoginCode,
   type LoginResult,
@@ -131,6 +133,8 @@ export interface HubOptions {
   onMcpCallToolResult?: (r: McpCallToolResult) => void;
   /** The server's answer to a SkillFetch (IMM-2879); the skills broker settles the pending fetch. */
   onSkillBundle?: (r: SkillBundle) => void;
+  /** The server's answer to a ProxyTokenRequest (IMM-3319). */
+  onProxyToken?: (r: ProxyToken) => void;
   /** The code#state relayed to a login launch (IMM-2961); never logged. */
   onLoginCode?: (c: LoginCode) => void;
   heartbeatMs?: number; // default 3000
@@ -172,6 +176,7 @@ interface HubResolvedOptions {
   onMcpListToolsResult?: (r: McpListToolsResult) => void;
   onMcpCallToolResult?: (r: McpCallToolResult) => void;
   onSkillBundle?: (r: SkillBundle) => void;
+  onProxyToken?: (r: ProxyToken) => void;
   onLoginCode?: (c: LoginCode) => void;
   heartbeatMs: number;
   backoffStartMs: number;
@@ -279,6 +284,7 @@ export class HubClient {
       onMcpListToolsResult: opts.onMcpListToolsResult,
       onMcpCallToolResult: opts.onMcpCallToolResult,
       onSkillBundle: opts.onSkillBundle,
+      onProxyToken: opts.onProxyToken,
       onLoginCode: opts.onLoginCode,
       heartbeatMs: opts.heartbeatMs ?? 3000,
       backoffStartMs: opts.backoffStartMs ?? 500,
@@ -375,6 +381,13 @@ export class HubClient {
     const channel = this.activeChannel;
     if (!channel || this.isClosed) return false;
     return channel.push(create(FromHarnessSchema, { msg: { case: 'skillFetch', value: req } }));
+  }
+
+  /** Ask the server for a fresh egress proxy token (IMM-3319) on the live stream; false when there is none. Not queued. */
+  sendProxyTokenRequest(req: ProxyTokenRequest): boolean {
+    const channel = this.activeChannel;
+    if (!channel || this.isClosed) return false;
+    return channel.push(create(FromHarnessSchema, { msg: { case: 'proxyTokenRequest', value: req } }));
   }
 
   /** Tell the server which skills were placed and which skipped (IMM-2879). Best effort: false when there is no live stream. */
@@ -765,6 +778,13 @@ export class HubClient {
           // The server's answer to a skill fetch (IMM-2879).
           try {
             this.opts.onSkillBundle?.(m.msg.value);
+          } catch {
+            // a callback error must not end the stream
+          }
+        } else if (m.msg.case === 'proxyToken') {
+          // The server's answer to a proxy token request (IMM-3319). Never logged.
+          try {
+            this.opts.onProxyToken?.(m.msg.value);
           } catch {
             // a callback error must not end the stream
           }

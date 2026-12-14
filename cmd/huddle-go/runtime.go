@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -121,6 +122,18 @@ func kubeDriver(client kubernetes.Interface, own string, cfg settings.Config, lo
 		}
 		apiserver = eps[0]
 	}
+	var proxyPeer kube.HubPeer
+	if raw := strings.TrimSpace(cfg.KubeEgressProxy); raw != "" {
+		i := strings.LastIndex(raw, ":")
+		port, perr := 0, error(nil)
+		if i > 0 {
+			port, perr = strconv.Atoi(raw[i+1:])
+		}
+		if i <= 0 || perr != nil || port <= 0 || port > 65535 {
+			return nil, fmt.Errorf("HUDDLE_RUNTIME_KUBERNETES_EGRESS_PROXY %q: want namespace:port", raw)
+		}
+		proxyPeer = kube.HubPeer{Namespace: raw[:i], PodLabels: map[string]string{"app.kubernetes.io/name": "huddle-egress-proxy"}, Port: int32(port)}
+	}
 	floor := splitList(cfg.KubeEgressFloorCIDRs)
 	vols, err := volumes.New(client, ns, volumes.Config{
 		Files:      volumes.Volume{StorageClass: cfg.FilesStorageClass, Size: cfg.FilesSize, AccessMode: cfg.FilesAccessMode},
@@ -141,6 +154,7 @@ func kubeDriver(client kubernetes.Interface, own string, cfg settings.Config, lo
 		MemoryRequest:    cfg.KubeMemoryRequest,
 		PreferredNodes:   cfg.KubePreferredNodes,
 		Hub:              kube.HubPeer{Namespace: hubNS, PodLabels: labels, Port: int32(cfg.KubeHubPort)},
+		EgressProxy:      proxyPeer,
 		Providers:        providers,
 		PrivateProviders: priv,
 		APIServer:        apiserver,

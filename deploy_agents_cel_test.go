@@ -308,9 +308,26 @@ func celDriverFor(t *testing.T, e deployEnv) *kube.Driver {
 	if err != nil {
 		t.Fatal(err)
 	}
-	private, err := kube.ParseEndpoints(env["HUDDLE_RUNTIME_KUBERNETES_PRIVATE_PROVIDER_EGRESS"])
+	// With the egress proxy on (IMM-3319, the fixture's default) the API gets
+	// no private provider pin; the driver here still has the deploy's pin
+	// (192.168.77.11/32:9100, what the proxy-off chart sets) so the pin shape
+	// stays pinned, and the proxy peer the chart names for the proxied shape.
+	privEnv := env["HUDDLE_RUNTIME_KUBERNETES_PRIVATE_PROVIDER_EGRESS"]
+	if privEnv == "" {
+		privEnv = deployFixture["HUDDLE_PROVIDER_IP"] + "/32:9100"
+	}
+	private, err := kube.ParseEndpoints(privEnv)
 	if err != nil {
 		t.Fatal(err)
+	}
+	var proxyPeer kube.HubPeer
+	if v := env["HUDDLE_RUNTIME_KUBERNETES_EGRESS_PROXY"]; v != "" {
+		ns, portText, _ := strings.Cut(v, ":")
+		pp, err := strconv.Atoi(portText)
+		if err != nil {
+			t.Fatalf("HUDDLE_RUNTIME_KUBERNETES_EGRESS_PROXY = %q", v)
+		}
+		proxyPeer = kube.HubPeer{Namespace: ns, PodLabels: map[string]string{"app.kubernetes.io/name": "huddle-egress-proxy"}, Port: int32(pp)}
 	}
 	// The API server endpoint (IMM-2763), so the driver builds the rule the
 	// deploy's own setting names and admission must admit it.
@@ -325,6 +342,7 @@ func celDriverFor(t *testing.T, e deployEnv) *kube.Driver {
 		Hub:              kube.HubPeer{Namespace: env["HUDDLE_RUNTIME_KUBERNETES_HUB_NAMESPACE"], PodLabels: labels, Port: int32(port)},
 		Providers:        append(providers, kube.Endpoint{CIDR: "2607:6bc0::/48", Port: 443}),
 		PrivateProviders: private,
+		EgressProxy:      proxyPeer,
 		EgressFloorCIDRs: splitFloorList(env["HUDDLE_RUNTIME_KUBERNETES_EGRESS_FLOOR_CIDRS"]),
 		// The deploy's own placement and request (IMM-3205), so the pod
 		// carries the preferred affinity admission must admit.

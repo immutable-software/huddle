@@ -46,7 +46,11 @@
 # least /16 for IPv4 and /32 for IPv6) on one TCP port each, and exactly one
 # private endpoint: llama-swap, {{ .Values.providerIP }}/32 on TCP 9100 (IMM-2095, the
 # API's HUDDLE_RUNTIME_KUBERNETES_PRIVATE_PROVIDER_EGRESS), matched as that
-# literal CIDR string so no other host, wider block or port passes. And one
+# literal CIDR string so no other host, wider block or port passes. And, with
+# egressProxyPort set (IMM-3319), the provider egress proxy: pods labelled
+# app.kubernetes.io/name=huddle-egress-proxy in {{ .Values.appNamespace }} on that one TCP port,
+# which a launch uses in place of the provider /32 when the API has the proxy
+# on (the pin stays admitted, for installs that have it off). And one
 # shape for an in-cluster Service a project's allow-list names (IMM-2462, ADR
 # 0002 3.1): pods by a non-empty matchLabels selector in one namespace named
 # exactly (kubernetes.io/metadata.name, the only namespace label), on one
@@ -808,6 +812,18 @@ spec:
                 !has(r.to[0].ipBlock.except) &&
                 r.to[0].ipBlock.cidr == '{{ .Values.providerIP }}/32' &&
                 size(r.ports) == 1 && r.ports[0].protocol == 'TCP' && r.ports[0].port == 9100)
+{{- if .Values.egressProxyPort }}
+              ||
+              (has(r.ports) &&
+                !has(r.to[0].ipBlock) &&
+                has(r.to[0].namespaceSelector) && has(r.to[0].namespaceSelector.matchLabels) &&
+                !has(r.to[0].namespaceSelector.matchExpressions) &&
+                r.to[0].namespaceSelector.matchLabels == {'kubernetes.io/metadata.name': '{{ .Values.appNamespace }}'} &&
+                has(r.to[0].podSelector) && has(r.to[0].podSelector.matchLabels) &&
+                !has(r.to[0].podSelector.matchExpressions) &&
+                r.to[0].podSelector.matchLabels == {'app.kubernetes.io/name': 'huddle-egress-proxy'} &&
+                size(r.ports) == 1 && r.ports[0].protocol == 'TCP' && r.ports[0].port == {{ .Values.egressProxyPort }})
+{{- end }}
               ||
               (has(r.ports) &&
                 has(r.to[0].ipBlock) &&
@@ -872,7 +888,7 @@ spec:
                           !(cp >= fp && cv / variables.pow2[32 - fp] == fv / variables.pow2[32 - fp]) &&
                           (!(fp > cp && fv / variables.pow2[32 - cp] == cv / variables.pow2[32 - cp]) || f in ex))))))))))))))
             ))))
-      message: a harness network policy may only allow egress to kube-dns on 53, the hub (huddle-go-api pods in {{ .Values.appNamespace }}) on one TCP port, external provider blocks (IPv4 outside the private, loopback, link-local, CGNAT, benchmarking, multicast and reserved ranges, at least /16; IPv6 global unicast 2000::/3 excluding 6to4 and Teredo, at least /32) on one TCP port each, and the {{ .Values.providerEndpointLabel }} endpoint ({{ .Values.providerIP }}:9100), and the kube-apiserver ({{ .Values.hostIP }}:6443), and pods by a non-empty label selector in one named namespace outside the core of the hard floor on one numeric TCP port, and every pod of one named namespace outside the core of the hard floor (no pod selector, no ports), and the whole network (one rule with no to and no ports, every destination on every port), and the IPv4 internet (0.0.0.0/0 less exactly the private, loopback, link-local, CGNAT, multicast, reserved and cluster blocks) on TCP 80 and 443, and a custom CIDR (IPv4 canonical, not inside the floor CIDRs and excepting every floor CIDR it contains; or IPv6 global unicast at /32 or narrower) with no ports, or up to 16 TCP or UDP ports
+      message: a harness network policy may only allow egress to kube-dns on 53, the hub (huddle-go-api pods in {{ .Values.appNamespace }}) on one TCP port, external provider blocks (IPv4 outside the private, loopback, link-local, CGNAT, benchmarking, multicast and reserved ranges, at least /16; IPv6 global unicast 2000::/3 excluding 6to4 and Teredo, at least /32) on one TCP port each, and the {{ .Values.providerEndpointLabel }} endpoint ({{ .Values.providerIP }}:9100){{ if .Values.egressProxyPort }}, and the provider egress proxy (huddle-egress-proxy pods in {{ .Values.appNamespace }} on TCP {{ .Values.egressProxyPort }}){{ end }}, and the kube-apiserver ({{ .Values.hostIP }}:6443), and pods by a non-empty label selector in one named namespace outside the core of the hard floor on one numeric TCP port, and every pod of one named namespace outside the core of the hard floor (no pod selector, no ports), and the whole network (one rule with no to and no ports, every destination on every port), and the IPv4 internet (0.0.0.0/0 less exactly the private, loopback, link-local, CGNAT, multicast, reserved and cluster blocks) on TCP 80 and 443, and a custom CIDR (IPv4 canonical, not inside the floor CIDRs and excepting every floor CIDR it contains; or IPv6 global unicast at /32 or narrower) with no ports, or up to 16 TCP or UDP ports
       reason: Forbidden
 ---
 apiVersion: admissionregistration.k8s.io/v1

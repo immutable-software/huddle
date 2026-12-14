@@ -2,8 +2,11 @@ package huddle
 
 import (
 	"fmt"
+	"os"
 	"strings"
 	"testing"
+
+	"go.yaml.in/yaml/v3"
 )
 
 // These tests pin the provider egress proxy's objects (IMM-3317) in both
@@ -119,6 +122,68 @@ func TestEgressProxyChartWiresTheAPI(t *testing.T) {
 			if !strings.Contains(api, w) {
 				t.Errorf("%s: API Deployment lacks %q with the proxy on", e.name, w)
 			}
+		}
+	}
+}
+
+// IMM-3319: with the proxy on the API tells the driver where the proxy is and
+// gets no provider /32 pin (the harness policy names the proxy Service); with
+// it off the pin stays, exactly as before, and the proxy variable is absent.
+func TestEgressProxyChartHarnessPolicyModes(t *testing.T) {
+	appRequireHelm(t)
+	for _, e := range appEnvs {
+		off := string(appTemplate(t, e))
+		on := string(appTemplate(t, e, "--set", "egressProxy.enabled=true"))
+		if !strings.Contains(off, "HUDDLE_RUNTIME_KUBERNETES_PRIVATE_PROVIDER_EGRESS") || strings.Contains(off, "HUDDLE_RUNTIME_KUBERNETES_EGRESS_PROXY") {
+			t.Errorf("%s: proxy off must keep the provider pin and name no proxy peer", e.name)
+		}
+		if strings.Contains(on, "HUDDLE_RUNTIME_KUBERNETES_PRIVATE_PROVIDER_EGRESS") {
+			t.Errorf("%s: proxy on must not render the provider /32 pin", e.name)
+		}
+		objs := appParse(t, e.name, []byte(on))
+		api := fmt.Sprint(objs["apps/v1 Deployment "+e.namespace+"/huddle-go-api"])
+		if want := "HUDDLE_RUNTIME_KUBERNETES_EGRESS_PROXY value:" + e.namespace + ":3128"; !strings.Contains(api, want) {
+			t.Errorf("%s: API Deployment lacks %q with the proxy on", e.name, want)
+		}
+	}
+}
+
+// The proxy's port is set in two charts: egressProxy.port in huddle (the
+// Service and the API's env) and egressProxyPort in huddle-platform (the
+// harness NetworkPolicy's egress rule). They must agree in each environment,
+// or a harness could not reach the proxy.
+func TestEgressProxyPortsAgree(t *testing.T) {
+	port := func(path string, pick func(m map[string]any) any, base any) any {
+		b, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var m map[string]any
+		if err := yaml.Unmarshal(b, &m); err != nil {
+			t.Fatalf("%s: %v", path, err)
+		}
+		if v := pick(m); v != nil {
+			return v
+		}
+		return base
+	}
+	appPick := func(m map[string]any) any {
+		if e, ok := m["egressProxy"].(map[string]any); ok {
+			return e["port"]
+		}
+		return nil
+	}
+	platPick := func(m map[string]any) any { return m["egressProxyPort"] }
+	appBase := port("charts/huddle/values.yaml", appPick, nil)
+	platBase := port("charts/huddle-platform/values.yaml", platPick, nil)
+	if appBase == nil || platBase == nil {
+		t.Fatalf("both charts must set the proxy port in values.yaml: huddle %v, huddle-platform %v", appBase, platBase)
+	}
+	for _, env := range []string{"dev", "prod"} {
+		a := port("charts/huddle/values-"+env+".yaml", appPick, appBase)
+		p := port("charts/huddle-platform/values-"+env+".yaml", platPick, platBase)
+		if fmt.Sprint(a) != fmt.Sprint(p) {
+			t.Errorf("%s: huddle egressProxy.port = %v but huddle-platform egressProxyPort = %v; they must match", env, a, p)
 		}
 	}
 }
