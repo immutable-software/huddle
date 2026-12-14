@@ -97,6 +97,8 @@ message ToHarness {
     // AgentsResult is the server's answer to a ListAgentsRequested,
     // ReadAgentRequested or StopAgentRequested (IMM-3097).
     AgentsResult agents_result = 17;
+    // ProxyToken answers a ProxyTokenRequest (IMM-3319).
+    ProxyToken proxy_token = 18;
   }
 }
 
@@ -499,7 +501,31 @@ message FromHarness {
     ListAgentsRequested list_agents_requested = 20;
     ReadAgentRequested read_agent_requested = 21;
     StopAgentRequested stop_agent_requested = 22;
+    // ProxyTokenRequest asks for a fresh egress proxy token (IMM-3319).
+    ProxyTokenRequest proxy_token_request = 23;
   }
+}
+
+// ProxyTokenRequest asks the server for a fresh egress proxy token
+// (IMM-3319). The launch's own token is short lived; the harness asks again
+// before it expires, on its live stream. Answered with a ProxyToken. Only a
+// launch that carries HUDDLE_EGRESS_PROXY_TOKEN sends it. Not stored.
+message ProxyTokenRequest {
+  // request_id is the harness's id, echoed on the answer; required.
+  string request_id = 1;
+}
+
+// ProxyToken answers a ProxyTokenRequest (IMM-3319). The token names the
+// same destinations as the launch's and is never logged. A session that is
+// stopping or has stopped is answered with an error and no token.
+message ProxyToken {
+  string request_id = 1;
+  // token is the new Proxy-Authorization bearer token; empty on an error.
+  string token = 2;
+  // ttl_seconds is how long the token is good for, from this answer.
+  int64 ttl_seconds = 3;
+  // error is a fixed text when no token was issued.
+  string error = 4;
 }
 
 // ListAgentsRequested asks for the sub-agents this session dispatched

@@ -522,6 +522,12 @@ func wireFixtures() map[string]proto.Message {
 		"mcp-cancel": &harnessv1.FromHarness{Msg: &harnessv1.FromHarness_McpCancel{
 			McpCancel: &harnessv1.McpCancel{RequestId: "mcp-2"},
 		}},
+		"proxy-token-request": &harnessv1.FromHarness{Msg: &harnessv1.FromHarness_ProxyTokenRequest{
+			ProxyTokenRequest: &harnessv1.ProxyTokenRequest{RequestId: "proxy-1"},
+		}},
+		"proxy-token": &harnessv1.ToHarness{Msg: &harnessv1.ToHarness_ProxyToken{
+			ProxyToken: &harnessv1.ProxyToken{RequestId: "proxy-1", Token: "t.mac", TtlSeconds: 3600, Error: "e"},
+		}},
 		"skill-fetch": &harnessv1.FromHarness{Msg: &harnessv1.FromHarness_SkillFetch{
 			SkillFetch: &harnessv1.SkillFetch{RequestId: "skill-1", SkillId: "aaaaaaaa-aaaa-4aaa-8aaa-000000000001"},
 		}},

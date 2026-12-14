@@ -41,6 +41,8 @@ import {
   WorktreeReportSchema,
   DispatchResultSchema,
   McpCallToolResultSchema,
+  ProxyTokenRequestSchema,
+  ProxyTokenSchema,
   SkillBundleSchema,
   SkillErrorKind,
   SkillFetchSchema,
@@ -834,6 +836,16 @@ export const wireFixtures: Record<string, WireFixture> = {
   'mcp-cancel': fromHarness({
     case: 'mcpCancel',
     value: create(McpCancelSchema, { requestId: 'mcp-2' }),
+  }),
+
+  'proxy-token-request': fromHarness({
+    case: 'proxyTokenRequest',
+    value: create(ProxyTokenRequestSchema, { requestId: 'proxy-1' }),
+  }),
+
+  'proxy-token': toHarness({
+    case: 'proxyToken',
+    value: create(ProxyTokenSchema, { requestId: 'proxy-1', token: 't.mac', ttlSeconds: 3600n, error: 'e' }),
   }),
 
   'skill-fetch': fromHarness({

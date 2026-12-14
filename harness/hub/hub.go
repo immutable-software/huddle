@@ -92,6 +92,8 @@ var (
 	ErrInvalidMCP = errors.New("hub: MCP result has no request id")
 	// ErrInvalidSkill is RespondSkillBundle for an answer with no request id.
 	ErrInvalidSkill = errors.New("hub: skill bundle has no request id")
+	// ErrInvalidProxyToken is RespondProxyToken for an answer with no request id.
+	ErrInvalidProxyToken = errors.New("hub: proxy token has no request id")
 	// ErrInvalidLoginCode is SendLoginCode for an empty code.
 	ErrInvalidLoginCode = errors.New("hub: login code is empty")
 
@@ -640,6 +642,23 @@ func (s *Session) RespondSkillBundle(ctx context.Context, result *harnessv1.Skil
 		zap.Bool("error", result.GetError() != ""))
 	return st.send(&harnessv1.ToHarness{
 		Msg: &harnessv1.ToHarness_SkillBundle{SkillBundle: result},
+	})
+}
+
+// RespondProxyToken answers a ProxyTokenRequest (IMM-3319); see
+// RespondMCPListTools. The token is never logged.
+func (s *Session) RespondProxyToken(ctx context.Context, result *harnessv1.ProxyToken) error {
+	if result == nil || result.GetRequestId() == "" {
+		return ErrInvalidProxyToken
+	}
+	st := s.liveStream()
+	if st == nil {
+		return ErrNotConnected
+	}
+	s.log.Info("hub: proxy token", zap.String("launch", s.id),
+		zap.String("request_id", result.GetRequestId()), zap.Bool("error", result.GetError() != ""))
+	return st.send(&harnessv1.ToHarness{
+		Msg: &harnessv1.ToHarness_ProxyToken{ProxyToken: result},
 	})
 }
 

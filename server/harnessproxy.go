@@ -34,15 +34,14 @@ const (
 	EgressProxyDestsEnv = "HUDDLE_EGRESS_PROXY_DESTS"
 )
 
-// harnessProxyTokenTTL is how long a launch's token is good for. The proxy
-// checks a token when a tunnel is opened, and a harness opens tunnels for as
-// long as its pod lives. A session has no deadline (IMM-2638) and the harness
-// reads its proxy settings once, at start, so a token cannot be swapped in
-// mid-run: this is long enough for any pod we run, and a longer-lived one
-// fails closed (the proxy answers 407) until the session is next launched,
-// which mints a new token. The token names only the provider's destinations,
-// so it is worth no more than the provider credential beside it.
-const harnessProxyTokenTTL = 7 * 24 * time.Hour
+// harnessProxyTokenTTL is how long one token is good for. A harness's tools
+// run as the same user in the pod and can read the harness's environment, so
+// a token must not outlive the session by long: it is short lived and the
+// harness asks for a fresh one (ProxyTokenRequest, on its hub stream) before
+// it expires, for as long as the session lives. The server issues one only to
+// a run that is live and not stopping, so after a stop the last token works
+// for at most one TTL. The token names only the provider's destinations.
+const harnessProxyTokenTTL = time.Hour
 
 // LaunchProxy is what one launch is given to reach its provider through the
 // proxy.
@@ -51,6 +50,9 @@ type LaunchProxy struct {
 	// and Dests the host:port list the token names.
 	URL, Token string
 	Dests      []string
+	// Reissue mints a fresh token for the same destinations and allowlist
+	// and says how long it is good for. The run asks it only while it is live.
+	Reissue func() (token string, ttl time.Duration, err error)
 }
 
 // Env is the launch's three variables.
@@ -62,13 +64,17 @@ func (l *LaunchProxy) Env() map[string]string {
 	}
 }
 
-// launch mints the token for dests and private, valid for harnessProxyTokenTTL.
+// launch mints the token for dests and private, valid for harnessProxyTokenTTL, with a Reissue that mints the same again.
 func (px *ProviderProxy) launch(dests []string, private []netip.Prefix) (*LaunchProxy, error) {
-	tok, err := egressproxy.Mint(px.key, egressproxy.Claims{Hosts: dests, PrivateCIDRs: prefixStrings(private)}, harnessProxyTokenTTL, px.now())
+	mint := func() (string, time.Duration, error) {
+		tok, err := egressproxy.Mint(px.key, egressproxy.Claims{Hosts: dests, PrivateCIDRs: prefixStrings(private)}, harnessProxyTokenTTL, px.now())
+		return tok, harnessProxyTokenTTL, err
+	}
+	tok, _, err := mint()
 	if err != nil {
 		return nil, err
 	}
-	return &LaunchProxy{URL: px.url.String(), Token: tok, Dests: dests}, nil
+	return &LaunchProxy{URL: px.url.String(), Token: tok, Dests: dests, Reissue: mint}, nil
 }
 
 // LaunchProxyFor is the proxy settings a launch with provider row row carries,

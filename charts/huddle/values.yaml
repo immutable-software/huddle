@@ -173,6 +173,8 @@ egressProxy:
     repository: huddle-go-egress-proxy
     digest: sha256:set-by-pipeline
   replicas: 2
+  # Must equal egressProxyPort in the huddle-platform chart's values (both
+  # environments): that chart admits harness egress to this port. A test pins it.
   port: 3128
   logLevel: info
   # Ranges a token must name in its private CIDRs before the proxy dials them
