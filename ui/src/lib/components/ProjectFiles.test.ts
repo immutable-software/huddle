@@ -243,3 +243,51 @@ describe('the heading (IMM-2490)', () => {
 		expect(h.classList.contains('visually-hidden')).toBe(true);
 	});
 });
+
+describe('the .. row (IMM-3350)', () => {
+	it('is the first row inside a folder and links up one folder', async () => {
+		listMock.mockResolvedValue({ path: 'docs/a', truncated: false, entries: [entry('sub', 'dir'), entry('x.md', 'file')] });
+		show({ path: 'docs/a' });
+		const list = await screen.findByRole('list', { name: 'Files in docs/a' });
+		const items = within(list).getAllByRole('listitem');
+		expect(items).toHaveLength(3);
+		const up = within(items[0]).getByRole('link');
+		expect(up.textContent).toContain('..');
+		expect(up.textContent).toContain('(up to docs)');
+		expect(up.getAttribute('href')).toBe('/projects/research/files?path=docs');
+		// Not a selectable entry: no checkbox, and Select all counts only the real entries.
+		expect(within(items[0]).queryByRole('checkbox')).toBeNull();
+	});
+
+	it('goes to the root from a top-level folder', async () => {
+		listMock.mockResolvedValue({ path: 'docs', truncated: false, entries: [entry('x.md', 'file')] });
+		show({ path: 'docs' });
+		const list = await screen.findByRole('list', { name: 'Files in docs' });
+		const up = within(list).getAllByRole('listitem')[0];
+		expect(within(up).getByRole('link').getAttribute('href')).toBe('/projects/research/files');
+		expect(up.textContent).toContain('(up to the top folder)');
+	});
+
+	it('is not shown at the volume root', async () => {
+		listMock.mockResolvedValue({ path: '', truncated: false, entries: [entry('docs', 'dir')] });
+		show();
+		const list = await screen.findByRole('list', { name: 'Files' });
+		expect(within(list).getAllByRole('listitem')).toHaveLength(1);
+		expect(screen.queryByTestId('files-up')).toBeNull();
+	});
+
+	it('shows in an empty folder', async () => {
+		listMock.mockResolvedValue({ path: 'a/b', truncated: false, entries: [] });
+		show({ path: 'a/b' });
+		await screen.findByText('This folder is empty.');
+		expect(within(screen.getByTestId('files-up')).getByRole('link').getAttribute('href')).toBe('/projects/research/files?path=a');
+	});
+
+	it('keeps the volume and uses the caller links (a session Files tab)', async () => {
+		listMock.mockResolvedValue({ path: 'a/b', truncated: false, entries: [entry('x', 'file')] });
+		const hrefOf = (at: { path?: string; file?: string; volume?: string }) => `/s/1?tab=files&path=${at.path ?? ''}&volume=${at.volume ?? ''}`;
+		show({ path: 'a/b', volume: 'scratch', hrefOf });
+		await screen.findByRole('list', { name: 'Files in a/b' });
+		expect(within(screen.getByTestId('files-up')).getByRole('link').getAttribute('href')).toBe('/s/1?tab=files&path=a&volume=scratch');
+	});
+});

@@ -125,7 +125,9 @@
 		return { dir: segs.length === 1 ? folderPath(path) : segs.slice(0, -1).join('/'), name };
 	});
 	const dir = $derived(target ? target.dir : folderPath(path));
-	
+	/** The folder above `dir` for the list's `..` row (IMM-3350); null at the volume's root, which has none. */
+	const parentDir = $derived(dir === '' ? null : dir.split('/').slice(0, -1).join('/'));
+
 	/** The link to a folder of this tab ('' is the root, the tab's own path). */
 	const linkTo = (at: { path?: string; file?: string; volume?: string }) => {
 		const withVolume = at.volume === undefined && qvol !== '' ? { ...at, volume: qvol } : at;
@@ -457,6 +459,14 @@
 	};
 </script>
 
+{#snippet upRow(to: string)}
+	<!-- The way up one folder (IMM-3350): the list's first row inside any folder, a link like a folder's. -->
+	<li class="folder up" data-testid="files-up">
+		<span></span>
+		<a class="name" href={folderHref(to)}><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><path d={FOLDER_ICON} /></svg><span class="label">..</span><span class="sr"> (up to {to === '' ? 'the top folder' : to})</span></a>
+	</li>
+{/snippet}
+
 {#snippet glyph(d: string)}
 	<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false">{@html d}</svg>
 {/snippet}
@@ -564,6 +574,9 @@
 		<p role="alert" class="error">{view.message}</p>
 		<p><button type="button" class="button" onclick={() => retry++}>Try again</button></p>
 	{:else if view.entries.length === 0}
+		{#if parentDir !== null}
+			<ul class="entries" aria-label={`Files in ${dir}`}>{@render upRow(parentDir)}</ul>
+		{/if}
 		<p role="status" class="calm">{dir === '' ? 'No files yet.' : 'This folder is empty.'}</p>
 	{:else}
 		{#if liveDown}
@@ -573,6 +586,7 @@
 			<p role="status" class="calm">Only the first files are listed. Open a folder to see the rest.</p>
 		{/if}
 		<ul class="entries" aria-label={dir === '' ? 'Files' : `Files in ${dir}`}>
+			{#if parentDir !== null}{@render upRow(parentDir)}{/if}
 			{#each view.entries as e (e.name)}
 				{@const p = joinPath(dir, e.name)}
 				<li class:folder={e.kind === 'dir'}>
