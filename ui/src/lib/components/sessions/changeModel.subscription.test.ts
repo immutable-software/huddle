@@ -48,7 +48,7 @@ describe('Change model lists the owner subscriptions (IMM-2968)', () => {
 		expect(labels(await openMenu())).toEqual(['Claude · m-1', 'Claude · m-2', 'Work plan · sonnet', 'Work plan · opus']);
 	});
 
-	it('shows none to a participant, a person not signed in, a running session or one already on a subscription', async () => {
+	it('shows none to a participant, a person not signed in or a running session', async () => {
 		for (const [c, me] of [
 			[conv('idle'), 'someone-else'],
 			[conv('idle'), undefined],
@@ -58,9 +58,6 @@ describe('Change model lists the owner subscriptions (IMM-2968)', () => {
 			show(c, me);
 			expect(labels(await openMenu())).toEqual(['Claude · m-1', 'Claude · m-2']);
 		}
-		cleanup();
-		show(conv('idle', { subscription_id: 's1', provider_id: null as never, provider_name: 'Claude subscription', model: 'sonnet' }), 'me');
-		expect(screen.queryByTestId('model-link')).toBeNull();
 	});
 
 	it('is offered while stopped or interrupted too, since only a running or queued session carries a turn', async () => {
@@ -90,7 +87,7 @@ describe('Change model lists the owner subscriptions (IMM-2968)', () => {
 		show(conv('idle'), 'me');
 		await fireEvent.click((await openMenu())[3]);
 		const ask = screen.getByTestId('model-subscription-ask');
-		expect(ask.textContent).toContain('cannot be undone');
+		expect(ask.textContent).toContain('Claude subscription');
 		expect(screen.getByTestId('model-yes').textContent).toBe('Switch to subscription');
 		expect(changeMock).not.toHaveBeenCalled();
 		await fireEvent.click(screen.getByTestId('model-keep'));
@@ -120,5 +117,59 @@ describe('Change model lists the owner subscriptions (IMM-2968)', () => {
 		await fireEvent.click((await openMenu())[2]);
 		await fireEvent.click(screen.getByTestId('model-yes'));
 		expect((await screen.findByTestId('model-error')).textContent).toContain('none of them is Anthropic');
+	});
+});
+
+// IMM-3355: a session on a subscription changes model, by its owner only.
+describe('Change model of a session on a subscription (IMM-3355)', () => {
+	const onSub = (status = 'idle', extra: Partial<Session> = {}) =>
+		conv(status, { subscription_id: 's1', provider_id: null as never, provider_name: 'Claude subscription', model: 'sonnet', ...extra });
+
+	it('shows the owner the subscription models first, then the provider pairs, the current one ticked', async () => {
+		show(onSub(), 'me');
+		const items = await openMenu();
+		expect(labels(items)).toEqual(['Work plan · sonnet', 'Work plan · opus', 'Claude · m-1', 'Claude · m-2']);
+		expect(items.map((o) => o.getAttribute('aria-checked'))).toEqual(['true', 'false', 'false', 'false']);
+	});
+
+	it('shows no link to anyone but the owner', () => {
+		for (const me of ['someone-else', undefined]) {
+			cleanup();
+			show(onSub(), me);
+			expect(screen.queryByTestId('model-link')).toBeNull();
+		}
+	});
+
+	it('changes within the subscription at once, without the switch question', async () => {
+		changeMock.mockResolvedValue({ session: onSub('idle', { model: 'opus' }), messages: [], view: null });
+		show(onSub(), 'me');
+		await fireEvent.click((await openMenu())[1]);
+		expect(screen.queryByTestId('model-subscription-ask')).toBeNull();
+		await waitFor(() => expect(changeMock).toHaveBeenCalledTimes(1));
+		expect(changeMock.mock.calls[0].slice(1)).toEqual(['proj', 'c1', { subscription_id: 's1', model: 'opus' }]);
+		expect(screen.queryByTestId('model-cross-provider')).toBeNull();
+	});
+
+	it('moves onto a provider, then says the provider may not take the history', async () => {
+		changeMock.mockResolvedValue({ session: conv('idle', { model: 'm-2', provider_id: 'p1' }), messages: [], view: null });
+		show(onSub(), 'me');
+		await fireEvent.click((await openMenu())[3]);
+		await waitFor(() => expect(changeMock).toHaveBeenCalledTimes(1));
+		expect(changeMock.mock.calls[0].slice(1)).toEqual(['proj', 'c1', { provider_id: 'p1', model: 'm-2' }]);
+		expect(await screen.findByTestId('model-cross-provider')).toBeTruthy();
+	});
+
+	it('asks first while a turn runs', async () => {
+		show(onSub('running'), 'me');
+		await fireEvent.click((await openMenu())[3]);
+		expect(screen.getByTestId('model-yes').textContent).toBe('Change model');
+		expect(screen.getByTestId('model-cross-provider')).toBeTruthy();
+		expect(changeMock).not.toHaveBeenCalled();
+	});
+
+	it('still shows the current model when the choices do not list the subscription', async () => {
+		providersMock.mockResolvedValue({ ...choices, subscriptions: [] });
+		show(onSub(), 'me');
+		expect(labels(await openMenu())).toEqual(['Claude subscription · sonnet', 'Claude · m-1', 'Claude · m-2']);
 	});
 });
