@@ -253,7 +253,7 @@
 	}
 
 	.button {
-		min-height: var(--touch, 44px);
+		min-height: var(--control-h);
 	}
 
 	/* Named bulk-menu, not menu: a global .menu rule once styled the app sidebar (height: 100dvh, removed with it in IMM-2938;

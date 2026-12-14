@@ -371,8 +371,8 @@
 		display: flex;
 		align-items: center;
 		gap: 0.4rem;
-		min-height: var(--touch, 44px);
-		padding: 0 0.6rem;
+		min-height: var(--control-h);
+		padding: 0 var(--control-pad-x);
 		border: var(--edge-control) solid var(--border);
 		border-radius: 0.35rem;
 		color: var(--ink-dim);
@@ -381,7 +381,9 @@
 	.search input {
 		flex: 1 1 auto;
 		min-width: 0;
-		min-height: var(--touch, 44px);
+		/* The label draws the box: the field adds no height or padding of its own. */
+		min-height: calc(var(--control-h) - 2 * var(--edge-control));
+		padding: 0;
 		font: inherit;
 		color: var(--ink);
 		background: transparent;
@@ -448,8 +450,8 @@
 		align-items: center;
 		justify-content: center;
 		gap: 0.25rem;
-		min-width: var(--touch, 44px);
-		min-height: var(--touch, 44px);
+		min-width: var(--control-h);
+		min-height: var(--control-h);
 		padding: 0;
 		font: inherit;
 		color: var(--ink-dim);
@@ -471,7 +473,7 @@
 	}
 
 	.clear {
-		min-width: var(--touch, 44px);
+		min-width: var(--control-h);
 	}
 
 	.viewwrap {
@@ -497,8 +499,8 @@
 		display: flex;
 		align-items: center;
 		gap: 0.5rem;
-		min-height: var(--touch, 44px);
-		padding: 0 0.6rem;
+		min-height: var(--row-h);
+		padding: var(--row-pad-y) var(--row-pad-x);
 		font: inherit;
 		text-align: left;
 		color: inherit;
@@ -539,13 +541,13 @@
 		margin-top: 0.5rem;
 	}
 
-	/* The panel's chips and Add filter are 44px targets here, as everything in the pane is. */
+	/* The panel's chips and Add filter are one compact control high, as everything in the pane is (IMM-3352). */
 	.panel :global(.tuple button),
 	.panel :global(.add) {
-		min-height: var(--touch, 44px);
+		min-height: var(--control-h);
 	}
 
-	/* The label filter (IMM-3302): one tickable line per label, a 44px target each. */
+	/* The label filter (IMM-3302): one tickable line per label, one compact row each (IMM-3352). */
 	.labelfilter,
 	.showfilter {
 		display: grid;
@@ -560,7 +562,7 @@
 		display: flex;
 		align-items: center;
 		gap: 0.5rem;
-		min-height: var(--touch, 44px);
+		min-height: var(--row-h);
 		cursor: pointer;
 	}
 

@@ -131,7 +131,7 @@
 
 	.button {
 		justify-self: start;
-		min-height: var(--touch, 44px);
+		min-height: var(--control-h);
 		font: inherit;
 		padding: 0 1rem;
 		border: var(--edge-control) solid var(--border);

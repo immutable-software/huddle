@@ -316,7 +316,7 @@
 	}
 
 	.button {
-		min-height: 44px;
+		min-height: var(--control-h);
 		box-sizing: border-box;
 		display: inline-flex;
 		align-items: center;

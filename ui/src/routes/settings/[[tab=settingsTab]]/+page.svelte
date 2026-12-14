@@ -578,7 +578,7 @@
 	}
 
 	.actions :global(.button) {
-		min-height: 44px;
+		min-height: var(--control-h);
 		display: inline-flex;
 		align-items: center;
 	}
@@ -615,7 +615,7 @@
 	}
 
 	.limit :global(.button) {
-		min-height: 44px;
+		min-height: var(--control-h);
 	}
 
 	@media (max-width: 520px) {
