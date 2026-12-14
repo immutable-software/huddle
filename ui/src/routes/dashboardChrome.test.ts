@@ -209,6 +209,17 @@ describe('Home shows no chrome in its main pane (IMM-3350)', () => {
 		expect(within(within(files).getByTestId('files-up')).getByRole('link').getAttribute('href')).toBe(`/?session=${A}&tab=files&path=docs`);
 	});
 
+	it('a session Files tab has no breadcrumb of any kind above the toolbar (IMM-3351)', async () => {
+		api.listActivity.mockResolvedValue(rowsAB());
+		api.listProjectFiles.mockResolvedValue({ path: '', truncated: false, entries: [{ name: 'n.md', kind: 'file', size: 4, mod_time: '2026-11-19T10:00:00Z' }] });
+		fakeRoute.reset(`https://huddle.test/?session=${A}&tab=files`);
+		render(Harness);
+		const stage = await screen.findByRole('region', { name: 'Selected session' });
+		await within(stage).findByRole('list', { name: 'Files' });
+		expect(screen.queryByTestId('breadcrumb')).toBeNull();
+		expect(within(stage).queryByRole('navigation')).toBeNull();
+	});
+
 	it('a session has no breadcrumb trail above it (it was IMM-2791\'s)', async () => {
 		api.listActivity.mockResolvedValue(rowsAB());
 		fakeRoute.reset(`https://huddle.test/?session=${A}`);

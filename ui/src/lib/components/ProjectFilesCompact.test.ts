@@ -90,7 +90,7 @@ describe('glyph buttons', () => {
 	it('the toolbar button still zips the whole folder, not the clicked event', async () => {
 		fetchMock.mockResolvedValue(res(200, { files: 1, dirs: 0, bytes: 1, skipped: 0, exceeded: false, max_bytes: 5, max_entries: 5 }));
 		await ready();
-		await fireEvent.click(screen.getByRole('button', { name: 'Download all as zip' }));
+		await fireEvent.click(screen.getByRole('button', { name: 'Download folder' }));
 		await screen.findByRole('dialog');
 		expect(String(fetchMock.mock.calls[0][0])).toContain('path=.');
 	});

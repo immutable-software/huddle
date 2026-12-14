@@ -146,7 +146,7 @@ describe('the Info panel', () => {
 describe('a read-only volume', () => {
 	const writes = () => ({
 		upload: screen.getByRole('button', { name: 'Upload' }) as HTMLButtonElement,
-		folder: screen.getByRole('button', { name: 'New folder' }) as HTMLButtonElement,
+		folder: screen.getByRole('button', { name: 'New' }) as HTMLButtonElement,
 		rename: screen.getByRole('button', { name: /Rename or move a\.txt/ }) as HTMLButtonElement,
 		del: screen.getByRole('button', { name: /Delete a\.txt/ }) as HTMLButtonElement
 	});
@@ -173,5 +173,22 @@ describe('a read-only volume', () => {
 		await fireEvent.drop(container.querySelector('.files')!, { dataTransfer: { files: [new File(['d'], 'dropped.txt')], types: ['Files'] } });
 		expect((await screen.findByRole('alert')).textContent).toMatch(/This volume is read-only/);
 		expect(fetchMock).not.toHaveBeenCalled();
+	});
+});
+
+// IMM-3351: the toolbar row keeps the file actions first and the volume picker and Info at the far right.
+describe('the volume picker in the toolbar (IMM-3351)', () => {
+	it('comes after the file actions, with a storage glyph before the volume name, and Info after it', async () => {
+		await ready();
+		const bar = screen.getByRole('toolbar', { name: 'Manage files' });
+		const names = within(bar).getAllByRole('button').map((b) => b.getAttribute('aria-label') ?? b.textContent?.trim() ?? '');
+		const vi = names.findIndex((n) => n === 'Volume: files');
+		expect(vi).toBeGreaterThan(names.findIndex((n) => n.startsWith('Upload')));
+		expect(names[vi + 1]).toMatch(/^Info/);
+		expect(vi).toBe(names.length - 2);
+		const trigger = screen.getByRole('button', { name: 'Volume: files' });
+		expect(trigger.querySelector('svg')).toBeTruthy();
+		expect(trigger.textContent).toContain('files');
+		expect(trigger.closest('.volwrap')?.classList.contains('vol-end')).toBe(true);
 	});
 });
