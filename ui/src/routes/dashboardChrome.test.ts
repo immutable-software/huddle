@@ -208,4 +208,31 @@ describe('Home shows no chrome in its main pane (IMM-3350)', () => {
 		expect(within(files).queryByText('All files')).toBeNull();
 		expect(within(within(files).getByTestId('files-up')).getByRole('link').getAttribute('href')).toBe(`/?session=${A}&tab=files&path=docs`);
 	});
+
+	it('a session has no breadcrumb trail above it (it was IMM-2791\'s)', async () => {
+		api.listActivity.mockResolvedValue(rowsAB());
+		fakeRoute.reset(`https://huddle.test/?session=${A}`);
+		render(Harness);
+		const stage = await screen.findByRole('region', { name: 'Selected session' });
+		await within(stage).findByRole('region', { name: 'Session' });
+		expect(screen.queryByTestId('breadcrumb')).toBeNull();
+		expect(within(stage).queryByRole('navigation')).toBeNull();
+		// No visible heading in the session: the thread's are for screen readers only.
+		for (const h of within(stage).queryAllByRole('heading')) expect(h.classList.contains('visually-hidden')).toBe(true);
+	});
+
+	it('a workflow run has no Back to runs, no ancestry breadcrumb and no visible heading', async () => {
+		runs.get.mockReset().mockImplementation(async (id: string) =>
+			id === RUN ? { ...runDetail, parent_run_id: 'r-top', root_run_id: 'r-top' } : { ...runDetail, id: 'r-top', workflow_name: 'Deliver' }
+		);
+		api.listActivity.mockResolvedValue(rowsAB());
+		fakeRoute.reset(`https://huddle.test/?run=${RUN}&run_project=p-1`);
+		render(Harness);
+		const runPane = await screen.findByTestId('run-pane');
+		const heading = await within(runPane).findByRole('heading', { level: 2, name: 'Issue flow' });
+		expect(heading.classList.contains('visually-hidden')).toBe(true);
+		expect(within(runPane).queryByRole('link', { name: /Back to runs/ })).toBeNull();
+		await new Promise((r) => setTimeout(r, 20));
+		expect(within(runPane).queryByRole('navigation', { name: 'Run ancestry' })).toBeNull();
+	});
 });

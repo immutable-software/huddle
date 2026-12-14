@@ -1214,44 +1214,20 @@ describe('the Participants tab in the session view (IMM-2607)', () => {
 	});
 });
 
-// IMM-2791, IMM-2797: the first line of the session stage is the breadcrumb: the project (and the organization when
-// there are several) as links, then the session as the current page.
-describe('the dashboard breadcrumb (IMM-2791, IMM-2797)', () => {
-	const bar = () => document.querySelector('header.topbar') as HTMLElement;
-	const open = async (who: Me) => {
-		api.getMe.mockResolvedValue(who);
-		fakeRoute.reset(`https://huddle.test/?session=${C}`);
-		api.listActivity.mockResolvedValue(fourRows());
-		render(Harness);
-		await screen.findByRole('region', { name: 'Session' });
-		return screen.findByTestId('breadcrumb');
-	};
-
-	it('links to the project page as the first line of the session stage, not in the bar', async () => {
-		const nav = await open(me);
-		const link = within(nav).getByRole('link');
-		expect(link.getAttribute('href')).toBe('/projects/web/sessions?org=acme');
-		expect(bar().contains(nav)).toBe(false);
-		expect(nav.closest('section[aria-label="Selected session"]')?.firstElementChild).toBe(nav);
-		expect(nav.getAttribute('aria-label')).toBe('Breadcrumb');
-		expect(nav.querySelector('[aria-current="page"]')).not.toBeNull();
-		expect(nav.textContent).not.toContain('Acme');
-	});
-
-	it('names the organization too, as a link to it, when the user is in more than one', async () => {
-		const nav = await open({ ...me, multiple_organizations: true } as Me);
-		const links = within(nav).getAllByRole('link');
-		expect(links).toHaveLength(2);
-		expect(links[0].getAttribute('href')).toMatch(/^\/orgs\//);
-	});
-
-	it('names the caller\'s own personal organization "Personal", as the switcher does, not by its stored name', async () => {
-		api.listOrganizations.mockResolvedValue([
-			{ id: 'o-1', slug: 'acme', name: 'Acme Stored Name', personal: true, created_by: me.id },
-			{ id: 'o-2', slug: 'bolt', name: 'Bolt' }
-		]);
-		const nav = await open({ ...me, multiple_organizations: true } as Me);
-		await waitFor(() => expect(within(nav).getAllByRole('link')[0].textContent?.trim()).toBe('Personal'));
+// IMM-3350: Home's main pane shows no navigation chrome, so the session's breadcrumb trail (IMM-2791, IMM-2797) is gone;
+// the bar names the session and its project.
+describe('no dashboard breadcrumb (IMM-3350)', () => {
+	it('shows no breadcrumb above the session, for one organization or several', async () => {
+		for (const who of [me, { ...me, multiple_organizations: true } as Me]) {
+			api.getMe.mockResolvedValue(who);
+			fakeRoute.reset(`https://huddle.test/?session=${C}`);
+			api.listActivity.mockResolvedValue(fourRows());
+			render(Harness);
+			await screen.findByRole('region', { name: 'Session' });
+			expect(screen.queryByTestId('breadcrumb')).toBeNull();
+			expect(screen.queryByRole('navigation', { name: 'Breadcrumb' })).toBeNull();
+			cleanup();
+		}
 	});
 });
 
