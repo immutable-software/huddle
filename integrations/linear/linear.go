@@ -3,8 +3,8 @@
 // its client id, client secret and webhook signing secret) and, per
 // organization, the workspace it is installed on (server-set, bound only by
 // the OAuth callback) and the organization's stage overrides. This file is the
-// kind and its schemas; the OAuth flow, client and webhook come in later
-// issues.
+// kind and its schemas; oauth.go is the OAuth client (IMM-3368). The issue
+// client and the webhook come in later issues.
 package linear
 
 import (
@@ -40,6 +40,7 @@ const orgSchema = `{
   "workspace_id": {"type": "string", "title": "Linear workspace ID", "maxLength": 100, "readOnly": true},
   "workspace_url_key": {"type": "string", "title": "Linear workspace URL key", "maxLength": 100, "readOnly": true},
   "workspace_name": {"type": "string", "title": "Linear workspace", "maxLength": 200, "readOnly": true},
+  "needs_reconnect": {"type": "boolean", "title": "Needs reconnecting: Linear refused the stored grant", "readOnly": true},
   "stage_overrides": {
    "type": "object",
    "title": "Stage overrides: Linear workflow state name to stage",
@@ -51,8 +52,14 @@ const orgSchema = `{
 
 var clientIDRe = regexp.MustCompile(`^[A-Za-z0-9._-]{1,100}$`)
 
+// workspaceIDRe is a Linear organization id (a UUID); urlKeyRe its URL key.
+var (
+	workspaceIDRe = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+	urlKeyRe      = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$`)
+)
+
 // Linear is the integration.
-type Linear struct{}
+type Linear struct{ globalReader }
 
 // New returns the integration.
 func New() *Linear { return &Linear{} }
@@ -157,11 +164,14 @@ func ParseOverrides(v any) (map[string]Stage, error) {
 	return out, nil
 }
 
-// Test says whether the deployment's OAuth app is configured. It makes no
-// Linear call yet (the client comes with the install flow).
+// Test says whether the organization is connected to a workspace and the
+// stored grant still works as far as Huddle last saw. It makes no Linear call.
 func (*Linear) Test(_ context.Context, _ integrations.Host, cfg integrations.Config) (integrations.TestResult, error) {
 	if id, _ := cfg.Public["workspace_id"].(string); id == "" {
 		return integrations.TestResult{OK: false, Message: "Linear is not connected to a workspace yet"}, nil
+	}
+	if re, _ := cfg.Public["needs_reconnect"].(bool); re {
+		return integrations.TestResult{OK: false, Message: "Linear refused the stored grant; connect Linear again"}, nil
 	}
 	return integrations.TestResult{OK: true, Message: "Linear workspace connected"}, nil
 }

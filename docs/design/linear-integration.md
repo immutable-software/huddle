@@ -13,7 +13,7 @@ A new kind `linear` in `integrations/linear/`, levels `global` and `org`, capabi
 | A. Personal API key typed into the org config (`AuthKeys`) | Small: no OAuth flow | Acts as one person with all their rights (write included); breaks when they leave; each org's webhook has its own secret, so the route must find candidate rows before it can verify (the open Slack point in `docs/integrations-webhooks.md`) | Admin pastes a key and creates a webhook by hand |
 | B. One Linear OAuth app owned by the deployment, `actor=app`, scope `read` (`AuthOrgOAuth`) | Medium: global config (client id, client secret, webhook signing secret), an install flow with signed single-use state as GitHub's | Read only, an app identity, survives people leaving; one install-level webhook secret, so the signature is checked before any lookup, exactly as GitHub | Admin clicks Connect Linear and approves |
 
-**Recommend B.** The Linear workspace id and URL key are server-set (`readOnly`) and bound only by the OAuth callback, never typed (ADR 0004 section 5.1). A partial unique index makes one Linear workspace belong to one Huddle organization (409 otherwise). Tokens are sealed in the org row's secrets box like every kind. Whether Linear issues refresh tokens to `actor=app` grants is **unverified**; store one if given.
+**Recommend B.** The Linear workspace id and URL key are server-set (`readOnly`) and bound only by the OAuth callback, never typed (ADR 0004 section 5.1). A partial unique index makes one Linear workspace belong to one Huddle organization (409 otherwise). Tokens are sealed in the org row's secrets box like every kind. Linear issues refresh tokens to every authorization-code grant, `actor=app` included (checked 2026-12-14, IMM-3368); they are stored and rotated, see `docs/integrations.md`.
 
 **Which projects.** A project uses it only by linking teams (section 2). An org that installs Linear and links nothing sees no change.
 
@@ -90,7 +90,7 @@ Alternatives: map by state id (exact, but ids are opaque and differ per team) or
 | # | Issue | Pts | Files |
 |---|---|---|---|
 | 1 | `linear` kind: global and org schemas, registration, `Validate` for overrides | 2 | `integrations/linear/linear.go`, `cmd/huddle-go/wiring.go`, `docs/integrations.md` |
-| 2 | OAuth install: signed state, callback binding workspace id and URL key, unique index, sealed tokens, refresh | 5 | `integrations/linear/install.go`, `oauth.go`, `server/organizationintegrations.go`, `db/migrations/000138_*.sql` |
+| 2 | OAuth install: signed state, callback binding workspace id and URL key, unique index, sealed tokens, refresh | 5 | `integrations/linear/install.go`, `oauth.go`, `server/organizationintegrations.go`, `db/migrations/000139_*.sql` |
 | 3 | `Linker`: teams as candidates, `Allowed` | 2 | `integrations/linear/links.go`, `client.go` |
 | 4 | Stage mapping with table tests | 1 | `integrations/linear/stage.go` |
 | 5 | Issue store and fetch on miss: batched GraphQL per team, background queue | 5 | `server/linearissues.go`, `db/queries/linear_issues.sql`, `db/migrations/000139_*.sql`, `integrations/linear/client.go` |
