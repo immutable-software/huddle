@@ -35,9 +35,23 @@ function open(c: Session, messages: unknown[] = []) {
 	return ctrl;
 }
 
-// IMM-2790: the links live under the message input, so this renders the follow-up box.
+// IMM-3377: the model is a button in the chevron panel that opens a dialog with the choices as a list; the composer row has no
+// model link. A stopped session has no composer, so its links row (model menu button, image) stays: stoppedBox / openStoppedMenu.
 const dialog = (ctrl: SessionController) => render(FollowUpBox, { ctrl, s: ctrl.session! });
 const openMenu = async () => {
+	// Open the panel and the dialog once; a later call (after Keep running, say) just reads the open dialog's choices.
+	if (!screen.queryByRole('dialog', { name: 'Change model' })) {
+		if (!screen.queryByTestId('composer-details')) await fireEvent.click(screen.getByTestId('composer-details-toggle'));
+		await fireEvent.click(screen.getByTestId('details-model'));
+	}
+	return screen.findAllByRole('radio');
+};
+const stoppedBox = () => {
+	const ctrl = open(conv('stopped'));
+	render(FollowUpBox, { ctrl, s: ctrl.session! });
+	return ctrl;
+};
+const openStoppedMenu = async () => {
 	await fireEvent.click(screen.getByTestId('model-link'));
 	return screen.findAllByRole('menuitemradio');
 };
@@ -65,26 +79,29 @@ describe('modelOptions (IMM-2716)', () => {
 });
 
 describe('Change model (IMM-2716, IMM-2790)', () => {
-	it('is a link whose text is the current model, and reads the choices only when the menu opens', async () => {
+	it('is a panel button whose text is the current model, and reads the choices only when the dialog opens', async () => {
 		dialog(open(conv('idle')));
-		expect(screen.getByTestId('model-link').textContent).toBe('m-1');
+		await fireEvent.click(screen.getByTestId('composer-details-toggle'));
+		expect(screen.getByTestId('details-model').textContent!.trim()).toBe('m-1');
 		expect(providersMock).not.toHaveBeenCalled();
 		const items = await openMenu();
 		expect(items.map((o) => `${o.textContent!.trim()}${o.getAttribute('aria-checked') === 'true' ? '*' : ''}`)).toEqual(['Claude · m-1*', 'Claude · m-2', 'Second · m-1']);
 		expect(providersMock).toHaveBeenCalledTimes(1);
 	});
 
-	it('sits beside the field, and the panel has a control that opens it in a dialog; the image is only in the panel (IMM-2868, IMM-3360, IMM-3377)', async () => {
+	it('is in the panel only, as a button that opens a dialog; the composer row has no model, image or links (IMM-2868, IMM-3360, IMM-3377)', async () => {
 		const ctrl = open(conv('idle'));
 		render(FollowUpBox, { ctrl, s: ctrl.session! });
+		const row = screen.getByTestId('composer-row-tools');
+		expect(row.querySelector('[data-testid="model-link"], [data-testid="change-model"], [data-testid="session-links"], [data-testid="change-image"]')).toBeNull();
 		await fireEvent.click(screen.getByTestId('composer-details-toggle'));
-		const panel = screen.getByTestId('composer-details');
-		expect(panel.querySelector('[data-testid="change-model"], [data-testid="change-image"]')).toBeNull();
-		expect(panel.querySelector('[data-testid="details-model"]')).toBeTruthy();
-		const links = screen.getByTestId('session-links');
-		expect(links.querySelector('[data-testid="change-model"]')).toBeTruthy();
-		expect(links.querySelector('[data-testid="change-image"]')).toBeNull();
-		expect(screen.getByTestId('composer-row-tools').contains(links)).toBe(true);
+		const control = screen.getByTestId('details-model');
+		expect(control.tagName).toBe('BUTTON');
+		expect(control.getAttribute('aria-haspopup')).toBe('dialog');
+		expect(screen.getByTestId('composer-details').contains(control)).toBe(true);
+		expect(row.contains(control)).toBe(false);
+		await fireEvent.click(control);
+		expect(await screen.findByRole('dialog', { name: 'Change model' })).toBeTruthy();
 	});
 
 	it('leaves no empty links row for a single-reply session', () => {
@@ -104,6 +121,7 @@ describe('Change model (IMM-2716, IMM-2790)', () => {
 		await waitFor(() => expect(ctrl.session!.session.provider_name).toBe('Second'));
 		expect(screen.queryByTestId('model-yes')).toBeNull();
 		expect(screen.queryByRole('menu')).toBeNull();
+		// The cross-provider note keeps the dialog open to say it (a same-provider pick closes it).
 		expect(screen.getByTestId('model-cross-provider').textContent).toBe("Another provider may not accept this conversation's history; if the next reply fails, switch back.");
 	});
 
@@ -111,7 +129,7 @@ describe('Change model (IMM-2716, IMM-2790)', () => {
 		const items = await (async () => (dialog(open(conv('idle'))), openMenu()))();
 		await fireEvent.click(items[0]);
 		expect(changeMock).not.toHaveBeenCalled();
-		expect(screen.queryByRole('menu')).toBeNull();
+		expect(screen.queryByTestId('model-yes')).toBeNull();
 	});
 
 	it('a same-provider change shows no history warning', async () => {
@@ -153,24 +171,16 @@ describe('Change model (IMM-2716, IMM-2790)', () => {
 		expect(screen.getByRole('group', { name: 'Change the model?' }).querySelector('[data-testid="model-cross-provider"]')).toBeNull();
 	});
 
-	it('is aria-disabled, not disabled, while a change is in flight, keeping focus and ignoring clicks', async () => {
+	it('ignores further picks while a change is in flight, the choices disabled (the dialog has no link to aria-disable, IMM-3377)', async () => {
 		changeMock.mockReturnValue(new Promise(() => {}));
 		const ctrl = open(conv('idle'));
 		dialog(ctrl);
-		const link = screen.getByTestId('model-link');
-		await fireEvent.click((await openMenu())[1]);
-		await waitFor(() => expect(link.getAttribute('aria-disabled')).toBe('true'));
-		expect((link as HTMLButtonElement).disabled).toBe(false);
-		expect(link.title).toBe('m-1');
-		await fireEvent.click(link);
-		expect(screen.queryByRole('menu')).toBeNull();
-	});
-
-	it('closes the menu when something scrolls', async () => {
-		dialog(open(conv('idle')));
-		await openMenu();
-		await fireEvent.scroll(document.body);
-		expect(screen.queryByRole('menu')).toBeNull();
+		const items = await openMenu();
+		await fireEvent.click(items[1]);
+		await waitFor(() => expect(ctrl.changingModel).toBe(true));
+		await waitFor(() => expect((screen.getAllByRole('radio')[2] as HTMLButtonElement).disabled).toBe(true));
+		await fireEvent.click(screen.getAllByRole('radio')[2]);
+		expect(changeMock).toHaveBeenCalledTimes(1);
 	});
 
 	it('shows the server reason when the change is refused and leaves the session as it was', async () => {
@@ -181,7 +191,7 @@ describe('Change model (IMM-2716, IMM-2790)', () => {
 		expect((await screen.findByTestId('model-error')).textContent).toContain('may not use model m-2');
 		expect(ctrl.session!.session.model).toBe('m-1');
 		expect(ctrl.changingModel).toBe(false);
-		expect(screen.getByTestId('model-link').getAttribute('aria-disabled')).toBeNull();
+		expect((screen.getAllByRole('radio')[0] as HTMLButtonElement).disabled).toBe(false);
 	});
 
 	it('is not offered for a single-reply or a failed session', () => {
@@ -194,31 +204,32 @@ describe('Change model (IMM-2716, IMM-2790)', () => {
 		expect(providersMock).not.toHaveBeenCalled();
 	});
 
-	it('says why the choices could not be loaded, in the menu', async () => {
+	it('says why the choices could not be loaded, in the dialog', async () => {
 		providersMock.mockRejectedValue(new ApiError(500, 'GET', { title: 'Internal' } as never));
 		dialog(open(conv('idle')));
-		await fireEvent.click(screen.getByTestId('model-link'));
+		await fireEvent.click(screen.getByTestId('composer-details-toggle'));
+		await fireEvent.click(screen.getByTestId('details-model'));
 		expect((await screen.findByRole('alert')).textContent).toContain('Internal');
 	});
 });
 
-describe('the model menu is a menu button (IMM-2790)', () => {
+describe('the model menu is a menu button, in a stopped session links row (IMM-2790, IMM-3377)', () => {
 	const key = (el: Element, k: string) => fireEvent.keyDown(el, { key: k });
 
 	it('has the ARIA menu-button wiring and 44px-target classes', async () => {
-		dialog(open(conv('idle')));
+		stoppedBox();
 		const link = screen.getByTestId('model-link');
 		expect(link.getAttribute('aria-haspopup')).toBe('menu');
 		expect(link.getAttribute('aria-expanded')).toBe('false');
-		await openMenu();
+		await openStoppedMenu();
 		expect(link.getAttribute('aria-expanded')).toBe('true');
 		const menu = screen.getByRole('menu', { name: 'Change model' });
 		expect(link.getAttribute('aria-controls')).toBe(menu.id);
 	});
 
 	it('opens on the current item, and arrows, Home and End move, wrapping', async () => {
-		dialog(open(conv('idle')));
-		const items = await openMenu();
+		stoppedBox();
+		const items = await openStoppedMenu();
 		await waitFor(() => expect(document.activeElement).toBe(items[0]));
 		const menu = screen.getByRole('menu');
 		await key(menu, 'ArrowDown');
@@ -234,7 +245,7 @@ describe('the model menu is a menu button (IMM-2790)', () => {
 	});
 
 	it('ArrowUp on the link opens on the last item', async () => {
-		dialog(open(conv('idle')));
+		stoppedBox();
 		const link = screen.getByTestId('model-link');
 		await key(link, 'ArrowUp');
 		const items = await screen.findAllByRole('menuitemradio');
@@ -242,27 +253,27 @@ describe('the model menu is a menu button (IMM-2790)', () => {
 	});
 
 	it('Escape closes and returns focus to the link; Tab closes; a click outside closes', async () => {
-		dialog(open(conv('idle')));
+		stoppedBox();
 		const link = screen.getByTestId('model-link');
-		await openMenu();
+		await openStoppedMenu();
 		await key(screen.getByRole('menu'), 'Escape');
 		expect(screen.queryByRole('menu')).toBeNull();
 		expect(document.activeElement).toBe(link);
-		await openMenu();
+		await openStoppedMenu();
 		await key(screen.getByRole('menu'), 'Tab');
 		expect(screen.queryByRole('menu')).toBeNull();
-		await openMenu();
+		await openStoppedMenu();
 		await fireEvent.pointerDown(document.body);
 		expect(screen.queryByRole('menu')).toBeNull();
 	});
 
 	it('a click on the link again closes it, and choosing returns focus to the link', async () => {
-		dialog(open(conv('idle')));
+		stoppedBox();
 		const link = screen.getByTestId('model-link');
-		await openMenu();
+		await openStoppedMenu();
 		await fireEvent.click(link);
 		expect(screen.queryByRole('menu')).toBeNull();
-		const items = await openMenu();
+		const items = await openStoppedMenu();
 		await fireEvent.click(items[0]);
 		expect(document.activeElement).toBe(link);
 	});
@@ -272,8 +283,8 @@ describe('the model menu is a menu button (IMM-2790)', () => {
 		const orig = HTMLElement.prototype.scrollIntoView;
 		HTMLElement.prototype.scrollIntoView = spy;
 		try {
-			dialog(open(conv('idle')));
-			await openMenu();
+			stoppedBox();
+			await openStoppedMenu();
 			expect(spy).toHaveBeenCalledWith({ block: 'nearest' });
 		} finally {
 			HTMLElement.prototype.scrollIntoView = orig;

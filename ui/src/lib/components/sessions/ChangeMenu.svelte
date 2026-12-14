@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import { MenuButton } from '$lib/menuButton.svelte';
 
 	/**
@@ -76,7 +77,8 @@
 
 	// A list has no menu to open: it reads its options when it appears.
 	$effect(() => {
-		if (list) onopen?.();
+		// Read once on appearing; what the reader touches (its loading flag) must not re-run this.
+		if (list) untrack(() => onopen?.());
 	});
 
 	function pick(o: MenuOption) {

@@ -81,14 +81,14 @@ describe('the merged status line (IMM-2586)', () => {
 		expect((screen.getByRole('button', { name: 'Turn on Auto' }) as HTMLButtonElement).disabled).toBe(true);
 	});
 
-	it('orders the controls beside the field: context, agents, model; the shield and image are in the panel (IMM-3360, IMM-3377)', () => {
+	it('orders the controls beside the field: context, agents; the model, shield and image are in the panel (IMM-3360, IMM-3377)', () => {
 		box({ mode: 'ask', panel: false });
 		const row = screen.getByTestId('composer-row-tools');
 		const names = [...row.querySelectorAll('button')]
 			.map((b) => b.getAttribute('data-testid') ?? b.getAttribute('aria-label') ?? '')
 			.filter((n) => ['context-button', 'agents-running', 'image-link', 'model-link'].includes(n) || n.startsWith('Permission mode'));
-		expect(names).toEqual(['context-button', 'agents-running', 'model-link']);
-		expect(row.querySelector('[data-testid="image-link"]')).toBeNull();
+		expect(names).toEqual(['context-button', 'agents-running']);
+		expect(row.querySelector('[data-testid="image-link"], [data-testid="model-link"]')).toBeNull();
 	});
 
 	it('is the composer and nothing else: the controls are in its row (IMM-3360)', () => {
@@ -110,12 +110,12 @@ describe('the merged status line (IMM-2586)', () => {
 		expect([...container.querySelector('.follow')!.children].map((c) => c.getAttribute('data-testid'))).toEqual(['waiting-bar', 'composer']);
 	});
 
-	it('shows the model beside the field and the image in the panel (IMM-2868, IMM-3360, IMM-3377)', () => {
+	it('shows the model and the image in the panel, not beside the field (IMM-2868, IMM-3360, IMM-3377)', () => {
 		box();
 		const row = screen.getByTestId('composer-row-tools');
-		const links = within(row).getByTestId('session-links');
-		expect(links.textContent).toContain('model-x');
-		expect(links.textContent).not.toContain('Stock');
+		expect(within(row).queryByTestId('session-links')).toBeNull();
+		expect(row.textContent).not.toContain('model-x');
+		expect(screen.getByTestId('details-model').textContent).toContain('model-x');
 		expect(screen.getByTestId('details-image').textContent).toContain('Stock');
 		expect(screen.queryByTestId('status-model')).toBeNull();
 		expect(screen.queryByTestId('session-image')).toBeNull();
@@ -123,7 +123,7 @@ describe('the merged status line (IMM-2586)', () => {
 
 	it('gives each name its full text as title and in its accessible name, so a clipped one is still readable', () => {
 		box();
-		const model = screen.getByTestId('model-link');
+		const model = screen.getByTestId('details-model');
 		expect(model.getAttribute('title')).toBe('model-x');
 		expect(model.getAttribute('aria-label')).toBe('Change model: model-x');
 		const image = screen.getByTestId('details-image');

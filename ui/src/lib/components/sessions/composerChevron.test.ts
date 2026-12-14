@@ -48,14 +48,15 @@ describe.each([['desktop', false], ['phone', true]])('the composer on %s', (_n, 
 		expect(screen.queryByText(/Temperature/)).toBeNull();
 	});
 
-	it('shows attach, the ring with its percentage, the agents count and the model beside the field, and Send; the image and shield are not there', () => {
+	it('shows attach, the ring with its percentage, the agents count and Send beside the field; the model, image and shield are not there', () => {
 		box({ compact });
 		expect(screen.getByRole('button', { name: 'Attach files' })).toBeTruthy();
 		const row = screen.getByTestId('composer-row-tools');
 		expect(within(row).getByTestId('context-button').textContent).toContain('61%');
 		expect(within(row).queryByTestId('image-link')).toBeNull();
 		expect(within(row).queryByTestId('change-image')).toBeNull();
-		expect(within(row).getByTestId('change-model')).toBeTruthy();
+		expect(within(row).queryByTestId('change-model')).toBeNull();
+		expect(within(row).queryByTestId('model-link')).toBeNull();
 		expect(within(row).queryByRole('button', { name: /Permission mode/ })).toBeNull();
 		expect(screen.getByRole('button', { name: 'Send' })).toBeTruthy();
 		expect(screen.getByTestId('composer-trailing').contains(screen.getByTestId('composer-details-toggle'))).toBe(true);
