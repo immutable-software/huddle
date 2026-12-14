@@ -151,6 +151,11 @@ filesBroker:
     repository: huddle-go-files
     digest: sha256:set-by-pipeline
   logLevel: info
+  # IMM-3320: the API starts one broker pod per project volume that is not on
+  # the shared export (any class, a real read-only mount) and reaps it when
+  # idle. Needs the same flag on the huddle-platform chart first (it renders
+  # the admission policy and the quota). docs/files-broker.md.
+  perVolumePods: false
   storage: 1Ti          # a label: NFS enforces no quota
   # The PersistentVolume is rendered by charts/huddle-platform. Empty derives
   # <agentsNamespace>-files-root.

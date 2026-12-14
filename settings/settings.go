@@ -293,6 +293,12 @@ const (
 	// still starts and the files routes answer 503 (IMM-2450); a token that is
 	// present but short is a refusal.
 	FilesTokenKey = "files_token"
+	// FilesVolumePodImageKey is the files broker image (repository@sha256:...)
+	// the API starts one pod of per volume that is not served by the shared
+	// broker (IMM-3320, docs/files-broker.md). Empty (the default) keeps only
+	// nfs volumes browsable. Needs the files broker URL and token, and the
+	// agents namespace. Environment HUDDLE_FILES_VOLUME_POD_IMAGE.
+	FilesVolumePodImageKey = "files_volume_pod_image"
 	// MCPOAuthCallbackURLKey is the absolute public url of the MCP OAuth
 	// callback, https://<host>/api/v1/mcp/oauth/callback (IMM-2674): where
 	// an MCP server's authorization server sends the browser back. Empty
@@ -342,7 +348,7 @@ var AppKeys = []string{
 	KubeHubNamespaceKey, KubeHubPodLabelsKey, KubeHubPortKey, KubeEnvKey, KubeMemoryRequestKey, KubePreferredNodesKey, HubListenAddrKey, HubAdvertiseAddrKey,
 	KubeProviderEgressKey, KubePrivateProviderEgressKey, KubeAPIServerEgressKey, KubeEgressFloorCIDRsKey, KubeStartDeadlineKey, KubeLaunchEgressKey,
 	KubeEgressDiscoveryKey, LabClaudeImageKey, LabClaudeCommandKey, PermissionTimeoutKey, SessionsChildRetentionKey, AttachmentOriginsKey,
-	AttachmentPrivateCIDRsKey, ProviderPrivateCIDRsKey, OrgProviderPrivateCIDRsKey, FilesBrokerURLKey, FilesTokenKey, EgressProxyURLKey, EgressProxyKeyKey,
+	AttachmentPrivateCIDRsKey, ProviderPrivateCIDRsKey, OrgProviderPrivateCIDRsKey, FilesBrokerURLKey, FilesTokenKey, FilesVolumePodImageKey, EgressProxyURLKey, EgressProxyKeyKey,
 	MCPOAuthCallbackURLKey, PersonalOrgBackfillKey,
 	PublicURLKey, InviteEmailFromKey, SESRegionKey, SESAccessKeyIDKey, SESSecretAccessKeyKey,
 	SessionsReposRetentionKey,
@@ -539,6 +545,9 @@ type Config struct {
 	FilesBrokerURL string
 	// FilesToken is the broker's bearer token, trimmed. Never log it.
 	FilesToken string
+	// FilesVolumePodImage is the image of per-volume broker pods; empty
+	// switches them off.
+	FilesVolumePodImage string
 }
 
 // Default returns the default configuration.
@@ -633,6 +642,9 @@ func (st *Set) Declare(i *app.Installer) error {
 	if err := i.String(FilesBrokerURLKey, d.FilesBrokerURL, "base URL of the files broker (http or https); empty disables project files"); err != nil {
 		return err
 	}
+	if err := i.String(FilesVolumePodImageKey, d.FilesVolumePodImage, "files broker image (repository@sha256:digest) for the per-volume broker pods the API starts to browse volumes that are not on the shared export; empty browses nfs volumes only"); err != nil {
+		return err
+	}
 	if err := i.String(EgressProxyURLKey, d.EgressProxyURL, "address of the provider egress proxy (http://host:port); the API sends every provider request through it; empty dials providers directly"); err != nil {
 		return err
 	}
@@ -717,6 +729,7 @@ func (st *Set) Load() (Config, error) {
 		MCPOAuthCallbackURL:       strings.TrimSpace(s.String(MCPOAuthCallbackURLKey)),
 		FilesBrokerURL:            strings.TrimSpace(s.String(FilesBrokerURLKey)),
 		FilesToken:                strings.TrimSpace(s.String(FilesTokenKey)),
+		FilesVolumePodImage:       strings.TrimSpace(s.String(FilesVolumePodImageKey)),
 		EgressProxyURL:            strings.TrimSpace(s.String(EgressProxyURLKey)),
 		EgressProxyKey:            strings.TrimSpace(s.String(EgressProxyKeyKey)),
 		PublicURL:                 strings.TrimRight(strings.TrimSpace(s.String(PublicURLKey)), "/"),

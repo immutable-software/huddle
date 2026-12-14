@@ -165,6 +165,12 @@ func loadPolicies(t *testing.T, path string) map[string]*compiled {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return loadPoliciesFrom(t, data)
+}
+
+// loadPoliciesFrom compiles every policy in a multi-document manifest.
+func loadPoliciesFrom(t *testing.T, data []byte) map[string]*compiled {
+	t.Helper()
 	env := celEnv(t)
 	prog := func(expr string) cel.Program {
 		ast, iss := env.Compile(expr)

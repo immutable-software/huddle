@@ -142,6 +142,10 @@ spec:
             - { name: HUDDLE_PERSONAL_ORG_BACKFILL, value: {{ $a.personalOrgBackfill | quote }} }
             - { name: HUDDLE_MCP_OAUTH_CALLBACK_URL, value: {{ printf "https://%s%s" $host $a.mcpOAuthCallbackPath | quote }} }
             - { name: HUDDLE_FILES_BROKER_URL, value: {{ $broker | quote }} }
+            {{- if .Values.filesBroker.perVolumePods }}
+            # Per-volume broker pods (IMM-3320): the image the API starts one of per volume.
+            - { name: HUDDLE_FILES_VOLUME_POD_IMAGE, value: {{ include "huddle.image" (dict "root" . "image" .Values.filesBroker.image) | quote }} }
+            {{- end }}
             - name: HUDDLE_FILES_TOKEN
               valueFrom: { secretKeyRef: { name: {{ $s.filesToken.name }}, key: token, optional: true } }
             - { name: HUDDLE_PUBLIC_URL, value: {{ printf "https://%s" $host | quote }} }

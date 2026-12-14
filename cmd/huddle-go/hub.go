@@ -55,6 +55,17 @@ func runBackground(ctx context.Context, d deps, cfg settings.Config, log *zap.Lo
 		}()
 		defer func() { stopWatch(); wg.Wait() }()
 	}
+	if d.volumePods != nil {
+		// Idle per-volume broker pods are deleted (IMM-3320).
+		var wg sync.WaitGroup
+		podsCtx, stopPods := context.WithCancel(ctx)
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			d.volumePods.Run(podsCtx, func(err error) { log.Warn("volume broker sweep failed", zap.Error(err)) })
+		}()
+		defer func() { stopPods(); wg.Wait() }()
+	}
 	if d.runtime == nil {
 		return errors.New("hub: no runtime driver")
 	}
