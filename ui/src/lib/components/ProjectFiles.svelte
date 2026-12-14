@@ -2,6 +2,7 @@
 	import { ApiError, createApiClient, listProjectFiles, problemText, projectFileUrl, type ProjectFileEntry } from '$lib/api';
 	import { onDestroy, tick, untrack } from 'svelte';
 	import { goto } from '$app/navigation';
+	import { MenuButton } from '$lib/menuButton.svelte';
 	import VolumeInfo from './VolumeInfo.svelte';
 	import { listFilesVolumes, type FilesVolume } from '$lib/api/storage';
 	import FileViewer from './FileViewer.svelte';
@@ -23,7 +24,7 @@
 	} from '$lib/filesManage';
 	import { PROJECT_TABS, projectFilesHref } from '$lib/routing';
 	import { filesOfDrop } from '$lib/dropFiles';
-	import { folderCrumbs, folderPath, formatSize, joinPath, mergeEntries, sortEntries } from '$lib/files';
+	import { folderPath, formatSize, joinPath, mergeEntries, sortEntries } from '$lib/files';
 	import { openFilesStream } from '$lib/filesStream';
 	import { FILE_ICONS } from '$lib/fileIcons';
 
@@ -105,6 +106,12 @@
 		return () => (alive = false);
 	});
 
+	const uid = $props.id();
+	const volMenu = new MenuButton();
+	function pickVolume(name: string) {
+		volMenu.close(true);
+		chooseVolume(name);
+	}
 	function chooseVolume(name: string) {
 		const d = volumes?.find((v) => v.default)?.name ?? 'files';
 		void goto(linkTo({ volume: name === d ? '' : name }), { noScroll: true });
@@ -118,8 +125,7 @@
 		return { dir: segs.length === 1 ? folderPath(path) : segs.slice(0, -1).join('/'), name };
 	});
 	const dir = $derived(target ? target.dir : folderPath(path));
-	const crumbs = $derived(folderCrumbs(dir));
-
+	
 	/** The link to a folder of this tab ('' is the root, the tab's own path). */
 	const linkTo = (at: { path?: string; file?: string; volume?: string }) => {
 		const withVolume = at.volume === undefined && qvol !== '' ? { ...at, volume: qvol } : at;
@@ -483,50 +489,43 @@
 	}}
 >
 	{#if dragging}
-		<div class="drop-overlay" aria-hidden="true">{readOnly ? 'This volume is read-only' : `Drop to upload to ${dir === '' ? 'All files' : dir}`}</div>
+		<div class="drop-overlay" aria-hidden="true">{readOnly ? 'This volume is read-only' : `Drop to upload to ${dir === '' ? 'the top folder' : dir}`}</div>
 	{/if}
 	<h1 class="visually-hidden" bind:this={heading} tabindex="-1" data-files-focus>Files</h1>
 
-	<nav class="crumbs" aria-label="Folder">
-		<ol>
-			<li>
-				{#if crumbs.length === 0}
-					<span aria-current="page">All files</span>
-				{:else}
-					<a href={folderHref('')}>All files</a>
-				{/if}
-			</li>
-			{#each crumbs as c, i (c.path)}
-				<li>
-					<span aria-hidden="true">/</span>
-					{#if i === crumbs.length - 1}
-						<span aria-current="page">{c.name}</span>
-					{:else}
-						<a href={folderHref(c.path)}>{c.name}</a>
-					{/if}
-				</li>
-			{/each}
-		</ol>
-	</nav>
-
 	{#if volumes !== null && volumes.length > 0}
-		<div class="volumes">
-			<label for="files-volume">Volume</label>
-			<select id="files-volume" value={current?.name ?? ''} onchange={(e) => chooseVolume(e.currentTarget.value)}>
-				{#each volumes as v (v.name)}
-					<option value={v.name} disabled={!v.browsable} title={v.browsable ? undefined : v.reason}>{v.name}{v.read_only ? ' (read-only)' : ''}{v.browsable ? '' : ' (not browsable)'}</option>
-				{/each}
-			</select>
-			<button type="button" class="button" onclick={() => (infoOpen = true)} disabled={current === null} aria-haspopup="dialog">Info<span class="sr"> about the volume</span></button>
-		</div>
 		{#each volumes.filter((v) => !v.browsable) as v (v.name)}
 			<p class="calm hint">{v.name} cannot be browsed: {v.reason}</p>
 		{/each}
 		{#if readOnly}<p class="calm hint" role="status">This volume is read-only: files cannot be changed here.</p>{/if}
 	{/if}
 
-	{#if viewing === '' && view.kind === 'ready'}
+	{#if volumes !== null && volumes.length > 0 || (viewing === '' && view.kind === 'ready')}
 		<div class="toolbar" role="toolbar" aria-label="Manage files">
+			{#if volumes !== null && volumes.length > 0}
+				<div class="volwrap">
+					<button
+						type="button"
+						class="button"
+						bind:this={volMenu.trigger}
+						aria-haspopup="menu"
+						aria-expanded={volMenu.open}
+						aria-controls="{uid}-volumes"
+						aria-label="Volume: {current?.name ?? defaultName}"
+						onclick={(e) => volMenu.toggle('current', e.currentTarget)}
+						onkeydown={(e) => volMenu.onTriggerKey(e)}
+					>{current?.name ?? defaultName}</button>
+					{#if volMenu.open}
+						<div bind:this={volMenu.menu} class="menu" id="{uid}-volumes" role="menu" tabindex="-1" aria-label="Volumes" onkeydown={volMenu.onMenuKey}>
+							{#each volumes as v (v.name)}
+								<button type="button" role="menuitemradio" aria-checked={v.name === current?.name} disabled={!v.browsable} title={v.browsable ? undefined : v.reason} onclick={() => pickVolume(v.name)}>{v.name}{v.read_only ? ' (read-only)' : ''}{v.browsable ? '' : ' (not browsable)'}</button>
+							{/each}
+						</div>
+					{/if}
+				</div>
+				<button type="button" class="button" onclick={() => (infoOpen = true)} disabled={current === null} aria-haspopup="dialog">Info<span class="sr"> about the volume</span></button>
+			{/if}
+			{#if viewing === '' && view.kind === 'ready'}
 			<input bind:this={fileInput} type="file" multiple class="picker" tabindex="-1" aria-hidden="true" onchange={onPick} />
 			<button type="button" class="button primary" onclick={() => fileInput?.click()} disabled={busy || readOnly} title={readOnly ? `${READ_ONLY_WHY} Upload is not available.` : undefined}>Upload</button>
 			<button type="button" class="button" onclick={() => openDialog({ kind: 'mkdir' })} disabled={busy || readOnly} title={readOnly ? `${READ_ONLY_WHY} New folder is not available.` : undefined}>New folder</button>
@@ -535,6 +534,7 @@
 			</button>
 			{#if selectable.length > 0}
 				<label class="selectall"><input type="checkbox" checked={allSelected} onchange={toggleAll} />Select all</label>
+			{/if}
 			{/if}
 		</div>
 	{/if}
@@ -693,35 +693,6 @@
 		gap: var(--space-m, 1rem);
 	}
 
-	.crumbs ol {
-		list-style: none;
-		margin: 0;
-		padding: 0;
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: var(--space-xs, 0.25rem);
-		font-family: var(--font-mono);
-		overflow-wrap: anywhere;
-	}
-
-	.crumbs li {
-		display: inline-flex;
-		align-items: center;
-		gap: var(--space-xs, 0.25rem);
-		min-height: 44px;
-	}
-
-	.crumbs a {
-		display: inline-flex;
-		align-items: center;
-		min-height: 44px;
-	}
-
-	.crumbs [aria-current='page'] {
-		font-weight: 600;
-	}
-
 	.entries {
 		list-style: none;
 		margin: 0;
@@ -822,24 +793,46 @@
 		margin: 0;
 	}
 
-	.volumes {
+	.volwrap {
+		position: relative;
+	}
+
+	.menu {
+		position: absolute;
+		top: calc(100% + 0.25rem);
+		left: 0;
+		z-index: 20;
+		display: grid;
+		min-width: min(13rem, 80vw);
+		max-width: 90vw;
+		padding: 0.25rem;
+		background: var(--page);
+		border: 1px solid var(--border);
+		border-radius: 0.5rem;
+		box-shadow: 0 6px 20px var(--shadow);
+	}
+
+	.menu button {
 		display: flex;
-		flex-wrap: wrap;
 		align-items: center;
-		gap: var(--space-s, 0.5rem);
-		min-width: 0;
-	}
-
-	.volumes select {
-		flex: 1 1 10rem;
-		min-width: 0;
-		min-height: 44px;
+		min-height: var(--touch, 44px);
+		padding: 0 0.6rem;
 		font: inherit;
+		text-align: left;
 		color: inherit;
+		background: none;
+		border: 0;
+		border-radius: 0.35rem;
+		cursor: pointer;
 	}
 
-	.volumes .button {
-		min-height: 44px;
+	.menu button[aria-checked='true'] {
+		font-weight: 600;
+	}
+
+	.menu button:hover:not(:disabled),
+	.menu button:focus-visible {
+		background: var(--selected);
 	}
 
 	.toolbar {
