@@ -317,18 +317,18 @@
 	// A checkbox's `checked` is one-way: when the server refuses, the state it
 	// is bound to does not change, so the browser's own tick must be undone by
 	// hand or the box would claim access the server did not grant.
+	// The picker stays open across changes (IMM-3337): each tick saves at once,
+	// and only Done, Cancel or Escape closes it.
 	async function toggleNamespace(n: DiscoveredNamespace, box: HTMLInputElement) {
 		const existing = nsEntry(n.name);
 		const ok = existing ? await remove(existing) : await add({ kind: 'namespace', namespace: n.name }, n.name);
 		if (!ok) box.checked = existing !== undefined;
-		else await closeAccess();
 	}
 
 	async function toggleCluster(box: HTMLInputElement) {
 		const existing = clusterEntry;
 		const ok = existing ? await remove(existing) : await add({ kind: 'cluster' }, 'The whole network');
 		if (!ok) box.checked = existing !== undefined;
-		else await closeAccess();
 	}
 
 	// Ticking a Service whose only entry names one port adds a whole-Service
@@ -337,7 +337,10 @@
 		const existing = svcEntry(ns, s.name);
 		const ok = existing ? await remove(existing) : await add({ kind: 'service', namespace: ns, service: s.name }, `${ns} / ${s.name}`);
 		if (!ok) box.checked = existing !== undefined;
-		else await closeAccess();
+	}
+
+	function onWindowKeydown(ev: KeyboardEvent) {
+		if (ev.key === 'Escape' && accessOpen) closeAccess();
 	}
 
 	// Namespaces start collapsed (a cluster can have a hundred or more). One
@@ -357,6 +360,8 @@
 	}
 </script>
 
+<svelte:window onkeydown={onWindowKeydown} />
+
 <section class="network" aria-labelledby={heading ? 'network-heading' : undefined} aria-label={heading ? undefined : 'Network'}>
 	{#if heading}<h2 id="network-heading">Network</h2>{/if}
 
@@ -372,6 +377,12 @@
 	{:else}
 		<h3>Network access</h3>
 		{#if canEdit}
+			<div class="actions">
+				<button type="button" class="button" bind:this={ruleButton} onclick={openRule}>Add rule...</button>
+				{#if discovery === 'ready'}
+					<button type="button" class="button" bind:this={accessButton} onclick={openAccess}>Add access...</button>
+				{/if}
+			</div>
 			{#if ruleOpen}
 				<form class="rule" onsubmit={addRule} aria-label="Add custom rule">
 					<div class="field">
@@ -412,8 +423,83 @@
 					addresses (its nodes, pods and services), loopback or link-local space: a range that contains them is allowed
 					without them, and one inside them is refused.
 				</p>
-			{:else}
-				<div><button type="button" class="button" bind:this={ruleButton} onclick={openRule}>Add rule...</button></div>
+			{/if}
+			{#if discovery === 'ready' && accessOpen}
+				<div class="field">
+					<label for="network-filter">Filter by namespace or service</label>
+					<input id="network-filter" type="search" bind:this={filterField} bind:value={filter} autocomplete="off" spellcheck="false" />
+				</div>
+				{#if needle === ''}
+					<label class="check">
+						<input type="checkbox" checked={clusterEntry !== undefined} disabled={busy} onchange={(ev) => toggleCluster(ev.currentTarget)} aria-label="Whole network" />
+						<span class="name">Whole network (no restrictions)</span>
+					</label>
+					<p class="meta warn">
+						Agents can then reach everything, including Huddle’s own services, other projects’ sessions and the control plane, as
+						well as the LAN and the internet.
+					</p>
+					<p class="meta">Type in the filter to find the namespaces and services to allow.</p>
+				{:else}
+					<p class="meta">A namespace allow reaches every pod and every port in it, not only the pods behind a Service.</p>
+				{/if}
+				{#if needle === ''}
+					<!-- nothing listed until text is typed -->
+				{:else if shown.length === 0}
+					<p class="empty">{discovered.length === 0 ? 'The cluster lists nothing to choose from.' : 'Nothing matches that filter.'}</p>
+				{:else}
+					<ul class="tree" aria-label="Discovered namespaces">
+						{#each shown as { n, services } (n.name)}
+							{@const whole = nsEntry(n.name)}
+							<li class="ns">
+							<details open={isOpen(n.name)} ontoggle={(ev) => onToggle(n.name, ev)}>
+								<summary>
+									<span class="name">{n.name}</span>
+									<span class="meta">{clusterEntry ? 'in the whole network' : whole ? 'whole namespace allowed' : `${n.services.length} Service${n.services.length === 1 ? '' : 's'}`}</span>
+								</summary>
+								<label class="check">
+									<input
+										type="checkbox"
+										checked={whole !== undefined}
+										disabled={busy}
+										onchange={(ev) => toggleNamespace(n, ev.currentTarget)}
+										aria-label={`Namespace ${n.name}`}
+									/>
+									<span class="name">Allow every pod and port in {n.name}</span>
+								</label>
+								<ul class="services" aria-label={`Services in ${n.name}`}>
+									{#each services as s (s.name)}
+										{@const sr = svcReason(s)}
+										{@const direct = svcEntry(n.name, s.name)}
+										<li class:dim={sr !== null}>
+											<label class="check">
+												<input
+													type="checkbox"
+													checked={whole !== undefined || direct !== undefined}
+													disabled={busy || whole !== undefined || (sr !== null && direct === undefined)}
+													onchange={(ev) => toggleService(n.name, s, ev.currentTarget)}
+													aria-label={`Service ${n.name} / ${s.name}`}
+												/>
+												<span class="name">{s.name}</span>
+												<span class="meta">{s.ports.map((p) => p.port).join(', ')}</span>
+											</label>
+											{#if whole !== undefined && sr === null}
+												<span class="meta">Included by the namespace</span>
+											{/if}
+											{#if sr}
+												<span class="meta">Not selectable: {sr}</span>
+											{/if}
+										</li>
+									{/each}
+								</ul>
+							</details>
+							</li>
+						{/each}
+					</ul>
+				{/if}
+				<div class="actions">
+					<button type="button" class="button primary" onclick={closeAccess}>Done</button>
+					<button type="button" class="button" onclick={closeAccess}>Cancel</button>
+				</div>
 			{/if}
 		{/if}
 		{#if internetError}
@@ -470,83 +556,6 @@
 		{:else if discovery === 'failed'}
 			<p class="error" role="alert">Could not load the cluster’s services. Please try again.</p>
 			<div><button type="button" class="button" onclick={loadDiscovered}>Try again</button></div>
-		{:else if discovery === 'ready'}
-			{#if !accessOpen}
-				<div><button type="button" class="button" bind:this={accessButton} onclick={openAccess}>Add access...</button></div>
-			{:else}
-				<div class="field">
-					<label for="network-filter">Filter by namespace or service</label>
-					<input id="network-filter" type="search" bind:this={filterField} bind:value={filter} autocomplete="off" spellcheck="false" />
-				</div>
-				{#if needle === ''}
-					<label class="check">
-						<input type="checkbox" checked={clusterEntry !== undefined} disabled={busy} onchange={(ev) => toggleCluster(ev.currentTarget)} aria-label="Whole network" />
-						<span class="name">Whole network (no restrictions)</span>
-					</label>
-					<p class="meta warn">
-						Agents can then reach everything, including Huddle’s own services, other projects’ sessions and the control plane, as
-						well as the LAN and the internet.
-					</p>
-					<p class="meta">Type in the filter to find the namespaces and services to allow.</p>
-				{:else}
-					<p class="meta">A namespace allow reaches every pod and every port in it, not only the pods behind a Service.</p>
-				{/if}
-			{#if needle === ''}
-				<!-- nothing listed until text is typed -->
-			{:else if shown.length === 0}
-				<p class="empty">{discovered.length === 0 ? 'The cluster lists nothing to choose from.' : 'Nothing matches that filter.'}</p>
-			{:else}
-				<ul class="tree" aria-label="Discovered namespaces">
-					{#each shown as { n, services } (n.name)}
-						{@const whole = nsEntry(n.name)}
-						<li class="ns">
-						<details open={isOpen(n.name)} ontoggle={(ev) => onToggle(n.name, ev)}>
-							<summary>
-								<span class="name">{n.name}</span>
-								<span class="meta">{clusterEntry ? 'in the whole network' : whole ? 'whole namespace allowed' : `${n.services.length} Service${n.services.length === 1 ? '' : 's'}`}</span>
-							</summary>
-							<label class="check">
-								<input
-									type="checkbox"
-									checked={whole !== undefined}
-									disabled={busy}
-									onchange={(ev) => toggleNamespace(n, ev.currentTarget)}
-									aria-label={`Namespace ${n.name}`}
-								/>
-								<span class="name">Allow every pod and port in {n.name}</span>
-							</label>
-							<ul class="services" aria-label={`Services in ${n.name}`}>
-								{#each services as s (s.name)}
-									{@const sr = svcReason(s)}
-									{@const direct = svcEntry(n.name, s.name)}
-									<li class:dim={sr !== null}>
-										<label class="check">
-											<input
-												type="checkbox"
-												checked={whole !== undefined || direct !== undefined}
-												disabled={busy || whole !== undefined || (sr !== null && direct === undefined)}
-												onchange={(ev) => toggleService(n.name, s, ev.currentTarget)}
-												aria-label={`Service ${n.name} / ${s.name}`}
-											/>
-											<span class="name">{s.name}</span>
-											<span class="meta">{s.ports.map((p) => p.port).join(', ')}</span>
-										</label>
-										{#if whole !== undefined && sr === null}
-											<span class="meta">Included by the namespace</span>
-										{/if}
-										{#if sr}
-											<span class="meta">Not selectable: {sr}</span>
-										{/if}
-									</li>
-								{/each}
-							</ul>
-						</details>
-						</li>
-					{/each}
-				</ul>
-			{/if}
-				<div><button type="button" class="button" onclick={closeAccess}>Cancel</button></div>
-			{/if}
 		{/if}
 	{/if}
 </section>
