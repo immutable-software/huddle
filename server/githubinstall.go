@@ -239,11 +239,17 @@ func (a *GitHubInstallAPI) Setup(ctx context.Context, in *GitHubSetupInput) (*Gi
 // mayInstall reports whether user still holds OrganizationIntegrations: Patch
 // in the organization, by the authorizer the guard uses. It fails closed.
 func (a *GitHubInstallAPI) mayInstall(user string, org pgtype.UUID) bool {
-	if a.authz == nil {
+	return mayManageIntegrations(a.authz, user, org)
+}
+
+// mayManageIntegrations reports whether user holds OrganizationIntegrations:
+// Patch in the organization by authz. It fails closed (nil authz, an error).
+func mayManageIntegrations(authz Authorizer, user string, org pgtype.UUID) bool {
+	if authz == nil {
 		return false
 	}
 	scope := db.Scope{Organization: db.OrganizationDomain(org)}
-	ok, err := a.authz.Authorize(user, scope, string(OrganizationIntegrations), string(Patch))
+	ok, err := authz.Authorize(user, scope, string(OrganizationIntegrations), string(Patch))
 	return err == nil && ok
 }
 

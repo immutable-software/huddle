@@ -105,6 +105,15 @@ func resolveLevel(ctx context.Context, integ integrations.Integration, level int
 	if err := integ.Validate(ctx, level, integrations.Config{Public: public, Secrets: secrets}); err != nil {
 		return levelResult{}, errIntegration(redactSecrets(err.Error(), secrets))
 	}
+	// The sealed values only the server writes (an OAuth grant) are kept as
+	// stored; a request cannot name them (they are not schema secrets).
+	if level == integrations.LevelOrg {
+		for _, name := range reservedServerSecrets[kind] {
+			if v := stored[name]; v != "" {
+				secrets[name] = v
+			}
+		}
+	}
 	return levelResult{Public: public, Secrets: secrets}, nil
 }
 
