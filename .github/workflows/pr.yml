@@ -6,7 +6,8 @@
 # TestPRWorkflowSecurity (pr_workflow_test.go) pins the security
 # properties: pull_request only (never the _target variant), read-only token, no
 # secrets, every action pinned to a commit SHA, and every job gated so the
-# private repo spends no Actions minutes before publish.
+# private repo spends no Actions minutes before publish. TestPRWorkflowChanges
+# pins the changes job and which group each job runs on (IMM-3341).
 name: pr
 
 on:
@@ -22,9 +23,44 @@ concurrency:
 
 jobs:
 
+  # IMM-3341: the groups of jobs this change needs (scripts/ci-changes.sh
+  # says what selects each). Every other job needs this one and runs unless
+  # its group is false; a job its if: skips reports as skipped, which counts
+  # as passing for a required check. A failed or missing result runs the job
+  # (!cancelled() and != 'false'), so a broken changes job never skips tests.
+  # The PR's files are the diff of the merge commit against its first parent;
+  # workflow_dispatch selects everything.
+  changes:
+    name: changes
+    if: github.event.repository.private == false || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      server: ${{ steps.groups.outputs.server }}
+      db: ${{ steps.groups.outputs.db }}
+      lint: ${{ steps.groups.outputs.lint }}
+      test: ${{ steps.groups.outputs.test }}
+      ui: ${{ steps.groups.outputs.ui }}
+      harness: ${{ steps.groups.outputs.harness }}
+      chart: ${{ steps.groups.outputs.chart }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v5.5.0
+        with:
+          go-version-file: go.mod
+      - name: Groups
+        id: groups
+        env:
+          CI_CHANGES_EVENT: ${{ github.event_name }}
+        run: sh scripts/ci-changes.sh >> "$GITHUB_OUTPUT"
+
   test-db-1:
     name: test-db-1
-    if: github.event.repository.private == false || github.event_name == 'workflow_dispatch'
+    needs: changes
+    if: (github.event.repository.private == false || github.event_name == 'workflow_dispatch') && !cancelled() && needs.changes.outputs.db != 'false'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -45,7 +81,8 @@ jobs:
 
   test-db-2:
     name: test-db-2
-    if: github.event.repository.private == false || github.event_name == 'workflow_dispatch'
+    needs: changes
+    if: (github.event.repository.private == false || github.event_name == 'workflow_dispatch') && !cancelled() && needs.changes.outputs.db != 'false'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -66,7 +103,8 @@ jobs:
 
   test-server-1:
     name: test-server-1
-    if: github.event.repository.private == false || github.event_name == 'workflow_dispatch'
+    needs: changes
+    if: (github.event.repository.private == false || github.event_name == 'workflow_dispatch') && !cancelled() && needs.changes.outputs.server != 'false'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -87,7 +125,8 @@ jobs:
 
   test-server-2:
     name: test-server-2
-    if: github.event.repository.private == false || github.event_name == 'workflow_dispatch'
+    needs: changes
+    if: (github.event.repository.private == false || github.event_name == 'workflow_dispatch') && !cancelled() && needs.changes.outputs.server != 'false'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -108,7 +147,8 @@ jobs:
 
   test:
     name: test
-    if: github.event.repository.private == false || github.event_name == 'workflow_dispatch'
+    needs: changes
+    if: (github.event.repository.private == false || github.event_name == 'workflow_dispatch') && !cancelled() && needs.changes.outputs.test != 'false'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -132,7 +172,8 @@ jobs:
 
   test-race:
     name: test-race
-    if: github.event.repository.private == false || github.event_name == 'workflow_dispatch'
+    needs: changes
+    if: (github.event.repository.private == false || github.event_name == 'workflow_dispatch') && !cancelled() && needs.changes.outputs.db != 'false'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -153,7 +194,8 @@ jobs:
 
   lint:
     name: lint
-    if: github.event.repository.private == false || github.event_name == 'workflow_dispatch'
+    needs: changes
+    if: (github.event.repository.private == false || github.event_name == 'workflow_dispatch') && !cancelled() && needs.changes.outputs.lint != 'false'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -170,7 +212,8 @@ jobs:
 
   sqlc-drift:
     name: sqlc-drift
-    if: github.event.repository.private == false || github.event_name == 'workflow_dispatch'
+    needs: changes
+    if: (github.event.repository.private == false || github.event_name == 'workflow_dispatch') && !cancelled() && needs.changes.outputs.lint != 'false'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -195,7 +238,8 @@ jobs:
 
   ui-test-1:
     name: ui-test-1
-    if: github.event.repository.private == false || github.event_name == 'workflow_dispatch'
+    needs: changes
+    if: (github.event.repository.private == false || github.event_name == 'workflow_dispatch') && !cancelled() && needs.changes.outputs.ui != 'false'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -216,7 +260,8 @@ jobs:
 
   ui-test-2:
     name: ui-test-2
-    if: github.event.repository.private == false || github.event_name == 'workflow_dispatch'
+    needs: changes
+    if: (github.event.repository.private == false || github.event_name == 'workflow_dispatch') && !cancelled() && needs.changes.outputs.ui != 'false'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -237,7 +282,8 @@ jobs:
 
   ui-check:
     name: ui-check
-    if: github.event.repository.private == false || github.event_name == 'workflow_dispatch'
+    needs: changes
+    if: (github.event.repository.private == false || github.event_name == 'workflow_dispatch') && !cancelled() && needs.changes.outputs.ui != 'false'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -260,7 +306,8 @@ jobs:
 
   harness-claude:
     name: harness-claude
-    if: github.event.repository.private == false || github.event_name == 'workflow_dispatch'
+    needs: changes
+    if: (github.event.repository.private == false || github.event_name == 'workflow_dispatch') && !cancelled() && needs.changes.outputs.harness != 'false'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -290,7 +337,8 @@ jobs:
   # (ci/mirror-images.txt), so the job does not pull from Docker Hub.
   chart-install:
     name: chart-install
-    if: github.event.repository.private == false || github.event_name == 'workflow_dispatch'
+    needs: changes
+    if: (github.event.repository.private == false || github.event_name == 'workflow_dispatch') && !cancelled() && needs.changes.outputs.chart != 'false'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
