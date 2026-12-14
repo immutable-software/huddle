@@ -195,3 +195,26 @@ describe('the organization filter touch targets', () => {
 		}
 	});
 });
+
+// IMM-3375: personal organizations are all named "Personal"; the filter labels them as the switcher does, so the
+// caller's own reads "Personal" and another person's reads "<owner>'s projects".
+describe('personal organizations (IMM-3375)', () => {
+	it('labels the caller\'s own Personal and another person\'s as theirs', async () => {
+		const { orgSelection } = await import('$lib/orgSelection.svelte');
+		const personal = [
+			{ id: 'p-other', name: 'Personal', slug: 'p-other', personal: true, created_by: 'sub-other' },
+			{ id: 'p-me', name: 'Personal', slug: 'p-me', personal: true, created_by: 'sub-me' },
+			{ id: 'o-1', name: 'Acme', slug: 'acme' }
+		];
+		orgSelection.load('sub-me', personal as never);
+		render(OrgFilter, { organizations: personal, value: 'p-me', onchange: vi.fn() });
+		await openIt();
+		const shown = names();
+		expect(shown[0]).toBe('All Organizations');
+		expect(shown.filter((n) => n === 'Personal')).toHaveLength(1);
+		expect(shown.indexOf('Personal')).toBe(2);
+		expect(shown[1]).toMatch(/'s projects$/);
+		expect(shown).toContain('Acme');
+		orgSelection.clear();
+	});
+});

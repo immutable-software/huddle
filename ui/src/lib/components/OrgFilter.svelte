@@ -1,6 +1,9 @@
 <script lang="ts">
 	import { tick } from 'svelte';
 	import { ALL_ORGANIZATIONS } from '$lib/orgFilter.svelte';
+	import { orgSelection } from '$lib/orgSelection.svelte';
+	import { userDirectory } from '$lib/userDirectory.svelte';
+	import { isSharedPersonal, orgLabel } from '$lib/orgLabel';
 
 	/**
 	 * The organization filter (IMM-2715, epic IMM-2598): a link-styled button naming the selected scope ("Acme" or
@@ -16,7 +19,7 @@
 		allowAll = true
 	}: {
 		/** The organizations the user belongs to. */
-		organizations: readonly { id: string; name: string }[];
+		organizations: readonly { id: string; name: string; personal?: boolean; created_by?: string }[];
 		/** An organization id, or ALL_ORGANIZATIONS. */
 		value: string;
 		onchange: (value: string) => void;
@@ -26,8 +29,14 @@
 
 	const uid = $props.id();
 	const ALL_LABEL = 'All Organizations';
-	const options = $derived(allowAll ? [{ id: ALL_ORGANIZATIONS, name: ALL_LABEL }, ...organizations] : [...organizations]);
-	const nameOf = (id: string) => (id === ALL_ORGANIZATIONS ? ALL_LABEL : (organizations.find((o) => o.id === id)?.name ?? (allowAll ? ALL_LABEL : '')));
+	// IMM-3375: every personal organization is named "Personal", so the options are labelled as the switcher labels
+	// them (orgLabel: "Personal" for the caller's own, "<owner>'s projects" for another's), in the order given.
+	const userID = $derived(orgSelection.userID);
+	const ownerName = (subject: string) => userDirectory.label(subject);
+	$effect(() => userDirectory.want(organizations.filter((o) => isSharedPersonal(o, userID)).map((o) => o.created_by!)));
+	const labelled = $derived(organizations.map((o) => ({ id: o.id, name: orgLabel(o, userID, ownerName) })));
+	const options = $derived(allowAll ? [{ id: ALL_ORGANIZATIONS, name: ALL_LABEL }, ...labelled] : labelled);
+	const nameOf = (id: string) => (id === ALL_ORGANIZATIONS ? ALL_LABEL : (labelled.find((o) => o.id === id)?.name ?? (allowAll ? ALL_LABEL : '')));
 
 	let open = $state(false);
 	let query = $state('');
