@@ -248,20 +248,19 @@ describe('phone edge to edge (IMM-2573)', () => {
 		}
 	});
 
-	it('budgets the text inset at under 12px from the screen edge (message body, 390px phone)', () => {
-		// Shell padding is cancelled by the section's margin, so the budget is what remains inside the stream.
-		const entry = phone(`${C}SessionStream.svelte`, '.entry');
-		const body = phone(`${C}SessionStream.svelte`, '.prose');
-		const bar = px(/border-left-width:\s*([0-9.]+px)/.exec(entry)![1]);
-		const barInset = px(/padding-left:\s*([0-9.]+rem)/.exec(entry)![1]);
-		// The margin is written as var(--space-xs, 0.4rem): a regex that misses it must fail, not default to 0.
-		const m = /margin-left:\s*(?:var\(--space-xs,\s*)?([0-9.]+rem)/.exec(body);
-		expect(m, 'prose margin-left in the phone block').not.toBeNull();
-		const bodyInset = px(m![1]);
-		const start = bar + barInset + bodyInset;
-		expect(start).toBeLessThan(12);
-		// The DoD says no nested box adds padding of its own: the attachment list and body boxes are not indented beyond it.
-		expect(phone(`${C}SessionStream.svelte`, '.attached')).toContain('margin-left: var(--space-xs, 0.4rem)');
+	it('keeps the text inset to a narrow gutter, with no side bar (IMM-3359; was the 12px budget of IMM-2573)', () => {
+		const src = read(`${C}SessionStream.svelte`);
+		const style = src.slice(src.indexOf('<style>'));
+		// No bubble and no bar: nothing but the disclosure arrow sits left of the text.
+		expect(style).not.toMatch(/border-left:/);
+		const gutter = px(/--gutter:\s*([0-9.]+rem)/.exec(style)![1]);
+		const gap = px('0.5rem');
+		// 20px gutter + 8px gap: the text starts about 28px from the stream's edge, and body, tool body, JSON and attachments share that line.
+		expect(gutter).toBeLessThanOrEqual(24);
+		expect(gutter + gap).toBeLessThan(32);
+		for (const sel of ['.prose', '.toolbody', '.jsonbox', '.attached']) {
+			expect(style, sel).toMatch(new RegExp(`\\${sel}\\s*\\{[^}]*margin:[^;]*var\\(--indent`));
+		}
 	});
 
 	it('tightens the body boxes (tool input and result, JSON) on a phone', () => {
