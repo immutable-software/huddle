@@ -542,3 +542,19 @@ describe('Download folder (IMM-3351)', () => {
 		expect(screen.getByRole('button', { name: 'Download 2 selected as zip' })).toBeTruthy();
 	});
 });
+
+describe('toolbar glyphs (IMM-3351)', () => {
+	it('every toolbar button has a glyph before its text, a name and a title', async () => {
+		await ready();
+		await screen.findByRole('button', { name: /^Volume:/ });
+		const bar = screen.getByRole('toolbar', { name: 'Manage files' });
+		const buttons = within(bar).getAllByRole('button');
+		expect(buttons.length).toBeGreaterThanOrEqual(4);
+		for (const b of buttons) {
+			expect(b.firstElementChild?.tagName.toLowerCase(), b.outerHTML).toBe('svg');
+			expect(b.getAttribute('aria-label') || b.textContent?.trim(), b.outerHTML).toBeTruthy();
+			expect(b.title || b.getAttribute('aria-label'), b.outerHTML).toBeTruthy();
+		}
+		expect(within(bar).getByRole('button', { name: 'Upload' }).title).toBe('Upload');
+	});
+});

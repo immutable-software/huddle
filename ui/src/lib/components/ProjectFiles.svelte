@@ -616,7 +616,7 @@
 				{/if}
 			</div>
 			<input bind:this={fileInput} type="file" multiple class="picker" tabindex="-1" aria-hidden="true" onchange={onPick} />
-			<button type="button" class="button primary" onclick={() => fileInput?.click()} disabled={busy || readOnly} title={readOnly ? `${READ_ONLY_WHY} Upload is not available.` : undefined}>Upload</button>
+			<button type="button" class="button primary" onclick={() => fileInput?.click()} disabled={busy || readOnly} title={readOnly ? `${READ_ONLY_WHY} Upload is not available.` : 'Upload'}>{@render glyph(FILE_ICONS.upload, 18)}<span class="txt">Upload</span></button>
 			{@const zipLabel = selected.length > 0 ? `Download ${selected.length} selected as zip` : 'Download folder'}
 			<button type="button" class="button" onclick={() => startZip()} disabled={busy} title={zipLabel}>{@render glyph(FILE_ICONS.download, 18)}<span class="txt">{zipLabel}</span></button>
 			{#if selectable.length > 0}
@@ -644,7 +644,7 @@
 						</div>
 					{/if}
 				</div>
-				<button type="button" class="button" onclick={() => (infoOpen = true)} disabled={current === null} aria-haspopup="dialog">Info<span class="sr"> about the volume</span></button>
+				<button type="button" class="button" onclick={() => (infoOpen = true)} disabled={current === null} aria-haspopup="dialog" title="Info about the volume">{@render glyph(FILE_ICONS.info, 18)}<span class="txt">Info<span class="sr"> about the volume</span></span></button>
 			{/if}
 		</div>
 	{/if}
@@ -1120,6 +1120,18 @@
 	@container files (max-width: 600px) {
 		.meta {
 			display: none;
+		}
+	}
+
+	/* IMM-3351: a toolbar button's text hides on a narrow list; the glyph stays, and the name and title are still there. */
+	@container files (max-width: 640px) {
+		.toolbar .txt {
+			position: absolute;
+			width: 1px;
+			height: 1px;
+			overflow: hidden;
+			clip-path: inset(50%);
+			white-space: nowrap;
 		}
 	}
 
