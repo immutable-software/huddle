@@ -624,7 +624,6 @@
 							projectID={openRun.projectID}
 							runID={openRun.runID}
 							canRun={!!runProject && projectAccess(me).canRunWorkflows(runProject.id, runProject.organization_id)}
-							back={runProject ? projectWorkflowsHref(runProject) : '/'}
 							runHref={(id) => runHrefOf({ project_id: openRun.projectID, run_id: id })}
 							sessionHrefOf={hrefOf}
 						/>

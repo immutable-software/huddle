@@ -29,7 +29,8 @@
 	}: {
 		projectID: string;
 		runID: string;
-		back: string;
+		/** The run list's link; left out (the dashboard's main pane, IMM-3342) shows no Back to runs link. */
+		back?: string;
 		canRun?: boolean;
 		pollMs?: number;
 		runHref?: (runID: string) => string;
@@ -110,7 +111,7 @@
 			unread = [];
 		}
 	});
-	const runLink = (id: string) => (runHref ? runHref(id) : `${back}${back.includes('?') ? '&' : '?'}run=${id}`);
+	const runLink = (id: string) => (runHref ? runHref(id) : `${back ?? ''}${back?.includes('?') ? '&' : '?'}run=${id}`);
 	/** The approval gates waiting for an answer (IMM-3179). */
 	const gates = $derived(((run as WorkflowRunDetail | null)?.steps ?? []).filter((s) => s.status === 'waiting'));
 
@@ -178,7 +179,7 @@
 </script>
 
 <section class="run" aria-labelledby="run-heading" data-slot="workflow-run">
-	<p><a class="back" href={back}>Back to runs</a></p>
+	{#if back}<p><a class="back" href={back}>Back to runs</a></p>{/if}
 	{#if run && runHref && run.parent_run_id}<WorkflowRunBreadcrumb {projectID} {run} {back} {runHref} />{/if}
 	{#if missing}
 		<p role="alert">There is no such run in this project.</p>

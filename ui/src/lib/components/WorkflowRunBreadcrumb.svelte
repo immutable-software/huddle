@@ -7,7 +7,7 @@
 	 * most 5 deep). A top run shows no trail. A run that cannot be read (gone, or not permitted) is left out, and the
 	 * trail stays whole where it can: this run's own name is plain text, the rest are links.
 	 */
-	let { projectID, run, back, runHref }: { projectID: string; run: { id: string; workflow_name: string; parent_run_id?: string }; back: string; runHref: (runID: string) => string } = $props();
+	let { projectID, run, back, runHref }: { projectID: string; run: { id: string; workflow_name: string; parent_run_id?: string }; back?: string; runHref: (runID: string) => string } = $props();
 
 	// Keyed on the parent's id alone: the page re-reads the run every few seconds, and a new object with the same
 	// parent must not refetch the trail.
@@ -42,7 +42,7 @@
 {#if run.parent_run_id}
 	<nav aria-label="Run ancestry" data-testid="run-breadcrumb">
 		<ol>
-			<li><a href={back}>Runs</a></li>
+			{#if back}<li><a href={back}>Runs</a></li>{/if}
 			{#each chain as c, i (c.id)}
 				<li><a href={runHref(c.id)} data-testid={i === 0 ? 'breadcrumb-top' : undefined}>{c.name}</a></li>
 			{/each}
