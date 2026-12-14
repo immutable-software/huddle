@@ -211,6 +211,8 @@ describe('a workflow run in the main pane (IMM-3342)', () => {
 		// A step's session opens in the main pane too, the list's filters kept.
 		const link = within(runPane).getByRole('link', { name: /Open session/ });
 		expect(link.getAttribute('href')).toBe(`/?session=${A}&scope=all`);
+		// The list beside it is the way back: no Back to runs link to the project's Workflows page.
+		expect(within(runPane).queryByRole('link', { name: /Back to runs/ })).toBeNull();
 	});
 
 	it('opens a run from its row in the main pane, keeping the filters, and a session clears it', async () => {
