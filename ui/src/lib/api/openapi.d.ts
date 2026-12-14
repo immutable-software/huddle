@@ -6721,7 +6721,7 @@ export interface components {
             last_turn_error?: string;
             /** @description Absent unless true (IMM-2867). The session is idle and its latest completed turn failed: it did not succeed and was not a person's stop or cancel (failure stopped, cancelled or turn_interrupted). A later turn that succeeds clears it. The session is still resumable: the next message runs a new turn. */
             last_turn_failed?: boolean;
-            /** @description IMM-3303. The issue the session is for, derived from its branch: the first path segment after the type prefix starts with a key (fix/imm-1234-slug is IMM-1234). Absent when the branch names none. On the project listing and the session read, and the Activity listing. */
+            /** @description IMM-3303. The issue the session is for, derived from its branch: the first path segment after the type prefix starts with a key (fix/imm-1234-slug is IMM-1234). Absent when the branch names none; carries the Linear url and state when known (IMM-3371). On the project listing and the session read, and the Activity listing. */
             linked_issue?: components["schemas"]["SessionIssue"];
             /** @description The MCP servers the session has (IMM-2678), each with its status now: the ones its running harness launched with, or, for a session not running on this server, the ones its next launch will list. Absent when it has none and for an unattended session. On the session read only (absent from the list). */
             mcp_servers?: components["schemas"]["ConversationMCPServer"][];
@@ -10141,8 +10141,24 @@ export interface components {
         SessionIssue: {
             /** @description The issue key in upper case, for example IMM-1234. */
             key: string;
-            /** @description A link to the issue. Absent today: the key is derived from the branch name and no issue tracker is linked, so there is no address to give. */
+            /** @description IMM-3371. The issue's Linear state. Absent while it is unknown (not fetched yet, no Linear connection, a team the project does not link, a state type with no stage): show the key alone. Never carries the issue's title. */
+            state?: components["schemas"]["SessionIssueState"];
+            /** @description IMM-3371. A link to the issue in Linear, built by the server from the organization's workspace URL key and the issue key. Present when the session's project links the issue's team and the issue is known; absent otherwise. */
             url?: string;
+        };
+        SessionIssueState: {
+            /** @description The state's name in Linear, for example In Progress. */
+            name: string;
+            /**
+             * Format: date-time
+             * @description When Linear last updated the issue, RFC 3339. For a done issue it is when it became done (within the store's freshness), from which a client hides the pip after 5 minutes. Absent when unknown.
+             */
+            since?: string;
+            /**
+             * @description The coarse stage the header pip is coloured by: the organization's stage_overrides for the state name, otherwise by Linear's state type (and, for a started state, whether its name says review or blocked).
+             * @enum {string}
+             */
+            stage: "todo" | "in_progress" | "blocked" | "in_review" | "done" | "canceled";
         };
         SessionLabel: {
             /** @description A colour of the UI's tone palette: gray, blue, green, amber, red, orange, purple, teal or pink. */

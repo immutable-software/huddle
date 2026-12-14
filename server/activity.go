@@ -251,6 +251,13 @@ func (a *SessionAPI) Activity(ctx context.Context, in *ListActivityInput) (*List
 			s.ParticipantIDs = rowParticipants(rowData[s.ID].participantIDs, s.CreatedBy)
 			s.LinkedIssue = linkedIssueFromBranch(s.Branch)
 		}
+		// IMM-3371: the Linear state of the linked issues, one lookup per
+		// project on the page.
+		refs := make([]linearIssueRef, 0, len(rows))
+		for i, r := range rows {
+			refs = append(refs, linearIssueRef{org: r.OrganizationID, project: r.ProjectID, issue: out.Body.Sessions[i].LinkedIssue})
+		}
+		a.fillLinearState(ctx, refs)
 		prs, err := a.pullRequestsOf(ctx, ids)
 		if err != nil {
 			return nil, err
