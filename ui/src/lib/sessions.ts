@@ -266,6 +266,27 @@ export function mergedSessionsTarget(search: string): string {
 	return rest ? `/?${rest}` : '/';
 }
 
+/** The query parameters of the workflow run open in the dashboard's main pane (IMM-3342): the run and its project. */
+export const RUN_PARAM = 'run';
+export const RUN_PROJECT_PARAM = 'run_project';
+
+/**
+ * The dashboard's path for a workflow run in its main pane (IMM-3342): `/?run=<id>&run_project=<project id>`. The
+ * left pane stays as it is; opening a session (sessionHref) names no run, so it clears the run.
+ */
+export function runHref(projectID: string, runID: string): string {
+	if (!runID || !projectID) return '/';
+	return `/?${RUN_PARAM}=${encodeURIComponent(runID)}&${RUN_PROJECT_PARAM}=${encodeURIComponent(projectID)}`;
+}
+
+/** The workflow run a dashboard URL opens (IMM-3342), or null when it names none, names no project, or names a session too (the session wins). */
+export function selectedRun(q: URLSearchParams): { runID: string; projectID: string } | null {
+	const runID = q.get(RUN_PARAM) ?? '';
+	const projectID = q.get(RUN_PROJECT_PARAM) ?? '';
+	if (!runID || !projectID || selectedSessionID(q) !== '') return null;
+	return { runID, projectID };
+}
+
 /** The dashboard's path for a selection: `/` for none, else `/?session=<id>`. */
 export function sessionHref(id: string): string {
 	return id ? `/?${SESSION_PARAM}=${encodeURIComponent(id)}` : '/';

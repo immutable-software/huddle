@@ -10,7 +10,7 @@
 	/**
 	 * One workflow run in the side menu's sessions list (IMM-3309): the run's row (IMM-3305) from the organization's run
 	 * list, its state icon, and, when the row is opened, the steps that have run or are running, read from the run's
-	 * detail the first time. A step that has a session links to it. The > opens the run in the main view.
+	 * detail the first time. A step that has a session links to it. The > opens the run in the main view (IMM-3342: the dashboard's main pane, beside the list).
 	 */
 	let {
 		run,
@@ -18,6 +18,8 @@
 		loadRun,
 		sessionHrefOf = sessionHref,
 		onopen,
+		runHrefOf,
+		selected = false,
 		pinned = false,
 		flag = '',
 		actions
@@ -29,6 +31,10 @@
 		loadRun: (projectID: string, runID: string) => Promise<WorkflowRunDetail>;
 		sessionHrefOf?: (id: string) => string;
 		onopen?: (e: MouseEvent) => void;
+		/** The run's own link (IMM-3342): the dashboard opens it in its main pane. Unset, the project's Workflows page. */
+		runHrefOf?: (run: OrganizationWorkflowRun) => string;
+		/** The run open in the main pane. */
+		selected?: boolean;
 		/** Pinned by the person (IMM-3300): a pin mark beside the state icon. */
 		pinned?: boolean;
 		/** 'Hidden' or 'Archived' when the list shows such a run (IMM-3327): a small marker beside the state icon. */
@@ -61,12 +67,12 @@
 		void load();
 	});
 
-	const href = $derived(projectWorkflowsHref({ slug: run.project_slug, organization_slug: organizationSlug || undefined }, { run: run.run_id }));
+	const href = $derived(runHrefOf ? runHrefOf(run) : projectWorkflowsHref({ slug: run.project_slug, organization_slug: organizationSlug || undefined }, { run: run.run_id }));
 	const ordered = $derived([...(detail?.steps ?? [])].sort((a, b) => (a.created_at ?? '').localeCompare(b.created_at ?? '') || a.seq - b.seq));
 	const stepLine = $derived(run.step_name ? run.step_name : '');
 </script>
 
-<WorkflowRunRow name={run.workflow_name} step={stepLine} {href} bind:expanded {onopen} {actions}>
+<WorkflowRunRow name={run.workflow_name} step={stepLine} {href} bind:expanded {onopen} {selected} {actions}>
 	{#snippet state()}{#if flag}<span class="flagmark" data-testid="run-flag">{flag}</span>{/if}{#if pinned}<span class="pinmark" role="img" aria-label="Pinned" data-testid="run-pinned"><svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true" focusable="false"><path d={ROW_ICONS.pin} /></svg></span>{/if}<RunStateIcon status={run.state} />{/snippet}
 	{#snippet steps()}
 		{#if loading}

@@ -174,3 +174,35 @@ describe('workflow runs in the sessions list (IMM-3309)', () => {
 		}
 	});
 });
+
+// IMM-3342: on the dashboard a run opens in the main pane beside the list.
+describe('a run opened in the main pane (IMM-3342)', () => {
+	const runHrefOf = (r: OrganizationWorkflowRun) => `/?run=${r.run_id}&run_project=${r.project_id}&q=x`;
+
+	it('links the > to the page\'s run address and marks the open run as selected', () => {
+		render(SessionsList, { ...props([]), runHrefOf, selectedRun: 'run-1' });
+		const open = screen.getByTestId('run-open');
+		expect(open.getAttribute('href')).toBe('/?run=run-1&run_project=p-1&q=x');
+		expect(open.getAttribute('aria-current')).toBe('true');
+	});
+
+	it('marks no run when another is open', () => {
+		render(SessionsList, { ...props([]), runHrefOf, selectedRun: 'run-2' });
+		expect(screen.getByTestId('run-open').getAttribute('aria-current')).toBeNull();
+	});
+
+	it('offers Open in new tab and Copy link with the run\'s address', async () => {
+		const opened = vi.fn();
+		vi.stubGlobal('open', opened);
+		const writeText = vi.fn(async () => {});
+		Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+		render(SessionsList, { ...props([]), runHrefOf });
+		const li = document.querySelector('li[data-run="run-1"]') as HTMLElement;
+		await fireEvent.contextMenu(within(li).getByTestId('workflow-run-row'));
+		await fireEvent.click(await screen.findByRole('menuitem', { name: 'Open in new tab' }));
+		expect(opened).toHaveBeenCalledWith('/?run=run-1&run_project=p-1&q=x', '_blank', 'noopener,noreferrer');
+		await fireEvent.contextMenu(within(li).getByTestId('workflow-run-row'));
+		await fireEvent.click(await screen.findByRole('menuitem', { name: 'Copy link' }));
+		expect(writeText).toHaveBeenCalledWith(new URL('/?run=run-1&run_project=p-1&q=x', window.location.href).href);
+	});
+});

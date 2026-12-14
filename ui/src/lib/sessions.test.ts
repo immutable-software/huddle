@@ -9,6 +9,8 @@ import {
 	isListed,
 	isOpen,
 	selectedSessionID,
+	runHref,
+	selectedRun,
 	selectedTab,
 	sessionHref,
 	sessionImage,
@@ -339,5 +341,24 @@ describe('lastTurnFailedSuffix (IMM-2867)', () => {
 		expect(lastTurnFailedSuffix({ status: 'idle' })).toBe('');
 		expect(lastTurnFailedSuffix({ status: 'idle', last_turn_failed: false })).toBe('');
 		for (const status of ['failed', 'interrupted', 'running', 'stopped']) expect(lastTurnFailedSuffix({ status, last_turn_failed: true }), status).toBe('');
+	});
+});
+
+// IMM-3342: a workflow run opens in the dashboard's main pane, named in the address like a session.
+describe('runHref and selectedRun', () => {
+	const S = '11111111-1111-4111-8111-111111111111';
+	it('writes /?run=<id>&run_project=<project>, or / when either is missing', () => {
+		expect(runHref('p 1', 'r/1')).toBe('/?run=r%2F1&run_project=p%201');
+		expect(runHref('', 'r-1')).toBe('/');
+		expect(runHref('p-1', '')).toBe('/');
+	});
+	it('reads the run back, and nothing without a project', () => {
+		expect(selectedRun(new URL(runHref('p-1', 'r-1'), 'https://x.test').searchParams)).toEqual({ runID: 'r-1', projectID: 'p-1' });
+		expect(selectedRun(new URLSearchParams('run=r-1'))).toBeNull();
+		expect(selectedRun(new URLSearchParams(''))).toBeNull();
+	});
+	it('yields to a selected session, so opening a session clears the run', () => {
+		expect(selectedRun(new URLSearchParams(`run=r-1&run_project=p-1&session=${S}`))).toBeNull();
+		expect(selectedRun(new URL(sessionHref(S), 'https://x.test').searchParams)).toBeNull();
 	});
 });

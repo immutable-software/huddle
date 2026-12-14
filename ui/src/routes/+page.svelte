@@ -34,9 +34,10 @@
 	import { acquireSessions, newSessionAsk, releaseSessions, runnableProjects } from '$lib/sessionsStore.svelte';
 	import { tabActivity, tabTitle } from '$lib/tabTitle';
 	import { invitationsIn } from '$lib/invitations';
-	import { isMultiOrg, organizationHref, projectEditHref, projectPageHref, type ProjectPage } from '$lib/routing';
+	import { isMultiOrg, organizationHref, projectEditHref, projectPageHref, projectWorkflowsHref, type ProjectPage } from '$lib/routing';
 	import { forgetLastSession, readLastSession, writeLastSession } from '$lib/lastSession';
-	import { filesAt, newSessionHref, NEW_PARAM, PROJECT_PARAM, selectedSessionID, selectedTab, sessionHref, sessionTabHref } from '$lib/sessions';
+	import { filesAt, newSessionHref, NEW_PARAM, PROJECT_PARAM, runHref, selectedRun, selectedSessionID, selectedTab, sessionHref, sessionTabHref } from '$lib/sessions';
+	import WorkflowRunView from '$lib/components/WorkflowRunView.svelte';
 	import { userDirectory } from '$lib/userDirectory.svelte';
 	import { orgSelection } from '$lib/orgSelection.svelte';
 	import { takeSignInReturn } from '$lib/signInReturn';
@@ -96,6 +97,8 @@
 	const listed = $derived(filterRows(allListed, filters, Date.now(), (s) => sessionLabels.labelsOf(s)));
 	/** A session's address with the pane's search, filters and sort kept, so choosing one does not reset the list. */
 	const hrefOf = (id: string) => withFilterParams(sessionHref(id), page.url.searchParams);
+	// A workflow run opens in the main pane beside the list (IMM-3342), its address kept with the list's filters too.
+	const runHrefOf = (r: { project_id: string; run_id: string }) => withFilterParams(runHref(r.project_id, r.run_id), page.url.searchParams);
 	const selection = new SessionSelection();
 	// The labels of the listed sessions (IMM-3302): the chips come from the rows; each project's label catalogue is read once, for the picker and the label filter.
 	const sessionLabels = new SessionLabels();
@@ -256,11 +259,14 @@
 
 	// ---- Selection: the URL leads. ----
 	const selectedID = $derived(selectedSessionID(page.url.searchParams));
+	// The workflow run open in the main pane (IMM-3342), when no session is: `?run=<id>&run_project=<project id>`.
+	const openRun = $derived(selectedRun(page.url.searchParams));
+	const runProject = $derived(openRun ? ((projects ?? []).find((p) => p.id === openRun.projectID) ?? null) : null);
 	// The open session's tab (IMM-2557): in the URL too, so a reload or a shared link keeps it.
 	const tab = $derived(selectedTab(page.url.searchParams));
 	// A bare `/`: no session and no ask for the New session form. It only redirects (below), so it shows no form.
 	// Only at `/` itself: this component outlives a navigation by a moment, and must not redirect from the page it is leaving.
-	const bareHome = $derived(selectedID === '' && page.url.pathname === '/' && !page.url.searchParams.has(NEW_PARAM));
+	const bareHome = $derived(selectedID === '' && !openRun && page.url.pathname === '/' && !page.url.searchParams.has(NEW_PARAM));
 	// A session just started: its row is not in the list until the next poll, so its project is kept here.
 	let started: { id: string; project: Project } | null = $state(null);
 	type Target = { id: string; projectID: string; projectName: string; projectSlug: string; organization: string; organizationName: string };
@@ -317,7 +323,7 @@
 	});
 	// Escape on a phone returns from the session to the list, unless something in the session took the key.
 	function onWindowKey(e: KeyboardEvent) {
-		if (e.key !== 'Escape' || e.defaultPrevented || !phone || shell.pane !== 'main' || selectedID === '') return;
+		if (e.key !== 'Escape' || e.defaultPrevented || !phone || shell.pane !== 'main' || (selectedID === '' && !openRun)) return;
 		const t = e.target;
 		if (t instanceof Element && t.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"], [role="dialog"], dialog')) return;
 		e.preventDefault();
@@ -585,6 +591,8 @@
 			runs={shownRuns}
 			runOrganization={runOrg?.slug ?? ''}
 			{loadRun}
+			{runHrefOf}
+			selectedRun={openRun?.runID ?? ''}
 			canStop={bulkPerms.canStop}
 			labels={sessionLabels}
 			canLabel={bulkPerms.canLabel}
@@ -603,10 +611,26 @@
 	</LeftPane>
 	<main class="dash" bind:this={dashEl}>
 		<h1 class="visually-hidden">Sessions</h1>
-		<section class="stage" aria-label="Selected session" bind:this={stageEl}>
+		<section class="stage" aria-label={openRun ? 'Selected workflow run' : 'Selected session'} bind:this={stageEl}>
 			<!-- A new selection unmounts the old view first (targetOf is null until the effect above catches up), so each
 			     session gets its own controller. -->
-			{#if targetOf(selectedID)}
+			{#if openRun}
+				<!-- IMM-3342: a workflow run in the main pane, the list beside it unchanged; the project's Workflows page's run view. -->
+				{#if projects === null && !projectsFailed}
+					<p role="status">Loading…</p>
+				{:else}
+					<div class="run-pane" data-testid="run-pane">
+						<WorkflowRunView
+							projectID={openRun.projectID}
+							runID={openRun.runID}
+							canRun={!!runProject && projectAccess(me).canRunWorkflows(runProject.id, runProject.organization_id)}
+							back={runProject ? projectWorkflowsHref(runProject) : '/'}
+							runHref={(id) => runHrefOf({ project_id: openRun.projectID, run_id: id })}
+							sessionHrefOf={hrefOf}
+						/>
+					</div>
+				{/if}
+			{:else if targetOf(selectedID)}
 				{@const t = targetOf(selectedID)!}
 				<!-- IMM-2791, IMM-2797: the first line of the page, above the session: its trail (organization, project, the session), the one breadcrumb. Not in the bar, which stays 44px. -->
 				<Breadcrumb items={sessionTrail(t)} />

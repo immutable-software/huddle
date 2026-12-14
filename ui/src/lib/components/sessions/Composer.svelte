@@ -843,6 +843,26 @@
 		--editor-pr: calc(var(--touch, 44px) * 2 + 0.45rem);
 	}
 
+	/* IMM-3343: with Send out of the field, the cog and the paperclip move into its slot at the field's right edge, so they sit
+	   inside the field's border and match the editor's right padding above. They kept the inline offsets, which left an empty
+	   slot at the edge and put the paperclip over the text. */
+	.row.inline.tooled .box .cog {
+		right: 0.15rem;
+	}
+
+	.row.inline.tooled .box .clip {
+		right: calc(var(--touch, 44px) + 0.15rem);
+	}
+
+	/* Focused, the cog folds away: the paperclip takes its place at the edge and the text takes the room the cog left. */
+	.composer.focused .row.inline.tooled .box .clip {
+		right: 0.15rem;
+	}
+
+	.composer.focused .row.inline.tooled .box.withclip {
+		--editor-pr: calc(var(--touch, 44px) + 0.3rem);
+	}
+
 	/* The controls and the cog fold away on focus, easing their width and opacity (IMM-3314); no motion under reduced motion. */
 	.inline-tools {
 		display: flex;
@@ -869,6 +889,10 @@
 			visibility 0.2s ease-in-out;
 	}
 
+	.row.inline.tooled .box .clip {
+		transition: right 0.2s ease-in-out;
+	}
+
 	.composer.focused .box .cog {
 		opacity: 0;
 		visibility: hidden;
@@ -876,7 +900,8 @@
 
 	@media (prefers-reduced-motion: reduce) {
 		.inline-tools,
-		.row.inline.tooled .box .cog {
+		.row.inline.tooled .box .cog,
+		.row.inline.tooled .box .clip {
 			transition: none;
 		}
 	}
