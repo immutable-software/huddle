@@ -281,3 +281,25 @@ func TestSharedAndOwnerSendsReachTheAgent(t *testing.T) {
 		t.Fatalf("owner send = %d %s", rec.Code, rec.Body)
 	}
 }
+
+// TestReadSaysWhetherShared: the read of a conversation on a subscription says
+// whether the owner shared it, so a participant's composer can warn first.
+func TestReadSaysWhetherShared(t *testing.T) {
+	t.Parallel()
+	rig, c, _ := notSentRig(t)
+	if rig.get(t, c.ID).Body.Conversation.SubscriptionShared {
+		t.Fatal("subscription_shared before any share")
+	}
+	if rec := rig.do(t, http.MethodPut, convPath(ConversationSubscriptionSharePath, rig.project, c.ID), ""); rec.Code != http.StatusOK {
+		t.Fatalf("share = %d %s", rec.Code, rec.Body)
+	}
+	if !rig.get(t, c.ID).Body.Conversation.SubscriptionShared {
+		t.Fatal("subscription_shared false after the owner shared it")
+	}
+	if rec := rig.do(t, http.MethodDelete, convPath(ConversationSubscriptionSharePath, rig.project, c.ID), ""); rec.Code != http.StatusOK {
+		t.Fatalf("unshare = %d %s", rec.Code, rec.Body)
+	}
+	if rig.get(t, c.ID).Body.Conversation.SubscriptionShared {
+		t.Fatal("subscription_shared after unsharing")
+	}
+}

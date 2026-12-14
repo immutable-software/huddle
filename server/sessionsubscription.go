@@ -313,6 +313,8 @@ func (a *SessionAPI) ShareSubscription(ctx context.Context, in *SessionInput) (*
 	if err := a.q.SetSessionSubscriptionShare(ctx, sqlc.SetSessionSubscriptionShareParams{SessionID: row.ID, SharedBy: by}); err != nil {
 		return nil, a.internal(ctx, "share the subscription", err)
 	}
+	// Participants' composers read the share (IMM-3353).
+	a.wakeStream(uuidString(row.ID))
 	return &SubscriptionShareOutput{Body: SubscriptionShare{Shared: true}}, nil
 }
 
@@ -326,6 +328,7 @@ func (a *SessionAPI) UnshareSubscription(ctx context.Context, in *SessionInput) 
 	if err := a.q.DeleteSessionSubscriptionShare(ctx, row.ID); err != nil {
 		return nil, a.internal(ctx, "unshare the subscription", err)
 	}
+	a.wakeStream(uuidString(row.ID))
 	return &SubscriptionShareOutput{Body: SubscriptionShare{Shared: false}}, nil
 }
 

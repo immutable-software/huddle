@@ -2051,6 +2051,17 @@ func (a *SessionAPI) detailMessages(ctx context.Context, row sqlc.Session, since
 		return nil, a.internal(ctx, "list dispatched children's ends", err)
 	}
 	out.Body.Conversation.DispatchedChildren = a.dispatchedChildren(kids, ends)
+	// IMM-3353: whether participants' messages reach the agent on the
+	// owner's subscription, so a participant's composer can say when not.
+	if isSubscriptionSession(row) {
+		_, err := a.q.GetSessionSubscriptionShare(ctx, row.ID)
+		switch {
+		case err == nil:
+			out.Body.Conversation.SubscriptionShared = true
+		case !errors.Is(err, pgx.ErrNoRows):
+			return nil, a.internal(ctx, "read the subscription share", err)
+		}
+	}
 	// IMM-3136: whether its repository workspace was released.
 	rel, err := a.reposReleasedAt(ctx, row.ID)
 	if err != nil {
@@ -3293,20 +3304,22 @@ func nonZeroTime(t time.Time) *time.Time {
 // a schema after its Go type), so renaming them changes ui/openapi.json. They
 // keep their names until IMM-2666 removes the old /conversations routes.
 type Conversation struct {
-	ID             string               `json:"id" format:"uuid"`
-	ProjectID      string               `json:"project_id" format:"uuid"`
-	CreatedBy      string               `json:"created_by" doc:"Who started it: the OIDC subject of a user, or token:<name> for a project token."`
-	Title          string               `json:"title"`
-	Harness        string               `json:"harness" doc:"The harness kind."`
-	ProviderID     *string              `json:"provider_id" format:"uuid" doc:"Null once the provider has been deleted, and for a conversation on a Claude subscription."`
-	SubscriptionID *string              `json:"subscription_id,omitempty" required:"false" format:"uuid" doc:"The Claude subscription the conversation runs on (IMM-2958). Absent for a conversation on a provider, and once the subscription has been deleted (the conversation then cannot be resumed)."`
-	ProviderName   string               `json:"provider_name" doc:"The provider's name when the session started."`
-	Model          string               `json:"model"`
-	Status         string               `json:"status" enum:"running,queued,idle,failed,interrupted,stopped" doc:"running while a message's turn is in flight; queued while the session is running but its next turn waits for a slot of its provider (the provider's concurrency_limit, IMM-2413); idle between turns, and after a harness ended between turns, a harness that stopped responding between turns, or a server shutdown between turns; stopped when the user stopped it; interrupted when the server stopped mid-turn; failed otherwise. A message to an idle or interrupted session resumes it."`
-	Summary        *ConversationSummary `json:"summary" doc:"So far while in flight, final once it has ended. Null before the first status write."`
-	SingleReply    bool                 `json:"single_reply,omitempty" required:"false" doc:"Absent unless true. Started with single_reply (IMM-2222): it stops itself once its first message's turn completes, and refuses every follow-up with 409."`
-	CreatedAt      time.Time            `json:"created_at"`
-	UpdatedAt      time.Time            `json:"updated_at" doc:"When the status last changed; the list is ordered by it."`
+	ID             string  `json:"id" format:"uuid"`
+	ProjectID      string  `json:"project_id" format:"uuid"`
+	CreatedBy      string  `json:"created_by" doc:"Who started it: the OIDC subject of a user, or token:<name> for a project token."`
+	Title          string  `json:"title"`
+	Harness        string  `json:"harness" doc:"The harness kind."`
+	ProviderID     *string `json:"provider_id" format:"uuid" doc:"Null once the provider has been deleted, and for a conversation on a Claude subscription."`
+	SubscriptionID *string `json:"subscription_id,omitempty" required:"false" format:"uuid" doc:"The Claude subscription the conversation runs on (IMM-2958). Absent for a conversation on a provider, and once the subscription has been deleted (the conversation then cannot be resumed)."`
+	// IMM-3353.
+	SubscriptionShared bool                 `json:"subscription_shared,omitempty" required:"false" doc:"On the read of one conversation on a Claude subscription (IMM-3353): true once its owner has shared the subscription with participants (PUT .../subscription-share), so every participant's message reaches the agent. Absent (false) otherwise: then only the owner's messages reach the agent, and another participant's are posted to the chat with agent_delivery not_sent. Not set on lists."`
+	ProviderName       string               `json:"provider_name" doc:"The provider's name when the session started."`
+	Model              string               `json:"model"`
+	Status             string               `json:"status" enum:"running,queued,idle,failed,interrupted,stopped" doc:"running while a message's turn is in flight; queued while the session is running but its next turn waits for a slot of its provider (the provider's concurrency_limit, IMM-2413); idle between turns, and after a harness ended between turns, a harness that stopped responding between turns, or a server shutdown between turns; stopped when the user stopped it; interrupted when the server stopped mid-turn; failed otherwise. A message to an idle or interrupted session resumes it."`
+	Summary            *ConversationSummary `json:"summary" doc:"So far while in flight, final once it has ended. Null before the first status write."`
+	SingleReply        bool                 `json:"single_reply,omitempty" required:"false" doc:"Absent unless true. Started with single_reply (IMM-2222): it stops itself once its first message's turn completes, and refuses every follow-up with 409."`
+	CreatedAt          time.Time            `json:"created_at"`
+	UpdatedAt          time.Time            `json:"updated_at" doc:"When the status last changed; the list is ordered by it."`
 	// IMM-2217.
 	// IMM-2455.
 	Context    *ConversationContext `json:"context,omitempty" required:"false" doc:"How full the session's context was at the latest reading (IMM-2455): the harness reads it after each turn of the root agent and after each compaction, so it lags a turn that is running. On the session read only (absent from the list), and absent when no reading was ever received (a harness that does not report it, or no turn yet). The readings are also context_usage events on the event stream."`
