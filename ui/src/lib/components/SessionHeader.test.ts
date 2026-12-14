@@ -150,11 +150,11 @@ describe('the permission mode is not in the session header any more (IMM-2586)',
 		return ctrl;
 	}
 
-	it('keeps Auto out of the header and puts the chip and the button in the status row', () => {
+	it('keeps Auto out of the header and puts the chip and the button beside the composer field', () => {
 		const ctrl = openWith('auto');
 		expect(screen.queryByTestId('session-head')).toBeNull();
-		expect(within(screen.getByTestId('status-row')).getByTestId('auto-badge')).toBeTruthy();
-		expect(within(screen.getByTestId('status-row')).getByRole('button', { name: 'Permission mode: Auto' })).toBeTruthy();
+		expect(within(screen.getByTestId('composer-row-tools')).getByTestId('auto-badge')).toBeTruthy();
+		expect(within(screen.getByTestId('composer-row-tools')).getByRole('button', { name: 'Permission mode: Auto' })).toBeTruthy();
 		ctrl.destroy();
 	});
 
