@@ -181,6 +181,32 @@ describe('the toolbar folds into the composer (IMM-3104)', () => {
 		ctrl.destroy();
 	});
 
+	it('shows an enabled Send with only an attachment, idle and running, and sends it (IMM-3344)', async () => {
+		for (const running_ of [false, true]) {
+			const ctrl = session(running_ ? {} : { status: 'idle' });
+			if (running_) ctrl.session!.messages = [running];
+			const send = vi.spyOn(ctrl, 'sendFollowUp').mockResolvedValue(undefined as never);
+			ctrl.followTray.items.push({ id: 'a', file: new File(['x'], 'a.txt'), name: 'a.txt', size: 1, preview: null, path: 'chat_attachments/a/a.txt', status: 'done', error: null });
+			render(FollowUpBox, { ctrl, s: ctrl.session!, compact: true });
+			expect(screen.queryByRole('button', { name: 'Stop turn' })).toBeNull();
+			const btn = screen.getByRole('button', { name: 'Send' });
+			expect(btn.hasAttribute('disabled')).toBe(false);
+			await fireEvent.click(btn);
+			expect(send).toHaveBeenCalledOnce();
+			expect(ctrl.followTray.body()).toEqual([{ project_path: 'chat_attachments/a/a.txt' }]);
+			ctrl.destroy();
+			cleanup();
+		}
+	});
+
+	it('keeps Send disabled while the only attachment is still uploading (IMM-3344)', () => {
+		const ctrl = session({ status: 'idle' });
+		ctrl.followTray.items.push({ id: 'a', file: new File(['x'], 'a.txt'), name: 'a.txt', size: 1, preview: null, path: 'p/a.txt', status: 'uploading', error: null });
+		render(FollowUpBox, { ctrl, s: ctrl.session!, compact: true });
+		expect(screen.getByRole('button', { name: 'Send' }).hasAttribute('disabled')).toBe(true);
+		ctrl.destroy();
+	});
+
 	it('shows Send when the agent is idle', () => {
 		const ctrl = session({ status: 'idle' });
 		render(FollowUpBox, { ctrl, s: ctrl.session!, compact: true });

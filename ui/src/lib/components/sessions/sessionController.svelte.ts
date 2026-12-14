@@ -382,8 +382,12 @@ export class SessionController {
 		return id ? this.images.find((i) => i.id === id) : undefined;
 	}
 	followOpen = $derived((takesMessages(this.session) || resumable(this.session)) && !this.stopping);
+	/** Text or an uploaded attachment: either is something to send (IMM-3344). */
+	get hasFollowContent(): boolean {
+		return this.followUp.trim() !== '' || this.followTray.body().length > 0;
+	}
 	get canFollowUp(): boolean {
-		return this.followOpen && !this.sending && !this.followTray.busy && this.followUp.trim() !== '';
+		return this.followOpen && !this.sending && !this.followTray.busy && this.hasFollowContent;
 	}
 
 	/** Why the chosen provider takes no temperature, or null (IMM-2403). */
