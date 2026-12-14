@@ -71,6 +71,11 @@ Huddle Mail is a built-in MCP server the API's MCP proxy serves itself ([mcp-ser
 
 **Not covered.** Bounces and replies are not read. Bcc does not exist. Two replicas can briefly exceed a rate limit, as above. No test sends real mail: the sender is `mail.Fake`.
 
-## Session invitations: the inviter's confirmation (IMM-3321)
+## Session invitations: the inviter's confirmation and the invitee's invitation (IMM-3321)
 
-When someone invites people to a session (the Participants tab, or an @mention that invites someone new), the person who made the invitation gets one email, sent through the organization's email backend and not failing the invite: "You invited Bob Brown to <session>" (or "You invited 3 people to <session>", listing them, for one action), with the session's title and link, the project, the organization and the time. Nothing is sent when the organization has no enabled backend, when the inviter has no address, or when the invitation was not stored (a repeat of a live invitation). The invitee is not emailed. The code is `server/sessioninvitationmail.go`, wired in `cmd/huddle-go/wiring.go`.
+When someone invites people to a session (the Participants tab, or an @mention that invites someone new), two kinds of email are sent through the organization's email backend, in the background, so the invite or the message is not delayed or failed by them:
+
+- **The inviter** gets one confirmation for the whole action: "You invited Bob Brown to <session>" (or "You invited 3 people to <session>", listing them), with the session's title and link, the project, the organization and the time.
+- **Each newly invited person** gets one invitation: "<Inviter> invited you to <session>", naming the inviter, the session (title and link), the project and the organization, and how to join: open the link; the invitation shows at the top of their sessions list, where they can join it or dismiss it.
+
+Nothing is sent when the organization has no enabled backend, or when the invitation was not stored. A repeat of a live invitation sends nothing. A person with no address is not emailed (the inviter's confirmation is still sent to the others). The code is `server/sessioninvitationmail.go`, wired in `cmd/huddle-go/wiring.go`.

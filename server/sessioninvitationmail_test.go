@@ -102,6 +102,74 @@ func TestSessionInviteConfirmationRender(t *testing.T) {
 	})
 }
 
+func TestSessionInvitationEmailRender(t *testing.T) {
+	t.Parallel()
+	t.Run("content", func(t *testing.T) {
+		subject, text, htmlBody := SessionInvitationEmail{
+			Inviter: "Alice Ames", Session: "Roadmap", Project: "Web", Organization: "Acme",
+			Link: "https://huddle.example.org/?session=abc",
+		}.Render()
+		if subject != "Alice Ames invited you to Roadmap" {
+			t.Errorf("subject = %q", subject)
+		}
+		for _, want := range []string{
+			"Alice Ames invited you to the session Roadmap in the project Web (organization Acme) on Huddle.",
+			"Open the session: https://huddle.example.org/?session=abc",
+			"The invitation shows at the top of your sessions list on Huddle",
+		} {
+			if !strings.Contains(text, want) {
+				t.Errorf("text lacks %q:\n%s", want, text)
+			}
+		}
+		for _, want := range []string{
+			"<strong>Roadmap</strong>", "<strong>Web</strong>", "<strong>Acme</strong>",
+			`<a href="https://huddle.example.org/?session=abc">Open the session</a>`,
+			"The invitation shows at the top of your sessions list on Huddle",
+		} {
+			if !strings.Contains(htmlBody, want) {
+				t.Errorf("html lacks %q:\n%s", want, htmlBody)
+			}
+		}
+	})
+	t.Run("no link and no names", func(t *testing.T) {
+		subject, text, htmlBody := SessionInvitationEmail{Project: "Web", Organization: "Acme"}.Render()
+		if subject != "Someone invited you to a session" {
+			t.Errorf("subject = %q", subject)
+		}
+		if strings.Contains(text, "Open the session:") || strings.Contains(htmlBody, "<a ") {
+			t.Errorf("no public address, yet a link:\n%s", text)
+		}
+	})
+	t.Run("escaping", func(t *testing.T) {
+		subject, text, htmlBody := SessionInvitationEmail{
+			Inviter: "<b>Mal</b>\r\nBcc: x@example.org", Session: "<script>alert(1)</script>", Project: "Web & \"co\"", Organization: "Acme",
+			Link: "https://huddle.example.org/?session=a&b=\"c\"",
+		}.Render()
+		if strings.ContainsAny(subject, "\r\n") || strings.ContainsAny(text, "\r") {
+			t.Errorf("a line break leaked:\nsubject %q\n%s", subject, text)
+		}
+		if strings.Contains(htmlBody, "<script>") || strings.Contains(htmlBody, "<b>Mal") {
+			t.Errorf("markup not escaped:\n%s", htmlBody)
+		}
+		for _, want := range []string{"&lt;script&gt;", "&lt;b&gt;Mal&lt;/b&gt;", "Web &amp; &#34;co&#34;", "a&amp;b=&#34;c&#34;"} {
+			if !strings.Contains(htmlBody, want) {
+				t.Errorf("html lacks %q:\n%s", want, htmlBody)
+			}
+		}
+	})
+}
+
+// sentTo is the emails in sent addressed to one recipient.
+func sentTo(sent []huddlemail.Message, to string) []huddlemail.Message {
+	var out []huddlemail.Message
+	for _, m := range sent {
+		if slices.Contains(m.To, to) {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
 // inviteSendSender is the sender the send tests use: it records what it was
 // given, and whether the invited person's row was already stored when it ran.
 type inviteSendSender struct {
@@ -216,12 +284,16 @@ func TestInviteEmailsTheInviterOnce(t *testing.T) {
 	}
 	rig.awaitInviteEmails(t, 1)
 	sent := fake.Sent()
-	if len(sent) != 1 {
-		t.Fatalf("sent %d emails, want 1 to the inviter", len(sent))
+	if len(sent) != 2 {
+		t.Fatalf("sent %d emails, want 2: one to the inviter, one to the invitee", len(sent))
 	}
-	m := sent[0]
-	if !slices.Equal(m.To, []string{"alice@example.org"}) || m.From.Email != "huddle@mail.example.org" || m.From.Name != "Huddle" {
-		t.Errorf("to %v from %+v: want the inviter, from the organization's address", m.To, m.From)
+	inviter := sentTo(sent, "alice@example.org")
+	if len(inviter) != 1 {
+		t.Fatalf("sent %d emails to the inviter, want 1", len(inviter))
+	}
+	m := inviter[0]
+	if m.From.Email != "huddle@mail.example.org" || m.From.Name != "Huddle" {
+		t.Errorf("from %+v: want the organization's address", m.From)
 	}
 	if !strings.HasPrefix(m.Subject, "You invited Bob Brown to ") {
 		t.Errorf("subject = %q", m.Subject)
@@ -229,12 +301,22 @@ func TestInviteEmailsTheInviterOnce(t *testing.T) {
 	if !strings.Contains(m.Text, "Open the session: https://huddle.example.org/?session="+id) {
 		t.Errorf("text lacks the session's link:\n%s", m.Text)
 	}
+	invitee := sentTo(sent, "bob@example.org")
+	if len(invitee) != 1 {
+		t.Fatalf("sent %d emails to the invitee, want 1", len(invitee))
+	}
+	if !strings.HasPrefix(invitee[0].Subject, "Alice Ames invited you to ") {
+		t.Errorf("invitee subject = %q", invitee[0].Subject)
+	}
+	if !strings.Contains(invitee[0].Text, "Open the session: https://huddle.example.org/?session="+id) {
+		t.Errorf("invitee text lacks the session's link:\n%s", invitee[0].Text)
+	}
 	// Inviting the same person again changes nothing, so nothing is sent.
 	if rec := rig.invite(t, alice, id, bob); rec.Code != http.StatusCreated {
 		t.Fatalf("second invite = %d: %s", rec.Code, rec.Body)
 	}
-	if n := len(fake.Sent()); n != 1 {
-		t.Errorf("a repeat of a live invitation sent %d emails in all, want still 1", n)
+	if n := len(fake.Sent()); n != 2 {
+		t.Errorf("a repeat of a live invitation sent %d emails in all, want still 2", n)
 	}
 }
 
@@ -244,20 +326,28 @@ func TestInviteWithoutAMailBackendSendsNothing(t *testing.T) {
 		name           string
 		found, enabled bool
 		noInviterEmail bool
+		noInviteeEmail bool
+		// wantTo is who is still emailed: the inviter, the invitee, or both.
+		wantTo []string
 	}{
 		{name: "no backend", found: false, enabled: false},
 		{name: "backend switched off", found: true, enabled: false},
-		{name: "inviter has no address", found: true, enabled: true, noInviterEmail: true},
+		{name: "inviter has no address", found: true, enabled: true, noInviterEmail: true, wantTo: []string{bob}},
+		{name: "invitee has no address", found: true, enabled: true, noInviteeEmail: true, wantTo: []string{alice}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			fake := &huddlemail.Fake{}
 			rig := newSessionInviteRig(t, tc.found, tc.enabled, fake)
-			if tc.noInviterEmail {
+			if tc.noInviterEmail || tc.noInviteeEmail {
 				rig.db.mu.Lock()
-				u := rig.db.users[alice]
+				who := alice
+				if tc.noInviteeEmail {
+					who = bob
+				}
+				u := rig.db.users[who]
 				u.Email = ""
-				rig.db.users[alice] = u
+				rig.db.users[who] = u
 				rig.db.mu.Unlock()
 			}
 			id := rig.started(t)
@@ -268,8 +358,14 @@ func TestInviteWithoutAMailBackendSendsNothing(t *testing.T) {
 				t.Errorf("participants = %v: bob is not invited", got)
 			}
 			rig.awaitInviteEmails(t, 1)
-			if n := len(fake.Sent()); n != 0 {
-				t.Errorf("sent %d emails, want none", n)
+			sent := fake.Sent()
+			if len(sent) != len(tc.wantTo) {
+				t.Errorf("sent %d emails, want %d", len(sent), len(tc.wantTo))
+			}
+			for _, who := range tc.wantTo {
+				if n := len(sentTo(sent, map[string]string{alice: "alice@example.org", bob: "bob@example.org"}[who])); n != 1 {
+					t.Errorf("sent %d emails to %s, want 1", n, who)
+				}
 			}
 		})
 	}
@@ -318,8 +414,8 @@ func TestInviteEmailIsSentAfterTheInvitationIsStored(t *testing.T) {
 		t.Fatalf("invite = %d: %s", rec.Code, rec.Body)
 	}
 	rig.awaitInviteEmails(t, 1)
-	if len(sender.sent) != 1 {
-		t.Fatalf("sent %d emails, want 1", len(sender.sent))
+	if len(sender.sent) != 2 {
+		t.Fatalf("sent %d emails, want 2: the inviter's and the invitee's", len(sender.sent))
 	}
 	if !sender.storedAtSend {
 		t.Errorf("the email was sent before the invitation was stored")
@@ -337,18 +433,29 @@ func TestMentionsEmailOneConfirmationForAllNewInvitees(t *testing.T) {
 	}
 	rig.awaitInviteEmails(t, 1)
 	sent := fake.Sent()
-	if len(sent) != 1 {
-		t.Fatalf("sent %d emails, want one for both mentions", len(sent))
+	if len(sent) != 3 {
+		t.Fatalf("sent %d emails, want 3: one confirmation and one invitation each to the two invitees", len(sent))
 	}
-	m := sent[0]
+	confirm := sentTo(sent, "alice@example.org")
+	if len(confirm) != 1 {
+		t.Fatalf("sent %d emails to the sender of the message, want one confirmation", len(confirm))
+	}
+	m := confirm[0]
 	if want := "You invited 2 people to "; !strings.HasPrefix(m.Subject, want) {
 		t.Errorf("subject = %q, want it to start %q", m.Subject, want)
 	}
 	if !strings.Contains(m.Text, "- Carol Cole\n- Pam Pike\n") {
 		t.Errorf("text does not list the two invitees:\n%s", m.Text)
 	}
-	if !slices.Equal(m.To, []string{"alice@example.org"}) {
-		t.Errorf("to = %v, want the sender of the message", m.To)
+	for _, to := range []string{"carol@example.org", "pam@example.org"} {
+		got := sentTo(sent, to)
+		if len(got) != 1 {
+			t.Errorf("sent %d emails to %s, want one invitation", len(got), to)
+			continue
+		}
+		if !strings.HasPrefix(got[0].Subject, "Alice Ames invited you to ") {
+			t.Errorf("invitation to %s: subject %q", to, got[0].Subject)
+		}
 	}
 }
 
@@ -389,8 +496,8 @@ func TestSlowSendDoesNotDelayTheReply(t *testing.T) {
 			}
 			gate.release()
 			rig.awaitInviteEmails(t, 1)
-			if n := len(fake.Sent()); n != 1 {
-				t.Errorf("sent %d emails, want 1 once released", n)
+			if n := len(fake.Sent()); n != 2 {
+				t.Errorf("sent %d emails, want 2 once released: the confirmation and the invitation", n)
 			}
 		})
 	}
