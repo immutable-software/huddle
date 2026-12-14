@@ -69,7 +69,7 @@ func TestUIStep(t *testing.T) {
 		if w := []map[string]any{{"event": "push"}}; !reflect.DeepEqual(step.When, w) {
 			t.Errorf("%s when = %v, want %v (pushes only, not manual)", name, step.When, w)
 		}
-		if cmds := append(slices.Clone(head), tail...); !reflect.DeepEqual(step.Commands, cmds) {
+		if cmds := append(append(slices.Clone(head), tail...), "sh scripts/ci-pass.sh"); !reflect.DeepEqual(step.Commands, cmds) {
 			t.Errorf("%s commands = %q, want %q", name, step.Commands, cmds)
 		}
 		// A step with depends_on starts only after the whole stage before
