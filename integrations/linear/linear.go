@@ -43,7 +43,8 @@ const orgSchema = `{
   "needs_reconnect": {"type": "boolean", "title": "Needs reconnecting: Linear refused the stored grant", "readOnly": true},
   "stage_overrides": {
    "type": "object",
-   "title": "Stage overrides: Linear workflow state name to stage",
+   "title": "Stage overrides (optional)",
+   "description": "Leave empty to use the defaults: a started state named with 'block' is blocked, with 'review' in review, any other started state in progress, and backlog or unstarted states todo. Add a state only when the default is wrong, as a JSON object from state name to stage, for example {\"QA\": \"in_review\"}. Stages: todo, in_progress, blocked, in_review, done, canceled.",
    "maxProperties": 50,
    "additionalProperties": {"type": "string", "enum": ["todo", "in_progress", "blocked", "in_review", "done", "canceled"]}
   }
