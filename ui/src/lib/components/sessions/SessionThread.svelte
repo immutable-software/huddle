@@ -526,6 +526,7 @@
 				answerQuestion={(tabCtrl ?? ctrl).answerQuestion}
 				{meID}
 				ownerID={(tabConv ?? s).session.created_by}
+				model={(tabConv ?? s).session.model}
 				{projectFiles} />
 			<!-- The stream status: what the stream is doing, at the bottom of it (IMM-2854). -->
 			{#if tabCtrl}
@@ -565,6 +566,7 @@
 			answerQuestion={ctrl.answerQuestion}
 			{meID}
 			ownerID={s.session.created_by}
+			model={s.session.model}
 			entryActions={messageActions}
 			{projectFiles}
 			childOfCall={(callID) => dispatchedChildOf(s.view, callID, kids)}

@@ -40,10 +40,10 @@
 		gap: 0.45rem;
 		min-width: 0;
 		max-width: 100%;
-		min-height: var(--touch, 44px);
+		min-height: var(--control-h, 1.75rem);
 		padding: 0 0.6rem;
 		box-sizing: border-box;
-		border: var(--edge-width) solid var(--border);
+		border: var(--edge-control, 1px) solid var(--tone-blue);
 		border-radius: 0.35rem;
 		color: var(--ink);
 		text-decoration: none;

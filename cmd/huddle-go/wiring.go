@@ -23,6 +23,7 @@ import (
 	"github.com/andrewmyhre/huddle/integrations"
 	emailkind "github.com/andrewmyhre/huddle/integrations/email"
 	"github.com/andrewmyhre/huddle/integrations/github"
+	"github.com/andrewmyhre/huddle/integrations/linear"
 	intvolumes "github.com/andrewmyhre/huddle/integrations/volumes"
 	huddlemail "github.com/andrewmyhre/huddle/mail"
 	"github.com/andrewmyhre/huddle/mcpclient"
@@ -253,6 +254,7 @@ func specDeps(cd app.Deps) deps {
 		integrationEvents:        server.NewIntegrationEventsAPI(nil, nil, nil, nil),
 		organizationIntegrations: server.NewOrganizationIntegrationsAPI(nil, nil, nil, nil),
 		githubInstall:            server.NewGitHubInstallAPI(nil, nil, nil, nil),
+		linearInstall:            server.NewLinearInstallAPI(nil, nil, nil, nil, "", nil),
 		installIntegrations:      server.NewInstallIntegrationsAPI(nil, nil, nil, nil, "", nil),
 		projectIntegrations:      server.NewProjectIntegrationsAPI(nil, nil, nil, nil),
 		userIntegrations:         server.NewUserIntegrationsAPI(nil, nil, nil, nil),
@@ -667,6 +669,14 @@ func (w *wiring) buildStores(d *deps, cd app.Deps, cfg settings.Config, box *sec
 			d.githubInstall = server.NewGitHubInstallAPI(pool, gh, d.authorizer, log)
 		}
 	}
+	// The Linear OAuth install (IMM-3368) reads the deployment's OAuth app
+	// from the linear kind's live global config.
+	if i, err := integrationKinds.Get(integrations.KindLinear); err == nil {
+		if lin, ok := i.(*linear.Linear); ok {
+			lin.SetGlobal(func() (integrations.Config, bool) { return integrationGlobal.Config(integrations.KindLinear) })
+			d.linearInstall = server.NewLinearInstallAPI(pool, box, lin, d.authorizer, cfg.PublicURL, log)
+		}
+	}
 	// The Admin sets a kind's global config from the UI (IMM-3040): stored,
 	// sealed, loaded here and live on every save. The environment still wins.
 	d.installIntegrations = server.NewInstallIntegrationsAPI(pool, box, integrationKinds, integrationGlobal, cfg.PublicURL, log)
@@ -886,6 +896,9 @@ func newIntegrationKinds(kinds ...integrations.Integration) (*integrations.Regis
 	reg := integrations.NewRegistry()
 	if err := reg.Register(github.New()); err != nil {
 		return nil, fmt.Errorf("register the GitHub integration: %w", err)
+	}
+	if err := reg.Register(linear.New()); err != nil {
+		return nil, fmt.Errorf("register the Linear integration: %w", err)
 	}
 	for _, k := range kinds {
 		if err := reg.Register(k); err != nil {

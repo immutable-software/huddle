@@ -173,6 +173,8 @@ type deps struct {
 	organizationIntegrations *server.OrganizationIntegrationsAPI
 	// githubInstall is the GitHub App install flow (IMM-2981).
 	githubInstall *server.GitHubInstallAPI
+	// linearInstall is the Linear OAuth install (IMM-3368).
+	linearInstall *server.LinearInstallAPI
 	// installIntegrations is the install tier of an integration's config and
 	// the GitHub App manifest flow (IMM-3040).
 	installIntegrations *server.InstallIntegrationsAPI
@@ -320,6 +322,7 @@ func registerRoutes(router *server.Router, d deps) error {
 		{d.integrationEvents != nil, func() error { return registerIntegrationEvents(router, d.integrationEvents) }},
 		{d.organizationIntegrations != nil, func() error { return registerOrganizationIntegrations(router, d.organizationIntegrations) }},
 		{d.githubInstall != nil, func() error { return registerGitHubInstall(router, d.githubInstall) }},
+		{d.linearInstall != nil, func() error { return registerLinearInstall(router, d.linearInstall) }},
 		{d.installIntegrations != nil, func() error { return registerInstallIntegrations(router, d.installIntegrations) }},
 		{d.projectIntegrations != nil, func() error { return registerProjectIntegrations(router, d.projectIntegrations) }},
 		{d.storage != nil, func() error { return registerStorage(router, d.storage) }},

@@ -81,6 +81,16 @@ const (
 var reservedServerSet = map[string]map[string]bool{
 	integrations.KindGitHub: {"installation_id": true},
 	integrations.KindSlack:  {"team_id": true},
+	integrations.KindLinear: {"workspace_id": true},
+}
+
+// reservedServerSecrets are sealed values only the server writes for a kind's
+// organization row: Linear's OAuth grant (IMM-3368), written by the OAuth
+// callback and the token refresh. They are not schema secrets, so a request
+// that names one is refused like any unknown name, and a save of the row
+// (stage overrides, the enabled flag) keeps the stored ones.
+var reservedServerSecrets = map[string][]string{
+	integrations.KindLinear: {linearAccessToken, linearRefreshToken, linearAccessExpiresAt, linearRefreshExpiresAt},
 }
 
 // integrationAAD binds a sealed value to its integration row and column, so a
