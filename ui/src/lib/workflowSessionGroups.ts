@@ -97,10 +97,12 @@ export function mergeRuns<T extends { updated_at: string; workflow_run?: Session
 }
 
 /** The runs a search and the project filter let through: by workflow or step name (the project is the caller's `project` id or slug). */
-export function filterRuns(runs: readonly OrganizationWorkflowRun[], f: { search: string; project: string }): OrganizationWorkflowRun[] {
+export function filterRuns(runs: readonly OrganizationWorkflowRun[], f: { search: string; project: string; pinnedOnly?: boolean }): OrganizationWorkflowRun[] {
 	const words = f.search.toLocaleLowerCase().split(/\s+/).filter((w) => w !== '');
 	return runs.filter((r) => {
 		if (f.project && r.project_id !== f.project && r.project_slug !== f.project) return false;
+		// Hide unpinned (IMM-3363).
+		if (f.pinnedOnly && !r.pinned) return false;
 		const text = `${r.workflow_name}\n${r.step_name ?? ''}\n${r.project_slug}`.toLocaleLowerCase();
 		return words.every((w) => text.includes(w));
 	});
