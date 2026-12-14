@@ -16,8 +16,12 @@
 	 *
 	 * The owner of a session on an Anthropic provider with no turn running also sees their own Claude subscriptions here (IMM-2968, from the same
 	 * choices the new-session form lists): picking one switches the conversation onto it, history kept, and asks first
-	 * because there is no way back to a provider. Anyone else, a running session, a session on another kind of provider (its
-	 * history may be refused by Anthropic) and a session already on a subscription (which keeps it) are not offered them.
+	 * first. Anyone else, a running session and a session on another kind of provider (its history may be refused by
+	 * Anthropic) are not offered them.
+	 *
+	 * A session on a subscription (IMM-3355) shows the link to its owner only (the plan is theirs; the server answers
+	 * anyone else 403): the menu lists the subscription's own models, then the project's provider and model pairs. A move
+	 * onto a provider keeps the subscription's share, which applies again if the session comes back to it.
 	 */
 	let {
 		ctrl,
@@ -41,14 +45,27 @@
 	let crossed = $state(false);
 
 	// The session's status after which its model can no longer change (failed, a single reply).
-	// A session on a subscription keeps its subscription and model (the server refuses a change, IMM-2958): no menu.
-	const changeable = $derived(launchChangeable(s) && !s.session.subscription_id);
-	const providerOptions = $derived(choices ? modelOptions(choices, s.session.provider_id, s.session.model) : []);
+	// A session on a subscription is changed by its owner alone (IMM-3355): no link for anyone else.
+	const onSub = $derived(!!s.session.subscription_id);
+	const isOwner = $derived(!!meID && s.session.created_by === meID);
+	const changeable = $derived(launchChangeable(s) && (!onSub || isOwner));
+	const providerOptions = $derived(choices ? modelOptions(choices, onSub ? null : s.session.provider_id, s.session.model) : []);
+	// The session's own subscription's models, first, for a session on one (IMM-3355). A subscription the choices do not
+	// list (signed out, say) still shows the model it runs on as the current entry.
+	const ownSubOptions = $derived.by(() => {
+		const id = s.session.subscription_id;
+		if (!id || !choices) return [];
+		const sub = (choices.subscriptions ?? []).find((x) => x.id === id);
+		const name = sub?.name ?? s.session.provider_name;
+		const opt = (m: string) => ({ value: `${SUBSCRIPTION_PREFIX}${id}|${m}`, sub: id, model: m, label: `${name} · ${m}`, current: m === s.session.model });
+		const out = (sub?.models ?? []).map(opt);
+		if (!out.some((o) => o.current)) out.unshift(opt(s.session.model));
+		return out;
+	});
 	// The owner's own subscriptions, for an idle session on a provider only (IMM-2968). The server checks all of it again.
 	// Only a session on an Anthropic provider (its history is one Anthropic accepts), with no turn running.
 	const canSwitch = $derived(
-		!!meID &&
-			s.session.created_by === meID &&
+		isOwner &&
 			['idle', 'interrupted', 'stopped'].includes(s.session.status) &&
 			!s.session.subscription_id &&
 			!!choices?.providers.find((p) => p.id === s.session.provider_id)?.anthropic
@@ -60,11 +77,15 @@
 				)
 			: []
 	);
-	const options = $derived([...providerOptions, ...subOptions]);
-	const pendingSub = $derived(pending.startsWith(SUBSCRIPTION_PREFIX));
+	const allSubOptions = $derived([...ownSubOptions, ...subOptions]);
+	const options = $derived(onSub ? [...ownSubOptions, ...providerOptions] : [...providerOptions, ...subOptions]);
+	// A switch from a provider onto a subscription asks first (IMM-2968); a change within one does not.
+	const pendingSub = $derived(pending.startsWith(SUBSCRIPTION_PREFIX) && !onSub);
 	const turnRunning = $derived(runningTurnID(s) !== '' || s.session.status === 'running' || s.session.status === 'queued');
 	const pendingCross = $derived(
-		!!pending && !pendingSub && providerOptions.find((o) => o.value === pending)?.provider !== providerOptions.find((o) => o.current)?.provider
+		!!pending &&
+			!pending.startsWith(SUBSCRIPTION_PREFIX) &&
+			providerOptions.find((o) => o.value === pending)?.provider !== providerOptions.find((o) => o.current)?.provider
 	);
 	let confirmBox: HTMLElement | undefined = $state();
 
@@ -86,7 +107,7 @@
 		asking = false;
 		const picked = pending;
 		pending = '';
-		const so = subOptions.find((x) => x.value === picked);
+		const so = allSubOptions.find((x) => x.value === picked);
 		if (so) {
 			crossed = false;
 			await ctrl.switchToSubscription(so.sub, so.model);
@@ -125,7 +146,7 @@
 	{#if asking}
 		<div class="confirm" role="group" aria-label="Change the model?" tabindex="-1" bind:this={confirmBox}>
 			{#if pendingSub}
-				<p class="ask" data-testid="model-subscription-ask">Switch this conversation onto your Claude subscription? It cannot be undone. The conversation continues from its history and uses your plan from your next message on; if that reply fails, start a new session on the subscription.</p>
+				<p class="ask" data-testid="model-subscription-ask">Switch this conversation onto your Claude subscription? The conversation continues from its history and uses your plan from your next message on; if that reply fails, start a new session on the subscription.</p>
 			{:else}
 				<p class="ask">This ends the current turn and any running sub-agents. The history stays and nothing runs until your next message.</p>
 			{/if}

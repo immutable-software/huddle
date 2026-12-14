@@ -204,10 +204,12 @@ func isSubscriptionSession(row sqlc.Session) bool {
 	return row.SubscriptionID.Valid
 }
 
-// errSubscriptionModelChange refuses a model or provider change of a
-// conversation on a subscription.
+// errSubscriptionModelChange refuses a redirect of a queued message of a
+// conversation on a subscription, and a switch onto a subscription of one
+// already on one by that path. Its model and provider change through Change
+// model, by its owner (IMM-3355).
 func errSubscriptionModelChange() error {
-	return huma.Error422UnprocessableEntity("a conversation on a Claude subscription keeps its subscription and model: start a new conversation to use another")
+	return huma.Error422UnprocessableEntity("a message to a conversation on a Claude subscription cannot be sent to another model: its owner can change the conversation's model instead")
 }
 
 // errNotSubscriptionOwner refuses a launch of a conversation on a

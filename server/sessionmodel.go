@@ -29,7 +29,7 @@ type ChangeModelInput struct {
 	Body      struct {
 		ProviderID     string `json:"provider_id,omitempty" required:"false" doc:"The provider to run the conversation on, by id or name. Needs model too: a model on one provider says nothing about another."`
 		Model          string `json:"model,omitempty" required:"false" doc:"The model to run the conversation on. Alone: the conversation's own provider with that model. With subscription_id: one of the subscription's models (GET .../providers lists them)."`
-		SubscriptionID string `json:"subscription_id,omitempty" required:"false" format:"uuid" doc:"Switch the conversation onto one of your own Claude subscriptions (IMM-2968), with model and no provider_id. Only the conversation's owner, only while it is idle (409 otherwise), only an active subscription of theirs (404 for another's, 409 when it is not signed in), and 409 when the project only allows providers that are not Anthropic's. The conversation keeps its history and is a conversation on a subscription from then on: it cannot be switched back to a provider."`
+		SubscriptionID string `json:"subscription_id,omitempty" required:"false" format:"uuid" doc:"Run the conversation on one of your own Claude subscriptions, with model and no provider_id. From a provider (IMM-2968): only the conversation's owner, only while it is idle (409 otherwise), only from an Anthropic provider. On a subscription already (IMM-3355): another of the subscription's models, or another subscription of the owner's, with Change model's restart. Always an active subscription of the caller's (404 for another's, 409 when it is not signed in), and 409 when the project only allows providers that are not Anthropic's. A conversation on a subscription can also move to a provider (provider_id and model) or to another of its subscription's models (model alone); only its owner may change it (403)."`
 	}
 }
 
@@ -49,7 +49,9 @@ type ChangeModelInput struct {
 // audited (kind session_model) and leaves a notice in the stream.
 // 409: single-reply, ended (failed), in flight on another server, or moved
 // meanwhile. 422: neither provider_id nor model, or the project may not
-// use the choice.
+// use the choice. A session on a subscription (IMM-3355) is changed by its
+// owner alone (403 otherwise): to another of the subscription's models, or
+// off it onto any provider the project allows; its share row stays.
 func (a *SessionAPI) ChangeModel(ctx context.Context, in *ChangeModelInput) (*ConversationOutput, error) {
 	defer a.wakeStream(in.SessionID)
 	by, ok := actorFromContext(ctx)
@@ -68,11 +70,16 @@ func (a *SessionAPI) ChangeModel(ctx context.Context, in *ChangeModelInput) (*Co
 		return nil, err
 	}
 	var p labPlan
-	if strings.TrimSpace(in.Body.SubscriptionID) != "" {
+	switch {
+	case isSubscriptionSession(row):
+		if p, err = a.subscriptionChangePlan(ctx, row, project, by, in); err != nil {
+			return nil, err
+		}
+	case strings.TrimSpace(in.Body.SubscriptionID) != "":
 		if p, err = a.subscriptionSwitchPlan(ctx, row, project, by, in); err != nil {
 			return nil, err
 		}
-	} else {
+	default:
 		choice, err := redirectChoice(row, in.Body.ProviderID, in.Body.Model)
 		if err != nil {
 			return nil, err
@@ -81,7 +88,7 @@ func (a *SessionAPI) ChangeModel(ctx context.Context, in *ChangeModelInput) (*Co
 			return nil, err
 		}
 	}
-	if p.subscription == "" && row.ProviderID == p.provider.ID && row.Model == p.cfg.Model {
+	if subscriptionUUID(p) == row.SubscriptionID && row.ProviderID == p.provider.ID && row.Model == p.cfg.Model {
 		return a.detail(ctx, row)
 	}
 	defer a.listingChanged(row.ProjectID)
@@ -114,6 +121,50 @@ func (a *SessionAPI) subscriptionSwitchPlan(ctx context.Context, row sqlc.Sessio
 	choice, err := subscriptionChoice(in.Body.ProviderID, in.Body.Model, in.Body.SubscriptionID, by)
 	if err != nil {
 		return labPlan{}, err
+	}
+	if !slices.Contains(SubscriptionModels, choice.model) {
+		return labPlan{}, huma.Error422UnprocessableEntity("model must be one of " + strings.Join(SubscriptionModels, ", ") + " on a Claude subscription")
+	}
+	return a.checkChoice(ctx, project, row.HarnessKind, choice)
+}
+
+// errNotSubscriptionChanger refuses a model or provider change of a
+// conversation on a subscription by anyone but its owner (IMM-3355).
+func errNotSubscriptionChanger() error {
+	return huma.Error403Forbidden("only the owner of the conversation can change its model: it runs on their Claude subscription")
+}
+
+// subscriptionChangePlan is the plan of changing row, a conversation on its
+// owner's Claude subscription (IMM-3355). Only the owner may (a participant,
+// another user or a project token is 403: the plan is the owner's). Then:
+// model alone is another of the subscription's own models; subscription_id
+// with model is a subscription of the owner's (the same or another one);
+// provider_id with model moves it off the subscription onto a provider, by
+// a create's checks (checkChoice), any kind of provider. The subscription
+// share row is not touched by any of these. A running session is restarted
+// as any Change model restarts it.
+func (a *SessionAPI) subscriptionChangePlan(ctx context.Context, row sqlc.Session, project sqlc.Project, by string, in *ChangeModelInput) (labPlan, error) {
+	if strings.HasPrefix(by, "token:") || by != row.CreatedBy {
+		return labPlan{}, errNotSubscriptionChanger()
+	}
+	provider, model, sub := strings.TrimSpace(in.Body.ProviderID), strings.TrimSpace(in.Body.Model), strings.TrimSpace(in.Body.SubscriptionID)
+	var choice sessionChoice
+	switch {
+	case sub != "":
+		c, err := subscriptionChoice(provider, model, sub, by)
+		if err != nil {
+			return labPlan{}, err
+		}
+		choice = c
+	case provider != "":
+		if model == "" {
+			return labPlan{}, huma.Error422UnprocessableEntity("model is required when provider_id is given")
+		}
+		return a.checkChoice(ctx, project, row.HarnessKind, sessionChoice{provider: provider, model: model})
+	case model == "":
+		return labPlan{}, huma.Error422UnprocessableEntity("provider_id or model is required")
+	default:
+		choice = sessionChoice{subscription: uuidString(row.SubscriptionID), model: model, owner: by}
 	}
 	if !slices.Contains(SubscriptionModels, choice.model) {
 		return labPlan{}, huma.Error422UnprocessableEntity("model must be one of " + strings.Join(SubscriptionModels, ", ") + " on a Claude subscription")
@@ -166,7 +217,7 @@ func (a *SessionAPI) changeModelStored(ctx context.Context, row sqlc.Session, p 
 
 // changeModelRestart is the restart of a running session onto the choice.
 func (a *SessionAPI) changeModelRestart(ctx context.Context, row sqlc.Session, p labPlan, by string, in *ChangeModelInput) (*ConversationOutput, error) {
-	if p.subscription != "" {
+	if p.subscription != "" && !isSubscriptionSession(row) {
 		// The status was read before the checks; a turn that began since must
 		// not be stopped by a switch that is for a session with none.
 		cur, err := a.q.GetSession(ctx, row.ID)
@@ -272,7 +323,7 @@ func (a *SessionAPI) writeModel(ctx context.Context, cur sqlc.Session, p labPlan
 	was := modelLabel(cur.ProviderName, cur.Model)
 	got, err := a.q.ChangeSessionModel(ctx, sqlc.ChangeSessionModelParams{
 		ProviderID: p.provider.ID, ProviderName: p.provider.Name, Model: p.cfg.Model, SubscriptionID: subscriptionUUID(p),
-		ID: cur.ID, Generation: cur.Generation, OldProviderID: cur.ProviderID, OldModel: cur.Model,
+		ID: cur.ID, OldSubscriptionID: cur.SubscriptionID, Generation: cur.Generation, OldProviderID: cur.ProviderID, OldModel: cur.Model,
 		AuditID: auditID, ChangedBy: by, OldLabel: was,
 	})
 	if errors.Is(err, pgx.ErrNoRows) {

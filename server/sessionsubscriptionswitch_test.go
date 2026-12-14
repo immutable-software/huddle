@@ -44,7 +44,7 @@ func idleOnProvider(t *testing.T, rig *convAPIRig) Conversation {
 // their subscription. The row is a subscription session in every respect, the
 // next message relaunches through the subscription plan (mount, no key, only
 // Anthropic's addresses) on the same SDK session (the history), the change is
-// audited and noticed, and it cannot be switched back.
+// audited and noticed.
 func TestSwitchToSubscription(t *testing.T) {
 	t.Parallel()
 	rig, _ := newSubRig(t)
@@ -109,21 +109,15 @@ func TestSwitchToSubscription(t *testing.T) {
 	}
 	rig.waitTurns(t, c.ID, 2)
 
-	// Switching back to a provider stays refused, and a repeat of the switch
-	// (or another subscription) is refused the same way.
+	// A switch "onto a subscription" of a conversation already on one is a
+	// change within it now (IMM-3355), and the way back to a provider is open
+	// to its owner (sessionsubscriptionchange_test.go).
 	rig.endIdle(t, c.ID, 0)
-	for name, body := range map[string]map[string]string{
-		"to a provider":           {"provider_id": rig.provider, "model": "claude-test"},
-		"to a model alone":        {"model": "sonnet"},
-		"to a subscription again": {"subscription_id": subMine, "model": "sonnet"},
-	} {
-		rec := rig.switchBody(t, c.ID, body)
-		if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "keeps its subscription") {
-			t.Errorf("%s = %d %s, want 422", name, rec.Code, rec.Body)
-		}
+	if rec := rig.switchToSubscription(t, c.ID, subMine, "sonnet"); rec.Code != http.StatusOK {
+		t.Errorf("a change within the subscription = %d %s, want 200", rec.Code, rec.Body)
 	}
-	if row := rig.storedRow(c.ID); row.Model != "opus" || !isSubscriptionSession(row) {
-		t.Errorf("a refused change moved the row: %+v", row)
+	if row := rig.storedRow(c.ID); row.Model != "sonnet" || !isSubscriptionSession(row) {
+		t.Errorf("the change within the subscription stored %+v", row)
 	}
 }
 

@@ -290,9 +290,10 @@ an optional `[1m]`), never with `provider_id` (422). Only the owner can choose
 it: another user's id is 404, like an unknown one, and a subscription that is
 not `active` is 409 ("sign in again"). The session row has `subscription_id`
 (migration 000084, `ON DELETE SET NULL`), no `provider_id`, and the provider
-name "Claude subscription". A conversation keeps its subscription and model:
-changing the model, redirecting a message or sending a temperature is refused (a
-session on a provider can be switched onto a subscription once, see IMM-2968 below).
+name "Claude subscription". Its owner can change its model, within the
+subscription or onto a provider (IMM-3355 below); redirecting a queued message or
+sending a temperature is refused (a session on a provider can be switched onto a
+subscription, see IMM-2968 below).
 Sub-agents run on the parent's subscription (a request that names a provider is
 refused).
 
@@ -538,14 +539,13 @@ can still be stopped. The write is fenced in SQL, so no half-written row results
 **Why only an Anthropic provider.** The harness resumes the transcript unchanged and
 Anthropic rejects thinking blocks it did not sign, so a history written through
 Ollama, DeepSeek, an OpenAI-compatible endpoint or LiteLLM may fail its first reply
-on the subscription, and the switch cannot be undone. The session's own history is
+on the subscription. The session's own history is
 not guaranteed to continue even from an Anthropic provider: if the next reply fails,
 start a new session on the subscription. `GET .../providers` serves `anthropic` (a
 bool per provider, not the kind) for the UI.
 
 From then on it is a subscription session in every respect, so participants fall
-under the share gate. Switching back to a provider stays refused (422); that is an
-owner decision to revisit only on request.
+under the share gate. Its owner can move it again (IMM-3355, below).
 
 **Live check.** Not done in IMM-2968 (its tests use fakes). IMM-2960 carries it: the
 owner switches an Anthropic-key session onto their subscription and gets a reply.
@@ -553,8 +553,65 @@ owner switches an Anthropic-key session onto their subscription and gets a reply
 The UI lists the caller's subscriptions (the `subscriptions` of `GET .../providers`)
 after the providers in the change-model menu of `ChangeModel.svelte`, for the owner
 of a session on an Anthropic provider with no turn running only. It asks first and
-says plainly that it cannot be undone and that, if the next reply fails, the way on
-is a new session on the subscription.
+says that, if the next reply fails, the way on is a new session on the subscription.
+
+## Changing the model of a session on a subscription (IMM-3355)
+
+Owner decisions (2026-12-14, on the issue): a session on a Claude subscription can
+change its model, between the subscription's own models and onto **any** provider
+the project allows; the move does not end the subscription share; only the
+session's owner may change it.
+
+`PUT .../conversations/{conversationID}/model`, `SessionAPI.ChangeModel` with
+`subscriptionChangePlan` (`server/sessionmodel.go`), for a row with
+`subscription_id` set:
+
+- **Who.** The session's owner (`created_by`) only. A participant, another user or
+  a project token is 403 "only the owner of the conversation can change its model:
+  it runs on their Claude subscription", before any choice is read. A stranger who
+  cannot reach the session is 404 as before.
+- **Within the subscription.** `{model}` alone is another of the subscription's
+  models; `{subscription_id, model}` names a subscription of the owner's (the same
+  one, or another of theirs). The model must be one of `SubscriptionModels`
+  (422), and the subscription goes through the create's checks (another user's
+  404, not signed in 409, a project restricted to non-Anthropic providers 409).
+- **Onto a provider.** `{provider_id, model}` takes the create's provider checks
+  (`checkChoice`): any kind of provider the project allows, not only Anthropic's.
+  The row's `subscription_id` is cleared and `provider_id` set.
+- **Running vs stored.** The same paths as any Change model (`changeLaunchRestart`,
+  `changeLaunchStored`): a session with a harness here is stopped, written and
+  reopened with `end_reason: restart`; one with none only has the choice stored.
+  Unlike the switch from a provider (IMM-2968), a running session is not refused.
+- **The share.** `session_subscription_shares` is keyed by session id and nothing
+  here touches it. On a provider the share gate does not apply (it reads
+  `subscription_id`), so participants message the session as on any provider. If
+  the owner switches it back onto a subscription (IMM-2968's path, which still
+  requires an Anthropic provider as the source), the share row applies again.
+  The Share and Unshare routes answer 409 while it is on a provider.
+- **Write, audit, notice.** `ChangeSessionModel` now fences on the subscription it
+  read (`old_subscription_id`, `IS NOT DISTINCT FROM`) instead of refusing every
+  subscription row. The audit subject and the `model_changed` notice name each
+  side as `provider_name/model`, so a subscription reads `Claude
+  subscription/sonnet` and a provider `<provider name>/<model>`.
+- **History.** Transcripts live in the project's sessions volume
+  (`CLAUDE_CONFIG_DIR`), keyed by the session id and working directory; the
+  subscription's volume holds only the login (`CLAUDE_SECURESTORAGE_CONFIG_DIR`).
+  So the relaunch on a provider finds the same transcript (`chooseSession` in
+  `harnesses/claude/src/session.ts` reads only the id and cwd). The server test
+  pins the same `HUDDLE_SESSION_ID`, the new model and no subscription mount on
+  the relaunch, with the fake launcher. **Unverified (needs a live model call):**
+  whether a non-Anthropic provider accepts a transcript Anthropic wrote (signed
+  thinking blocks, for example). If it refuses, the next turn fails with its
+  error and the owner can move the session back.
+- **UI.** `ChangeModel.svelte` shows the model link on a subscription session to
+  its owner only; its menu lists the subscription's models (the current one
+  ticked, shown even when the choices no longer list the subscription), then the
+  project's provider and model pairs. A change within the subscription applies at
+  once (it asks first only while a turn runs); a move onto a provider shows the
+  history note. Redirecting a queued message of a subscription session stays
+  refused (422): the conversation's model is changed instead.
+- **Tests.** `server/sessionsubscriptionchange_test.go`, `db/session_model_test.go`
+  (Postgres, CI only) and `ui/src/lib/components/sessions/changeModel.subscription.test.ts`.
 
 ## Known limits
 

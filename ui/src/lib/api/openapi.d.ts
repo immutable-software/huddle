@@ -6570,7 +6570,7 @@ export interface components {
             provider_id?: string;
             /**
              * Format: uuid
-             * @description Switch the conversation onto one of your own Claude subscriptions (IMM-2968), with model and no provider_id. Only the conversation's owner, only while it is idle (409 otherwise), only an active subscription of theirs (404 for another's, 409 when it is not signed in), and 409 when the project only allows providers that are not Anthropic's. The conversation keeps its history and is a conversation on a subscription from then on: it cannot be switched back to a provider.
+             * @description Run the conversation on one of your own Claude subscriptions, with model and no provider_id. From a provider (IMM-2968): only the conversation's owner, only while it is idle (409 otherwise), only from an Anthropic provider. On a subscription already (IMM-3355): another of the subscription's models, or another subscription of the owner's, with Change model's restart. Always an active subscription of the caller's (404 for another's, 409 when it is not signed in), and 409 when the project only allows providers that are not Anthropic's. A conversation on a subscription can also move to a provider (provider_id and model) or to another of its subscription's models (model alone); only its owner may change it (403).
              */
             subscription_id?: string;
         };
@@ -10257,7 +10257,7 @@ export interface components {
             provider_id?: string;
             /**
              * Format: uuid
-             * @description Switch the conversation onto one of your own Claude subscriptions (IMM-2968), with model and no provider_id. Only the conversation's owner, only while it is idle (409 otherwise), only an active subscription of theirs (404 for another's, 409 when it is not signed in), and 409 when the project only allows providers that are not Anthropic's. The conversation keeps its history and is a conversation on a subscription from then on: it cannot be switched back to a provider.
+             * @description Run the conversation on one of your own Claude subscriptions, with model and no provider_id. From a provider (IMM-2968): only the conversation's owner, only while it is idle (409 otherwise), only from an Anthropic provider. On a subscription already (IMM-3355): another of the subscription's models, or another subscription of the owner's, with Change model's restart. Always an active subscription of the caller's (404 for another's, 409 when it is not signed in), and 409 when the project only allows providers that are not Anthropic's. A conversation on a subscription can also move to a provider (provider_id and model) or to another of its subscription's models (model alone); only its owner may change it (403).
              */
             subscription_id?: string;
         };

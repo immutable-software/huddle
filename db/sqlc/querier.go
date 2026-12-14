@@ -110,10 +110,11 @@ type Querier interface {
 	// again to say how. updated_at is left alone: a model change is not
 	// activity and does not reorder the lists. The audit subject is
 	// `session <id>: <old> to <new>`, both as provider/model.
-	// subscription_id (IMM-2968) is set only by the switch of a session on a
-	// provider onto its owner's Claude subscription (provider_id is then NULL):
-	// NULL for a change between providers. Only a session with no subscription
-	// is touched, so a session on one never changes here.
+	// subscription_id is the session's new subscription (IMM-2968, IMM-3355):
+	// set, with provider_id NULL, for a session onto or within its owner's Claude
+	// subscription; NULL for a session onto a provider, which takes a session off
+	// its subscription (its session_subscription_shares row is left alone, so the
+	// share applies again if it returns). Fenced on the subscription read too.
 	ChangeSessionModel(ctx context.Context, arg ChangeSessionModelParams) (ChangeSessionModelRow, error)
 	// Records that a webhook delivery was applied for one project and pull request
 	// (IMM-2954). 0 rows: it was applied before, so the caller changes nothing.

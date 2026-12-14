@@ -227,33 +227,34 @@ WITH up AS (
         model = $3,
         subscription_id = $4
     WHERE s.id = $5
-      AND s.subscription_id IS NULL
-      AND s.generation = $6
+      AND s.subscription_id IS NOT DISTINCT FROM $6::uuid
+      AND s.generation = $7
       AND s.status IN ('idle', 'interrupted', 'stopped')
-      AND s.provider_id IS NOT DISTINCT FROM $7::uuid
-      AND s.model = $8
+      AND s.provider_id IS NOT DISTINCT FROM $8::uuid
+      AND s.model = $9
     RETURNING s.id, project_id, created_by, title, harness_kind, provider_id, provider_name, model, status, summary, created_at, updated_at, generation, single_reply, unattended, idempotency_key, request_hash, image_id, image_reference, parent_session_id, parent_tool_call_id, depth, subscription_id
 ), audit AS (
     INSERT INTO project_audit_events (id, project_id, actor, kind, action, subject)
-    SELECT $9::uuid, up.project_id, $10::text, 'session_model', 'set',
-           left('session ' || up.id::text || ': ' || $11::text || ' to ' || up.provider_name || '/' || up.model, 200)
+    SELECT $10::uuid, up.project_id, $11::text, 'session_model', 'set',
+           left('session ' || up.id::text || ': ' || $12::text || ' to ' || up.provider_name || '/' || up.model, 200)
     FROM up
 )
 SELECT up.id, up.project_id, up.created_by, up.title, up.harness_kind, up.provider_id, up.provider_name, up.model, up.status, up.summary, up.created_at, up.updated_at, up.generation, up.single_reply, up.unattended, up.idempotency_key, up.request_hash, up.image_id, up.image_reference, up.parent_session_id, up.parent_tool_call_id, up.depth, up.subscription_id FROM up
 `
 
 type ChangeSessionModelParams struct {
-	ProviderID     pgtype.UUID
-	ProviderName   string
-	Model          string
-	SubscriptionID pgtype.UUID
-	ID             pgtype.UUID
-	Generation     int64
-	OldProviderID  pgtype.UUID
-	OldModel       string
-	AuditID        pgtype.UUID
-	ChangedBy      string
-	OldLabel       string
+	ProviderID        pgtype.UUID
+	ProviderName      string
+	Model             string
+	SubscriptionID    pgtype.UUID
+	ID                pgtype.UUID
+	OldSubscriptionID pgtype.UUID
+	Generation        int64
+	OldProviderID     pgtype.UUID
+	OldModel          string
+	AuditID           pgtype.UUID
+	ChangedBy         string
+	OldLabel          string
 }
 
 type ChangeSessionModelRow struct {
@@ -291,10 +292,11 @@ type ChangeSessionModelRow struct {
 // again to say how. updated_at is left alone: a model change is not
 // activity and does not reorder the lists. The audit subject is
 // `session <id>: <old> to <new>`, both as provider/model.
-// subscription_id (IMM-2968) is set only by the switch of a session on a
-// provider onto its owner's Claude subscription (provider_id is then NULL):
-// NULL for a change between providers. Only a session with no subscription
-// is touched, so a session on one never changes here.
+// subscription_id is the session's new subscription (IMM-2968, IMM-3355):
+// set, with provider_id NULL, for a session onto or within its owner's Claude
+// subscription; NULL for a session onto a provider, which takes a session off
+// its subscription (its session_subscription_shares row is left alone, so the
+// share applies again if it returns). Fenced on the subscription read too.
 func (q *Queries) ChangeSessionModel(ctx context.Context, arg ChangeSessionModelParams) (ChangeSessionModelRow, error) {
 	row := q.db.QueryRow(ctx, changeSessionModel,
 		arg.ProviderID,
@@ -302,6 +304,7 @@ func (q *Queries) ChangeSessionModel(ctx context.Context, arg ChangeSessionModel
 		arg.Model,
 		arg.SubscriptionID,
 		arg.ID,
+		arg.OldSubscriptionID,
 		arg.Generation,
 		arg.OldProviderID,
 		arg.OldModel,

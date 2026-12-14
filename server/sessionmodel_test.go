@@ -24,7 +24,7 @@ func (m *memConvDB) ChangeSessionModel(_ context.Context, a sqlc.ChangeSessionMo
 	defer m.mu.Unlock()
 	c, ok := m.convs[a.ID]
 	switch {
-	case !ok, c.Generation != a.Generation, c.ProviderID != a.OldProviderID, c.Model != a.OldModel, c.SubscriptionID.Valid:
+	case !ok, c.Generation != a.Generation, c.ProviderID != a.OldProviderID, c.Model != a.OldModel, c.SubscriptionID != a.OldSubscriptionID:
 		return sqlc.ChangeSessionModelRow{}, pgx.ErrNoRows
 	case c.Status != SessionIdle && c.Status != SessionInterrupted && c.Status != SessionStopped:
 		return sqlc.ChangeSessionModelRow{}, pgx.ErrNoRows

@@ -1314,10 +1314,11 @@ SELECT GREATEST(
 -- again to say how. updated_at is left alone: a model change is not
 -- activity and does not reorder the lists. The audit subject is
 -- `session <id>: <old> to <new>`, both as provider/model.
--- subscription_id (IMM-2968) is set only by the switch of a session on a
--- provider onto its owner's Claude subscription (provider_id is then NULL):
--- NULL for a change between providers. Only a session with no subscription
--- is touched, so a session on one never changes here.
+-- subscription_id is the session's new subscription (IMM-2968, IMM-3355):
+-- set, with provider_id NULL, for a session onto or within its owner's Claude
+-- subscription; NULL for a session onto a provider, which takes a session off
+-- its subscription (its session_subscription_shares row is left alone, so the
+-- share applies again if it returns). Fenced on the subscription read too.
 WITH up AS (
     UPDATE sessions AS s
     SET provider_id = sqlc.arg(provider_id),
@@ -1325,7 +1326,7 @@ WITH up AS (
         model = sqlc.arg(model),
         subscription_id = sqlc.narg(subscription_id)
     WHERE s.id = sqlc.arg(id)
-      AND s.subscription_id IS NULL
+      AND s.subscription_id IS NOT DISTINCT FROM sqlc.narg(old_subscription_id)::uuid
       AND s.generation = sqlc.arg(generation)
       AND s.status IN ('idle', 'interrupted', 'stopped')
       AND s.provider_id IS NOT DISTINCT FROM sqlc.narg(old_provider_id)::uuid
