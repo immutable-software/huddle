@@ -45,8 +45,8 @@ func TestWoodpeckerPipeline(t *testing.T) {
 		"name: test-server-2",
 		"sh scripts/ci-go-shard.sh ./db 1 2 -timeout 20m -parallel 8",
 		"sh scripts/ci-go-shard.sh ./db 2 2 -timeout 20m -parallel 8",
-		"sh scripts/ci-go-shard.sh ./server 1 2 -timeout 20m -parallel 8",
-		"sh scripts/ci-go-shard.sh ./server 2 2 -timeout 20m -parallel 8",
+		"sh scripts/ci-go-shard.sh ./server 1 2 -timeout 20m -parallel 4",
+		"sh scripts/ci-go-shard.sh ./server 2 2 -timeout 20m -parallel 4",
 		"name: test-race",
 		"go test -race -count=1 -timeout 300s -run 'TestEnforcerConcurrentUse|TestUnbindPeersAtOnce' ./db",
 		"go test -timeout 20m $(go list ./... | grep -v -e '/db$' -e '/server$')",
@@ -1135,7 +1135,11 @@ func TestGoTestStepsSplitThePackages(t *testing.T) {
 	// pinned by TestCIGoShardScript to cover every test exactly once).
 	for _, pkg := range []string{"db", "server"} {
 		for i := 1; i <= 2; i++ {
-			pkgCommand(fmt.Sprintf("test-%s-%d", pkg, i), fmt.Sprintf("sh scripts/ci-go-shard.sh ./%s %d 2 -timeout 20m -parallel 8", pkg, i))
+			parallel := 8
+			if pkg == "server" {
+				parallel = 4
+			}
+			pkgCommand(fmt.Sprintf("test-%s-%d", pkg, i), fmt.Sprintf("sh scripts/ci-go-shard.sh ./%s %d 2 -timeout 20m -parallel %d", pkg, i, parallel))
 		}
 	}
 	rest := "go test -timeout 20m $(go list ./... | grep -v -e '/db$' -e '/server$')"
