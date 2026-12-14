@@ -1,14 +1,16 @@
 #!/bin/sh
 # ci-changes.sh decides which pull request jobs a change needs (IMM-3341).
 # The first job in .github/workflows/pr.yml runs it; every other job has
-# `needs: changes` and runs only when its group is true. A job skipped by its
-# `if:` reports as skipped, which GitHub counts as passing for a required
-# check, so this never blocks a merge the way a workflow-level `paths:` would.
+# `needs: changes`, always starts, and runs its steps only when its group is
+# not false, so an unaffected job concludes Success in seconds (IMM-3345).
+# The Woodpecker check steps on a push to main ask it the same question
+# through scripts/ci-unchanged.sh and exit 0 early.
 #
 # Usage: sh scripts/ci-changes.sh [base [head]]
 #   The changed files are `git diff --name-status --no-renames base head`
 #   (default HEAD^1 HEAD: on a pull_request run HEAD is the merge commit and
-#   HEAD^1 is the base branch it merges into).
+#   HEAD^1 is the base branch it merges into). A base given but empty (a
+#   push with no previous commit) selects every group.
 #
 # Output: one `group=true|false` line per group, for $GITHUB_OUTPUT:
 #   server   test-server-1, test-server-2
@@ -21,8 +23,10 @@
 #
 # Every group is true when:
 #   - the event is not a pull request (workflow_dispatch, a push to main);
-#   - the PR changes .github/workflows/ or a scripts/ci-* file;
-#   - the changed files cannot be listed, or `go list` fails.
+#   - the change touches .github/workflows/, .woodpecker.yml or a
+#     scripts/ci-* file;
+#   - the base is given but empty, the changed files cannot be listed (an
+#     unknown or unreachable commit), or `go list` fails.
 #
 # The Go test groups are not a hard-coded list of directories. server, db and
 # test each take the local packages in `go list -deps -test` of the packages
@@ -37,7 +41,11 @@
 #
 # Environment:
 #   CI_CHANGES_EVENT     the GitHub event name; anything but pull_request
-#                        selects every group (unset: pull_request)
+#                        selects every group (unset: pull_request, which is
+#                        also what a Woodpecker push range uses)
+#   CI_CHANGES_GROUPS    the groups to decide, space separated (unset: all).
+#                        A Go group needs `go`; the others need only git, so
+#                        the node steps can ask for ui or harness.
 #   CI_CHANGES_FILES     read the changed files from this file instead of
 #                        git: `<status><TAB><path>` lines as git prints them,
 #                        or a bare path (status M)
@@ -46,7 +54,14 @@
 #                        test)
 set -euf
 
-GROUPS="server db lint test ui harness chart"
+ALL_GROUPS="server db lint test ui harness chart"
+GROUPS=${CI_CHANGES_GROUPS:-$ALL_GROUPS}
+for g in $GROUPS; do
+  case " $ALL_GROUPS " in
+    *" $g "*) ;;
+    *) echo "ci-changes: unknown group $g" >&2; exit 2 ;;
+  esac
+done
 
 # Fixed inputs per group, one entry per word:
 #   dir/      any file under the directory
@@ -110,7 +125,7 @@ emit_all() {
 # runs_all succeeds for a path whose change runs every job.
 runs_all() {
   case $1 in
-    .github/workflows/* | scripts/ci-*) return 0 ;;
+    .github/workflows/* | .woodpecker.yml | scripts/ci-*) return 0 ;;
   esac
   return 1
 }
@@ -126,9 +141,13 @@ tab=$(printf '\t')
 if [ -n "${CI_CHANGES_FILES:-}" ]; then
   cp "$CI_CHANGES_FILES" "$work/raw"
 else
+  if [ $# -ge 1 ] && [ -z "$1" ]; then
+    emit_all "no base commit"
+  fi
   base=${1:-HEAD^1}
   head=${2:-HEAD}
-  if ! git diff --name-status --no-renames "$base" "$head" >"$work/raw" 2>"$work/err"; then
+  # safe.directory: a CI workspace cloned by another user is still ours.
+  if ! git -c safe.directory='*' diff --name-status --no-renames "$base" "$head" >"$work/raw" 2>"$work/err"; then
     cat "$work/err" >&2
     emit_all "cannot diff $base..$head"
   fi
@@ -152,7 +171,8 @@ fi
 # golist <out> <packages...> writes the local package directories of the
 # packages and their test dependencies (`dir:<path>`) and their embedded
 # files (exact paths), relative to the module root.
-root=$(go list -m -f '{{.Dir}}' 2>/dev/null) || emit_all "go list -m failed"
+wants() { case " $GROUPS " in *" $1 "*) return 0 ;; esac; return 1; }
+
 golist() {
   out=$1
   shift
@@ -171,12 +191,18 @@ golist() {
   done >"$out"
 }
 
-golist "$work/server.deps" ./server
-golist "$work/db.deps" ./db
-pkgs=$(go list ./... | grep -v -e '/db$' -e '/server$') || emit_all "go list ./... failed"
-# shellcheck disable=SC2086 # one argument per package
-golist "$work/test.deps" $pkgs
+if wants server || wants db || wants test; then
+  root=$(go list -m -f '{{.Dir}}' 2>/dev/null) || emit_all "go list -m failed"
+fi
+if wants server; then golist "$work/server.deps" ./server; fi
+if wants db; then golist "$work/db.deps" ./db; fi
+if wants test; then
+  pkgs=$(go list ./... | grep -v -e '/db$' -e '/server$') || emit_all "go list ./... failed"
+  # shellcheck disable=SC2086 # one argument per package
+  golist "$work/test.deps" $pkgs
+fi
 
+touch "$work/server.deps" "$work/db.deps" "$work/test.deps"
 { printf '%s\n' $SERVER_FIXED; cat "$work/server.deps"; } >"$work/server"
 { printf '%s\n' $DB_FIXED; cat "$work/db.deps"; } >"$work/db"
 { printf '%s\n' $TEST_FIXED; cat "$work/test.deps"; } >"$work/test"

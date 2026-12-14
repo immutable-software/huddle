@@ -26,6 +26,8 @@ type prWorkflow struct {
 		Outputs map[string]string `yaml:"outputs"`
 		Steps   []struct {
 			ID   string            `yaml:"id"`
+			Name string            `yaml:"name"`
+			If   string            `yaml:"if"`
 			Uses string            `yaml:"uses"`
 			Run  string            `yaml:"run"`
 			With map[string]any    `yaml:"with"`
@@ -227,12 +229,14 @@ var prJobGroups = map[string]string{
 	"chart-install":  "chart",
 }
 
-// TestPRWorkflowChanges pins how the jobs skip what a PR did not change
-// (IMM-3341): a changes job runs scripts/ci-changes.sh and outputs every
-// group; every other job needs it and runs unless its group is false, so a
-// failed changes job runs the job rather than skipping it. There is no
-// workflow-level paths: filter, since a required check that never starts
-// blocks the merge.
+// TestPRWorkflowChanges pins how the jobs pass quickly on what a PR did not
+// change (IMM-3341, IMM-3345): a changes job runs scripts/ci-changes.sh and
+// outputs every group; every other job needs it and always starts, its first
+// step (Unaffected) runs only when its group is false, and every other step,
+// checkout and setup included, only when it is not. An unaffected job so
+// concludes Success in seconds rather than showing as skipped, and a failed
+// changes job (empty outputs) runs every step. There is no workflow-level
+// paths: filter, since a required check that never starts blocks the merge.
 func TestPRWorkflowChanges(t *testing.T) {
 	w, raw := loadPRWorkflow(t)
 	if regexp.MustCompile(`(?m)^\s*paths(-ignore)?:`).MatchString(raw) {
@@ -269,9 +273,21 @@ func TestPRWorkflowChanges(t *testing.T) {
 		if j.Needs != "changes" {
 			t.Errorf("job %s: needs = %v, want changes", job, j.Needs)
 		}
-		want := "(" + prJobCondition + ") && !cancelled() && needs.changes.outputs." + g + " != 'false'"
-		if strings.TrimSpace(j.If) != want {
-			t.Errorf("job %s: if = %q, want %q", job, j.If, want)
+		if want := "(" + prJobCondition + ") && !cancelled()"; strings.TrimSpace(j.If) != want {
+			t.Errorf("job %s: if = %q, want %q (gate the steps on the group, not the job)", job, j.If, want)
+		}
+		if len(j.Steps) < 2 {
+			t.Errorf("job %s has %d steps, want Unaffected and the real ones", job, len(j.Steps))
+			continue
+		}
+		first := j.Steps[0]
+		if want := "needs.changes.outputs." + g + " == 'false'"; first.Name != "Unaffected" || strings.TrimSpace(first.If) != want || first.Uses != "" {
+			t.Errorf("job %s: first step = %q if %q, want a run step Unaffected if %q", job, first.Name, first.If, want)
+		}
+		for i, s := range j.Steps[1:] {
+			if want := "needs.changes.outputs." + g + " != 'false'"; strings.TrimSpace(s.If) != want {
+				t.Errorf("job %s step %d (%s%s): if = %q, want %q", job, i+1, s.Name, s.Uses, s.If, want)
+			}
 		}
 	}
 	for name := range w.Jobs {

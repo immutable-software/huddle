@@ -54,6 +54,7 @@ func checkAppManifestsCarryThePlaceholder(t *testing.T, e deployEnv) {
 func TestUIStep(t *testing.T) {
 	head := []string{
 		"sh scripts/ci-cache-guard.sh",
+		"if sh scripts/ci-unchanged.sh ui; then exit 0; fi",
 		"mkdir -p /tmp/ui-work && cp -a ui proto agentdocs /tmp/ui-work/ && cd /tmp/ui-work/ui",
 		"corepack enable",
 		"pnpm install --frozen-lockfile",

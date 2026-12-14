@@ -7,7 +7,8 @@
 # properties: pull_request only (never the _target variant), read-only token, no
 # secrets, every action pinned to a commit SHA, and every job gated so the
 # private repo spends no Actions minutes before publish. TestPRWorkflowChanges
-# pins the changes job and which group each job runs on (IMM-3341).
+# pins the changes job and which group each job's steps run on (IMM-3341,
+# IMM-3345).
 name: pr
 
 on:
@@ -24,12 +25,14 @@ concurrency:
 jobs:
 
   # IMM-3341: the groups of jobs this change needs (scripts/ci-changes.sh
-  # says what selects each). Every other job needs this one and runs unless
-  # its group is false; a job its if: skips reports as skipped, which counts
-  # as passing for a required check. A failed or missing result runs the job
-  # (!cancelled() and != 'false'), so a broken changes job never skips tests.
-  # The PR's files are the diff of the merge commit against its first parent;
-  # workflow_dispatch selects everything.
+  # says what selects each). Every other job needs this one and always
+  # starts (IMM-3345): its first step, Unaffected, runs only when its group
+  # is false, and every other step, checkout and setup included, only when
+  # it is not, so an unaffected job finishes green in seconds instead of
+  # showing as skipped. A failed or missing result runs every step
+  # (!cancelled() on the job and != 'false' on the steps), so a broken
+  # changes job never skips tests. The PR's files are the diff of the merge
+  # commit against its first parent; workflow_dispatch selects everything.
   changes:
     name: changes
     if: github.event.repository.private == false || github.event_name == 'workflow_dispatch'
@@ -60,7 +63,7 @@ jobs:
   test-db-1:
     name: test-db-1
     needs: changes
-    if: (github.event.repository.private == false || github.event_name == 'workflow_dispatch') && !cancelled() && needs.changes.outputs.db != 'false'
+    if: (github.event.repository.private == false || github.event_name == 'workflow_dispatch') && !cancelled()
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -68,21 +71,28 @@ jobs:
       HUDDLE_TEST_REDIS_ADDR: 127.0.0.1:6379
       HUDDLE_TEST_REDIS_PASSWORD: huddle-ci-throwaway
     steps:
+      - name: Unaffected
+        if: needs.changes.outputs.db == 'false'
+        run: echo "No change in this pull request touches the db group (scripts/ci-changes.sh); nothing to run."
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        if: needs.changes.outputs.db != 'false'
         with:
           persist-credentials: false
       - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v5.5.0
+        if: needs.changes.outputs.db != 'false'
         with:
           go-version-file: go.mod
       - name: Start test services
+        if: needs.changes.outputs.db != 'false'
         run: sh scripts/ci-actions-services.sh
       - name: Run
+        if: needs.changes.outputs.db != 'false'
         run: sh scripts/ci-go-shard.sh ./db 1 2 -timeout 20m -parallel 8
 
   test-db-2:
     name: test-db-2
     needs: changes
-    if: (github.event.repository.private == false || github.event_name == 'workflow_dispatch') && !cancelled() && needs.changes.outputs.db != 'false'
+    if: (github.event.repository.private == false || github.event_name == 'workflow_dispatch') && !cancelled()
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -90,21 +100,28 @@ jobs:
       HUDDLE_TEST_REDIS_ADDR: 127.0.0.1:6379
       HUDDLE_TEST_REDIS_PASSWORD: huddle-ci-throwaway
     steps:
+      - name: Unaffected
+        if: needs.changes.outputs.db == 'false'
+        run: echo "No change in this pull request touches the db group (scripts/ci-changes.sh); nothing to run."
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        if: needs.changes.outputs.db != 'false'
         with:
           persist-credentials: false
       - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v5.5.0
+        if: needs.changes.outputs.db != 'false'
         with:
           go-version-file: go.mod
       - name: Start test services
+        if: needs.changes.outputs.db != 'false'
         run: sh scripts/ci-actions-services.sh
       - name: Run
+        if: needs.changes.outputs.db != 'false'
         run: sh scripts/ci-go-shard.sh ./db 2 2 -timeout 20m -parallel 8
 
   test-server-1:
     name: test-server-1
     needs: changes
-    if: (github.event.repository.private == false || github.event_name == 'workflow_dispatch') && !cancelled() && needs.changes.outputs.server != 'false'
+    if: (github.event.repository.private == false || github.event_name == 'workflow_dispatch') && !cancelled()
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -112,21 +129,28 @@ jobs:
       HUDDLE_TEST_REDIS_ADDR: 127.0.0.1:6379
       HUDDLE_TEST_REDIS_PASSWORD: huddle-ci-throwaway
     steps:
+      - name: Unaffected
+        if: needs.changes.outputs.server == 'false'
+        run: echo "No change in this pull request touches the server group (scripts/ci-changes.sh); nothing to run."
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        if: needs.changes.outputs.server != 'false'
         with:
           persist-credentials: false
       - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v5.5.0
+        if: needs.changes.outputs.server != 'false'
         with:
           go-version-file: go.mod
       - name: Start test services
+        if: needs.changes.outputs.server != 'false'
         run: sh scripts/ci-actions-services.sh
       - name: Run
+        if: needs.changes.outputs.server != 'false'
         run: sh scripts/ci-go-shard.sh ./server 1 2 -timeout 20m -parallel 8
 
   test-server-2:
     name: test-server-2
     needs: changes
-    if: (github.event.repository.private == false || github.event_name == 'workflow_dispatch') && !cancelled() && needs.changes.outputs.server != 'false'
+    if: (github.event.repository.private == false || github.event_name == 'workflow_dispatch') && !cancelled()
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -134,21 +158,28 @@ jobs:
       HUDDLE_TEST_REDIS_ADDR: 127.0.0.1:6379
       HUDDLE_TEST_REDIS_PASSWORD: huddle-ci-throwaway
     steps:
+      - name: Unaffected
+        if: needs.changes.outputs.server == 'false'
+        run: echo "No change in this pull request touches the server group (scripts/ci-changes.sh); nothing to run."
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        if: needs.changes.outputs.server != 'false'
         with:
           persist-credentials: false
       - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v5.5.0
+        if: needs.changes.outputs.server != 'false'
         with:
           go-version-file: go.mod
       - name: Start test services
+        if: needs.changes.outputs.server != 'false'
         run: sh scripts/ci-actions-services.sh
       - name: Run
+        if: needs.changes.outputs.server != 'false'
         run: sh scripts/ci-go-shard.sh ./server 2 2 -timeout 20m -parallel 8
 
   test:
     name: test
     needs: changes
-    if: (github.event.repository.private == false || github.event_name == 'workflow_dispatch') && !cancelled() && needs.changes.outputs.test != 'false'
+    if: (github.event.repository.private == false || github.event_name == 'workflow_dispatch') && !cancelled()
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -156,24 +187,32 @@ jobs:
       HUDDLE_TEST_REDIS_ADDR: 127.0.0.1:6379
       HUDDLE_TEST_REDIS_PASSWORD: huddle-ci-throwaway
     steps:
+      - name: Unaffected
+        if: needs.changes.outputs.test == 'false'
+        run: echo "No change in this pull request touches the test group (scripts/ci-changes.sh); nothing to run."
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        if: needs.changes.outputs.test != 'false'
         with:
           persist-credentials: false
       - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v5.5.0
+        if: needs.changes.outputs.test != 'false'
         with:
           go-version-file: go.mod
       - uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4 # v4.3.1
+        if: needs.changes.outputs.test != 'false'
         with:
           version: v3.20.0
       - name: Start test services
+        if: needs.changes.outputs.test != 'false'
         run: sh scripts/ci-actions-services.sh
       - name: Run
+        if: needs.changes.outputs.test != 'false'
         run: go test -timeout 20m $(go list ./... | grep -v -e '/db$' -e '/server$')
 
   test-race:
     name: test-race
     needs: changes
-    if: (github.event.repository.private == false || github.event_name == 'workflow_dispatch') && !cancelled() && needs.changes.outputs.db != 'false'
+    if: (github.event.repository.private == false || github.event_name == 'workflow_dispatch') && !cancelled()
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -181,31 +220,44 @@ jobs:
       HUDDLE_TEST_REDIS_ADDR: 127.0.0.1:6379
       HUDDLE_TEST_REDIS_PASSWORD: huddle-ci-throwaway
     steps:
+      - name: Unaffected
+        if: needs.changes.outputs.db == 'false'
+        run: echo "No change in this pull request touches the db group (scripts/ci-changes.sh); nothing to run."
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        if: needs.changes.outputs.db != 'false'
         with:
           persist-credentials: false
       - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v5.5.0
+        if: needs.changes.outputs.db != 'false'
         with:
           go-version-file: go.mod
       - name: Start test services
+        if: needs.changes.outputs.db != 'false'
         run: sh scripts/ci-actions-services.sh
       - name: Run
+        if: needs.changes.outputs.db != 'false'
         run: go test -race -count=1 -timeout 300s -run 'TestEnforcerConcurrentUse|TestUnbindPeersAtOnce' ./db
 
   lint:
     name: lint
     needs: changes
-    if: (github.event.repository.private == false || github.event_name == 'workflow_dispatch') && !cancelled() && needs.changes.outputs.lint != 'false'
+    if: (github.event.repository.private == false || github.event_name == 'workflow_dispatch') && !cancelled()
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
+      - name: Unaffected
+        if: needs.changes.outputs.lint == 'false'
+        run: echo "No change in this pull request touches the lint group (scripts/ci-changes.sh); nothing to run."
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        if: needs.changes.outputs.lint != 'false'
         with:
           persist-credentials: false
       - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v5.5.0
+        if: needs.changes.outputs.lint != 'false'
         with:
           go-version-file: go.mod
       - name: Run
+        if: needs.changes.outputs.lint != 'false'
         run: |
           test -z "$(gofmt -l .)"
           go vet ./...
@@ -213,17 +265,23 @@ jobs:
   sqlc-drift:
     name: sqlc-drift
     needs: changes
-    if: (github.event.repository.private == false || github.event_name == 'workflow_dispatch') && !cancelled() && needs.changes.outputs.lint != 'false'
+    if: (github.event.repository.private == false || github.event_name == 'workflow_dispatch') && !cancelled()
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
+      - name: Unaffected
+        if: needs.changes.outputs.lint == 'false'
+        run: echo "No change in this pull request touches the lint group (scripts/ci-changes.sh); nothing to run."
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        if: needs.changes.outputs.lint != 'false'
         with:
           persist-credentials: false
       - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v5.5.0
+        if: needs.changes.outputs.lint != 'false'
         with:
           go-version-file: go.mod
       - name: Run
+        if: needs.changes.outputs.lint != 'false'
         env:
           CI_TOOLS_DIR: ${{ runner.temp }}/ci-tools
         run: |
@@ -239,17 +297,23 @@ jobs:
   ui-test-1:
     name: ui-test-1
     needs: changes
-    if: (github.event.repository.private == false || github.event_name == 'workflow_dispatch') && !cancelled() && needs.changes.outputs.ui != 'false'
+    if: (github.event.repository.private == false || github.event_name == 'workflow_dispatch') && !cancelled()
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
+      - name: Unaffected
+        if: needs.changes.outputs.ui == 'false'
+        run: echo "No change in this pull request touches the ui group (scripts/ci-changes.sh); nothing to run."
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        if: needs.changes.outputs.ui != 'false'
         with:
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        if: needs.changes.outputs.ui != 'false'
         with:
           node-version: 22.23.4
       - name: Run
+        if: needs.changes.outputs.ui != 'false'
         env:
           COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
         run: |
@@ -261,17 +325,23 @@ jobs:
   ui-test-2:
     name: ui-test-2
     needs: changes
-    if: (github.event.repository.private == false || github.event_name == 'workflow_dispatch') && !cancelled() && needs.changes.outputs.ui != 'false'
+    if: (github.event.repository.private == false || github.event_name == 'workflow_dispatch') && !cancelled()
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
+      - name: Unaffected
+        if: needs.changes.outputs.ui == 'false'
+        run: echo "No change in this pull request touches the ui group (scripts/ci-changes.sh); nothing to run."
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        if: needs.changes.outputs.ui != 'false'
         with:
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        if: needs.changes.outputs.ui != 'false'
         with:
           node-version: 22.23.4
       - name: Run
+        if: needs.changes.outputs.ui != 'false'
         env:
           COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
         run: |
@@ -283,17 +353,23 @@ jobs:
   ui-check:
     name: ui-check
     needs: changes
-    if: (github.event.repository.private == false || github.event_name == 'workflow_dispatch') && !cancelled() && needs.changes.outputs.ui != 'false'
+    if: (github.event.repository.private == false || github.event_name == 'workflow_dispatch') && !cancelled()
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
+      - name: Unaffected
+        if: needs.changes.outputs.ui == 'false'
+        run: echo "No change in this pull request touches the ui group (scripts/ci-changes.sh); nothing to run."
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        if: needs.changes.outputs.ui != 'false'
         with:
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        if: needs.changes.outputs.ui != 'false'
         with:
           node-version: 22.23.4
       - name: Run
+        if: needs.changes.outputs.ui != 'false'
         env:
           COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
         run: |
@@ -307,17 +383,23 @@ jobs:
   harness-claude:
     name: harness-claude
     needs: changes
-    if: (github.event.repository.private == false || github.event_name == 'workflow_dispatch') && !cancelled() && needs.changes.outputs.harness != 'false'
+    if: (github.event.repository.private == false || github.event_name == 'workflow_dispatch') && !cancelled()
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
+      - name: Unaffected
+        if: needs.changes.outputs.harness == 'false'
+        run: echo "No change in this pull request touches the harness group (scripts/ci-changes.sh); nothing to run."
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        if: needs.changes.outputs.harness != 'false'
         with:
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        if: needs.changes.outputs.harness != 'false'
         with:
           node-version: 22.23.4
       - name: Run
+        if: needs.changes.outputs.harness != 'false'
         working-directory: harnesses/claude
         env:
           COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
@@ -338,19 +420,26 @@ jobs:
   chart-install:
     name: chart-install
     needs: changes
-    if: (github.event.repository.private == false || github.event_name == 'workflow_dispatch') && !cancelled() && needs.changes.outputs.chart != 'false'
+    if: (github.event.repository.private == false || github.event_name == 'workflow_dispatch') && !cancelled()
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
+      - name: Unaffected
+        if: needs.changes.outputs.chart == 'false'
+        run: echo "No change in this pull request touches the chart group (scripts/ci-changes.sh); nothing to run."
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        if: needs.changes.outputs.chart != 'false'
         with:
           persist-credentials: false
       - uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4 # v4.3.1
+        if: needs.changes.outputs.chart != 'false'
         with:
           version: v3.20.0
       - uses: helm/kind-action@a1b0e391336a6ee6713a0583f8c6240d70863de3 # v1.12.0
+        if: needs.changes.outputs.chart != 'false'
         with:
           node_image: ghcr.io/andrewmyhre/ci-mirror/kindest-node:v1.33.1@sha256:050072256b9a903bd914c0b2866828150cb229cea0efe5892e2b644d5dd3b34f
           cluster_name: chart-install
       - name: Install both charts
+        if: needs.changes.outputs.chart != 'false'
         run: sh scripts/ci-kind-install.sh
