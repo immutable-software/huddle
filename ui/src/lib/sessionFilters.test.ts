@@ -19,7 +19,7 @@ const ids = (f: ListFilters) => filterRows(rows, f, NOW).map((r) => r.id);
 describe('parseListFilters', () => {
 	it('is no filter at all for a bare query: every listed state, failed included', () => {
 		const f = none();
-		expect(f).toEqual({ search: '', state: null, org: '', project: '', model: '', updated: '', sort: null, scope: 'mine', labels: [], hidden: false, archived: false });
+		expect(f).toEqual({ search: '', state: null, org: '', project: '', model: '', updated: '', sort: null, scope: 'mine', labels: [], hidden: false, archived: false, pinnedOnly: false });
 		expect(ids(f)).toEqual(['a', 'b', 'c', 'd']);
 	});
 
@@ -274,5 +274,24 @@ describe('the hidden and archived filters', () => {
 		expect(withListFilters(new URL('https://h.test/?session=s'), none(), { hidden: true })).toBe('/?session=s&hidden=1');
 		expect(withListFilters(new URL('https://h.test/?hidden=1&archived=1'), f, { hidden: false, archived: false })).toBe('/');
 		expect(activeCount(f)).toBe(2);
+	});
+});
+
+// IMM-3363: Hide unpinned keeps only the caller's pinned sessions, in the URL as pinned=1, counted and cleared.
+describe('Hide unpinned (IMM-3363)', () => {
+	it('parses pinned=1, writes it back, counts it and clears it', () => {
+		const f = parseListFilters(new URLSearchParams('pinned=1'));
+		expect(f.pinnedOnly).toBe(true);
+		expect(parseListFilters(new URLSearchParams('pinned=0')).pinnedOnly).toBe(false);
+		expect(activeCount(f)).toBe(1);
+		expect(withListFilters(new URL('https://h.test/'), none(), { pinnedOnly: true })).toBe('/?pinned=1');
+		expect(withListFilters(new URL('https://h.test/?pinned=1'), f, { pinnedOnly: false })).toBe('/');
+	});
+	it('lets only pinned sessions through when on, and every session when off', () => {
+		const pinned = sessionRow({ id: 'p', pinned: true } as never);
+		const plain = sessionRow({ id: 'u' } as never);
+		const on = { ...none(), pinnedOnly: true };
+		expect(filterRows([pinned, plain], on).map((s) => s.id)).toEqual(['p']);
+		expect(filterRows([pinned, plain], none()).map((s) => s.id)).toEqual(['p', 'u']);
 	});
 });
