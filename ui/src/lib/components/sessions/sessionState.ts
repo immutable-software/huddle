@@ -263,6 +263,21 @@ export type ImageLabel = { name: string; stock: boolean; reference: string; shor
  * session from before images could be chosen has no image_id and runs
  * the stock image.
  */
+/**
+ * The composer's image link text (IMM-3354): a name that is a full image reference,
+ * `<registry>/<namespace>/<repository>:<tag>` or `...@sha256:<digest>`, is shortened to its repository, since the
+ * whole reference takes most of the row. A plain name (no `/`) is kept as it is.
+ */
+export function imageLinkLabel(name: string): string {
+	if (!name.includes('/')) return name;
+	let last = name.slice(name.lastIndexOf('/') + 1);
+	const at = last.indexOf('@');
+	if (at >= 0) last = last.slice(0, at);
+	const colon = last.indexOf(':');
+	if (colon >= 0) last = last.slice(0, colon);
+	return last || name;
+}
+
 export function sessionImage(
 	c: Pick<Session, 'image_id' | 'image_reference'>,
 	named: (id: string) => { name: string } | undefined
