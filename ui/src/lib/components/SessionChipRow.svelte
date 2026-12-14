@@ -1,5 +1,7 @@
 <script lang="ts">
 	import type { SessionPullRequest } from '$lib/api';
+	import IssuePip from '$lib/components/IssuePip.svelte';
+	import { doneExpiry, type PipIssue } from '$lib/issuePip.svelte';
 
 	/**
 	 * The pips of the open session (IMM-3358), row 2 of the session header, on a phone and a desktop: small outlined chips,
@@ -7,7 +9,7 @@
 	 *  - branch: the session has a branch and no pull request yet;
 	 *  - pull request, green: the pull request is open;
 	 *  - pull request, purple: the pull request was merged in the last 5 minutes (`merged_at`), then the pip goes away;
-	 *  - issue: the linked issue's key, grey until the issue's stage is known (IMM-3362, see `stageOf`).
+	 *  - issue: the linked issue's key, coloured by its stage (IssuePip, IMM-3373); a done issue goes after 5 minutes.
 	 * The session's labels follow the pips. With nothing to show the row is not drawn. A long branch or label is cut with
 	 * an ellipsis, and a row too long for the width wraps. Colours are theme tokens, so they follow light and dark.
 	 */
@@ -20,8 +22,8 @@
 		pr?: SessionPullRequest | null;
 		/** The branch name, copied on a click. */
 		branch?: string;
-		/** The linked issue: its key, a link when known, and later its stage (IMM-3362). */
-		issue?: { key: string; url?: string; state?: string } | null;
+		/** The linked issue: its key, a link when known and its Linear state (IMM-3371). */
+		issue?: PipIssue | null;
 		/** The labels of the session (IMM-3301) with the name of their colour token. */
 		labels?: readonly { name: string; color?: string }[];
 	} = $props();
@@ -33,7 +35,7 @@
 	const tone = (c?: string) => (c && TONES.includes(c) ? c : 'gray');
 	const PR_URL = /^https:\/\/github\.com\/[^/\s]+\/[^/\s]+\/pull\/\d+$/;
 	const prSafe = $derived(!!pr && PR_URL.test(pr.url));
-	const issueHref = $derived(issue?.url && /^https:\/\/[^/\s]+\/\S*$/.test(issue.url) ? issue.url : '');
+	const issueGone = doneExpiry(() => issue);
 
 	// The clock the merge rule reads; a timer moves it to the moment the purple pip expires.
 	let now = $state(Date.now());
@@ -50,16 +52,7 @@
 	const prKind = $derived(!pr || !prSafe ? '' : pr.state === 'open' ? 'open' : mergedRecent ? 'merged' : '');
 	const showBranch = $derived(!!branch && !pr);
 
-	/**
-	 * The hook for the issue's stage (IMM-3362): the Linear state of `linked_issue`, once the API has it. Until then every
-	 * issue is 'none' and grey. The colours for each stage are in the style block.
-	 */
-	const stageOf = (i?: { state?: string } | null): 'blocked' | 'in_progress' | 'in_review' | 'todo' | 'none' => {
-		const s = i?.state;
-		return s === 'blocked' || s === 'in_progress' || s === 'in_review' || s === 'todo' ? s : 'none';
-	};
-
-	const any = $derived(prKind !== '' || showBranch || !!issue || labels.length > 0);
+	const any = $derived(prKind !== '' || showBranch || (!!issue && !issueGone.hidden) || labels.length > 0);
 	let copied = $state(false);
 
 	async function copy() {
@@ -80,14 +73,8 @@
 				<a class="chip pr" data-testid="pr-chip" data-state={prKind} href={pr.url} target="_blank" rel="noopener noreferrer" title="{pr.repository} #{pr.number} {prKind === 'open' ? 'open' : 'merged'}"><svg class="glyph" viewBox="0 0 16 16" width="11" height="11" aria-hidden="true" focusable="false"><path d="M5 3.5a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0zM5 12.5a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0zM14 12.5a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0zM3.5 5v6M12.5 11V7a2 2 0 0 0-2-2H8" /></svg>{pr.number}</a>
 			</span>
 		{/if}
-		{#if issue}
-			<span class="item" data-kind="issue">
-				{#if issueHref}
-					<a class="chip issue" data-testid="issue-chip" data-stage={stageOf(issue)} href={issueHref} target="_blank" rel="noopener noreferrer" title="Issue {issue.key}">{issue.key}</a>
-				{:else}
-					<span class="chip issue" data-testid="issue-chip" data-stage={stageOf(issue)} title="Issue {issue.key}">{issue.key}</span>
-				{/if}
-			</span>
+		{#if issue && !issueGone.hidden}
+			<span class="item" data-kind="issue"><IssuePip {issue} /></span>
 		{/if}
 		{#if showBranch}
 			<span class="item branch-item" data-kind="branch">
@@ -159,16 +146,6 @@
 	.chip.pr[data-state='merged'] {
 		color: var(--tone-purple);
 	}
-
-	/* The issue's stage (IMM-3362): grey until the API sends `linked_issue.state`. */
-	.chip.issue {
-		color: var(--tone-gray);
-	}
-
-	.chip.issue[data-stage='blocked'] { color: var(--tone-orange); }
-	.chip.issue[data-stage='in_progress'] { color: var(--tone-amber); }
-	.chip.issue[data-stage='in_review'] { color: var(--tone-green); }
-	.chip.issue[data-stage='todo'] { color: var(--tone-gray); }
 
 	.label {
 		color: var(--ink);

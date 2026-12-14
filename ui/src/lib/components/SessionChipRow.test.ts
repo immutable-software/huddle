@@ -74,23 +74,17 @@ describe('SessionChipRow pips (IMM-3358)', () => {
 		expect(i.getAttribute('href')).toBeNull();
 	});
 
-	it('shows the issue key as a grey pip linking to the issue, with a stage hook for IMM-3362', () => {
+	it('shows the issue key as a grey pip linking to the issue while it has no state', () => {
 		render(SessionChipRow, { issue });
 		const chip = screen.getByTestId('issue-chip');
 		expect(chip.textContent).toBe('IMM-1234');
 		expect(chip.getAttribute('href')).toBe(issue.url);
 		expect(chip.getAttribute('data-stage')).toBe('none');
-		expect(source).toMatch(/\.chip\.issue \{\s*color: var\(--tone-gray\);/);
 	});
 
 	it('shows an issue without an address as a plain pip', () => {
 		render(SessionChipRow, { issue: { key: 'IMM-9' } });
 		expect(screen.getByTestId('issue-chip').getAttribute('href')).toBeNull();
-	});
-
-	it('reads the issue stage when the API has one', () => {
-		render(SessionChipRow, { issue: { ...issue, state: 'in_review' } });
-		expect(screen.getByTestId('issue-chip').getAttribute('data-stage')).toBe('in_review');
 	});
 
 	it('orders the pull request, issue, branch and labels as separate pips', () => {
