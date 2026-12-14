@@ -17,7 +17,9 @@ export const PALETTE_LIST: readonly PaletteInfo[] = [
 		"id": "baseline",
 		"name": "Baseline",
 		"description": "Current app palette, system sans, flat",
-		"fonts": [],
+		"fonts": [
+			"Inter"
+		],
 		"page": [
 			"#ffffff",
 			"#121212"
@@ -40,6 +42,7 @@ export const PALETTE_LIST: readonly PaletteInfo[] = [
 		"name": "Paper",
 		"description": "Warm cream, serif headings, terracotta",
 		"fonts": [
+			"Inter",
 			"Source Serif 4",
 			"Source Sans 3",
 			"Source Code Pro"
@@ -91,6 +94,7 @@ export const PALETTE_LIST: readonly PaletteInfo[] = [
 		"name": "Terminal",
 		"description": "Monospace, black and phosphor green",
 		"fonts": [
+			"Inter",
 			"JetBrains Mono"
 		],
 		"page": [
@@ -115,6 +119,7 @@ export const PALETTE_LIST: readonly PaletteInfo[] = [
 		"name": "High Contrast",
 		"description": "Pure black and white, thick edges",
 		"fonts": [
+			"Inter",
 			"Atkinson Hyperlegible"
 		],
 		"page": [
@@ -139,6 +144,7 @@ export const PALETTE_LIST: readonly PaletteInfo[] = [
 		"name": "Pastel Mint",
 		"description": "Muted mint pastels, round and friendly",
 		"fonts": [
+			"Inter",
 			"Nunito",
 			"Fira Mono"
 		],
@@ -164,6 +170,7 @@ export const PALETTE_LIST: readonly PaletteInfo[] = [
 		"name": "Earth",
 		"description": "Olive and clay, serif headings",
 		"fonts": [
+			"Inter",
 			"Merriweather",
 			"Lato",
 			"Courier Prime"
@@ -190,6 +197,7 @@ export const PALETTE_LIST: readonly PaletteInfo[] = [
 		"name": "Ink Mono",
 		"description": "Greyscale with one vermilion accent",
 		"fonts": [
+			"Inter",
 			"IBM Plex Sans",
 			"IBM Plex Mono"
 		],
@@ -215,6 +223,7 @@ export const PALETTE_LIST: readonly PaletteInfo[] = [
 		"name": "Nordic",
 		"description": "Frosty blue-grey, calm and quiet",
 		"fonts": [
+			"Inter",
 			"DM Sans",
 			"DM Mono"
 		],
@@ -240,6 +249,7 @@ export const PALETTE_LIST: readonly PaletteInfo[] = [
 		"name": "Solar",
 		"description": "Solarized cream and teal-ink",
 		"fonts": [
+			"Inter",
 			"Source Sans 3",
 			"Source Code Pro"
 		],
@@ -265,6 +275,7 @@ export const PALETTE_LIST: readonly PaletteInfo[] = [
 		"name": "Sunset",
 		"description": "Peach and coral, geometric, rounded",
 		"fonts": [
+			"Inter",
 			"Poppins",
 			"Space Mono"
 		],
@@ -290,6 +301,7 @@ export const PALETTE_LIST: readonly PaletteInfo[] = [
 		"name": "Ocean",
 		"description": "Deep teal, clean humanist sans",
 		"fonts": [
+			"Inter",
 			"Manrope",
 			"Roboto Mono"
 		],
@@ -315,6 +327,7 @@ export const PALETTE_LIST: readonly PaletteInfo[] = [
 		"name": "Lavender",
 		"description": "Soft purple pastel, geometric sans",
 		"fonts": [
+			"Inter",
 			"Outfit",
 			"DM Mono"
 		],
@@ -340,6 +353,7 @@ export const PALETTE_LIST: readonly PaletteInfo[] = [
 		"name": "Newsprint",
 		"description": "Editorial serif, hairlines, no radius",
 		"fonts": [
+			"Inter",
 			"Playfair Display",
 			"Libre Franklin",
 			"Courier Prime"
@@ -366,6 +380,7 @@ export const PALETTE_LIST: readonly PaletteInfo[] = [
 		"name": "Vampire",
 		"description": "Purple and pink on charcoal",
 		"fonts": [
+			"Inter",
 			"Fira Sans",
 			"Fira Code"
 		],
@@ -391,6 +406,7 @@ export const PALETTE_LIST: readonly PaletteInfo[] = [
 		"name": "Forest",
 		"description": "Deep greens, sturdy grotesk",
 		"fonts": [
+			"Inter",
 			"Work Sans",
 			"Roboto Mono"
 		],
@@ -416,6 +432,7 @@ export const PALETTE_LIST: readonly PaletteInfo[] = [
 		"name": "Brutalist",
 		"description": "Hard borders, offset shadows, yellow",
 		"fonts": [
+			"Inter",
 			"Space Grotesk",
 			"Space Mono"
 		],
@@ -441,6 +458,7 @@ export const PALETTE_LIST: readonly PaletteInfo[] = [
 		"name": "Soft",
 		"description": "Low-edge surfaces lifted by big shadows",
 		"fonts": [
+			"Inter",
 			"Figtree",
 			"Fira Mono"
 		],
@@ -466,6 +484,7 @@ export const PALETTE_LIST: readonly PaletteInfo[] = [
 		"name": "Rose",
 		"description": "Dusty rose, serif heads, warm",
 		"fonts": [
+			"Inter",
 			"Lora",
 			"Karla",
 			"Inconsolata"
@@ -492,6 +511,7 @@ export const PALETTE_LIST: readonly PaletteInfo[] = [
 		"name": "Amber",
 		"description": "Amber console on black, parchment light",
 		"fonts": [
+			"Inter",
 			"IBM Plex Mono"
 		],
 		"page": [
@@ -516,6 +536,7 @@ export const PALETTE_LIST: readonly PaletteInfo[] = [
 		"name": "Zinc",
 		"description": "Neutral zinc greys, near-black primary, compact",
 		"fonts": [
+			"Inter",
 			"Geist",
 			"Geist Mono"
 		],

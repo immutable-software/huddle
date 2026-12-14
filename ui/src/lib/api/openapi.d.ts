@@ -7656,7 +7656,7 @@ export interface components {
         FilesVolume: {
             /** @description The claim's access modes, such as ReadWriteMany. */
             access_modes: string[];
-            /** @description True when the files routes can serve it: the project files volume and extra volumes of class nfs. Naming any other volume is a 409. */
+            /** @description True when the files routes can serve it: the project files volume, extra volumes of class nfs and, where the server runs per-volume broker pods, other bound extra volumes. Naming any other volume is a 409. */
             browsable: boolean;
             /** @description The claim's storage class; empty when it asked for none. */
             class: string;

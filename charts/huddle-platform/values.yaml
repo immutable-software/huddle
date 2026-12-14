@@ -50,3 +50,12 @@ agentsObservers: []
 # Claude auth claim stays longhorn only. Replaces projectVolumeClasses
 # (IMM-3146), which defaulted to [longhorn].
 admittedStorageClasses: [longhorn, nfs]
+
+# Per-volume files broker pods (IMM-3320, docs/files-broker.md). Off: nothing
+# below is rendered. On: the API may start one broker pod per project volume
+# that is not on the shared NFS export, admitted only by the
+# <prefix>-volume-broker-pods policy; the agents quota grows by maxVolumePods
+# pods. Set the same flag on the huddle chart (filesBroker.perVolumePods).
+filesBroker:
+  perVolumePods: false
+  maxVolumePods: 4

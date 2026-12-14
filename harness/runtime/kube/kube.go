@@ -283,6 +283,27 @@ type Driver struct {
 	// policyUpdates is set by CheckPolicyAccess when the API may get and
 	// update NetworkPolicies here (IMM-2771); false until then.
 	policyUpdates atomic.Bool
+	// releaser frees claims from per-volume broker pods before a launch
+	// mounts them (IMM-3320); nil when those pods are off.
+	releaser atomic.Pointer[ClaimReleaser]
+}
+
+// ClaimReleaser stops the files broker pods that hold any of a project's
+// claims and returns once they are gone, so a session on another node can
+// attach a ReadWriteOnce claim (files/volumepods.Manager).
+type ClaimReleaser interface {
+	ReleaseClaims(ctx context.Context, project string, claims []string) error
+}
+
+// SetClaimReleaser makes every launch release the project's extra volume
+// claims it mounts from per-volume broker pods first (IMM-3320). A launch
+// fails, with the reason, when a pod holding one does not stop in time.
+func (d *Driver) SetClaimReleaser(r ClaimReleaser) {
+	if r == nil {
+		d.releaser.Store(nil)
+		return
+	}
+	d.releaser.Store(&r)
 }
 
 // New validates opts and returns a Driver.
@@ -919,6 +940,17 @@ func (d *Driver) Start(ctx context.Context, launchID string, spec runtime.Spec, 
 		}
 		if !mounted {
 			spec.RepoWorkspace = nil
+		}
+	}
+	if r := d.releaser.Load(); r != nil && !spec.Scratch && len(spec.Mounts) > 0 {
+		claims := make([]string, 0, len(spec.Mounts))
+		for _, m := range spec.Mounts {
+			claims = append(claims, m.ClaimName)
+		}
+		// The session's node is not known yet, so every broker pod holding a
+		// claim it mounts is stopped, and the launch waits (bounded) for it.
+		if err := (*r).ReleaseClaims(ctx, spec.ProjectID, claims); err != nil {
+			return nil, fmt.Errorf("kube: release the volume files services holding this session's volumes: %w", err)
 		}
 	}
 	// Every pod runs as its project's ServiceAccount (IMM-2763), which must

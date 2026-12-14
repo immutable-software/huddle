@@ -3,7 +3,7 @@
 /* Paper */
 :root[data-palette='paper'] {
 	--font-head: 'Source Serif 4', system-ui, sans-serif;
-	--font-body: 'Source Sans 3', system-ui, sans-serif;
+	--font-body: 'Inter', 'Source Sans 3', system-ui, sans-serif;
 	--font-mono: 'Source Code Pro', ui-monospace, monospace;
 	--page: light-dark(#faf5ea, #1c1814);
 	--surface: light-dark(#f1e9d8, #2a241d);
@@ -79,7 +79,7 @@
 /* Terminal */
 :root[data-palette='terminal'] {
 	--font-head: 'JetBrains Mono', system-ui, sans-serif;
-	--font-body: 'JetBrains Mono', system-ui, sans-serif;
+	--font-body: 'Inter', 'JetBrains Mono', system-ui, sans-serif;
 	--font-mono: 'JetBrains Mono', ui-monospace, monospace;
 	--page: light-dark(#f4f7f2, #050805);
 	--surface: light-dark(#e4ece0, #0d140d);
@@ -117,7 +117,7 @@
 /* High Contrast */
 :root[data-palette='high-contrast'] {
 	--font-head: 'Atkinson Hyperlegible', system-ui, sans-serif;
-	--font-body: 'Atkinson Hyperlegible', system-ui, sans-serif;
+	--font-body: 'Inter', 'Atkinson Hyperlegible', system-ui, sans-serif;
 	--font-mono: 'Atkinson Hyperlegible', ui-monospace, monospace;
 	--page: light-dark(#ffffff, #000000);
 	--surface: light-dark(#f0f0f0, #141414);
@@ -155,7 +155,7 @@
 /* Pastel Mint */
 :root[data-palette='pastel-mint'] {
 	--font-head: 'Nunito', system-ui, sans-serif;
-	--font-body: 'Nunito', system-ui, sans-serif;
+	--font-body: 'Inter', 'Nunito', system-ui, sans-serif;
 	--font-mono: 'Fira Mono', ui-monospace, monospace;
 	--page: light-dark(#f2faf6, #14201b);
 	--surface: light-dark(#e1f3ea, #1d2d26);
@@ -193,7 +193,7 @@
 /* Earth */
 :root[data-palette='earth'] {
 	--font-head: 'Merriweather', system-ui, sans-serif;
-	--font-body: 'Lato', system-ui, sans-serif;
+	--font-body: 'Inter', 'Lato', system-ui, sans-serif;
 	--font-mono: 'Courier Prime', ui-monospace, monospace;
 	--page: light-dark(#f3eee3, #1a1c14);
 	--surface: light-dark(#e7dfcc, #262a1c);
@@ -231,7 +231,7 @@
 /* Ink Mono */
 :root[data-palette='ink-mono'] {
 	--font-head: 'IBM Plex Sans', system-ui, sans-serif;
-	--font-body: 'IBM Plex Sans', system-ui, sans-serif;
+	--font-body: 'Inter', 'IBM Plex Sans', system-ui, sans-serif;
 	--font-mono: 'IBM Plex Mono', ui-monospace, monospace;
 	--page: light-dark(#fafafa, #0b0b0b);
 	--surface: light-dark(#efefef, #171717);
@@ -269,7 +269,7 @@
 /* Nordic */
 :root[data-palette='nordic'] {
 	--font-head: 'DM Sans', system-ui, sans-serif;
-	--font-body: 'DM Sans', system-ui, sans-serif;
+	--font-body: 'Inter', 'DM Sans', system-ui, sans-serif;
 	--font-mono: 'DM Mono', ui-monospace, monospace;
 	--page: light-dark(#eceff4, #2e3440);
 	--surface: light-dark(#e5e9f0, #3b4252);
@@ -307,7 +307,7 @@
 /* Solar */
 :root[data-palette='solar'] {
 	--font-head: 'Source Sans 3', system-ui, sans-serif;
-	--font-body: 'Source Sans 3', system-ui, sans-serif;
+	--font-body: 'Inter', 'Source Sans 3', system-ui, sans-serif;
 	--font-mono: 'Source Code Pro', ui-monospace, monospace;
 	--page: light-dark(#fdf6e3, #002b36);
 	--surface: light-dark(#eee8d5, #073642);
@@ -345,7 +345,7 @@
 /* Sunset */
 :root[data-palette='sunset'] {
 	--font-head: 'Poppins', system-ui, sans-serif;
-	--font-body: 'Poppins', system-ui, sans-serif;
+	--font-body: 'Inter', 'Poppins', system-ui, sans-serif;
 	--font-mono: 'Space Mono', ui-monospace, monospace;
 	--page: light-dark(#fff4ee, #1f1210);
 	--surface: light-dark(#ffe5d9, #2e1c18);
@@ -383,7 +383,7 @@
 /* Ocean */
 :root[data-palette='ocean'] {
 	--font-head: 'Manrope', system-ui, sans-serif;
-	--font-body: 'Manrope', system-ui, sans-serif;
+	--font-body: 'Inter', 'Manrope', system-ui, sans-serif;
 	--font-mono: 'Roboto Mono', ui-monospace, monospace;
 	--page: light-dark(#f3fafa, #0a1719);
 	--surface: light-dark(#e0f1f1, #112427);
@@ -421,7 +421,7 @@
 /* Lavender */
 :root[data-palette='lavender'] {
 	--font-head: 'Outfit', system-ui, sans-serif;
-	--font-body: 'Outfit', system-ui, sans-serif;
+	--font-body: 'Inter', 'Outfit', system-ui, sans-serif;
 	--font-mono: 'DM Mono', ui-monospace, monospace;
 	--page: light-dark(#f7f4fd, #14111f);
 	--surface: light-dark(#ece6fa, #1e1a30);
@@ -459,7 +459,7 @@
 /* Newsprint */
 :root[data-palette='newsprint'] {
 	--font-head: 'Playfair Display', system-ui, sans-serif;
-	--font-body: 'Libre Franklin', system-ui, sans-serif;
+	--font-body: 'Inter', 'Libre Franklin', system-ui, sans-serif;
 	--font-mono: 'Courier Prime', ui-monospace, monospace;
 	--page: light-dark(#ffffff, #121212);
 	--surface: light-dark(#f2f2f0, #1c1c1a);
@@ -497,7 +497,7 @@
 /* Vampire */
 :root[data-palette='vampire'] {
 	--font-head: 'Fira Sans', system-ui, sans-serif;
-	--font-body: 'Fira Sans', system-ui, sans-serif;
+	--font-body: 'Inter', 'Fira Sans', system-ui, sans-serif;
 	--font-mono: 'Fira Code', ui-monospace, monospace;
 	--page: light-dark(#f8f7fc, #282a36);
 	--surface: light-dark(#ecebf5, #343746);
@@ -535,7 +535,7 @@
 /* Forest */
 :root[data-palette='forest'] {
 	--font-head: 'Work Sans', system-ui, sans-serif;
-	--font-body: 'Work Sans', system-ui, sans-serif;
+	--font-body: 'Inter', 'Work Sans', system-ui, sans-serif;
 	--font-mono: 'Roboto Mono', ui-monospace, monospace;
 	--page: light-dark(#f1f6f1, #0d1a11);
 	--surface: light-dark(#e0ebe0, #15271a);
@@ -573,7 +573,7 @@
 /* Brutalist */
 :root[data-palette='brutalist'] {
 	--font-head: 'Space Grotesk', system-ui, sans-serif;
-	--font-body: 'Space Grotesk', system-ui, sans-serif;
+	--font-body: 'Inter', 'Space Grotesk', system-ui, sans-serif;
 	--font-mono: 'Space Mono', ui-monospace, monospace;
 	--page: light-dark(#fffbe6, #111111);
 	--surface: light-dark(#fff1a8, #1d1d1d);
@@ -611,7 +611,7 @@
 /* Soft */
 :root[data-palette='soft'] {
 	--font-head: 'Figtree', system-ui, sans-serif;
-	--font-body: 'Figtree', system-ui, sans-serif;
+	--font-body: 'Inter', 'Figtree', system-ui, sans-serif;
 	--font-mono: 'Fira Mono', ui-monospace, monospace;
 	--page: light-dark(#e8ecf1, #1e222b);
 	--surface: light-dark(#eef1f5, #252a35);
@@ -649,7 +649,7 @@
 /* Rose */
 :root[data-palette='rose'] {
 	--font-head: 'Lora', system-ui, sans-serif;
-	--font-body: 'Karla', system-ui, sans-serif;
+	--font-body: 'Inter', 'Karla', system-ui, sans-serif;
 	--font-mono: 'Inconsolata', ui-monospace, monospace;
 	--page: light-dark(#fdf3f5, #1d1014);
 	--surface: light-dark(#f8e3e8, #2b1920);
@@ -687,7 +687,7 @@
 /* Amber */
 :root[data-palette='amber'] {
 	--font-head: 'IBM Plex Mono', system-ui, sans-serif;
-	--font-body: 'IBM Plex Mono', system-ui, sans-serif;
+	--font-body: 'Inter', 'IBM Plex Mono', system-ui, sans-serif;
 	--font-mono: 'IBM Plex Mono', ui-monospace, monospace;
 	--page: light-dark(#f7f0dc, #0c0a04);
 	--surface: light-dark(#ede2c2, #17130a);
@@ -726,7 +726,7 @@
 :root[data-palette='zinc'],
 :root:not([data-palette]) {
 	--font-head: 'Geist', system-ui, sans-serif;
-	--font-body: 'Geist', system-ui, sans-serif;
+	--font-body: 'Inter', 'Geist', system-ui, sans-serif;
 	--font-mono: 'Geist Mono', ui-monospace, monospace;
 	--page: light-dark(#ffffff, #09090b);
 	--surface: light-dark(#fafafa, #18181b);

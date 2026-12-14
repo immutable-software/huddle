@@ -249,7 +249,7 @@
 	});
 
 	// The row's actions (IMM-3128): the hover toolbar and the context menu read the same array. Pin and Unpin (IMM-3300)
-	// is one more entry here, with `toolbar: true` to show on the toolbar too.
+	// is one more entry here. Only Pin is `toolbar: true`; the toolbar's More button opens the menu with the rest (IMM-3338).
 	type Pending = { kind: 'rename' | 'stop'; row: DashboardSession };
 	// The Archive awaiting its confirm (IMM-3327): a session's or a run's.
 	let archiving = $state<{ key: string; name: string; call: (on: boolean) => Promise<void>; focus: string } | null>(null);
@@ -263,11 +263,11 @@
 
 	function rowActions(r: DashboardSession): RowAction[] {
 		const out: RowAction[] = [
-			{ id: 'open', label: 'Open in new tab', icon: ROW_ICONS.open, toolbar: true, run: () => void window.open(hrefOf(r.id), '_blank', 'noopener,noreferrer') },
-			{ id: 'rename', label: 'Rename', icon: ROW_ICONS.rename, toolbar: true, run: () => void ask('rename', r) },
+			{ id: 'open', label: 'Open in new tab', icon: ROW_ICONS.open, run: () => void window.open(hrefOf(r.id), '_blank', 'noopener,noreferrer') },
+			{ id: 'rename', label: 'Rename', icon: ROW_ICONS.rename, run: () => void ask('rename', r) },
 			pinAction(r)
 		];
-		if (stoppable(r.status, false) && canStop?.(r.project.id, r.organization.id)) out.push({ id: 'stop', label: 'Stop', icon: ROW_ICONS.stop, toolbar: true, run: () => void ask('stop', r) });
+		if (stoppable(r.status, false) && canStop?.(r.project.id, r.organization.id)) out.push({ id: 'stop', label: 'Stop', icon: ROW_ICONS.stop, run: () => void ask('stop', r) });
 		out.push(...hideActions(`s:${r.id}`, flagsOfRow(r), r.title || 'Untitled', canArchive?.(r.project.id, r.organization.id) ?? false, (hidden) => setSessionHidden(createApiClient(), r.project.id, r.id, hidden), (archived) => setSessionArchived(createApiClient(), r.project.id, r.id, archived), `li[data-id="${r.id}"] [data-acc-item]`));
 		if (labels && canLabel?.(r.project.id, r.organization.id)) out.push({ id: 'labels', label: 'Labels...', run: () => void (labelling = r) });
 		out.push({ id: 'copy-link', label: 'Copy link', run: () => void navigator.clipboard?.writeText(new URL(hrefOf(r.id), window.location.href).href).catch(() => {}) });
@@ -280,7 +280,7 @@
 	 * archived (shown by the filters) offers Unhide or Unarchive instead.
 	 */
 	function hideActions(key: string, f: Required<Flags>, name: string, mayArchive: boolean, hide: (on: boolean) => Promise<void>, archive: (on: boolean) => Promise<void>, focus: string): RowAction[] {
-		const out: RowAction[] = [{ id: 'hide', label: f.hidden ? 'Unhide' : 'Hide', icon: ROW_ICONS.hide, toolbar: true, run: () => void setFlag(key, { hidden: !f.hidden }, name, hide) }];
+		const out: RowAction[] = [{ id: 'hide', label: f.hidden ? 'Unhide' : 'Hide', icon: ROW_ICONS.hide, run: () => void setFlag(key, { hidden: !f.hidden }, name, hide) }];
 		if (mayArchive) {
 			out.push(f.archived ? { id: 'archive', label: 'Unarchive', icon: ROW_ICONS.archive, run: () => void setFlag(key, { archived: false }, name, archive) } : { id: 'archive', label: 'Archive', icon: ROW_ICONS.archive, run: () => void (archiving = { key, name, call: archive, focus }) });
 		}
@@ -576,13 +576,16 @@
 {/if}
 
 <style>
+	/* Rows run edge to edge of the panel (IMM-3338): no horizontal padding here or on the rows. */
 	.acc {
 		padding: 0.25rem 0 0.5rem;
 	}
 
 	.rows {
 		display: grid;
-		gap: 0.25rem;
+		gap: 0;
+		margin: 0;
+		padding: 0;
 	}
 
 	.queued {

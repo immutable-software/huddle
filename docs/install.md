@@ -421,6 +421,8 @@ differences and are not needed for an install.
 | `agentsNamespace` | empty | Namespace of harness pods and the files broker. Rendered by this chart. |
 | `policyPrefix` | empty | Prefix of every cluster-scoped policy and role name. |
 | `filesGuardName` | empty | Name of the files guard policy. |
+| `filesBroker.perVolumePods` | `false` | IMM-3320: render the `<policyPrefix>-volume-broker-pods` admission policy, the skip condition on the harness-pods policy and room in the agents quota, so the API can start one files broker pod per project volume that is not on the NFS export. Set the same value on the huddle chart, platform first (`docs/files-broker.md`). |
+| `filesBroker.maxVolumePods` | `4` | Pods and requests the agents quota gains when `filesBroker.perVolumePods` is true; the API caps live volume broker pods at the same number, so set the app chart's `filesBroker.maxVolumePods` (sets `HUDDLE_FILES_VOLUME_POD_MAX`) equal to it. |
 | `providerEndpointLabel` | `llama-swap` | How the netpols policy's message names the provider. |
 | `agentsObservers` | `[]` | ServiceAccount names in `agentsNamespace` that may read harness pods, logs and events there (Role `huddle-agents-observer`). Grants nothing when empty; logs can contain anything a command printed, so list only trusted projects' accounts. |
 
@@ -502,6 +504,8 @@ The admin's class list (`GET /api/v1/admin/integrations/volumes/storage-classes`
 | `redis.resources` | requests 50m, 64Mi; limits 500m, 256Mi | Redis container resources. |
 | `redis.external.addr` | empty | External Redis `host:port`. Required when disabled. |
 | `filesBroker.enabled` | `true` | Render the files broker in the agents namespace. False uses `filesBroker.external`. |
+| `filesBroker.perVolumePods` | `false` | IMM-3320: the API starts one broker pod per project volume that is not on the NFS export (any class, a real read-only mount) and reaps it when idle. Sets `HUDDLE_FILES_VOLUME_POD_IMAGE` on the api and renders the `huddle-files-volume` NetworkPolicy. Needs the platform chart's `filesBroker.perVolumePods` first, and `api.replicas: 1` (the chart refuses to render otherwise). Also `filesBroker.maxVolumePods` (default 4, `HUDDLE_FILES_VOLUME_POD_MAX`): equal to the platform chart's. See `docs/files-broker.md`. |
+| `filesBroker.maxVolumePods` | `4` | IMM-3320: the most per-volume broker pods alive at once (`HUDDLE_FILES_VOLUME_POD_MAX`). Equal to the platform chart's `filesBroker.maxVolumePods`, which sizes the quota. |
 | `filesBroker.image.repository` | `huddle-go-files` | Broker image path under `registry`. |
 | `filesBroker.image.digest` | `sha256:set-by-pipeline` | Broker image digest. |
 | `filesBroker.logLevel` | `info` | Broker log level. |

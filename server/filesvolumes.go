@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strings"
 
@@ -9,6 +10,7 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/andrewmyhre/huddle/files/broker"
+	"github.com/andrewmyhre/huddle/files/volumepods"
 	kv "github.com/andrewmyhre/huddle/volumes"
 )
 
@@ -35,8 +37,10 @@ type FilesVolume struct {
 	AccessModes []string `json:"access_modes" nullable:"false" doc:"The claim's access modes, such as ReadWriteMany."`
 	ReadOnly    bool     `json:"read_only" doc:"True when the claim's access modes are read-only only (ReadOnlyMany). Writes to it are refused with 403."`
 	Default     bool     `json:"default" doc:"True for the project files volume, which the files routes serve when volume is omitted."`
-	Browsable   bool     `json:"browsable" doc:"True when the files routes can serve it: the project files volume and extra volumes of class nfs. Naming any other volume is a 409."`
-	Reason      string   `json:"reason,omitempty" required:"false" doc:"Why the volume is not browsable; empty when it is."`
+	Browsable   bool     `json:"browsable" doc:"True when the files routes can serve it: the project files volume, extra volumes of class nfs and, where the server runs per-volume broker pods, other bound extra volumes. Naming any other volume is a 409."`
+	// pod is true when a per-volume broker pod serves it (IMM-3320).
+	pod    bool
+	Reason string `json:"reason,omitempty" required:"false" doc:"Why the volume is not browsable; empty when it is."`
 }
 
 // FilesVolumesOutput is the response of GET .../files/volumes.
@@ -69,7 +73,21 @@ type ResolvedVolume struct {
 // FilesVolumesAPI lists and resolves a project's volumes.
 type FilesVolumesAPI struct {
 	inspect kv.StorageInspector
+	pods    VolumePods
 	log     *zap.Logger
+}
+
+// VolumePods starts (or reuses) the broker pod of one volume and returns when
+// it is ready (files/volumepods, IMM-3320).
+type VolumePods interface {
+	Ensure(ctx context.Context, s volumepods.Spec) error
+}
+
+// WithPods makes volumes of any class browsable through per-volume broker
+// pods. Without it only nfs volumes are.
+func (a *FilesVolumesAPI) WithPods(p VolumePods) *FilesVolumesAPI {
+	a.pods = p
+	return a
 }
 
 // NewFilesVolumesAPI returns the handler and resolver. inspect may be nil
@@ -102,6 +120,12 @@ func volumeReadOnly(modes []string) bool {
 
 // filesVolumes builds the list for project from its claims.
 func filesVolumes(project string, claims []kv.ClaimInfo) []FilesVolume {
+	return filesVolumesWith(project, claims, false)
+}
+
+// filesVolumesWith is filesVolumes with pods true when per-volume broker pods
+// serve the volumes that are not of class nfs.
+func filesVolumesWith(project string, claims []kv.ClaimInfo, pods bool) []FilesVolume {
 	def := FilesVolume{Name: DefaultFilesVolume, AccessModes: []string{}, Default: true, Browsable: true}
 	var extras []FilesVolume
 	prefix := kv.ExtraClaim(project, "")
@@ -116,12 +140,13 @@ func filesVolumes(project string, claims []kv.ClaimInfo) []FilesVolume {
 			switch {
 			case v.Name == DefaultFilesVolume:
 				v.Reason = "its name is taken by the project files volume"
-			case c.StorageClass != kv.DefaultFilesStorageClass:
+			case c.StorageClass != kv.DefaultFilesStorageClass && !pods:
 				v.Reason = "the files service reaches only volumes of class " + kv.DefaultFilesStorageClass + ", and this one is " + classText(c.StorageClass)
 			case c.Phase != "Bound":
 				v.Reason = "the volume is not bound yet"
 			default:
 				v.Browsable = true
+				v.pod = c.StorageClass != kv.DefaultFilesStorageClass
 			}
 			extras = append(extras, v)
 		}
@@ -144,7 +169,7 @@ func (a *FilesVolumesAPI) List(ctx context.Context, in *FilesVolumesInput) (*Fil
 		return nil, err
 	}
 	out := &FilesVolumesOutput{}
-	out.Body.Volumes = filesVolumes(project, claims)
+	out.Body.Volumes = filesVolumesWith(project, claims, a.pods != nil)
 	return out, nil
 }
 
@@ -200,16 +225,45 @@ func (a *FilesVolumesAPI) ResolveVolume(ctx context.Context, id, volume string) 
 	if err != nil {
 		return ResolvedVolume{}, err
 	}
-	for _, v := range filesVolumes(project, claims) {
+	for _, v := range filesVolumesWith(project, claims, a.pods != nil) {
 		if v.Default || v.Name != volume {
 			continue
 		}
 		if !v.Browsable {
 			return ResolvedVolume{}, huma.NewError(http.StatusConflict, "this volume cannot be browsed: "+v.Reason)
 		}
+		if v.pod {
+			return a.podVolume(ctx, project, v, claims)
+		}
 		return ResolvedVolume{Key: broker.VolumeKey(project, v.Name), ReadOnly: v.ReadOnly}, nil
 	}
 	return ResolvedVolume{}, huma.Error404NotFound("no such volume")
+}
+
+// podVolume makes sure the volume's broker pod runs and returns its key.
+func (a *FilesVolumesAPI) podVolume(ctx context.Context, project string, v FilesVolume, claims []kv.ClaimInfo) (ResolvedVolume, error) {
+	spec := volumepods.Spec{Project: project, Volume: v.Name, ReadOnly: v.ReadOnly, AccessModes: v.AccessModes}
+	for _, c := range claims {
+		if c.Name == kv.ExtraClaim(project, v.Name) {
+			spec.Mounts, spec.PinnedNodes = c.Mounts, c.PinnedNodes
+		}
+	}
+	if err := a.pods.Ensure(ctx, spec); err != nil {
+		var pe *volumepods.Error
+		switch {
+		case errors.As(err, &pe) && errors.Is(err, volumepods.ErrRefused):
+			return ResolvedVolume{}, huma.NewError(http.StatusConflict, "this volume cannot be browsed: "+pe.Reason)
+		case errors.As(err, &pe) && errors.Is(err, volumepods.ErrCreate):
+			a.log.Error("volume broker pod failed", zap.String("request_id", RequestIDFromContext(ctx)), zap.String("volume", v.Name), zap.Error(err))
+			return ResolvedVolume{}, huma.Error502BadGateway("the volume's files service could not be started")
+		case errors.As(err, &pe):
+			return ResolvedVolume{}, huma.Error503ServiceUnavailable("the volume's files service is not ready: " + pe.Reason)
+		default:
+			a.log.Warn("volume broker pod wait ended", zap.String("request_id", RequestIDFromContext(ctx)), zap.String("volume", v.Name), zap.Error(err))
+			return ResolvedVolume{}, huma.Error503ServiceUnavailable("the volume's files service is not ready; retry")
+		}
+	}
+	return ResolvedVolume{Key: volumepods.KeyPrefix + broker.VolumeKey(project, v.Name), ReadOnly: v.ReadOnly}, nil
 }
 
 // errVolumeReadOnly is the answer to a write to a read-only volume.

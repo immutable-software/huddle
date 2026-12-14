@@ -79,7 +79,7 @@
 	   no palette block the page is as it was. --font-mono was read by many rules but never defined, so code, ids
 	   and paths fell back to the body font: defining it here is the one visible change to Baseline. */
 	--font-head: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-	--font-body: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+	--font-body: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
 	--font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 	/* The edge of a floating surface (a menu, popout or dialog) and its lift. */
 	--edge-width: 1px;

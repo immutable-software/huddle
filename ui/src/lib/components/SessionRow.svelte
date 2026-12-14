@@ -88,7 +88,7 @@
 <style>
 	.srow {
 		/* The width the quick actions take at the right edge; the chips move left by it (RowChips offset). */
-		--actions-w: 8.5rem;
+		--actions-w: 4.5rem;
 		position: relative;
 		display: flex;
 		align-items: center;
@@ -103,6 +103,13 @@
 		min-width: 0;
 		min-height: var(--touch, 44px);
 		padding: 0.4rem 0.75rem;
+		color: inherit;
+		text-decoration: none;
+	}
+
+	.row:focus-visible {
+		outline: 2px solid var(--accent);
+		outline-offset: -2px;
 	}
 
 	.row[aria-current='true'] {

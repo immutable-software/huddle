@@ -141,14 +141,15 @@ describe('applyPalette and the font link', () => {
 		expect((links[0] as HTMLLinkElement).href).not.toContain('Figtree');
 	});
 
-	it('does not re-add a link for the same palette, and removes it for the system-font Baseline', () => {
+	it('does not re-add a link for the same palette, and replaces it for Baseline (Inter, IMM-3339)', () => {
 		const doc = freshDoc();
 		applyPalette('soft', doc);
 		const first = doc.getElementById('palette-fonts');
 		applyPalette('soft', doc);
 		expect(doc.getElementById('palette-fonts')).toBe(first);
 		applyPalette('baseline', doc);
-		expect(doc.getElementById('palette-fonts')).toBeNull();
+		expect(doc.getElementById('palette-fonts')?.getAttribute('href')).toContain('family=Inter:wght@400;500;600;700');
+		expect(doc.getElementById('palette-fonts')).not.toBe(first);
 		expect(doc.documentElement.getAttribute('data-palette')).toBe('baseline');
 	});
 
@@ -158,9 +159,19 @@ describe('applyPalette and the font link', () => {
 				expect(m[2], b.split(' */')[0]).toMatch(/(system-ui|ui-monospace), (sans-serif|monospace)$/);
 			}
 		}
-		expect(fontsHref('baseline')).toBeUndefined();
 		expect(fontsHref('amber')).toContain('family=IBM+Plex+Mono');
 		expect(fontsHref('zinc')).toContain('family=Geist+Mono:wght@400;500;600;700');
+	});
+
+	it('has Inter first in every palette body stack, once in its fonts, and in its font link (IMM-3339)', () => {
+		for (const b of palettesCss.split('\n/* ').slice(1)) {
+			expect(b, b.split(' */')[0]).toMatch(/--font-body: 'Inter', /);
+		}
+		expect(css).toMatch(/^\t--font-body: 'Inter', /m);
+		for (const p of PALETTES) {
+			expect(p.fonts.filter((f) => f === 'Inter'), p.id).toHaveLength(1);
+			expect(fontsHref(p.id), p.id).toContain('family=Inter:wght@400;500;600;700');
+		}
 	});
 });
 

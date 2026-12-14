@@ -19,6 +19,7 @@ import (
 	"github.com/andrewmyhre/huddle/egress"
 	"github.com/andrewmyhre/huddle/files/brokerclient"
 	"github.com/andrewmyhre/huddle/harness/runtime"
+	"github.com/andrewmyhre/huddle/harness/runtime/kube"
 	"github.com/andrewmyhre/huddle/integrations"
 	emailkind "github.com/andrewmyhre/huddle/integrations/email"
 	"github.com/andrewmyhre/huddle/integrations/github"
@@ -809,7 +810,17 @@ func (w *wiring) buildStores(d *deps, cd app.Deps, cfg settings.Config, box *sec
 	if folders != nil {
 		d.projects.WithFiles(folders)
 	}
-	d.projectFiles, d.filesWrite = filesAPIs(folders, log)
+	// Volumes that are not on the shared export get their own broker pod
+	// (IMM-3320) when the setting is on.
+	var fileClient server.ProjectFolders
+	d.volumePods, fileClient = newVolumePods(cfg, folders, log)
+	d.projectFiles, d.filesWrite = filesAPIs(fileClient, log)
+	if kd, ok := d.runtime.(*kube.Driver); ok && d.volumePods != nil {
+		kd.SetClaimReleaser(d.volumePods)
+	}
+	if d.volumePods != nil && d.filesVolumes != nil {
+		d.filesVolumes.WithPods(d.volumePods)
+	}
 	d.projectFiles.WithVolumes(d.filesVolumes)
 	d.filesWrite.WithVolumes(d.filesVolumes)
 	d.projects.WithRuns(d.sessionAPI)

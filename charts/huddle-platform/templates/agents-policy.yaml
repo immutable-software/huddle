@@ -126,6 +126,15 @@ spec:
   matchConditions:
     - name: requester-is-huddle-go-api
       expression: request.userInfo.username == 'system:serviceaccount:{{ .Values.appNamespace }}:huddle-go-api'
+    {{- if .Values.filesBroker.perVolumePods }}
+    # IMM-3320: a per-volume broker pod is judged by {{ .Values.policyPrefix }}-volume-broker-pods
+    # alone (the same label selects it there), so every pod the API makes is
+    # checked by exactly one of the two. Rendered only with the flag on.
+    - name: not-a-volume-broker
+      expression: |-
+        !(has(object.metadata.labels) && 'app.kubernetes.io/component' in object.metadata.labels &&
+          object.metadata.labels['app.kubernetes.io/component'] == 'volume-broker')
+    {{- end }}
   variables:
     # One harness image repository per SDK. Adding an SDK is one entry.
     - name: repos
@@ -1064,3 +1073,165 @@ metadata:
 spec:
   policyName: {{ .Values.filesGuardName }}
   validationActions: [Deny]
+{{- if .Values.filesBroker.perVolumePods }}
+---
+# IMM-3320: the per-volume files broker pod the API starts on demand
+# (files/volumepods, docs/files-broker.md "Per-volume broker pods"). The API's
+# Role already holds create, get, list and delete on pods; this policy is the
+# whole limit. Only a pod labelled component=volume-broker reaches it (the
+# harness-pods policy skips exactly those), and it must be the broker image by
+# digest, mounting only the claim of the volume its labels name, at the folder
+# the broker serves, with the broker's security context and environment.
+# Admission cannot read the claim, so the read-only mount for a read-only
+# volume and the pairing of project and claim are the API's call.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: {{ .Values.policyPrefix }}-volume-broker-pods
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+  labels: {{ include "huddle-platform.labels" . }}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    namespaceSelector:
+      matchLabels: { kubernetes.io/metadata.name: {{ .Values.agentsNamespace }} }
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE]
+        resources: [pods]
+  matchConditions:
+    - name: requester-is-huddle-go-api
+      expression: request.userInfo.username == 'system:serviceaccount:{{ .Values.appNamespace }}:huddle-go-api'
+    - name: is-a-volume-broker
+      expression: |-
+        has(object.metadata.labels) && 'app.kubernetes.io/component' in object.metadata.labels &&
+        object.metadata.labels['app.kubernetes.io/component'] == 'volume-broker'
+  variables:
+    - name: repo
+      expression: "'{{ .Values.registry }}/huddle-go-files'"
+    - name: project
+      expression: |-
+        has(object.metadata.labels) && 'huddle-go/project' in object.metadata.labels ?
+          object.metadata.labels['huddle-go/project'] : ''
+    - name: volume
+      expression: |-
+        has(object.metadata.labels) && 'huddle-go/volume' in object.metadata.labels ?
+          object.metadata.labels['huddle-go/volume'] : ''
+    - name: claim
+      expression: "'project-' + variables.project + '-vol-' + variables.volume"
+  validations:
+    - expression: |-
+        variables.project.matches('^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$') &&
+        variables.volume.matches('^[a-z0-9]([a-z0-9-]{0,12}[a-z0-9])?$') &&
+        object.metadata.labels['app.kubernetes.io/name'] == 'huddle-files-volume' &&
+        object.metadata.name == 'fvol-' + variables.project + '-' + variables.volume
+      message: a volume broker pod must be named fvol-<project uuid>-<volume> and labelled app.kubernetes.io/name=huddle-files-volume, huddle-go/project=<uuid> and huddle-go/volume=<name, a DNS label of at most 14 characters>
+      reason: Forbidden
+    - expression: |-
+        size(object.spec.containers) == 1 &&
+        (!has(object.spec.initContainers) || size(object.spec.initContainers) == 0) &&
+        object.spec.containers.all(c,
+          c.image.startsWith(variables.repo + '@sha256:') &&
+          c.image.substring(size(variables.repo) + 8).matches('^[a-f0-9]{64}$'))
+      message: a volume broker pod must have exactly one container, no init containers, and an image from {{ .Values.registry }}/huddle-go-files by @sha256:digest (a tag is refused)
+      reason: Forbidden
+    - expression: |-
+        has(object.spec.volumes) &&
+        object.spec.volumes.all(v,
+          (has(v.emptyDir) && has(v.emptyDir.sizeLimit)) ||
+          (has(v.persistentVolumeClaim) && v.persistentVolumeClaim.claimName == variables.claim)) &&
+        size(object.spec.volumes.filter(v, has(v.persistentVolumeClaim))) == 1 &&
+        object.spec.containers.all(c,
+          has(c.volumeMounts) &&
+          c.volumeMounts.all(m, (!has(m.subPath) || m.subPath == '') && (!has(m.subPathExpr) || m.subPathExpr == '')) &&
+          c.volumeMounts.all(m, m.mountPath == '/data/' + variables.claim || object.spec.volumes.exists(v, v.name == m.name && has(v.emptyDir))) &&
+          c.volumeMounts.all(m, !object.spec.volumes.exists(v, v.name == m.name && has(v.persistentVolumeClaim)) ||
+            (m.mountPath == '/data/' + variables.claim &&
+             (has(m.readOnly) && m.readOnly) == object.spec.volumes.exists(v, v.name == m.name && has(v.persistentVolumeClaim) && has(v.persistentVolumeClaim.readOnly) && v.persistentVolumeClaim.readOnly))))
+      message: a volume broker pod may mount only the claim project-<project>-vol-<volume> named by its labels, at /data/<claim>, read-only exactly when its claim source is, plus emptyDirs that have a sizeLimit, never through a subPath
+      reason: Forbidden
+    - expression: |-
+        has(object.spec.securityContext) &&
+        has(object.spec.securityContext.runAsNonRoot) && object.spec.securityContext.runAsNonRoot == true &&
+        (!has(object.spec.securityContext.runAsUser) || object.spec.securityContext.runAsUser != 0) &&
+        has(object.spec.securityContext.seccompProfile) &&
+        object.spec.securityContext.seccompProfile.type == 'RuntimeDefault' &&
+        (!has(object.spec.securityContext.sysctls) || size(object.spec.securityContext.sysctls) == 0) &&
+        (!has(object.spec.securityContext.supplementalGroups) || size(object.spec.securityContext.supplementalGroups) == 0) &&
+        has(object.spec.automountServiceAccountToken) && object.spec.automountServiceAccountToken == false &&
+        (!has(object.spec.serviceAccountName) || object.spec.serviceAccountName == 'default') &&
+        (!has(object.spec.hostNetwork) || object.spec.hostNetwork == false) &&
+        (!has(object.spec.hostPID) || object.spec.hostPID == false) &&
+        (!has(object.spec.hostIPC) || object.spec.hostIPC == false)
+      message: a volume broker pod must run non-root with seccomp RuntimeDefault, no ServiceAccount token, the default ServiceAccount, no host namespace, no sysctls and no supplemental groups
+      reason: Forbidden
+    - expression: |-
+        object.spec.containers.all(c,
+          has(c.securityContext) &&
+          (!has(c.securityContext.privileged) || c.securityContext.privileged == false) &&
+          has(c.securityContext.allowPrivilegeEscalation) && c.securityContext.allowPrivilegeEscalation == false &&
+          has(c.securityContext.readOnlyRootFilesystem) && c.securityContext.readOnlyRootFilesystem == true &&
+          (!has(c.securityContext.runAsUser) || c.securityContext.runAsUser != 0) &&
+          (!has(c.securityContext.runAsNonRoot) || c.securityContext.runAsNonRoot == true) &&
+          (!has(c.securityContext.seccompProfile) || c.securityContext.seccompProfile.type == 'RuntimeDefault') &&
+          has(c.securityContext.capabilities) && has(c.securityContext.capabilities.drop) &&
+          'ALL' in c.securityContext.capabilities.drop &&
+          (!has(c.securityContext.capabilities.add) || size(c.securityContext.capabilities.add) == 0) &&
+          has(c.resources) && has(c.resources.limits) &&
+          'cpu' in c.resources.limits && 'memory' in c.resources.limits && 'ephemeral-storage' in c.resources.limits)
+      message: the volume broker container must be unprivileged, without privilege escalation, with a read-only root filesystem, all capabilities dropped, and cpu, memory and ephemeral-storage limits
+      reason: Forbidden
+    - expression: |-
+        object.spec.containers.all(c,
+          !has(c.command) && !has(c.args) && !has(c.envFrom) && !has(c.lifecycle) && !has(c.volumeDevices) &&
+          (!has(c.livenessProbe) || !has(c.livenessProbe.exec)) &&
+          (!has(c.readinessProbe) || !has(c.readinessProbe.exec)) &&
+          (!has(c.startupProbe) || !has(c.startupProbe.exec)) &&
+          (!has(c.ports) || c.ports.all(p, !has(p.hostPort) || p.hostPort == 0)) &&
+          (!has(c.env) || c.env.all(e,
+            e.name in ['HUDDLE_FILES_ROOT', 'HUDDLE_FILES_LOG_LEVEL', 'HUDDLE_FILES_TOKEN'] &&
+            (e.name == 'HUDDLE_FILES_TOKEN' ?
+              (!has(e.value) && has(e.valueFrom) && has(e.valueFrom.secretKeyRef) &&
+                e.valueFrom.secretKeyRef.name == 'huddle-files-token') :
+              !has(e.valueFrom)) &&
+            (e.name != 'HUDDLE_FILES_ROOT' || (has(e.value) && e.value == '/data')))))
+      message: the volume broker container may set only the broker's environment (the token from Secret huddle-files-token, the root /data) and no command, args, envFrom, lifecycle hook, exec probe, block device or host port
+      reason: Forbidden
+    # Placement: none of its own, except the one node a ReadWriteOnce claim is
+    # attached to, as a required node affinity on kubernetes.io/hostname.
+    - expression: |-
+        (!has(object.spec.priorityClassName) || object.spec.priorityClassName == '') &&
+        (!has(object.spec.nodeName) || object.spec.nodeName == '') &&
+        (!has(object.spec.nodeSelector) || size(object.spec.nodeSelector) == 0) &&
+        (!has(object.spec.affinity) || (
+          !has(object.spec.affinity.podAffinity) && !has(object.spec.affinity.podAntiAffinity) &&
+          (!has(object.spec.affinity.nodeAffinity) || (
+            !has(object.spec.affinity.nodeAffinity.preferredDuringSchedulingIgnoredDuringExecution) &&
+            (!has(object.spec.affinity.nodeAffinity.requiredDuringSchedulingIgnoredDuringExecution) ||
+              (size(object.spec.affinity.nodeAffinity.requiredDuringSchedulingIgnoredDuringExecution.nodeSelectorTerms) == 1 &&
+               object.spec.affinity.nodeAffinity.requiredDuringSchedulingIgnoredDuringExecution.nodeSelectorTerms.all(t,
+                 !has(t.matchFields) &&
+                 has(t.matchExpressions) && size(t.matchExpressions) == 1 &&
+                 t.matchExpressions.all(r, r.key == 'kubernetes.io/hostname' && r.operator == 'In' &&
+                   has(r.values) && size(r.values) == 1)))))))) &&
+        (!has(object.spec.runtimeClassName) || object.spec.runtimeClassName == '') &&
+        (!has(object.spec.schedulerName) || object.spec.schedulerName == 'default-scheduler') &&
+        (!has(object.spec.tolerations) || object.spec.tolerations.all(t,
+          has(t.key) && t.key in ['node.kubernetes.io/not-ready', 'node.kubernetes.io/unreachable'] &&
+          has(t.effect) && t.effect == 'NoExecute'))
+      message: a volume broker pod may not set its priority class, node, node selector, pod affinity, runtime class, scheduler or extra tolerations, and its only node affinity is one required kubernetes.io/hostname In [one node]
+      reason: Forbidden
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: {{ .Values.policyPrefix }}-volume-broker-pods
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+  labels: {{ include "huddle-platform.labels" . }}
+spec:
+  policyName: {{ .Values.policyPrefix }}-volume-broker-pods
+  validationActions: [Deny]
+{{- end }}
