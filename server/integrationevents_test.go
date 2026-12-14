@@ -120,6 +120,9 @@ func (s *evStore) GetGitHubIntegrationByInstallation(_ context.Context, id strin
 func (s *evStore) GetSlackIntegrationByTeam(context.Context, string) (sqlc.GetSlackIntegrationByTeamRow, error) {
 	return sqlc.GetSlackIntegrationByTeamRow{}, pgx.ErrNoRows
 }
+func (s *evStore) GetLinearIntegrationByWorkspace(context.Context, string) (sqlc.GetLinearIntegrationByWorkspaceRow, error) {
+	return sqlc.GetLinearIntegrationByWorkspaceRow{}, pgx.ErrNoRows
+}
 func (s *evStore) ClaimIntegrationEvent(_ context.Context, a sqlc.ClaimIntegrationEventParams) (int64, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

@@ -29,6 +29,13 @@ ON CONFLICT (organization_id, identifier) DO UPDATE SET
     fetched_at = now()
 WHERE linear_issues.linear_updated_at <= EXCLUDED.linear_updated_at;
 
+-- name: DeleteLinearIssueByID :execrows
+-- A webhook remove event (IMM-3372): the issue is gone on Linear, so its row
+-- goes. Matched by Linear's issue id, which a remove always carries, within
+-- the organization the delivery was routed to.
+DELETE FROM linear_issues
+WHERE organization_id = sqlc.arg(organization_id) AND issue_id = sqlc.arg(issue_id);
+
 -- name: ListProjectLinearTeams :many
 -- The Linear teams a project links (IMM-3369), with the organization they
 -- belong to: the team id and the team key (resource_external_id). Only these

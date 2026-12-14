@@ -15,6 +15,13 @@ SELECT id, organization_id
 FROM organization_integrations
 WHERE kind = 'slack' AND config->>'team_id' = sqlc.arg(team_id)::text AND enabled;
 
+-- name: GetLinearIntegrationByWorkspace :one
+-- The enabled Linear integration bound to a Linear workspace (organization) id
+-- (IMM-3372); the unique index of migration 000139 makes it at most one.
+SELECT id, organization_id
+FROM organization_integrations
+WHERE kind = 'linear' AND config->>'workspace_id' = sqlc.arg(workspace_id)::text AND enabled;
+
 -- name: ClaimIntegrationEvent :execrows
 -- Claims a delivery for an organization. One row inserted means it is new;
 -- zero means it was claimed before (see ReclaimIntegrationEvent).

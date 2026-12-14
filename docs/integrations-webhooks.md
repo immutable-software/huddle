@@ -147,6 +147,59 @@ kind on the shared route above.
 - **`installation` `created`.** It arrives before the install callback has bound
   the installation id, so it routes nowhere and gets 401 by design.
 
+## Linear (IMM-3372)
+
+`integrations/linear/webhook.go` implements `EventReceiver` for the `linear`
+kind on the shared route: `POST /api/v1/integrations/linear/events`.
+
+- **Headers (confirmed against linear.app/developers/webhooks).**
+  `Linear-Signature` is the hex HMAC-SHA256 of the raw body under the webhook's
+  signing secret; `Linear-Delivery` is a UUID, the replay key the route claims;
+  `Linear-Event` is the entity type (`Issue`, `Comment`, ...). The body carries
+  `action` (`create`, `update`, `remove`), `type`, `data`, `url`,
+  `organizationId` (the workspace id) and `webhookTimestamp` (Unix
+  milliseconds).
+- **Verification order.** `Verify` first checks the signature over the raw body
+  with the global `webhook_secret`, in constant time; a missing, malformed or
+  wrong one, or an unset secret, is 401, before the body is parsed or anything
+  is looked up. Then it parses only `webhookTimestamp` and `organizationId`,
+  and refuses a timestamp more than 60 seconds from now (Linear's own
+  guidance). Every refusal is the same error and the same 401 body.
+- **One secret for every workspace.** The deployment owns one Linear OAuth app
+  and one webhook, so one signing secret is checked for all workspaces. It is
+  set at the global level (Admin, Integrations, Linear, "Webhook signing
+  secret") and must equal the secret Linear shows for the webhook.
+- **Routing.** By `organizationId` against the server-set `workspace_id` of an
+  enabled `linear` integration (unique index of migration 000139). A workspace
+  no organization holds gets the same 401 as a forged signature.
+- **Events.** `Issue` `create` and `update` upsert the row of `linear_issues`
+  (identifier, team id, state id, state name and type, URL, `updatedAt`); an
+  older `updatedAt` than the stored one changes nothing. `remove` deletes the
+  row by Linear's issue id. No title, description or comment is stored. The URL
+  is rebuilt as `https://linear.app/<workspace key>/issue/<IDENT>` and a payload
+  URL on another host is refused. A payload missing a field a row needs is
+  acknowledged and dropped. Every other type, and any other action, is a 200
+  with no work.
+- **Logging.** No log line carries the secret, the signature or any body text.
+- **Not verified.** Linear's page does not document the `Issue` `data` fields
+  or the `remove` payload. The code reads `data.id`, `identifier` (or
+  `team.key` plus `number`), `teamId`, `stateId`, `state.{id,name,type}`,
+  `updatedAt` and `url`, which matches Linear's usual payload but is
+  unconfirmed against a live delivery. A moved issue (new identifier) leaves
+  its old row until it ages out (30 days).
+
+### Operator steps (the owner)
+
+1. **Cloudflare Access bypass.** Add a bypass rule (and the WAF skip rule above)
+   for exactly `POST /api/v1/integrations/linear/events` on the public host, so
+   Linear's deliveries reach the origin. The route is signed, so it needs no
+   Access session.
+2. **Register the webhook in the Linear OAuth app** (Linear, Settings, API,
+   the OAuth application, Webhooks): URL
+   `https://<public host>/api/v1/integrations/linear/events`, resource type
+   `Issue`, then copy the signing secret into the global Linear config's
+   `webhook_secret` in Huddle.
+
 ## Pull request state (IMM-2954)
 
 `server.GitHubPullRequests` is the `EventSink`, installed with `WithEventSink` in

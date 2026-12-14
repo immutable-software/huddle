@@ -11,6 +11,27 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const deleteLinearIssueByID = `-- name: DeleteLinearIssueByID :execrows
+DELETE FROM linear_issues
+WHERE organization_id = $1 AND issue_id = $2
+`
+
+type DeleteLinearIssueByIDParams struct {
+	OrganizationID pgtype.UUID
+	IssueID        string
+}
+
+// A webhook remove event (IMM-3372): the issue is gone on Linear, so its row
+// goes. Matched by Linear's issue id, which a remove always carries, within
+// the organization the delivery was routed to.
+func (q *Queries) DeleteLinearIssueByID(ctx context.Context, arg DeleteLinearIssueByIDParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteLinearIssueByID, arg.OrganizationID, arg.IssueID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const listLinearIssues = `-- name: ListLinearIssues :many
 SELECT organization_id, identifier, issue_id, team_id, state_id, state_name, state_type, url, linear_updated_at, fetched_at
 FROM linear_issues

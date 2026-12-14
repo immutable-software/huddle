@@ -684,6 +684,9 @@ func (w *wiring) buildStores(d *deps, cd app.Deps, cfg settings.Config, box *sec
 			d.linearIssues = server.NewLinearIssues(pool, linTokens, log)
 			// The session reads show the state it holds (IMM-3371).
 			d.sessionAPI.WithLinearIssues(d.linearIssues, server.NewLinearOrgSettingsReader(sqlc.New(pool)))
+			// The Linear webhook (IMM-3372) keeps those rows current from
+			// Issue events on the shared inbound route.
+			lin.WithIssueStore(server.NewLinearWebhookIssues(pool)).WithWebhookLogger(log)
 		}
 	}
 	// The Admin sets a kind's global config from the UI (IMM-3040): stored,
