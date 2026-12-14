@@ -328,7 +328,7 @@ func (a *ProjectIntegrationsAPI) target(ctx context.Context, project pgtype.UUID
 			return nil, a.internal(ctx, "open the stored integration secrets", err)
 		}
 	}
-	return &linkTarget{org: p.OrganizationID, row: row, linker: linker, cfg: integrations.Config{Public: cfg, Secrets: secrets}, secret: secrets}, nil
+	return &linkTarget{org: p.OrganizationID, row: row, linker: linker, cfg: integrations.Config{Public: cfg, Secrets: secrets, OrganizationID: uuidString(p.OrganizationID)}, secret: secrets}, nil
 }
 
 func (t *linkTarget) host(a *ProjectIntegrationsAPI) integrations.Host {
