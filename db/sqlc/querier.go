@@ -1158,6 +1158,9 @@ type Querier interface {
 	ListInstanceAuditEvents(ctx context.Context, arg ListInstanceAuditEventsParams) ([]InstanceAuditEvent, error)
 	// The labels on each of the sessions, for a page of the session list.
 	ListLabelsOfSessions(ctx context.Context, sessionIds []pgtype.UUID) ([]ListLabelsOfSessionsRow, error)
+	// The stored state of the named issues of one organization (IMM-3370). The
+	// session read calls this, never Linear; a key with no row is simply absent.
+	ListLinearIssues(ctx context.Context, arg ListLinearIssuesParams) ([]LinearIssue, error)
 	// The ids of the live sessions CountActivityByStatus counts (IMM-2947), for the
 	// handler to ask the hub which of them are waiting, lost or stopping. Same
 	// readable set and filters; never returned to a caller.
@@ -1311,6 +1314,12 @@ type Querier interface {
 	// IMM-3301: a project's labels and the labels on its sessions. Every query
 	// names the project, so an id of another project's label is no row.
 	ListProjectLabels(ctx context.Context, projectID pgtype.UUID) ([]Label, error)
+	// The Linear teams a project links (IMM-3369), with the organization they
+	// belong to: the team id and the team key (resource_external_id). Only these
+	// teams' issue keys are matched or fetched (owner decision, IMM-3362). A link
+	// whose integration is in another organization than the project's, or whose
+	// linear row is turned off, is not returned.
+	ListProjectLinearTeams(ctx context.Context, projectID pgtype.UUID) ([]ListProjectLinearTeamsRow, error)
 	ListProjectMCPOverrides(ctx context.Context, projectID pgtype.UUID) ([]ProjectMcpOverride, error)
 	// What the API shows: the server's own columns and two flags about its OAuth
 	// row, never any ciphertext. By name.
@@ -2124,6 +2133,12 @@ type Querier interface {
 	// head the row now has, which is how a new head sha drops the old commit's.
 	UpsertGitHubPullRequest(ctx context.Context, arg UpsertGitHubPullRequestParams) (int64, error)
 	UpsertInstallIntegration(ctx context.Context, arg UpsertInstallIntegrationParams) (InstallIntegration, error)
+	// One issue as Linear answered it (a fetch, later a webhook). An answer whose
+	// updatedAt is older than the stored one changes nothing (0 rows), so a late
+	// fetch cannot undo a newer webhook; an equal one applies and marks the row
+	// fresh. Rows not confirmed for 30 days are deleted here, so the table does
+	// not grow without bound; a later read fetches them again.
+	UpsertLinearIssue(ctx context.Context, arg UpsertLinearIssueParams) (int64, error)
 	// IMM-2744 (plan item 4d, epic IMM-2724): the sealed header credential of an
 	// organization or install MCP server. The ciphertext is read only by the MCP
 	// proxy; no route returns it.
