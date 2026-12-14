@@ -177,7 +177,7 @@ type SessionsRouteSendConversationMessageInput struct {
 	ProjectID string `path:"projectID" doc:"The project's id or its slug."`
 	SessionID string `path:"sessionID" format:"uuid" doc:"Session id."`
 	Body      struct {
-		Message string `json:"message" minLength:"1" maxLength:"100000"`
+		Message string `json:"message" required:"false" maxLength:"100000" doc:"The message. May be blank when attachments is not empty."`
 		// IMM-2606.
 		Mentions []string `json:"mentions,omitempty" required:"false" nullable:"false" maxItems:"20" doc:"The people the message @mentions (IMM-2606): their ids, as GET .../participants returns them, at most 20. Each must be a member of the project (a project token cannot mention: 422), and the sender must be a participant or a Project Manager. Once the message is accepted, each mentioned person who has no row in the session is invited (one who left or dismissed is only recorded, not asked again; an explicit invite asks again), with this message shown on their invitation; a participant is recorded as mentioned, for a notification. A mention of the sender is ignored. The message answers them back as mentions, and so does the session."`
 		// IMM-2218.

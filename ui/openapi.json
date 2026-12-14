@@ -2053,9 +2053,8 @@
             "type": "string"
           },
           "message": {
-            "description": "The first message, sent once the harness says Hello.",
+            "description": "The first message, sent once the harness says Hello. May be blank when attachments is not empty.",
             "maxLength": 100000,
-            "minLength": 1,
             "type": "string"
           },
           "model": {
@@ -2105,9 +2104,6 @@
             "type": "boolean"
           }
         },
-        "required": [
-          "message"
-        ],
         "type": "object"
       },
       "CreateHarnessImageInputBody": {
@@ -10254,8 +10250,8 @@
             "type": "array"
           },
           "message": {
+            "description": "The message. May be blank when attachments is not empty.",
             "maxLength": 100000,
-            "minLength": 1,
             "type": "string"
           },
           "output_schema": {
@@ -10269,9 +10265,6 @@
             "type": "number"
           }
         },
-        "required": [
-          "message"
-        ],
         "type": "object"
       },
       "SendConversationMessageOutputBody": {
@@ -10912,8 +10905,8 @@
             "type": "array"
           },
           "message": {
+            "description": "The message. May be blank when attachments is not empty.",
             "maxLength": 100000,
-            "minLength": 1,
             "type": "string"
           },
           "output_schema": {
@@ -10927,9 +10920,6 @@
             "type": "number"
           }
         },
-        "required": [
-          "message"
-        ],
         "type": "object"
       },
       "SetInstallDefaultInputBody": {

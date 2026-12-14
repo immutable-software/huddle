@@ -2072,6 +2072,15 @@ describe('prompt attachments (IMM-2220)', () => {
     ]);
   });
 
+  it('leaves out the text block when the text is blank and an inline attachment carries the message (IMM-3344)', () => {
+    const pdf: PromptAttachment = { mediaType: 'application/pdf', data: new Uint8Array(Buffer.from('%PDF-')), name: 'c.pdf', inline: true };
+    expect(promptContent('', [ONE_PNG, pdf])).toEqual([
+      { type: 'image', source: { type: 'base64', media_type: 'image/png', data: ONE_PNG_BASE64 } },
+      { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: 'JVBERi0=' } },
+    ]);
+    expect(promptContent('  ', [pdf])).toHaveLength(1);
+  });
+
   it('writes an attachment marked inline whose type no content block takes as a file instead', () => {
     const data = new Uint8Array([1, 2, 3]);
     expect(

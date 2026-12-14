@@ -934,8 +934,11 @@ export function filesNote(files: readonly WrittenAttachment[]): string {
 export function promptContent(text: string, atts: readonly PromptAttachment[]): SDKUserMessage['message']['content'] {
   const inline = atts.filter((a) => a.inline);
   if (inline.length === 0) return text;
+  // The model API rejects an empty text block: an attachment-only message
+  // (IMM-3344) leaves it out.
+  const lead = text.trim() === '' ? [] : [{ type: 'text' as const, text }];
   return [
-    { type: 'text', text },
+    ...lead,
     ...inline.map((a) => {
       const data = Buffer.from(a.data).toString('base64');
       if (a.mediaType === PDF_MEDIA_TYPE) {
