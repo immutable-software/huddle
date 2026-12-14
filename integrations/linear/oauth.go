@@ -320,4 +320,5 @@ func (l *Linear) App() (AppConfig, bool) {
 type globalReader struct {
 	mu     sync.RWMutex
 	global func() (integrations.Config, bool)
+	tokens TokenSource
 }

@@ -80,6 +80,11 @@ type Kind = string
 type Config struct {
 	Public  map[string]any
 	Secrets map[string]string
+	// OrganizationID is the organization the config belongs to, set by the
+	// server from the row it read (never from a request). It is set for a
+	// Linker call and empty elsewhere; an integration that must act for its
+	// organization (Linear's token refresh) reads it here.
+	OrganizationID string
 }
 
 // TestResult is the outcome of a connection test.
