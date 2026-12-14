@@ -813,6 +813,7 @@ describe('a phone (760px and under): one pane at a time', () => {
 		const footer = readFileSync('src/lib/components/ShellFooter.svelte', 'utf8');
 		expect(footer).toMatch(/\.foot-button \{[^}]*min-width: var\(--touch, 44px\)/);
 		expect(readFileSync('src/app.css', 'utf8')).toMatch(/--touch: 44px/);
+		expect(readFileSync('src/app.css', 'utf8')).toMatch(/--session-max-width:\s*50rem/);
 	});
 
 	it('does not leave the rail on a phone, even with the rail stored', async () => {

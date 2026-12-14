@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { ApiError, changeSessionImage, listProjectImages, STOCK_IMAGE_ID, type Session } from '$lib/api';
 import { SessionController } from './sessionController.svelte';
-import { newConv } from './sessionState';
+import { imageLinkLabel, newConv } from './sessionState';
 import FollowUpBox from './FollowUpBox.svelte';
 import ChangeImage from './ChangeImage.svelte';
 
@@ -129,5 +129,30 @@ describe('Change image (IMM-2780, IMM-2790)', () => {
 		await fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
 		expect(screen.queryByRole('menu')).toBeNull();
 		expect(document.activeElement).toBe(screen.getByTestId('image-link'));
+	});
+});
+
+// IMM-3354: a full reference as the image's name shows only its repository on the link; the menu and hover keep it.
+describe('the image link text (IMM-3354)', () => {
+	it('shortens a full reference to its repository', () => {
+		expect(imageLinkLabel('192.0.2.10:30500/huddle/harness-claude:v1.2.3')).toBe('harness-claude');
+		expect(imageLinkLabel('registry.example.com/org/team/py-tools@sha256:abcdef0123456789')).toBe('py-tools');
+		expect(imageLinkLabel('ghcr.io/acme/agent:sha-1a2b3c@sha256:ff00')).toBe('agent');
+		expect(imageLinkLabel('library/node')).toBe('node');
+	});
+	it('keeps a plain name as it is', () => {
+		expect(imageLinkLabel('Stock')).toBe('Stock');
+		expect(imageLinkLabel('python: data tools')).toBe('python: data tools');
+	});
+	it('the link shows the repository, its title and the menu show the full name', async () => {
+		const full = '192.0.2.10:30500/huddle/harness-claude:v1.2.3';
+		imagesMock.mockResolvedValue({ ...images, images: [...images.images, { id: 'img-full', name: full, builtin: false, default: false, reference: full, description: '', allowed_at: '', allowed_by: '' }] });
+		const ctrl = open(conv('idle', { image_id: 'img-full', image_reference: full }));
+		dialog(ctrl);
+		const items = await openMenu();
+		const link = screen.getByTestId('image-link');
+		expect(link.textContent).toBe('harness-claude');
+		expect(link.getAttribute('title')).toBe(full);
+		expect(items.map((o) => o.textContent!.trim())).toContain(full);
 	});
 });

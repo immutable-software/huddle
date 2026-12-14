@@ -118,9 +118,13 @@ func (g *GitHubPullRequests) RecordRepoEvent(ctx context.Context, ev github.Repo
 			if at.IsZero() {
 				at = g.now()
 			}
+			var mergedAt pgtype.Timestamptz
+			if ev.State == "merged" && !ev.MergedAt.IsZero() {
+				mergedAt = pgtype.Timestamptz{Time: ev.MergedAt, Valid: true}
+			}
 			if _, err := q.UpsertGitHubPullRequest(ctx, sqlc.UpsertGitHubPullRequestParams{
 				ProjectID: project, RepositoryID: ev.RepositoryID, Number: int32(ev.PRNumber), Repository: ev.Repository,
-				HeadBranch: ev.HeadBranch, HeadSha: ev.HeadSHA, HeadRepositoryID: ev.HeadRepositoryID, State: ev.State, Draft: ev.Draft,
+				HeadBranch: ev.HeadBranch, HeadSha: ev.HeadSHA, HeadRepositoryID: ev.HeadRepositoryID, State: ev.State, Draft: ev.Draft, MergedAt: mergedAt,
 				GithubUpdatedAt: pgtype.Timestamptz{Time: at, Valid: true},
 			}); err != nil {
 				return err

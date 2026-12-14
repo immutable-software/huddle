@@ -24,6 +24,7 @@
 	} from '$lib/filesManage';
 	import { PROJECT_TABS, projectFilesHref } from '$lib/routing';
 	import { filesOfDrop } from '$lib/dropFiles';
+	import { collectDrop, walkEntries, isLargeDrop, largeDropText, runFolderDrop, failureText } from '$lib/folderDrop';
 	import { folderCrumbs, folderPath, formatSize, joinPath, mergeEntries, sortEntries } from '$lib/files';
 	import { openFilesStream } from '$lib/filesStream';
 	import { FILE_ICONS } from '$lib/fileIcons';
@@ -358,9 +359,56 @@
 			problem = 'Wait for the upload in progress to finish, then drop the files again.';
 			return;
 		}
+		// Entries are read now: the DataTransfer is cleared once this handler yields (IMM-3364).
+		const collected = collectDrop(e.dataTransfer);
+		if (collected.hasDir) {
+			dropFolders(collected);
+			return;
+		}
 		const { files: list, folders } = filesOfDrop(e.dataTransfer);
 		if (list.length > 0) uploadAll(list, folders);
 		else if (folders > 0) problem = FOLDERS_TEXT;
+	}
+
+	/** A drop with folders in it: walk it, confirm when very large, then folders and files with one progress line (IMM-3364). */
+	async function dropFolders(collected: ReturnType<typeof collectDrop>) {
+		const abort = new AbortController();
+		uploadAbort = abort;
+		problem = '';
+		retryFn = null;
+		notice = 'Reading the dropped folders…';
+		busy = true;
+		let uploaded = 0;
+		try {
+			const plan = await walkEntries(collected, abort.signal);
+			if (abort.signal.aborted) return;
+			if (plan.files.length === 0 && plan.dirs.length === 0) {
+				notice = '';
+				problem = plan.skipped.length > 0 ? `Nothing to upload. Skipped: ${plan.skipped.join(', ')}.` : 'Nothing to upload.';
+				return;
+			}
+			if (isLargeDrop(plan) && !confirm(largeDropText(plan))) {
+				notice = '';
+				return;
+			}
+			const res = await runFolderDrop(plan, {
+				base: dir,
+				makeFolder: (p) => makeProjectFolder(projectID, p, { volume: qvol }),
+				upload: (p, f) => uploadProjectFile(projectID, p, f, { volume: qvol, signal: abort.signal }),
+				onProgress: (p) => (notice = `Uploading ${p.done} of ${p.total} files${p.current ? `: ${p.current}` : ''}…`),
+				signal: abort.signal
+			});
+			uploaded = res.done;
+			const skipped = plan.skipped.length > 0 ? ` Skipped ${plan.skipped.length}: ${plan.skipped.slice(0, 3).join(', ')}${plan.skipped.length > 3 ? '…' : ''}.` : '';
+			problem = (failureText(res.failures) + skipped).trim();
+			notice = `Uploaded ${res.done} of ${res.total} file${res.total === 1 ? '' : 's'}.`;
+		} catch (err) {
+			if (!abort.signal.aborted) fail(err, 'upload the folder');
+		} finally {
+			if (uploadAbort === abort) uploadAbort = null;
+			busy = false;
+			if (uploaded > 0 || !abort.signal.aborted) reload();
+		}
 	}
 
 	function openDialog(d: Dialog, initial = '') {

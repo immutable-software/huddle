@@ -48,6 +48,8 @@ import {
 	HISTORY_WINDOW_SECONDS,
 	POLL_MS,
 	describe,
+	notSentToAgent,
+	sendErrorText,
 	live,
 	stopFailureText,
 	newConv,
@@ -1165,6 +1167,8 @@ export class SessionController {
 			if (mentions.length > 0) this.onMentioned?.();
 			this.followTemperature = '';
 			this.followSchema = '';
+			// Posted to the chat, not sent to the agent (IMM-3353): no turn starts, so nothing runs or polls.
+			if (notSentToAgent(m)) return;
 			// A turn is in flight now, this one or the one it joined (a
 			// resume relaunches the harness first): poll until it ends so the
 			// reply shows up.
@@ -1203,7 +1207,7 @@ export class SessionController {
 					? 'The session is busy for a moment. Please try again.'
 					: 'This session can no longer take messages.';
 			} else {
-				this.followError = describe(e, 'Could not send that message. Please try again.');
+				this.followError = sendErrorText(e, 'Could not send that message. Please try again.');
 			}
 		} finally {
 			this.sending = false;

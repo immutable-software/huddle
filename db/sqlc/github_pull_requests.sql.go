@@ -39,11 +39,11 @@ func (q *Queries) ClaimGitHubEventDelivery(ctx context.Context, arg ClaimGitHubE
 }
 
 const listSessionPullRequests = `-- name: ListSessionPullRequests :many
-SELECT DISTINCT ON (x.session_id) x.session_id, x.repository, x.number, x.state, x.draft, x.checks, x.reported
+SELECT DISTINCT ON (x.session_id) x.session_id, x.repository, x.number, x.state, x.draft, x.checks, x.reported, x.merged_at
 FROM (
     SELECT s.id AS session_id, r.repository, r.number,
            COALESCE(p.state, '')::text AS state, COALESCE(p.draft, false)::boolean AS draft, COALESCE(p.checks, '')::text AS checks,
-           true AS reported,
+           true AS reported, p.merged_at,
            CASE WHEN p.head_branch = b.branch AND p.head_repository_id = p.repository_id THEN 0 ELSE 3 END AS prio,
            COALESCE(p.github_updated_at, r.updated_at) AS at
     FROM sessions s
@@ -54,7 +54,7 @@ FROM (
     LEFT JOIN session_branches b ON b.session_id = s.id AND b.branch <> ''
     WHERE s.id = ANY ($1::uuid[])
     UNION ALL
-    SELECT s.id, p.repository, p.number, p.state, p.draft, p.checks, false,
+    SELECT s.id, p.repository, p.number, p.state, p.draft, p.checks, false, p.merged_at,
            CASE p.state WHEN 'open' THEN 1 ELSE 2 END, p.github_updated_at
     FROM sessions s
     JOIN session_branches b ON b.session_id = s.id AND b.branch <> ''
@@ -74,6 +74,7 @@ type ListSessionPullRequestsRow struct {
 	Draft      bool
 	Checks     string
 	Reported   bool
+	MergedAt   pgtype.Timestamptz
 }
 
 // The pull request to show for each of ids (IMM-2954), one row at most per
@@ -86,7 +87,8 @@ type ListSessionPullRequestsRow struct {
 // repository (a fork's branch name proves nothing): an open one before a
 // closed, then the latest. The pull request the agent reported (any tool
 // output can hold a URL) comes next, and wins only when no branch matches, or
-// when it is the very pull request the branch names. Its state is ” when no
+// when it is the very pull request the branch names. merged_at (IMM-3361) is
+// set only while the state is merged, NULL otherwise. Its state is ” when no
 // webhook has delivered it.
 func (q *Queries) ListSessionPullRequests(ctx context.Context, ids []pgtype.UUID) ([]ListSessionPullRequestsRow, error) {
 	rows, err := q.db.Query(ctx, listSessionPullRequests, ids)
@@ -105,6 +107,7 @@ func (q *Queries) ListSessionPullRequests(ctx context.Context, ids []pgtype.UUID
 			&i.Draft,
 			&i.Checks,
 			&i.Reported,
+			&i.MergedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -231,8 +234,8 @@ func (q *Queries) UpsertGitHubCheckOutcome(ctx context.Context, arg UpsertGitHub
 }
 
 const upsertGitHubPullRequest = `-- name: UpsertGitHubPullRequest :execrows
-INSERT INTO github_pull_requests (project_id, repository_id, number, repository, head_branch, head_sha, head_repository_id, state, draft, github_updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+INSERT INTO github_pull_requests (project_id, repository_id, number, repository, head_branch, head_sha, head_repository_id, state, draft, merged_at, github_updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 ON CONFLICT (project_id, repository_id, number) DO UPDATE SET
     repository = EXCLUDED.repository,
     head_branch = EXCLUDED.head_branch,
@@ -240,6 +243,7 @@ ON CONFLICT (project_id, repository_id, number) DO UPDATE SET
     head_repository_id = EXCLUDED.head_repository_id,
     state = EXCLUDED.state,
     draft = EXCLUDED.draft,
+    merged_at = EXCLUDED.merged_at,
     github_updated_at = EXCLUDED.github_updated_at,
     updated_at = now()
 WHERE github_pull_requests.github_updated_at <= EXCLUDED.github_updated_at
@@ -255,6 +259,7 @@ type UpsertGitHubPullRequestParams struct {
 	HeadRepositoryID int64
 	State            string
 	Draft            bool
+	MergedAt         pgtype.Timestamptz
 	GithubUpdatedAt  pgtype.Timestamptz
 }
 
@@ -274,6 +279,7 @@ func (q *Queries) UpsertGitHubPullRequest(ctx context.Context, arg UpsertGitHubP
 		arg.HeadRepositoryID,
 		arg.State,
 		arg.Draft,
+		arg.MergedAt,
 		arg.GithubUpdatedAt,
 	)
 	if err != nil {

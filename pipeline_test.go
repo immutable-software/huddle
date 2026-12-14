@@ -221,6 +221,7 @@ func TestHarnessClaudeStep(t *testing.T) {
 		"pnpm typecheck",
 		"pnpm run test --maxWorkers=2",
 		"pnpm build",
+		"sh scripts/ci-pass.sh",
 	}
 	if !reflect.DeepEqual(step.Commands, want) {
 		t.Errorf("harness-claude commands = %q, want %q", step.Commands, want)
@@ -1640,12 +1641,20 @@ func TestCheckStepsSucceedEarly(t *testing.T) {
 			if len(gates) > 0 {
 				t.Errorf("step %s runs ci-unchanged.sh; only check steps may succeed early", s.Name)
 			}
+			if slices.Contains(s.Commands, "sh scripts/ci-pass.sh") {
+				t.Errorf("step %s runs ci-pass.sh; only check steps record a pass", s.Name)
+			}
 			continue
 		}
 		seen[s.Name] = true
 		want := "if sh scripts/ci-unchanged.sh " + g + "; then exit 0; fi"
 		if len(s.Commands) < 2 || s.Commands[1] != want || len(gates) != 1 {
 			t.Errorf("step %s commands = %q, want %q second (after the cache guard) and once", s.Name, s.Commands, want)
+		}
+		// IMM-3365: the last command records the pass, and runs only if
+		// every earlier command passed.
+		if n := len(s.Commands); n == 0 || s.Commands[n-1] != "sh scripts/ci-pass.sh" || slices.Index(s.Commands, "sh scripts/ci-pass.sh") != n-1 {
+			t.Errorf("step %s commands = %q, want sh scripts/ci-pass.sh once, last", s.Name, s.Commands)
 		}
 		if pg, ok := prJobGroups[s.Name]; ok && pg != g {
 			t.Errorf("step %s gates on %s, its pull request job on %s", s.Name, g, pg)
@@ -1729,6 +1738,7 @@ func TestCIUnchangedScript(t *testing.T) {
 				"CI_PREV_PIPELINE_EVENT="+c.event,
 				"CI_PREV_PIPELINE_STATUS="+c.status,
 				"CI_CHANGES_EVENT=",
+				"CI_PASS_DIR="+t.TempDir(),
 			)
 			out, err := cmd.CombinedOutput()
 			early := err == nil

@@ -24,6 +24,11 @@
 	--row-pad-y: 0.2rem;
 	--row-pad-x: 0.5rem;
 
+	/* The widest the Home main pane (session view, run view, Files tab) gets (IMM-3357). 50rem = 800px: the stream's
+	   text is ~14px, about 7px a character, and the gutter and the avatar take ~100px, so ~700px of text is ~100
+	   characters a line, the top of a comfortable reading measure. A wider window gives the side menu the rest. */
+	--session-max-width: 50rem;
+
 	/* The smallest touch target (WCAG 2.5.5, Apple HIG), used by the phone rules
 	   below and in the session components. The phone breakpoint is 640px
 	   everywhere: a custom property cannot sit in a media query, so it is repeated. */

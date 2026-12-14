@@ -16,8 +16,8 @@ ON CONFLICT DO NOTHING;
 -- of two events in the same second the later delivery wins. The checks are
 -- not touched here: RefreshGitHubPullRequestChecks recomputes them for the
 -- head the row now has, which is how a new head sha drops the old commit's.
-INSERT INTO github_pull_requests (project_id, repository_id, number, repository, head_branch, head_sha, head_repository_id, state, draft, github_updated_at)
-VALUES (sqlc.arg(project_id), sqlc.arg(repository_id), sqlc.arg(number), sqlc.arg(repository), sqlc.arg(head_branch), sqlc.arg(head_sha), sqlc.arg(head_repository_id), sqlc.arg(state), sqlc.arg(draft), sqlc.arg(github_updated_at))
+INSERT INTO github_pull_requests (project_id, repository_id, number, repository, head_branch, head_sha, head_repository_id, state, draft, merged_at, github_updated_at)
+VALUES (sqlc.arg(project_id), sqlc.arg(repository_id), sqlc.arg(number), sqlc.arg(repository), sqlc.arg(head_branch), sqlc.arg(head_sha), sqlc.arg(head_repository_id), sqlc.arg(state), sqlc.arg(draft), sqlc.arg(merged_at), sqlc.arg(github_updated_at))
 ON CONFLICT (project_id, repository_id, number) DO UPDATE SET
     repository = EXCLUDED.repository,
     head_branch = EXCLUDED.head_branch,
@@ -25,6 +25,7 @@ ON CONFLICT (project_id, repository_id, number) DO UPDATE SET
     head_repository_id = EXCLUDED.head_repository_id,
     state = EXCLUDED.state,
     draft = EXCLUDED.draft,
+    merged_at = EXCLUDED.merged_at,
     github_updated_at = EXCLUDED.github_updated_at,
     updated_at = now()
 WHERE github_pull_requests.github_updated_at <= EXCLUDED.github_updated_at;
@@ -98,13 +99,14 @@ ON CONFLICT (session_id) DO UPDATE SET repository = EXCLUDED.repository, number 
 -- repository (a fork's branch name proves nothing): an open one before a
 -- closed, then the latest. The pull request the agent reported (any tool
 -- output can hold a URL) comes next, and wins only when no branch matches, or
--- when it is the very pull request the branch names. Its state is '' when no
+-- when it is the very pull request the branch names. merged_at (IMM-3361) is
+-- set only while the state is merged, NULL otherwise. Its state is '' when no
 -- webhook has delivered it.
-SELECT DISTINCT ON (x.session_id) x.session_id, x.repository, x.number, x.state, x.draft, x.checks, x.reported
+SELECT DISTINCT ON (x.session_id) x.session_id, x.repository, x.number, x.state, x.draft, x.checks, x.reported, x.merged_at
 FROM (
     SELECT s.id AS session_id, r.repository, r.number,
            COALESCE(p.state, '')::text AS state, COALESCE(p.draft, false)::boolean AS draft, COALESCE(p.checks, '')::text AS checks,
-           true AS reported,
+           true AS reported, p.merged_at,
            CASE WHEN p.head_branch = b.branch AND p.head_repository_id = p.repository_id THEN 0 ELSE 3 END AS prio,
            COALESCE(p.github_updated_at, r.updated_at) AS at
     FROM sessions s
@@ -115,7 +117,7 @@ FROM (
     LEFT JOIN session_branches b ON b.session_id = s.id AND b.branch <> ''
     WHERE s.id = ANY (sqlc.arg(ids)::uuid[])
     UNION ALL
-    SELECT s.id, p.repository, p.number, p.state, p.draft, p.checks, false,
+    SELECT s.id, p.repository, p.number, p.state, p.draft, p.checks, false, p.merged_at,
            CASE p.state WHEN 'open' THEN 1 ELSE 2 END, p.github_updated_at
     FROM sessions s
     JOIN session_branches b ON b.session_id = s.id AND b.branch <> ''

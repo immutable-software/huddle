@@ -2,6 +2,7 @@ package server
 
 import (
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
 
@@ -103,6 +104,7 @@ func TestSessionReadsShowThePullRequest(t *testing.T) {
 	}
 	rig.db.mu.Lock()
 	rig.db.pullRequests = map[pgtype.UUID]sqlc.ListSessionPullRequestsRow{mustUUID(t, c.ID): {SessionID: mustUUID(t, c.ID), Repository: "acme/web", Number: 42, State: "open", Draft: true, Checks: "failure"}}
+	mergedAt := time.Date(2026, 12, 1, 11, 0, 0, 0, time.UTC)
 	rig.db.mu.Unlock()
 	want := func(where string, p *SessionPullRequest) {
 		t.Helper()
@@ -111,6 +113,27 @@ func TestSessionReadsShowThePullRequest(t *testing.T) {
 		}
 	}
 	want("the session read", rig.get(t, c.ID).Body.Conversation.PullRequest)
+	// merged_at is carried when merged, and never for an open pull request.
+	rig.db.mu.Lock()
+	row := rig.db.pullRequests[mustUUID(t, c.ID)]
+	row.MergedAt = pgtype.Timestamptz{Time: mergedAt, Valid: true}
+	rig.db.pullRequests[mustUUID(t, c.ID)] = row
+	rig.db.mu.Unlock()
+	if p := rig.get(t, c.ID).Body.Conversation.PullRequest; p == nil || p.MergedAt != nil {
+		t.Errorf("an open pull request shows merged_at: %+v", p)
+	}
+	row.State = "merged"
+	rig.db.mu.Lock()
+	rig.db.pullRequests[mustUUID(t, c.ID)] = row
+	rig.db.mu.Unlock()
+	if p := rig.get(t, c.ID).Body.Conversation.PullRequest; p == nil || p.MergedAt == nil || !p.MergedAt.Equal(mergedAt) {
+		t.Errorf("a merged pull request shows %+v", p)
+	}
+	row.State = "open"
+	row.MergedAt = pgtype.Timestamptz{}
+	rig.db.mu.Lock()
+	rig.db.pullRequests[mustUUID(t, c.ID)] = row
+	rig.db.mu.Unlock()
 	if ss := rig.listProject(t); len(ss) != 1 {
 		t.Fatalf("project listing: %+v", ss)
 	} else {

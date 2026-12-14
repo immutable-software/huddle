@@ -89,7 +89,10 @@ type labPromptReq struct {
 	keyed keyedSend
 	// attachments are a session message's attachments (IMM-2220);
 	attachments []promptAttachment
-	reply       chan labPromptResult
+	// notSent is set for a session message the agent never receives
+	// (IMM-3353): its reason. The run stores it and sends nothing.
+	notSent string
+	reply   chan labPromptResult
 }
 
 type labPromptResult struct {
@@ -99,6 +102,8 @@ type labPromptResult struct {
 	// request's idempotency key (IMM-2218), which answers it instead of a
 	// new one: nothing was accepted.
 	replay *ConversationMessage
+	// notSent is the stored message of a notSent request (IMM-3353).
+	notSent *ConversationMessage
 }
 
 // Why a prompt was refused or failed.

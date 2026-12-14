@@ -6743,6 +6743,8 @@ export interface components {
              * @description The Claude subscription the conversation runs on (IMM-2958). Absent for a conversation on a provider, and once the subscription has been deleted (the conversation then cannot be resumed).
              */
             subscription_id?: string;
+            /** @description On the read of one conversation on a Claude subscription (IMM-3353): true once its owner has shared the subscription with participants (PUT .../subscription-share), so every participant's message reaches the agent. Absent (false) otherwise: then only the owner's messages reach the agent, and another participant's are posted to the chat with agent_delivery not_sent. Not set on lists. */
+            subscription_shared?: boolean;
             /** @description So far while in flight, final once it has ended. Null before the first status write. */
             summary: components["schemas"]["ConversationSummary"];
             title: string;
@@ -6829,6 +6831,16 @@ export interface components {
             status: "connected" | "needs_auth" | "error" | "unavailable" | "unknown";
         };
         ConversationMessage: {
+            /**
+             * @description Absent for a message for the agent. not_sent (IMM-3353): the message was posted to the chat and shown to every participant, but never delivered to the agent: it started no turn, is never queued and is never delivered later, so queued is false, turn_id is empty and completed_at is sent_at. agent_delivery_reason says why.
+             * @enum {string}
+             */
+            agent_delivery?: "not_sent";
+            /**
+             * @description Why a not_sent message was not sent to the agent (IMM-3353): subscription_owner_only, the conversation runs on its owner's Claude subscription and the sender is not the owner, who has not shared it with participants (PUT .../subscription-share). Absent otherwise.
+             * @enum {string}
+             */
+            agent_delivery_reason?: "subscription_owner_only";
             /** @description The message's attachments, in order, as fetched when the message was accepted: each one's URL without its query string, its name, its types and its size. Absent for a message without any. */
             attachments?: components["schemas"]["ConversationAttachment"][] | null;
             /**
@@ -10103,6 +10115,11 @@ export interface components {
             checks?: "none" | "pending" | "success" | "failure";
             /** @description Absent unless true. */
             draft?: boolean;
+            /**
+             * Format: date-time
+             * @description RFC 3339 time GitHub merged the pull request (IMM-3361). Absent unless state is merged and the webhook carried the time; not backfilled.
+             */
+            merged_at?: string;
             /**
              * Format: int64
              * @description The pull request number.

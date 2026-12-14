@@ -3,19 +3,21 @@ package server
 import (
 	"context"
 	"strconv"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
 // SessionPullRequest is the pull request shown on a session (IMM-2954).
 type SessionPullRequest struct {
-	Number     int    `json:"number" doc:"The pull request number."`
-	URL        string `json:"url" doc:"https://github.com/<owner>/<name>/pull/<number>."`
-	Repository string `json:"repository" doc:"owner/name, lowercased."`
-	State      string `json:"state,omitempty" required:"false" enum:"open,closed,merged" doc:"Absent when Huddle has had no webhook for the pull request (an agent reported its URL, but nothing has arrived)."`
-	Draft      bool   `json:"draft,omitempty" required:"false" doc:"Absent unless true."`
-	Checks     string `json:"checks,omitempty" required:"false" enum:"none,pending,success,failure" doc:"The checks of the pull request's head commit: failure when any failed, else pending when any is not finished, else success; none when none was seen. Absent when state is."`
-	Reported   bool   `json:"reported,omitempty" required:"false" doc:"Absent unless true: the pull request is the one the agent reported rather than the one found by branch."`
+	Number     int        `json:"number" doc:"The pull request number."`
+	URL        string     `json:"url" doc:"https://github.com/<owner>/<name>/pull/<number>."`
+	Repository string     `json:"repository" doc:"owner/name, lowercased."`
+	State      string     `json:"state,omitempty" required:"false" enum:"open,closed,merged" doc:"Absent when Huddle has had no webhook for the pull request (an agent reported its URL, but nothing has arrived)."`
+	Draft      bool       `json:"draft,omitempty" required:"false" doc:"Absent unless true."`
+	Checks     string     `json:"checks,omitempty" required:"false" enum:"none,pending,success,failure" doc:"The checks of the pull request's head commit: failure when any failed, else pending when any is not finished, else success; none when none was seen. Absent when state is."`
+	MergedAt   *time.Time `json:"merged_at,omitempty" required:"false" doc:"RFC 3339 time GitHub merged the pull request (IMM-3361). Absent unless state is merged and the webhook carried the time; not backfilled."`
+	Reported   bool       `json:"reported,omitempty" required:"false" doc:"Absent unless true: the pull request is the one the agent reported rather than the one found by branch."`
 }
 
 // pullRequestsOf is the pull request of each of ids that has one, by session
@@ -30,11 +32,16 @@ func (a *SessionAPI) pullRequestsOf(ctx context.Context, ids []pgtype.UUID) (map
 	}
 	out := make(map[string]*SessionPullRequest, len(rows))
 	for _, r := range rows {
-		out[uuidString(r.SessionID)] = &SessionPullRequest{
+		pr := &SessionPullRequest{
 			Number: int(r.Number), Repository: r.Repository,
 			URL:   "https://github.com/" + r.Repository + "/pull/" + strconv.Itoa(int(r.Number)),
 			State: r.State, Draft: r.Draft, Checks: r.Checks, Reported: r.Reported,
 		}
+		if r.State == "merged" && r.MergedAt.Valid {
+			t := r.MergedAt.Time.UTC()
+			pr.MergedAt = &t
+		}
+		out[uuidString(r.SessionID)] = pr
 	}
 	return out, nil
 }
