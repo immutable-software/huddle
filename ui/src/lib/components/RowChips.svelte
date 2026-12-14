@@ -2,6 +2,8 @@
 	import { onMount } from 'svelte';
 	import type { SessionPullRequest } from '$lib/api';
 	import { narrow } from '$lib/narrow.svelte';
+	import IssuePip from '$lib/components/IssuePip.svelte';
+	import { doneExpiry, type PipIssue } from '$lib/issuePip.svelte';
 	import PullRequestChip from '$lib/components/PullRequestChip.svelte';
 
 	/**
@@ -24,8 +26,8 @@
 		pr?: SessionPullRequest | null;
 		/** The branch name, copied on a click (the row has no repository of its own). */
 		branch?: string;
-		/** The linked issue: its key and an https link; with no link (url empty) the chip is the key alone. */
-		issue?: { key: string; url: string } | null;
+		/** The linked issue: its key, an https link when known and its Linear state (IMM-3371); a done one goes after 5 minutes. */
+		issue?: PipIssue | null;
 		/** The labels of the session (IMM-3301) with the name of their colour token (blue, green, ...). */
 		labels?: readonly { name: string; color?: string }[];
 		/** The row shows the quick actions at its right edge (IMM-3128): while fanned, the stack moves left to make room. */
@@ -36,8 +38,10 @@
 
 	const TONES = ['blue', 'green', 'amber', 'purple', 'teal', 'pink', 'gray', 'red', 'orange'];
 	const tone = (c?: string) => (c && TONES.includes(c) ? c : 'gray');
-	const issueSafe = $derived(!!issue && /^https:\/\/[^/\s]+\/\S*$/.test(issue.url));
-	const issueShown = $derived(!!issue && (issueSafe || issue.url === ''));
+	const issueGone = doneExpiry(() => issue);
+	// An address that is not https shows no chip at all (as before); no address shows the key alone.
+	const issueSafe = $derived(!issue?.url || /^https:\/\/[^/\s]+\/\S*$/.test(issue.url));
+	const issueShown = $derived(!!issue && issueSafe && !issueGone.hidden);
 	const prSafe = $derived(!!pr && /^https:\/\/github\.com\/[^/\s]+\/[^/\s]+\/pull\/\d+$/.test(pr.url));
 	const count = $derived((prSafe ? 1 : 0) + (branch ? 1 : 0) + (issueShown ? 1 : 0) + labels.length);
 
@@ -110,13 +114,7 @@
 				</span>
 			{/if}
 			{#if issue && issueShown}
-				<span class="item" data-kind="issue">
-					{#if issueSafe}
-						<a class="chip issue" data-testid="issue-chip" href={issue.url} target="_blank" rel="noopener noreferrer" title="Issue {issue.key}">{issue.key}</a>
-					{:else}
-						<span class="chip issue" data-testid="issue-chip" role="img" aria-label="Issue {issue.key}" title="Issue {issue.key}">{issue.key}</span>
-					{/if}
-				</span>
+				<span class="item" data-kind="issue"><IssuePip {issue} compact /></span>
 			{/if}
 			{#each labels as l (l.name)}
 				<span class="item" data-kind="label"><span class="chip label" data-testid="label-chip" data-tone={tone(l.color)} title="Label {l.name}">{l.name}</span></span>
@@ -211,10 +209,6 @@
 	button.chip {
 		font-family: var(--mono, ui-monospace, monospace);
 		cursor: pointer;
-	}
-
-	.issue {
-		color: var(--tone-blue, var(--ink-dim));
 	}
 
 	.label {

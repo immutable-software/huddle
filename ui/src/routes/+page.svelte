@@ -25,6 +25,7 @@
 	import OrganizationForm from '$lib/components/OrganizationForm.svelte';
 	import BarTitle from '$lib/components/BarTitle.svelte';
 	import SessionBarActions from '$lib/components/sessions/SessionBarActions.svelte';
+	import type { PipIssue } from '$lib/issuePip.svelte';
 	import SessionChipRow from '$lib/components/SessionChipRow.svelte';
 	import SessionTitle from '$lib/components/sessions/SessionTitle.svelte';
 	import type { SessionController } from '$lib/components/sessions/sessionController.svelte';
@@ -369,7 +370,7 @@
 	// The chips under the bar (IMM-3313): the session read has the pull request, branch and issue; its labels are on the list's row.
 	const chipRow = $derived(selectedID ? (pane.rowOf(selectedID) ?? sessions.rowOf(selectedID)) : null) as { labels?: { name: string; color?: string }[] } | null;
 	const chipSession = $derived((ctrlNow()?.session?.id === selectedID ? ctrlNow()?.session?.session : null) ?? (chipRow as Session | null));
-	const chipIssue = $derived(((chipSession ?? {}) as { linked_issue?: { key: string; url: string } }).linked_issue ?? null);
+	const chipIssue = $derived(((chipSession ?? {}) as { linked_issue?: PipIssue }).linked_issue ?? null);
 
 	// The tab title says whether the open session is working or waiting (IMM-2577), from its row in the list.
 	const title = $derived(tabTitle(tabActivity(selectedID ? sessions.rowOf(selectedID) : null), undefined, invitationsIn(sessions.invitations, orgSelection.selectedID).length));
