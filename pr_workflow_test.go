@@ -19,14 +19,17 @@ type prWorkflow struct {
 		CancelInProgress bool   `yaml:"cancel-in-progress"`
 	} `yaml:"concurrency"`
 	Jobs map[string]struct {
-		Name  string `yaml:"name"`
-		If    string `yaml:"if"`
-		Needs any    `yaml:"needs"`
-		Perms any    `yaml:"permissions"`
-		Steps []struct {
-			Uses string         `yaml:"uses"`
-			Run  string         `yaml:"run"`
-			With map[string]any `yaml:"with"`
+		Name    string            `yaml:"name"`
+		If      string            `yaml:"if"`
+		Needs   any               `yaml:"needs"`
+		Perms   any               `yaml:"permissions"`
+		Outputs map[string]string `yaml:"outputs"`
+		Steps   []struct {
+			ID   string            `yaml:"id"`
+			Uses string            `yaml:"uses"`
+			Run  string            `yaml:"run"`
+			With map[string]any    `yaml:"with"`
+			Env  map[string]string `yaml:"env"`
 		} `yaml:"steps"`
 	} `yaml:"jobs"`
 }
@@ -151,8 +154,8 @@ func TestPRWorkflowSecurity(t *testing.T) {
 			t.Fatalf("no jobs parsed")
 		}
 		for name, j := range w.Jobs {
-			if strings.TrimSpace(j.If) != prJobCondition {
-				t.Errorf("job %s: if = %q, want %q", name, j.If, prJobCondition)
+			if got := strings.TrimSpace(j.If); got != prJobCondition && !strings.HasPrefix(got, "("+prJobCondition+") && ") {
+				t.Errorf("job %s: if = %q, want %q or (that) && ...", name, j.If, prJobCondition)
 			}
 		}
 	})
@@ -178,7 +181,7 @@ func TestPRWorkflowJobs(t *testing.T) {
 		}
 	}
 	slices.Sort(got)
-	lit := []string{"chart-install", "harness-claude", "lint", "sqlc-drift", "test", "test-db-1", "test-db-2", "test-race", "test-server-1", "test-server-2", "ui-check", "ui-test-1", "ui-test-2"}
+	lit := []string{"changes", "chart-install", "harness-claude", "lint", "sqlc-drift", "test", "test-db-1", "test-db-2", "test-race", "test-server-1", "test-server-2", "ui-check", "ui-test-1", "ui-test-2"}
 	if !slices.Equal(got, lit) {
 		t.Errorf("jobs = %v, want %v", got, lit)
 	}
@@ -202,6 +205,86 @@ func TestPRWorkflowCommands(t *testing.T) {
 	} {
 		if !strings.Contains(raw, c) {
 			t.Errorf("%s no longer contains %q", prWorkflowPath, c)
+		}
+	}
+}
+
+// prJobGroups is the scripts/ci-changes.sh group each job runs on
+// (IMM-3341).
+var prJobGroups = map[string]string{
+	"test-server-1":  "server",
+	"test-server-2":  "server",
+	"test-db-1":      "db",
+	"test-db-2":      "db",
+	"test-race":      "db",
+	"lint":           "lint",
+	"sqlc-drift":     "lint",
+	"test":           "test",
+	"ui-test-1":      "ui",
+	"ui-test-2":      "ui",
+	"ui-check":       "ui",
+	"harness-claude": "harness",
+	"chart-install":  "chart",
+}
+
+// TestPRWorkflowChanges pins how the jobs skip what a PR did not change
+// (IMM-3341): a changes job runs scripts/ci-changes.sh and outputs every
+// group; every other job needs it and runs unless its group is false, so a
+// failed changes job runs the job rather than skipping it. There is no
+// workflow-level paths: filter, since a required check that never starts
+// blocks the merge.
+func TestPRWorkflowChanges(t *testing.T) {
+	w, raw := loadPRWorkflow(t)
+	if regexp.MustCompile(`(?m)^\s*paths(-ignore)?:`).MatchString(raw) {
+		t.Errorf("%s has a paths: filter; skip jobs with the changes job instead", prWorkflowPath)
+	}
+	c, ok := w.Jobs["changes"]
+	if !ok {
+		t.Fatalf("no changes job")
+	}
+	if c.Needs != nil {
+		t.Errorf("changes job needs %v; it must run first", c.Needs)
+	}
+	var run bool
+	for _, s := range c.Steps {
+		if s.ID == "groups" && strings.TrimSpace(s.Run) == `sh scripts/ci-changes.sh >> "$GITHUB_OUTPUT"` &&
+			s.Env["CI_CHANGES_EVENT"] == "${{ github.event_name }}" {
+			run = true
+		}
+		if strings.HasPrefix(s.Uses, "actions/checkout@") && s.With["fetch-depth"] != 2 {
+			t.Errorf("changes job checks out with fetch-depth %v, want 2 (the merge commit and its base)", s.With["fetch-depth"])
+		}
+	}
+	if !run {
+		t.Errorf("changes job has no step id groups running ci-changes.sh into $GITHUB_OUTPUT with CI_CHANGES_EVENT")
+	}
+	groups := map[string]bool{}
+	for job, g := range prJobGroups {
+		groups[g] = true
+		j, ok := w.Jobs[job]
+		if !ok {
+			t.Errorf("no job %s", job)
+			continue
+		}
+		if j.Needs != "changes" {
+			t.Errorf("job %s: needs = %v, want changes", job, j.Needs)
+		}
+		want := "(" + prJobCondition + ") && !cancelled() && needs.changes.outputs." + g + " != 'false'"
+		if strings.TrimSpace(j.If) != want {
+			t.Errorf("job %s: if = %q, want %q", job, j.If, want)
+		}
+	}
+	for name := range w.Jobs {
+		if _, ok := prJobGroups[name]; !ok && name != "changes" {
+			t.Errorf("job %s has no group in prJobGroups", name)
+		}
+	}
+	if len(c.Outputs) != len(groups) {
+		t.Errorf("changes job outputs %v, want one per group %v", c.Outputs, groups)
+	}
+	for g := range groups {
+		if want := "${{ steps.groups.outputs." + g + " }}"; c.Outputs[g] != want {
+			t.Errorf("changes output %s = %q, want %q", g, c.Outputs[g], want)
 		}
 	}
 }

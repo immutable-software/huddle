@@ -49,6 +49,21 @@ Differences from Woodpecker, all deliberate:
 - Every job has `if: github.event.repository.private == false ||
   github.event_name == 'workflow_dispatch'`, so the private repo spends no
   Actions minutes until publish, and a manual run still works.
+- Jobs skip what a PR did not change (IMM-3341). The first job, `changes`,
+  runs `scripts/ci-changes.sh`, which diffs the merge commit against its base
+  and outputs one true or false per group of jobs; every other job has
+  `needs: changes` and runs unless its group is `false`. The Go test groups
+  (`server`, `db`, `test`) are the local packages in `go list -deps -test` of
+  the packages the job tests, computed at run time, plus fixed lists of the
+  non-Go files those tests read; the script's header says what selects each
+  group. A change to a workflow or a `scripts/ci-*` file, and every
+  `workflow_dispatch`, runs everything. A job its `if:` skips reports as
+  skipped, which counts as passing for a required check; there is no
+  workflow-level `paths:`, since a required check that never starts blocks the
+  merge. If `changes` fails, the jobs run (`!cancelled()` and `!= 'false'`).
+  `TestCIChangesCoversTestReads` (`ci_changes_test.go`) fails when a Go test
+  reads a non-Go path that would not select its job: add the path to the
+  group's list in the script. `TestPRWorkflowChanges` pins each job's group.
 
 Security properties, pinned by `TestPRWorkflowSecurity` in
 `pr_workflow_test.go`: triggers are exactly `pull_request` and
@@ -56,7 +71,7 @@ Security properties, pinned by `TestPRWorkflowSecurity` in
 write token); top-level `permissions: contents: read` and no per-job override; no
 `secrets.` reference; every `uses:` pinned to a 40-hex commit SHA with a version
 comment; the public-or-dispatch condition on every job; and superseded runs per
-PR are cancelled. `TestPRWorkflowJobs` pins the 14 job names, so a check cannot
+PR are cancelled. `TestPRWorkflowJobs` pins the job names (the 14 checks plus `changes`), so a check cannot
 be dropped or renamed unnoticed, and `TestNoWoodpeckerPullRequestTrigger` pins
 that `.woodpecker.yml` names no `pull_request` event.
 Updating a pinned action means looking up the new tag's SHA
