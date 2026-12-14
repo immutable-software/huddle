@@ -27,7 +27,7 @@ import (
 //     organization looked up yet (an install-level secret, held by the
 //     receiver);
 //  3. only a verified event is routed to an organization, by the installation
-//     or team id it carries, through the unique indexes of migration 000086;
+//     or team id (Linear: workspace id) it carries, through the unique indexes of migration 000086;
 //  4. the delivery id is recorded; a replay is a 200 and no work.
 //
 // A bad or missing signature, a signature that fails for any reason, and a
@@ -55,6 +55,7 @@ const (
 type IntegrationEventStore interface {
 	GetGitHubIntegrationByInstallation(ctx context.Context, installationID string) (sqlc.GetGitHubIntegrationByInstallationRow, error)
 	GetSlackIntegrationByTeam(ctx context.Context, teamID string) (sqlc.GetSlackIntegrationByTeamRow, error)
+	GetLinearIntegrationByWorkspace(ctx context.Context, workspaceID string) (sqlc.GetLinearIntegrationByWorkspaceRow, error)
 	ClaimIntegrationEvent(ctx context.Context, arg sqlc.ClaimIntegrationEventParams) (int64, error)
 	ReclaimIntegrationEvent(ctx context.Context, arg sqlc.ReclaimIntegrationEventParams) (int64, error)
 	CompleteIntegrationEvent(ctx context.Context, arg sqlc.CompleteIntegrationEventParams) error
@@ -204,6 +205,13 @@ func (a *IntegrationEventsAPI) route(ctx context.Context, kind, externalID strin
 		org = row.OrganizationID
 	case integrations.KindSlack:
 		row, err := a.store.GetSlackIntegrationByTeam(ctx, externalID)
+		if err != nil {
+			a.logLookup(kind, err)
+			return pgtype.UUID{}, false
+		}
+		org = row.OrganizationID
+	case integrations.KindLinear:
+		row, err := a.store.GetLinearIntegrationByWorkspace(ctx, externalID)
 		if err != nil {
 			a.logLookup(kind, err)
 			return pgtype.UUID{}, false

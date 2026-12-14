@@ -125,6 +125,26 @@ func (q *Queries) GetSlackIntegrationByTeam(ctx context.Context, teamID string) 
 	return i, err
 }
 
+const getLinearIntegrationByWorkspace = `-- name: GetLinearIntegrationByWorkspace :one
+SELECT id, organization_id
+FROM organization_integrations
+WHERE kind = 'linear' AND config->>'workspace_id' = $1::text AND enabled
+`
+
+type GetLinearIntegrationByWorkspaceRow struct {
+	ID             pgtype.UUID
+	OrganizationID pgtype.UUID
+}
+
+// The enabled Linear integration bound to a Linear workspace (organization) id
+// (IMM-3372); the unique index of migration 000139 makes it at most one.
+func (q *Queries) GetLinearIntegrationByWorkspace(ctx context.Context, workspaceID string) (GetLinearIntegrationByWorkspaceRow, error) {
+	row := q.db.QueryRow(ctx, getLinearIntegrationByWorkspace, workspaceID)
+	var i GetLinearIntegrationByWorkspaceRow
+	err := row.Scan(&i.ID, &i.OrganizationID)
+	return i, err
+}
+
 const reclaimIntegrationEvent = `-- name: ReclaimIntegrationEvent :execrows
 UPDATE integration_event_seen
 SET claimed_at = now()
