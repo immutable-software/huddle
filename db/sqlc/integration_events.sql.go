@@ -106,25 +106,6 @@ func (q *Queries) GetGitHubIntegrationByInstallation(ctx context.Context, instal
 	return i, err
 }
 
-const getSlackIntegrationByTeam = `-- name: GetSlackIntegrationByTeam :one
-SELECT id, organization_id
-FROM organization_integrations
-WHERE kind = 'slack' AND config->>'team_id' = $1::text AND enabled
-`
-
-type GetSlackIntegrationByTeamRow struct {
-	ID             pgtype.UUID
-	OrganizationID pgtype.UUID
-}
-
-// The enabled Slack integration bound to a Slack team id.
-func (q *Queries) GetSlackIntegrationByTeam(ctx context.Context, teamID string) (GetSlackIntegrationByTeamRow, error) {
-	row := q.db.QueryRow(ctx, getSlackIntegrationByTeam, teamID)
-	var i GetSlackIntegrationByTeamRow
-	err := row.Scan(&i.ID, &i.OrganizationID)
-	return i, err
-}
-
 const getLinearIntegrationByWorkspace = `-- name: GetLinearIntegrationByWorkspace :one
 SELECT id, organization_id
 FROM organization_integrations
@@ -141,6 +122,25 @@ type GetLinearIntegrationByWorkspaceRow struct {
 func (q *Queries) GetLinearIntegrationByWorkspace(ctx context.Context, workspaceID string) (GetLinearIntegrationByWorkspaceRow, error) {
 	row := q.db.QueryRow(ctx, getLinearIntegrationByWorkspace, workspaceID)
 	var i GetLinearIntegrationByWorkspaceRow
+	err := row.Scan(&i.ID, &i.OrganizationID)
+	return i, err
+}
+
+const getSlackIntegrationByTeam = `-- name: GetSlackIntegrationByTeam :one
+SELECT id, organization_id
+FROM organization_integrations
+WHERE kind = 'slack' AND config->>'team_id' = $1::text AND enabled
+`
+
+type GetSlackIntegrationByTeamRow struct {
+	ID             pgtype.UUID
+	OrganizationID pgtype.UUID
+}
+
+// The enabled Slack integration bound to a Slack team id.
+func (q *Queries) GetSlackIntegrationByTeam(ctx context.Context, teamID string) (GetSlackIntegrationByTeamRow, error) {
+	row := q.db.QueryRow(ctx, getSlackIntegrationByTeam, teamID)
+	var i GetSlackIntegrationByTeamRow
 	err := row.Scan(&i.ID, &i.OrganizationID)
 	return i, err
 }
