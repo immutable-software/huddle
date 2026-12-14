@@ -115,6 +115,8 @@
 
 	const uid = $props.id();
 	const volMenu = new MenuButton();
+	/** The + menu left of Upload (IMM-3351): New folder... and New file... (no editor yet). */
+	const newMenu = new MenuButton();
 	function pickVolume(name: string) {
 		volMenu.close(true);
 		chooseVolume(name);
@@ -592,9 +594,29 @@
 	{#if volumes !== null && volumes.length > 0 || (viewing === '' && view.kind === 'ready')}
 		<div class="toolbar" role="toolbar" aria-label="Manage files">
 			{#if viewing === '' && view.kind === 'ready'}
+			<div class="volwrap">
+				<button
+					type="button"
+					class="button"
+					bind:this={newMenu.trigger}
+					aria-haspopup="menu"
+					aria-expanded={newMenu.open}
+					aria-controls="{uid}-new"
+					aria-label="New"
+					title={readOnly ? `${READ_ONLY_WHY} New folder is not available.` : 'New'}
+					disabled={busy || readOnly}
+					onclick={(e) => newMenu.toggle('first', e.currentTarget)}
+					onkeydown={(e) => newMenu.onTriggerKey(e)}
+				>{@render glyph(FILE_ICONS.plus)}</button>
+				{#if newMenu.open}
+					<div bind:this={newMenu.menu} class="menu" id="{uid}-new" role="menu" tabindex="-1" aria-label="New" onkeydown={newMenu.onMenuKey}>
+						<button type="button" role="menuitem" onclick={() => { newMenu.close(true); openDialog({ kind: 'mkdir' }); }}>{@render glyph(FILE_ICONS.folderPlus, 18)}New folder...</button>
+						<button type="button" role="menuitem" disabled title="There is no editor yet, so a new file cannot be made here.">{@render glyph(FILE_ICONS.filePlus, 18)}New file...</button>
+					</div>
+				{/if}
+			</div>
 			<input bind:this={fileInput} type="file" multiple class="picker" tabindex="-1" aria-hidden="true" onchange={onPick} />
 			<button type="button" class="button primary" onclick={() => fileInput?.click()} disabled={busy || readOnly} title={readOnly ? `${READ_ONLY_WHY} Upload is not available.` : undefined}>Upload</button>
-			<button type="button" class="button" onclick={() => openDialog({ kind: 'mkdir' })} disabled={busy || readOnly} title={readOnly ? `${READ_ONLY_WHY} New folder is not available.` : undefined}>New folder</button>
 			<button type="button" class="button" onclick={() => startZip()} disabled={busy}>
 				{selected.length > 0 ? `Download ${selected.length} selected as zip` : dir === '' ? 'Download all as zip' : 'Download this folder as zip'}
 			</button>
@@ -962,6 +984,15 @@
 		border: 0;
 		border-radius: 0.35rem;
 		cursor: pointer;
+	}
+
+	.menu button {
+		gap: var(--space-xs, 0.25rem);
+	}
+
+	.menu button:disabled {
+		opacity: 0.6;
+		cursor: default;
 	}
 
 	.menu button[aria-checked='true'] {

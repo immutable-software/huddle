@@ -146,7 +146,7 @@ describe('the Info panel', () => {
 describe('a read-only volume', () => {
 	const writes = () => ({
 		upload: screen.getByRole('button', { name: 'Upload' }) as HTMLButtonElement,
-		folder: screen.getByRole('button', { name: 'New folder' }) as HTMLButtonElement,
+		folder: screen.getByRole('button', { name: 'New' }) as HTMLButtonElement,
 		rename: screen.getByRole('button', { name: /Rename or move a\.txt/ }) as HTMLButtonElement,
 		del: screen.getByRole('button', { name: /Delete a\.txt/ }) as HTMLButtonElement
 	});

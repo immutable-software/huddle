@@ -227,7 +227,8 @@ describe('drop target', () => {
 describe('new folder', () => {
 	async function open() {
 		const r = await ready({ path: 'docs' });
-		await fireEvent.click(screen.getByRole('button', { name: 'New folder' }));
+		await fireEvent.click(screen.getByRole('button', { name: 'New' }));
+		await fireEvent.click(screen.getByRole('menuitem', { name: /New folder/ }));
 		return { ...r, d: dialog() };
 	}
 
@@ -463,9 +464,10 @@ describe('zip download', () => {
 describe('dialog accessibility', () => {
 	it('is modal and labelled, traps Tab in both directions, restores focus, and makes the page inert', async () => {
 		await ready();
-		const opener = screen.getByRole('button', { name: 'New folder' });
+		const opener = screen.getByRole('button', { name: 'New' });
 		opener.focus();
 		await fireEvent.click(opener);
+		await fireEvent.click(screen.getByRole('menuitem', { name: /New folder/ }));
 		const d = dialog();
 		expect(d.getAttribute('aria-modal')).toBe('true');
 		expect(within(d).getByRole('heading', { name: 'New folder' }).id).toBe(d.getAttribute('aria-labelledby'));
@@ -497,7 +499,7 @@ describe('the toolbar shows only on a loaded listing', () => {
 		await screen.findByRole('alert');
 		// The toolbar now also holds the volume button, so it can show; the listing's actions must not.
 		expect(screen.queryByRole('button', { name: 'Upload' })).toBeNull();
-		expect(screen.queryByRole('button', { name: 'New folder' })).toBeNull();
+		expect(screen.queryByRole('button', { name: 'New' })).toBeNull();
 		unmount();
 	});
 
@@ -506,5 +508,25 @@ describe('the toolbar shows only on a loaded listing', () => {
 		show();
 		await screen.findByText('No files yet.');
 		expect(screen.getByRole('button', { name: 'Upload' })).toBeTruthy();
+	});
+});
+
+// IMM-3351: the + button left of Upload opens a menu of New folder... and a disabled New file....
+describe('the + menu (IMM-3351)', () => {
+	it('sits left of Upload with the side menu\'s + glyph, and offers New folder... and a disabled New file...', async () => {
+		await ready();
+		const plus = screen.getByRole('button', { name: 'New' });
+		const upload = screen.getByRole('button', { name: 'Upload' });
+		expect(plus.compareDocumentPosition(upload) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+		expect(plus.querySelector('svg path')?.getAttribute('d')).toBe('M12 5v14M5 12h14');
+		expect(plus.getAttribute('aria-haspopup')).toBe('menu');
+		await fireEvent.click(plus);
+		const menu = screen.getByRole('menu', { name: 'New' });
+		const file = within(menu).getByRole('menuitem', { name: /New file/ }) as HTMLButtonElement;
+		expect(file.disabled).toBe(true);
+		expect(file.title).toMatch(/no editor/);
+		await fireEvent.click(within(menu).getByRole('menuitem', { name: /New folder/ }));
+		expect(dialog()).toBeTruthy();
+		expect(screen.queryByRole('menu', { name: 'New' })).toBeNull();
 	});
 });

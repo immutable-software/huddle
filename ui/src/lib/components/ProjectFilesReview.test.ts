@@ -200,9 +200,10 @@ describe('names that are folders, and focus', () => {
 	it('focus returns to the opener when it is still there, else to the Files heading', async () => {
 		fetchMock.mockResolvedValue(res(204));
 		await ready();
-		const opener = screen.getByRole('button', { name: 'New folder' });
+		const opener = screen.getByRole('button', { name: 'New' });
 		opener.focus();
 		await fireEvent.click(opener);
+		await fireEvent.click(screen.getByRole('menuitem', { name: /New folder/ }));
 		await fireEvent.click(within(dialog()).getByRole('button', { name: 'Cancel' }));
 		expect(document.activeElement).toBe(opener);
 		listMock.mockResolvedValue(listing([entry('docs', 'dir')])); // the delete's reload: a.txt is gone, so the opener goes with it
@@ -216,9 +217,10 @@ describe('names that are folders, and focus', () => {
 
 	it('a detached opener sends focus to the Files heading', async () => {
 		await ready();
-		const opener = screen.getByRole('button', { name: 'New folder' });
+		const opener = screen.getByRole('button', { name: 'New' });
 		opener.focus();
 		await fireEvent.click(opener);
+		await fireEvent.click(screen.getByRole('menuitem', { name: /New folder/ }));
 		opener.remove();
 		await fireEvent.click(within(dialog()).getByRole('button', { name: 'Cancel' }));
 		expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Files' }));
