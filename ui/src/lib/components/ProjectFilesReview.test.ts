@@ -125,25 +125,32 @@ describe('leaving the page', () => {
 });
 
 describe('dropped folders', () => {
-	const dropItems = (items: { folder: boolean; file?: File }[]) => ({
-		items: items.map((i) => ({ kind: 'file', webkitGetAsEntry: () => ({ isDirectory: i.folder }), getAsFile: () => i.file ?? null })),
+	const folderEntry = (name: string, kids: { name: string }[]) => ({
+		isDirectory: true,
+		isFile: false,
+		name,
+		createReader: () => {
+			let sent = false;
+			return {
+				readEntries: (ok: (b: unknown[]) => void) => {
+					const b = sent ? [] : kids.map((k) => ({ isFile: true, isDirectory: false, name: k.name, file: (cb: (f: File) => void) => cb(new File(['x'], k.name)) }));
+					sent = true;
+					ok(b);
+				}
+			};
+		}
+	});
+	const dropItems = (items: { folder?: { name: string; kids: { name: string }[] }; file?: File }[]) => ({
+		items: items.map((i) => ({ kind: 'file', webkitGetAsEntry: () => (i.folder ? folderEntry(i.folder.name, i.folder.kids) : null), getAsFile: () => i.file ?? null })),
 		types: ['Files'],
 		files: []
 	});
 
-	it('get their own message and the other files still upload', async () => {
+	it('a folder is created, then its files upload with the other dropped files (IMM-3364)', async () => {
 		fetchMock.mockResolvedValue(res(201, {}));
 		const { container } = await ready();
-		await fireEvent.drop(container.querySelector('.files')!, { dataTransfer: dropItems([{ folder: true }, { folder: false, file: new File(['x'], 'ok.txt') }]) });
-		await waitFor(() => expect(calls()).toEqual(['POST /api/v1/projects/p-1/files/content?path=ok.txt']));
-		await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('Folders cannot be uploaded yet; drop files.'));
-	});
-
-	it('only a folder: says so and sends nothing', async () => {
-		const { container } = await ready();
-		await fireEvent.drop(container.querySelector('.files')!, { dataTransfer: dropItems([{ folder: true }]) });
-		expect((await screen.findByRole('alert')).textContent).toContain('Folders cannot be uploaded yet');
-		expect(fetchMock).not.toHaveBeenCalled();
+		await fireEvent.drop(container.querySelector('.files')!, { dataTransfer: dropItems([{ folder: { name: 'pics', kids: [{ name: 'a.png' }] } }, { file: new File(['x'], 'ok.txt') }]) });
+		await waitFor(() => expect(calls()).toEqual(['POST /api/v1/projects/p-1/files/mkdir?path=pics', 'POST /api/v1/projects/p-1/files/content?path=pics%2Fa.png', 'POST /api/v1/projects/p-1/files/content?path=ok.txt']));
 	});
 
 	it('without the items API a size-0, type-less, extension-less File is a folder; an empty .txt is not', async () => {
