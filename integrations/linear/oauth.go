@@ -277,20 +277,27 @@ func (e *APIError) Error() string { return "linear: unexpected status " + http.S
 // send does one request and reads a bounded body. A transport failure says
 // only that the call failed (the error would echo the URL).
 func (c *Client) send(req *http.Request) ([]byte, int, error) {
+	raw, status, _, err := c.sendHeaders(req)
+	return raw, status, err
+}
+
+// sendHeaders is send that also answers the response headers (the rate limit
+// headers, IMM-3370).
+func (c *Client) sendHeaders(req *http.Request) ([]byte, int, http.Header, error) {
 	if c.http == nil {
-		return nil, 0, errors.New("linear: no HTTP client")
+		return nil, 0, nil, errors.New("linear: no HTTP client")
 	}
 	req.Header.Set("User-Agent", "huddle-go")
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return nil, 0, errors.New("linear: request failed")
+		return nil, 0, nil, errors.New("linear: request failed")
 	}
 	defer resp.Body.Close()
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, maxResponse+1))
 	if len(raw) > maxResponse {
-		return nil, 0, errors.New("linear: response too large")
+		return nil, 0, nil, errors.New("linear: response too large")
 	}
-	return raw, resp.StatusCode, nil
+	return raw, resp.StatusCode, resp.Header, nil
 }
 
 // SetGlobal gives the kind a reader of the deployment's global config (the

@@ -200,6 +200,19 @@ type Label struct {
 	UpdatedAt pgtype.Timestamptz
 }
 
+type LinearIssue struct {
+	OrganizationID  pgtype.UUID
+	Identifier      string
+	IssueID         string
+	TeamID          string
+	StateID         string
+	StateName       string
+	StateType       string
+	Url             string
+	LinearUpdatedAt pgtype.Timestamptz
+	FetchedAt       pgtype.Timestamptz
+}
+
 type McpServerHeaderSecret struct {
 	ServerID        pgtype.UUID
 	ValueCiphertext []byte

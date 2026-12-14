@@ -66,6 +66,11 @@ func runBackground(ctx context.Context, d deps, cfg settings.Config, log *zap.Lo
 		}()
 		defer func() { stopPods(); wg.Wait() }()
 	}
+	if d.linearIssues != nil {
+		// The Linear issue fetch (IMM-3370) stops with ctx, before the pool
+		// closes.
+		defer d.linearIssues.Start(ctx)()
+	}
 	if d.runtime == nil {
 		return errors.New("hub: no runtime driver")
 	}
