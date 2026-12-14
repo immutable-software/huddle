@@ -522,8 +522,8 @@
 	</li>
 {/snippet}
 
-{#snippet glyph(d: string)}
-	<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false">{@html d}</svg>
+{#snippet glyph(d: string, size = 20)}
+	<svg viewBox="0 0 24 24" width={size} height={size} aria-hidden="true" focusable="false">{@html d}</svg>
 {/snippet}
 
 <div
@@ -591,29 +591,6 @@
 
 	{#if volumes !== null && volumes.length > 0 || (viewing === '' && view.kind === 'ready')}
 		<div class="toolbar" role="toolbar" aria-label="Manage files">
-			{#if volumes !== null && volumes.length > 0}
-				<div class="volwrap">
-					<button
-						type="button"
-						class="button"
-						bind:this={volMenu.trigger}
-						aria-haspopup="menu"
-						aria-expanded={volMenu.open}
-						aria-controls="{uid}-volumes"
-						aria-label="Volume: {current?.name ?? defaultName}"
-						onclick={(e) => volMenu.toggle('current', e.currentTarget)}
-						onkeydown={(e) => volMenu.onTriggerKey(e)}
-					>{current?.name ?? defaultName}</button>
-					{#if volMenu.open}
-						<div bind:this={volMenu.menu} class="menu" id="{uid}-volumes" role="menu" tabindex="-1" aria-label="Volumes" onkeydown={volMenu.onMenuKey}>
-							{#each volumes as v (v.name)}
-								<button type="button" role="menuitemradio" aria-checked={v.name === current?.name} disabled={!v.browsable} title={v.browsable ? undefined : v.reason} onclick={() => pickVolume(v.name)}>{v.name}{v.read_only ? ' (read-only)' : ''}{v.browsable ? '' : ' (not browsable)'}</button>
-							{/each}
-						</div>
-					{/if}
-				</div>
-				<button type="button" class="button" onclick={() => (infoOpen = true)} disabled={current === null} aria-haspopup="dialog">Info<span class="sr"> about the volume</span></button>
-			{/if}
 			{#if viewing === '' && view.kind === 'ready'}
 			<input bind:this={fileInput} type="file" multiple class="picker" tabindex="-1" aria-hidden="true" onchange={onPick} />
 			<button type="button" class="button primary" onclick={() => fileInput?.click()} disabled={busy || readOnly} title={readOnly ? `${READ_ONLY_WHY} Upload is not available.` : undefined}>Upload</button>
@@ -624,6 +601,29 @@
 			{#if selectable.length > 0}
 				<label class="selectall"><input type="checkbox" checked={allSelected} onchange={toggleAll} />Select all</label>
 			{/if}
+			{/if}
+			{#if volumes !== null && volumes.length > 0}
+				<div class="volwrap vol-end">
+					<button
+						type="button"
+						class="button"
+						bind:this={volMenu.trigger}
+						aria-haspopup="menu"
+						aria-expanded={volMenu.open}
+						aria-controls="{uid}-volumes"
+						aria-label="Volume: {current?.name ?? defaultName}"
+						onclick={(e) => volMenu.toggle('current', e.currentTarget)}
+						onkeydown={(e) => volMenu.onTriggerKey(e)}
+					>{@render glyph(FILE_ICONS.drive, 18)}<span class="vname">{current?.name ?? defaultName}</span></button>
+					{#if volMenu.open}
+						<div bind:this={volMenu.menu} class="menu" id="{uid}-volumes" role="menu" tabindex="-1" aria-label="Volumes" onkeydown={volMenu.onMenuKey}>
+							{#each volumes as v (v.name)}
+								<button type="button" role="menuitemradio" aria-checked={v.name === current?.name} disabled={!v.browsable} title={v.browsable ? undefined : v.reason} onclick={() => pickVolume(v.name)}>{v.name}{v.read_only ? ' (read-only)' : ''}{v.browsable ? '' : ' (not browsable)'}</button>
+							{/each}
+						</div>
+					{/if}
+				</div>
+				<button type="button" class="button" onclick={() => (infoOpen = true)} disabled={current === null} aria-haspopup="dialog">Info<span class="sr"> about the volume</span></button>
 			{/if}
 		</div>
 	{/if}
@@ -917,6 +917,22 @@
 
 	.volwrap {
 		position: relative;
+	}
+
+	/* IMM-3351: the volume picker and Info sit at the far right of the toolbar row; their menu opens leftward. */
+	.volwrap.vol-end {
+		margin-left: auto;
+	}
+
+	.volwrap.vol-end .menu {
+		left: auto;
+		right: 0;
+	}
+
+	.toolbar .button {
+		display: inline-flex;
+		align-items: center;
+		gap: var(--space-xs, 0.25rem);
 	}
 
 	.menu {

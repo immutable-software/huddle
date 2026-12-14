@@ -175,3 +175,20 @@ describe('a read-only volume', () => {
 		expect(fetchMock).not.toHaveBeenCalled();
 	});
 });
+
+// IMM-3351: the toolbar row keeps the file actions first and the volume picker and Info at the far right.
+describe('the volume picker in the toolbar (IMM-3351)', () => {
+	it('comes after the file actions, with a storage glyph before the volume name, and Info after it', async () => {
+		await ready();
+		const bar = screen.getByRole('toolbar', { name: 'Manage files' });
+		const names = within(bar).getAllByRole('button').map((b) => b.getAttribute('aria-label') ?? b.textContent?.trim() ?? '');
+		const vi = names.findIndex((n) => n === 'Volume: files');
+		expect(vi).toBeGreaterThan(names.findIndex((n) => n.startsWith('Upload')));
+		expect(names[vi + 1]).toMatch(/^Info/);
+		expect(vi).toBe(names.length - 2);
+		const trigger = screen.getByRole('button', { name: 'Volume: files' });
+		expect(trigger.querySelector('svg')).toBeTruthy();
+		expect(trigger.textContent).toContain('files');
+		expect(trigger.closest('.volwrap')?.classList.contains('vol-end')).toBe(true);
+	});
+});
