@@ -317,8 +317,7 @@
 	.row-error {
 		flex-basis: 100%;
 	}
-	.head,
-	.actions {
+	.head {
 		display: flex;
 		flex-wrap: wrap;
 		gap: var(--space-xs, 0.25rem);
