@@ -390,7 +390,7 @@ describe('Linear (IMM-3376)', () => {
 		kind: 'linear',
 		name: 'Linear',
 		description: 'Issue stages.',
-		auth_model: 'app_install',
+		auth_model: 'org_oauth', // as the server reports it (integrations/linear: AuthOrgOAuth)
 		linkable: true,
 		requires: [],
 		global: { present: true, valid: true },
