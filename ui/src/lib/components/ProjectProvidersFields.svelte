@@ -74,9 +74,51 @@
 													>
 														&times;
 													</button>
-						</div>
+												</li>
+											{/each}
+										</ul>
+									{/if}
+									<div class="model-input-row">
+										{#if choices}
+											<select
+												aria-label="Model for {p.name}"
+												value={model.drafts[p.id] ?? ''}
+												onchange={(e) => (model.drafts[p.id] = e.currentTarget.value)}
+												disabled={model.busy}
+											>
+												<option value="">Choose a model…</option>
+												{#each choices.filter((m) => !model.pickedModels(p.id).includes(m)) as m (m)}
+													<option value={m}>{m}</option>
+												{/each}
+											</select>
+										{:else if model.upstream[p.id]?.status === 'loading'}
+											<span class="field-note" role="status">Loading models…</span>
+										{:else}
+											<input
+												type="text"
+												aria-label="Model for {p.name}"
+												bind:value={model.drafts[p.id]}
+												placeholder="Add a model id…"
+												autocomplete="off"
+												disabled={model.busy}
+											/>
+										{/if}
+										{#if model.upstream[p.id]?.status !== 'loading' || choices}
+											<SettingsAction glyph="add" label="Add model" onclick={() => model.commitModel(p.id)} disabled={model.busy} />
+										{/if}
+									</div>
+									{#if !choices && model.upstream[p.id]?.status === 'failed'}
+										<p class="field-note">Could not load this provider's models; type a model id.</p>
+									{/if}
+									<p class="field-note">
+										Only the models you choose can be used through this provider. Leave it empty to allow every model {p.allowed_models.length > 0 ? 'it allows.' : 'it offers.'}
+									</p>
+								</div>
+							{/if}
+</div>
 					{/snippet}
 				</SettingsTable>
+			{/if}
 			<p class="field-note">Leave this at "Every provider" to allow all of them.</p>
 		{/if}
 	</div>
@@ -91,7 +133,7 @@
 
 	.field label,
 	.providers-label {
-		font-weight: var(--font-semibold);
+		font-weight: 600;
 	}
 
 	.field input[type='text'],

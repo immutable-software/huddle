@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { tick, type Snippet } from 'svelte';
+	import { settingsGlyphs } from './settings/settingsGlyphs';
 
 	/**
 	 * A form that stays hidden behind a button until it is wanted (IMM-3333).
@@ -71,7 +72,7 @@
 			{disabled}
 			onclick={() => (open ? onclose() : onopen())}
 		>
-			{label}
+			<span class="glyph" aria-hidden="true">{settingsGlyphs.add}</span>{label}
 		</button>
 	</div>
 	<div bind:this={region} id="{id}-region" class="disclosure-region" hidden={!open}>
@@ -84,6 +85,13 @@
 		display: grid;
 		gap: var(--space-s, 0.5rem);
 		min-width: 0;
+	}
+
+	.glyph {
+		display: inline-block;
+		min-width: 0.8em;
+		text-align: center;
+		line-height: 1;
 	}
 
 	.disclosure-bar {

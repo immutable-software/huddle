@@ -127,7 +127,10 @@ describe('install integrations (IMM-3040)', () => {
 		await fireEvent.input(screen.getByLabelText('Private key (PEM)'), { target: { value: 'k' } });
 		await fireEvent.input(screen.getByLabelText('Webhook secret'), { target: { value: SECRET } });
 		await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-		expect((await screen.findByRole('alert')).textContent).toContain('/app_id: pattern');
+		// The page shows the server's words, and the shared field shows its own line under the property (an alert each).
+		await screen.findAllByRole('alert');
+		expect(screen.getAllByRole('alert').map((a) => a.textContent).join(' ')).toContain('/app_id: pattern');
+		expect(document.getElementById('install-github-app_id-error')?.textContent).toMatch(/not in the expected format/);
 	});
 
 	it('creates the GitHub App: asks for the manifest and posts it to GitHub, with the optional organization', async () => {

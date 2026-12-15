@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { getMe, getResourceCeiling, isGlobalAdmin } from '$lib/api';
+	import SettingsField from './settings/SettingsField.svelte';
 	import { ceilingHint, type ResourceLimits } from '$lib/api/resourceLimits';
 
 	/**
@@ -35,20 +36,23 @@
 	<button type="button" class="toggle" aria-expanded={open} aria-controls="{idPrefix}-advanced" onclick={() => (open = !open)}>
 		<span aria-hidden="true">{open ? '▾' : '▸'}</span> Advanced
 	</button>
-	<div id="{idPrefix}-advanced" hidden={!open}>
-		<div class="field">
-			<label for="{idPrefix}-memory-limit">Memory limit (optional)</label>
-			<input id="{idPrefix}-memory-limit" type="text" bind:value={value.memory_limit} {disabled} placeholder="e.g. 4Gi" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="{idPrefix}-limits-note" />
-		</div>
-		<div class="field">
-			<label for="{idPrefix}-memory-request">Memory request (optional)</label>
-			<input id="{idPrefix}-memory-request" type="text" bind:value={value.memory_request} {disabled} placeholder="e.g. 1Gi" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="{idPrefix}-limits-note" />
-		</div>
-		<div class="field">
-			<label for="{idPrefix}-cpu-limit">CPU limit (optional)</label>
-			<input id="{idPrefix}-cpu-limit" type="text" bind:value={value.cpu_limit} {disabled} placeholder="e.g. 2 or 1500m" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="{idPrefix}-limits-note" />
-		</div>
-		<p class="field-note" id="{idPrefix}-limits-note">
+	<div id="{idPrefix}-advanced" class="limits" hidden={!open}>
+		<SettingsField id="{idPrefix}-memory-limit" label="Memory limit (optional)">
+			{#snippet children(described)}
+				<input id="{idPrefix}-memory-limit" type="text" bind:value={value.memory_limit} {disabled} placeholder="e.g. 4Gi" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby={[`${idPrefix}-limits-note`, described].filter(Boolean).join(' ')} />
+			{/snippet}
+		</SettingsField>
+		<SettingsField id="{idPrefix}-memory-request" label="Memory request (optional)">
+			{#snippet children(described)}
+				<input id="{idPrefix}-memory-request" type="text" bind:value={value.memory_request} {disabled} placeholder="e.g. 1Gi" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby={[`${idPrefix}-limits-note`, described].filter(Boolean).join(' ')} />
+			{/snippet}
+		</SettingsField>
+		<SettingsField id="{idPrefix}-cpu-limit" label="CPU limit (optional)">
+			{#snippet children(described)}
+				<input id="{idPrefix}-cpu-limit" type="text" bind:value={value.cpu_limit} {disabled} placeholder="e.g. 2 or 1500m" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby={[`${idPrefix}-limits-note`, described].filter(Boolean).join(' ')} />
+			{/snippet}
+		</SettingsField>
+		<p class="settings-help" id="{idPrefix}-limits-note">
 			Empty inherits from {inheritsFrom}. At most 8Gi memory and 4 CPU, and the request may not be over the limit. Applies to runs started afterwards.
 			{hint}
 			A value above what the image has or the Admin’s ceiling allows is refused when saved, and a run never exceeds it.
@@ -59,7 +63,16 @@
 <style>
 	.advanced {
 		display: grid;
-		gap: var(--space-xs, 0.35rem);
+		gap: var(--space-xs);
+	}
+
+	.limits {
+		display: grid;
+		gap: var(--space-m);
+	}
+
+	.limits[hidden] {
+		display: none;
 	}
 
 	.toggle {
@@ -73,15 +86,9 @@
 		text-decoration: underline;
 	}
 
-	.field {
-		display: grid;
-		gap: 0.25rem;
-		margin-top: var(--space-xs, 0.35rem);
-	}
-
-	.field-note {
+	.settings-help {
 		margin: 0;
-		font-size: 0.85rem;
+		font-size: var(--text-s);
 		color: var(--ink-dim);
 	}
 </style>

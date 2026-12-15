@@ -336,8 +336,7 @@
 		min-width: 0;
 	}
 
-	.lede,
-	.empty {
+	.lede {
 		margin: 0;
 		color: var(--ink-dim);
 	}

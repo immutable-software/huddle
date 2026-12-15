@@ -90,4 +90,12 @@ describe('SettingsTable (IMM-3390)', () => {
 		const names = within(table).getAllByRole('row').slice(1).map((r) => within(r).getAllByRole('cell')[0].textContent);
 		expect(names).toEqual(['Beta', 'Alpha', 'Gamma']);
 	});
+
+	it('puts rowTestId on every row, in list and table mode', () => {
+		const a = render(SettingsTable<Item>, { label: 'Things', items, key, row, empty: 'None', rowTestId: 'r' });
+		expect(screen.getAllByTestId('r')).toHaveLength(3);
+		a.unmount();
+		render(SettingsTable<Item>, { label: 'Things', items, key, columns, cell, empty: 'None', rowTestId: 'r' });
+		expect(screen.getAllByTestId('r')).toHaveLength(3);
+	});
 });

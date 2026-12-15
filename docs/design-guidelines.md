@@ -112,11 +112,11 @@ Everywhere: destructive buttons are `.button.danger`, a few behind `ConfirmDialo
   block under a divider, apart from Save and Cancel. Deleting something that cannot be recovered asks first
   (`ConfirmDialog`).
 - **Glyphs.** Every action button has its glyph left of the label (`settingsGlyphs.ts`): `+` add, `✓` save, `✕`
-  cancel, `✎` edit, `−` remove, revoke or delete, `↻` resend or retry, `✉` send. The label stays the accessible name.
+  cancel, `✎` edit, `−` remove, revoke or delete, `↻` resend or retry, `✉` send, `←` back, `▶` run, `→` open or next, `◉` show. `SettingsAction` takes an `href` for a link that looks like a button, and `pressed` for a toggle. The label stays the accessible name.
 
 ### Where they are used
 
-Moved so far: the organization's Roles and Access, Invitations, Email, Providers (the lists, Add, Back, and the
+Moved so far (IMM-3392): the project's General and Providers forms (`ProjectForm`, `SchemaForm`), Network, Secrets, Integrations (with the Linear panels), Images and volumes (`VolumesSettings`, `StorageTable`), Sessions and Workflows (`WorkflowRunHistory`). The organization's Roles and Access, Invitations, Email, Providers (the lists, Add, Back, and the
 organization default's form, `OrgProviderDefault`) and Projects pages. The remaining pages, mostly the shared
 `Project*`, `Org*` and `Admin*` components, move in follow-up issues listed on IMM-3390. `orgSection.css` keeps its
 `.rows`/`.row` card rules until those components have moved, because they still render inside `.org-section`.
