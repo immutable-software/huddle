@@ -71,26 +71,35 @@ type ghRig struct {
 
 func newGHRig(t *testing.T, links ghLinks) *ghRig {
 	t.Helper()
+	inst, store := &ghInst{}, &evStore{}
+	g := newGHRigWith(t, links, inst, store)
+	g.inst, g.store = inst, store
+	return g
+}
+
+// newGHRigWith is the rig over a given installation store and delivery store
+// (Postgres in githubinstallation_db_test.go).
+func newGHRigWith(t *testing.T, links ghLinks, inst github.InstallationStore, store IntegrationEventStore) *ghRig {
+	t.Helper()
 	k, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
 		t.Fatal(err)
 	}
 	pemKey := string(pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(k)}))
 	cfg := integrations.Config{Public: map[string]any{"app_id": "1", "app_slug": "huddle"}, Secrets: map[string]string{"private_key": pemKey, "webhook_secret": ghHookSecret}}
-	sink, inst := &ghSink{}, &ghInst{}
+	sink := &ghSink{}
 	gh := github.New().WithRepositoryLinks(links).WithEventSink(sink).WithInstallations(inst)
 	gh.SetGlobal(func() (integrations.Config, bool) { return cfg, true })
 	reg := integrations.NewRegistry()
 	if err := reg.Register(gh); err != nil {
 		t.Fatal(err)
 	}
-	store := &evStore{}
 	r := NewRouter("t", "0")
 	api := NewIntegrationEventsAPI(reg, store, nil, nil)
 	if err := RegisterHandler(r, Operation{OperationID: "ev", Method: http.MethodPost, Path: IntegrationEventsPath, Permission: Public}, api.Handler()); err != nil {
 		t.Fatal(err)
 	}
-	return &ghRig{h: mustBuild(t, r, bufferLogger(&bytes.Buffer{})), sink: sink, inst: inst, store: store}
+	return &ghRig{h: mustBuild(t, r, bufferLogger(&bytes.Buffer{})), sink: sink}
 }
 
 func ghSign(body []byte) string {
@@ -238,5 +247,33 @@ func TestGitHubWebhookInstallationEvents(t *testing.T) {
 	b := []byte(`{"action":"created","installation":{"id":42}}`)
 	if rec := g.post("installation", "d-created", b, ghSign(b)); rec.Code != http.StatusOK || len(g.inst.cleared) != 1 || len(g.inst.suspendFlag) != 2 {
 		t.Errorf("created: status %d, state changed", rec.Code)
+	}
+}
+
+// An installation three organizations hold, one with GitHub turned off
+// (IMM-3416): suspend and delete reach each of them once, the turned-off one
+// included, so it keeps no dead or wrongly flagged binding.
+func TestGitHubWebhookInstallationEventsReachEveryOrganization(t *testing.T) {
+	t.Parallel()
+	g := newGHRig(t, nil)
+	for _, action := range []string{"suspend", "deleted"} {
+		b := []byte(`{"action":"` + action + `","installation":{"id":45}}`)
+		if rec := g.post("installation", "d-shared-"+action, b, ghSign(b)); rec.Code != http.StatusOK {
+			t.Fatalf("%s: status %d", action, rec.Code)
+		}
+	}
+	has := func(list []string, want string) bool {
+		for _, v := range list {
+			if v == want {
+				return true
+			}
+		}
+		return false
+	}
+	if len(g.inst.suspendFlag) != 3 || !has(g.inst.suspendFlag, evOrg+"/45/on") || !has(g.inst.suspendFlag, evOrg2+"/45/on") || !has(g.inst.suspendFlag, evOrgOff+"/45/on") {
+		t.Errorf("suspend = %v, want all three organizations flagged", g.inst.suspendFlag)
+	}
+	if len(g.inst.cleared) != 3 || !has(g.inst.cleared, evOrg+"/45") || !has(g.inst.cleared, evOrg2+"/45") || !has(g.inst.cleared, evOrgOff+"/45") {
+		t.Errorf("cleared = %v, want all three organizations", g.inst.cleared)
 	}
 }

@@ -58,6 +58,7 @@ type huddleGitHubStore interface {
 	GetProject(ctx context.Context, id pgtype.UUID) (sqlc.Project, error)
 	GetOrganizationIntegration(ctx context.Context, arg sqlc.GetOrganizationIntegrationParams) (sqlc.OrganizationIntegration, error)
 	ListProjectGitHubRepositoryLinks(ctx context.Context, projectID pgtype.UUID) ([]sqlc.ListProjectGitHubRepositoryLinksRow, error)
+	githubInstallationReader
 }
 
 // HuddleGitHub is the built-in server.
@@ -110,6 +111,9 @@ func (h *HuddleGitHub) state(ctx context.Context, project pgtype.UUID) (huddleGi
 	cfg := map[string]any{}
 	if len(row.Config) > 0 && json.Unmarshal(row.Config, &cfg) != nil {
 		return huddleGitHubState{}, false, errors.New("the stored GitHub config is unreadable")
+	}
+	if err := withFirstGitHubInstallation(ctx, h.store, p.OrganizationID, cfg); err != nil {
+		return huddleGitHubState{}, false, err
 	}
 	if _, ok := github.InstallationID(cfg); !ok {
 		return huddleGitHubState{}, false, nil

@@ -24,8 +24,9 @@ ORDER BY l.project_id;
 -- id. It applies whether or not the integration is enabled, so a link is
 -- correct when it is turned back on. A project that already has a link under
 -- the new name is left alone, so the unique key is never broken. A name whose
--- owner is not the installation's account (a transfer out) renames nothing: the
--- link keeps the old name, which no longer matches the repository's events.
+-- owner is the account of none of the organization's installations (a
+-- transfer out) renames nothing: the link keeps the old name, which no longer
+-- matches the repository's events.
 UPDATE project_integration_links l
 SET resource_id = sqlc.arg(new_name), resource_label = sqlc.arg(new_label)
 FROM organization_integrations i
@@ -35,7 +36,10 @@ WHERE i.id = l.integration_id
   AND l.resource_kind = 'repository'
   AND l.resource_external_id = sqlc.arg(external_id)
   AND l.resource_id <> sqlc.arg(new_name)
-  AND (i.config->>'account_login' IS NULL OR lower(i.config->>'account_login') = lower(split_part(sqlc.arg(new_name)::text, '/', 1)))
+  AND (NOT EXISTS (SELECT 1 FROM organization_github_installations g WHERE g.organization_id = i.organization_id)
+       OR EXISTS (SELECT 1 FROM organization_github_installations g
+                  WHERE g.organization_id = i.organization_id
+                    AND lower(g.account_login) = lower(split_part(sqlc.arg(new_name)::text, '/', 1))))
   AND NOT EXISTS (
       SELECT 1 FROM project_integration_links o
       WHERE o.project_id = l.project_id AND o.integration_id = l.integration_id
@@ -44,7 +48,8 @@ WHERE i.id = l.integration_id
 -- name: CountGitHubRepositoryLinksNotNamed :one
 -- Links of the organization that hold this repository id under another name
 -- than new_name: after a rename these are the ones that were skipped (the new
--- name was taken in the project, or the owner is not the installation's).
+-- name was taken in the project, or the owner is none of the organization's
+-- installations' accounts).
 SELECT count(*)
 FROM project_integration_links l
 JOIN organization_integrations i ON i.id = l.integration_id

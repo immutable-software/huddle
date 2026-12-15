@@ -30,7 +30,8 @@ type CountGitHubRepositoryLinksNotNamedParams struct {
 
 // Links of the organization that hold this repository id under another name
 // than new_name: after a rename these are the ones that were skipped (the new
-// name was taken in the project, or the owner is not the installation's).
+// name was taken in the project, or the owner is none of the organization's
+// installations' accounts).
 func (q *Queries) CountGitHubRepositoryLinksNotNamed(ctx context.Context, arg CountGitHubRepositoryLinksNotNamedParams) (int64, error) {
 	row := q.db.QueryRow(ctx, countGitHubRepositoryLinksNotNamed, arg.OrganizationID, arg.ExternalID, arg.NewName)
 	var count int64
@@ -137,7 +138,10 @@ WHERE i.id = l.integration_id
   AND l.resource_kind = 'repository'
   AND l.resource_external_id = $4
   AND l.resource_id <> $1
-  AND (i.config->>'account_login' IS NULL OR lower(i.config->>'account_login') = lower(split_part($1::text, '/', 1)))
+  AND (NOT EXISTS (SELECT 1 FROM organization_github_installations g WHERE g.organization_id = i.organization_id)
+       OR EXISTS (SELECT 1 FROM organization_github_installations g
+                  WHERE g.organization_id = i.organization_id
+                    AND lower(g.account_login) = lower(split_part($1::text, '/', 1))))
   AND NOT EXISTS (
       SELECT 1 FROM project_integration_links o
       WHERE o.project_id = l.project_id AND o.integration_id = l.integration_id
@@ -156,8 +160,9 @@ type RenameGitHubRepositoryLinksParams struct {
 // id. It applies whether or not the integration is enabled, so a link is
 // correct when it is turned back on. A project that already has a link under
 // the new name is left alone, so the unique key is never broken. A name whose
-// owner is not the installation's account (a transfer out) renames nothing: the
-// link keeps the old name, which no longer matches the repository's events.
+// owner is the account of none of the organization's installations (a
+// transfer out) renames nothing: the link keeps the old name, which no longer
+// matches the repository's events.
 func (q *Queries) RenameGitHubRepositoryLinks(ctx context.Context, arg RenameGitHubRepositoryLinksParams) (int64, error) {
 	result, err := q.db.Exec(ctx, renameGitHubRepositoryLinks,
 		arg.NewName,

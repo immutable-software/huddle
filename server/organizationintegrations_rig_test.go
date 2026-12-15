@@ -102,6 +102,8 @@ type memIntegrationStore struct {
 	audit     []sqlc.OrganizationAuditEvent
 	failAudit bool
 	upsertErr error
+	// installs are the organizations' GitHub installations, oldest first.
+	installs map[pgtype.UUID][]sqlc.OrganizationGithubInstallation
 }
 
 func integKey(org pgtype.UUID, kind string) string { return uuidString(org) + "/" + kind }
@@ -128,6 +130,13 @@ func (m *memIntegrationStore) GetOrganizationIntegration(_ context.Context, a sq
 	return r, nil
 }
 
+func (m *memIntegrationStore) FirstOrganizationGitHubInstallation(_ context.Context, org pgtype.UUID) (sqlc.OrganizationGithubInstallation, error) {
+	if l := m.installs[org]; len(l) > 0 {
+		return l[0], nil
+	}
+	return sqlc.OrganizationGithubInstallation{}, pgx.ErrNoRows
+}
+
 func (m *memIntegrationStore) inTx(_ context.Context, fn func(organizationIntegrationTx) error) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -144,6 +153,15 @@ func (m *memIntegrationStore) inTx(_ context.Context, fn func(organizationIntegr
 
 func (t *memIntegrationTx) ListProjectConfigsOfIntegration(context.Context, pgtype.UUID) ([]sqlc.ListProjectConfigsOfIntegrationRow, error) {
 	return nil, nil
+}
+
+func (t *memIntegrationTx) FirstOrganizationGitHubInstallation(ctx context.Context, org pgtype.UUID) (sqlc.OrganizationGithubInstallation, error) {
+	return t.m.FirstOrganizationGitHubInstallation(ctx, org)
+}
+
+func (t *memIntegrationTx) DeleteOrganizationGitHubInstallations(_ context.Context, org pgtype.UUID) error {
+	delete(t.m.installs, org)
+	return nil
 }
 
 type memIntegrationTx struct {

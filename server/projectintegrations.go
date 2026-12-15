@@ -70,6 +70,7 @@ type projectIntegrationStore interface {
 	ListOrganizationLinearTeamLinks(ctx context.Context, organizationID pgtype.UUID) ([]sqlc.ListOrganizationLinearTeamLinksRow, error)
 	CountOrganizationSessionIssuePrefixes(ctx context.Context, organizationID pgtype.UUID) ([]sqlc.CountOrganizationSessionIssuePrefixesRow, error)
 	ListProjectIntegrationConfigs(ctx context.Context, projectID pgtype.UUID) ([]sqlc.ListProjectIntegrationConfigsRow, error)
+	githubInstallationReader
 	// inTx runs fn in one transaction, committed only when fn returns nil.
 	inTx(ctx context.Context, fn func(projectIntegrationTx) error) error
 }
@@ -339,6 +340,11 @@ func (a *ProjectIntegrationsAPI) orgTarget(ctx context.Context, org pgtype.UUID,
 	if len(row.Config) > 0 {
 		if err := json.Unmarshal(row.Config, &cfg); err != nil {
 			return nil, a.internal(ctx, "read the stored config", err)
+		}
+	}
+	if kind == integrations.KindGitHub {
+		if err := withFirstGitHubInstallation(ctx, a.store, org, cfg); err != nil {
+			return nil, a.internal(ctx, "read the GitHub installation", err)
 		}
 	}
 	secrets := map[string]string{}

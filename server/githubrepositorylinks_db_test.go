@@ -151,8 +151,10 @@ func TestGitHubRepositoryLinksOverPostgres(t *testing.T) {
 		inst int
 		acct string
 	}{{uuidString(orgA), 777, "acme"}, {uuidString(orgB), 888, "other"}} {
-		if _, err := pool.Exec(ctx, `INSERT INTO organization_integrations (id, organization_id, kind, config, updated_by) VALUES (gen_random_uuid(), $1, 'github', $2::jsonb, 'x')`,
-			c.org, fmt.Sprintf(`{"installation_id":%d,"account_login":%q}`, c.inst, c.acct)); err != nil {
+		if _, err := pool.Exec(ctx, `INSERT INTO organization_integrations (id, organization_id, kind, config, updated_by) VALUES (gen_random_uuid(), $1, 'github', '{}'::jsonb, 'x')`, c.org); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := pool.Exec(ctx, `INSERT INTO organization_github_installations (id, organization_id, installation_id, account_login, created_by) VALUES (gen_random_uuid(), $1, $2, $3, 'x')`, c.org, c.inst, c.acct); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -346,7 +348,7 @@ func TestGitHubRepositoryLinksOverPostgres(t *testing.T) {
 	}
 
 	// A suspended installation is refused.
-	if _, err := pool.Exec(ctx, `UPDATE organization_integrations SET config = config || '{"suspended":true}'::jsonb WHERE organization_id = $1`, orgA); err != nil {
+	if _, err := pool.Exec(ctx, `UPDATE organization_github_installations SET suspended = true WHERE organization_id = $1`, orgA); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := cands(projA); status(err) != http.StatusUnprocessableEntity || !strings.Contains(err.Error(), "suspended") {

@@ -257,6 +257,17 @@ type OrganizationAuditEvent struct {
 	At             pgtype.Timestamptz
 }
 
+type OrganizationGithubInstallation struct {
+	ID             pgtype.UUID
+	OrganizationID pgtype.UUID
+	InstallationID int64
+	AccountLogin   string
+	AccountType    string
+	Suspended      bool
+	CreatedBy      string
+	CreatedAt      pgtype.Timestamptz
+}
+
 type OrganizationInstruction struct {
 	OrganizationID pgtype.UUID
 	Body           string
@@ -434,6 +445,7 @@ type ProjectIntegrationLink struct {
 	CreatedBy          string
 	CreatedAt          pgtype.Timestamptz
 	ResourceExternalID string
+	GithubInstallation pgtype.UUID
 }
 
 type ProjectInternetEgress struct {

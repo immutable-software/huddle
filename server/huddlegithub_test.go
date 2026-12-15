@@ -153,6 +153,12 @@ func (s *fakeGitHubStore) GetOrganizationIntegration(context.Context, sqlc.GetOr
 	return *s.row, nil
 }
 
+func (s *fakeGitHubStore) FirstOrganizationGitHubInstallation(context.Context, pgtype.UUID) (sqlc.OrganizationGithubInstallation, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return installationInConfig(s.row)
+}
+
 func (s *fakeGitHubStore) ListProjectGitHubRepositoryLinks(context.Context, pgtype.UUID) ([]sqlc.ListProjectGitHubRepositoryLinksRow, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

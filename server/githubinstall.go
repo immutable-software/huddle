@@ -5,7 +5,6 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"net/url"
@@ -51,11 +50,15 @@ import (
 //     (paginated, capped), and the installation_id from the query must be in
 //     that list and belong to this App (app_id). Only then is the installation
 //     looked up with the App's own JWT (it must exist, carry that id and not be
-//     suspended) and installation_id, account_login and account_type written
-//     under the organization lock with an audit row. An id another
-//     organization already holds is refused by the unique index of migration
-//  000086. The user token is used for those two calls only: never stored,
-//     logged or returned, and every call goes through the public-address client.
+//     suspended) and bound under the organization lock with an audit row: a
+//     row of organization_github_installations (installation id, account
+//     login and type) is added, or refreshed when the organization already
+//     holds that installation (IMM-3416). An organization may hold several
+//     installations, and an installation another organization holds is bound
+//     to this one too: proof of access is the person's own token, not who
+//     bound it first. The user token is used for those two calls only: never
+//     stored, logged or returned, and every call goes through the
+//     public-address client.
 //
 // After the state is consumed, every outcome is a redirect to the
 // organization's Integrations page with ?github=<code>, since the person is in
@@ -81,7 +84,6 @@ const (
 	GitHubPendingApproval = "pending_approval"
 	GitHubNotFound        = "installation_not_found"
 	GitHubSuspended       = "installation_suspended"
-	GitHubClaimed         = "installation_claimed"
 	GitHubUnavailable     = "github_unavailable"
 	GitHubBadInstallation = "installation_invalid"
 	GitHubNotYours        = "installation_not_yours"
@@ -328,43 +330,34 @@ func (a *GitHubInstallAPI) finish(ctx context.Context, app github.AppConfig, use
 	case inst.Suspended:
 		return GitHubSuspended, nil
 	}
-	code := GitHubInstalled
 	err = pgx.BeginFunc(ctx, a.pool, func(tx pgx.Tx) error {
 		q := sqlc.New(tx)
 		if _, err := q.LockOrganizationForIntegrations(ctx, org); err != nil {
 			return err
 		}
-		prev, err := q.GetOrganizationIntegration(ctx, sqlc.GetOrganizationIntegrationParams{OrganizationID: org, Kind: integrations.KindGitHub})
-		had := err == nil
-		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-			return err
-		}
-		cfg := map[string]any{}
-		arg := sqlc.UpsertOrganizationIntegrationParams{OrganizationID: org, Kind: integrations.KindGitHub, Enabled: true,
-			SecretsVersion: integrationSecretsVersion, UpdatedBy: user}
-		if had {
-			// The row keeps its id, enabled flag, public settings and sealed
-			// box: the box is bound to the id and is carried over untouched, so
-			// it still opens. Only the installation fields change.
-			if cfg, err = publicOf(prev.Config); err != nil {
+		// The organization's GitHub row (enabled flag and settings) is made
+		// on its first installation and otherwise left as it is: its id,
+		// enabled flag, settings and sealed box stay. The installation is a
+		// row of its own, added or refreshed, never replacing another.
+		_, err := q.GetOrganizationIntegration(ctx, sqlc.GetOrganizationIntegrationParams{OrganizationID: org, Kind: integrations.KindGitHub})
+		if errors.Is(err, pgx.ErrNoRows) {
+			id, err := newUUID()
+			if err != nil {
 				return err
 			}
-			arg.ID, arg.Enabled = prev.ID, prev.Enabled
-			arg.SecretsCiphertext, arg.SecretsVersion = prev.SecretsCiphertext, prev.SecretsVersion
-		} else if arg.ID, err = newUUID(); err != nil {
+			if _, err := q.UpsertOrganizationIntegration(ctx, sqlc.UpsertOrganizationIntegrationParams{ID: id, OrganizationID: org,
+				Kind: integrations.KindGitHub, Enabled: true, Config: []byte("{}"), SecretsVersion: integrationSecretsVersion, UpdatedBy: user}); err != nil {
+				return err
+			}
+		} else if err != nil {
 			return err
 		}
-		cfg["installation_id"] = id
-		cfg["account_login"] = inst.AccountLogin
-		// GitHub just reported it not suspended; clear a flag a webhook left behind.
-		cfg["suspended"] = false
-		if inst.AccountType != "" {
-			cfg["account_type"] = inst.AccountType
-		}
-		if arg.Config, err = json.Marshal(cfg); err != nil {
+		rowID, err := newUUID()
+		if err != nil {
 			return err
 		}
-		if _, err := q.UpsertOrganizationIntegration(ctx, arg); err != nil {
+		if _, err := q.UpsertOrganizationGitHubInstallation(ctx, sqlc.UpsertOrganizationGitHubInstallationParams{ID: rowID, OrganizationID: org,
+			InstallationID: id, AccountLogin: inst.AccountLogin, AccountType: githubAccountType(inst.AccountType), CreatedBy: user}); err != nil {
 			return err
 		}
 		auditID, err := newUUID()
@@ -375,8 +368,6 @@ func (a *GitHubInstallAPI) finish(ctx context.Context, app github.AppConfig, use
 			Kind: "integration", Action: "set", Subject: integrations.KindGitHub})
 	})
 	switch {
-	case isUniqueViolation(err):
-		return GitHubClaimed, nil
 	case errors.Is(err, pgx.ErrNoRows):
 		return "", errNoSuchOrganization()
 	case err != nil:
@@ -384,5 +375,14 @@ func (a *GitHubInstallAPI) finish(ctx context.Context, app github.AppConfig, use
 	}
 	a.log.Info("github installation bound", zap.String("request_id", RequestIDFromContext(ctx)), zap.String("organization", uuidString(org)),
 		zap.Int64("installation", id), zap.String("by", user))
-	return code, nil
+	return GitHubInstalled, nil
+}
+
+// githubAccountType is GitHub's account type as stored: User or Organization,
+// and the empty string for anything else (the table CHECK allows only those).
+func githubAccountType(t string) string {
+	if t == "User" || t == "Organization" {
+		return t
+	}
+	return ""
 }

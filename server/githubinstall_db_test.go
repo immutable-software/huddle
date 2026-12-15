@@ -251,15 +251,23 @@ func (r *ghInstallRig) row(org string) (sqlc.OrganizationIntegration, bool) {
 	return row, err == nil
 }
 
-func (r *ghInstallRig) bound(org string) (id float64, login string, ok bool) {
-	row, found := r.row(org)
-	if !found {
+// bound is the organization's first installation, if it holds one.
+func (r *ghInstallRig) bound(org string) (id int64, login string, ok bool) {
+	got := r.installations(org)
+	if len(got) == 0 {
 		return 0, "", false
 	}
-	cfg, _ := publicOf(row.Config)
-	id, _ = cfg["installation_id"].(float64)
-	login, _ = cfg["account_login"].(string)
-	return id, login, true
+	return got[0].InstallationID, got[0].AccountLogin, true
+}
+
+// installations are the organization's installations, oldest first.
+func (r *ghInstallRig) installations(org string) []sqlc.OrganizationGithubInstallation {
+	r.t.Helper()
+	got, err := r.q.ListOrganizationGitHubInstallations(context.Background(), r.orgs[org])
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	return got
 }
 
 func wantError(t *testing.T, err error, status int, what string) {
@@ -284,9 +292,11 @@ func TestGitHubInstallSuccessBindsAndAudits(t *testing.T) {
 		t.Errorf("stored installation = %v %q (row %v), want 4242 acme-co", id, login, ok)
 	}
 	row, _ := r.row("inst-a")
-	cfg, _ := publicOf(row.Config)
-	if cfg["account_type"] != "Organization" || !row.Enabled || row.UpdatedBy != adminA {
-		t.Errorf("row = %+v cfg %v", row, cfg)
+	if got := r.installations("inst-a"); len(got) != 1 || got[0].AccountType != "Organization" || got[0].Suspended || got[0].CreatedBy != adminA {
+		t.Errorf("installations = %+v", got)
+	}
+	if !row.Enabled || row.UpdatedBy != adminA || string(row.Config) != "{}" {
+		t.Errorf("row = %+v", row)
 	}
 	if n := r.count(`SELECT count(*) FROM organization_audit_events WHERE organization_id = $1 AND kind = 'integration' AND action = 'set' AND subject = 'github' AND actor = $2`, r.orgs["inst-a"], adminA); n != 1 {
 		t.Errorf("%d audit rows, want 1", n)
@@ -434,39 +444,70 @@ func TestGitHubInstallSuspendedAndPending(t *testing.T) {
 	}
 }
 
-func TestGitHubInstallClaimedByAnotherOrganization(t *testing.T) {
+// Two organizations may hold one installation (IMM-3416): the second bind is
+// not refused, and the first organization keeps its binding.
+func TestGitHubInstallSharedByTwoOrganizations(t *testing.T) {
 	t.Parallel()
 	r := newGHInstallRig(t)
 	r.gh.known[11] = fakeInstallation{login: "acme-co", typ: "Organization"}
-	// Organization B holds installation 11.
 	state := r.start("inst-b", adminB)
 	if out, err := r.api.Setup(r.ctx("inst-b", adminB), &GitHubSetupInput{InstallationID: "11", SetupAction: "install", State: state, Code: fakeGoodCode}); err != nil || !strings.Contains(out.Location, "github=installed") {
 		t.Fatalf("org b install = %+v, %v", out, err)
 	}
 	state = r.start("inst-a", adminA)
 	code, err := r.setup(adminA, state, "11", "install")
-	if err != nil || code != GitHubClaimed {
-		t.Fatalf("org a claiming 11 = %q, %v", code, err)
+	if err != nil || code != GitHubInstalled {
+		t.Fatalf("org a binding 11 = %q, %v", code, err)
 	}
-	if _, _, ok := r.bound("inst-a"); ok {
-		t.Error("an installation another organization holds was bound a second time")
+	for _, org := range []string{"inst-a", "inst-b"} {
+		if id, login, ok := r.bound(org); !ok || id != 11 || login != "acme-co" {
+			t.Errorf("%s: bound = %v %q %v, want 11 acme-co", org, id, login, ok)
+		}
 	}
-	if id, _, _ := r.bound("inst-b"); id != 11 {
-		t.Errorf("organization b lost its installation: %v", id)
+}
+
+// One organization holds two installations: a second bind adds a row and
+// never replaces the first, and binding one again refreshes it in place and
+// clears a suspended flag a webhook left.
+func TestGitHubInstallBindsSeveralInstallations(t *testing.T) {
+	t.Parallel()
+	r := newGHInstallRig(t)
+	r.gh.known[31] = fakeInstallation{login: "first-co", typ: "Organization"}
+	r.gh.known[32] = fakeInstallation{login: "second-user", typ: "User"}
+	for _, id := range []string{"31", "32"} {
+		if code, err := r.setup(adminA, r.start("inst-a", adminA), id, "install"); err != nil || code != GitHubInstalled {
+			t.Fatalf("bind %s = %q, %v", id, code, err)
+		}
 	}
-	if n := r.count(`SELECT count(*) FROM organization_audit_events WHERE organization_id = $1 AND action = 'set'`, r.orgs["inst-a"]); n != 0 {
-		t.Errorf("%d audit rows for the refused claim, want 0", n)
+	got := r.installations("inst-a")
+	if len(got) != 2 || got[0].InstallationID != 31 || got[0].AccountLogin != "first-co" || got[0].AccountType != "Organization" ||
+		got[1].InstallationID != 32 || got[1].AccountLogin != "second-user" || got[1].AccountType != "User" {
+		t.Fatalf("installations = %+v, want 31 first-co and 32 second-user", got)
+	}
+	if n := r.count(`SELECT count(*) FROM organization_integrations WHERE organization_id = $1 AND kind = 'github'`, r.orgs["inst-a"]); n != 1 {
+		t.Errorf("%d GitHub rows, want 1", n)
+	}
+	if err := r.exec(`UPDATE organization_github_installations SET suspended = true WHERE installation_id = 31`); err != nil {
+		t.Fatal(err)
+	}
+	r.gh.known[31] = fakeInstallation{login: "renamed-co", typ: "Organization"}
+	if code, err := r.setup(adminA, r.start("inst-a", adminA), "31", "update"); err != nil || code != GitHubInstalled {
+		t.Fatalf("rebind 31 = %q, %v", code, err)
+	}
+	again := r.installations("inst-a")
+	if len(again) != 2 || again[0].ID != got[0].ID || again[0].AccountLogin != "renamed-co" || again[0].Suspended {
+		t.Errorf("after rebind = %+v, want row %v refreshed to renamed-co and not suspended", again, got[0].ID)
 	}
 }
 
 // An organization that already has the row (turned off, with a sealed box) keeps
-// its id, enabled flag, other settings and box; only the installation changes.
+// its id, enabled flag, settings and box; the installation is a row of its own.
 func TestGitHubInstallKeepsTheExistingRow(t *testing.T) {
 	t.Parallel()
 	r := newGHInstallRig(t)
 	r.gh.known[21] = fakeInstallation{login: "new-co", typ: "User"}
 	rowID, _ := newUUID()
-	if err := r.exec(`INSERT INTO organization_integrations (id, organization_id, kind, enabled, config, secrets_ciphertext, updated_by) VALUES ($1, $2, 'github', false, '{"installation_id":20,"account_login":"old-co","suspended":true,"note":"keep"}'::jsonb, '\x0102', 'u')`, rowID, r.orgs["inst-a"]); err != nil {
+	if err := r.exec(`INSERT INTO organization_integrations (id, organization_id, kind, enabled, config, secrets_ciphertext, updated_by) VALUES ($1, $2, 'github', false, '{"note":"keep"}'::jsonb, '\x0102', 'u')`, rowID, r.orgs["inst-a"]); err != nil {
 		t.Fatal(err)
 	}
 	state := r.start("inst-a", adminA)
@@ -475,8 +516,11 @@ func TestGitHubInstallKeepsTheExistingRow(t *testing.T) {
 	}
 	row, _ := r.row("inst-a")
 	cfg, _ := publicOf(row.Config)
-	if row.ID != rowID || row.Enabled || string(row.SecretsCiphertext) != "\x01\x02" || cfg["note"] != "keep" || cfg["installation_id"] != float64(21) || cfg["account_login"] != "new-co" || cfg["suspended"] != false {
-		t.Errorf("row after reinstall = %+v cfg %v", row, cfg)
+	if row.ID != rowID || row.Enabled || string(row.SecretsCiphertext) != "\x01\x02" || len(cfg) != 1 || cfg["note"] != "keep" || row.UpdatedBy != "u" {
+		t.Errorf("row after install = %+v cfg %v, want it untouched", row, cfg)
+	}
+	if id, login, ok := r.bound("inst-a"); !ok || id != 21 || login != "new-co" {
+		t.Errorf("bound = %v %q %v, want 21 new-co", id, login, ok)
 	}
 }
 

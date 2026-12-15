@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"errors"
+	"strconv"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -16,17 +17,19 @@ import (
 const githubWebhookActor = "github-webhook"
 
 type githubInstallationQueries interface {
-	ClearGitHubInstallation(ctx context.Context, arg sqlc.ClearGitHubInstallationParams) (int64, error)
+	DeleteGitHubInstallation(ctx context.Context, arg sqlc.DeleteGitHubInstallationParams) (int64, error)
 	SetGitHubInstallationSuspended(ctx context.Context, arg sqlc.SetGitHubInstallationSuspendedParams) (int64, error)
 	InsertOrganizationAuditEvent(ctx context.Context, arg sqlc.InsertOrganizationAuditEventParams) error
 }
 
-// GitHubInstallations changes an organization's GitHub installation when
-// GitHub says it was deleted or (un)suspended (IMM-2982). It is the server-set
-// path: only the signed webhook, never a request, reaches it. It implements
-// github.InstallationStore. Each change and its audit row are one transaction,
-// and a statement that matches no row (a repeat, or an installation the
-// organization no longer holds) writes nothing.
+// GitHubInstallations changes an organization's binding to a GitHub
+// installation when GitHub says it was deleted or (un)suspended (IMM-2982). It
+// is the server-set path: only the signed webhook, never a request, reaches it.
+// It implements github.InstallationStore. The webhook route calls it once for
+// each organization holding the installation (IMM-3416), and each call changes
+// only that organization's row. Each change and its audit row are one
+// transaction, and a statement that matches no row (a repeat, or an
+// installation the organization no longer holds) writes nothing.
 type GitHubInstallations struct {
 	pool *pgxpool.Pool
 	// tx runs fn in a transaction; replaced in tests.
@@ -42,14 +45,18 @@ func NewGitHubInstallations(pool *pgxpool.Pool) *GitHubInstallations {
 	return g
 }
 
-func (g *GitHubInstallations) change(ctx context.Context, org, installation, action, subject string, run func(q githubInstallationQueries, o pgtype.UUID) (int64, error)) (bool, error) {
+func (g *GitHubInstallations) change(ctx context.Context, org, installation, action, subject string, run func(q githubInstallationQueries, o pgtype.UUID, inst int64) (int64, error)) (bool, error) {
 	var o pgtype.UUID
 	if err := o.Scan(org); err != nil || !o.Valid {
 		return false, errors.New("github installation: organization id is not a uuid")
 	}
+	inst, err := strconv.ParseInt(installation, 10, 64)
+	if err != nil || inst < 1 {
+		return false, errors.New("github installation: installation id is not a positive integer")
+	}
 	var changed bool
-	err := g.tx(ctx, func(q githubInstallationQueries) error {
-		n, err := run(q, o)
+	err = g.tx(ctx, func(q githubInstallationQueries) error {
+		n, err := run(q, o, inst)
 		if err != nil || n == 0 {
 			return err
 		}
@@ -64,11 +71,12 @@ func (g *GitHubInstallations) change(ctx context.Context, org, installation, act
 	return changed, err
 }
 
-// ClearInstallation unbinds the installation from the organization's GitHub
-// integration, which stays installed and enabled but routes nothing.
+// ClearInstallation deletes the organization's binding to the installation,
+// and with it the repository links made through it. The organization's GitHub
+// integration stays installed and enabled, and its other installations stay.
 func (g *GitHubInstallations) ClearInstallation(ctx context.Context, org, installation string) (bool, error) {
-	return g.change(ctx, org, installation, "delete", "github installation removed by GitHub", func(q githubInstallationQueries, o pgtype.UUID) (int64, error) {
-		return q.ClearGitHubInstallation(ctx, sqlc.ClearGitHubInstallationParams{UpdatedBy: githubWebhookActor, OrganizationID: o, InstallationID: installation})
+	return g.change(ctx, org, installation, "delete", "github installation removed by GitHub", func(q githubInstallationQueries, o pgtype.UUID, inst int64) (int64, error) {
+		return q.DeleteGitHubInstallation(ctx, sqlc.DeleteGitHubInstallationParams{OrganizationID: o, InstallationID: inst})
 	})
 }
 
@@ -78,7 +86,47 @@ func (g *GitHubInstallations) SetSuspended(ctx context.Context, org, installatio
 	if suspended {
 		subject = "github installation suspended by GitHub"
 	}
-	return g.change(ctx, org, installation, "set", subject, func(q githubInstallationQueries, o pgtype.UUID) (int64, error) {
-		return q.SetGitHubInstallationSuspended(ctx, sqlc.SetGitHubInstallationSuspendedParams{Suspended: suspended, UpdatedBy: githubWebhookActor, OrganizationID: o, InstallationID: installation})
+	return g.change(ctx, org, installation, "set", subject, func(q githubInstallationQueries, o pgtype.UUID, inst int64) (int64, error) {
+		return q.SetGitHubInstallationSuspended(ctx, sqlc.SetGitHubInstallationSuspendedParams{Suspended: suspended, OrganizationID: o, InstallationID: inst})
 	})
+}
+
+// githubInstallationReader reads the organization's first installation.
+type githubInstallationReader interface {
+	FirstOrganizationGitHubInstallation(ctx context.Context, organizationID pgtype.UUID) (sqlc.OrganizationGithubInstallation, error)
+}
+
+// githubInstallationKeys are the org config keys that once held the
+// organization's one installation (before IMM-3416) and that
+// withFirstGitHubInstallation now fills from organization_github_installations.
+var githubInstallationKeys = []string{"installation_id", "account_login", "account_type", "suspended"}
+
+// withFirstGitHubInstallation puts the organization's oldest installation that
+// is not suspended (the oldest of all when every one is) into its GitHub
+// config as installation_id, account_login, account_type and suspended, the
+// keys the single-installation readers (repository links,
+// session tokens, the huddle_github tools, the Integrations page) read. Any
+// such key left in the stored config is dropped first, so only the
+// installations table speaks; an organization with none gets none.
+//
+// Temporary (IMM-3416): an organization may hold several installations, and
+// the links, tokens and installation list children (IMM-3419, IMM-3420,
+// IMM-3418) replace this with the installation of each link.
+func withFirstGitHubInstallation(ctx context.Context, q githubInstallationReader, org pgtype.UUID, cfg map[string]any) error {
+	for _, k := range githubInstallationKeys {
+		delete(cfg, k)
+	}
+	inst, err := q.FirstOrganizationGitHubInstallation(ctx, org)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	cfg["installation_id"] = inst.InstallationID
+	cfg["account_login"] = inst.AccountLogin
+	if inst.AccountType != "" {
+		cfg["account_type"] = inst.AccountType
+	}
+	cfg["suspended"] = inst.Suspended
+	return nil
 }

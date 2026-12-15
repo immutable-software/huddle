@@ -136,7 +136,8 @@ type UpsertOrganizationIntegrationParams struct {
 
 // The row keeps its id when it exists (the sealed secrets are bound to it), so
 // the id argument only counts for a first insert. A unique violation here is a
-// GitHub installation or Slack team another organization already holds.
+// Slack team or Linear workspace another organization already holds (GitHub
+// installations are in organization_github_installations, IMM-3416).
 func (q *Queries) UpsertOrganizationIntegration(ctx context.Context, arg UpsertOrganizationIntegrationParams) (OrganizationIntegration, error) {
 	row := q.db.QueryRow(ctx, upsertOrganizationIntegration,
 		arg.ID,
