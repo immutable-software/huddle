@@ -220,6 +220,12 @@ type Querier interface {
 	CountHuddleMailSendsByOrganization(ctx context.Context, arg CountHuddleMailSendsByOrganizationParams) (int64, error)
 	CountHuddleMailSendsBySession(ctx context.Context, arg CountHuddleMailSendsBySessionParams) (int64, error)
 	CountOrganizationProjects(ctx context.Context, organizationID pgtype.UUID) (int64, error)
+	// How many sessions of each project of the organization are on a branch
+	// naming an issue key, by key prefix, upper-cased (IMM-3382). The same rule
+	// as the session's linked issue: the second path segment starts with
+	// letters, a hyphen and digits (fix/imm-1234-slug is IMM). One query for the
+	// whole organization.
+	CountOrganizationSessionIssuePrefixes(ctx context.Context, organizationID pgtype.UUID) ([]CountOrganizationSessionIssuePrefixesRow, error)
 	CountPersonalMCPServers(ctx context.Context, ownerUserID pgtype.Text) (int64, error)
 	CountProjectEgress(ctx context.Context, projectID pgtype.UUID) (int64, error)
 	CountProjectSecrets(ctx context.Context, projectID pgtype.UUID) (int64, error)
@@ -1236,6 +1242,11 @@ type Querier interface {
 	// organization, or the project's id for a project binding (db.OrganizationDomain).
 	ListOrganizationCounts(ctx context.Context) ([]ListOrganizationCountsRow, error)
 	ListOrganizationIntegrations(ctx context.Context, organizationID pgtype.UUID) ([]OrganizationIntegration, error)
+	// Every Linear team link of the organization's projects in one read
+	// (IMM-3382). resource_external_id is the team key.
+	ListOrganizationLinearTeamLinks(ctx context.Context, organizationID pgtype.UUID) ([]ListOrganizationLinearTeamLinksRow, error)
+	// An organization's projects by name (IMM-3382: the Linear team links card).
+	ListOrganizationProjectNames(ctx context.Context, organizationID pgtype.UUID) ([]ListOrganizationProjectNamesRow, error)
 	// IMM-3304: the id and slug of each project of an organization, for the
 	// organization's run list to check the caller's rights project by project.
 	ListOrganizationProjectRefs(ctx context.Context, organizationID pgtype.UUID) ([]ListOrganizationProjectRefsRow, error)

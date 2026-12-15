@@ -299,11 +299,17 @@ func (a *ProjectIntegrationsAPI) target(ctx context.Context, project pgtype.UUID
 	} else if err != nil {
 		return nil, a.internal(ctx, "read project", err)
 	}
+	return a.orgTarget(ctx, p.OrganizationID, kind)
+}
+
+// orgTarget is target for an organization: the integration of kind the
+// organization has installed (IMM-3382 reads it without a project).
+func (a *ProjectIntegrationsAPI) orgTarget(ctx context.Context, org pgtype.UUID, kind string) (*linkTarget, error) {
 	integ, err := a.reg.Get(kind)
 	if err != nil {
 		return nil, huma.Error404NotFound("there is no integration of kind " + quoteKind(kind))
 	}
-	row, err := a.store.GetOrganizationIntegration(ctx, sqlc.GetOrganizationIntegrationParams{OrganizationID: p.OrganizationID, Kind: kind})
+	row, err := a.store.GetOrganizationIntegration(ctx, sqlc.GetOrganizationIntegrationParams{OrganizationID: org, Kind: kind})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, huma.Error404NotFound("this project's organization has not installed " + quoteKind(kind))
 	} else if err != nil {
@@ -328,7 +334,7 @@ func (a *ProjectIntegrationsAPI) target(ctx context.Context, project pgtype.UUID
 			return nil, a.internal(ctx, "open the stored integration secrets", err)
 		}
 	}
-	return &linkTarget{org: p.OrganizationID, row: row, linker: linker, cfg: integrations.Config{Public: cfg, Secrets: secrets, OrganizationID: uuidString(p.OrganizationID)}, secret: secrets}, nil
+	return &linkTarget{org: org, row: row, linker: linker, cfg: integrations.Config{Public: cfg, Secrets: secrets, OrganizationID: uuidString(org)}, secret: secrets}, nil
 }
 
 func (t *linkTarget) host(a *ProjectIntegrationsAPI) integrations.Host {
@@ -489,31 +495,9 @@ func (a *ProjectIntegrationsAPI) Create(ctx context.Context, in *CreateProjectIn
 	if err != nil {
 		return nil, err
 	}
-	var res *integrations.Resource
-	for i := range rs {
-		if rs[i].Kind == b.ResourceKind && rs[i].ID == b.ResourceID {
-			res = &rs[i]
-			break
-		}
-	}
-	if res == nil {
-		return nil, errNotOffered()
-	}
-	actx, cancel := context.WithTimeout(ctx, linkerTimeout)
-	defer cancel()
-	if err := t.linker.Allowed(actx, t.host(a), t.cfg, *res); err != nil {
-		a.log.Info("integration refused a link", zap.String("request_id", RequestIDFromContext(ctx)),
-			zap.String("kind", b.Kind), zap.String("reason", redactSecrets(err.Error(), t.secret)))
-		return nil, errNotOffered()
-	}
-	// The label is the integration's, not the request's.
-	label := truncateRunes(strings.TrimSpace(res.Label), maxLinkField)
-	if label == "" {
-		label = res.ID
-	}
-	id, err := newUUID()
+	res, label, err := a.offered(ctx, t, rs, b.ResourceKind, b.ResourceID)
 	if err != nil {
-		return nil, a.internal(ctx, "mint link id", err)
+		return nil, err
 	}
 	check := a.checkLink(ctx, t, *res)
 	var out *ProjectIntegrationLinkOutput
@@ -533,14 +517,8 @@ func (a *ProjectIntegrationsAPI) Create(ctx context.Context, in *CreateProjectIn
 		if cur.ID != t.row.ID || !cur.Enabled {
 			return errIntegration(quoteKind(b.Kind) + " changed while linking; try again")
 		}
-		row, err := tx.InsertProjectIntegrationLink(ctx, sqlc.InsertProjectIntegrationLinkParams{ID: id, ProjectID: project, IntegrationID: cur.ID,
-			ResourceKind: res.Kind, ResourceID: res.ID, ResourceLabel: label, CreatedBy: s.UserID, ResourceExternalID: res.ExternalID})
-		if isUniqueViolation(err) {
-			return huma.Error409Conflict("that resource is already linked to this project")
-		} else if err != nil {
-			return a.internal(ctx, "store the project integration link", err)
-		}
-		if err := a.audit(ctx, tx, t.org, s.UserID, "set", b.Kind, res.Kind, res.ID); err != nil {
+		row, err := a.insertLink(ctx, tx, t, cur.ID, project, s.UserID, res, label)
+		if err != nil {
 			return err
 		}
 		out = &ProjectIntegrationLinkOutput{Status: http.StatusCreated, Body: linkAnswer(row.ID, b.Kind, row.ResourceKind, row.ResourceID, row.ResourceLabel, row.CreatedBy, row.CreatedAt)}
@@ -553,6 +531,54 @@ func (a *ProjectIntegrationsAPI) Create(ctx context.Context, in *CreateProjectIn
 	a.log.Info("project integration linked", zap.String("request_id", RequestIDFromContext(ctx)),
 		zap.String("project", uuidString(project)), zap.String("kind", b.Kind), zap.String("resource_kind", res.Kind), zap.String("by", s.UserID))
 	return out, nil
+}
+
+// offered finds the resource the integration offered the caller and has it
+// confirm the link (Linker.Allowed). Every refusal is the same words. It
+// returns the resource and the label to store: the integration's, never the
+// request's.
+func (a *ProjectIntegrationsAPI) offered(ctx context.Context, t *linkTarget, rs []integrations.Resource, resKind, resID string) (*integrations.Resource, string, error) {
+	var res *integrations.Resource
+	for i := range rs {
+		if rs[i].Kind == resKind && rs[i].ID == resID {
+			res = &rs[i]
+			break
+		}
+	}
+	if res == nil {
+		return nil, "", errNotOffered()
+	}
+	actx, cancel := context.WithTimeout(ctx, linkerTimeout)
+	defer cancel()
+	if err := t.linker.Allowed(actx, t.host(a), t.cfg, *res); err != nil {
+		a.log.Info("integration refused a link", zap.String("request_id", RequestIDFromContext(ctx)),
+			zap.String("kind", t.row.Kind), zap.String("reason", redactSecrets(err.Error(), t.secret)))
+		return nil, "", errNotOffered()
+	}
+	label := truncateRunes(strings.TrimSpace(res.Label), maxLinkField)
+	if label == "" {
+		label = res.ID
+	}
+	return res, label, nil
+}
+
+// insertLink stores one link and its audit row inside the caller's
+// transaction, which has locked the organization and re-read the integration
+// row (integration is its id). A resource already linked is 409. The single
+// link route and the bulk route both come through here.
+func (a *ProjectIntegrationsAPI) insertLink(ctx context.Context, tx projectIntegrationTx, t *linkTarget, integration, project pgtype.UUID, user string, res *integrations.Resource, label string) (sqlc.ProjectIntegrationLink, error) {
+	id, err := newUUID()
+	if err != nil {
+		return sqlc.ProjectIntegrationLink{}, a.internal(ctx, "mint link id", err)
+	}
+	row, err := tx.InsertProjectIntegrationLink(ctx, sqlc.InsertProjectIntegrationLinkParams{ID: id, ProjectID: project, IntegrationID: integration,
+		ResourceKind: res.Kind, ResourceID: res.ID, ResourceLabel: label, CreatedBy: user, ResourceExternalID: res.ExternalID})
+	if isUniqueViolation(err) {
+		return row, huma.Error409Conflict("that resource is already linked to this project")
+	} else if err != nil {
+		return row, a.internal(ctx, "store the project integration link", err)
+	}
+	return row, a.audit(ctx, tx, t.org, user, "set", t.row.Kind, res.Kind, res.ID)
 }
 
 // checkLink runs the integration's read-only LinkChecker when it has one. An
