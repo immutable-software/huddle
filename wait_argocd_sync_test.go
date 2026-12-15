@@ -167,6 +167,10 @@ func TestWaitArgoSyncSkips(t *testing.T) {
 	if err != nil || !strings.Contains(o, "skipped: argocd_prod_sync_token is not set") || strings.Count(strings.TrimSpace(o), "\n") != 0 {
 		t.Errorf("no token: err=%v, want one skip line:\n%s", err, o)
 	}
+	o, err, _ = runWaitSync(t, url, "disabled", syncRev)
+	if err != nil || !strings.Contains(o, `skipped: argocd_prod_sync_token is "disabled"`) {
+		t.Errorf("disabled token: err=%v, want the disabled skip:\n%s", err, o)
+	}
 	o, err, _ = runWaitSync(t, url, syncToken, "")
 	if err != nil || !strings.Contains(o, "pushed nothing") {
 		t.Errorf("no revision: err=%v, want skip:\n%s", err, o)

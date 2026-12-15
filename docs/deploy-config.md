@@ -122,6 +122,11 @@ name is the Argo CD default and is **to confirm** against the homelab repo).
    woodpecker-prod-sync` (add `--expires-in` to rotate it).
 4. In Woodpecker, add the repository secret `argocd_prod_sync_token` with that
    token, restricted to the `manual` event only, like `huddle_go_pins_app_*`.
+   **The secret must exist:** Woodpecker refuses to compile a pipeline that
+   names a missing secret, so without it the manual pipeline errors before any
+   step runs (`secret "argocd_prod_sync_token" not found`, pipeline 372 on
+   2026-12-15). To deploy without the Argo wait, set its value to `disabled`:
+   the step then skips with one line.
 5. Network: the step pod must reach `argocd-server` in the `argocd` namespace on
    port 80 (or 443 if you point `ARGOCD_SERVER` at https). If the cluster uses
    NetworkPolicies, allow egress from the Woodpecker step pods' namespace to

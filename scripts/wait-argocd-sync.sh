@@ -46,6 +46,12 @@ if [ -z "${ARGOCD_PROD_SYNC_TOKEN:-}" ]; then
   say "skipped: argocd_prod_sync_token is not set, so Argo CD was not synced (docs/deploy-config.md, Deploying prod)"
   exit 0
 fi
+# Woodpecker refuses to compile a pipeline that names a missing secret, so the
+# secret must exist; the value "disabled" turns this step off without a code change.
+if [ "$ARGOCD_PROD_SYNC_TOKEN" = disabled ]; then
+  say "skipped: argocd_prod_sync_token is \"disabled\", so Argo CD was not synced (docs/deploy-config.md, Deploying prod)"
+  exit 0
+fi
 if [ ! -s "$REVISION_FILE" ]; then
   say "skipped: bump-prod-pins pushed nothing (no $REVISION_FILE), prod is already pinned to these versions"
   exit 0
