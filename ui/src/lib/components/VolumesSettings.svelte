@@ -117,7 +117,7 @@
 		{id}
 		{label}
 		error={e}
-		help={listState === 'failed' && listState !== 'ready' ? "The cluster's classes could not be listed, so type the class name." : undefined}
+		help={listState === 'failed' ? "The cluster's classes could not be listed, so type the class name." : undefined}
 	>
 		{#snippet children(describedby)}
 			{#if listState === 'ready'}
