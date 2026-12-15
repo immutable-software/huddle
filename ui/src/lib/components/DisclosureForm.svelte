@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { tick, type Snippet } from 'svelte';
+	import { settingsGlyphs, type SettingsGlyph } from './settings/settingsGlyphs';
 
 	/**
 	 * A form that stays hidden behind a button until it is wanted (IMM-3333).
@@ -18,6 +19,7 @@
 		onclose,
 		disabled = false,
 		id,
+		glyph,
 		children
 	}: {
 		/** The button's text, with its trailing ellipsis, for example "Create token...". */
@@ -28,6 +30,8 @@
 		disabled?: boolean;
 		/** A prefix for the button and region ids; unique on the page. */
 		id: string;
+		/** The glyph left of the label (settingsGlyphs.ts). */
+		glyph?: SettingsGlyph;
 		children: Snippet<[() => void]>;
 	} = $props();
 
@@ -71,7 +75,7 @@
 			{disabled}
 			onclick={() => (open ? onclose() : onopen())}
 		>
-			{label}
+			{#if glyph}<span class="glyph" aria-hidden="true">{settingsGlyphs[glyph]}</span>{/if}{label}
 		</button>
 	</div>
 	<div bind:this={region} id="{id}-region" class="disclosure-region" hidden={!open}>
@@ -84,6 +88,13 @@
 		display: grid;
 		gap: var(--space-s, 0.5rem);
 		min-width: 0;
+	}
+
+	.glyph {
+		display: inline-block;
+		min-width: 0.8em;
+		text-align: center;
+		line-height: 1;
 	}
 
 	.disclosure-bar {
