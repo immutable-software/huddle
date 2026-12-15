@@ -197,6 +197,9 @@
 						// A newline is the character `\n` in the text, as the textarea this replaced wrote it, so what is sent is one `\n` and
 						// the message reads back the same. Not a block split: in a list item it stays in the item, in a paragraph it adds no paragraph.
 						if (editor?.isActive('codeBlock')) return !!editor.commands.newlineInCode();
+						// In a list a newline starts the next item. A `\n` inside the item left one marker for every line (the first line
+						// at the marker, the rest indented under its text), so the list read as broken (IMM-3412).
+						if (editor?.isActive('listItem') && editor.commands.splitListItem('listItem')) return true;
 						const view = editor?.view;
 						if (!view) return false;
 						view.dispatch(view.state.tr.insertText('\n').scrollIntoView());
@@ -347,6 +350,11 @@
 	.editor :global(ol) {
 		margin: 0 0 0.4rem;
 		padding-left: 1.5rem;
+		list-style-position: outside;
+	}
+	.editor :global(li) {
+		margin: 0;
+		padding: 0;
 	}
 	.editor :global(li > p) {
 		margin: 0;
