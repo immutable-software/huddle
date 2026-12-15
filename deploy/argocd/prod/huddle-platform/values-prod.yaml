@@ -1,4 +1,4 @@
-# Generated from charts/huddle-platform/values-prod.yaml of commit 13c44ca3bc59bba9f5cb0732cba90bea8a53e6b6,
+# Generated from charts/huddle-platform/values-prod.yaml of commit 14158ac0da56f259589a98fe37a20193ec475c62,
 # nested under the dependency name. Do not edit by hand.
 huddle-platform:
   # Prod. The addresses are the documentation range (192.168.77.x)
