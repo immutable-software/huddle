@@ -14,6 +14,7 @@
 		onsubmit,
 		busy = false,
 		submitLabel = 'Save',
+		submitAriaLabel,
 		busyLabel = 'Saving…',
 		submitGlyph = 'save',
 		submitDisabled = false,
@@ -33,6 +34,8 @@
 		onsubmit: (e: SubmitEvent) => void | Promise<void>;
 		busy?: boolean;
 		submitLabel?: string;
+		/** The Save button's accessible name when the label alone is ambiguous (several forms on one page). */
+		submitAriaLabel?: string;
 		busyLabel?: string;
 		submitGlyph?: SettingsGlyph;
 		submitDisabled?: boolean;
@@ -74,7 +77,7 @@
 		<p class="settings-form-notice" role="status">{notice}</p>
 	{/if}
 	<div class="settings-form-actions">
-		<SettingsAction type="submit" variant="primary" glyph={submitGlyph} label={busy ? busyLabel : submitLabel} disabled={busy || submitDisabled} />
+		<SettingsAction type="submit" variant="primary" glyph={submitGlyph} label={busy ? busyLabel : submitLabel} ariaLabel={submitAriaLabel} disabled={busy || submitDisabled} />
 		{#if oncancel}
 			<SettingsAction glyph="cancel" label={cancelLabel} disabled={busy} onclick={() => oncancel?.()} />
 		{/if}

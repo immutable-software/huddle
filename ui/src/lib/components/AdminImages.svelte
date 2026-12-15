@@ -15,6 +15,10 @@
 		type PatchHarnessImageInput,
 		updateHarnessImageToLatest
 	} from '$lib/api';
+	import SettingsTable from './settings/SettingsTable.svelte';
+	import SettingsForm from './settings/SettingsForm.svelte';
+	import SettingsField from './settings/SettingsField.svelte';
+	import SettingsAction from './settings/SettingsAction.svelte';
 	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
 
 	/**
@@ -33,7 +37,12 @@
 	let listError = $state<string | null>(null);
 	let auditError = $state<string | null>(null);
 	let notice = $state<string | null>(null);
+	/** A refused row action (update, delete): shown above the rows. */
 	let actionError = $state<string | null>(null);
+	/** A refused add, edit or ceiling save: shown in that form. */
+	let addError = $state<string | null>(null);
+	let editError = $state<string | null>(null);
+	let ceilingSaveError = $state<string | null>(null);
 	let busy = $state(false);
 
 	// The registry a new image takes, and what its name starts with: the server's allowed prefix (IMM-3113).
@@ -71,7 +80,6 @@
 	let ceilingError = $state<string | null>(null);
 
 	let toDelete = $state<HarnessImage | null>(null);
-	let alertBox: HTMLElement | undefined = $state();
 	let noticeBox: HTMLElement | undefined = $state();
 
 	function reason(e: unknown, what: string): string {
@@ -85,8 +93,6 @@
 
 	async function fail(msg: string) {
 		actionError = msg;
-		await tick();
-		alertBox?.focus();
 	}
 
 	async function loadAudit() {
@@ -129,7 +135,7 @@
 		e.preventDefault();
 		if (busy) return;
 		busy = true;
-		actionError = null;
+		ceilingSaveError = null;
 		notice = null;
 		try {
 			const c = await setResourceCeiling(undefined, { memory_limit: ceilingLimit.trim(), memory_request: ceilingRequest.trim(), cpu_limit: ceilingCpu.trim() });
@@ -138,7 +144,7 @@
 			ceilingCpu = c.cpu_limit;
 			notice = 'Saved the profile and step resource ceiling. It applies to every launch from now on.';
 		} catch (err) {
-			await fail(reason(err, 'The ceiling was not saved.'));
+			ceilingSaveError = reason(err, 'The ceiling was not saved.');
 		} finally {
 			busy = false;
 		}
@@ -159,6 +165,7 @@
 	function startAdd() {
 		registry = defaultRegistry;
 		imageTag = 'main';
+		addError = null;
 		adding = true;
 	}
 
@@ -168,7 +175,7 @@
 		e.preventDefault();
 		if (!canAdd) return;
 		busy = true;
-		actionError = null;
+		addError = null;
 		notice = null;
 		try {
 			const img = await createHarnessImage(undefined, {
@@ -193,7 +200,7 @@
 			adding = false;
 			await load();
 		} catch (err) {
-			await fail(reason(err, 'The image was not added.'));
+			addError = reason(err, 'The image was not added.');
 		} finally {
 			busy = false;
 		}
@@ -209,6 +216,7 @@
 		editMemoryLimit = img.memory_limit;
 		editMemoryRequest = img.memory_request;
 		editCpuLimit = img.cpu_limit;
+		editError = null;
 		actionError = null;
 		notice = null;
 	}
@@ -244,7 +252,7 @@
 		const target = editing;
 		if (!target || busy || Object.keys(patch).length === 0) return;
 		busy = true;
-		actionError = null;
+		editError = null;
 		notice = null;
 		try {
 			const img = await patchHarnessImage(undefined, target.id, patch);
@@ -252,7 +260,7 @@
 			editing = null;
 			await load();
 		} catch (err) {
-			await fail(reason(err, `${title(target)} was not saved.`));
+			editError = reason(err, `${title(target)} was not saved.`);
 		} finally {
 			busy = false;
 		}
@@ -311,6 +319,24 @@
 	const when = (iso: string) => iso.slice(0, 16).replace('T', ' ');
 </script>
 
+{#snippet resourceFields(idp: string, lim: string, req: string, cpu: string, setLim: (v: string) => void, setReq: (v: string) => void, setCpu: (v: string) => void, empty: string, help: string)}
+	<SettingsField id="{idp}-memory-limit" label="Memory limit" {help}>
+		{#snippet children(describedby)}
+			<input id="{idp}-memory-limit" type="text" value={lim} oninput={(e) => setLim(e.currentTarget.value)} disabled={busy} placeholder={empty || '2Gi'} aria-describedby={describedby} autocomplete="off" autocapitalize="off" spellcheck="false" />
+		{/snippet}
+	</SettingsField>
+	<SettingsField id="{idp}-memory-request" label="Memory request">
+		{#snippet children(describedby)}
+			<input id="{idp}-memory-request" type="text" value={req} oninput={(e) => setReq(e.currentTarget.value)} disabled={busy} placeholder={empty || '512Mi'} aria-describedby={describedby} autocomplete="off" autocapitalize="off" spellcheck="false" />
+		{/snippet}
+	</SettingsField>
+	<SettingsField id="{idp}-cpu-limit" label="CPU limit">
+		{#snippet children(describedby)}
+			<input id="{idp}-cpu-limit" type="text" value={cpu} oninput={(e) => setCpu(e.currentTarget.value)} disabled={busy} placeholder={empty || '2'} aria-describedby={describedby} autocomplete="off" autocapitalize="off" spellcheck="false" />
+		{/snippet}
+	</SettingsField>
+{/snippet}
+
 <div class="images">
 	<p class="lede">
 		The agent images projects may choose from. An image is a registry, a name (its repository) and a tag, under the
@@ -318,78 +344,123 @@
 	</p>
 
 	{#if notice}<p class="notice" role="status" tabindex="-1" bind:this={noticeBox}>{notice}</p>{/if}
-	{#if actionError}<p class="error" role="alert" tabindex="-1" bind:this={alertBox}>{actionError}</p>{/if}
 
 	{#if loading}
 		<p role="status">Loading images…</p>
 	{:else if listError}
 		<p class="error" role="alert">{listError}</p>
 	{:else}
-		<ul class="rows" aria-label="Images">
-			{#each images as img (img.id)}
-				<li class="row">
-					{#if editing?.id === img.id}
-						<form class="form" onsubmit={saveEdit} aria-label="Edit {title(img)}">
-							{#if img.builtin}
-								<label class="field">
-									<span>Name</span>
-									<input type="text" bind:value={editName} maxlength="64" disabled={busy} autocomplete="off" />
-								</label>
-							{:else}
-								<div class="field tagparts">
-									<label class="sub">Registry<input type="text" bind:value={editRegistry} maxlength="128" disabled={busy} autocomplete="off" autocapitalize="off" spellcheck="false" /></label>
-									<label class="sub">Name<input type="text" bind:value={editName} maxlength="64" disabled={busy} autocomplete="off" autocapitalize="off" spellcheck="false" /></label>
-									<label class="sub">Tag<input type="text" bind:value={editTag} maxlength="128" disabled={busy} autocomplete="off" autocapitalize="off" spellcheck="false" /></label>
-								</div>
-							{/if}
-							<label class="field">
-								<span>Description</span>
-								<textarea bind:value={editDescription} maxlength="500" rows="2" disabled={busy}></textarea>
-							</label>
-							<div class="field">
-								<label for="image-edit-reference">Reference</label>
-								<input id="image-edit-reference" type="text" bind:value={editReference} disabled={busy || img.builtin} autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby={img.builtin ? 'image-edit-reference-hint' : undefined} />
-								{#if img.builtin}<small class="meta" id="image-edit-reference-hint">The stock image runs the deploy’s harness; its reference cannot be changed here.</small>{/if}
-							</div>
-							<div class="field resources">
-								<span>Pod resources (optional; empty is the default)</span>
-								<label class="sub">Memory limit<input type="text" bind:value={editMemoryLimit} disabled={busy} placeholder="2Gi" autocomplete="off" autocapitalize="off" spellcheck="false" /></label>
-								<label class="sub">Memory request<input type="text" bind:value={editMemoryRequest} disabled={busy} placeholder="512Mi" autocomplete="off" autocapitalize="off" spellcheck="false" /></label>
-								<label class="sub">CPU limit<input type="text" bind:value={editCpuLimit} disabled={busy} placeholder="2" autocomplete="off" autocapitalize="off" spellcheck="false" /></label>
-								<small class="meta">At most 8Gi memory and 4 CPU.</small>
-							</div>
-							<div class="actions">
-								<button type="button" class="button" onclick={() => (editing = null)} disabled={busy}>Cancel</button>
-								<button type="submit" class="button primary" disabled={busy || Object.keys(patch).length === 0 || editName.trim() === '' || (!img.builtin && img.tag !== '' && editTag.trim() === '')}>
-									{busy ? 'Saving…' : 'Save'}
-								</button>
-							</div>
-						</form>
-					{:else}
-						<div class="main">
-							<span class="name">{img.name}</span>
-							{#if img.builtin}<span class="badge">Stock</span>{:else if img.tag}<span class="badge" title="Tag">{img.tag}</span>{/if}
-							{#if img.registry}<span class="meta wide">Registry <code>{img.registry}</code></span>{/if}
-							{#if img.description}<span class="meta wide">{img.description}</span>{/if}
-							<code class="ref">{img.reference}</code>
-							{#if img.update_available}
-								<span class="meta wide update">Newer build available: <code class="ref">{img.latest_reference}</code></span>
-							{/if}
-							{#if resourcesOf(img)}<span class="meta wide">Pod resources: {resourcesOf(img)}</span>{/if}
-						</div>
-						<div class="actions">
-							{#if img.update_available}
-								<button type="button" class="button primary" onclick={() => updateToLatest(img)} disabled={busy} aria-label="Update {title(img)} to latest">Update to latest</button>
-							{/if}
-							<button type="button" class="button" onclick={() => startEdit(img)} disabled={busy} aria-label="Edit {title(img)}">Edit</button>
-							{#if !img.builtin}
-								<button type="button" class="button danger" onclick={() => askDelete(img)} disabled={busy} aria-label="Delete {title(img)}">Delete</button>
-							{/if}
-						</div>
+		{#if adding}
+			<SettingsForm label="Add an image" onsubmit={add} {busy} submitLabel="Add image" busyLabel="Adding…" submitGlyph="add" submitDisabled={!canAdd} oncancel={() => (adding = false)} error={addError}>
+				<h3>Add an image</h3>
+				<SettingsField id="image-add-registry" label="Registry">
+					{#snippet children(describedby)}
+						<input id="image-add-registry" type="text" bind:value={registry} maxlength="128" disabled={busy} autocomplete="off" autocapitalize="off" spellcheck="false" placeholder={defaultRegistry || 'registry host'} aria-describedby={describedby} />
+					{/snippet}
+				</SettingsField>
+				<SettingsField id="image-add-name" label="Name">
+					{#snippet help()}The name is the repository in the registry, such as <code>{namePrefix || 'huddle-go-harness-'}ops</code>; the tag, such as <code>main</code>, must exist there. Launches always use the reference below, so the image stays on its digest until you press Update to latest.{/snippet}
+					{#snippet children(describedby)}
+						<input id="image-add-name" type="text" bind:value={name} maxlength="64" disabled={busy} autocomplete="off" autocapitalize="off" spellcheck="false" placeholder={`${namePrefix || 'huddle-go-harness-'}ops`} aria-describedby={describedby} />
+					{/snippet}
+				</SettingsField>
+				<SettingsField id="image-add-tag" label="Tag">
+					{#snippet children(describedby)}
+						<input id="image-add-tag" type="text" bind:value={imageTag} maxlength="128" disabled={busy} autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="main" aria-describedby={describedby} />
+					{/snippet}
+				</SettingsField>
+				<SettingsField id="image-add-description" label="Description (optional)">
+					{#snippet children(describedby)}
+						<textarea id="image-add-description" bind:value={description} maxlength="500" rows="2" disabled={busy} aria-describedby={describedby}></textarea>
+					{/snippet}
+				</SettingsField>
+				<SettingsField id="image-add-reference" label="Reference (optional)" help="Digest-pinned, in the repository registry/name. Leave it empty to start at the tag’s current digest.">
+					{#snippet children(describedby)}
+						<input id="image-add-reference" type="text" bind:value={reference} disabled={busy} autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="empty: the tag’s current digest" aria-describedby={describedby} />
+					{/snippet}
+				</SettingsField>
+				<fieldset>
+					<legend>Pod resources (optional; empty is the default)</legend>
+					{@render resourceFields('image-add', memoryLimit, memoryRequest, cpuLimit, (v) => (memoryLimit = v), (v) => (memoryRequest = v), (v) => (cpuLimit = v), '', 'At most 8Gi memory and 4 CPU.')}
+				</fieldset>
+			</SettingsForm>
+		{:else}
+			<div><SettingsAction glyph="add" label="Add an image" disabled={busy} onclick={startAdd} /></div>
+		{/if}
+
+		<SettingsTable label="Images" items={images} key={(i) => i.id} {actionError} empty="No images yet.">
+			{#snippet row(img)}
+				{#if editing?.id === img.id}
+					<SettingsForm
+						label="Edit {title(img)}"
+						onsubmit={saveEdit}
+						{busy}
+						oncancel={() => (editing = null)}
+						submitDisabled={Object.keys(patch).length === 0 || editName.trim() === '' || (!img.builtin && img.tag !== '' && editTag.trim() === '')}
+						error={editError}
+					>
+						{#if img.builtin}
+							<SettingsField id="image-edit-name" label="Name">
+								{#snippet children(describedby)}
+									<input id="image-edit-name" type="text" bind:value={editName} maxlength="64" disabled={busy} autocomplete="off" aria-describedby={describedby} />
+								{/snippet}
+							</SettingsField>
+						{:else}
+							<SettingsField id="image-edit-registry" label="Registry">
+								{#snippet children(describedby)}
+									<input id="image-edit-registry" type="text" bind:value={editRegistry} maxlength="128" disabled={busy} autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby={describedby} />
+								{/snippet}
+							</SettingsField>
+							<SettingsField id="image-edit-name" label="Name">
+								{#snippet children(describedby)}
+									<input id="image-edit-name" type="text" bind:value={editName} maxlength="64" disabled={busy} autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby={describedby} />
+								{/snippet}
+							</SettingsField>
+							<SettingsField id="image-edit-tag" label="Tag">
+								{#snippet children(describedby)}
+									<input id="image-edit-tag" type="text" bind:value={editTag} maxlength="128" disabled={busy} autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby={describedby} />
+								{/snippet}
+							</SettingsField>
+						{/if}
+						<SettingsField id="image-edit-description" label="Description">
+							{#snippet children(describedby)}
+								<textarea id="image-edit-description" bind:value={editDescription} maxlength="500" rows="2" disabled={busy} aria-describedby={describedby}></textarea>
+							{/snippet}
+						</SettingsField>
+						<SettingsField id="image-edit-reference" label="Reference" help={img.builtin ? 'The stock image runs the deploy’s harness; its reference cannot be changed here.' : undefined}>
+							{#snippet children(describedby)}
+								<input id="image-edit-reference" type="text" bind:value={editReference} disabled={busy || img.builtin} autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby={describedby} />
+							{/snippet}
+						</SettingsField>
+						<fieldset>
+							<legend>Pod resources (optional; empty is the default)</legend>
+							{@render resourceFields('image-edit', editMemoryLimit, editMemoryRequest, editCpuLimit, (v) => (editMemoryLimit = v), (v) => (editMemoryRequest = v), (v) => (editCpuLimit = v), '', 'At most 8Gi memory and 4 CPU.')}
+						</fieldset>
+					</SettingsForm>
+				{:else}
+					<span class="name">{img.name}</span>
+					{#if img.builtin}<span class="badge">Stock</span>{:else if img.tag}<span class="badge" title="Tag">{img.tag}</span>{/if}
+					{#if img.registry}<span class="meta">Registry <code>{img.registry}</code></span>{/if}
+					{#if img.description}<span class="meta">{img.description}</span>{/if}
+					<code class="ref">{img.reference}</code>
+					{#if img.update_available}
+						<span class="meta update">Newer build available: <code class="ref">{img.latest_reference}</code></span>
 					{/if}
-				</li>
-			{/each}
-		</ul>
+					{#if resourcesOf(img)}<span class="meta">Pod resources: {resourcesOf(img)}</span>{/if}
+				{/if}
+			{/snippet}
+			{#snippet actions(img)}
+				{#if editing?.id !== img.id}
+					{#if img.update_available}
+						<SettingsAction variant="primary" glyph="resend" label="Update to latest" ariaLabel="Update {title(img)} to latest" disabled={busy} onclick={() => updateToLatest(img)} />
+					{/if}
+					<SettingsAction glyph="edit" label="Edit" ariaLabel="Edit {title(img)}" disabled={busy} onclick={() => startEdit(img)} />
+					{#if !img.builtin}
+						<SettingsAction variant="danger" glyph="remove" label="Delete" ariaLabel="Delete {title(img)}" disabled={busy} onclick={() => askDelete(img)} />
+					{/if}
+				{/if}
+			{/snippet}
+		</SettingsTable>
 
 		{#if toDelete}
 			<ConfirmDialog
@@ -405,79 +476,26 @@
 			</ConfirmDialog>
 		{/if}
 
-		{#if adding}
-			<form class="form box" onsubmit={add} aria-label="Add an image">
-				<h3>Add an image</h3>
-				<div class="field tagparts">
-					<label class="sub" for="image-add-registry">Registry</label>
-					<input id="image-add-registry" type="text" bind:value={registry} maxlength="128" disabled={busy} autocomplete="off" autocapitalize="off" spellcheck="false" placeholder={defaultRegistry || 'registry host'} />
-					<label class="sub" for="image-add-name">Name</label>
-					<input id="image-add-name" type="text" bind:value={name} maxlength="64" disabled={busy} autocomplete="off" autocapitalize="off" spellcheck="false" placeholder={`${namePrefix || 'huddle-go-harness-'}ops`} aria-describedby="image-add-name-hint" />
-					<label class="sub" for="image-add-tag">Tag</label>
-					<input id="image-add-tag" type="text" bind:value={imageTag} maxlength="128" disabled={busy} autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="main" />
-					<small class="meta" id="image-add-name-hint">The name is the repository in the registry, such as <code>{namePrefix || 'huddle-go-harness-'}ops</code>; the tag, such as <code>main</code>, must exist there. Launches always use the reference below, so the image stays on its digest until you press Update to latest.</small>
-				</div>
-				<label class="field">
-					<span>Description (optional)</span>
-					<textarea bind:value={description} maxlength="500" rows="2" disabled={busy}></textarea>
-				</label>
-				<div class="field">
-					<label for="image-add-reference">Reference (optional)</label>
-					<input id="image-add-reference" type="text" bind:value={reference} disabled={busy} autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="empty: the tag’s current digest" aria-describedby="image-add-reference-hint" />
-					<small class="meta" id="image-add-reference-hint">Digest-pinned, in the repository registry/name. Leave it empty to start at the tag’s current digest.</small>
-				</div>
-				<div class="field resources">
-					<span>Pod resources (optional; empty is the default)</span>
-					<label class="sub">Memory limit<input type="text" bind:value={memoryLimit} disabled={busy} placeholder="2Gi" autocomplete="off" autocapitalize="off" spellcheck="false" /></label>
-					<label class="sub">Memory request<input type="text" bind:value={memoryRequest} disabled={busy} placeholder="512Mi" autocomplete="off" autocapitalize="off" spellcheck="false" /></label>
-					<label class="sub">CPU limit<input type="text" bind:value={cpuLimit} disabled={busy} placeholder="2" autocomplete="off" autocapitalize="off" spellcheck="false" /></label>
-					<small class="meta">At most 8Gi memory and 4 CPU.</small>
-				</div>
-				<div class="actions">
-					<button type="button" class="button" onclick={() => (adding = false)} disabled={busy}>Cancel</button>
-					<button type="submit" class="button primary" disabled={!canAdd}>{busy ? 'Adding…' : 'Add image'}</button>
-				</div>
-			</form>
-		{:else}
-			<div><button type="button" class="button" onclick={startAdd} disabled={busy}>Add an image</button></div>
-		{/if}
-
 		<h3>Profile and step resource ceiling</h3>
 		{#if ceilingError}
 			<p class="error" role="alert">{ceilingError}</p>
 		{:else}
-			<form class="form" onsubmit={saveCeiling} aria-label="Profile and step resource ceiling">
+			<SettingsForm label="Profile and step resource ceiling" onsubmit={saveCeiling} {busy} submitLabel="Save ceiling" error={ceilingSaveError}>
 				<p class="meta">
 					The most a profile or a workflow step may raise a pod’s resources to. Project Managers, Org Admins and Workflow Managers set profiles and steps, and anyone who can dispatch or run a workflow launches them, so this keeps one tenant from taking the shared quota. Empty means no ceiling: a profile or step may lower a field but not go above the image’s own. A launch clamps anything above it.
 				</p>
-				<div class="field resources">
-					<label class="sub">Memory limit<input type="text" bind:value={ceilingLimit} disabled={busy} placeholder="no ceiling" autocomplete="off" autocapitalize="off" spellcheck="false" /></label>
-					<label class="sub">Memory request<input type="text" bind:value={ceilingRequest} disabled={busy} placeholder="no ceiling" autocomplete="off" autocapitalize="off" spellcheck="false" /></label>
-					<label class="sub">CPU limit<input type="text" bind:value={ceilingCpu} disabled={busy} placeholder="no ceiling" autocomplete="off" autocapitalize="off" spellcheck="false" /></label>
-					<small class="meta">At most 8Gi memory and 4 CPU.</small>
-				</div>
-				<div class="actions">
-					<button type="submit" class="button primary" disabled={busy}>{busy ? 'Saving…' : 'Save ceiling'}</button>
-				</div>
-			</form>
+				{@render resourceFields('image-ceiling', ceilingLimit, ceilingRequest, ceilingCpu, (v) => (ceilingLimit = v), (v) => (ceilingRequest = v), (v) => (ceilingCpu = v), 'no ceiling', 'At most 8Gi memory and 4 CPU.')}
+			</SettingsForm>
 		{/if}
 
 		<h3>Changes</h3>
-		{#if auditError}
-			<p class="error" role="alert">{auditError}</p>
-		{:else if audit.length === 0}
-			<p class="meta">No changes yet.</p>
-		{:else}
-			<ul class="audit" aria-label="Catalog changes">
-				{#each audit as ev (ev.id)}
-					<li>
-						<span class="meta"><time datetime={ev.at}>{when(ev.at)}</time> {ev.actor}</span>
-						<span><strong>{ev.action}</strong> {ev.subject}</span>
-						{#if ev.detail}<code class="ref">{ev.detail}</code>{/if}
-					</li>
-				{/each}
-			</ul>
-		{/if}
+		<SettingsTable label="Catalog changes" items={audit} key={(ev) => String(ev.id)} error={auditError} empty="No changes yet.">
+			{#snippet row(ev)}
+				<span class="meta"><time datetime={ev.at}>{when(ev.at)}</time> {ev.actor}</span>
+				<span><strong>{ev.action}</strong> {ev.subject}</span>
+				{#if ev.detail}<code class="ref">{ev.detail}</code>{/if}
+			{/snippet}
+		</SettingsTable>
 	{/if}
 </div>
 
@@ -514,60 +532,23 @@
 		font-size: 1rem;
 	}
 
-	.rows,
-	.audit {
-		list-style: none;
-		margin: 0;
-		padding: 0;
+	fieldset {
 		display: grid;
-		gap: var(--space-xs);
-		min-width: 0;
-	}
-
-	.row,
-	.box {
-		padding: var(--space-s) var(--space-m);
-		border: var(--edge-width) solid var(--border);
-		box-shadow: var(--shadow-card);
-		border-radius: var(--radius-m);
-		background: var(--surface);
-		min-width: 0;
-	}
-
-	.row {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		justify-content: space-between;
 		gap: var(--space-s);
-	}
-
-	.main {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: baseline;
-		gap: var(--space-xs) var(--space-s);
-		flex: 1 1 16rem;
 		min-width: 0;
+		margin: 0;
+		padding: var(--space-s);
+		border: var(--edge-width) solid var(--border);
+		border-radius: var(--radius-xs);
 	}
 
-	.main > *,
-	.audit li > * {
-		min-width: 0;
-		max-width: 100%;
-		overflow-wrap: anywhere;
+	legend {
+		font-weight: var(--font-semibold);
+		padding: 0 0.25rem;
 	}
 
-	.wide,
 	.ref {
 		flex-basis: 100%;
-	}
-
-	.name {
-		font-weight: var(--font-semibold);
-	}
-
-	.ref {
 		font-family: var(--font-mono);
 		font-size: var(--text-s);
 		overflow-wrap: anywhere;
@@ -581,78 +562,8 @@
 		border-radius: var(--radius-s);
 	}
 
-	.audit li {
-		display: grid;
-		gap: 0.1rem;
-		padding: var(--space-xs) 0;
-		border-bottom: 1px solid var(--border);
-	}
-
-	.actions {
-		display: flex;
-		flex-wrap: wrap;
-		justify-content: flex-end;
-		gap: var(--space-xs);
-	}
-
-	.actions :global(.button) {
-		min-height: var(--control-h);
-	}
-
-	.form {
-		display: grid;
-		gap: var(--space-s);
-		flex: 1 1 100%;
-		min-width: 0;
-	}
-
-	.field {
-		display: grid;
-		gap: var(--space-xs);
-		min-width: 0;
-	}
-
-	.sub {
-		display: grid;
-		gap: var(--space-xs);
-		font-weight: normal;
-	}
-
-	.field > span,
-	.field > label {
-		font-weight: var(--font-semibold);
-	}
-
-	input[type='text'],
-	textarea {
-		font: inherit;
-		color: inherit;
-		box-sizing: border-box;
-		width: 100%;
-		min-height: 44px;
-	}
-
-	input:focus-visible,
-	textarea:focus-visible,
 	[tabindex='-1']:focus-visible {
 		outline: 2px solid var(--tone-blue);
 		outline-offset: 2px;
-	}
-
-	/* A phone: fields at 16px so iOS does not zoom on focus; rows stack. */
-	@media (max-width: 640px) {
-		input[type='text'],
-		textarea {
-			font-size: 1rem;
-		}
-
-		.row {
-			flex-direction: column;
-			align-items: stretch;
-		}
-
-		.main {
-			flex: 0 0 auto;
-		}
 	}
 </style>

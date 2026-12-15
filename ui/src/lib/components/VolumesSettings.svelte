@@ -1,7 +1,9 @@
 <script lang="ts">
-	import SettingsForm from '$lib/components/settings/SettingsForm.svelte';
-	import SettingsAction from '$lib/components/settings/SettingsAction.svelte';
 	import { onMount } from 'svelte';
+	import SettingsForm from './settings/SettingsForm.svelte';
+	import SettingsField from './settings/SettingsField.svelte';
+	import SettingsTable from './settings/SettingsTable.svelte';
+	import SettingsAction from './settings/SettingsAction.svelte';
 	import type { OptionItem, OptionLoader } from '$lib/api/integrations';
 	import {
 		buildConfig,
@@ -111,53 +113,52 @@
 {#snippet classPicker(key: 'repos' | 'sessions', label: string)}
 	{@const id = `${idPrefix}-${key}-class`}
 	{@const e = err(`${key}.class`)}
-	<div class="field">
-		<label for={id}>{label}</label>
-		{#if listState === 'ready'}
-			<select {id} aria-invalid={e ? 'true' : undefined} aria-describedby={e ? `${id}-err` : undefined} value={form[key].class} onchange={(ev) => (form[key].class = ev.currentTarget.value)}>
-				<option value="">Platform default</option>
-				{#if form[key].class && !optionOf(form[key].class)}<option value={form[key].class}>{form[key].class} (not in the cluster)</option>{/if}
-				{#each options as o (o.value)}
-					<option value={o.value} disabled={o.disabled && o.value !== form[key].class}>
-						{o.value}{o.hint ? ` (${o.hint})` : ''}{o.isDefault ? ' - cluster default' : ''}{o.disabled ? ` - unavailable: ${o.reason}` : ''}
-					</option>
-				{/each}
-			</select>
-		{:else}
-			<input {id} type="text" autocomplete="off" placeholder="longhorn" aria-invalid={e ? 'true' : undefined} aria-describedby={e ? `${id}-err` : undefined} bind:value={form[key].class} />
-			{#if listState === 'failed'}<p class="meta">The cluster's classes could not be listed, so type the class name.</p>{/if}
-		{/if}
-		{#if e}<p class="error" id="{id}-err" role="alert">{e}</p>{/if}
-	</div>
+	<SettingsField
+		{id}
+		{label}
+		error={e}
+		help={listState === 'failed' ? "The cluster's classes could not be listed, so type the class name." : undefined}
+	>
+		{#snippet children(describedby)}
+			{#if listState === 'ready'}
+				<select {id} aria-invalid={e ? 'true' : undefined} aria-describedby={describedby} value={form[key].class} onchange={(ev) => (form[key].class = ev.currentTarget.value)}>
+					<option value="">Platform default</option>
+					{#if form[key].class && !optionOf(form[key].class)}<option value={form[key].class}>{form[key].class} (not in the cluster)</option>{/if}
+					{#each options as o (o.value)}
+						<option value={o.value} disabled={o.disabled && o.value !== form[key].class}>
+							{o.value}{o.hint ? ` (${o.hint})` : ''}{o.isDefault ? ' - cluster default' : ''}{o.disabled ? ` - unavailable: ${o.reason}` : ''}
+						</option>
+					{/each}
+				</select>
+			{:else}
+				<input {id} type="text" autocomplete="off" placeholder="longhorn" aria-invalid={e ? 'true' : undefined} aria-describedby={describedby} bind:value={form[key].class} />
+			{/if}
+		{/snippet}
+	</SettingsField>
 {/snippet}
 
 {#snippet textField(id: string, label: string, key: string, value: string, set: (v: string) => void, placeholder: string, help: string, raw: string)}
 	{@const e = err(key)}
-	<div class="field">
-		<label for={id}>{label} <code class="raw">{raw}</code></label>
-		<input {id} type="text" autocomplete="off" {placeholder} aria-invalid={e ? 'true' : undefined} aria-describedby="{id}-help{e ? ` ${id}-err` : ''}" {value} oninput={(ev) => set(ev.currentTarget.value)} />
-		<p class="meta" id="{id}-help">{help}</p>
-		{#if e}<p class="error" id="{id}-err" role="alert">{e}</p>{/if}
-	</div>
+	<SettingsField {id} {label} {raw} {help} error={e}>
+		{#snippet children(describedby)}
+			<input {id} type="text" autocomplete="off" {placeholder} aria-invalid={e ? 'true' : undefined} aria-describedby={describedby} {value} oninput={(ev) => set(ev.currentTarget.value)} />
+		{/snippet}
+	</SettingsField>
 {/snippet}
 
 <div class="volumes">
 <SettingsForm label="Edit Volumes" onsubmit={submit} {busy} error={placed.rest} {oncancel}>
 	<div class="head">
-		<button type="button" class="button" aria-pressed={jsonMode} onclick={toggleJson}>
-			<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false"><path d="M9 6l-6 6 6 6M15 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" /></svg>
-			<span>{jsonMode ? 'Back to the form' : 'View as JSON'}</span>
-		</button>
+		<SettingsAction glyph="json" label={jsonMode ? 'Back to the form' : 'View as JSON'} pressed={jsonMode} onclick={toggleJson} />
 	</div>
 
 	{#if jsonMode}
-		<div class="field">
-			<label for="{idPrefix}-json">Settings as JSON</label>
-			<textarea id="{idPrefix}-json" rows="14" spellcheck="false" aria-invalid={jsonError ? 'true' : undefined} bind:value={jsonText} oninput={() => (jsonError = null)}></textarea>
-			<p class="meta">The same settings the form edits. Saving sends exactly this.</p>
-			{#if jsonError}<p class="error" role="alert">{jsonError}</p>{/if}
-			{#each Object.entries(placed.errors) as [k, m] (k)}<p class="error" role="alert">{m}</p>{/each}
-		</div>
+		<SettingsField id="{idPrefix}-json" label="Settings as JSON" help="The same settings the form edits. Saving sends exactly this." error={jsonError}>
+			{#snippet children(describedby)}
+				<textarea id="{idPrefix}-json" rows="14" spellcheck="false" aria-invalid={jsonError ? 'true' : undefined} aria-describedby={describedby} bind:value={jsonText} oninput={() => (jsonError = null)}></textarea>
+			{/snippet}
+		</SettingsField>
+		{#each Object.entries(placed.errors) as [k, m] (k)}<p class="error" role="alert">{m}</p>{/each}
 	{:else}
 		<fieldset>
 			<legend>Built-in volumes</legend>
@@ -173,15 +174,15 @@
 				<p class="meta">Where a project keeps the agent's own state between its sessions.</p>
 				{@render classPicker('sessions', 'Storage class')}
 				{@render textField(`${idPrefix}-sessions-size`, 'Size', 'sessions.size', form.sessions.size, (v) => (form.sessions.size = v), '1Gi', 'A whole number of bytes such as 1Gi. Blank uses the platform default.', 'builtin.sessions.size')}
-				<div class="field">
-					<label for="{idPrefix}-sessions-mode">Access mode <code class="raw">builtin.sessions.access_mode</code></label>
-					<select id="{idPrefix}-sessions-mode" aria-invalid={err('sessions.access_mode') ? 'true' : undefined} value={form.sessions.accessMode} onchange={(ev) => (form.sessions.accessMode = ev.currentTarget.value)}>
-						<option value="">Default (ReadWriteMany)</option>
-						<option value="ReadWriteMany">ReadWriteMany: sessions on different nodes share it</option>
-						<option value="ReadWriteOnce">ReadWriteOnce: one node at a time</option>
-					</select>
-					{#if err('sessions.access_mode')}<p class="error" role="alert">{err('sessions.access_mode')}</p>{/if}
-				</div>
+				<SettingsField id="{idPrefix}-sessions-mode" label="Access mode" raw="builtin.sessions.access_mode" error={err('sessions.access_mode')}>
+					{#snippet children(describedby)}
+						<select id="{idPrefix}-sessions-mode" aria-invalid={err('sessions.access_mode') ? 'true' : undefined} aria-describedby={describedby} value={form.sessions.accessMode} onchange={(ev) => (form.sessions.accessMode = ev.currentTarget.value)}>
+							<option value="">Default (ReadWriteMany)</option>
+							<option value="ReadWriteMany">ReadWriteMany: sessions on different nodes share it</option>
+							<option value="ReadWriteOnce">ReadWriteOnce: one node at a time</option>
+						</select>
+					{/snippet}
+				</SettingsField>
 			</div>
 			{@render textField(`${idPrefix}-max-size`, 'Largest built-in volume', 'max_size', form.maxSize, (v) => (form.maxSize = v), DEFAULT_MAX_SIZE, `The most any built-in volume may ask for. Blank means ${DEFAULT_MAX_SIZE}.`, 'builtin.max_size')}
 		</fieldset>
@@ -189,7 +190,7 @@
 		<fieldset>
 			<legend>Project volumes</legend>
 			<p class="meta">Extra named volumes a project adds itself on its Integrations page, mounted in its sessions at <code>/mnt/&lt;name&gt;</code>. They are separate from the built-in volumes above.</p>
-			<label class="switch">
+			<label class="settings-check">
 				<input type="checkbox" role="switch" aria-checked={form.enabled} checked={form.enabled} onchange={(ev) => (form.enabled = ev.currentTarget.checked)} />
 				<span>Let projects add their own volumes</span>
 				<code class="raw">enabled</code>
@@ -202,30 +203,34 @@
 						No class is ticked, so the Add a volume picker on every project will be empty. Tick at least one class below.
 					</p>
 				{/if}
-				<div class="field" role="group" aria-label="Classes projects may use">
+				<div class="classes" role="group" aria-label="Classes projects may use">
 					<span class="label">Classes projects may use <code class="raw">classes</code></span>
 					<p class="meta">Only classes the cluster has and the platform admits can be ticked. Smallest and largest are optional: blank means from 1Gi up to {maxText}.</p>
 					{#if listState === 'loading'}<p class="meta" role="status">Loading the cluster's classes…</p>{/if}
 					{#if listState === 'failed'}<p class="meta">The cluster's classes could not be listed. The classes already saved are shown.</p>{/if}
-					{#if form.classes.length === 0 && listState === 'ready'}<p class="meta">The cluster has no storage classes.</p>{/if}
-					{#each form.classes as c, i (c.name)}
-						{@const o = optionOf(c.name)}
-						{@const unavailable = (o?.disabled ?? false) && !c.on}
-						{@const e = err(`class:${c.name}`)}
-						<div class="class-row" class:off={!c.on}>
-							<label class="check">
+					<SettingsTable
+						label="Storage classes"
+						items={form.classes.map((c, i) => ({ c, i }))}
+						key={(x) => x.c.name}
+						empty={listState === 'ready' ? 'The cluster has no storage classes.' : 'No classes are saved yet.'}
+					>
+						{#snippet row({ c, i })}
+							{@const o = optionOf(c.name)}
+							{@const unavailable = (o?.disabled ?? false) && !c.on}
+							{@const e = err(`class:${c.name}`)}
+							<label class="settings-check">
 								<input type="checkbox" checked={c.on} disabled={unavailable} onchange={(ev) => (form.classes[i].on = ev.currentTarget.checked)} />
-								<span>{c.name}</span>
+								<span class="name">{c.name}</span>
 							</label>
-							{#if o?.hint}<span class="meta">{o.hint}</span>{/if}
-							{#if o?.disabled}<span class="meta">Unavailable: {o.reason}</span>{:else if listState === 'ready' && !o}<span class="meta">Not in the cluster</span>{/if}
+							{#if o?.hint}<span class="meta inline">{o.hint}</span>{/if}
+							{#if o?.disabled}<span class="meta inline">Unavailable: {o.reason}</span>{:else if listState === 'ready' && !o}<span class="meta inline">Not in the cluster</span>{/if}
 							{#if c.on}
 								<input type="text" autocomplete="off" placeholder="Smallest, 1Gi" aria-label="Smallest volume of {c.name}" aria-invalid={e ? 'true' : undefined} bind:value={form.classes[i].smallest} />
 								<input type="text" autocomplete="off" placeholder="Largest, {maxText}" aria-label="Largest volume of {c.name}" aria-invalid={e ? 'true' : undefined} bind:value={form.classes[i].largest} />
 							{/if}
 							{#if e}<p class="error row-error" role="alert">{e}</p>{/if}
-						</div>
-					{/each}
+						{/snippet}
+					</SettingsTable>
 					{#if err('classes')}<p class="error" role="alert">{err('classes')}</p>{/if}
 				</div>
 				{@render textField(`${idPrefix}-max-volumes`, 'Volumes per project', 'max_volumes', form.maxVolumes, (v) => (form.maxVolumes = v), String(DEFAULT_MAX_VOLUMES), `The most volumes one project may hold, removed ones whose data is kept included. Blank means ${DEFAULT_MAX_VOLUMES}.`, 'max_volumes')}
@@ -245,10 +250,10 @@
 	}
 	fieldset {
 		display: grid;
-		gap: var(--space-xs, 0.25rem);
+		gap: var(--space-s);
 		min-width: 0;
 		margin: 0;
-		padding: var(--space-s, 0.5rem);
+		padding: var(--space-s);
 		border: var(--edge-width) solid var(--border);
 		border-radius: var(--radius-xs);
 	}
@@ -261,26 +266,14 @@
 		font-size: inherit;
 		font-weight: var(--font-semibold);
 	}
-	.group {
+	.group,
+	.classes {
 		display: grid;
-		gap: var(--space-xs, 0.25rem);
-		padding-top: var(--space-xs, 0.25rem);
-	}
-	.field {
-		display: grid;
-		gap: 0.15rem;
-		max-width: 30rem;
+		gap: var(--space-s);
+		padding-top: var(--space-xs);
 		min-width: 0;
 	}
-	.label,
-	label {
-		font-weight: var(--font-semibold);
-	}
-	.check,
-	.switch {
-		display: flex;
-		align-items: center;
-		gap: var(--space-xs, 0.25rem);
+	.label {
 		font-weight: var(--font-semibold);
 	}
 	.raw {
@@ -291,8 +284,11 @@
 	.meta {
 		margin: 0;
 		color: var(--ink-dim);
-		font-size: 0.85rem;
+		font-size: var(--text-s);
 		overflow-wrap: anywhere;
+	}
+	.meta.inline {
+		flex-basis: auto;
 	}
 	.error {
 		margin: 0;
@@ -304,14 +300,7 @@
 		color: var(--tone-amber, var(--red));
 		overflow-wrap: anywhere;
 	}
-	.class-row {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: var(--space-xs, 0.25rem) var(--space-s, 0.5rem);
-		min-height: var(--row-h);
-	}
-	.class-row input[type='text'] {
+	.classes input[type='text'] {
 		width: 9rem;
 	}
 	.row-error {
@@ -320,17 +309,10 @@
 	.head {
 		display: flex;
 		flex-wrap: wrap;
-		gap: var(--space-xs, 0.25rem);
+		gap: var(--space-xs);
 	}
 	textarea {
 		font-family: var(--font-mono, monospace);
 		width: 100%;
-	}
-	.volumes :global(.button) {
-		min-height: var(--control-h);
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		gap: 0.3rem;
 	}
 </style>

@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { ApiError, listActivityCounts, type ActivityOrganizationCounts } from '$lib/api';
+	import SettingsAction from './settings/SettingsAction.svelte';
 	import ActivityCounts from '$lib/components/ActivityCounts.svelte';
 
 	/**
@@ -36,7 +37,7 @@
 		<p class="error" role="alert">You do not have access to the activity counts.</p>
 	{:else if phase === 'error'}
 		<p class="error" role="alert">Could not load the activity counts.</p>
-		<div><button type="button" class="button" onclick={load}>Try again</button></div>
+		<div><SettingsAction glyph="resend" label="Try again" onclick={load} /></div>
 	{:else}
 		<ActivityCounts organizations={orgs} since="any time" orgHref={(o) => `/?organization=${encodeURIComponent(o.slug)}&scope=all`} />
 	{/if}
@@ -51,9 +52,5 @@
 
 	.error {
 		color: var(--red);
-	}
-
-	.stack :global(.button) {
-		min-height: var(--control-h);
 	}
 </style>

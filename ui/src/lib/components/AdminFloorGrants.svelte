@@ -1,5 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import SettingsField from './settings/SettingsField.svelte';
+	import SettingsAction from './settings/SettingsAction.svelte';
 	import ProjectProtectedNamespaces from './ProjectProtectedNamespaces.svelte';
 	import { listAdminProjects, listEgressGrants, problemText, ApiError, type AdminProject, type ProjectEgressEntry } from '$lib/api';
 
@@ -99,24 +101,22 @@
 <section class="floor-admin" aria-labelledby="floor-admin-heading">
 	<h2 id="floor-admin-heading">Protected namespaces</h2>
 	<p class="meta">Grant a project a protected (system or infrastructure) namespace or Service, or revoke one, without an organization role. Pick the project.</p>
-	<label>
-		Project
-		<select value={picked} onchange={choose} disabled={!listed || projects.length === 0}>
-			<option value="">{!listed ? 'Loading projects…' : projects.length === 0 ? 'No projects' : 'Choose a project'}</option>
-			{#each groups as g (g.id)}
-				<optgroup label={g.label}>
-					{#each g.projects as p (p.id)}
-						<option value={p.id}>{p.name}</option>
-					{/each}
-				</optgroup>
-			{/each}
-		</select>
-	</label>
-	{#if error}
-		<p class="error" role="alert">{error}</p>
-	{/if}
+	<SettingsField id="floor-admin-project" label="Project" {error}>
+		{#snippet children(describedby)}
+			<select id="floor-admin-project" value={picked} onchange={choose} disabled={!listed || projects.length === 0} aria-describedby={describedby}>
+				<option value="">{!listed ? 'Loading projects…' : projects.length === 0 ? 'No projects' : 'Choose a project'}</option>
+				{#each groups as g (g.id)}
+					<optgroup label={g.label}>
+						{#each g.projects as p (p.id)}
+							<option value={p.id}>{p.name}</option>
+						{/each}
+					</optgroup>
+				{/each}
+			</select>
+		{/snippet}
+	</SettingsField>
 	{#if listed && projects.length === 0 && error}
-		<button type="button" class="button" onclick={loadProjects}>Retry</button>
+		<div><SettingsAction glyph="resend" label="Retry" onclick={loadProjects} /></div>
 	{/if}
 	{#if projectID}
 		<h3 class="chosen">{chosen?.name ?? 'Project'} <small>{projectID}</small></h3>
@@ -136,19 +136,6 @@
 		margin: 0;
 		font-size: 1.1rem;
 	}
-	label {
-		display: grid;
-		gap: var(--space-xs, 0.25rem);
-		min-width: 0;
-	}
-	select {
-		min-height: 44px;
-		min-width: 0;
-		max-width: 100%;
-	}
-	.button {
-		min-height: var(--control-h);
-	}
 	.chosen {
 		margin: 0;
 		font-size: 1rem;
@@ -164,9 +151,5 @@
 		color: var(--ink-dim);
 		font-size: 0.85rem;
 		overflow-wrap: anywhere;
-	}
-	.error {
-		margin: 0;
-		color: var(--tone-red);
 	}
 </style>

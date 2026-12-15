@@ -15,6 +15,9 @@
 		type DirectoryProject,
 		type DirectorySession
 	} from '$lib/api';
+	import SettingsTable, { type SettingsColumn, type SortDir } from './settings/SettingsTable.svelte';
+	import SettingsField from './settings/SettingsField.svelte';
+	import SettingsAction from './settings/SettingsAction.svelte';
 	import { organizationHref } from '$lib/routing';
 	import { sessionHref } from '$lib/sessions';
 
@@ -141,12 +144,9 @@
 		await load('sessions');
 	}
 
-	function sortBy(key: string) {
-		if (sortKey[kind] === key) sortDir[kind] = sortDir[kind] === 1 ? -1 : 1;
-		else {
-			sortKey[kind] = key;
-			sortDir[kind] = 1;
-		}
+	function sortBy(key: string, dir: SortDir) {
+		sortKey[kind] = key;
+		sortDir[kind] = dir === 'ascending' ? 1 : -1;
 	}
 
 	// Sorted on the chosen column, then by id, so rows that tie (two "Personal" organizations) keep a stable order.
@@ -213,7 +213,15 @@
 	}
 
 	const what = $derived(kind === 'sessions' ? 'participants' : 'members');
-	const sortable = (k: Kind, c: Column) => (sortKey[k] === c.key ? (sortDir[k] === 1 ? 'ascending' : 'descending') : 'none');
+	// The page sorts (with the id tiebreak), so the table only needs sortable headers: onsort hands the order back here.
+	const columns = $derived<SettingsColumn<Row>[]>(
+		COLUMNS[kind].map((c) => ({ key: c.key, label: c.label, compare: () => 0 }))
+	);
+	const dirName = $derived<SortDir>(sortDir[kind] === 1 ? 'ascending' : 'descending');
+	const tableLabel = $derived(KINDS.find((k) => k.kind === kind)?.label ?? '');
+	const showTable = $derived(!(loading && rows[kind].length === 0) && (loaded[kind] || !!error || rows[kind].length > 0));
+	const emptyText = $derived(`There are no ${kind}${kind === 'sessions' && stateFilter !== '' ? ` in the ${stateFilter} state` : ''}.`);
+	const rowName = (r: Row) => ('name' in r ? r.name : r.title || r.id);
 </script>
 
 <div class="directory">
@@ -227,108 +235,101 @@
 
 	<div id="dir-panel" role="tabpanel" aria-labelledby="dir-tab-{kind}" class="panel">
 		{#if kind === 'sessions'}
-			<label class="filter">
-				State
-				<select value={stateFilter} onchange={filterState}>
-					<option value="">Any</option>
-					{#each STATES as s (s)}<option value={s}>{s}</option>{/each}
-				</select>
-			</label>
-		{/if}
-
-		{#if error}
-			<p class="error" role="alert">{error}</p>
-			{#if retry}<button type="button" class="button retry" onclick={() => retry?.()}>Retry</button>{/if}
+			<SettingsField id="dir-state" label="State">
+				{#snippet children(describedby)}
+					<select id="dir-state" value={stateFilter} onchange={filterState} aria-describedby={describedby}>
+						<option value="">Any</option>
+						{#each STATES as s (s)}<option value={s}>{s}</option>{/each}
+					</select>
+				{/snippet}
+			</SettingsField>
 		{/if}
 
 		{#if loading && rows[kind].length === 0}
 			<p role="status">Loading {kind}…</p>
-		{:else if loaded[kind] && rows[kind].length === 0 && !error}
-			<p class="empty">There are no {kind}{kind === 'sessions' && stateFilter !== '' ? ` in the ${stateFilter} state` : ''}.</p>
-		{:else if rows[kind].length > 0}
-			<div class="scroll">
-				<table aria-label={KINDS.find((k) => k.kind === kind)?.label}>
-					<thead>
-						<tr>
-							<th scope="col" class="expand"><span class="sr">Show {what}</span></th>
-							{#each COLUMNS[kind] as c (c.key)}
-								<th scope="col" aria-sort={sortable(kind, c)}>
-									<button type="button" class="sort" onclick={() => sortBy(c.key)}>
-										{c.label}
-										<span aria-hidden="true">{sortKey[kind] === c.key ? (sortDir[kind] === 1 ? '▲' : '▼') : ''}</span>
-									</button>
-								</th>
-							{/each}
-						</tr>
-					</thead>
-					<tbody>
-						{#each sorted as r (r.id)}
-							{@const k = `${kind}:${r.id}`}
-							<tr>
-								<td class="expand">
-									<button type="button" class="toggle" aria-expanded={!!open[k]} aria-controls="people-{r.id}" aria-label="{open[k] ? 'Hide' : 'Show'} {what} of {'name' in r ? r.name : r.title || r.id}" onclick={() => toggle(kind, r.id)}>
-										<span aria-hidden="true">{open[k] ? '▾' : '▸'}</span>
-									</button>
-								</td>
-								{#if 'slug' in r}
-									<td><a href={organizationHref(r)}>{r.name}</a></td>
-									<td class="mono">{r.slug}</td>
-									<td>{r.projectCount}</td>
-									<td>{r.memberCount}</td>
-									<td>{day(r.createdAt)}</td>
-								{:else if 'sessionCount' in r}
-									<td><a href="/projects/{r.id}">{r.name}</a></td>
-									<td><a href={organizationHref({ slug: r.organizationSlug })}>{r.organizationName}</a></td>
-									<td>{r.memberCount}</td>
-									<td>{r.sessionCount}</td>
-									<td>{day(r.createdAt)}</td>
-								{:else}
-									<td><a href={sessionHref(r.id)}>{r.title || 'Untitled session'}</a></td>
-									<td><a href="/projects/{r.projectId}">{r.projectName}</a></td>
-									<td><a href={organizationHref({ slug: r.organizationSlug })}>{r.organizationName}</a></td>
-									<td><span class="badge" class:bad={r.state === 'failed'}>{r.state}</span></td>
-									<td>{r.createdByName || r.createdBy}</td>
-									<td>{ago(r.lastActivityAt)}</td>
-								{/if}
-							</tr>
-							{#if open[k]}
-								<tr class="people" id="people-{r.id}">
-									<td></td>
-									<td colspan={COLUMNS[kind].length}>
-										{#if people[k]?.error}
-											<p class="error" role="alert">{people[k].error}</p>
-											<button type="button" class="button retry" onclick={() => loadPeople(kind, r.id, people[k].retryMore)}>Retry</button>
-										{/if}
-										{#if !people[k] || (people[k].loading && people[k].items.length === 0)}
-											<p role="status">Loading {what}…</p>
-										{:else if people[k].items.length === 0 && !people[k].error}
-											<p class="empty">No {what}.</p>
-										{:else}
-											<ul aria-label="{what} of {'name' in r ? r.name : r.title || r.id}">
-												{#each people[k].items as p (p.key)}
-													<li>
-														<span class="who">{p.name}</span>
-														<span class="role">{p.role}{p.state ? `, ${p.state}` : ''}</span>
-													</li>
-												{/each}
-											</ul>
-											{#if people[k].next}
-												<button type="button" class="button" disabled={people[k].loading} onclick={() => loadPeople(kind, r.id, true)}>Load more {what}</button>
-											{/if}
-										{/if}
-									</td>
-								</tr>
-							{/if}
-						{/each}
-					</tbody>
-				</table>
-			</div>
+		{/if}
+		{#if showTable}
+			<SettingsTable
+				label={tableLabel}
+				items={rows[kind].length > 0 ? sorted : []}
+				key={(r) => r.id}
+				{columns}
+				{cell}
+				actions={toggleAction}
+				actionsLabel={`Show ${what}`}
+				empty={emptyText}
+				error={rows[kind].length === 0 ? error : null}
+				actionError={rows[kind].length > 0 ? error : null}
+				sortKey={sortKey[kind]}
+				sortDir={dirName}
+				onsort={sortBy}
+				detail={peopleDetail}
+				detailOpen={(r) => !!open[`${kind}:${r.id}`]}
+				detailId={(r) => `people-${r.id}`}
+			/>
+			{#if error && retry}<div><SettingsAction glyph="resend" label="Retry" onclick={() => retry?.()} /></div>{/if}
 			{#if next[kind]}
-				<button type="button" class="button more" disabled={loading} onclick={() => load(kind, true)}>Load more {kind}</button>
+				<div><SettingsAction glyph="add" label="Load more {kind}" disabled={loading} onclick={() => load(kind, true)} /></div>
 			{/if}
 		{/if}
 	</div>
 </div>
+
+{#snippet cell(r: Row, c: SettingsColumn<Row>)}
+	{#if 'slug' in r}
+		{#if c.key === 'name'}<a href={organizationHref(r)}>{r.name}</a>
+		{:else if c.key === 'slug'}<span class="mono">{r.slug}</span>
+		{:else if c.key === 'projects'}{r.projectCount}
+		{:else if c.key === 'members'}{r.memberCount}
+		{:else}{day(r.createdAt)}{/if}
+	{:else if 'sessionCount' in r}
+		{#if c.key === 'name'}<a href="/projects/{r.id}">{r.name}</a>
+		{:else if c.key === 'organization'}<a href={organizationHref({ slug: r.organizationSlug })}>{r.organizationName}</a>
+		{:else if c.key === 'members'}{r.memberCount}
+		{:else if c.key === 'sessions'}{r.sessionCount}
+		{:else}{day(r.createdAt)}{/if}
+	{:else}
+		{#if c.key === 'title'}<a href={sessionHref(r.id)}>{r.title || 'Untitled session'}</a>
+		{:else if c.key === 'project'}<a href="/projects/{r.projectId}">{r.projectName}</a>
+		{:else if c.key === 'organization'}<a href={organizationHref({ slug: r.organizationSlug })}>{r.organizationName}</a>
+		{:else if c.key === 'state'}<span class="badge" class:bad={r.state === 'failed'}>{r.state}</span>
+		{:else if c.key === 'by'}{r.createdByName || r.createdBy}
+		{:else}{ago(r.lastActivityAt)}{/if}
+	{/if}
+{/snippet}
+
+{#snippet toggleAction(r: Row)}
+	{@const k = `${kind}:${r.id}`}
+	<button type="button" class="button toggle" aria-expanded={!!open[k]} aria-controls="people-{r.id}" aria-label="{open[k] ? 'Hide' : 'Show'} {what} of {rowName(r)}" onclick={() => toggle(kind, r.id)}>
+		<span aria-hidden="true">{open[k] ? '▾' : '▸'}</span>
+	</button>
+{/snippet}
+
+{#snippet peopleDetail(r: Row)}
+	{@const k = `${kind}:${r.id}`}
+	{@const pk = people[k]}
+	{#if !pk || (pk.loading && pk.items.length === 0 && !pk.error)}
+		<p role="status">Loading {what}…</p>
+	{:else}
+		<SettingsTable
+			label="{what} of {rowName(r)}"
+			items={pk.items}
+			key={(p) => p.key}
+			empty="No {what}."
+			error={pk.items.length === 0 ? pk.error : null}
+			actionError={pk.items.length > 0 ? pk.error : null}
+		>
+			{#snippet row(p)}
+				<span class="name">{p.name}</span>
+				<span class="meta">{p.role}{p.state ? `, ${p.state}` : ''}</span>
+			{/snippet}
+		</SettingsTable>
+		<div class="people-actions">
+			{#if pk.error}<SettingsAction glyph="resend" label="Retry" onclick={() => loadPeople(kind, r.id, pk.retryMore)} />{/if}
+			{#if pk.next}<SettingsAction glyph="add" label="Load more {what}" disabled={pk.loading} onclick={() => loadPeople(kind, r.id, true)} />{/if}
+		</div>
+	{/if}
+{/snippet}
 
 <style>
 	.directory,
@@ -338,14 +339,8 @@
 		min-width: 0;
 	}
 
-	.lede,
-	.empty {
+	.lede {
 		color: var(--ink-dim);
-		margin: 0;
-	}
-
-	.error {
-		color: var(--red);
 		margin: 0;
 	}
 
@@ -362,8 +357,8 @@
 		background: none;
 		border: 0;
 		border-bottom: 3px solid transparent;
-		padding: var(--space-s) var(--space-m);
-		min-height: 44px;
+		padding: var(--space-xs) var(--space-m);
+		min-height: var(--control-h);
 		cursor: pointer;
 	}
 
@@ -372,73 +367,9 @@
 		font-weight: var(--font-semibold);
 	}
 
-	.kinds button:focus-visible,
-	.sort:focus-visible,
-	.toggle:focus-visible,
-	select:focus-visible,
-	td a:focus-visible {
+	.kinds button:focus-visible {
 		outline: 2px solid var(--tone-blue);
 		outline-offset: 2px;
-	}
-
-	.filter {
-		display: flex;
-		align-items: center;
-		gap: var(--space-s);
-	}
-
-	select {
-		font: inherit;
-		min-height: 44px;
-		color: inherit;
-	}
-
-	/* The table scrolls inside its own box at phone width; the page never scrolls sideways. */
-	.scroll {
-		overflow-x: auto;
-		max-width: 100%;
-		border: var(--edge-width) solid var(--border);
-		border-radius: var(--radius-m);
-		background: var(--surface);
-	}
-
-	table {
-		border-collapse: collapse;
-		width: 100%;
-	}
-
-	th,
-	td {
-		text-align: left;
-		padding: var(--space-xs) var(--space-s);
-		border-bottom: 1px solid var(--border);
-		vertical-align: top;
-		overflow-wrap: anywhere;
-	}
-
-	th {
-		white-space: nowrap;
-	}
-
-	.expand {
-		width: 2.75rem;
-		padding: 0;
-	}
-
-	.sort,
-	.toggle {
-		font: inherit;
-		color: inherit;
-		background: none;
-		border: 0;
-		cursor: pointer;
-		min-height: 44px;
-		padding: 0 var(--space-xs);
-		font-weight: var(--font-semibold);
-	}
-
-	.toggle {
-		min-width: 44px;
 	}
 
 	.mono {
@@ -458,44 +389,13 @@
 		border-color: var(--red);
 	}
 
-	.people ul {
-		list-style: none;
-		margin: 0 0 var(--space-s);
-		padding: 0;
-		display: grid;
+	.people-actions {
+		display: flex;
+		flex-wrap: wrap;
 		gap: var(--space-xs);
 	}
 
-	.people li {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 0 var(--space-s);
-		align-items: baseline;
-	}
-
-	.who {
-		font-weight: var(--font-semibold);
-	}
-
-	.role {
-		color: var(--ink-dim);
-		font-size: var(--text-s);
-	}
-
-	.button {
-		min-height: var(--control-h);
-	}
-
-	.more {
-		justify-self: start;
-	}
-
-	.sr {
-		position: absolute;
-		width: 1px;
-		height: 1px;
-		overflow: hidden;
-		clip-path: inset(50%);
-		white-space: nowrap;
+	.people-actions:empty {
+		display: none;
 	}
 </style>

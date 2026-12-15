@@ -12,7 +12,9 @@ export const settingsGlyphs = {
 	send: '✉',
 	copy: '⧉',
 	import: '⤓',
-	back: '←'
+	back: '←',
+	json: '{}',
+	open: '→'
 } as const;
 
 export type SettingsGlyph = keyof typeof settingsGlyphs;
