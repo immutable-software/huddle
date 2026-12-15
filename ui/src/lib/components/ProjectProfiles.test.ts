@@ -74,7 +74,7 @@ async function row(name: string): Promise<HTMLElement> {
 	const list = await screen.findByRole('list', { name: 'Profiles' });
 	return within(list).getByText(name, { selector: 'code' }).closest('li') as HTMLElement;
 }
-const names = (el: HTMLElement) => within(el).queryAllByRole('button').map((b) => b.textContent?.trim());
+const names = (el: HTMLElement) => within(el).queryAllByRole('button').map((b) => (b.getAttribute('aria-label') ?? b.textContent?.trim()));
 const problem = (status: number, detail?: string) => new ApiError(status, 'x', detail ? { type: 'about:blank', detail } : undefined);
 const submit = () => fireEvent.click(screen.getByRole('button', { name: /^(Add|Save) profile$/ }));
 
@@ -156,7 +156,7 @@ describe('read-only without permission', () => {
 		stub();
 		render(ProjectProfiles, { projectID: PROJECT, canManage: true });
 		expect(screen.getByRole('button', { name: 'Add profile...' })).toBeTruthy();
-		expect(names(await row('mine'))).toEqual(['Editmine', 'Deletemine']);
+		expect(names(await row('mine'))).toEqual(['Edit mine', 'Delete mine']);
 		const inherited = await row('reviewer');
 		expect(names(inherited)).toEqual([]);
 		expect(within(inherited).getByRole('checkbox')).toBeTruthy();

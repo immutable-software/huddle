@@ -13,6 +13,11 @@
 		type SkillScope
 	} from '$lib/api/skills';
 	import { ApiError } from '$lib/api';
+	import SettingsTable from '$lib/components/settings/SettingsTable.svelte';
+	import SettingsForm from '$lib/components/settings/SettingsForm.svelte';
+	import SettingsField from '$lib/components/settings/SettingsField.svelte';
+	import SettingsAction from '$lib/components/settings/SettingsAction.svelte';
+	import { settingsGlyphs } from '$lib/components/settings/settingsGlyphs';
 
 	/**
 	 * Skills at one tier (IMM-2880, epic IMM-2875): the install's, an
@@ -220,78 +225,83 @@
 		</p>
 	{/if}
 
-	{#if actionError}
-		<p class="error" role="alert">{actionError}</p>
-	{/if}
 	{#if notice}
 		<p class="notice" role="status">{notice}</p>
 	{/if}
 
 	{#if loading}
 		<p role="status">Loading skills…</p>
-	{:else if listError}
-		<p class="error" role="alert">{listError}</p>
-	{:else if skills.length === 0}
-		<p class="empty">No skills yet.</p>
 	{:else}
-		<ul class="list" aria-label="Skills">
-			{#each skills as s (s.id)}
+		<SettingsTable
+			label="Skills"
+			items={skills}
+			key={(s) => s.id}
+			empty="No skills yet."
+			error={listError}
+			{actionError}
+		>
+			{#snippet row(s)}
 				{@const inherited = isInherited(s)}
 				{@const off = isOff(s)}
-				<li class="row" class:dim={off} data-tier={s.tier}>
-					<div class="row-head">
-						<code class="name">{s.name}</code>
-						{#if inherited}
-							<span class="chip chip-tier" data-tier={s.tier}>{TIER_LABEL[s.tier] ?? s.tier}</span>
-						{/if}
-						{#if off}<span class="chip chip-off">Off in this project</span>{/if}
-					</div>
-					{#if s.description}<p class="description">{s.description}</p>{/if}
-					<p class="meta">{s.file_count} {s.file_count === 1 ? 'file' : 'files'} · {formatBytes(s.size_bytes)}</p>
+				<span class="skill" class:dim={off} data-tier={s.tier}>
+					<code class="name">{s.name}</code>
 					{#if inherited}
-						<p class="meta">Inherited from the {s.tier}. Manage it in {MANAGED_AT[s.tier] ?? 'its own tier'}.</p>
+						<span class="chip chip-tier" data-tier={s.tier}>{TIER_LABEL[s.tier] ?? s.tier}</span>
 					{/if}
-					<div class="row-actions">
-						{#if inherited && off}
-							<p class="meta">Switch it on to download it.</p>
-						{/if}
-						{#if !off}
-							<a class="button" href={skillBundleHref(sc, s.id, { inherited })} download>
-								Download<span class="sr-only"> {s.name}</span>
-							</a>
-						{/if}
-						{#if inherited}
-							{#if canManage}
-								<label class="check">
-									<input
-										type="checkbox"
-										checked={!off}
-										disabled={busy}
-										onchange={(e) => useInProject(s, e.currentTarget.checked)}
-									/>
-									<span>Use in this project<span class="sr-only"> {s.name}</span></span>
-								</label>
-							{/if}
-						{:else if canManage}
-							<label class="button file-button" class:disabled={busy}>
-								Replace<span class="sr-only"> {s.name}</span>
-								<input
-									class="sr-only"
-									type="file"
-									accept=".zip,application/zip"
-									disabled={busy}
-									aria-label="Replace the bundle of {s.name}"
-									onchange={(e) => pickReplace(s, e)}
-								/>
-							</label>
-							<button type="button" class="button danger" disabled={busy} onclick={() => ((confirm = { kind: 'delete', skill: s }), clearMessages())}>
-								Delete<span class="sr-only"> {s.name}</span>
-							</button>
-						{/if}
-					</div>
-				</li>
-			{/each}
-		</ul>
+					{#if off}<span class="chip chip-off">Off in this project</span>{/if}
+				</span>
+				{#if s.description}<span class="meta description">{s.description}</span>{/if}
+				<span class="meta">{s.file_count} {s.file_count === 1 ? 'file' : 'files'} · {formatBytes(s.size_bytes)}</span>
+				{#if inherited}
+					<span class="meta">Inherited from the {s.tier}. Manage it in {MANAGED_AT[s.tier] ?? 'its own tier'}.</span>
+				{/if}
+				{#if inherited && off}
+					<span class="meta">Switch it on to download it.</span>
+				{/if}
+			{/snippet}
+			{#snippet actions(s)}
+				{@const inherited = isInherited(s)}
+				{@const off = isOff(s)}
+				{#if !off}
+					<a class="button" href={skillBundleHref(sc, s.id, { inherited })} download>
+						<span class="glyph" aria-hidden="true">{settingsGlyphs.download}</span>Download<span class="sr-only"> {s.name}</span>
+					</a>
+				{/if}
+				{#if inherited}
+					{#if canManage}
+						<label class="check">
+							<input
+								type="checkbox"
+								checked={!off}
+								disabled={busy}
+								onchange={(e) => useInProject(s, e.currentTarget.checked)}
+							/>
+							<span>Use in this project<span class="sr-only"> {s.name}</span></span>
+						</label>
+					{/if}
+				{:else if canManage}
+					<label class="button file-button" class:disabled={busy}>
+						<span class="glyph" aria-hidden="true">{settingsGlyphs.replace}</span>Replace<span class="sr-only"> {s.name}</span>
+						<input
+							class="sr-only"
+							type="file"
+							accept=".zip,application/zip"
+							disabled={busy}
+							aria-label="Replace the bundle of {s.name}"
+							onchange={(e) => pickReplace(s, e)}
+						/>
+					</label>
+					<SettingsAction
+						variant="danger"
+						glyph="remove"
+						label="Delete"
+						ariaLabel="Delete {s.name}"
+						disabled={busy}
+						onclick={() => ((confirm = { kind: 'delete', skill: s }), clearMessages())}
+					/>
+				{/if}
+			{/snippet}
+		</SettingsTable>
 	{/if}
 
 	{#if confirm}
@@ -327,55 +337,54 @@
 	{/if}
 
 	{#if canManage}
-		<form class="set" onsubmit={upload} aria-label="Add a skill" novalidate>
-			<h3>Add a skill</h3>
-			<div class="field">
-				<label for="skill-zip">Skill zip</label>
-				<input
-					id="skill-zip"
-					bind:this={uploadInput}
-					type="file"
-					accept=".zip,application/zip"
-					onchange={pickUpload}
-					disabled={busy}
-					aria-describedby={uploadError ? 'skill-zip-note skill-zip-error' : 'skill-zip-note'}
-					aria-invalid={uploadError ? 'true' : undefined}
-				/>
-				<p class="field-note" id="skill-zip-note">
-					A zip of the skill’s folder, with a SKILL.md at its top, at most {SKILL_MAX_BYTES / (1024 * 1024)} MiB. The skill’s
-					name and description come from the SKILL.md, so to change either, replace the bundle.
-				</p>
-				{#if uploadError}<p class="field-error" id="skill-zip-error" role="alert">{uploadError}</p>{/if}
-			</div>
-			<div class="form-actions">
-				<button type="submit" class="button primary" disabled={busy}>{busy ? 'Uploading…' : 'Add skill'}</button>
-			</div>
-		</form>
+		<h3>Add a skill</h3>
+		<SettingsForm
+			label="Add a skill"
+			onsubmit={upload}
+			{busy}
+			submitLabel="Add skill"
+			busyLabel="Uploading…"
+			submitGlyph="add"
+			novalidate
+		>
+			<SettingsField
+				id="skill-zip"
+				label="Skill zip"
+				help="A zip of the skill’s folder, with a SKILL.md at its top, at most {SKILL_MAX_BYTES / (1024 * 1024)} MiB. The skill’s name and description come from the SKILL.md, so to change either, replace the bundle."
+				error={uploadError}
+			>
+				{#snippet children(describedby)}
+					<input
+						id="skill-zip"
+						bind:this={uploadInput}
+						type="file"
+						accept=".zip,application/zip"
+						onchange={pickUpload}
+						disabled={busy}
+						aria-describedby={describedby}
+						aria-invalid={uploadError ? 'true' : undefined}
+					/>
+				{/snippet}
+			</SettingsField>
+		</SettingsForm>
 	{/if}
 </section>
 
 <style>
 	.skills {
 		display: grid;
-		gap: var(--space-s, 0.5rem);
-		margin-top: var(--space-l, 1.5rem);
+		gap: var(--space-s);
+		margin-top: var(--space-l);
 		min-width: 0;
 	}
 
-	.lede,
-	.empty {
+	.skills h3 {
+		margin: 0;
+	}
+
+	.lede {
 		margin: 0;
 		color: var(--ink-dim);
-	}
-
-	.error,
-	.field-error {
-		margin: 0;
-		color: var(--tone-red);
-	}
-
-	.field-error {
-		font-size: 0.85rem;
 	}
 
 	.notice {
@@ -383,50 +392,19 @@
 		color: var(--tone-green, inherit);
 	}
 
-	.list {
-		list-style: none;
-		margin: 0;
-		padding: 0;
-		display: grid;
-		gap: var(--space-s, 0.5rem);
-	}
-
-	.row {
-		display: grid;
-		gap: var(--space-xs, 0.25rem);
+	.skill {
+		display: inline-flex;
+		align-items: center;
+		flex-wrap: wrap;
+		gap: var(--space-s);
 		min-width: 0;
-		padding: var(--space-s, 0.5rem);
-		border: var(--edge-width) solid var(--border);
-		box-shadow: var(--shadow-card);
-		border-radius: var(--radius-xs);
 	}
 
-	.row.dim .name {
+	.skill.dim .name {
 		opacity: 0.7;
 	}
 
-	.row-head {
-		display: flex;
-		align-items: center;
-		flex-wrap: wrap;
-		gap: var(--space-s, 0.5rem);
-		min-width: 0;
-	}
-
-	.row-actions,
-	.form-actions {
-		display: flex;
-		align-items: center;
-		gap: var(--space-s, 0.5rem);
-		flex-wrap: wrap;
-	}
-
-	.name {
-		overflow-wrap: anywhere;
-	}
-
 	.description {
-		margin: 0;
 		overflow-wrap: anywhere;
 	}
 
@@ -436,7 +414,7 @@
 		padding: 0.1rem 0.5rem;
 		border: 1px solid currentColor;
 		border-radius: 999px;
-		font-size: 0.85rem;
+		font-size: var(--text-s);
 		white-space: nowrap;
 	}
 
@@ -449,55 +427,11 @@
 		color: var(--ink-dim);
 	}
 
-	.meta,
-	.field-note {
-		margin: 0;
-		color: var(--ink-dim);
-		font-size: 0.85rem;
-		overflow-wrap: anywhere;
-	}
-
-	.set {
-		display: grid;
-		gap: var(--space-s, 0.5rem);
-		min-width: 0;
-	}
-
-	.set h3 {
-		margin: 0;
-	}
-
-	.field {
-		display: grid;
-		gap: var(--space-xs, 0.25rem);
-		min-width: 0;
-		margin: 0;
-		padding: 0;
-		border: 0;
-	}
-
-	.field label {
-		font-weight: var(--font-semibold);
-		padding: 0;
-	}
-
-	.field input[type='file'] {
-		font: inherit;
-		min-height: 44px;
-		max-width: 30rem;
-		width: 100%;
-		box-sizing: border-box;
-	}
-
-	.field input[aria-invalid='true'] {
-		outline: 2px solid var(--tone-red);
-	}
-
 	.check {
 		display: flex;
 		align-items: center;
-		gap: var(--space-s, 0.5rem);
-		min-height: 44px;
+		gap: var(--space-s);
+		min-height: var(--control-h);
 	}
 
 	.check input {
@@ -513,7 +447,14 @@
 		justify-content: center;
 	}
 
-	/* The file input inside Replace is visually hidden; the label is the 44px target. */
+	.glyph {
+		display: inline-block;
+		min-width: 0.8em;
+		text-align: center;
+		line-height: 1;
+	}
+
+	/* The file input inside Replace is visually hidden; the label is the target. */
 	.file-button {
 		position: relative;
 		cursor: pointer;
@@ -524,7 +465,6 @@
 		cursor: default;
 	}
 
-	.file-button input:focus-visible + :global(*),
 	.file-button:focus-within {
 		outline: 2px solid var(--focus, currentColor);
 		outline-offset: 2px;
@@ -539,8 +479,17 @@
 		white-space: nowrap;
 	}
 
+	.skills :global(input[type='file']) {
+		font: inherit;
+		min-height: var(--control-h);
+	}
+
+	.skills :global(input[aria-invalid='true']) {
+		outline: 2px solid var(--tone-red);
+	}
+
 	@media (forced-colors: active) {
-		.field input[aria-invalid='true'] {
+		.skills :global(input[aria-invalid='true']) {
 			outline: 2px solid Highlight;
 		}
 	}
