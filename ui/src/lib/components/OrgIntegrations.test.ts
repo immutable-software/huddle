@@ -7,6 +7,7 @@ import {
 	listOrgIntegrations,
 	removeOrgIntegration,
 	setOrgIntegration,
+	setInstallIntegration,
 	startGitHubInstall,
 	startLinearInstall,
 	type IntegrationKind,
@@ -15,12 +16,13 @@ import {
 
 vi.mock('$lib/api/integrations', async (importOriginal) => {
 	const actual = (await importOriginal()) as Record<string, unknown>;
-	return { ...actual, listIntegrationKinds: vi.fn(), listOrgIntegrations: vi.fn(), setOrgIntegration: vi.fn(), removeOrgIntegration: vi.fn(), startGitHubInstall: vi.fn(), startLinearInstall: vi.fn() };
+	return { ...actual, listIntegrationKinds: vi.fn(), listOrgIntegrations: vi.fn(), setOrgIntegration: vi.fn(), setInstallIntegration: vi.fn(), removeOrgIntegration: vi.fn(), startGitHubInstall: vi.fn(), startLinearInstall: vi.fn() };
 });
 
 const kindsMock = vi.mocked(listIntegrationKinds);
 const listMock = vi.mocked(listOrgIntegrations);
 const setMock = vi.mocked(setOrgIntegration);
+const installSetMock = vi.mocked(setInstallIntegration);
 const removeMock = vi.mocked(removeOrgIntegration);
 const installMock = vi.mocked(startGitHubInstall);
 const linearInstallMock = vi.mocked(startLinearInstall);
@@ -439,12 +441,72 @@ describe('Linear (IMM-3376)', () => {
 		expect((await screen.findByRole('alert')).textContent).toContain('not configured');
 	});
 
-	it('disables Connect with a reason when the Linear app is not configured', async () => {
-		kindsMock.mockResolvedValue([{ ...linear, global: { present: false, valid: false } }]);
-		render(OrgIntegrations, { orgID: ORG, orgName: 'Acme' });
-		const b = (await screen.findByRole('button', { name: /Connect Linear/ })) as HTMLButtonElement;
-		expect(b.disabled).toBe(true);
-		expect(screen.getByTestId('needs-operator')).toBeTruthy();
+	describe('Linear app setup (IMM-3384)', () => {
+		const unconfigured = { ...linear, global: { present: false, valid: false } };
+		const configured = { ...linear, global: { present: true, valid: true } };
+		const fill = async () => {
+			await fireEvent.input(await screen.findByLabelText('Client ID'), { target: { value: ' lin_abc ' } });
+			await fireEvent.input(screen.getByLabelText('Client secret'), { target: { value: 'shh-secret' } });
+		};
+
+		it('shows a non-admin one line and no form or Connect', async () => {
+			kindsMock.mockResolvedValue([unconfigured]);
+			render(OrgIntegrations, { orgID: ORG, orgName: 'Acme' });
+			expect((await screen.findByTestId('linear-ask-admin')).textContent).toBe(
+				'Ask your Huddle administrator to set up the Linear app (Settings, Integrations, Linear).'
+			);
+			expect(screen.queryByLabelText('Client ID')).toBeNull();
+			expect(screen.queryByRole('button', { name: /Connect Linear/ })).toBeNull();
+		});
+
+		it('shows the admin the form with both URLs and the Linear link', async () => {
+			kindsMock.mockResolvedValue([unconfigured]);
+			render(OrgIntegrations, { orgID: ORG, orgName: 'Acme', isAdmin: true });
+			expect((await screen.findByTestId('linear-callback-url')).textContent).toBe(`${window.location.origin}/api/v1/integrations/linear/callback`);
+			expect(screen.getByTestId('linear-webhook-url').textContent).toBe(`${window.location.origin}/api/v1/integrations/linear/events`);
+			expect(screen.getByRole('button', { name: 'Copy callback URL' })).toBeTruthy();
+			expect(screen.getByRole('button', { name: 'Copy webhook URL' })).toBeTruthy();
+			expect(screen.getByRole('link', { name: /Create the app in Linear/ }).getAttribute('href')).toBe('https://linear.app/settings/api/applications/new');
+			expect(screen.queryByTestId('linear-ask-admin')).toBeNull();
+		});
+
+		it('saves client id and secrets, then shows Connect', async () => {
+			kindsMock.mockResolvedValueOnce([unconfigured]).mockResolvedValue([configured]);
+			installSetMock.mockResolvedValue({} as never);
+			render(OrgIntegrations, { orgID: ORG, orgName: 'Acme', isAdmin: true });
+			await fill();
+			await fireEvent.input(screen.getByLabelText('Webhook secret (optional)'), { target: { value: 'w'.repeat(20) } });
+			await fireEvent.click(screen.getByRole('button', { name: /Save Linear app/ }));
+			await waitFor(() =>
+				expect(installSetMock).toHaveBeenCalledWith(undefined, 'linear', {
+					config: { client_id: 'lin_abc' },
+					secrets: { client_secret: 'shh-secret', webhook_secret: 'w'.repeat(20) }
+				})
+			);
+			expect(await screen.findByRole('button', { name: /Connect Linear/ })).toBeTruthy();
+			expect(screen.queryByLabelText('Client ID')).toBeNull();
+		});
+
+		it('leaves the webhook secret out when empty', async () => {
+			kindsMock.mockResolvedValue([unconfigured]);
+			installSetMock.mockResolvedValue({} as never);
+			render(OrgIntegrations, { orgID: ORG, orgName: 'Acme', isAdmin: true });
+			await fill();
+			await fireEvent.click(screen.getByRole('button', { name: /Save Linear app/ }));
+			await waitFor(() =>
+				expect(installSetMock).toHaveBeenCalledWith(undefined, 'linear', { config: { client_id: 'lin_abc' }, secrets: { client_secret: 'shh-secret' } })
+			);
+		});
+
+		it('shows the server error and keeps the form', async () => {
+			kindsMock.mockResolvedValue([unconfigured]);
+			installSetMock.mockRejectedValue(problem(422, 'webhook_secret: minLength'));
+			render(OrgIntegrations, { orgID: ORG, orgName: 'Acme', isAdmin: true });
+			await fill();
+			await fireEvent.click(screen.getByRole('button', { name: /Save Linear app/ }));
+			expect((await screen.findByRole('alert')).textContent).toContain('webhook_secret');
+			expect(screen.getByLabelText('Client ID')).toBeTruthy();
+		});
 	});
 
 	it.each([
