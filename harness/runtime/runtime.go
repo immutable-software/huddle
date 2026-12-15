@@ -145,6 +145,12 @@ type RepoWorkspace struct {
 // at LoginTimeout and runs at most one per subscription.
 const LaunchKindClaudeLogin = "claude-login"
 
+// LaunchKindShell is a session's shell pod (IMM-3404): the agent's project
+// secrets, volumes, ServiceAccount and egress, with none of the harness's own
+// credentials. The kubernetes driver learns it with the pod manager (IMM-3405);
+// the local driver refuses it like any launch kind.
+const LaunchKindShell = "shell"
+
 // The login actions a claude-login launch runs.
 const (
 	LoginActionLogin  = "login"
