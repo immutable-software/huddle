@@ -73,7 +73,7 @@
 	{#if status === 'loading'}
 		<p role="status">Loading&hellip;</p>
 	{:else if status === 'failed'}
-		<p role="alert">{failure}</p>
+		<p class="error" role="alert">{failure}</p>
 	{:else}
 		<label class="row">
 			<input type="checkbox" bind:checked={allow} disabled={saving} onchange={toggle} />
@@ -83,7 +83,7 @@
 			<p data-testid="personal-mcp-org-off">The organization has this off, so personal servers still do not attach here.</p>
 		{/if}
 		{#if message}<p role="status">{message}</p>{/if}
-		{#if failure}<p role="alert">{failure}</p>{/if}
+		{#if failure}<p class="error" role="alert">{failure}</p>{/if}
 	{/if}
 </section>
 
@@ -92,7 +92,12 @@
 		display: flex;
 		gap: var(--space-s);
 		align-items: center;
-		min-height: 44px;
+		min-height: var(--control-h);
+	}
+
+	.error {
+		margin: 0;
+		color: var(--red);
 	}
 
 	.lede {

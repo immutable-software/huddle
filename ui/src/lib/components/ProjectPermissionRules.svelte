@@ -2,6 +2,10 @@
 	import { onMount } from 'svelte';
 	import { userDirectory } from '$lib/userDirectory.svelte';
 	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
+	import SettingsTable from '$lib/components/settings/SettingsTable.svelte';
+	import SettingsForm from '$lib/components/settings/SettingsForm.svelte';
+	import SettingsField from '$lib/components/settings/SettingsField.svelte';
+	import SettingsAction from '$lib/components/settings/SettingsAction.svelte';
 	import {
 		listProjectPermissionRules,
 		deleteProjectPermissionRule,
@@ -195,60 +199,50 @@
 		</p>
 	{/if}
 
-	<form class="add" onsubmit={add}>
-		<label>
-			Tool
-			<input type="text" bind:value={toolName} placeholder="WebFetch" autocomplete="off" spellcheck="false" required />
-		</label>
-		<label>
-			Pattern (optional)
-			<input type="text" bind:value={pattern} placeholder="domain:www.amazon.com.au" autocomplete="off" spellcheck="false" />
-		</label>
-		<button type="submit" class="button primary" disabled={adding || toolName.trim() === ''}>{adding ? 'Adding…' : 'Add rule'}</button>
-	</form>
-	<p class="hint" data-testid="whole-tool-note">
-		Leave the pattern empty to allow every call to that tool, whatever its input: a Bash rule with no pattern runs any
-		command, a Write rule any file write. Personal MCP tools and Huddle Mail always ask.
-	</p>
-	{#if addError}
-		<p class="error" role="alert">{addError}</p>
-	{/if}
-
-	{#if actionError}
-		<p class="error" role="alert">{actionError}</p>
-	{/if}
+	<SettingsForm label="Add a rule" onsubmit={add} busy={adding} submitLabel="Add rule" busyLabel="Adding…" submitGlyph="add" submitDisabled={toolName.trim() === ''} error={addError}>
+		<SettingsField id="rule-tool" label="Tool" help="The tool the rule covers, such as WebFetch or Bash.">
+			{#snippet children(described)}
+				<input id="rule-tool" type="text" bind:value={toolName} placeholder="WebFetch" autocomplete="off" spellcheck="false" required aria-describedby={described} />
+			{/snippet}
+		</SettingsField>
+		<SettingsField id="rule-pattern" label="Pattern (optional)">
+			{#snippet help()}
+				<span data-testid="whole-tool-note">Leave the pattern empty to allow every call to that tool, whatever its input: a Bash rule with no pattern runs any
+				command, a Write rule any file write. Personal MCP tools and Huddle Mail always ask.</span>
+			{/snippet}
+			{#snippet children(described)}
+				<input id="rule-pattern" type="text" bind:value={pattern} placeholder="domain:www.amazon.com.au" autocomplete="off" spellcheck="false" aria-describedby={described} />
+			{/snippet}
+		</SettingsField>
+	</SettingsForm>
 	{#if notice}
 		<p class="notice" role="status">{notice}</p>
 	{/if}
 
 	{#if loading}
 		<p role="status">Loading rules…</p>
-	{:else if listError}
-		<p class="error" role="alert">{listError}</p>
-	{:else if rules.length === 0}
-		<p class="empty">No rules yet.</p>
 	{:else}
-		<ul class="list" aria-label="Always allow rules">
-			{#each rules as r (r.id)}
-				<li class="rule">
-					<div class="rule-main" class:off={r.switched_off}>
-						<code class="rule-text">{r.rule}</code>
-						{#if tier === 'project' && r.tier !== 'project'}<span class="meta tier" data-testid="rule-tier">From {r.tier === 'organization' ? 'the organization' : 'the install'}</span>{/if}
-						{#if r.switched_off}<span class="meta off-label" data-testid="rule-off">Switched off for this project</span>{/if}
-						{#if r.rule_content === ''}<span class="meta every">every call</span>{/if}
-						<span class="meta" title={userDirectory.title(r.created_by)}>Added by {userDirectory.label(r.created_by)}, {when(r.created_at)}</span>
-					</div>
-					{#if tier === 'project' && r.tier !== 'project'}
-						<label class="check">
-							<input type="checkbox" aria-label="Use {r.rule} in this project" checked={!r.switched_off} disabled={switching === r.id} onchange={(e) => useInProject(r, e.currentTarget.checked, e.currentTarget)} />
-							<span aria-hidden="true">Use in this project</span>
-						</label>
-					{:else}
-						<button type="button" class="button danger" onclick={() => (toDelete = r)} disabled={busy}>Delete</button>
-					{/if}
-				</li>
-			{/each}
-		</ul>
+		<SettingsTable label="Always allow rules" items={rules} key={(r) => r.id} empty="No rules yet." error={listError} {actionError}>
+			{#snippet row(r)}
+				<div class="rule-main" class:off={r.switched_off}>
+					<code class="rule-text">{r.rule}</code>
+					{#if tier === 'project' && r.tier !== 'project'}<span class="meta tier" data-testid="rule-tier">From {r.tier === 'organization' ? 'the organization' : 'the install'}</span>{/if}
+					{#if r.switched_off}<span class="meta off-label" data-testid="rule-off">Switched off for this project</span>{/if}
+					{#if r.rule_content === ''}<span class="meta every">every call</span>{/if}
+					<span class="meta" title={userDirectory.title(r.created_by)}>Added by {userDirectory.label(r.created_by)}, {when(r.created_at)}</span>
+				</div>
+			{/snippet}
+			{#snippet actions(r)}
+				{#if tier === 'project' && r.tier !== 'project'}
+					<label class="check">
+						<input type="checkbox" aria-label="Use {r.rule} in this project" checked={!r.switched_off} disabled={switching === r.id} onchange={(e) => useInProject(r, e.currentTarget.checked, e.currentTarget)} />
+						<span aria-hidden="true">Use in this project</span>
+					</label>
+				{:else}
+					<SettingsAction variant="danger" glyph="remove" label="Delete" disabled={busy} onclick={() => (toDelete = r)} />
+				{/if}
+			{/snippet}
+		</SettingsTable>
 	{/if}
 
 	{#if toDelete}
@@ -268,26 +262,14 @@
 <style>
 	.rules {
 		display: grid;
-		gap: var(--space-s, 0.5rem);
-		margin-top: var(--space-l, 1.5rem);
+		gap: var(--space-s);
+		margin-top: var(--space-l);
 		min-width: 0;
 	}
 
-	.lede,
-	.hint,
-	.empty {
+	.lede {
 		margin: 0;
 		color: var(--ink-dim);
-	}
-
-	.hint {
-		margin: 0;
-		font-size: 0.9rem;
-	}
-
-	.error {
-		margin: 0;
-		color: var(--tone-red);
 	}
 
 	.notice {
@@ -295,46 +277,13 @@
 		color: var(--tone-amber);
 	}
 
-	.add {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: flex-end;
-		gap: var(--space-s, 0.5rem);
-	}
-
-	.add label {
-		display: grid;
-		gap: 0.15rem;
-		font-weight: var(--font-semibold);
-	}
-
-	.add input {
-		font: inherit;
-		color: var(--ink);
-		min-width: 0;
-	}
-
-	.list {
-		list-style: none;
-		margin: 0;
-		padding: 0;
-		display: grid;
-		gap: var(--space-xs, 0.25rem);
-	}
-
-	.rule {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: var(--space-s, 0.5rem);
-		flex-wrap: wrap;
-		min-width: 0;
-	}
-
 	.rule-main {
-		display: grid;
-		gap: 0.15rem;
+		display: flex;
+		flex-wrap: wrap;
+		align-items: baseline;
+		gap: 0 var(--space-s);
 		min-width: 0;
+		flex: 1 1 12rem;
 	}
 
 	.rule-text {
@@ -353,11 +302,7 @@
 	.check {
 		display: inline-flex;
 		align-items: center;
-		gap: 0.4rem;
-	}
-
-	.meta {
-		color: var(--ink-dim);
-		font-size: 0.85rem;
+		gap: var(--space-xs);
+		min-height: var(--control-h);
 	}
 </style>
