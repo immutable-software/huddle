@@ -137,11 +137,45 @@ func TestBindShellUser(t *testing.T) {
 	if !bound(t, e, subShellTarget, ShellUserRole, projA1) {
 		t.Error("the delegated binding was not written in the project's domain")
 	}
-	// Removing still needs RoleBindings: Delete: delegation is for granting.
-	if removed, err := Unbind(e, subShellUser, f.inA1, subShellTarget, ShellUserRole); removed || !errors.Is(err, ErrNotPermitted) {
-		t.Errorf("a Shell User's Unbind = %v, %v; want ErrNotPermitted", removed, err)
+	// Removing is delegated the same way, in a project only.
+	if removed, err := Unbind(e, subShellContr, f.inA1, subShellTarget, ShellUserRole); removed || !errors.Is(err, ErrNotPermitted) {
+		t.Errorf("a Contributor's Unbind = %v, %v; want ErrNotPermitted", removed, err)
 	}
-	if removed, err := Unbind(e, subOrgAdminA, f.inA1, subShellTarget, ShellUserRole); err != nil || !removed {
-		t.Errorf("an Organization Admin's Unbind = %v, %v", removed, err)
+	if removed, err := Unbind(e, subShellOther, f.inA1, subShellTarget, ShellUserRole); removed || !errors.Is(err, ErrNotPermitted) {
+		t.Errorf("a Shell User of A2's Unbind in A1 = %v, %v; want ErrNotPermitted", removed, err)
+	}
+	if removed, err := Unbind(e, subShellUser, f.inA1, subShellTarget, ShellUserRole); err != nil || !removed {
+		t.Errorf("a Shell User's Unbind = %v, %v; want removed", removed, err)
+	}
+	if bound(t, e, subShellTarget, ShellUserRole, projA1) {
+		t.Error("the binding is still there")
+	}
+}
+
+// TestUnbindShellUserIsNarrow: the delegation removes only a Shell User
+// binding in a project. Another role still needs RoleBindings: Delete, and a
+// Project Manager's inherited shell is not a binding, so nothing is removed.
+func TestUnbindShellUserIsNarrow(t *testing.T) {
+	t.Parallel()
+	e, f := shellFixture(t)
+	if _, err := e.AddGroupingPolicy(subShellTarget, "Contributor", projA1); err != nil {
+		t.Fatal(err)
+	}
+	if removed, err := Unbind(e, subShellUser, f.inA1, subShellTarget, "Contributor"); removed || !errors.Is(err, ErrNotPermitted) {
+		t.Errorf("a Shell User removed a Contributor: %v, %v", removed, err)
+	}
+	// The Project Manager has no Shell User binding to remove.
+	if removed, err := Unbind(e, subShellUser, f.inA1, subShellPM, ShellUserRole); removed || err != nil {
+		t.Errorf("Unbind of an inherited shell = %v, %v; want false, nil", removed, err)
+	}
+	if !bound(t, e, subShellPM, "Project Manager", projA1) {
+		t.Error("the Project Manager binding was touched")
+	}
+	// An organization-level Shell User binding still needs RoleBindings: Delete.
+	if _, err := e.AddGroupingPolicy(subShellTarget, ShellUserRole, f.orgA); err != nil {
+		t.Fatal(err)
+	}
+	if removed, err := Unbind(e, subShellUser, f.onlyA, subShellTarget, ShellUserRole); removed || !errors.Is(err, ErrNotPermitted) {
+		t.Errorf("a project Shell User removed an organization binding: %v, %v", removed, err)
 	}
 }

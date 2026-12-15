@@ -78,6 +78,19 @@ type tokenRoute struct {
 	// grant (Token.Allows); it is not checked in a domain, because the
 	// scope test already settled where the token applies.
 	needs *Permission
+	// deferDenied lets a signed-in caller who lacks the route's permission
+	// through to the handler, marked (DeniedAtGuard), which then decides on
+	// the request body. Only deferredBindingRoutes set it.
+	deferDenied bool
+}
+
+// deferredBindingRoutes are the bindings routes whose guard permission
+// (RoleBindings: Create / Delete) a delegated Shell User need not hold
+// (IMM-3402): the handler lets a holder of SessionShell: Open bind or unbind
+// Shell User in a project, and nothing else. Keyed "METHOD pattern".
+var deferredBindingRoutes = map[string]bool{
+	"POST " + OrganizationBindingsPath:   true,
+	"DELETE " + OrganizationBindingsPath: true,
 }
 
 // signedInOrTokenRoutes are the Authenticated routes a token may also call
