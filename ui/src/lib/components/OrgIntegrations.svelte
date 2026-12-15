@@ -194,7 +194,9 @@
 	/** An App-install kind (GitHub) is bound only by the provider's own callback, so it is "installed on the provider" once a server-set field has a value. */
 	const needsOperator = (k: IntegrationKind) => !!k.global && !k.global.valid;
 	const notBound = (k: IntegrationKind, cur: OrgIntegration | undefined) =>
-		k.auth_model === 'app_install' &&
+		// An app installed on the provider (GitHub) or one OAuth grant for the organization (Linear, `org_oauth`):
+		// both are connected on the provider's own site, so both show the Connect button until a server-set field is filled.
+		(k.auth_model === 'app_install' || k.auth_model === 'org_oauth') &&
 		!orgFields(k).some((f) => f.serverSet && cur?.config?.[f.name] !== undefined && cur?.config?.[f.name] !== null && cur?.config?.[f.name] !== '');
 	const labelOf = (kind: string) => kinds.find((k) => k.kind === kind)?.name ?? kind;
 </script>
