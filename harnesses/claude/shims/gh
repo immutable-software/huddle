@@ -1,0 +1,175 @@
+#!/bin/sh
+# huddle-gh-wrapper (IMM-3421, epic IMM-3413): the agent's `gh`.
+#
+# gh reads one token (GH_TOKEN) and never asks git. A session whose linked
+# repositories are on several GitHub accounts holds one installation token
+# per account, and the harness stores each in its clone's own git config
+# (repoClone.ts, IMM-3420). The harness puts this file's folder first on the
+# agent's PATH; it picks the token of the repository a command targets and
+# execs the real gh with GH_TOKEN set to it:
+#
+#   1. the target repository: `-R`/`--repo` (`-R o/r`, `-Ro/r`, `--repo o/r`,
+#      `--repo=o/r`, also `github.com/o/r` and URLs), else a
+#      `repos/<owner>/<repo>` path in `gh api`, else GH_REPO, else the
+#      `origin` remote of the repository the current directory is in (any
+#      subdirectory; https, ssh:// and scp-style git@ remotes);
+#   2. the clone to ask: the current directory's repository when its origin
+#      is the target, else the folder under /repos (HUDDLE_REPOS_ROOT) whose
+#      origin is the target. The credential helper is repo-local, so git must
+#      run in a clone of the target to see it;
+#   3. `git credential fill` (protocol=https, host=github.com,
+#      path=<owner>/<repo>.git) there, with prompts off.
+#
+# When no repository is named and the current directory is not in one (gh
+# search, gh api graphql, gh auth status), or the target has no clone with a
+# credential, GH_TOKEN is left as the launch set it: the default account's
+# token, which session.md names. The token is never printed: it reaches only
+# the exec'd gh's environment. The real gh is the first `gh` on PATH that is
+# not a copy of this wrapper (HUDDLE_GH_WRAPPERS lists the ones already
+# passed through, so two copies on PATH cannot exec each other forever); it
+# is exec'd by absolute path, so exit codes, stdin, stdout and stderr are its
+# own.
+
+set -f
+
+self=$(readlink -f "$0" 2>/dev/null) || self=$0
+seen="${HUDDLE_GH_WRAPPERS:+$HUDDLE_GH_WRAPPERS:}$self"
+
+real=
+old_ifs=$IFS
+IFS=:
+for d in $PATH; do
+  [ -n "$d" ] || continue
+  c="$d/gh"
+  [ -f "$c" ] && [ -x "$c" ] || continue
+  r=$(readlink -f "$c" 2>/dev/null) || r=$c
+  skip=
+  for s in $seen; do
+    [ "$r" = "$s" ] && skip=1
+  done
+  [ -n "$skip" ] && continue
+  real=$r
+  break
+done
+IFS=$old_ifs
+
+if [ -z "$real" ]; then
+  echo "gh: command not found (no gh on PATH besides the huddle wrapper)" >&2
+  exit 127
+fi
+
+lower() { printf '%s' "$1" | tr 'A-Z' 'a-z'; }
+
+# slug VALUE: prints owner/repo (lowercased) for a github.com repository named
+# by a -R value or a remote URL, or nothing.
+slug() {
+  v=$1
+  case $v in *://*) v=${v#*://} ;; esac
+  v=${v##*@}
+  v=${v%/}
+  v=${v%.git}
+  case $v in
+    *:*) v=$(printf '%s' "$v" | sed 's/:/\//') ;;
+  esac
+  old=$IFS
+  IFS=/
+  # shellcheck disable=SC2086
+  set -- $v
+  IFS=$old
+  case $# in
+    2) o=$1 n=$2 ;;
+    3) [ "$(lower "$1")" = github.com ] || return 0; o=$2 n=$3 ;;
+    *) return 0 ;;
+  esac
+  case $o in '' | *[!A-Za-z0-9-]*) return 0 ;; esac
+  case $n in '' | *[!A-Za-z0-9._-]*) return 0 ;; esac
+  lower "$o/$n"
+}
+
+# The repository the command names.
+named=
+expect=
+first=1
+api=
+for a in "$@"; do
+  if [ -n "$first" ]; then
+    first=
+    [ "$a" = api ] && api=1
+  fi
+  if [ -n "$expect" ]; then
+    named=$a
+    expect=
+    continue
+  fi
+  case $a in
+    --) break ;;
+    -R | --repo) expect=1 ;;
+    --repo=*) named=${a#--repo=} ;;
+    -R*) named=${a#-R}; named=${named#=} ;;
+  esac
+done
+
+target=
+if [ -n "$named" ]; then
+  target=$(slug "$named")
+elif [ -n "$api" ]; then
+  for a in "$@"; do
+    case $a in
+      repos/*/* | /repos/*/*)
+        p=${a#/}
+        p=${p#repos/}
+        o=${p%%/*}
+        p=${p#*/}
+        n=${p%%[/?#]*}
+        target=$(slug "$o/$n")
+        [ -n "$target" ] && break
+        ;;
+    esac
+  done
+fi
+if [ -z "$target" ] && [ -z "$named" ] && [ -n "$GH_REPO" ]; then
+  target=$(slug "$GH_REPO")
+fi
+here=
+if url=$(git remote get-url origin 2>/dev/null); then
+  here=$(slug "$url")
+fi
+if [ -z "$target" ] && [ -z "$named" ]; then
+  target=$here
+fi
+
+# The clone whose credential answers for the target.
+dir=
+if [ -n "$target" ]; then
+  if [ "$here" = "$target" ]; then
+    dir=.
+  else
+    root=${HUDDLE_REPOS_ROOT:-/repos}
+    set +f
+    for d in "$root"/*; do
+      set -f
+      [ -e "$d/.git" ] || continue
+      url=$(git -C "$d" remote get-url origin 2>/dev/null) || continue
+      if [ "$(slug "$url")" = "$target" ]; then
+        dir=$d
+        break
+      fi
+    done
+    set -f
+  fi
+fi
+
+if [ -n "$dir" ]; then
+  tok=$(printf 'protocol=https\nhost=github.com\npath=%s.git\n\n' "$target" |
+    GIT_TERMINAL_PROMPT=0 GIT_ASKPASS= SSH_ASKPASS= git -C "$dir" -c core.askPass= credential fill 2>/dev/null |
+    sed -n 's/^password=//p' | head -n 1)
+  if [ -n "$tok" ]; then
+    GH_TOKEN=$tok
+    export GH_TOKEN
+  fi
+  tok=
+fi
+
+HUDDLE_GH_WRAPPERS=$seen
+export HUDDLE_GH_WRAPPERS
+exec "$real" "$@"

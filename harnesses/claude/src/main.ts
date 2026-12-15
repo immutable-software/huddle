@@ -18,6 +18,7 @@ import { bundledCli, MODE_ENV, runLoginMode } from './loginMain.js';
 import { claudeConfigDir, loadSkills, SKILLS_ENV, SkillBroker, skillsLoadedMessage } from './skills.js';
 import { applyFilesUmask } from './umask.js';
 import { sdkEnv, startAccountScrub } from './subscription.js';
+import { shimDir, withGhWrapper } from './ghWrapper.js';
 import { ProxyTokenBroker, startForwarder, takeProxyConfig, withForwarder } from './egressProxy.js';
 import { Mapper } from './mapper.js';
 import { ALLOWED_TOOLS_ENV, answerFromWire, decisionFromWire, HOOK_NAMES, Runner } from './runner.js';
@@ -192,7 +193,7 @@ async function main(): Promise<number> {
   const forwarder = proxyCfg ? await startForwarder(proxyCfg, { onError: report, refresh: () => proxyTokens.fetch() }) : undefined;
   const runner = new Runner(
     mapper,
-    runnerOptions(config, { env: forwarder ? withForwarder(sdkEnv(), forwarder.port, forwarder.secret) : sdkEnv(), onError: report, session, dispatch, agents, mcp, skillsPlugin: () => skillsPluginDir, goal }),
+    runnerOptions(config, { env: withGhWrapper(forwarder ? withForwarder(sdkEnv(), forwarder.port, forwarder.secret) : sdkEnv(), shimDir(import.meta.url)), onError: report, session, dispatch, agents, mcp, skillsPlugin: () => skillsPluginDir, goal }),
     branchWatcher.tap((ev) => hubSend(ev)),
   );
   const onPrompt = promptHandler(runner);

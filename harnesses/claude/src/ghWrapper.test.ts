@@ -1,0 +1,155 @@
+import { spawnSync, execFileSync } from 'node:child_process';
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { delimiter, join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { repoGit, storeCredential } from './repoClone.js';
+import { shimDir, withGhWrapper } from './ghWrapper.js';
+
+// IMM-3421. The wrapper is run for real (sh, git) against temp clones whose
+// credentials repoClone's own storeCredential wrote, ahead of a fake gh that
+// prints the GH_TOKEN it received. The tokens are markers, not real tokens.
+const SHIMS = shimDir(import.meta.url);
+const TOK_A = 'marker-token-account-a';
+const TOK_B = 'marker-token-account-b';
+const TOK_DEFAULT = 'marker-token-default';
+
+function git(cwd: string, ...args: string[]): string {
+  return execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
+}
+
+let root: string;
+let repos: string;
+let fakeBin: string;
+let outside: string;
+
+/** A clone at repos/<folder> with the given origin and (when token is set) the credential the harness stores. */
+async function clone(folder: string, origin: string, token?: string): Promise<string> {
+  const dir = join(repos, folder);
+  mkdirSync(dir, { recursive: true });
+  git(dir, 'init', '-q');
+  git(dir, 'remote', 'add', 'origin', origin);
+  if (token) await storeCredential(dir, token, repoGit);
+  return dir;
+}
+
+beforeEach(async () => {
+  root = realpathSync(mkdtempSync(join(tmpdir(), 'ghw-')));
+  repos = join(root, 'repos');
+  fakeBin = join(root, 'bin');
+  outside = join(root, 'elsewhere');
+  mkdirSync(repos);
+  mkdirSync(outside);
+  mkdirSync(fakeBin);
+  // The fake gh: prints the token it got and its arguments, reads stdin when asked, exits as told.
+  writeFileSync(
+    join(fakeBin, 'gh'),
+    '#!/bin/sh\necho "token=$GH_TOKEN"\necho "args=$*"\n[ -n "$FAKE_GH_STDIN" ] && cat\necho "to stderr" >&2\nexit "${FAKE_GH_EXIT:-0}"\n',
+  );
+  chmodSync(join(fakeBin, 'gh'), 0o755);
+  await clone('a', 'https://github.com/acct-a/a.git', TOK_A);
+  await clone('x', 'git@github.com:Acct-B/x.git', TOK_B);
+  await clone('plain', 'https://github.com/acct-c/plain.git');
+});
+afterEach(() => {
+  rmSync(root, { recursive: true, force: true });
+});
+
+function gh(cwd: string, args: string[], extra: Record<string, string> = {}, input?: string) {
+  const env: Record<string, string | undefined> = {
+    PATH: [SHIMS, fakeBin, process.env['PATH'] ?? ''].join(delimiter),
+    HOME: root,
+    GIT_CONFIG_NOSYSTEM: '1',
+    GH_TOKEN: TOK_DEFAULT,
+    HUDDLE_REPOS_ROOT: repos,
+    ...extra,
+  };
+  const r = spawnSync(join(SHIMS, 'gh'), args, { cwd, env: env as NodeJS.ProcessEnv, encoding: 'utf8', input });
+  const token = /^token=(.*)$/m.exec(r.stdout)?.[1];
+  return { ...r, token };
+}
+
+describe('the gh wrapper', () => {
+  it('uses the token of the repository the current directory is in, from any subdirectory', () => {
+    expect(gh(join(repos, 'a'), ['pr', 'list']).token).toBe(TOK_A);
+    mkdirSync(join(repos, 'x', 'deep', 'er'), { recursive: true });
+    expect(gh(join(repos, 'x', 'deep', 'er'), ['pr', 'list']).token).toBe(TOK_B);
+  });
+
+  it('uses the token of the repository -R or --repo names, in every form', () => {
+    for (const args of [
+      ['pr', 'list', '-R', 'acct-b/x'],
+      ['pr', 'list', '-Racct-b/x'],
+      ['pr', 'list', '--repo', 'ACCT-B/x'],
+      ['pr', 'list', '--repo=acct-b/x'],
+      ['pr', 'list', '-R', 'github.com/acct-b/x'],
+      ['pr', 'list', '-R', 'https://github.com/acct-b/x.git'],
+    ]) {
+      expect(gh(join(repos, 'a'), args).token, args.join(' ')).toBe(TOK_B);
+      expect(gh(outside, args).token, args.join(' ')).toBe(TOK_B);
+    }
+  });
+
+  it('uses the token of a repos/<owner>/<repo> path in gh api', () => {
+    expect(gh(join(repos, 'a'), ['api', 'repos/acct-b/x/pulls']).token).toBe(TOK_B);
+    expect(gh(outside, ['api', '-X', 'GET', '/repos/acct-b/x/pulls?state=open']).token).toBe(TOK_B);
+    // A placeholder path is filled by gh from the current repository.
+    expect(gh(join(repos, 'a'), ['api', 'repos/{owner}/{repo}/pulls']).token).toBe(TOK_A);
+  });
+
+  it('honours GH_REPO when no -R is given', () => {
+    expect(gh(outside, ['issue', 'list'], { GH_REPO: 'acct-a/a' }).token).toBe(TOK_A);
+  });
+
+  it('uses the default token outside any repository and for commands naming none', () => {
+    expect(gh(outside, ['search', 'repos', 'x']).token).toBe(TOK_DEFAULT);
+    expect(gh(outside, ['api', 'graphql', '-f', 'query={viewer{login}}']).token).toBe(TOK_DEFAULT);
+    expect(gh(outside, ['auth', 'status']).token).toBe(TOK_DEFAULT);
+  });
+
+  it('falls back to the default for an unknown repository, one with no credential, or a -R it cannot read', () => {
+    expect(gh(join(repos, 'a'), ['pr', 'list', '-R', 'nobody/nothing']).token).toBe(TOK_DEFAULT);
+    expect(gh(join(repos, 'plain'), ['pr', 'list']).token).toBe(TOK_DEFAULT);
+    expect(gh(join(repos, 'a'), ['pr', 'list', '-R', 'ghe.example.com/acct-b/x']).token).toBe(TOK_DEFAULT);
+  });
+
+  it('passes exit codes, arguments, stdin and stderr through and never prints the token itself', () => {
+    const r = gh(join(repos, 'a'), ['api', '--input', '-', 'repos/acct-a/a/issues'], { FAKE_GH_EXIT: '3', FAKE_GH_STDIN: '1' }, 'body from stdin\n');
+    expect(r.status).toBe(3);
+    expect(r.stdout).toContain('args=api --input - repos/acct-a/a/issues');
+    expect(r.stdout).toContain('body from stdin');
+    expect(r.stderr).toBe('to stderr\n');
+    expect(gh(outside, ['x'], { FAKE_GH_EXIT: '0' }).status).toBe(0);
+  });
+
+  it('never execs itself: with only wrappers on PATH it says gh is missing', () => {
+    const copy = join(root, 'copy');
+    mkdirSync(copy);
+    writeFileSync(join(copy, 'gh'), execFileSync('cat', [join(SHIMS, 'gh')]));
+    chmodSync(join(copy, 'gh'), 0o755);
+    // Only the tools the wrapper uses, so a gh installed on this machine is not found.
+    const tools = join(root, 'tools');
+    mkdirSync(tools);
+    for (const t of ['readlink', 'tr', 'sed', 'head', 'git']) symlinkSync(execFileSync('sh', ['-c', `command -v ${t}`], { encoding: 'utf8' }).trim(), join(tools, t));
+    const r = spawnSync(join(SHIMS, 'gh'), ['pr', 'list'], {
+      cwd: outside,
+      env: { PATH: [SHIMS, copy, SHIMS, tools].join(delimiter), HOME: root },
+      encoding: 'utf8',
+      timeout: 10_000,
+    });
+    expect(r.status).toBe(127);
+    expect(r.stderr).toContain('command not found');
+  });
+});
+
+describe('withGhWrapper', () => {
+  it('puts the shims folder first on PATH once', () => {
+    const env = withGhWrapper({ PATH: `/usr/local/bin${delimiter}${SHIMS}${delimiter}/usr/bin`, X: 'y' }, SHIMS);
+    expect(env['PATH']).toBe([SHIMS, '/usr/local/bin', '/usr/bin'].join(delimiter));
+    expect(env['X']).toBe('y');
+  });
+
+  it('leaves PATH alone when the folder has no gh', () => {
+    expect(withGhWrapper({ PATH: '/usr/bin' }, join(tmpdir(), 'no-such-shims'))).toEqual({ PATH: '/usr/bin' });
+  });
+});
