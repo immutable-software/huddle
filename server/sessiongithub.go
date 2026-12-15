@@ -166,6 +166,7 @@ func (g gitHubLaunch) apply(env map[string]string) (names []string, values [][]b
 type githubSessionQueries interface {
 	GetOrganizationIntegration(ctx context.Context, arg sqlc.GetOrganizationIntegrationParams) (sqlc.OrganizationIntegration, error)
 	ListGitHubSessionRepositories(ctx context.Context, projectID pgtype.UUID) ([]sqlc.ListGitHubSessionRepositoriesRow, error)
+	githubInstallationReader
 }
 
 // GitHubSessionAccess mints a launch's token. Build it with
@@ -233,6 +234,9 @@ func (a *GitHubSessionAccess) access(ctx context.Context, project sqlc.Project) 
 		if err := json.Unmarshal(row.Config, &cfg); err != nil {
 			return launch, a.failed(ctx, project, "read the stored GitHub config", err)
 		}
+	}
+	if err := withFirstGitHubInstallation(ctx, a.q, project.OrganizationID, cfg); err != nil {
+		return launch, a.failed(ctx, project, "read the GitHub installation", err)
 	}
 	mctx, cancel := context.WithTimeout(ctx, linkerTimeout)
 	defer cancel()

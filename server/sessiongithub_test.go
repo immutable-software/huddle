@@ -112,6 +112,12 @@ func (q *fakeSessionQueries) ListGitHubSessionRepositories(context.Context, pgty
 	return q.links, q.linksErr
 }
 
+func (q *fakeSessionQueries) FirstOrganizationGitHubInstallation(context.Context, pgtype.UUID) (sqlc.OrganizationGithubInstallation, error) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return installationInConfig(q.row)
+}
+
 func installedRow(suspended bool) *sqlc.OrganizationIntegration {
 	return &sqlc.OrganizationIntegration{Enabled: true, Config: []byte(fmt.Sprintf(`{"installation_id":777,"account_login":"acme","suspended":%v}`, suspended))}
 }
@@ -350,8 +356,11 @@ func TestGitHubSessionAccessOverPostgres(t *testing.T) {
 	pa, pa2, pb := mk("gsa-pa", orgA), mk("gsa-pa2", orgA), mk("gsa-pb", orgB)
 	integ := func(org pgtype.UUID, inst int) string {
 		var id string
-		if err := pool.QueryRow(ctx, `INSERT INTO organization_integrations (id, organization_id, kind, config, updated_by) VALUES (gen_random_uuid(), $1, 'github', $2::jsonb, 'x') RETURNING id::text`,
-			org, fmt.Sprintf(`{"installation_id":%d,"account_login":"acme"}`, inst)).Scan(&id); err != nil {
+		if err := pool.QueryRow(ctx, `INSERT INTO organization_integrations (id, organization_id, kind, config, updated_by) VALUES (gen_random_uuid(), $1, 'github', '{}'::jsonb, 'x') RETURNING id::text`,
+			org).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := pool.Exec(ctx, `INSERT INTO organization_github_installations (id, organization_id, installation_id, account_login, created_by) VALUES (gen_random_uuid(), $1, $2, 'acme', 'x')`, org, inst); err != nil {
 			t.Fatal(err)
 		}
 		return id

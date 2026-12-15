@@ -117,7 +117,7 @@ func (q *Queries) GetProjectIntegrationLink(ctx context.Context, arg GetProjectI
 const insertProjectIntegrationLink = `-- name: InsertProjectIntegrationLink :one
 INSERT INTO project_integration_links (id, project_id, integration_id, resource_kind, resource_id, resource_label, created_by, resource_external_id)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-RETURNING id, project_id, integration_id, resource_kind, resource_id, resource_label, created_by, created_at, resource_external_id
+RETURNING id, project_id, integration_id, resource_kind, resource_id, resource_label, created_by, created_at, resource_external_id, github_installation
 `
 
 type InsertProjectIntegrationLinkParams struct {
@@ -154,6 +154,7 @@ func (q *Queries) InsertProjectIntegrationLink(ctx context.Context, arg InsertPr
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.ResourceExternalID,
+		&i.GithubInstallation,
 	)
 	return i, err
 }

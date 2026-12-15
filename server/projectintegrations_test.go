@@ -126,6 +126,14 @@ func (m *memLinkStore) GetOrganizationIntegration(_ context.Context, a sqlc.GetO
 	return r, nil
 }
 
+func (m *memLinkStore) FirstOrganizationGitHubInstallation(_ context.Context, org pgtype.UUID) (sqlc.OrganizationGithubInstallation, error) {
+	r, ok := m.integs[integKey(org, "github")]
+	if !ok {
+		return sqlc.OrganizationGithubInstallation{}, pgx.ErrNoRows
+	}
+	return installationInConfig(&r)
+}
+
 func (m *memLinkStore) kindOf(id pgtype.UUID) string {
 	for _, r := range m.integs {
 		if r.ID == id {

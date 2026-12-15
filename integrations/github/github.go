@@ -1,9 +1,13 @@
 // Package github is the GitHub integration (IMM-2980, ADR 0004 section 8): the
 // Huddle GitHub App. The deployment holds the App itself (global level: its
-// id, slug, private key and webhook secret); an organization holds only the
-// installation that binds the App to a GitHub account (org level). The
-// installation id and account login are server-set: only the install callback
-// (IMM-2981) writes them, never a request.
+// id, slug, private key and webhook secret); an organization holds the
+// installations that bind the App to GitHub accounts, several if it likes,
+// and several organizations may hold one (IMM-3416). The installations are
+// server-set rows of their own (organization_github_installations): only the
+// install callback (IMM-2981) adds one, and GitHub's installation webhook
+// flags or removes it, never a request. The org config's installation fields
+// are readOnly and show the organization's first installation until each
+// link resolves its own (IMM-3419, IMM-3420).
 package github
 
 import (
@@ -44,12 +48,15 @@ const globalSchema = `{
  }
 }`
 
+// orgSchema's properties are all readOnly: the server fills them from the
+// organization's first installation when it reads the row (none is stored in
+// the row since IMM-3416).
 const orgSchema = `{
  "type": "object",
  "additionalProperties": false,
  "properties": {
-  "installation_id": {"type": "integer", "title": "Installation ID", "minimum": 1, "readOnly": true},
-  "account_login": {"type": "string", "title": "GitHub account", "maxLength": 100, "readOnly": true},
+  "installation_id": {"type": "integer", "title": "Installation ID (first installation)", "minimum": 1, "readOnly": true},
+  "account_login": {"type": "string", "title": "GitHub account (first installation)", "maxLength": 100, "readOnly": true},
   "account_type": {"type": "string", "title": "Account type", "enum": ["User", "Organization"], "readOnly": true},
   "suspended": {"type": "boolean", "title": "Installation suspended on GitHub", "readOnly": true}
  }

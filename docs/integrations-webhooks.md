@@ -16,14 +16,22 @@ this order:
 2. `EventReceiver.Verify` checks the signature with no organization looked up.
    GitHub's webhook secret is install-level, so the receiver holds it and the
    core passes an empty `Config`. A bad or missing signature is 401.
-3. A verified event is routed by the installation id (GitHub) or team id
-   (Slack) it carries, through the partial unique indexes of migration 000086.
-   An id nobody bound, or a disabled integration, is the same 401 with the same
-   body as a bad signature, so the route does not say which installations
-   exist.
-4. The delivery is claimed in `integration_event_seen (kind, organization_id,
+3. A verified event is routed by the installation id (GitHub), team id
+   (Slack) or workspace id (Linear) it carries. A Slack team or Linear
+   workspace belongs to at most one organization (the partial unique indexes
+   of migrations 000086 and 000139). A GitHub installation belongs to every
+   organization that holds it with GitHub enabled
+   (`organization_github_installations`, migration 000141, IMM-3416), so one
+   delivery may route to several organizations. An id nobody bound, or a
+   disabled integration, is the same 401 with the same body as a bad
+   signature, so the route does not say which installations exist.
+4. The delivery is claimed, handled and completed once for each organization
+   it routes to, in `integration_event_seen (kind, organization_id,
    delivery_key, claimed_at, done_at)`. The organization is in the key because
-   Slack Connect can send one event id to several workspaces of the same app.
+   one GitHub installation can serve several organizations, and Slack Connect
+   can send one event id to several workspaces of the same app. One
+   organization failing does not stop the others; the route then answers 500,
+   and the provider's redelivery skips the organizations already done.
    - A new key is claimed and handled; on success `done_at` is set.
    - A key that exists and is `done` is a replay: 200, no work.
    - A key that exists, is not done and was claimed less than
@@ -129,13 +137,16 @@ kind on the shared route above.
   `WithInstallations` in `cmd/huddle-go/wiring.go`. The `EventSink` stub
   discards; **IMM-2954** (PR state, see below) implements `RecordRepoEvent`, idempotent on
   `(Delivery, ProjectID)`, and installs it with `WithEventSink`.
-- **`installation` events.** `deleted` removes `installation_id`,
-  `account_login` and `suspended` from the org config (the integration stays
-  installed but routes nothing); `suspend` and `unsuspend` set and clear the
-  server-set `suspended` flag. Each is one transaction with an
-  `organization_audit_events` row (actor `github-webhook`, kind `integration`),
-  and matches the installation id as well as the org, so a late event about an
-  installation the org no longer holds does nothing. `server.GitHubInstallations`.
+- **`installation` events.** They reach every organization holding the
+  installation (IMM-3416). `deleted` removes that organization's row of
+  `organization_github_installations`, and with it the repository links made
+  through it (`project_integration_links.github_installation`, `ON DELETE
+  CASCADE`); the GitHub integration and the organization's other
+  installations stay. `suspend` and `unsuspend` set and clear the row's
+  `suspended` flag. Each is one transaction with an `organization_audit_events`
+  row (actor `github-webhook`, kind `integration`), and matches the
+  installation id as well as the org, so a late event about an installation
+  the org no longer holds does nothing. `server.GitHubInstallations`.
 
 - **Check fan-out cap.** One check payload yields at most 50 events (its first
   50 `pull_requests`); a longer list is truncated and logged without payload.

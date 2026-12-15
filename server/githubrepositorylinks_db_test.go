@@ -151,8 +151,10 @@ func TestGitHubRepositoryLinksOverPostgres(t *testing.T) {
 		inst int
 		acct string
 	}{{uuidString(orgA), 777, "acme"}, {uuidString(orgB), 888, "other"}} {
-		if _, err := pool.Exec(ctx, `INSERT INTO organization_integrations (id, organization_id, kind, config, updated_by) VALUES (gen_random_uuid(), $1, 'github', $2::jsonb, 'x')`,
-			c.org, fmt.Sprintf(`{"installation_id":%d,"account_login":%q}`, c.inst, c.acct)); err != nil {
+		if _, err := pool.Exec(ctx, `INSERT INTO organization_integrations (id, organization_id, kind, config, updated_by) VALUES (gen_random_uuid(), $1, 'github', '{}'::jsonb, 'x')`, c.org); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := pool.Exec(ctx, `INSERT INTO organization_github_installations (id, organization_id, installation_id, account_login, created_by) VALUES (gen_random_uuid(), $1, $2, $3, 'x')`, c.org, c.inst, c.acct); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -1,13 +1,17 @@
--- Inbound integration events (IMM-2997, ADR 0004 section 4). The routing
--- lookups name the kind as a literal so the planner can use the partial
--- unique indexes of migration 000086.
+-- Inbound integration events (IMM-2997, ADR 0004 section 4). The Slack and
+-- Linear routing lookups name the kind as a literal so the planner can use the
+-- partial unique indexes of migrations 000086 and 000139; GitHub routes through
+-- organization_github_installations (migration 000141).
 
--- name: GetGitHubIntegrationByInstallation :one
--- The enabled GitHub integration bound to an App installation id, compared
--- as text as the index expression does.
-SELECT id, organization_id
-FROM organization_integrations
-WHERE kind = 'github' AND config->>'installation_id' = sqlc.arg(installation_id)::text AND enabled;
+-- name: ListGitHubIntegrationsByInstallation :many
+-- Every organization that holds the App installation and has GitHub enabled
+-- (IMM-3416): one installation may serve several organizations, and a
+-- delivery is handled once for each.
+SELECT i.id, i.organization_id
+FROM organization_github_installations g
+JOIN organization_integrations i ON i.organization_id = g.organization_id AND i.kind = 'github'
+WHERE g.installation_id = sqlc.arg(installation_id) AND i.enabled
+ORDER BY i.organization_id;
 
 -- name: GetSlackIntegrationByTeam :one
 -- The enabled Slack integration bound to a Slack team id.

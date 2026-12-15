@@ -81,8 +81,9 @@ func TestOrganizationIntegrationsOverPostgres(t *testing.T) {
 	}
 
 	// The unique indexes the 409 maps: a second organization claiming a Slack
-	// team or GitHub installation already bound is a unique violation, and the
-	// handler's check recognizes it.
+	// team already bound is a unique violation, and the handler's check
+	// recognizes it. A GitHub installation is not unique to one organization
+	// (IMM-3416): its index is gone.
 	claim := func(org any, kind, cfg string) error {
 		id, _ := newUUID()
 		_, err := pool.Exec(ctx, `INSERT INTO organization_integrations (id, organization_id, kind, config, updated_by) VALUES ($1, $2, $3, $4::jsonb, 'u')`, id, org, kind, cfg)
@@ -91,8 +92,8 @@ func TestOrganizationIntegrationsOverPostgres(t *testing.T) {
 	if err := claim(orgA, "github", `{"installation_id":"42"}`); err != nil {
 		t.Fatal(err)
 	}
-	if err := claim(orgB, "github", `{"installation_id":"42"}`); !isUniqueViolation(err) {
-		t.Errorf("a second organization's installation 42 = %v, want a unique violation", err)
+	if err := claim(orgB, "github", `{"installation_id":"42"}`); err != nil {
+		t.Errorf("a second organization's github row naming 42 = %v, want it allowed", err)
 	}
 	if err := claim(orgA, "slack", `{"team_id":"T1"}`); !isUniqueViolation(err) { // orgA already holds slack: one row per kind
 		t.Errorf("a second slack row in one organization = %v, want a unique violation", err)

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/andrewmyhre/huddle/db/sqlc"
@@ -36,6 +37,10 @@ func (s emailRowsStore) ListOrganizationIntegrations(_ context.Context, org pgty
 
 func (s emailRowsStore) GetOrganizationIntegration(ctx context.Context, a sqlc.GetOrganizationIntegrationParams) (sqlc.OrganizationIntegration, error) {
 	return s.m.GetOrganizationIntegration(ctx, a)
+}
+
+func (s emailRowsStore) FirstOrganizationGitHubInstallation(context.Context, pgtype.UUID) (sqlc.OrganizationGithubInstallation, error) {
+	return sqlc.OrganizationGithubInstallation{}, pgx.ErrNoRows
 }
 
 func (s emailRowsStore) inTx(context.Context, func(organizationIntegrationTx) error) error {

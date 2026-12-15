@@ -50,14 +50,20 @@ import (
 // use. An answer says only which secret properties are stored (secrets_set). A PUT
 // that leaves a secret out keeps the stored one.
 //
-// A field marked ServerSet (and the GitHub installation id and Slack team id,
+// A field marked ServerSet (and the Slack team id and Linear workspace id,
 // whatever an integration declares) is never taken from a request: the
 // binding to a GitHub installation happens only through GitHub's own setup
 // callback (ADR 0004 G1), so there is no route where an admin types an id as
-// proof of ownership. A save keeps whatever the server stored there.
+// proof of ownership. A save keeps whatever the server stored there. GitHub's
+// installations are not in the row at all (IMM-3416): an organization may
+// hold several, in organization_github_installations, and the GitHub row's
+// config shows its first one (withFirstGitHubInstallation) until the
+// installation list (IMM-3418) replaces that. Removing the GitHub row removes
+// the organization's installations.
 //
-// A GitHub installation or Slack team another organization already holds is
-// 409, from the unique indexes of migration 000086. Each save and removal
+// A Slack team or Linear workspace another organization already holds is 409,
+// from the unique indexes of migrations 000086 and 000139; a GitHub
+// installation may be held by several organizations. Each save and removal
 // writes an organization_audit_events row (kind integration, action set or
 // delete, the integration kind as subject), in the same transaction.
 
@@ -77,7 +83,10 @@ const (
 
 // reservedServerSet are the config fields that bind a row to a provider
 // account for inbound routing. They are server-set for their kind whatever the
-// integration declares.
+// integration declares. GitHub's installations no longer live in its row
+// (IMM-3416: they are rows of organization_github_installations, which only
+// the setup callback and the installation webhook write), but installation_id
+// stays reserved so a request can never type one into the config either.
 var reservedServerSet = map[string]map[string]bool{
 	integrations.KindGitHub: {"installation_id": true},
 	integrations.KindSlack:  {"team_id": true},
@@ -107,6 +116,7 @@ func integrationAAD(id pgtype.UUID, column string) []byte {
 type organizationIntegrationStore interface {
 	ListOrganizationIntegrations(ctx context.Context, organizationID pgtype.UUID) ([]sqlc.OrganizationIntegration, error)
 	GetOrganizationIntegration(ctx context.Context, arg sqlc.GetOrganizationIntegrationParams) (sqlc.OrganizationIntegration, error)
+	githubInstallationReader
 	// inTx runs fn in one transaction, committed only when fn returns nil.
 	inTx(ctx context.Context, fn func(organizationIntegrationTx) error) error
 }
@@ -118,6 +128,8 @@ type organizationIntegrationTx interface {
 	DeleteOrganizationIntegration(ctx context.Context, arg sqlc.DeleteOrganizationIntegrationParams) (int64, error)
 	InsertOrganizationAuditEvent(ctx context.Context, arg sqlc.InsertOrganizationAuditEventParams) error
 	ListProjectConfigsOfIntegration(ctx context.Context, integrationID pgtype.UUID) ([]sqlc.ListProjectConfigsOfIntegrationRow, error)
+	DeleteOrganizationGitHubInstallations(ctx context.Context, organizationID pgtype.UUID) error
+	githubInstallationReader
 }
 
 type pgOrganizationIntegrationStore struct {
@@ -223,10 +235,17 @@ func (a *OrganizationIntegrationsAPI) internal(ctx context.Context, what string,
 	return huma.Error500InternalServerError("the organization integration store failed; try again")
 }
 
-func (a *OrganizationIntegrationsAPI) answer(r sqlc.OrganizationIntegration) (OrganizationIntegration, error) {
+// answer is the row as read. The GitHub row shows the organization's first
+// installation in its config (withFirstGitHubInstallation), read through q.
+func (a *OrganizationIntegrationsAPI) answer(ctx context.Context, q githubInstallationReader, r sqlc.OrganizationIntegration) (OrganizationIntegration, error) {
 	cfg := map[string]any{}
 	if len(r.Config) > 0 {
 		if err := json.Unmarshal(r.Config, &cfg); err != nil {
+			return OrganizationIntegration{}, err
+		}
+	}
+	if r.Kind == integrations.KindGitHub {
+		if err := withFirstGitHubInstallation(ctx, q, r.OrganizationID, cfg); err != nil {
 			return OrganizationIntegration{}, err
 		}
 	}
@@ -297,7 +316,7 @@ func (a *OrganizationIntegrationsAPI) List(ctx context.Context, in *Organization
 	out := &OrganizationIntegrationsOutput{}
 	out.Body.Integrations = make([]OrganizationIntegration, 0, len(rows))
 	for _, r := range rows {
-		ans, err := a.answer(r)
+		ans, err := a.answer(ctx, a.store, r)
 		if err != nil {
 			return nil, a.internal(ctx, "read an organization integration", err)
 		}
@@ -329,7 +348,7 @@ func (a *OrganizationIntegrationsAPI) Get(ctx context.Context, in *OrganizationI
 	} else if err != nil {
 		return nil, a.internal(ctx, "read the organization integration", err)
 	}
-	ans, err := a.answer(row)
+	ans, err := a.answer(ctx, a.store, row)
 	if err != nil {
 		return nil, a.internal(ctx, "read the organization integration", err)
 	}
@@ -421,7 +440,7 @@ func (a *OrganizationIntegrationsAPI) Set(ctx context.Context, in *SetOrganizati
 		if err := a.audit(ctx, tx, org, s.UserID, "set", in.Kind); err != nil {
 			return err
 		}
-		ans, err := a.answer(row)
+		ans, err := a.answer(ctx, tx, row)
 		if err != nil {
 			return a.internal(ctx, "read the organization integration", err)
 		}
@@ -492,6 +511,13 @@ func (a *OrganizationIntegrationsAPI) Delete(ctx context.Context, in *Organizati
 		}
 		if n == 0 {
 			return huma.Error404NotFound("this organization has not installed " + quoteKind(in.Kind))
+		}
+		if in.Kind == integrations.KindGitHub {
+			// The organization's installations go with its GitHub row; other
+			// organizations holding the same installations keep theirs.
+			if err := tx.DeleteOrganizationGitHubInstallations(ctx, org); err != nil {
+				return a.internal(ctx, "delete the GitHub installations", err)
+			}
 		}
 		return a.audit(ctx, tx, org, s.UserID, "delete", in.Kind)
 	})

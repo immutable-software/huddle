@@ -6,6 +6,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jackc/pgx/v5/pgtype"
+
+	"github.com/andrewmyhre/huddle/db/sqlc"
 	"github.com/andrewmyhre/huddle/integrations"
 )
 
@@ -232,8 +235,25 @@ func TestOrganizationIntegrationReservedIdsNeedNoDeclaration(t *testing.T) {
 	r.Config = []byte(`{"workspace":"w","installation_id":"42"}`)
 	rig.store.rows[k] = r
 	rec = rig.do(t, http.MethodPut, path, good)
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"installation_id":"42"`) {
-		t.Errorf("a save dropped the server's installation id: %d %s", rec.Code, rec.Body)
+	if rec.Code != http.StatusOK || !strings.Contains(string(rig.store.rows[k].Config), `"installation_id":"42"`) {
+		t.Errorf("a save dropped the server's installation id: %d %s", rec.Code, rig.store.rows[k].Config)
+	}
+	// Since IMM-3416 the answer shows the organization's first installation
+	// from its own table, never an id left in the row's config.
+	if strings.Contains(rec.Body.String(), "installation_id") {
+		t.Errorf("an id left in the config was shown: %s", rec.Body)
+	}
+	rig.store.installs = map[pgtype.UUID][]sqlc.OrganizationGithubInstallation{rig.orgID: {{InstallationID: 7, AccountLogin: "acme"}, {InstallationID: 8, AccountLogin: "later"}}}
+	rec = rig.do(t, http.MethodGet, path, "")
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"installation_id":7`) || !strings.Contains(rec.Body.String(), `"account_login":"acme"`) {
+		t.Errorf("GET with installations = %d %s, want the first one", rec.Code, rec.Body)
+	}
+	// Removing the GitHub row removes the organization's installations.
+	if rec := rig.do(t, http.MethodDelete, path, ""); rec.Code != http.StatusNoContent && rec.Code != http.StatusOK {
+		t.Fatalf("DELETE = %d %s", rec.Code, rec.Body)
+	}
+	if len(rig.store.installs[rig.orgID]) != 0 {
+		t.Errorf("installations after removing GitHub = %+v, want none", rig.store.installs[rig.orgID])
 	}
 }
 

@@ -46,7 +46,7 @@ func newPRRig(t *testing.T) *prRig {
 	}
 	r.projA, r.projB = mkProject("ghpr-a"), mkProject("ghpr-b")
 	var integ pgtype.UUID
-	if err := pool.QueryRow(ctx, `INSERT INTO organization_integrations (id, organization_id, kind, config, updated_by) VALUES (gen_random_uuid(), $1, 'github', '{"installation_id":1,"account_login":"acme"}'::jsonb, 'x') RETURNING id`, r.org).Scan(&integ); err != nil {
+	if err := pool.QueryRow(ctx, `INSERT INTO organization_integrations (id, organization_id, kind, config, updated_by) VALUES (gen_random_uuid(), $1, 'github', '{}'::jsonb, 'x') RETURNING id`, r.org).Scan(&integ); err != nil {
 		t.Fatal(err)
 	}
 	// Project A links acme/web (id 12); project B links acme/api (id 11) only.

@@ -82,30 +82,6 @@ func (q *Queries) ForgetIntegrationEvent(ctx context.Context, arg ForgetIntegrat
 	return err
 }
 
-const getGitHubIntegrationByInstallation = `-- name: GetGitHubIntegrationByInstallation :one
-
-SELECT id, organization_id
-FROM organization_integrations
-WHERE kind = 'github' AND config->>'installation_id' = $1::text AND enabled
-`
-
-type GetGitHubIntegrationByInstallationRow struct {
-	ID             pgtype.UUID
-	OrganizationID pgtype.UUID
-}
-
-// Inbound integration events (IMM-2997, ADR 0004 section 4). The routing
-// lookups name the kind as a literal so the planner can use the partial
-// unique indexes of migration 000086.
-// The enabled GitHub integration bound to an App installation id, compared
-// as text as the index expression does.
-func (q *Queries) GetGitHubIntegrationByInstallation(ctx context.Context, installationID string) (GetGitHubIntegrationByInstallationRow, error) {
-	row := q.db.QueryRow(ctx, getGitHubIntegrationByInstallation, installationID)
-	var i GetGitHubIntegrationByInstallationRow
-	err := row.Scan(&i.ID, &i.OrganizationID)
-	return i, err
-}
-
 const getLinearIntegrationByWorkspace = `-- name: GetLinearIntegrationByWorkspace :one
 SELECT id, organization_id
 FROM organization_integrations
@@ -143,6 +119,47 @@ func (q *Queries) GetSlackIntegrationByTeam(ctx context.Context, teamID string) 
 	var i GetSlackIntegrationByTeamRow
 	err := row.Scan(&i.ID, &i.OrganizationID)
 	return i, err
+}
+
+const listGitHubIntegrationsByInstallation = `-- name: ListGitHubIntegrationsByInstallation :many
+
+SELECT i.id, i.organization_id
+FROM organization_github_installations g
+JOIN organization_integrations i ON i.organization_id = g.organization_id AND i.kind = 'github'
+WHERE g.installation_id = $1 AND i.enabled
+ORDER BY i.organization_id
+`
+
+type ListGitHubIntegrationsByInstallationRow struct {
+	ID             pgtype.UUID
+	OrganizationID pgtype.UUID
+}
+
+// Inbound integration events (IMM-2997, ADR 0004 section 4). The Slack and
+// Linear routing lookups name the kind as a literal so the planner can use the
+// partial unique indexes of migrations 000086 and 000139; GitHub routes through
+// organization_github_installations (migration 000141).
+// Every organization that holds the App installation and has GitHub enabled
+// (IMM-3416): one installation may serve several organizations, and a
+// delivery is handled once for each.
+func (q *Queries) ListGitHubIntegrationsByInstallation(ctx context.Context, installationID int64) ([]ListGitHubIntegrationsByInstallationRow, error) {
+	rows, err := q.db.Query(ctx, listGitHubIntegrationsByInstallation, installationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListGitHubIntegrationsByInstallationRow
+	for rows.Next() {
+		var i ListGitHubIntegrationsByInstallationRow
+		if err := rows.Scan(&i.ID, &i.OrganizationID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const reclaimIntegrationEvent = `-- name: ReclaimIntegrationEvent :execrows

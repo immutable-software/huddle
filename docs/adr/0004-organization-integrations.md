@@ -108,6 +108,23 @@ Two partial unique indexes make inbound routing unambiguous: on `(config->>'inst
 
 `unique (organization_id, kind)` means one GitHub App installation, one Slack workspace and one Google client per organization. That matches `organization_email_backends` (one per organization). A second Slack workspace per organization is out of scope.
 
+**Amended 2026-12-15 (IMM-3413, IMM-3416), owner: an organization holds several GitHub installations, and several organizations may hold one.** The GitHub index above is dropped (migration 000141), and the installation leaves the GitHub row's config for a table of its own:
+
+```sql
+organization_github_installations (
+  id uuid primary key,
+  organization_id uuid not null references organizations on delete cascade,
+  installation_id bigint not null, account_login text not null,
+  account_type text not null default '', suspended boolean not null default false,
+  created_by text not null, created_at,
+  unique (organization_id, installation_id)   -- plus an index on installation_id
+)
+project_integration_links.github_installation uuid
+  references organization_github_installations on delete cascade   -- nullable
+```
+
+The GitHub `organization_integrations` row stays one per organization, for the enabled flag and settings. A link records the installation it was made through, so removing an installation removes its links. The Slack index stands; the one-row-per-kind rule stands for every kind.
+
 **Amended 2026-12-04 (IMM-3025), owner: config is per level, not per field.** The `Integration` interface lists the levels a kind needs (`Levels() []Level`: `global`, `org`, `project`, `user`, any subset) and a JSON Schema for each (`Schema(level)`), replacing the org-only field list `Config() ConfigSchema`. A property marked `"writeOnly": true` is a secret (sealed, returned only as set or not set); one marked `"readOnly": true` is set by the server only (the old `ServerSet`). `Requires() []Kind` names kinds that must be installed and enabled in the same organization first. Storage by level (the `global` row below is superseded by the 2026-12-09 amendment, and was already stored by IMM-3040): `global` is deploy config read at startup (`HUDDLE_INTEGRATION_<KIND>_CONFIG`, `..._SECRETS`, `..._SECRETS_FILE`), never in the database and never returned (the kinds route says only whether it is present and valid); `org` is `organization_integrations` as above; `project` is the new `project_integration_configs (project_id, integration_id, config, secrets_ciphertext)`, separate from the links; `user` is two columns on `user_integration_connections` (`config`, `config_secrets_ciphertext`), the smaller change, so a user's settings need a connection. Each sealed box is bound to its row id and column under a domain string of its own level (`huddle-go/org-integration/v1:`, `huddle-go/project-integration/v1:`, `huddle-go/user-integration/v1:`). Every level is validated against its schema on every write, and "empty means keep" holds for secrets at every level. Installing or enabling a kind is refused while a kind it requires is not installed and enabled; disabling or removing a kind is refused while an enabled kind requires it, both inside the organization lock. See `docs/integrations.md`.
 
 #### Amended 2026-12-09 (IMM-3148), owner: the global level lives in the database, and all storage is configured through the Volumes integration
@@ -272,7 +289,7 @@ Not decided here: in-place volume expansion, migrating extras, migrating a claud
 
 1. Read at most 1 MiB of body.
 2. Verify the signature **first**. GitHub's webhook secret is install-level, so the HMAC is checked against it before any lookup; Slack's signing secret (HTTP mode only) is per organization, so the route finds candidate rows by the id in the payload and verifies against each stored secret. An unknown id, a missing row and a bad signature return the **same** response (401, same body, same timing path: the HMAC is computed against a dummy secret when no row exists), so the route cannot probe which organizations or installations exist.
-3. Only then resolve the organization, **from the verified payload**, never from the URL: a GitHub delivery names its installation id, a Slack event its team id, looked up through the unique indexes of section 3.3 so routing is unambiguous. `EventReceiver.Verify` also rejects a timestamp more than 5 minutes off (Slack carries one; GitHub does not, so its replay key is the delivery id).
+3. Only then resolve the organization, **from the verified payload**, never from the URL: a GitHub delivery names its installation id, a Slack event its team id, looked up through the unique indexes of section 3.3 so routing is unambiguous. *Amended 2026-12-15 (IMM-3416):* a GitHub installation may be held by several organizations, so its delivery resolves to every organization holding it with GitHub enabled, and the route claims, handles and completes it once per organization (claims are keyed by organization). Any organization failing makes the answer 500, and GitHub's redelivery skips the organizations already done. An `installation` `deleted` removes the binding in each organization; `suspend` and `unsuspend` flag each. `EventReceiver.Verify` also rejects a timestamp more than 5 minutes off (Slack carries one; GitHub does not, so its replay key is the delivery id).
 
 A replay key is inserted into `integration_event_seen (integration_id, key, seen_at)` with a primary key on the pair; a conflict is a 200 and no work. Rows older than 24 hours are deleted by the same sweeper as the outbox.
 
@@ -296,7 +313,7 @@ The Events API fits two replicas better (any pod can verify a signature) but sti
 
 One `organization_integrations` row, created by an Organization Admin.
 
-**GitHub (`AuthAppInstall`).** An installation id is not proof of ownership: the install-level App key can mint a token for any installation, so an admin who types a stranger's id would be granted that installation. The id is therefore **never accepted typed**. Huddle starts the install with a signed, single-use `state` (HMAC under a server key, 10 minutes, carrying the organization id and the admin's user id, consumed on first use). GitHub's setup callback returns `installation_id` and `state`; the API checks the state, then runs GitHub's user-to-server OAuth for the admin on the same callback and confirms the installation appears in that user's accessible installations (**the exact GitHub endpoint is unverified**), and only then writes the row. A second organization claiming a bound installation gets 409.
+**GitHub (`AuthAppInstall`).** An installation id is not proof of ownership: the install-level App key can mint a token for any installation, so an admin who types a stranger's id would be granted that installation. The id is therefore **never accepted typed**. Huddle starts the install with a signed, single-use `state` (HMAC under a server key, 10 minutes, carrying the organization id and the admin's user id, consumed on first use). GitHub's setup callback returns `installation_id` and `state`; the API checks the state, then runs GitHub's user-to-server OAuth for the admin on the same callback and confirms the installation appears in that user's accessible installations (**the exact GitHub endpoint is unverified**), and only then writes the row. A second organization claiming a bound installation gets 409. *Amended 2026-12-15 (IMM-3416):* no longer; the same proof binds an installation another organization holds to this one too, and binding adds a row of `organization_github_installations` (or refreshes the organization's own), never replacing another installation.
 
 **Slack (`AuthOrgOAuth`).** Bot token, app-level token, signing secret (HTTP mode only), team id; the team id is verified by `auth.test` on save. Which Slack app is O1. **Email (`AuthKeys`):** what the backend stores today.
 
@@ -395,7 +412,7 @@ Each integration exposes a small, coarse set (5 to 8 tools): `drive_search` and 
 
 ### 8.1 What D3 builds
 
-A Huddle GitHub App registered once per install by the operator (App id, private key and webhook secret are install settings), installed by an organization admin; the installation id is the organization's config. Projects link repositories the installation can see; PR and check state arrive as `pull_request`, `check_suite` and `check_run` webhooks on the shared route. Existing stories: IMM-2980 settings screen, IMM-2981 the App and install flow, IMM-2982 webhook endpoint, IMM-2983 repository association, IMM-2954 PR state for a session's branch.
+A Huddle GitHub App registered once per install by the operator (App id, private key and webhook secret are install settings), installed by an organization admin; the installation id is the organization's config. *Amended 2026-12-15 (IMM-3416):* an organization holds any number of installations (`organization_github_installations`, section 3.3) and several organizations may share one; any project may link a repository any of its organization's installations can see. Projects link repositories the installation can see; PR and check state arrive as `pull_request`, `check_suite` and `check_run` webhooks on the shared route. Existing stories: IMM-2980 settings screen, IMM-2981 the App and install flow, IMM-2982 webhook endpoint, IMM-2983 repository association, IMM-2954 PR state for a session's branch.
 
 ### 8.2 Where the code contradicts the brief
 

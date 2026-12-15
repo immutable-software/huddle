@@ -14,7 +14,7 @@ ORDER BY i.kind, l.resource_kind, l.resource_label, l.id;
 -- A unique violation is a resource the project already has linked.
 INSERT INTO project_integration_links (id, project_id, integration_id, resource_kind, resource_id, resource_label, created_by, resource_external_id)
 VALUES (sqlc.arg(id), sqlc.arg(project_id), sqlc.arg(integration_id), sqlc.arg(resource_kind), sqlc.arg(resource_id), sqlc.arg(resource_label), sqlc.arg(created_by), sqlc.arg(resource_external_id))
-RETURNING id, project_id, integration_id, resource_kind, resource_id, resource_label, created_by, created_at, resource_external_id;
+RETURNING id, project_id, integration_id, resource_kind, resource_id, resource_label, created_by, created_at, resource_external_id, github_installation;
 
 -- name: GetProjectIntegrationLink :one
 -- No rows: the project has no such link (a link of another project is none).
