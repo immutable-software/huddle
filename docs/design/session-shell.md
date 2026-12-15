@@ -93,7 +93,7 @@ Changes:
 3. New tests: only Shell User and its inheritors hold it; no token role does; the custom token allow-lists refuse it; the Admin's global set lacks it.
 4. ADR 0002 (row "Secrets in the role graph", section 4), the project Secrets tab text, and any UI copy that says values are never shown: a sentence pointing at the shell.
 
-**Acknowledgement (owner undecided).** Options: none; once per user per project ("This shell has the agent's credentials: the project's secrets, its Kubernetes access and its network. Opens are audited."), stored in `session_shell_acks (user_id, project_id, acked_at)`; or on every open. **Recommend once per user per project.** It costs one table and one dialog, and it tells a newly delegated Shell User what they hold without nagging.
+**No acknowledgement (owner decision, 2026-12-15).** Opening a shell shows no warning or confirmation: the shell having the agent's credentials is the point of the feature. Opens and closes are audited (section 5).
 
 ## 5. Audit
 
@@ -110,7 +110,7 @@ Reattaches are counted on the close, not audited one by one.
 
 - **Button:** a terminal glyph in `SessionBarActions` beside Stream and Files (IMM-3358), labelled Shell above phone width. It shows only where `projectAccess(me)` reports `SessionShell: Open` for the project and the caller may write to the session.
 - **Panel:** `tab=shell` in the URL (`selectedTab` gains `shell`), drawn full height in Home's main pane with no breadcrumb, heading or intro (the Home no-chrome rule). The terminal fills it and a one-line status shows starting, connected, reconnecting or closed with the reason.
-- **First open:** the acknowledgement, then connect. Leaving the tab keeps the socket for the TTL; Close shell deletes the pod.
+- **First open:** connects at once (no acknowledgement). Leaving the tab keeps the socket for the TTL; Close shell deletes the pod.
 - **Phone key bar** above the soft keyboard: Esc, Ctrl (sticky, one key), Tab, the four arrows, `|`, `~` and `/`. The terminal is sized to `visualViewport`, so the keyboard does not cover the prompt.
 - **xterm.js 6.0.0:** `@xterm/addon-webgl` (DOM fallback on context loss), `addon-fit` with a `ResizeObserver`, `addon-unicode11`, `addon-web-links` (links open in a new tab) and `addon-clipboard` for OSC 52 copy. Copy and paste go through Ctrl-Shift-C and V, plus a long-press menu on phones. Lazy-loaded, about 122 KiB gzip, on the shell tab only. No CSP change: the WebGL renderer runs under the app's policy.
 
@@ -124,7 +124,6 @@ Reattaches are counted on the close, not audited one by one.
 | 4 | Shell pod manager: build, place, adopt, reap, caps; the driver's pod and NetworkPolicy builders | 5 | `harness/runtime/kube/shell.go`, `files/volumepods` (shared pieces), tests |
 | 5 | Admission, NetworkPolicy shape, apiserver CNP selector, quota, flag and chart guard | 3 | `charts/huddle-platform/templates/agents-policy.yaml`, `agents-apiserver-cnp.yaml`, `agents-namespace.yaml`, `charts/huddle/`, `deploy_session_shell_test.go` |
 | 6 | WebSocket route: auth, origin, re-check, relay, backpressure, limits, audit | 5 | `server/sessionshell.go`, `cmd/huddle-go/routes.go`, `server/sessionsalias.go`, `docs/sessions.md` |
-| 7 | Acknowledgement table and route | 1 | `db/migrations/`, `db/query/`, `server/sessionshell.go` |
 | 8 | UI: button, `tab=shell`, panel, terminal, reconnect, flow control | 5 | `ui/src/lib/components/sessions/SessionBarActions.svelte`, `ui/src/lib/sessions.ts`, `ui/src/routes/+page.svelte`, `ui/src/lib/components/SessionShell.svelte` |
 | 9 | UI: phone key bar, `visualViewport`, copy and paste | 3 | `SessionShell.svelte`, `ShellKeyBar.svelte` |
 | 10 | Ingress and nginx WebSocket config; enable in dev, then prod | 2 | `deploy/ui-nginx.conf`, `charts/huddle/templates/ingress*.yaml`, `values-*.yaml` |
@@ -136,7 +135,7 @@ Order: 1 and 2 first, then 3 to 7, then 8 to 10, and 11 last.
 
 1. **May a Project Manager delegate Shell User?** Today a Project Manager grants nothing. **Recommend no** for now: Organization Admins and Owners delegate, through the bindings that exist.
 2. **"Project owners": Project Manager and above, or Organization Admin and Owner only?** **Recommend Project Manager and above**, the archive precedent. Project Managers already manage the project's secrets.
-3. **The acknowledgement:** **recommend once per user per project** (section 4).
+3. ~~The acknowledgement~~ Decided: none (owner, 2026-12-15).
 4. **Shell of a stopped session:** **recommend allowed**, never starting the agent.
 5. **Kill the shell when the agent starts on another node?** **Recommend yes, with a reason**, as for brokers. The alternative is a launch that waits on the volume.
 6. **Limits:** **recommend** 4 live shells, 2 per user, 10 minutes idle, 8 hours at most.
