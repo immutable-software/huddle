@@ -66,6 +66,9 @@ type memLinkStore struct {
 	configs   []sqlc.ProjectIntegrationConfig
 	audit     []sqlc.OrganizationAuditEvent
 	failAudit bool
+	// prefixes is what the issue key prefix count answers, prefixCalls how often it was asked (IMM-3382).
+	prefixes    []sqlc.CountOrganizationSessionIssuePrefixesRow
+	prefixCalls int
 }
 
 func (m *memLinkStore) GetProjectIntegrationConfig(_ context.Context, a sqlc.GetProjectIntegrationConfigParams) (sqlc.ProjectIntegrationConfig, error) {
@@ -225,7 +228,7 @@ func (t *memLinkTx) InsertProjectIntegrationLink(_ context.Context, a sqlc.Inser
 		}
 	}
 	l := sqlc.ProjectIntegrationLink{ID: a.ID, ProjectID: a.ProjectID, IntegrationID: a.IntegrationID, ResourceKind: a.ResourceKind, ResourceID: a.ResourceID,
-		ResourceLabel: a.ResourceLabel, CreatedBy: a.CreatedBy, CreatedAt: pgtype.Timestamptz{Time: time.Now(), Valid: true}}
+		ResourceLabel: a.ResourceLabel, CreatedBy: a.CreatedBy, ResourceExternalID: a.ResourceExternalID, CreatedAt: pgtype.Timestamptz{Time: time.Now(), Valid: true}}
 	t.links = append(t.links, l)
 	return l, nil
 }
