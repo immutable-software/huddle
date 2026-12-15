@@ -295,7 +295,7 @@ describe('no signed-in user (IMM-3078)', () => {
 });
 
 describe('the project menu in the left pane (IMM-3310, IMM-2941)', () => {
-	it('is the project\'s menu while a page shows, with the open page marked and Back to the owning organization', async () => {
+	it('is the project\'s menu while a page shows, with the open page marked and Back to the Projects list (IMM-3389)', async () => {
 		open();
 		await screen.findByText('Research', { selector: '.title' });
 		await waitFor(() => expect(leftPane.current?.label).toBe('Project'));
@@ -303,7 +303,7 @@ describe('the project menu in the left pane (IMM-3310, IMM-2941)', () => {
 		const menu = await screen.findByRole('navigation', { name: 'Project sections' });
 		expect(within(menu).getAllByRole('link').filter((a) => a.getAttribute('aria-current') === 'page').map((a) => a.textContent)).toEqual(['Sessions']);
 		await fireEvent.click(within(menu).getByRole('button', { name: /Back/ }));
-		expect(goto).toHaveBeenCalledWith('/orgs/default');
+		expect(goto).toHaveBeenCalledWith('/projects');
 		cleanup();
 		expect(leftPane.current).toBeNull();
 	});
@@ -498,7 +498,7 @@ describe('the page name (IMM-3311)', () => {
 });
 
 describe('the project menu in the left pane (IMM-3310, IMM-2941)', () => {
-	it('is the project\'s menu while a page shows, with the open page marked and Back to the owning organization', async () => {
+	it('is the project\'s menu while a page shows, with the open page marked and Back to the Projects list (IMM-3389)', async () => {
 		open();
 		await screen.findByText('Research', { selector: '.title' });
 		await waitFor(() => expect(leftPane.current?.label).toBe('Project'));
@@ -506,7 +506,7 @@ describe('the project menu in the left pane (IMM-3310, IMM-2941)', () => {
 		const menu = await screen.findByRole('navigation', { name: 'Project sections' });
 		expect(within(menu).getAllByRole('link').filter((a) => a.getAttribute('aria-current') === 'page').map((a) => a.textContent)).toEqual(['Sessions']);
 		await fireEvent.click(within(menu).getByRole('button', { name: /Back/ }));
-		expect(goto).toHaveBeenCalledWith('/orgs/default');
+		expect(goto).toHaveBeenCalledWith('/projects');
 		cleanup();
 		expect(leftPane.current).toBeNull();
 	});

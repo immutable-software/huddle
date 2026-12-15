@@ -3,6 +3,8 @@ import { cleanup, render, screen, within } from '@testing-library/svelte';
 
 const gotoMock = vi.hoisted(() => vi.fn());
 vi.mock('$app/navigation', () => ({ goto: gotoMock }));
+const route = vi.hoisted(() => ({ page: { url: new URL('http://x/projects/research/general') } }));
+vi.mock('$app/state', () => route);
 
 import Host from '$lib/testing/PaneOutlet.svelte';
 import ProjectMenuProbe from '$lib/testing/ProjectMenuProbe.svelte';
@@ -67,9 +69,9 @@ describe('ProjectMenuPane (IMM-3310)', () => {
 		expect(links.filter((a) => a.getAttribute('aria-current') === 'page').map((a) => a.textContent)).toEqual(['Providers']);
 	});
 
-	it('goes Back to the organization that owns the project', async () => {
+	it('goes Back to the Projects list (IMM-3389)', async () => {
 		mount('general');
 		screen.getByRole('button', { name: /Back/ }).click();
-		expect(gotoMock).toHaveBeenCalledWith('/orgs/acme');
+		expect(gotoMock).toHaveBeenCalledWith('/projects');
 	});
 });
