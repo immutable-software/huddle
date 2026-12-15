@@ -1,4 +1,4 @@
-# Generated from charts/huddle-platform/values-prod.yaml of commit 0a316b501223f063e3dde9dce8373794a85816c6,
+# Generated from charts/huddle-platform/values-prod.yaml of commit 103c53f7a3a61353a296da16899403efaa9c84dc,
 # nested under the dependency name. Do not edit by hand.
 huddle-platform:
   # Prod. The addresses are the documentation range (192.168.77.x)
@@ -18,3 +18,17 @@ huddle-platform:
   providerEndpointLabel: llama-swap
   # The Huddle project's own account (IMM-3141).
   agentsObservers: [proj-37a2fa50-7351-4313-ad6a-f330a4ae1813]
+  # IMM-3387: browse any volume class through per-volume broker pods. Equal in
+  # both charts; needs api.replicas 1 (the chart refuses more). docs/files-broker.md.
+  filesBroker:
+    perVolumePods: true
+    maxVolumePods: 4
+  # IMM-3391: the samba share on the control host (TCP 445), published to
+  # agents through a relay (docs/lan-services.md). No address: it is hostIP,
+  # which the real install sets (the repository carries only the documentation
+  # range). Projects reach it only once an Organization Admin allows
+  # lan-services / samba on their Network tab.
+  lanServices:
+    - name: samba
+      ports:
+        - port: 445
