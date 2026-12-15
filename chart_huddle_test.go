@@ -235,7 +235,7 @@ func TestHuddleChartExternalAlternatives(t *testing.T) {
 		t.Errorf("redis disabled with no addr must fail naming redis.external.addr, got %v", err)
 	}
 
-	out = string(appTemplate(t, e, "--set", "filesBroker.enabled=false", "--set", "filesBroker.external.url=http://files.example.com"))
+	out = string(appTemplate(t, e, "--set", "filesBroker.enabled=false", "--set", "filesBroker.perVolumePods=false", "--set", "filesBroker.external.url=http://files.example.com"))
 	if !strings.Contains(out, "http://files.example.com") || strings.Contains(out, "huddle-go-files@") {
 		t.Error("external files broker: the api must use filesBroker.external.url and no broker may render")
 	}

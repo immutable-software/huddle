@@ -68,7 +68,7 @@ func deployFixtureValues() string {
 
 // chartHelm runs helm template for one chart with the env values file, then
 // the fixture on stdin, and parses every object.
-func chartHelm(chart, env, namespace string) (chartObjs, error) {
+func chartHelm(chart, env, namespace string, extra ...string) (chartObjs, error) {
 	helm, err := exec.LookPath("helm")
 	if err != nil {
 		return nil, fmt.Errorf("helm is not on PATH: these tests fail rather than skip (CI installs it): %v", err)
@@ -77,6 +77,7 @@ func chartHelm(chart, env, namespace string) (chartObjs, error) {
 	if namespace != "" {
 		args = append(args, "-n", namespace)
 	}
+	args = append(args, extra...)
 	cmd := exec.Command(helm, args...)
 	cmd.Stdin = strings.NewReader(deployFixtureValues())
 	var stderr bytes.Buffer
@@ -135,11 +136,18 @@ func envObjects(env string) (chartObjs, error) {
 	if env == "prod" {
 		e = prodEnv
 	}
-	plat, err := chartHelm("huddle-platform", env, "")
+	// "devvol" is dev rendered with the per-volume broker pods on, the shape
+	// prod's mirror test compares against (IMM-3387).
+	var extra []string
+	valuesEnv := env
+	if env == "devvol" {
+		valuesEnv, extra = "dev", []string{"--set", "filesBroker.perVolumePods=true"}
+	}
+	plat, err := chartHelm("huddle-platform", valuesEnv, "", extra...)
 	if err != nil {
 		return nil, err
 	}
-	app, err := chartHelm("huddle", env, e.ns)
+	app, err := chartHelm("huddle", valuesEnv, e.ns, extra...)
 	if err != nil {
 		return nil, err
 	}
@@ -213,9 +221,20 @@ var chartEnvFiles = map[string]map[string][]chartItem{
 	// IMM-3141: only prod lists an observer; dev renders nothing for this file.
 	// IMM-3349: the same accounts read the app's pods and logs.
 	"prod": {
+		"files-volume-brokers.yaml": volumeBrokerItems,
 		"agents-observer-rbac.yaml": {{"Role", "huddle-agents-observer", "{agents}"}, {"RoleBinding", "huddle-agents-observer", "{agents}"}},
 		"app-observer-rbac.yaml":    {{"Role", "huddle-app-observer", "{ns}"}, {"RoleBinding", "huddle-app-observer", "{ns}"}},
 	},
+}
+
+// volumeBrokerItems are the objects only a render with filesBroker.perVolumePods
+// holds (IMM-3320): the volume-broker admission policy and its binding, and the
+// NetworkPolicy of the pods the API starts. Prod turns the flag on (IMM-3387),
+// dev leaves it off, so dev has no such file; "devvol" is dev rendered with the
+// flag, which only the mirror test reads.
+var volumeBrokerItems = []chartItem{
+	{"ValidatingAdmissionPolicy", "{p}api-volume-broker-pods", ""}, {"ValidatingAdmissionPolicyBinding", "{p}api-volume-broker-pods", ""},
+	{"NetworkPolicy", "huddle-files-volume", "{agents}"},
 }
 
 // chartFileNames lists the logical files an environment has, sorted.
@@ -236,6 +255,9 @@ func chartSelect(env, file string) ([]map[string]any, error) {
 	items, ok := chartFiles[file]
 	if !ok {
 		items, ok = chartEnvFiles[env][file]
+	}
+	if !ok && env == "devvol" && file == "files-volume-brokers.yaml" {
+		items, ok = volumeBrokerItems, true
 	}
 	if !ok {
 		return nil, fmt.Errorf("%s/%s: the charts render no such file's objects (sealed secrets and the deployer token are in neither chart)", env, file)

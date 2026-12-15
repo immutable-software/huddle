@@ -169,6 +169,12 @@ func checkAgentsPolicy(t *testing.T, e deployEnv) {
 			if len(mc) != 2 || mc[0].Expression != "request.userInfo.username != '"+e.apiUser()+"'" {
 				t.Errorf("%s matchConditions = %+v, want the API excluded, then the storage test", pol.Metadata.Name, mc)
 			}
+		} else if e.name == "prod" && pol.Metadata.Name == e.policy+"harness-pods" {
+			// IMM-3387: prod runs per-volume broker pods, so this policy also
+			// skips the pods the volume-broker policy judges.
+			if len(mc) != 2 || !strings.Contains(mc[0].Expression, "'"+e.apiUser()+"'") || !strings.Contains(mc[1].Expression, "'volume-broker'") {
+				t.Errorf("%s matchConditions = %+v, want the API, then the volume-broker skip", pol.Metadata.Name, mc)
+			}
 		} else if len(mc) != 1 || !strings.Contains(mc[0].Expression, "'"+e.apiUser()+"'") {
 			t.Errorf("%s matchConditions = %+v", pol.Metadata.Name, mc)
 		}

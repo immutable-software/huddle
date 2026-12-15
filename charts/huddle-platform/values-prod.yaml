@@ -15,3 +15,8 @@ filesGuardName: huddle-go-prod-agents-files-guard
 providerEndpointLabel: llama-swap
 # The Huddle project's own account (IMM-3141).
 agentsObservers: [proj-37a2fa50-7351-4313-ad6a-f330a4ae1813]
+# IMM-3387: browse any volume class through per-volume broker pods. Equal in
+# both charts; needs api.replicas 1 (the chart refuses more). docs/files-broker.md.
+filesBroker:
+  perVolumePods: true
+  maxVolumePods: 4

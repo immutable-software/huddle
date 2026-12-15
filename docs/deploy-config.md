@@ -43,6 +43,16 @@ allow (destinations, cluster scope, kinds).
   serve until the platform ConfigMap reports a version at or above
   `platform.minVersion` and retries for about a minute, so the rollout converges
   whichever Application syncs first.
+- Per-volume files broker pods are on in prod (IMM-3387): `filesBroker.perVolumePods:
+  true` and `maxVolumePods: 4` in both prod values files (equal), with
+  `api.replicas` 1. Because both Applications auto-sync from `deploy`, the
+  platform chart's `volume-broker-pods` admission policy and quota arrive with
+  the API's `HUDDLE_FILES_VOLUME_POD_IMAGE`; the API retries until the platform
+  version is new enough, and a pod start before the policy exists is refused
+  (502) and works on the next browse. Dev leaves the flag off. After the
+  deploy: open a longhorn volume in the Files tab, see a `fvol-*` broker pod
+  start in `huddle-go-prod-agents`, and see it reaped after 5 minutes idle.
+  Details and rollback: `docs/files-broker.md`, "Per-volume broker pods".
 - `deploy` holds only those pin paths. A push to it triggers no pipeline: the
   workflow admits `push` on `main` and `manual` on `main` only.
 
