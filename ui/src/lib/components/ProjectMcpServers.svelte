@@ -1,6 +1,11 @@
 <script lang="ts">
 	import { onMount, untrack } from 'svelte';
 	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
+	import SettingsTable from '$lib/components/settings/SettingsTable.svelte';
+	import SettingsForm from '$lib/components/settings/SettingsForm.svelte';
+	import SettingsField from '$lib/components/settings/SettingsField.svelte';
+	import SettingsAction from '$lib/components/settings/SettingsAction.svelte';
+	import { settingsGlyphs } from '$lib/components/settings/settingsGlyphs';
 	import DisclosureForm from '$lib/components/DisclosureForm.svelte';
 	import { listProjectSecrets, problemText, ApiError } from '$lib/api';
 	import {
@@ -478,203 +483,199 @@ const STATUS: Record<string, { icon: string; label: string }> = {
 			{callbackNote.text}
 		</p>
 	{/if}
-	{#if actionError}
-		<p class="error" role="alert">{actionError}</p>
-	{/if}
 	{#if notice}
 		<p class="notice" role="status">{notice}</p>
 	{/if}
 
 	{#if canManage}
-		<DisclosureForm id="mcp-add" label="Add server..." open={addOpen} onopen={() => (addOpen = true)} onclose={closeAdd} disabled={busy}>
+		<DisclosureForm id="mcp-add" label="Add server..." glyph="add" open={addOpen} onopen={() => (addOpen = true)} onclose={closeAdd} disabled={busy}>
 			{#snippet children(close)}
-		<form
-			class="set"
+		<h3>Add a server</h3>
+		<SettingsForm
+			label="Add an MCP server"
 			onsubmit={add}
-			aria-label="Add an MCP server"
-			aria-describedby={formError ? 'mcp-form-error' : undefined}
+			{busy}
+			submitLabel="Add server"
+			busyLabel="Adding…"
+			submitGlyph="add"
+			oncancel={close}
+			error={formError}
 			novalidate
 		>
-			<h3>Add a server</h3>
-			<div class="field">
-				<label for="mcp-url">Server address</label>
-				<input
-					id="mcp-url"
-					type="text"
-					inputmode="url"
-					bind:value={url}
-					onblur={() => (touched.url = true)}
-					autocomplete="off"
-					autocapitalize="off"
-					spellcheck="false"
-					placeholder="https://"
-					aria-invalid={urlProblem ? 'true' : undefined}
-					aria-describedby={urlProblem ? 'mcp-url-note mcp-url-error' : 'mcp-url-note'}
-				/>
-				<p class="field-note" id="mcp-url-note">https only, a public address, no user name, password or query string.</p>
-				{#if urlProblem}<p class="field-error" id="mcp-url-error">{urlProblem}</p>{/if}
-			</div>
-			<div class="field">
-				<label for="mcp-name">Server name</label>
-				<input
-					id="mcp-name"
-					type="text"
-					bind:value={name}
-					onblur={() => (touched.name = true)}
-					maxlength={MCP_NAME_MAX + 10}
-					autocomplete="off"
-					autocapitalize="off"
-					spellcheck="false"
-					aria-invalid={nameProblem ? 'true' : undefined}
-					aria-describedby={nameProblem ? 'mcp-name-note mcp-name-error' : 'mcp-name-note'}
-				/>
-				<p class="field-note" id="mcp-name-note">
-					Up to {MCP_NAME_MAX} lower-case letters, digits and single underscores, starting with a letter. Its tools are named
-					mcp__name__tool. It cannot be changed later.
-				</p>
-				{#if nameProblem}<p class="field-error" id="mcp-name-error">{nameProblem}</p>{/if}
-			</div>
-			<fieldset class="field">
-				<legend>Sign-in</legend>
-				<label class="check"><input type="radio" name="mcp-auth" value="oauth" bind:group={authKind} /> <span>OAuth</span></label>
-				{#if tier === 'project'}
-					<label class="check"><input type="radio" name="mcp-auth" value="header" bind:group={authKind} /> <span>A secret in a request header</span></label>
-				{/if}
-				<label class="check"><input type="radio" name="mcp-auth" value="none" bind:group={authKind} /> <span>None</span></label>
-			</fieldset>
-			{#if authKind === 'header'}
-				<div class="field">
-					<label for="mcp-header-name">Header name</label>
+			<SettingsField id="mcp-url" label="Server address" help="https only, a public address, no user name, password or query string." error={urlProblem}>
+				{#snippet children(describedby)}
 					<input
-						id="mcp-header-name"
+						id="mcp-url"
 						type="text"
-						bind:value={headerName}
-						onblur={() => (touched.headerName = true)}
+						inputmode="url"
+						bind:value={url}
+						onblur={() => (touched.url = true)}
 						autocomplete="off"
 						autocapitalize="off"
 						spellcheck="false"
-						placeholder="Authorization"
-						aria-invalid={headerProblem ? 'true' : undefined}
-						aria-describedby={headerProblem ? 'mcp-header-name-error' : undefined}
+						placeholder="https://"
+						aria-invalid={urlProblem ? 'true' : undefined}
+						aria-describedby={describedby}
 					/>
-					{#if headerProblem}<p class="field-error" id="mcp-header-name-error">{headerProblem}</p>{/if}
-				</div>
-				<div class="field">
-					<label for="mcp-header-secret">Project secret</label>
+				{/snippet}
+			</SettingsField>
+			<SettingsField id="mcp-name" label="Server name" error={nameProblem}>
+				{#snippet help()}
+					Up to {MCP_NAME_MAX} lower-case letters, digits and single underscores, starting with a letter. Its tools are named
+					mcp__name__tool. It cannot be changed later.
+				{/snippet}
+				{#snippet children(describedby)}
 					<input
-						id="mcp-header-secret"
+						id="mcp-name"
 						type="text"
-						list="mcp-secret-names"
-						bind:value={headerSecret}
-						onblur={() => (touched.headerSecret = true)}
+						bind:value={name}
+						onblur={() => (touched.name = true)}
+						maxlength={MCP_NAME_MAX + 10}
 						autocomplete="off"
-						autocapitalize="characters"
+						autocapitalize="off"
 						spellcheck="false"
-						aria-invalid={secretProblem ? 'true' : undefined}
-						aria-describedby={secretProblem ? 'mcp-header-secret-note mcp-header-secret-error' : 'mcp-header-secret-note'}
+						aria-invalid={nameProblem ? 'true' : undefined}
+						aria-describedby={describedby}
 					/>
-					<datalist id="mcp-secret-names">
-						{#each secretNames as n (n)}<option value={n}></option>{/each}
-					</datalist>
-					<p class="field-note" id="mcp-header-secret-note">
+				{/snippet}
+			</SettingsField>
+			<fieldset class="signin">
+				<legend>Sign-in</legend>
+				<label class="settings-check"><input type="radio" name="mcp-auth" value="oauth" bind:group={authKind} /> <span>OAuth</span></label>
+				{#if tier === 'project'}
+					<label class="settings-check"><input type="radio" name="mcp-auth" value="header" bind:group={authKind} /> <span>A secret in a request header</span></label>
+				{/if}
+				<label class="settings-check"><input type="radio" name="mcp-auth" value="none" bind:group={authKind} /> <span>None</span></label>
+			</fieldset>
+			{#if authKind === 'header'}
+				<SettingsField id="mcp-header-name" label="Header name" error={headerProblem}>
+					{#snippet children(describedby)}
+						<input
+							id="mcp-header-name"
+							type="text"
+							bind:value={headerName}
+							onblur={() => (touched.headerName = true)}
+							autocomplete="off"
+							autocapitalize="off"
+							spellcheck="false"
+							placeholder="Authorization"
+							aria-invalid={headerProblem ? 'true' : undefined}
+							aria-describedby={describedby}
+						/>
+					{/snippet}
+				</SettingsField>
+				<SettingsField id="mcp-header-secret" label="Project secret" error={secretProblem}>
+					{#snippet help()}
 						The name of a project secret whose value is sent as the header’s value. The value is never shown here.
 						{#if canLinkSecrets && project}
 							<a href={projectSectionHref(project, 'secrets')}>Open the Secrets page</a> to add one.
 						{:else}
 							A secret is added on the project’s Secrets page.
 						{/if}
-					</p>
-					{#if secretProblem}<p class="field-error" id="mcp-header-secret-error">{secretProblem}</p>{/if}
-				</div>
+					{/snippet}
+					{#snippet children(describedby)}
+						<input
+							id="mcp-header-secret"
+							type="text"
+							list="mcp-secret-names"
+							bind:value={headerSecret}
+							onblur={() => (touched.headerSecret = true)}
+							autocomplete="off"
+							autocapitalize="characters"
+							spellcheck="false"
+							aria-invalid={secretProblem ? 'true' : undefined}
+							aria-describedby={describedby}
+						/>
+						<datalist id="mcp-secret-names">
+							{#each secretNames as n (n)}<option value={n}></option>{/each}
+						</datalist>
+					{/snippet}
+				</SettingsField>
 			{/if}
-			<div class="field">
-				<label for="mcp-transport">Transport</label>
-				<select id="mcp-transport" bind:value={transport}>
-					<option value="http">Streamable HTTP</option>
-					<option value="sse">SSE</option>
-				</select>
-			</div>
-			{#if formError}<p class="error" id="mcp-form-error" role="alert">{formError}</p>{/if}
-			<div class="form-actions">
-				<button type="submit" class="button primary" disabled={busy}>{busy ? 'Adding…' : 'Add server'}</button>
-				<button type="button" class="button" disabled={busy} onclick={close}>Cancel</button>
-			</div>
-		</form>
+			<SettingsField id="mcp-transport" label="Transport">
+				{#snippet children()}
+					<select id="mcp-transport" bind:value={transport}>
+						<option value="http">Streamable HTTP</option>
+						<option value="sse">SSE</option>
+					</select>
+				{/snippet}
+			</SettingsField>
+		</SettingsForm>
 			{/snippet}
 		</DisclosureForm>
 	{/if}
 
 	{#if loading}
 		<p role="status">Loading MCP servers…</p>
-	{:else if listError}
-		<p class="error" role="alert">{listError}</p>
-	{:else if servers.length === 0}
-		<p class="empty">No MCP servers yet.</p>
 	{:else}
-		<ul class="list" aria-label="MCP servers">
-			{#each servers as s (s.id)}
+		<SettingsTable
+			label="MCP servers"
+			items={servers}
+			key={(s) => s.id}
+			empty="No MCP servers yet."
+			error={listError}
+			{actionError}
+		>
+			{#snippet row(s)}
 				{@const st = STATUS[s.status] ?? { icon: '?', label: s.status }}
 				{@const inherited = tier === 'project' && s.tier !== 'project'}
-				<li class="row" class:dim={!isOn(s)} data-tier={s.tier}>
-					<div class="row-head">
-						<code class="name">{s.name}</code>
-						<span class="chip chip-{s.status}"><span aria-hidden="true">{st.icon}</span> {st.label}</span>
-						{#if !s.enabled}<span class="chip chip-off">Disabled</span>{:else if s.override_enabled === false}<span class="chip chip-off">Off in this project</span>{/if}
-						{#if s.tier !== 'project' && tier === 'project'}
-							<span class="chip chip-tier" data-tier={s.tier}>{TIER_LABEL[s.tier] ?? s.tier}</span>
-						{/if}
-					</div>
-					<p class="meta">{mcpHost(s.url)} · {AUTH_LABEL[s.auth_kind] ?? s.auth_kind}{s.client_secret_set ? ' · client secret set' : ''}{s.auth_kind === 'oauth' && s.oauth_callback === 'loopback' ? ' · paste-back sign-in' : ''}</p>
-					{#if s.status_detail}<p class="meta">{s.status_detail}</p>{/if}
-					{#if tier === 'project'}
-						<!-- Which of the server's tools this project's sessions load (IMM-2870); its own and inherited servers alike. -->
-						<ProjectMcpTools {projectID} serverID={s.id} serverName={s.name} {canManage} />
+				<span class="server" class:dim={!isOn(s)} data-tier={s.tier}>
+					<code class="name">{s.name}</code>
+					<span class="chip chip-{s.status}"><span aria-hidden="true">{st.icon}</span> {st.label}</span>
+					{#if !s.enabled}<span class="chip chip-off">Disabled</span>{:else if s.override_enabled === false}<span class="chip chip-off">Off in this project</span>{/if}
+					{#if s.tier !== 'project' && tier === 'project'}
+						<span class="chip chip-tier" data-tier={s.tier}>{TIER_LABEL[s.tier] ?? s.tier}</span>
 					{/if}
-					{#if inherited}
-						<p class="meta">Inherited from the {s.tier}. Manage it in {MANAGED_AT[s.tier] ?? 'its own tier'}.</p>
-						{#if canManage}
-							<div class="row-actions">
-								<label class="check">
-									<input
-										type="checkbox"
-										checked={s.override_enabled !== false}
-										disabled={busy || !s.enabled}
-										onchange={(e) => useInProject(s, e.currentTarget.checked)}
-									/>
-									<span>Use in this project<span class="sr-only"> {s.name}</span></span>
-								</label>
-							</div>
-							{#if !s.enabled}<p class="meta">It is disabled at its own tier, so no project uses it.</p>{/if}
-						{/if}
-					{:else if canManage && s.tier === tier}
-						<div class="row-actions">
-							{#if s.auth_kind === 'oauth'}
-								<button type="button" class="button" onclick={() => ask('connect', s)} disabled={busy}>
-									{s.oauth_connected ? 'Reconnect' : 'Connect'}<span class="sr-only"> {s.name}</span>
-								</button>
-								{#if s.oauth_callback === 'loopback'}
-									<button type="button" class="button" onclick={() => openPending(s, null)} disabled={busy}>
-										Paste address<span class="sr-only"> for {s.name}</span>
-									</button>
-								{/if}
-								{#if s.oauth_connected}
-									<button type="button" class="button" onclick={() => ask('disconnect', s)} disabled={busy}>
-										Disconnect<span class="sr-only"> {s.name}</span>
-									</button>
-								{/if}
-							{/if}
-							<label class="check">
-								<input type="checkbox" checked={s.enabled} disabled={busy} onchange={(e) => toggle(s, e.currentTarget.checked)} />
-								<span>Enabled<span class="sr-only"> {s.name}</span></span>
-							</label>
-							<button type="button" class="button danger" onclick={() => ask('delete', s)} disabled={busy}>
-								Delete<span class="sr-only"> {s.name}</span>
-							</button>
-						</div>
+				</span>
+				<span class="meta">{mcpHost(s.url)} · {AUTH_LABEL[s.auth_kind] ?? s.auth_kind}{s.client_secret_set ? ' · client secret set' : ''}{s.auth_kind === 'oauth' && s.oauth_callback === 'loopback' ? ' · paste-back sign-in' : ''}</span>
+				{#if s.status_detail}<span class="meta">{s.status_detail}</span>{/if}
+				{#if tier === 'project'}
+					<!-- Which of the server's tools this project's sessions load (IMM-2870); its own and inherited servers alike. -->
+					<div class="tools"><ProjectMcpTools {projectID} serverID={s.id} serverName={s.name} {canManage} /></div>
+				{/if}
+				{#if inherited}
+					<span class="meta">Inherited from the {s.tier}. Manage it in {MANAGED_AT[s.tier] ?? 'its own tier'}.</span>
+					{#if canManage && !s.enabled}<span class="meta">It is disabled at its own tier, so no project uses it.</span>{/if}
+				{/if}
+			{/snippet}
+			{#snippet actions(s)}
+				{@const inherited = tier === 'project' && s.tier !== 'project'}
+				{#if inherited}
+					{#if canManage}
+						<label class="check">
+							<input
+								type="checkbox"
+								checked={s.override_enabled !== false}
+								disabled={busy || !s.enabled}
+								onchange={(e) => useInProject(s, e.currentTarget.checked)}
+							/>
+							<span>Use in this project<span class="sr-only"> {s.name}</span></span>
+						</label>
 					{/if}
-				</li>
-			{/each}
-		</ul>
+				{:else if canManage && s.tier === tier}
+					{#if s.auth_kind === 'oauth'}
+						<SettingsAction
+							glyph="connect"
+							label={s.oauth_connected ? 'Reconnect' : 'Connect'}
+							ariaLabel="{s.oauth_connected ? 'Reconnect' : 'Connect'} {s.name}"
+							disabled={busy}
+							onclick={() => ask('connect', s)}
+						/>
+						{#if s.oauth_callback === 'loopback'}
+							<SettingsAction glyph="paste" label="Paste address" ariaLabel="Paste address for {s.name}" disabled={busy} onclick={() => openPending(s, null)} />
+						{/if}
+						{#if s.oauth_connected}
+							<SettingsAction glyph="disconnect" label="Disconnect" ariaLabel="Disconnect {s.name}" disabled={busy} onclick={() => ask('disconnect', s)} />
+						{/if}
+					{/if}
+					<label class="check">
+						<input type="checkbox" checked={s.enabled} disabled={busy} onchange={(e) => toggle(s, e.currentTarget.checked)} />
+						<span>Enabled<span class="sr-only"> {s.name}</span></span>
+					</label>
+					<SettingsAction variant="danger" glyph="remove" label="Delete" ariaLabel="Delete {s.name}" disabled={busy} onclick={() => ask('delete', s)} />
+				{/if}
+			{/snippet}
+		</SettingsTable>
 	{/if}
 
 	{#if tier === 'project'}<ProjectHuddleMail {projectID} {canManage} {orgEmailHref} />{/if}
@@ -739,85 +740,96 @@ const STATUS: Record<string, { icon: string; label: string }> = {
 	{/if}
 
 	{#if pending}
-		<form class="set" onsubmit={finishPasteBack} aria-label="Finish signing in to {pending.server.name}" use:reveal>
+		<div class="form-wrap" use:reveal>
 			<h3>Finish signing in to <code>{pending.server.name}</code></h3>
-			{#if pending.authorizeUrl}
+			<SettingsForm
+				label="Finish signing in to {pending.server.name}"
+				onsubmit={finishPasteBack}
+				{busy}
+				submitLabel="Finish"
+				busyLabel="Finishing…"
+				oncancel={() => ((pending = null), (pasted = ''))}
+			>
+				{#if pending.authorizeUrl}
+					<p>
+						<a class="button primary" href={pending.authorizeUrl} target="_blank" rel="noopener noreferrer"><span class="glyph" aria-hidden="true">{settingsGlyphs.open}</span>Open the sign-in page</a>
+					</p>
+				{:else}
+					<p class="meta">Start with Connect if you have not signed in yet.</p>
+				{/if}
 				<p>
-					<a class="button primary" href={pending.authorizeUrl} target="_blank" rel="noopener noreferrer">Open the sign-in page</a>
+					After you sign in, your browser shows a page that can’t be reached. Copy that page’s address and paste it here.
 				</p>
-			{:else}
-				<p class="meta">Start with Connect if you have not signed in yet.</p>
-			{/if}
-			<p>
-				After you sign in, your browser shows a page that can’t be reached. Copy that page’s address and paste it here.
-			</p>
-			<div class="field">
-				<label for="mcp-paste">Address of the page that could not be reached</label>
-				<input
-					id="mcp-paste"
-					type="text"
-					inputmode="url"
-					bind:value={pasted}
-					autocomplete="off"
-					autocapitalize="off"
-					spellcheck="false"
-					placeholder="http://127.0.0.1:33418/callback?code=…"
-					aria-invalid={pasteError ? 'true' : undefined}
-					aria-describedby={pasteError ? 'mcp-paste-error' : undefined}
-				/>
-				{#if pasteError}<p class="field-error" id="mcp-paste-error" role="alert">{pasteError}</p>{/if}
-			</div>
-			<div class="form-actions">
-				<button type="submit" class="button primary" disabled={busy}>{busy ? 'Finishing…' : 'Finish'}</button>
-				<button type="button" class="button" onclick={() => ((pending = null), (pasted = ''))} disabled={busy}>Cancel</button>
-			</div>
-		</form>
+				<SettingsField id="mcp-paste" label="Address of the page that could not be reached" error={pasteError}>
+					{#snippet children(describedby)}
+						<input
+							id="mcp-paste"
+							type="text"
+							inputmode="url"
+							bind:value={pasted}
+							autocomplete="off"
+							autocapitalize="off"
+							spellcheck="false"
+							placeholder="http://127.0.0.1:33418/callback?code=…"
+							aria-invalid={pasteError ? 'true' : undefined}
+							aria-describedby={describedby}
+						/>
+					{/snippet}
+				</SettingsField>
+			</SettingsForm>
+		</div>
 	{/if}
 
 	{#if manual}
-		<form class="set" onsubmit={saveClient} aria-label="OAuth client for {manual.name}">
+		{@const m = manual}
+		<div class="form-wrap">
 			<h3>OAuth client for <code>{manual.name}</code></h3>
+			<SettingsForm
+				label="OAuth client for {manual.name}"
+				onsubmit={saveClient}
+				{busy}
+				submitLabel="Save and connect"
+				oncancel={() => (manual = null)}
+				error={clientError}
+			>
 			<p class="meta">
-				{mcpHost(manual.url)} does not register clients automatically. Create an OAuth client with it, with Huddle’s
-				callback address as its redirect, and enter its id here. Saving a new client signs the server out: its old sign-in
-				is dropped and you connect again.
-			</p>
-			<div class="field">
-				<label for="mcp-client-id">Client id</label>
-				<input
-					id="mcp-client-id"
-					type="text"
-					bind:value={clientID}
-					onblur={() => (clientTouched = true)}
-					autocomplete="off"
-					autocapitalize="off"
-					spellcheck="false"
-					aria-invalid={clientIDProblem ? 'true' : undefined}
-					aria-describedby={clientIDProblem ? 'mcp-client-id-error' : undefined}
-				/>
-				{#if clientIDProblem}<p class="field-error" id="mcp-client-id-error">{clientIDProblem}</p>{/if}
-			</div>
-			<div class="field">
-				<label for="mcp-client-secret">Client secret</label>
-				<input
-					id="mcp-client-secret"
-					type="password"
-					bind:value={clientSecret}
-					autocomplete="off"
-					aria-describedby="mcp-client-secret-note"
-					placeholder={manual.client_secret_set ? 'set' : ''}
-				/>
-				<p class="field-note" id="mcp-client-secret-note">
-					{manual.client_secret_set ? 'A secret is set. Leave this blank to keep it.' : 'Optional, for a client that has one.'}
-					It is write-only: once saved it cannot be read back.
+					{mcpHost(manual.url)} does not register clients automatically. Create an OAuth client with it, with Huddle’s
+					callback address as its redirect, and enter its id here. Saving a new client signs the server out: its old sign-in
+					is dropped and you connect again.
 				</p>
-			</div>
-			{#if clientError}<p class="error" role="alert">{clientError}</p>{/if}
-			<div class="form-actions">
-				<button type="submit" class="button primary" disabled={busy}>{busy ? 'Saving…' : 'Save and connect'}</button>
-				<button type="button" class="button" onclick={() => (manual = null)} disabled={busy}>Cancel</button>
-			</div>
-		</form>
+				<SettingsField id="mcp-client-id" label="Client id" error={clientIDProblem}>
+					{#snippet children(describedby)}
+						<input
+							id="mcp-client-id"
+							type="text"
+							bind:value={clientID}
+							onblur={() => (clientTouched = true)}
+							autocomplete="off"
+							autocapitalize="off"
+							spellcheck="false"
+							aria-invalid={clientIDProblem ? 'true' : undefined}
+							aria-describedby={describedby}
+						/>
+					{/snippet}
+				</SettingsField>
+				<SettingsField
+					id="mcp-client-secret"
+					label="Client secret"
+					help="{manual.client_secret_set ? 'A secret is set. Leave this blank to keep it.' : 'Optional, for a client that has one.'} It is write-only: once saved it cannot be read back."
+				>
+					{#snippet children(describedby)}
+						<input
+							id="mcp-client-secret"
+							type="password"
+							bind:value={clientSecret}
+							autocomplete="off"
+							aria-describedby={describedby}
+							placeholder={m.client_secret_set ? 'set' : ''}
+						/>
+					{/snippet}
+				</SettingsField>
+			</SettingsForm>
+		</div>
 	{/if}
 
 </section>
@@ -825,25 +837,30 @@ const STATUS: Record<string, { icon: string; label: string }> = {
 <style>
 	.mcp {
 		display: grid;
-		gap: var(--space-s, 0.5rem);
-		margin-top: var(--space-l, 1.5rem);
+		gap: var(--space-s);
+		margin-top: var(--space-l);
 		min-width: 0;
 	}
 
-	.lede,
-	.empty {
+	.mcp h3 {
+		margin: 0;
+	}
+
+	.form-wrap {
+		display: grid;
+		gap: var(--space-s);
+		min-width: 0;
+		max-width: 30rem;
+	}
+
+	.lede {
 		margin: 0;
 		color: var(--ink-dim);
 	}
 
-	.error,
-	.field-error {
+	.error {
 		margin: 0;
 		color: var(--tone-red);
-	}
-
-	.field-error {
-		font-size: 0.85rem;
 	}
 
 	.notice {
@@ -853,52 +870,34 @@ const STATUS: Record<string, { icon: string; label: string }> = {
 
 	.warning {
 		margin: 0;
-		padding: var(--space-s, 0.5rem) var(--space-m, 1rem);
+		padding: var(--space-s) var(--space-m);
 		border-left: 3px solid var(--tone-amber);
 		background: var(--surface);
 		font-weight: var(--font-semibold);
 	}
 
-	.list {
-		list-style: none;
+	.meta {
 		margin: 0;
-		padding: 0;
-		display: grid;
-		gap: var(--space-s, 0.5rem);
+		color: var(--ink-dim);
+		font-size: var(--text-s);
+		overflow-wrap: anywhere;
 	}
 
-	.row {
-		display: grid;
-		gap: var(--space-xs, 0.25rem);
+	.server {
+		display: inline-flex;
+		align-items: center;
+		flex-wrap: wrap;
+		gap: var(--space-s);
 		min-width: 0;
-		padding: var(--space-s, 0.5rem);
-		border: var(--edge-width) solid var(--border);
-		box-shadow: var(--shadow-card);
-		border-radius: var(--radius-xs);
 	}
 
-	.row.dim .name {
+	.server.dim .name {
 		opacity: 0.7;
 	}
 
-	.row-head {
-		display: flex;
-		align-items: center;
-		flex-wrap: wrap;
-		gap: var(--space-s, 0.5rem);
+	.tools {
+		flex-basis: 100%;
 		min-width: 0;
-	}
-
-	.row-actions,
-	.form-actions {
-		display: flex;
-		align-items: center;
-		gap: var(--space-s, 0.5rem);
-		flex-wrap: wrap;
-	}
-
-	.name {
-		overflow-wrap: anywhere;
 	}
 
 	.chip {
@@ -908,7 +907,7 @@ const STATUS: Record<string, { icon: string; label: string }> = {
 		padding: 0.1rem 0.5rem;
 		border: 1px solid currentColor;
 		border-radius: 999px;
-		font-size: 0.85rem;
+		font-size: var(--text-s);
 		white-space: nowrap;
 	}
 
@@ -928,63 +927,37 @@ const STATUS: Record<string, { icon: string; label: string }> = {
 		background: var(--surface-2, transparent);
 		border: 1px solid var(--border, currentColor);
 	}
+
 	.chip-off {
 		color: var(--ink-dim);
 	}
 
-	.meta,
-	.field-note {
-		margin: 0;
-		color: var(--ink-dim);
-		font-size: 0.85rem;
-		overflow-wrap: anywhere;
-	}
-
-	.set {
+	.signin {
 		display: grid;
-		gap: var(--space-s, 0.5rem);
-		min-width: 0;
-	}
-
-	.set h3 {
-		margin: 0;
-	}
-
-	.field {
-		display: grid;
-		gap: var(--space-xs, 0.25rem);
+		gap: var(--space-xxs);
 		min-width: 0;
 		margin: 0;
 		padding: 0;
 		border: 0;
 	}
 
-	.field label,
-	.field legend {
+	.signin legend {
 		font-weight: var(--font-semibold);
 		padding: 0;
 	}
 
-	.field input[type='text'],
-	.field input[type='password'],
-	.field select {
+	.mcp :global(input[type='text']),
+	.mcp :global(input[type='password']),
+	.mcp :global(select) {
 		font: inherit;
-		min-height: 44px;
-		color: var(--ink);
-		max-width: 30rem;
-		width: 100%;
-		box-sizing: border-box;
-	}
-
-	.field input[aria-invalid='true'] {
-		border-color: var(--tone-red);
+		min-height: var(--control-h);
 	}
 
 	.check {
 		display: flex;
 		align-items: center;
-		gap: var(--space-s, 0.5rem);
-		min-height: 44px;
+		gap: var(--space-s);
+		min-height: var(--control-h);
 	}
 
 	.check input {
@@ -1000,6 +973,13 @@ const STATUS: Record<string, { icon: string; label: string }> = {
 		justify-content: center;
 	}
 
+	.glyph {
+		display: inline-block;
+		min-width: 0.8em;
+		text-align: center;
+		line-height: 1;
+	}
+
 	.sr-only {
 		position: absolute;
 		width: 1px;
@@ -1009,12 +989,10 @@ const STATUS: Record<string, { icon: string; label: string }> = {
 		white-space: nowrap;
 	}
 
-
-	/* Forced colours replace the tones and every border with system colours, so the
-	   chips, rows and dialogs keep their outlines. The one thing a colour alone marked
-	   is an invalid field, so it gets an outline the system draws too. */
+	/* Forced colours replace the tones and every border with system colours, so the chips and dialogs keep their
+	   outlines. The one thing a colour alone marked is an invalid field, so it gets an outline the system draws too. */
 	@media (forced-colors: active) {
-		.field input[aria-invalid='true'] {
+		.mcp :global(input[aria-invalid='true']) {
 			outline: 2px solid Highlight;
 		}
 	}

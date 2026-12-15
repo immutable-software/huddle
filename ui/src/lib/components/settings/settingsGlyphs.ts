@@ -16,7 +16,11 @@ export const settingsGlyphs = {
 	json: '{}',
 	open: '→',
 	download: '↓',
-	replace: '⇄'
+	replace: '⇄',
+	connect: '⊕',
+	disconnect: '⊖',
+	paste: '⎘',
+	open: '↗'
 } as const;
 
 export type SettingsGlyph = keyof typeof settingsGlyphs;
