@@ -129,7 +129,8 @@ type client struct {
 	out     chan []byte // terminal output, bounded
 	ctl     chan []byte // pong replies
 	done    chan struct{}
-	written chan struct{} // closed when the writer has sent its last frame
+	written chan struct{} // closed when the writer has ended (close handshake included)
+	sent    chan struct{} // closed when the writer has sent its last frame or failed
 	once    sync.Once
 	reason  string
 	code    *int
@@ -249,8 +250,10 @@ func (s *Server) Run() Result {
 			code = &res.ExitCode
 		}
 		c.finish(res.Reason, code)
+		// Wait for the closed status to be written, not for the close
+		// handshake, which a client that stopped reading never completes.
 		select {
-		case <-c.written:
+		case <-c.sent:
 		case <-time.After(5 * time.Second):
 		}
 	}
@@ -394,7 +397,7 @@ func (s *Server) handleShell(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	conn.SetReadLimit(MaxInputFrame)
-	c := &client{conn: conn, out: make(chan []byte, OutputQueue), ctl: make(chan []byte, 4), done: make(chan struct{}), written: make(chan struct{}), wake: make(chan struct{}, 1)}
+	c := &client{conn: conn, out: make(chan []byte, OutputQueue), ctl: make(chan []byte, 4), done: make(chan struct{}), written: make(chan struct{}), sent: make(chan struct{}), wake: make(chan struct{}, 1)}
 
 	s.mu.Lock()
 	if s.finished {
@@ -512,6 +515,8 @@ func (s *Server) readLoop(c *client) {
 func (s *Server) writeLoop(c *client, replay []byte) {
 	defer close(c.written)
 	defer c.conn.Close(websocket.StatusNormalClosure, "")
+	var sentOnce sync.Once
+	defer sentOnce.Do(func() { close(c.sent) })
 	write := func(typ websocket.MessageType, b []byte) bool {
 		ctx, cancel := context.WithTimeout(context.Background(), s.cfg.WriteTimeout)
 		defer cancel()
@@ -555,6 +560,7 @@ func (s *Server) writeLoop(c *client, replay []byte) {
 					Code   *int   `json:"code,omitempty"`
 				}{"status", "closed", c.reason, c.code})
 				write(websocket.MessageText, st)
+				sentOnce.Do(func() { close(c.sent) })
 				c.conn.Close(websocket.StatusNormalClosure, c.reason)
 			}
 			return
