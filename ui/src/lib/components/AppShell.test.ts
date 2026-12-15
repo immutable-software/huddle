@@ -98,7 +98,8 @@ describe('the two panes (IMM-2938)', () => {
 		await ready();
 		const hrefs = Array.from(left().querySelectorAll('a')).map((a) => a.getAttribute('href'));
 		expect(hrefs).toEqual(expect.arrayContaining(['/', '/projects', '/orgs', '/settings', '/account']));
-		const known = ['[...path]', 'account', 'activity', 'admin', 'orgs', 'projects', 'providers', 'sessions', 'settings'];
+		// lab (IMM-3398) is the hidden global-Admin terminal lab: deliberately linked from no menu.
+		const known = ['[...path]', 'account', 'activity', 'admin', 'lab', 'orgs', 'projects', 'providers', 'sessions', 'settings'];
 		const dirs = readdirSync('src/routes', { withFileTypes: true })
 			.filter((d) => d.isDirectory())
 			.map((d) => d.name)
