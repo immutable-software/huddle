@@ -75,7 +75,9 @@ WHERE i.organization_id = sqlc.arg(organization_id)
 -- text. Resolved server-side from the session's project on every call, never
 -- from tool input. Only links of the organization's own GitHub row count: the
 -- join to projects drops a link whose integration is in another organization.
-SELECT l.resource_id, l.resource_external_id
+-- github_installation is the installation the link was made through (null
+-- for a link made before IMM-3419); a call mints on it (IMM-3420).
+SELECT l.resource_id, l.resource_external_id, l.github_installation
 FROM project_integration_links l
 JOIN organization_integrations i ON i.id = l.integration_id
 JOIN projects p ON p.id = l.project_id AND p.organization_id = i.organization_id

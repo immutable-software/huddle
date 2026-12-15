@@ -1347,6 +1347,8 @@ type Querier interface {
 	// text. Resolved server-side from the session's project on every call, never
 	// from tool input. Only links of the organization's own GitHub row count: the
 	// join to projects drops a link whose integration is in another organization.
+	// github_installation is the installation the link was made through (null
+	// for a link made before IMM-3419); a call mints on it (IMM-3420).
 	ListProjectGitHubRepositoryLinks(ctx context.Context, projectID pgtype.UUID) ([]ListProjectGitHubRepositoryLinksRow, error)
 	// The images a project allows, with the catalog's fields, the default
 	// first, then by name.

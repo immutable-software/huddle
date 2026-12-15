@@ -25,7 +25,7 @@ import { SESSION_CONTEXT_ENV, refreshSessionContext, setRepoSection, writeSessio
 import { chooseSession } from './session.js';
 import { BranchWatcher } from './branch.js';
 import { GOAL_STOP_LIMIT_ENV, GoalEnforcer, goalStopLimit, parseGoalEnv, SESSION_GOAL_ENV, type GoalSpec } from './goal.js';
-import { cloneRepos, describeRepos, parseRepoClones, repoSection, REPO_CLONES_ENV, sendRepoCloneReport } from './repoClone.js';
+import { cloneRepos, describeRepos, parseRepoClones, repoSection, REPO_CLONES_ENV, REPOS_ROOT, sendRepoCloneReport, sweepCredentials } from './repoClone.js';
 import { parseVolumeMounts, VOLUME_MOUNTS_ENV } from './volumeMounts.js';
 import { claimHeartbeat, createWorktree, endWorktree, reportSharedEarly, sweepWorktrees } from './worktree.js';
 import { create } from '@bufbuild/protobuf';
@@ -349,6 +349,9 @@ async function main(): Promise<number> {
     const outcomes = await describeRepos(reports);
     runner.setRepos(outcomes);
     setRepoSection(repoSection(outcomes), undefined, report);
+  } else if (!stopping) {
+    // No repository linked now: a clone left from an earlier launch keeps no token (IMM-3420).
+    await sweepCredentials(REPOS_ROOT, [], undefined, (line) => process.stderr.write(`harness: ${scrub(line)}\n`));
   }
   // The project volumes the pod mounts (IMM-3182), named in the system prompt.
   const volumeMounts = parseVolumeMounts(process.env[VOLUME_MOUNTS_ENV]);

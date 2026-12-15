@@ -30,7 +30,7 @@ func shellTestPlan() labPlan {
 			"HUDDLE_HUB_TOKEN": "hub", "CLAUDE_CODE_OAUTH_TOKEN": "oauth", "ANTHROPIC_AUTH_TOKEN": "auth",
 		},
 		projectEnv:     map[string]string{"AWS_ACCESS_KEY_ID": "AKIA", "DB_PASSWORD": "pw"},
-		github:         gitHubLaunch{token: "ghs_x", expires: time.Unix(1e9, 0), repos: []string{"o/r"}},
+		github:         gitHubLaunch{tokens: []launchToken{{token: "ghs_x", expires: time.Unix(1e9, 0), repos: []string{"o/r"}}}},
 		mounts:         []integrations.Mount{{Name: "data", Path: "/mnt/data"}},
 		harness:        LabHarness{Image: "img:1"},
 		serviceEgress:  []runtime.ServiceEndpoint{{}},

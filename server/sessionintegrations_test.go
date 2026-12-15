@@ -189,7 +189,7 @@ func TestRefreshKeepsTheIntegrationsSection(t *testing.T) {
 // Kills: not copying p.mounts, putting the token in the inputs.
 func TestIntegrationInputsCarryMountsAndTokenPresenceOnly(t *testing.T) {
 	t.Parallel()
-	p := labPlan{mounts: mountsOf("data"), github: gitHubLaunch{token: "ghs_secretvalue", clones: repoClones([]string{"acme/api"})}}
+	p := labPlan{mounts: mountsOf("data"), github: gitHubLaunch{tokens: []launchToken{{token: "ghs_secretvalue"}}, clones: repoClones([]string{"acme/api"})}}
 	in := integrationInputsOf(p)
 	if len(in.launch.Mounts) != 1 || in.launch.Mounts[0].Path != "/mnt/data" || !in.launch.GitHubToken {
 		t.Errorf("inputs = %+v", in.launch)
