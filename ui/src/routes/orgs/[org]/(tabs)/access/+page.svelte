@@ -9,6 +9,7 @@
 		ApiError,
 		ORGANIZATION_ROLES,
 		PROJECT_ROLES,
+		ROLE_DESCRIPTIONS,
 		type Organization,
 		type RoleBinding
 	} from '$lib/api';
@@ -197,7 +198,7 @@
 					</select>
 				{/snippet}
 			</SettingsField>
-			<SettingsField id="bind-role" label="Role">
+			<SettingsField id="bind-role" label="Role" help={ROLE_DESCRIPTIONS[shownRole]}>
 				{#snippet children()}
 					<select id="bind-role" value={shownRole} onchange={(e) => (role = e.currentTarget.value)} disabled={busy}>
 						{#each roleChoices as r (r)}

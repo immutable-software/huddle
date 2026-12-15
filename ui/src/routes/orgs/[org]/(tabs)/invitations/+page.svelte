@@ -9,6 +9,7 @@
 		problemText,
 		ApiError,
 		PROJECT_ROLES,
+		ROLE_DESCRIPTIONS,
 		type Organization,
 		type Invitation
 	} from '$lib/api';
@@ -258,7 +259,7 @@
 					</select>
 				{/snippet}
 			</SettingsField>
-			<SettingsField id="invite-role" label="Role">
+			<SettingsField id="invite-role" label="Role" help={ROLE_DESCRIPTIONS[shownRole]}>
 				{#snippet children()}
 					<select id="invite-role" value={shownRole} onchange={(e) => (inviteRole = e.currentTarget.value)} disabled={busy}>
 						{#each inviteRoleChoices as r (r)}
