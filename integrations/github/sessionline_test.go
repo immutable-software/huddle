@@ -19,7 +19,7 @@ func TestSessionLine(t *testing.T) {
 	if !ok {
 		t.Fatal("no line")
 	}
-	for _, want := range []string{"`acme/api` (`/repos/api`)", "`acme/web` (`/repos/web`)", "The harness clones them before your first turn; the Repositories section below says what happened.", "`GH_TOKEN` is set", "git and gh", "`mcp__huddle_github__*` tools (pull requests, issues, checks) are attached"} {
+	for _, want := range []string{"`acme/api` (`/repos/api`)", "`acme/web` (`/repos/web`)", "The harness clones them before your first turn; the Repositories section below says what happened.", "`GH_TOKEN` is set", "`git push` work in it", "`mcp__huddle_github__*` tools (pull requests, issues, checks) are attached"} {
 		if !strings.Contains(line, want) {
 			t.Errorf("line lacks %q: %s", want, line)
 		}

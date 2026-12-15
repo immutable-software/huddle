@@ -39,6 +39,7 @@ import (
 type mintFake struct {
 	mu     sync.Mutex
 	bodies []map[string]any
+	paths  []string
 	status int
 	srv    *httptest.Server
 }
@@ -51,6 +52,7 @@ func newMintFake(t *testing.T) *mintFake {
 		_ = json.Unmarshal(b, &body)
 		f.mu.Lock()
 		f.bodies = append(f.bodies, body)
+		f.paths = append(f.paths, r.URL.Path)
 		n, st := len(f.bodies), f.status
 		f.mu.Unlock()
 		w.WriteHeader(st)
@@ -95,8 +97,10 @@ type fakeSessionQueries struct {
 	row      *sqlc.OrganizationIntegration
 	links    []sqlc.ListGitHubSessionRepositoriesRow
 	linksErr error
-	// firstID is the id of the installation row the token is minted on.
+	// firstID is the id of the installation row the config describes.
 	firstID pgtype.UUID
+	// installs, when set, is the organization's installations instead.
+	installs []sqlc.OrganizationGithubInstallation
 }
 
 func (q *fakeSessionQueries) GetOrganizationIntegration(context.Context, sqlc.GetOrganizationIntegrationParams) (sqlc.OrganizationIntegration, error) {
@@ -114,12 +118,18 @@ func (q *fakeSessionQueries) ListGitHubSessionRepositories(context.Context, pgty
 	return q.links, q.linksErr
 }
 
-func (q *fakeSessionQueries) FirstOrganizationGitHubInstallation(context.Context, pgtype.UUID) (sqlc.OrganizationGithubInstallation, error) {
+func (q *fakeSessionQueries) ListOrganizationGitHubInstallations(context.Context, pgtype.UUID) ([]sqlc.OrganizationGithubInstallation, error) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
+	if q.installs != nil {
+		return q.installs, nil
+	}
 	in, err := installationInConfig(q.row)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
 	in.ID = q.firstID
-	return in, err
+	return []sqlc.OrganizationGithubInstallation{in}, err
 }
 
 func installedRow(suspended bool) *sqlc.OrganizationIntegration {
@@ -321,7 +331,7 @@ func TestGitHubLinksReadFailureIsANotice(t *testing.T) {
 
 // The plan's token redacts itself everywhere it is formatted or encoded.
 func TestGitHubLaunchRedacts(t *testing.T) {
-	g := gitHubLaunch{token: "ghs_secret"}
+	g := gitHubLaunch{tokens: []launchToken{{token: "ghs_secret"}}}
 	b, _ := json.Marshal(g)
 	for _, s := range []string{fmt.Sprint(g), fmt.Sprintf("%v %+v %#v %s", g, g, g, g), string(b)} {
 		if strings.Contains(s, "ghs_secret") {
@@ -384,8 +394,8 @@ func TestGitHubSessionAccessOverPostgres(t *testing.T) {
 	f := newMintFake(t)
 	acc := newGitHubSessionAccess(q, f.gh(t), f.srv.Client(), nil)
 	p, notes := acc.access(ctx, pa)
-	if !p.set() || len(notes) != 0 || !reflect.DeepEqual(p.repos, []string{"acme/api", "acme/web"}) {
-		t.Fatalf("access = %v %v %v", p.set(), p.repos, notes)
+	if !p.set() || len(notes) != 0 || !reflect.DeepEqual(p.repos(), []string{"acme/api", "acme/web"}) {
+		t.Fatalf("access = %v %v %v", p.set(), p.repos(), notes)
 	}
 	if !reflect.DeepEqual(f.bodies[0]["repository_ids"], []any{float64(11), float64(12)}) {
 		t.Errorf("mint body = %v, want only the project's two repositories", f.bodies[0])
@@ -429,11 +439,11 @@ func TestGitHubSessionAccessOverPostgres(t *testing.T) {
 // Kills: dropping the base64 form, the extraheader or the raw token from
 // apply's scrub values (assertion on the scrubbed text).
 func TestGitHubLaunchScrubsEveryForm(t *testing.T) {
-	g := gitHubLaunch{token: "ghs_secretTOKEN123"}
+	g := gitHubLaunch{tokens: []launchToken{{token: "ghs_secretTOKEN123"}}}
 	env := map[string]string{}
 	names, values := g.apply(env)
 	b64 := base64.StdEncoding.EncodeToString([]byte("x-access-token:ghs_secretTOKEN123"))
-	for _, n := range []string{GitHubTokenEnv, "GIT_CONFIG_VALUE_0"} {
+	for _, n := range []string{GitHubTokenEnv, "GIT_CONFIG_VALUE_0", GitHubCredentialEnvPrefix + "1"} {
 		if !contains(names, n) {
 			t.Errorf("redaction names %v lack %s", names, n)
 		}
@@ -564,38 +574,123 @@ func TestGitHubOffWithLinkedRepositoriesIsANotice(t *testing.T) {
 	waitUntil(t, "the notice to be stored", func() bool { return strings.Contains(rig.db.everything(), NoticeGitHubOff) })
 }
 
-// IMM-3419 until IMM-3420: the token comes from one installation, so a link
-// made through another installation is left out of it, with a notice naming
-// it, rather than making GitHub refuse the whole mint. A link that stored no
-// installation (made before IMM-3419) stays in.
-func TestGitHubTokenLeavesOutAnotherInstallationsLinks(t *testing.T) {
+// IMM-3420: one token per installation the links use, each narrowed to that
+// installation's links and minted on it; each clone names its own token's env
+// name, and the pod-wide git header is left out (it would send one token for
+// every repository). A link that stored no installation goes to the
+// installation of its owner's account, and failing that the oldest one that
+// is not suspended.
+// Kills: one mint for every link (GitHub would refuse it; the mint count and
+// paths); crossing the credentials (each clone's env holds its own
+// installation's token); keeping the extraheader with several tokens;
+// resolving a NULL link only to the first installation (acme/old would mint
+// on 777 with acme/api, not on 888).
+func TestGitHubTokenPerInstallation(t *testing.T) {
 	t.Parallel()
 	a := newAccessRig(t)
 	instA, _ := newUUID()
 	instB, _ := newUUID()
-	a.q.firstID = instA
+	a.q.installs = []sqlc.OrganizationGithubInstallation{
+		{ID: instA, InstallationID: 777, AccountLogin: "acme"},
+		{ID: instB, InstallationID: 888, AccountLogin: "other"},
+	}
 	a.q.links = []sqlc.ListGitHubSessionRepositoriesRow{
 		{ResourceID: "acme/api", ResourceExternalID: "11", GithubInstallation: instA, GithubAccountLogin: "acme"},
-		{ResourceID: "acme/old", ResourceExternalID: "13"},
+		{ResourceID: "other/old", ResourceExternalID: "13"},
 		{ResourceID: "other/x", ResourceExternalID: "21", GithubInstallation: instB, GithubAccountLogin: "other"},
+		{ResourceID: "third/y", ResourceExternalID: "31"},
 	}
 	p, notes := a.acc.access(context.Background(), sqlc.Project{})
-	if !p.set() || p.repos == nil || strings.Join(p.repos, ",") != "acme/api,acme/old" {
-		t.Fatalf("token repos = %v (set %v), want acme/api and acme/old", p.repos, p.set())
+	if len(notes) != 0 || len(p.tokens) != 2 {
+		t.Fatalf("tokens %d, notices %+v; want 2 and none", len(p.tokens), notes)
 	}
-	if len(p.clones) != 2 {
-		t.Errorf("clones = %+v, want acme's two", p.clones)
+	if a.fake.count() != 2 || a.fake.paths[0] != "/app/installations/777/access_tokens" || a.fake.paths[1] != "/app/installations/888/access_tokens" {
+		t.Fatalf("mints = %v, want 777 then 888", a.fake.paths)
 	}
-	if a.fake.count() != 1 || !reflect.DeepEqual(a.fake.bodies[0]["repository_ids"], []any{float64(11), float64(13)}) {
-		t.Errorf("mint bodies = %v, want repository_ids [11 13]", a.fake.bodies)
+	// third/y has no account of its own: the oldest healthy installation.
+	if !reflect.DeepEqual(a.fake.bodies[0]["repository_ids"], []any{float64(11), float64(31)}) || !reflect.DeepEqual(a.fake.bodies[1]["repository_ids"], []any{float64(13), float64(21)}) {
+		t.Errorf("mint bodies = %v", a.fake.bodies)
 	}
-	if len(notes) != 1 || notes[0].Code != NoticeGitHubOtherInstallation || !strings.Contains(notes[0].Text, "other/x (other)") || strings.Contains(notes[0].Text, "acme/api") {
+	env := map[string]string{}
+	names, _ := p.apply(env)
+	want := map[string]string{"acme/api": "ghs_secret1", "other/old": "ghs_secret2", "other/x": "ghs_secret2", "third/y": "ghs_secret1"}
+	var clones []RepoClone
+	if err := json.Unmarshal([]byte(env[RepoClonesEnv]), &clones); err != nil || len(clones) != 4 {
+		t.Fatalf("clones = %q (%v)", env[RepoClonesEnv], err)
+	}
+	for _, c := range clones {
+		if !strings.HasPrefix(c.Credential, GitHubCredentialEnvPrefix) || env[c.Credential] != want[c.Repository] || !contains(names, c.Credential) {
+			t.Errorf("%s: credential %q holds %q, want %q (redacted %v)", c.Repository, c.Credential, env[c.Credential], want[c.Repository], contains(names, c.Credential))
+		}
+	}
+	if strings.Contains(env[RepoClonesEnv], "ghs_") {
+		t.Error("the clone list carries a token")
+	}
+	if _, has := env["GIT_CONFIG_COUNT"]; has {
+		t.Error("several tokens kept the pod-wide git header")
+	}
+	if env[GitHubTokenEnv] != "ghs_secret1" || env[GitHubRepositoriesEnv] != "acme/api,third/y,other/old,other/x" {
+		t.Errorf("GH_TOKEN %q, repositories %q", env[GitHubTokenEnv], env[GitHubRepositoriesEnv])
+	}
+}
+
+// A suspended installation leaves out only its own repositories, with a
+// notice naming them; the others still get their token and credential.
+// Kills: one suspended installation dropping every token; a notice that does
+// not name the repositories; a credential for a suspended one's clone.
+func TestSuspendedInstallationLeavesOutOnlyItsRepositories(t *testing.T) {
+	t.Parallel()
+	a := newAccessRig(t)
+	instA, _ := newUUID()
+	instB, _ := newUUID()
+	a.q.installs = []sqlc.OrganizationGithubInstallation{
+		{ID: instA, InstallationID: 777, AccountLogin: "acme"},
+		{ID: instB, InstallationID: 888, AccountLogin: "other", Suspended: true},
+	}
+	a.q.links = []sqlc.ListGitHubSessionRepositoriesRow{
+		{ResourceID: "acme/api", ResourceExternalID: "11", GithubInstallation: instA},
+		{ResourceID: "other/x", ResourceExternalID: "21", GithubInstallation: instB},
+	}
+	p, notes := a.acc.access(context.Background(), sqlc.Project{})
+	if len(p.tokens) != 1 || a.fake.count() != 1 || a.fake.paths[0] != "/app/installations/777/access_tokens" {
+		t.Fatalf("tokens %d, mints %v", len(p.tokens), a.fake.paths)
+	}
+	if len(notes) != 1 || notes[0].Code != NoticeGitHubSuspended || !strings.Contains(notes[0].Text, "other/x") || strings.Contains(notes[0].Text, "acme/api") {
 		t.Errorf("notices = %+v", notes)
 	}
-	// Every link on the other installation: no token, no mint, the notice.
-	a.q.links = a.q.links[2:]
-	p, notes = a.acc.access(context.Background(), sqlc.Project{})
-	if p.set() || len(p.clones) != 0 || a.fake.count() != 1 || len(notes) != 1 || notes[0].Code != NoticeGitHubOtherInstallation {
-		t.Errorf("only B's links: set=%v clones=%v mints=%d notices=%+v", p.set(), p.clones, a.fake.count(), notes)
+	if len(p.clones) != 2 || p.clones[0].Credential == "" || p.clones[1].Credential != "" {
+		t.Errorf("clones = %+v, want acme/api with a credential and other/x without", p.clones)
+	}
+}
+
+// The NULL-installation fallback (IMM-3420 comment): the stored installation
+// wins; then the installation whose account owns the repository; then the
+// oldest one that is not suspended; none when the organization holds none.
+func TestLinkInstallation(t *testing.T) {
+	t.Parallel()
+	a, _ := newUUID()
+	b, _ := newUUID()
+	c, _ := newUUID()
+	gone, _ := newUUID()
+	ins := []sqlc.OrganizationGithubInstallation{{ID: a, AccountLogin: "old", Suspended: true}, {ID: b, AccountLogin: "Acme"}, {ID: c, AccountLogin: "other"}}
+	for _, tc := range []struct {
+		linked pgtype.UUID
+		repo   string
+		want   pgtype.UUID
+	}{
+		{c, "acme/x", c},
+		{pgtype.UUID{}, "acme/x", b},
+		{pgtype.UUID{}, "other/x", c},
+		{pgtype.UUID{}, "old/x", a},
+		{pgtype.UUID{}, "nobody/x", b},
+		{gone, "other/x", c},
+	} {
+		got, ok := linkInstallation(ins, tc.linked, tc.repo)
+		if !ok || got.ID != tc.want {
+			t.Errorf("%s: got %v %v", tc.repo, got.AccountLogin, ok)
+		}
+	}
+	if _, ok := linkInstallation(nil, pgtype.UUID{}, "acme/x"); ok {
+		t.Error("no installations resolved one")
 	}
 }

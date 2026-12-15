@@ -13,15 +13,32 @@
 //     overwritten.
 //
 // A failure never stops the launch: it is reported (RepoCloneReport) and the
-// agent starts. The token reaches git only through the process env the server
-// set (GIT_CONFIG_* with an http.extraheader, IMM-3004), which git reads and
-// never writes down: the URL cloned is plain https://github.com/<repo>.git,
-// credential helpers are switched off for these commands, and a reason is
-// scrubbed of tokens, credential URLs and Authorization headers before it is
-// reported or logged.
+// agent starts.
+//
+// Credentials (IMM-3420): an entry may name `credential`, the env name
+// (HUDDLE_GITHUB_TOKEN_<n>) of the token of the repository's own GitHub
+// installation. The clone or fetch then authenticates through a credential
+// helper given on that git process's command line which echoes the env value
+// (the argument names the variable, never the token), and the harness stores
+// the credential in the repository's own config: a token file in the
+// clone's .git (mode 0600) and a repo-local `credential.https://github.com`
+// helper that prints it, with `useHttpPath` on. So the agent's later plain
+// `git fetch` and `git push` there use that repository's token, and
+// `git credential fill` (protocol=https, host=github.com,
+// path=<owner>/<name>.git) returns it, for gh (IMM-3421). This step is the one
+// place the stored credentials are written: every launch (a resume mints new
+// tokens) rewrites each one, and removes it when the launch has none, so an
+// expired token is replaced at the next launch. An entry without a credential
+// relies on the process env the server set (GIT_CONFIG_* with an
+// http.extraheader when the session has one token, IMM-3004), which git reads
+// and never writes down. Either way the URL cloned is plain
+// https://github.com/<repo>.git, the token is in no URL, remote, argument or
+// log line, other credential helpers are switched off for these commands, and
+// a reason is scrubbed of tokens, credential URLs and Authorization headers
+// before it is reported or logged.
 
 import { execFile } from 'node:child_process';
-import { existsSync, lstatSync, readdirSync, realpathSync, renameSync, rmSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { create } from '@bufbuild/protobuf';
 import { basename, dirname, join } from 'node:path';
 import { RepoCloneReportSchema, type RepoCloneReport } from './gen/huddle/harness/v1/harness_pb.js';
@@ -33,7 +50,16 @@ export const GITHUB_BASE = 'https://github.com';
 export interface RepoClone {
   repository: string;
   path: string;
+  /** The env name holding this repository's token (IMM-3420); absent when the launch has none for it. */
+  credential?: string;
 }
+
+/** The env names a credential may be read from. */
+const credentialRe = /^HUDDLE_GITHUB_TOKEN_[0-9]{1,3}$/;
+/** The token file in a clone's .git that its repo-local credential helper prints. */
+export const CREDENTIAL_FILE = 'huddle-github-credential';
+/** The repo-local config section the credential lives under. */
+const CREDENTIAL_SECTION = 'credential.https://github.com';
 
 export interface RepoCloneOptions {
   /** Runs git; the real one by default. */
@@ -49,6 +75,8 @@ export interface RepoCloneOptions {
   budgetMs?: number;
   /** The clock the budget reads; Date.now. */
   now?: () => number;
+  /** Where a credential's value is read from; process.env. */
+  env?: NodeJS.ProcessEnv;
   /**
    * Called as each report is ready: a `cloning` one when a repository starts
    * (IMM-3043), then its final one. Awaited, so the caller can wait for the
@@ -94,7 +122,10 @@ export function parseRepoClones(raw: string | undefined, root = REPOS_ROOT): { c
       continue;
     }
     seen.add(p);
-    out.clones.push({ repository: r, path: p });
+    const cred = (e as { credential?: unknown })?.credential;
+    // A credential name that is not one of ours is dropped (the clone goes on
+    // without it), never read: the helper names it on a command line.
+    out.clones.push(typeof cred === 'string' && credentialRe.test(cred) ? { repository: r, path: p, credential: cred } : { repository: r, path: p });
   }
   return out;
 }
@@ -148,9 +179,61 @@ function isEmptyDir(path: string): boolean {
   }
 }
 
-async function one(c: RepoClone, git: RepoGit, base: string, scrub?: (s: string) => string): Promise<RepoCloneReport> {
+/**
+ * The `-c` options that make one git process authenticate with the token in
+ * env name `credential`: the helper list is cleared and one helper echoes the
+ * variable. Empty when there is no credential.
+ */
+export function envCredentialArgs(credential: string | undefined): string[] {
+  if (!credential || !credentialRe.test(credential)) return [];
+  return ['-c', 'credential.helper=', '-c', `credential.helper=!f() { test "$1" = get || exit 0; cat >/dev/null; echo username=x-access-token; echo "password=$${credential}"; }; f`];
+}
+
+/**
+ * Stores (token set) or removes (token empty) the repository's credential in
+ * its own config: the token file in .git and the repo-local helper that
+ * prints it. Throws on a failure; the caller reports it.
+ */
+export async function storeCredential(path: string, token: string, git: RepoGit): Promise<void> {
+  const dotgit = join(path, '.git');
+  const own = safeLstat(dotgit) && lstatSync(dotgit).isDirectory();
+  if (!own) {
+    if (!token) return; // nothing stored there, nothing to remove
+    throw new Error('the clone has no .git folder of its own');
+  }
+  const file = join(dotgit, CREDENTIAL_FILE);
+  // No token and none stored by an earlier launch: nothing to do (and no git call).
+  if (!token && !safeLstat(file)) return;
+  // The helper names the file inside single quotes.
+  if (file.includes("'")) throw new Error('the clone path cannot be named in a credential helper');
+  const cfg = async (args: string[], okCodes = [0]) => {
+    const r = await git(path, ['config', '--local', ...args]);
+    if (!okCodes.includes(r.code ?? -1)) throw new Error(lastLines(r.stderr) || 'git config failed');
+  };
+  // 5: the key was not set, which is what removal wants.
+  await cfg(['--unset-all', `${CREDENTIAL_SECTION}.helper`], [0, 5]);
+  if (!token) {
+    rmSync(file, { force: true });
+    return;
+  }
+  const tmp = `${file}.tmp`;
+  rmSync(tmp, { force: true });
+  writeFileSync(tmp, `username=x-access-token\npassword=${token}\n`, { mode: 0o600, flag: 'wx' });
+  chmodSync(tmp, 0o600);
+  renameSync(tmp, file);
+  // An empty value first clears every helper configured before this file
+  // (system and global), so only this repository's token answers.
+  await cfg(['--add', `${CREDENTIAL_SECTION}.helper`, '']);
+  await cfg(['--add', `${CREDENTIAL_SECTION}.helper`, `!f() { test "$1" = get || exit 0; cat >/dev/null; cat '${file}'; }; f`]);
+  await cfg([`${CREDENTIAL_SECTION}.useHttpPath`, 'true']);
+}
+
+async function one(c: RepoClone, git: RepoGit, base: string, scrub?: (s: string) => string, env: NodeJS.ProcessEnv = process.env): Promise<RepoCloneReport> {
   const fail = (why: string) => report(c, 'failed', scrubReason(why, scrub));
   const url = `${base}/${c.repository}.git`;
+  // The token of this repository's installation, when the launch has one.
+  const token = c.credential ? (env[c.credential] ?? '') : '';
+  const auth = token ? envCredentialArgs(c.credential) : [];
   const parent = dirname(c.path);
   if (!existsSync(parent)) return fail('the repository workspace is not available (it could not be created, so /repos is not mounted)');
   let kind: 'missing' | 'empty' | 'other' = 'missing';
@@ -168,7 +251,7 @@ async function one(c: RepoClone, git: RepoGit, base: string, scrub?: (s: string)
     const partial = join(parent, `.${basename(c.path)}.partial`);
     const retried = safeLstat(partial);
     if (retried) rmSync(partial, { recursive: true, force: true });
-    const r = await git(parent, ['clone', '--quiet', url, basename(partial)]);
+    const r = await git(parent, [...auth, 'clone', '--quiet', url, basename(partial)]);
     if (r.code !== 0) {
       rmSync(partial, { recursive: true, force: true });
       return fail(lastLines(r.stderr) || 'git clone failed');
@@ -179,7 +262,9 @@ async function one(c: RepoClone, git: RepoGit, base: string, scrub?: (s: string)
       rmSync(partial, { recursive: true, force: true });
       return fail(`the clone could not be moved into place: ${err instanceof Error ? err.message : String(err)}`);
     }
-    return report(c, 'cloned', retried ? REPO_CLONE_RETRIED : '');
+    // Stored after the rename, so the helper names the clone's final path.
+    const stored = await credentialNote(c.path, token, git);
+    return report(c, 'cloned', [retried ? REPO_CLONE_RETRIED : '', stored].filter((x) => x !== '').join('; '));
   }
   // A folder with content: only an existing clone of this very repository is
   // fetched. Its own top level must be the folder (not an enclosing repo).
@@ -194,10 +279,22 @@ async function one(c: RepoClone, git: RepoGit, base: string, scrub?: (s: string)
   if (!origin || origin.code !== 0 || !sameRepo(origin.stdout, c.repository, base)) {
     return fail('the folder holds something that is not a clone of this repository, so it was left alone');
   }
+  // This launch's credential replaces (or removes) the last launch's.
+  const stored = await credentialNote(c.path, token, git);
   // fetch moves remote-tracking refs only: no checkout, merge or reset.
-  const f = await git(c.path, ['fetch', '--quiet', 'origin']);
-  if (f.code === 0) return report(c, 'updated');
+  const f = await git(c.path, [...auth, 'fetch', '--quiet', 'origin']);
+  if (f.code === 0) return report(c, 'updated', stored);
   return fail(lastLines(f.stderr) || 'git fetch failed');
+}
+
+/** storeCredential, as a reason note: '' when it worked, what failed otherwise (the clone itself stands). */
+async function credentialNote(path: string, token: string, git: RepoGit): Promise<string> {
+  try {
+    await storeCredential(path, token, git);
+    return '';
+  } catch (err) {
+    return `the git credential was not stored: ${err instanceof Error ? err.message : String(err)}`;
+  }
 }
 
 function safeLstat(p: string): boolean {
@@ -242,7 +339,7 @@ export async function cloneRepos(clones: RepoClone[], opts: RepoCloneOptions = {
     } else {
       await emit(report(c, 'cloning'));
       try {
-        r = await one(c, git, base, opts.scrub);
+        r = await one(c, git, base, opts.scrub, opts.env);
       } catch (err) {
         r = report(c, 'failed', scrubReason(err instanceof Error ? err.message : String(err), opts.scrub));
       }

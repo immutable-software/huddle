@@ -36,33 +36,56 @@ import (
 // line or the stored session row, and its value is added to the run's
 // scrubber and to the names the harness redacts.
 //
-// Expiry: an installation token lasts one hour (GitHub's rule; the response's
-// expires_at is exported as GitHubTokenExpiresEnv). A session that outlives it
-// has a pod whose pushes fail with 401 until its next launch: a resume or
-// restart mints a new one. There is no refresh inside a running pod (ADR 0004
-// 8.2 option C is deferred): a credential helper that could refresh would hand
-// the token to a prompt-injected agent no more safely than the env does.
+// One token per installation (IMM-3420): a project may link repositories on
+// several GitHub accounts, each reached through its own installation, and one
+// installation token covers only its own installation's repositories. So the
+// launch mints one token per installation its links use, each narrowed to
+// that installation's linked repositories, and delivers each in its own env
+// name (GitHubCredentialEnvPrefix + n). HUDDLE_REPO_CLONES names, for each
+// repository, the env name of its token (RepoClone.Credential, a name, never
+// a value); the harness clones each repository with its token and stores it
+// in that repository's own git config (a repo-local credential helper reading
+// a token file in the clone's .git), so the agent's plain git fetch and git
+// push use the right token, and `git credential fill` returns it for gh
+// (IMM-3421).
+//
+// Expiry: an installation token lasts one hour (GitHub's rule; the earliest
+// expires_at is exported as GitHubTokenExpiresEnv). A session that outlives
+// it has a pod whose pushes fail with 401 until its next launch: a resume or
+// restart mints new tokens, and the harness's clone step rewrites every
+// repository's stored credential from them (or removes it when the launch has
+// none). That clone step is the one place a stored credential is written.
+// There is no refresh inside a running pod (ADR 0004 8.2 option C is
+// deferred).
 
 const (
-	// GitHubTokenEnv is the token for gh and, through the git config below,
-	// git itself.
+	// GitHubTokenEnv is the token for gh. With one installation it is also
+	// what git uses, through the git config env below; with several it is the
+	// first installation's token (gh reads the current repository's token
+	// through git once IMM-3421's wrapper lands).
 	GitHubTokenEnv = "GH_TOKEN"
-	// GitHubTokenExpiresEnv is when the token stops working (RFC 3339), so an
-	// agent can tell an expired token from a refused one.
+	// GitHubCredentialEnvPrefix names each installation's token:
+	// HUDDLE_GITHUB_TOKEN_1, _2, ... in link order.
+	GitHubCredentialEnvPrefix = "HUDDLE_GITHUB_TOKEN_"
+	// GitHubTokenExpiresEnv is when the first token stops working (RFC
+	// 3339), so an agent can tell an expired token from a refused one.
 	GitHubTokenExpiresEnv = "HUDDLE_GITHUB_TOKEN_EXPIRES_AT"
-	// GitHubRepositoriesEnv lists the repositories the token reaches.
+	// GitHubRepositoriesEnv lists the repositories the tokens reach.
 	GitHubRepositoriesEnv = "HUDDLE_GITHUB_REPOSITORIES"
 	// RepoClonesEnv is what the harness clones before the agent's first turn
-	// (IMM-3041): a JSON list of {repository, path}, path being where the
-	// repository lives in the session's repository workspace (/repos/<folder>).
-	// It names no credential; the token is GH_TOKEN and the git config above.
+	// (IMM-3041): a JSON list of {repository, path, credential}, path being
+	// where the repository lives in the session's repository workspace
+	// (/repos/<folder>) and credential the env name of its token (none when
+	// its installation's token could not be minted).
 	RepoClonesEnv = "HUDDLE_REPO_CLONES"
 )
 
-// RepoClone is one linked repository and where it is cloned.
+// RepoClone is one linked repository, where it is cloned and the env name of
+// its token.
 type RepoClone struct {
 	Repository string `json:"repository"`
 	Path       string `json:"path"`
+	Credential string `json:"credential,omitempty"`
 }
 
 // repoClones gives each repository its folder in the workspace: its name,
@@ -97,26 +120,23 @@ const (
 	// NoticeGitHubUnavailable: the token could not be minted, so the session
 	// runs without git access to the linked repositories.
 	NoticeGitHubUnavailable = "github_unavailable"
-	// NoticeGitHubSuspended: the installation is suspended on GitHub.
+	// NoticeGitHubSuspended: an installation is suspended on GitHub, so its
+	// repositories have no git access (the others still do).
 	NoticeGitHubSuspended = "github_suspended"
 	// NoticeGitHubOff: the project has linked repositories but the
 	// organization's GitHub integration is missing or disabled (IMM-3052).
 	NoticeGitHubOff = "github_off"
-	// NoticeGitHubOtherInstallation: some linked repositories were made
-	// through another installation than the one the session token is minted
-	// on, so they were left out (until IMM-3420 mints one per installation).
-	NoticeGitHubOtherInstallation = "github_other_installation"
 	// NoticeRepoClonesUnsupported: the session's image does not clone
 	// repositories (IMM-3052).
 	NoticeRepoClonesUnsupported = "repo_clones_unsupported"
 )
 
-// gitHubLaunch is a launch's token. It redacts itself everywhere it could be
-// formatted or encoded; only apply reads the value.
+// gitHubLaunch is a launch's tokens. It redacts itself everywhere it could be
+// formatted or encoded; only apply reads the values.
 type gitHubLaunch struct {
-	token   string
-	expires time.Time
-	repos   []string
+	// tokens is one per installation the links use and could be minted, in
+	// link order.
+	tokens []launchToken
 	// clones and workspace are the launch's repository workspace (IMM-3041):
 	// set whenever the project has linked repositories, token or not, so a
 	// session whose mint failed still has its workspace (and the harness
@@ -125,17 +145,43 @@ type gitHubLaunch struct {
 	workspace *runtime.RepoWorkspace
 }
 
+// launchToken is one installation's token and the repositories it reaches.
+type launchToken struct {
+	token   string
+	expires time.Time
+	repos   []string
+}
+
 func (gitHubLaunch) String() string               { return "[redacted github launch token]" }
 func (gitHubLaunch) GoString() string             { return "server.gitHubLaunch{[redacted]}" }
 func (gitHubLaunch) MarshalJSON() ([]byte, error) { return []byte(`"[redacted]"`), nil }
-func (g gitHubLaunch) set() bool                  { return g.token != "" }
+func (g gitHubLaunch) set() bool                  { return len(g.tokens) > 0 }
 
-// apply puts the token in env: GH_TOKEN for gh, and an http.extraheader for
-// github.com over GIT_CONFIG_* for git (what flow_git does for one process,
-// here for the pod, since option B delivers it as env). It returns the names
-// the harness must redact and the values the run must scrub. The git config
-// is skipped when env already carries a GIT_CONFIG_COUNT, which it would
-// clobber. The server's values win over a project secret of the same name.
+// repos is every repository a token reaches, in link order.
+func (g gitHubLaunch) repos() []string {
+	var out []string
+	for _, t := range g.tokens {
+		out = append(out, t.repos...)
+	}
+	return out
+}
+
+// credentialEnv is the env name of the n-th token (from 0).
+func credentialEnv(n int) string { return GitHubCredentialEnvPrefix + strconv.Itoa(n+1) }
+
+// apply puts the tokens in env: each in its own GitHubCredentialEnvPrefix
+// name, which the clone list names per repository; the first as GH_TOKEN
+// for gh; and, with exactly one token, an http.extraheader for github.com
+// over GIT_CONFIG_* for git (what flow_git does for one process, here for
+// the pod), so an image whose harness predates per-repository credentials
+// still pushes. With several tokens there is no pod-wide header: it would
+// send one installation's token for every repository, and GitHub answers a
+// wrong token with 404 rather than asking for another, so each repository's
+// own credential (written by the harness) is what git uses. It returns the
+// names the harness must redact and the values the run must scrub. The git
+// config is skipped when env already carries a GIT_CONFIG_COUNT, which it
+// would clobber. The server's values win over a project secret of the same
+// name.
 func (g gitHubLaunch) apply(env map[string]string) (names []string, values [][]byte) {
 	if len(g.clones) > 0 {
 		if b, err := json.Marshal(g.clones); err == nil {
@@ -145,23 +191,32 @@ func (g gitHubLaunch) apply(env map[string]string) (names []string, values [][]b
 	if !g.set() {
 		return nil, nil
 	}
-	env[GitHubTokenEnv] = g.token
-	names = []string{GitHubTokenEnv}
-	basic := base64.StdEncoding.EncodeToString([]byte("x-access-token:" + g.token))
-	values = [][]byte{[]byte(g.token), []byte(basic)}
-	if _, taken := env["GIT_CONFIG_COUNT"]; !taken {
-		header := "Authorization: basic " + basic
+	var expires time.Time
+	for i, t := range g.tokens {
+		n := credentialEnv(i)
+		env[n] = t.token
+		names = append(names, n)
+		values = append(values, []byte(t.token), []byte(base64.StdEncoding.EncodeToString([]byte("x-access-token:"+t.token))))
+		if !t.expires.IsZero() && (expires.IsZero() || t.expires.Before(expires)) {
+			expires = t.expires
+		}
+	}
+	first := g.tokens[0].token
+	env[GitHubTokenEnv] = first
+	names = append(names, GitHubTokenEnv)
+	if _, taken := env["GIT_CONFIG_COUNT"]; !taken && len(g.tokens) == 1 {
+		header := "Authorization: basic " + base64.StdEncoding.EncodeToString([]byte("x-access-token:"+first))
 		env["GIT_CONFIG_COUNT"] = "1"
 		env["GIT_CONFIG_KEY_0"] = "http.https://github.com/.extraheader"
 		env["GIT_CONFIG_VALUE_0"] = header
 		names = append(names, "GIT_CONFIG_VALUE_0")
 		values = append(values, []byte(header))
 	}
-	if !g.expires.IsZero() {
-		env[GitHubTokenExpiresEnv] = g.expires.UTC().Format(time.RFC3339)
+	if !expires.IsZero() {
+		env[GitHubTokenExpiresEnv] = expires.UTC().Format(time.RFC3339)
 	}
-	if len(g.repos) > 0 {
-		env[GitHubRepositoriesEnv] = strings.Join(g.repos, ",")
+	if r := g.repos(); len(r) > 0 {
+		env[GitHubRepositoriesEnv] = strings.Join(r, ",")
 	}
 	return names, values
 }
@@ -170,7 +225,7 @@ func (g gitHubLaunch) apply(env map[string]string) (names []string, values [][]b
 type githubSessionQueries interface {
 	GetOrganizationIntegration(ctx context.Context, arg sqlc.GetOrganizationIntegrationParams) (sqlc.OrganizationIntegration, error)
 	ListGitHubSessionRepositories(ctx context.Context, projectID pgtype.UUID) ([]sqlc.ListGitHubSessionRepositoriesRow, error)
-	githubInstallationReader
+	githubInstallationLister
 }
 
 // GitHubSessionAccess mints a launch's token. Build it with
@@ -239,47 +294,65 @@ func (a *GitHubSessionAccess) access(ctx context.Context, project sqlc.Project) 
 			return workspace(all), a.failed(ctx, project, "read the stored GitHub config", err)
 		}
 	}
-	first, err := firstGitHubInstallation(ctx, a.q, project.OrganizationID, cfg)
+	ins, err := a.q.ListOrganizationGitHubInstallations(ctx, project.OrganizationID)
 	if err != nil {
-		return workspace(all), a.failed(ctx, project, "read the GitHub installation", err)
+		return workspace(all), a.failed(ctx, project, "read the GitHub installations", err)
 	}
-	// One token comes from one installation, and GitHub refuses the whole
-	// request when any repository is outside it, so only the links made
-	// through the installation the token is minted on (or before links
-	// stored theirs) go in; the rest are left out with a notice naming them.
-	// Temporary: IMM-3420 mints one token per installation.
-	repos := make([]github.SessionRepo, 0, len(links))
-	names := make([]string, 0, len(links))
-	var skipped []string
+	// One group per installation, in the order its first link comes, each
+	// with its links in link order (IMM-3420). GitHub refuses a whole token
+	// request when any repository is outside the installation, so a token
+	// never mixes installations.
+	type group struct {
+		in    sqlc.OrganizationGithubInstallation
+		repos []github.SessionRepo
+		names []string
+	}
+	var groups []*group
+	byID := map[pgtype.UUID]*group{}
+	var homeless []string
 	for _, l := range links {
-		if l.GithubInstallation.Valid && l.GithubInstallation != first {
-			skipped = append(skipped, l.ResourceID+" ("+l.GithubAccountLogin+")")
+		in, ok := linkInstallation(ins, l.GithubInstallation, l.ResourceID)
+		if !ok {
+			homeless = append(homeless, l.ResourceID)
 			continue
 		}
-		repos = append(repos, github.SessionRepo{FullName: l.ResourceID, ExternalID: l.ResourceExternalID})
-		names = append(names, l.ResourceID)
+		g := byID[in.ID]
+		if g == nil {
+			g = &group{in: in}
+			byID[in.ID] = g
+			groups = append(groups, g)
+		}
+		g.repos = append(g.repos, github.SessionRepo{FullName: l.ResourceID, ExternalID: l.ResourceExternalID})
+		g.names = append(g.names, l.ResourceID)
 	}
+	launch := workspace(all)
 	var notices []SessionNotice
-	if len(skipped) > 0 {
-		a.log.Info("session: linked repositories of another GitHub installation left out of the session token",
-			zap.String("project_id", uuidString(project.ID)), zap.Strings("repositories", skipped))
-		notices = append(notices, SessionNotice{Code: NoticeGitHubOtherInstallation, Text: "These linked repositories are on another GitHub installation than this session's token, so they were not cloned and this session has no git access to them: " +
-			strings.Join(skipped, ", ") + "."})
+	if len(homeless) > 0 {
+		notices = append(notices, a.failed(ctx, project, "find a GitHub installation for "+strings.Join(homeless, ", "), github.ErrNotInstalled)...)
 	}
-	if len(repos) == 0 {
-		return gitHubLaunch{}, notices
+	credential := map[string]string{}
+	for _, g := range groups {
+		mctx, cancel := context.WithTimeout(ctx, linkerTimeout)
+		tok, err := a.gh.SessionToken(mctx, a.host, integrations.Config{Public: installationConfig(cfg, g.in)}, g.repos)
+		cancel()
+		switch {
+		case errors.Is(err, github.ErrSuspended):
+			notices = append(notices, SessionNotice{Code: NoticeGitHubSuspended, Text: "The GitHub installation on " + g.in.AccountLogin +
+				" is suspended, so this session has no git access to " + strings.Join(g.names, ", ") + ". Resume the installation on GitHub and start a new turn."})
+			continue
+		case err != nil:
+			notices = append(notices, a.failed(ctx, project, "mint the GitHub session token for "+strings.Join(g.names, ", "), err)...)
+			continue
+		}
+		env := credentialEnv(len(launch.tokens))
+		for _, n := range g.names {
+			credential[n] = env
+		}
+		launch.tokens = append(launch.tokens, launchToken{token: tok.Reveal(), expires: tok.ExpiresAt, repos: g.names})
 	}
-	launch := workspace(names)
-	mctx, cancel := context.WithTimeout(ctx, linkerTimeout)
-	defer cancel()
-	tok, err := a.gh.SessionToken(mctx, a.host, integrations.Config{Public: cfg}, repos)
-	switch {
-	case errors.Is(err, github.ErrSuspended):
-		return launch, append(notices, SessionNotice{Code: NoticeGitHubSuspended, Text: "The organization's GitHub installation is suspended, so this session has no git access to the project's linked repositories. Resume the installation on GitHub and start a new turn."})
-	case err != nil:
-		return launch, append(notices, a.failed(ctx, project, "mint the GitHub session token", err)...)
+	for i := range launch.clones {
+		launch.clones[i].Credential = credential[launch.clones[i].Repository]
 	}
-	launch.token, launch.expires, launch.repos = tok.Reveal(), tok.ExpiresAt, names
 	return launch, notices
 }
 

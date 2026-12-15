@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strconv"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -105,15 +106,15 @@ var githubInstallationKeys = []string{"installation_id", "account_login", "accou
 // withFirstGitHubInstallation puts the organization's oldest installation that
 // is not suspended (the oldest of all when every one is) into its GitHub
 // config as installation_id, account_login, account_type and suspended, the
-// keys the single-installation readers (session tokens, the huddle_github
-// tools, the Integrations page) read. Repository links read every
+// keys the single-installation reader (the Integrations page) reads. Repository links read every
 // installation instead (withGitHubInstallations, IMM-3419). Any
 // such key left in the stored config is dropped first, so only the
 // installations table speaks; an organization with none gets none.
 //
-// Temporary (IMM-3416): an organization may hold several installations, and
-// the tokens and installation list children (IMM-3420, IMM-3418) replace
-// this with the installation of each link.
+// Temporary (IMM-3416): an organization may hold several installations;
+// session tokens and the huddle_github tools resolve each link's own
+// (linkInstallation, IMM-3420), and the installation list (IMM-3418)
+// replaces this.
 func withFirstGitHubInstallation(ctx context.Context, q githubInstallationReader, org pgtype.UUID, cfg map[string]any) error {
 	_, err := firstGitHubInstallation(ctx, q, org, cfg)
 	return err
@@ -167,4 +168,55 @@ func withGitHubInstallations(ctx context.Context, q githubInstallationLister, or
 	}
 	cfg[github.ConfigInstallations] = ins
 	return nil
+}
+
+// linkInstallation is the installation a repository link acts through
+// (IMM-3420), from the organization's installations (oldest first): the one
+// the link stored (IMM-3419). A link that stored none (made before
+// IMM-3419, or whose installation row is gone) takes the installation whose
+// account owns the repository, and failing that the oldest one that is not
+// suspended. ok is false only when the organization holds no installation,
+// or none of those rules finds one.
+func linkInstallation(ins []sqlc.OrganizationGithubInstallation, linked pgtype.UUID, repo string) (sqlc.OrganizationGithubInstallation, bool) {
+	if linked.Valid {
+		for _, in := range ins {
+			if in.ID == linked {
+				return in, true
+			}
+		}
+	}
+	owner, _, _ := strings.Cut(repo, "/")
+	for _, in := range ins {
+		if owner != "" && strings.EqualFold(in.AccountLogin, owner) {
+			return in, true
+		}
+	}
+	for _, in := range ins {
+		if !in.Suspended {
+			return in, true
+		}
+	}
+	return sqlc.OrganizationGithubInstallation{}, false
+}
+
+// installationConfig is the org config of one installation, in the
+// single-installation keys the token and tool code reads (installation_id,
+// account_login, account_type, suspended), on top of the stored config base
+// (which is not changed).
+func installationConfig(base map[string]any, in sqlc.OrganizationGithubInstallation) map[string]any {
+	cfg := make(map[string]any, len(base)+4)
+	for k, v := range base {
+		cfg[k] = v
+	}
+	for _, k := range githubInstallationKeys {
+		delete(cfg, k)
+	}
+	delete(cfg, github.ConfigInstallations)
+	cfg["installation_id"] = in.InstallationID
+	cfg["account_login"] = in.AccountLogin
+	if in.AccountType != "" {
+		cfg["account_type"] = in.AccountType
+	}
+	cfg["suspended"] = in.Suspended
+	return cfg
 }

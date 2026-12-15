@@ -27,7 +27,7 @@ func (*GitHub) SessionLine(in integrations.SessionLaunch) (string, bool) {
 	}
 	s := fmt.Sprintf("linked repositories: %s. The harness clones them before your first turn; the Repositories section below says what happened.", strings.Join(parts, ", "))
 	if in.GitHubToken {
-		s += " `GH_TOKEN` is set, scoped to those repositories, and works for git and gh."
+		s += " Each clone's own git config holds its scoped token, so plain `git fetch` and `git push` work in it; `GH_TOKEN` is set for gh (when the repositories are on several GitHub accounts, it reaches only the first account's)."
 	} else {
 		s += " `GH_TOKEN` is not set, so you have no git or gh access to them this session."
 	}

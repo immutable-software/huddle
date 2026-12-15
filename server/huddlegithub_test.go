@@ -7,6 +7,7 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -66,7 +67,7 @@ func newFakeGitHubAPI(t *testing.T) *fakeGitHubAPI {
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		f.reqs = append(f.reqs, r.Method+" "+r.URL.Path)
-		if r.URL.Path == "/app/installations/777/access_tokens" {
+		if r.URL.Path == "/app/installations/777/access_tokens" || r.URL.Path == "/app/installations/888/access_tokens" {
 			f.tokens = append(f.tokens, string(b))
 			w.WriteHeader(http.StatusCreated)
 			fmt.Fprintf(w, `{"token":%q,"expires_at":"2030-01-01T00:00:00Z"}`, ghTestToken)
@@ -84,6 +85,10 @@ func newFakeGitHubAPI(t *testing.T) *fakeGitHubAPI {
 		switch {
 		case r.Method == http.MethodGet && r.URL.Path == "/repos/acme/web":
 			fmt.Fprintf(w, `{"id":%d,"full_name":"acme/web"}`, f.repoID)
+		case r.Method == http.MethodGet && r.URL.Path == "/repos/other/x":
+			fmt.Fprint(w, `{"id":201,"full_name":"other/x"}`)
+		case r.Method == http.MethodGet && r.URL.Path == "/repos/other/x/pulls":
+			fmt.Fprint(w, `[{"number":1,"title":"Other PR","state":"open","draft":false,"user":{"login":"dev"},"head":{"ref":"f","sha":"a"},"base":{"ref":"main","sha":"b"},"html_url":"https://x"}]`)
 		case r.Method == http.MethodGet && r.URL.Path == "/repos/acme/web/pulls":
 			var items []string
 			for i := 1; i <= 25; i++ {
@@ -138,6 +143,9 @@ type fakeGitHubStore struct {
 	org   pgtype.UUID
 	row   *sqlc.OrganizationIntegration
 	links []sqlc.ListProjectGitHubRepositoryLinksRow
+	// installs, when set, is the organization's installations instead of
+	// the one row's config describes.
+	installs []sqlc.OrganizationGithubInstallation
 }
 
 func (s *fakeGitHubStore) GetProject(context.Context, pgtype.UUID) (sqlc.Project, error) {
@@ -153,10 +161,17 @@ func (s *fakeGitHubStore) GetOrganizationIntegration(context.Context, sqlc.GetOr
 	return *s.row, nil
 }
 
-func (s *fakeGitHubStore) FirstOrganizationGitHubInstallation(context.Context, pgtype.UUID) (sqlc.OrganizationGithubInstallation, error) {
+func (s *fakeGitHubStore) ListOrganizationGitHubInstallations(context.Context, pgtype.UUID) ([]sqlc.OrganizationGithubInstallation, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return installationInConfig(s.row)
+	if s.installs != nil {
+		return s.installs, nil
+	}
+	in, err := installationInConfig(s.row)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	return []sqlc.OrganizationGithubInstallation{in}, err
 }
 
 func (s *fakeGitHubStore) ListProjectGitHubRepositoryLinks(context.Context, pgtype.UUID) ([]sqlc.ListProjectGitHubRepositoryLinksRow, error) {
@@ -220,6 +235,47 @@ func TestHuddleGitHubRefusesAnUnlinkedRepository(t *testing.T) {
 	res := r.call(github.ToolListPulls, map[string]any{"repo": "ACME/Web"})
 	if res.IsError || !strings.Contains(res.Text, `"title":"PR 1"`) {
 		t.Fatalf("linked repo = %+v", res)
+	}
+}
+
+// IMM-3420: repositories on two accounts each work, each through its own
+// installation: the stored one, or for a link that stored none, the one of
+// the repository's owner. A suspended installation refuses only its own.
+// Kills: minting on the first installation for every call (other/x would ask
+// 777); ignoring the stored installation.
+func TestHuddleGitHubMintsOnTheLinksInstallation(t *testing.T) {
+	t.Parallel()
+	r := newHGRig(t)
+	instA, _ := newUUID()
+	instB, _ := newUUID()
+	r.store.installs = []sqlc.OrganizationGithubInstallation{{ID: instA, InstallationID: 777, AccountLogin: "acme"}, {ID: instB, InstallationID: 888, AccountLogin: "other"}}
+	r.store.links = []sqlc.ListProjectGitHubRepositoryLinksRow{
+		{ResourceID: "acme/web", ResourceExternalID: "101", GithubInstallation: instA},
+		{ResourceID: "other/x", ResourceExternalID: "201"},
+	}
+	if res := r.call(github.ToolListPulls, map[string]any{"repo": "acme/web"}); res.IsError {
+		t.Fatalf("acme/web = %+v", res)
+	}
+	if res := r.call(github.ToolListPulls, map[string]any{"repo": "other/x"}); res.IsError || !strings.Contains(res.Text, "Other PR") {
+		t.Fatalf("other/x = %+v", res)
+	}
+	var mints []string
+	for _, q := range r.api.reqs {
+		if strings.HasSuffix(q, "/access_tokens") {
+			mints = append(mints, q)
+		}
+	}
+	if len(mints) != 2 || !strings.Contains(mints[0], "/777/") || !strings.Contains(mints[1], "/888/") {
+		t.Errorf("mints = %v, want 777 then 888", mints)
+	}
+	r.store.mu.Lock()
+	r.store.installs[1].Suspended = true
+	r.store.mu.Unlock()
+	if res := r.call(github.ToolListPulls, map[string]any{"repo": "other/x"}); !res.IsError || !strings.Contains(res.Text, "suspended") {
+		t.Errorf("other/x on a suspended installation = %+v", res)
+	}
+	if res := r.call(github.ToolListPulls, map[string]any{"repo": "acme/web"}); res.IsError {
+		t.Errorf("acme/web beside a suspended installation = %+v", res)
 	}
 }
 

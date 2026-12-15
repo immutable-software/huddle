@@ -347,6 +347,31 @@ func TestTestReportsConfigAndInstallation(t *testing.T) {
 	}
 }
 
+// IMM-3420: with several installations Test asks GitHub about each, and is
+// OK only when every one answers. The fake knows 777 only, so 778 is "no
+// longer has".
+// Kills: checking only the first installation (778 is never asked, OK stays
+// true).
+func TestTestChecksEveryInstallation(t *testing.T) {
+	f := newFakeGitHub(t)
+	g := New()
+	cfg := globalCfg(t, f.srv.URL)
+	g.SetGlobal(func() (integrations.Config, bool) { return cfg, true })
+	ins := []OrgInstallation{{Ref: "a", ID: 777, AccountLogin: "acme-inc"}, {Ref: "b", ID: 778, AccountLogin: "other"}}
+	res, _ := g.Test(context.Background(), host{f.srv.Client()}, integrations.Config{Public: map[string]any{ConfigInstallations: ins}})
+	if res.OK || !strings.Contains(res.Message, "Installed on acme-inc.") || !strings.Contains(res.Message, "778") {
+		t.Errorf("two installations, one gone: %+v", res)
+	}
+	asked := strings.Join(f.paths, " ")
+	if !strings.Contains(asked, "/app/installations/777") || !strings.Contains(asked, "/app/installations/778") {
+		t.Errorf("GitHub was asked %v, want both installations", f.paths)
+	}
+	res, _ = g.Test(context.Background(), host{f.srv.Client()}, integrations.Config{Public: map[string]any{ConfigInstallations: ins[:1]}})
+	if !res.OK {
+		t.Errorf("one good installation: %+v", res)
+	}
+}
+
 func TestSchemasCompileAndClassify(t *testing.T) {
 	r := integrations.NewRegistry()
 	if err := r.Register(New()); err != nil {

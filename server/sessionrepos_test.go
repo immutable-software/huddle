@@ -24,13 +24,13 @@ func TestRepoClonesFoldersAreStableAndUnique(t *testing.T) {
 	t.Parallel()
 	got := repoClones([]string{"acme/api", "Other/API", "acme/web", "evil/.git", "acme/a b", "other/web", "x/web"})
 	want := []RepoClone{
-		{"acme/api", "/repos/api"},
-		{"Other/API", "/repos/other-api"},
-		{"acme/web", "/repos/web"},
-		{"evil/.git", "/repos/evil-.git"},
-		{"acme/a b", "/repos/acme-a b"},
-		{"other/web", "/repos/other-web"},
-		{"x/web", "/repos/x-web"},
+		{"acme/api", "/repos/api", ""},
+		{"Other/API", "/repos/other-api", ""},
+		{"acme/web", "/repos/web", ""},
+		{"evil/.git", "/repos/evil-.git", ""},
+		{"acme/a b", "/repos/acme-a b", ""},
+		{"other/web", "/repos/other-web", ""},
+		{"x/web", "/repos/x-web", ""},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("repoClones =\n %+v\nwant\n %+v", got, want)

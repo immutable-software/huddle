@@ -87,7 +87,7 @@ func (q *Queries) ListGitHubRepositoryLinkProjects(ctx context.Context, arg List
 }
 
 const listProjectGitHubRepositoryLinks = `-- name: ListProjectGitHubRepositoryLinks :many
-SELECT l.resource_id, l.resource_external_id
+SELECT l.resource_id, l.resource_external_id, l.github_installation
 FROM project_integration_links l
 JOIN organization_integrations i ON i.id = l.integration_id
 JOIN projects p ON p.id = l.project_id AND p.organization_id = i.organization_id
@@ -100,6 +100,7 @@ ORDER BY l.resource_id
 type ListProjectGitHubRepositoryLinksRow struct {
 	ResourceID         string
 	ResourceExternalID string
+	GithubInstallation pgtype.UUID
 }
 
 // The repositories a project has linked through its organization's GitHub
@@ -108,6 +109,8 @@ type ListProjectGitHubRepositoryLinksRow struct {
 // text. Resolved server-side from the session's project on every call, never
 // from tool input. Only links of the organization's own GitHub row count: the
 // join to projects drops a link whose integration is in another organization.
+// github_installation is the installation the link was made through (null
+// for a link made before IMM-3419); a call mints on it (IMM-3420).
 func (q *Queries) ListProjectGitHubRepositoryLinks(ctx context.Context, projectID pgtype.UUID) ([]ListProjectGitHubRepositoryLinksRow, error) {
 	rows, err := q.db.Query(ctx, listProjectGitHubRepositoryLinks, projectID)
 	if err != nil {
@@ -117,7 +120,7 @@ func (q *Queries) ListProjectGitHubRepositoryLinks(ctx context.Context, projectI
 	var items []ListProjectGitHubRepositoryLinksRow
 	for rows.Next() {
 		var i ListProjectGitHubRepositoryLinksRow
-		if err := rows.Scan(&i.ResourceID, &i.ResourceExternalID); err != nil {
+		if err := rows.Scan(&i.ResourceID, &i.ResourceExternalID, &i.GithubInstallation); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
