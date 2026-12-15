@@ -174,9 +174,10 @@ func withGitHubInstallations(ctx context.Context, q githubInstallationLister, or
 // (IMM-3420), from the organization's installations (oldest first): the one
 // the link stored (IMM-3419). A link that stored none (made before
 // IMM-3419, or whose installation row is gone) takes the installation whose
-// account owns the repository, and failing that the oldest one that is not
-// suspended. ok is false only when the organization holds no installation,
-// or none of those rules finds one.
+// account owns the repository. ok is false when neither finds one: the link
+// is then left out rather than put with another account's repositories,
+// since one repository unknown to an installation makes GitHub refuse the
+// whole token request.
 func linkInstallation(ins []sqlc.OrganizationGithubInstallation, linked pgtype.UUID, repo string) (sqlc.OrganizationGithubInstallation, bool) {
 	if linked.Valid {
 		for _, in := range ins {
@@ -188,11 +189,6 @@ func linkInstallation(ins []sqlc.OrganizationGithubInstallation, linked pgtype.U
 	owner, _, _ := strings.Cut(repo, "/")
 	for _, in := range ins {
 		if owner != "" && strings.EqualFold(in.AccountLogin, owner) {
-			return in, true
-		}
-	}
-	for _, in := range ins {
-		if !in.Suspended {
 			return in, true
 		}
 	}

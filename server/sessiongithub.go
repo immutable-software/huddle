@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -150,6 +151,9 @@ type launchToken struct {
 	token   string
 	expires time.Time
 	repos   []string
+	// account is the installation's GitHub account, lowercased, as the
+	// repositories' URLs name it.
+	account string
 }
 
 func (gitHubLaunch) String() string               { return "[redacted github launch token]" }
@@ -169,15 +173,55 @@ func (g gitHubLaunch) repos() []string {
 // credentialEnv is the env name of the n-th token (from 0).
 func credentialEnv(n int) string { return GitHubCredentialEnvPrefix + strconv.Itoa(n+1) }
 
+// gitHeaderConfig sets the GIT_CONFIG_* extraheaders: with one token one
+// for all of github.com (as before IMM-3420); with several, one per token
+// for its account's path, http.https://github.com/<account>/.extraheader
+// (git matches http.<url> by path prefix), so each repository gets its own
+// installation's token even from an image whose harness predates the
+// per-repository credentials. A token with no usable account name gets no
+// header (its repositories rely on their stored credential). It returns the
+// names to redact and the values to scrub.
+func gitHeaderConfig(tokens []launchToken, env map[string]string) (names []string, values [][]byte) {
+	header := func(tok string) string {
+		return "Authorization: basic " + base64.StdEncoding.EncodeToString([]byte("x-access-token:"+tok))
+	}
+	n := 0
+	add := func(key, tok string) {
+		h := header(tok)
+		k := "GIT_CONFIG_VALUE_" + strconv.Itoa(n)
+		env["GIT_CONFIG_KEY_"+strconv.Itoa(n)] = key
+		env[k] = h
+		names = append(names, k)
+		values = append(values, []byte(h))
+		n++
+	}
+	if len(tokens) == 1 {
+		add("http.https://github.com/.extraheader", tokens[0].token)
+	} else {
+		for _, t := range tokens {
+			if githubAccountRe.MatchString(t.account) {
+				add("http.https://github.com/"+t.account+"/.extraheader", t.token)
+			}
+		}
+	}
+	if n > 0 {
+		env["GIT_CONFIG_COUNT"] = strconv.Itoa(n)
+	}
+	return names, values
+}
+
+// githubAccountRe is a GitHub account name as it may go in a config key.
+var githubAccountRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,38}$`)
+
 // apply puts the tokens in env: each in its own GitHubCredentialEnvPrefix
 // name, which the clone list names per repository; the first as GH_TOKEN
-// for gh; and, with exactly one token, an http.extraheader for github.com
-// over GIT_CONFIG_* for git (what flow_git does for one process, here for
-// the pod), so an image whose harness predates per-repository credentials
-// still pushes. With several tokens there is no pod-wide header: it would
-// send one installation's token for every repository, and GitHub answers a
-// wrong token with 404 rather than asking for another, so each repository's
-// own credential (written by the harness) is what git uses. It returns the
+// for gh; and http.extraheaders over GIT_CONFIG_* for git (gitHeaderConfig:
+// what flow_git does for one process, here for the pod), so an image whose
+// harness predates per-repository credentials still pushes. With several
+// tokens each header is scoped to its account's path: one github.com-wide
+// header would send one installation's token for every repository, and
+// GitHub answers a wrong token with 404 rather than asking for another. It
+// returns the
 // names the harness must redact and the values the run must scrub. The git
 // config is skipped when env already carries a GIT_CONFIG_COUNT, which it
 // would clobber. The server's values win over a project secret of the same
@@ -204,13 +248,10 @@ func (g gitHubLaunch) apply(env map[string]string) (names []string, values [][]b
 	first := g.tokens[0].token
 	env[GitHubTokenEnv] = first
 	names = append(names, GitHubTokenEnv)
-	if _, taken := env["GIT_CONFIG_COUNT"]; !taken && len(g.tokens) == 1 {
-		header := "Authorization: basic " + base64.StdEncoding.EncodeToString([]byte("x-access-token:"+first))
-		env["GIT_CONFIG_COUNT"] = "1"
-		env["GIT_CONFIG_KEY_0"] = "http.https://github.com/.extraheader"
-		env["GIT_CONFIG_VALUE_0"] = header
-		names = append(names, "GIT_CONFIG_VALUE_0")
-		values = append(values, []byte(header))
+	if _, taken := env["GIT_CONFIG_COUNT"]; !taken {
+		n, v := gitHeaderConfig(g.tokens, env)
+		names = append(names, n...)
+		values = append(values, v...)
 	}
 	if !expires.IsZero() {
 		env[GitHubTokenExpiresEnv] = expires.UTC().Format(time.RFC3339)
@@ -328,7 +369,10 @@ func (a *GitHubSessionAccess) access(ctx context.Context, project sqlc.Project) 
 	launch := workspace(all)
 	var notices []SessionNotice
 	if len(homeless) > 0 {
-		notices = append(notices, a.failed(ctx, project, "find a GitHub installation for "+strings.Join(homeless, ", "), github.ErrNotInstalled)...)
+		a.log.Info("session: linked repositories with no GitHub installation of their account left out of the session tokens",
+			zap.String("project_id", uuidString(project.ID)), zap.Strings("repositories", homeless))
+		notices = append(notices, SessionNotice{Code: NoticeGitHubUnavailable, Text: "No GitHub installation of the organization is on the account that owns these linked repositories, so this session has no git access to them: " +
+			strings.Join(homeless, ", ") + ". Install the GitHub App on that account, or link the repositories again."})
 	}
 	credential := map[string]string{}
 	for _, g := range groups {
@@ -348,7 +392,7 @@ func (a *GitHubSessionAccess) access(ctx context.Context, project sqlc.Project) 
 		for _, n := range g.names {
 			credential[n] = env
 		}
-		launch.tokens = append(launch.tokens, launchToken{token: tok.Reveal(), expires: tok.ExpiresAt, repos: g.names})
+		launch.tokens = append(launch.tokens, launchToken{token: tok.Reveal(), expires: tok.ExpiresAt, repos: g.names, account: strings.ToLower(g.in.AccountLogin)})
 	}
 	for i := range launch.clones {
 		launch.clones[i].Credential = credential[launch.clones[i].Repository]

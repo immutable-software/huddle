@@ -210,6 +210,24 @@ describe('per-repository credentials', () => {
     for (const secret of [TOKEN, TOKEN2]) expect(all).not.toContain(secret);
   });
 
+  it('sweeps the credential of a folder the launch no longer lists, and only that', async () => {
+    await cloneRepos([withCred('api', 'HUDDLE_GITHUB_TOKEN_1'), withCred('web', 'HUDDLE_GITHUB_TOKEN_1')], { base: remote, root: repos, env: { HUDDLE_GITHUB_TOKEN_1: TOKEN } });
+    // A folder that is not ours keeps its files.
+    mkdirSync(join(repos, 'other', '.git'), { recursive: true });
+    writeFileSync(join(repos, 'other', '.git', 'config'), '[core]\n');
+    const log: string[] = [];
+    // acme/web is unlinked: only api is listed now.
+    await cloneRepos([withCred('api', 'HUDDLE_GITHUB_TOKEN_1')], { base: remote, root: repos, env: { HUDDLE_GITHUB_TOKEN_1: TOKEN2 }, log: (l) => log.push(l) });
+    const web = join(repos, 'web');
+    expect(existsSync(join(web, '.git', CREDENTIAL_FILE))).toBe(false);
+    expect(() => git(web, 'config', '--local', '--get-all', 'credential.https://github.com.helper')).toThrow();
+    expect(existsSync(join(web, 'a.txt'))).toBe(true);
+    expect(fill(join(repos, 'api'))).toContain(`password=${TOKEN2}\n`);
+    expect(readFileSync(join(repos, 'other', '.git', 'config'), 'utf8')).toBe('[core]\n');
+    expect(log.join('\n')).toContain('folder web: removed the git credential');
+    expect(log.join('\n')).not.toContain(TOKEN);
+  });
+
   it('the clone helper hands git the named env value', () => {
     const out = fill(root, envCredentialArgs('HUDDLE_GITHUB_TOKEN_3'), { HUDDLE_GITHUB_TOKEN_3: TOKEN2 });
     expect(out).toContain(`password=${TOKEN2}\n`);

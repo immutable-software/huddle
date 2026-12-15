@@ -348,7 +348,36 @@ export async function cloneRepos(clones: RepoClone[], opts: RepoCloneOptions = {
     out.push(r);
     await emit(r);
   }
+  await sweepCredentials(opts.root ?? REPOS_ROOT, clones, git, opts.log);
   return out;
+}
+
+/**
+ * Removes the stored credential (the token file and the repo-local helper
+ * entries, as storeCredential does with no token) from every folder under
+ * root that this launch's clone list does not name: a repository unlinked
+ * since an earlier launch keeps its clone but loses the token it held. Only
+ * a folder whose .git holds our credential file is touched. Never throws.
+ */
+export async function sweepCredentials(root: string, keep: readonly RepoClone[], git: RepoGit = repoGit, log?: (line: string) => void): Promise<void> {
+  const named = new Set(keep.map((c) => c.path));
+  let entries: string[];
+  try {
+    entries = readdirSync(root);
+  } catch {
+    return; // no workspace
+  }
+  for (const name of entries) {
+    const dir = join(root, name);
+    if (name.startsWith('.') || named.has(dir)) continue;
+    try {
+      if (!lstatSync(dir).isDirectory() || !safeLstat(join(dir, '.git', CREDENTIAL_FILE))) continue;
+      await storeCredential(dir, '', git);
+      log?.(`folder ${name}: removed the git credential of a repository no longer linked`);
+    } catch (err) {
+      log?.(`folder ${name}: the stale git credential could not be removed: ${scrubReason(err instanceof Error ? err.message : String(err))}`);
+    }
+  }
 }
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
