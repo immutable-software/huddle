@@ -487,6 +487,7 @@ func TestOrganizationRoutesAreTheInstallGuardedSet(t *testing.T) {
 	if want := []string{
 		"DELETE /api/v1/orgs/{orgID}",
 		"DELETE /api/v1/orgs/{orgID}/bindings",
+		"DELETE /api/v1/orgs/{orgID}/integrations/github/installations/{installationID}",
 		"DELETE /api/v1/orgs/{orgID}/integrations/{kind}",
 		"DELETE /api/v1/orgs/{orgID}/invitations/{invitationID}",
 		"DELETE /api/v1/orgs/{orgID}/mcp-servers/{serverID}",
@@ -505,6 +506,7 @@ func TestOrganizationRoutesAreTheInstallGuardedSet(t *testing.T) {
 		"GET /api/v1/orgs/{orgID}/inherited-providers",
 		"GET /api/v1/orgs/{orgID}/instructions",
 		"GET /api/v1/orgs/{orgID}/integrations",
+		"GET /api/v1/orgs/{orgID}/integrations/github/installations",
 		"GET /api/v1/orgs/{orgID}/integrations/kinds",
 		"GET /api/v1/orgs/{orgID}/integrations/linear/projects",
 		"GET /api/v1/orgs/{orgID}/integrations/linear/teams",

@@ -232,6 +232,8 @@ func TestOrganizationIntegrationRoutesPermissions(t *testing.T) {
 		{http.MethodGet, "get-organization-integration", "/api/v1/orgs/{orgID}/integrations/{kind}", p(server.Read)},
 		{http.MethodPut, "set-organization-integration", "/api/v1/orgs/{orgID}/integrations/{kind}", p(server.Patch)},
 		{http.MethodDelete, "delete-organization-integration", "/api/v1/orgs/{orgID}/integrations/{kind}", p(server.Delete)},
+		{http.MethodGet, "list-github-installations", "/api/v1/orgs/{orgID}/integrations/github/installations", p(server.Read)},
+		{http.MethodDelete, "remove-github-installation", "/api/v1/orgs/{orgID}/integrations/github/installations/{installationID}", p(server.Patch)},
 	} {
 		r, ok := got[w.id]
 		if !ok {

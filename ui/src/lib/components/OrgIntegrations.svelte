@@ -12,6 +12,8 @@
 		integrationErrorText,
 		listIntegrationKinds,
 		listOrgIntegrations,
+		listGitHubInstallations,
+		removeGitHubInstallation,
 		removeOrgIntegration,
 		setOrgIntegration,
 		startGitHubInstall,
@@ -20,6 +22,7 @@
 		githubManageUrl,
 		GITHUB_INSTALL_MESSAGES,
 		type IntegrationKind,
+		type OrgGitHubInstallation,
 		type OrgIntegration,
 		type SetIntegrationInput,
 		optionLoader
@@ -50,6 +53,10 @@
 	let loadError: string | null = $state(null);
 	let kinds = $state<IntegrationKind[]>([]);
 	let installed = $state<OrgIntegration[]>([]);
+	/** The GitHub installations the organization holds (IMM-3418); GitHub is connected while there is at least one. */
+	let installations = $state<OrgGitHubInstallation[]>([]);
+	let installationsError: string | null = $state(null);
+	let confirmInstallation = $state<OrgGitHubInstallation | null>(null);
 
 	/** The kind being added or edited; one at a time. */
 	let editing = $state<string | null>(null);
@@ -70,7 +77,16 @@
 		loading = true;
 		loadError = null;
 		try {
-			[kinds, installed] = await Promise.all([listIntegrationKinds(undefined, orgID), listOrgIntegrations(undefined, orgID)]);
+			installationsError = null;
+			[kinds, installed, installations] = await Promise.all([
+				listIntegrationKinds(undefined, orgID),
+				listOrgIntegrations(undefined, orgID),
+				// A failed installation list is shown on the GitHub row only; the other integrations still load.
+				listGitHubInstallations(undefined, orgID).catch((e) => {
+					installationsError = integrationErrorText(e, 'see');
+					return [] as OrgGitHubInstallation[];
+				})
+			]);
 		} catch (e) {
 			loadError = integrationErrorText(e, 'see');
 		} finally {
@@ -124,13 +140,23 @@
 		}
 	}
 
-	/** The github.com page that uninstalls the App, once an installation is bound. */
-	function manageUrl(cur: OrgIntegration | undefined): string | null {
-		const id = cur?.config?.installation_id;
-		if (typeof id !== 'number') return null;
-		const login = typeof cur?.config?.account_login === 'string' ? cur.config.account_login : '';
-		const type = typeof cur?.config?.account_type === 'string' ? cur.config.account_type : undefined;
-		return githubManageUrl(id, login, type);
+	/** The github.com page that uninstalls the App from one installation's account. */
+	const manageUrl = (i: OrgGitHubInstallation) => githubManageUrl(i.installation_id, i.account_login, i.account_type || undefined);
+
+	/** Unbinds one installation from this organization; a 409 (project links still use it) is shown as the server words it. */
+	async function removeInstallation(i: OrgGitHubInstallation) {
+		busy = true;
+		actionError = notice = null;
+		try {
+			await removeGitHubInstallation(undefined, orgID, i.id);
+			installations = installations.filter((x) => x.id !== i.id);
+			notice = `The GitHub installation on ${i.account_login} was removed from ${orgName}.`;
+		} catch (err) {
+			actionError = integrationErrorText(err, 'remove');
+		} finally {
+			confirmInstallation = null;
+			busy = false;
+		}
 	}
 
 	function open(kind: IntegrationKind) {
@@ -198,6 +224,8 @@
 	/** An App-install kind (GitHub) is bound only by the provider's own callback, so it is "installed on the provider" once a server-set field has a value. */
 	const needsOperator = (k: IntegrationKind) => !!k.global && !k.global.valid;
 	const notBound = (k: IntegrationKind, cur: OrgIntegration | undefined) =>
+		// GitHub is connected while the organization holds at least one installation (IMM-3418), whatever its row's config says.
+		k.kind === 'github' ? installations.length === 0 :
 		// An app installed on the provider (GitHub) or one OAuth grant for the organization (Linear, `org_oauth`):
 		// both are connected on the provider's own site, so both show the Connect button until a server-set field is filled.
 		(k.auth_model === 'app_install' || k.auth_model === 'org_oauth') &&
@@ -285,16 +313,33 @@
 						{/if}
 						{#if cur.enabled && !cur.config?.needs_reconnect}<LinearProjectLinks {orgID} {busy} />{/if}
 						<LinearIntegration {orgID} {cur} {busy} onsaved={replace} />
-					{:else if kind.kind === 'github' && manageUrl(cur)}
-						<p class="meta" data-testid="github-installed">
-							Installed on <strong>{cur?.config?.account_login}</strong>.
-							<a href={manageUrl(cur)} rel="noreferrer noopener" target="_blank">Uninstall on GitHub</a>
-						</p>
+					{:else if kind.kind === 'github'}
+						<ul class="installations" aria-label="GitHub installations" data-testid="github-installed">
+							{#each installations as inst (inst.id)}
+								<li>
+									<strong>{inst.account_login}</strong>
+									<span class="meta">{inst.account_type === 'Organization' ? 'Organization' : inst.account_type === 'User' ? 'Personal account' : 'GitHub account'}</span>
+									{#if inst.suspended}<span class="chip chip-off">Suspended on GitHub</span>{/if}
+									<a class="meta" href={manageUrl(inst)} rel="noreferrer noopener" target="_blank">Uninstall on GitHub</a>
+									<SettingsAction
+										variant="danger"
+										glyph="remove"
+										label="Remove"
+										ariaLabel="Remove the installation on {inst.account_login}"
+										disabled={busy}
+										onclick={() => ((confirmInstallation = inst), (actionError = notice = null))}
+									/>
+								</li>
+							{/each}
+						</ul>
+						<SettingsAction variant="primary" glyph="add" label="Install on {kind.name}" disabled={busy} onclick={installOnGitHub} />
 					{/if}
+					{#if kind.kind === 'github' && installationsError}<p class="meta" role="alert">{installationsError}</p>{/if}
 					{#if kind.docs_url}<p class="meta"><a href={kind.docs_url} rel="noreferrer noopener" target="_blank">Documentation</a></p>{/if}
 					{#if cur}
 						<ul class="meta fields" aria-label="{kind.name} settings">
-							{#each orgFields(kind) as f (f.name)}
+							<!-- GitHub's server-set fields describe one installation; the list above shows every one (IMM-3418). -->
+							{#each orgFields(kind).filter((f) => !(kind.kind === 'github' && f.serverSet)) as f (f.name)}
 								<li>
 									{f.label}:
 									{#if f.secret}
@@ -366,6 +411,23 @@
 		</SettingsTable>
 	{/if}
 
+	{#if confirmInstallation}
+		{@const inst = confirmInstallation}
+		<ConfirmDialog
+			title="Remove the GitHub installation on {inst.account_login}?"
+			confirmLabel="Remove"
+			busyLabel="Removing…"
+			{busy}
+			oncancel={() => (confirmInstallation = null)}
+			onconfirm={() => removeInstallation(inst)}
+		>
+			<p>
+				{orgName} stops using this installation. It stays installed on GitHub and in any other organization that uses it. It
+				cannot be removed while a project links a repository through it.
+			</p>
+		</ConfirmDialog>
+	{/if}
+
 	{#if confirmRemove}
 		{@const kind = confirmRemove}
 		<ConfirmDialog
@@ -415,6 +477,23 @@
 		padding: 0;
 		display: grid;
 		gap: 0;
+	}
+
+	.installations {
+		list-style: none;
+		margin: 0;
+		padding: 0;
+		display: grid;
+		gap: var(--space-xs);
+	}
+
+	.installations li {
+		display: flex;
+		align-items: center;
+		flex-wrap: wrap;
+		gap: var(--space-s);
+		min-width: 0;
+		overflow-wrap: anywhere;
 	}
 
 	.row-head {

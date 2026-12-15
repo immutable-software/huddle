@@ -57,9 +57,10 @@ import (
 // proof of ownership. A save keeps whatever the server stored there. GitHub's
 // installations are not in the row at all (IMM-3416): an organization may
 // hold several, in organization_github_installations, and the GitHub row's
-// config shows its first one (withFirstGitHubInstallation) until the
-// installation list (IMM-3418) replaces that. Removing the GitHub row removes
-// the organization's installations.
+// config shows its first one (withFirstGitHubInstallation) for the readers
+// that still act on one installation (IMM-3419, IMM-3420); the Integrations
+// page lists every one through orggithubinstallations.go (IMM-3418). Removing
+// the GitHub row removes the organization's installations.
 //
 // A Slack team or Linear workspace another organization already holds is 409,
 // from the unique indexes of migrations 000086 and 000139; a GitHub
@@ -198,6 +199,9 @@ type OrganizationIntegrationsAPI struct {
 	// shown. Nil means none.
 	global *integrations.GlobalConfig
 	authz  Authorizer
+	// installations reads and removes the organization's GitHub
+	// installations (IMM-3418, orggithubinstallations.go).
+	installations orgGitHubInstallationStore
 }
 
 // WithAuthorizer sets the authorizer that decides who sees a global config's
@@ -225,7 +229,8 @@ func NewOrganizationIntegrationsAPI(pool *pgxpool.Pool, box *secretbox.Box, reg 
 	}
 	a := &OrganizationIntegrationsAPI{box: box, reg: reg, log: log.With(zap.String("scope", logging.ScopeAPI))}
 	if pool != nil {
-		a.store = pgOrganizationIntegrationStore{Queries: sqlc.New(pool), pool: pool}
+		st := pgOrganizationIntegrationStore{Queries: sqlc.New(pool), pool: pool}
+		a.store, a.installations = st, st
 	}
 	return a
 }

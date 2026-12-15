@@ -10,6 +10,8 @@ import type { components, paths } from './openapi';
  *   GET    /api/v1/orgs/{orgID}/integrations           what is installed
  *   PUT    /api/v1/orgs/{orgID}/integrations/{kind}    install or replace
  *   DELETE /api/v1/orgs/{orgID}/integrations/{kind}    remove
+ *   GET    /api/v1/orgs/{orgID}/integrations/github/installations                   the GitHub installations held (IMM-3418)
+ *   DELETE /api/v1/orgs/{orgID}/integrations/github/installations/{installationID}  remove one; 409 while links use it
  *   GET    /api/v1/projects/{projectID}/integrations                  links, and what can be linked to
  *   GET    /api/v1/projects/{projectID}/integrations/candidates/{kind} what a kind offers
  *   POST   /api/v1/projects/{projectID}/integrations                  link
@@ -28,6 +30,7 @@ export type ProjectIntegrationConfig = components['schemas']['ProjectIntegration
 export type ProjectConfigurableIntegration = components['schemas']['ProjectConfigurableIntegration'];
 export type SetProjectConfigInput = Omit<components['schemas']['SetProjectIntegrationConfigInputBody'], '$schema'>;
 export type OrgIntegration = components['schemas']['OrganizationIntegration'];
+export type OrgGitHubInstallation = components['schemas']['OrgGitHubInstallation'];
 export type SetIntegrationInput = Omit<components['schemas']['SetOrganizationIntegrationInputBody'], '$schema'>;
 export type ProjectIntegrationLink = components['schemas']['ProjectIntegrationLink'];
 export type ProjectLinkableIntegration = components['schemas']['ProjectLinkableIntegration'];
@@ -50,6 +53,8 @@ export const ORG_INTEGRATION_KINDS_PATH = '/api/v1/orgs/{orgID}/integrations/kin
 export const ORG_INTEGRATIONS_PATH = '/api/v1/orgs/{orgID}/integrations' satisfies keyof paths;
 export const ORG_INTEGRATION_PATH = '/api/v1/orgs/{orgID}/integrations/{kind}' satisfies keyof paths;
 export const GITHUB_INSTALL_PATH = '/api/v1/orgs/{orgID}/integrations/github/install' satisfies keyof paths;
+export const GITHUB_INSTALLATIONS_PATH = '/api/v1/orgs/{orgID}/integrations/github/installations' satisfies keyof paths;
+export const GITHUB_INSTALLATION_PATH = '/api/v1/orgs/{orgID}/integrations/github/installations/{installationID}' satisfies keyof paths;
 export const LINEAR_INSTALL_PATH = '/api/v1/orgs/{orgID}/integrations/linear/install' satisfies keyof paths;
 export const LINEAR_TEAMS_PATH = '/api/v1/orgs/{orgID}/integrations/linear/teams' satisfies keyof paths;
 export const LINEAR_PROJECTS_PATH = '/api/v1/orgs/{orgID}/integrations/linear/projects' satisfies keyof paths;
@@ -99,6 +104,22 @@ export async function startGitHubInstall(client: ApiClient = createApiClient(), 
 	const { data, error, response } = await client.POST(GITHUB_INSTALL_PATH, { params: { path: { orgID } } });
 	if (!response.ok || !data) throw fail(`POST ${org(orgID)}/github/install`, response, error);
 	return data.url;
+}
+
+/** GET .../integrations/github/installations (OrganizationIntegrations: Read): the GitHub installations the organization holds, oldest first. */
+export async function listGitHubInstallations(client: ApiClient = createApiClient(), orgID: string): Promise<OrgGitHubInstallation[]> {
+	const { data, error, response } = await client.GET(GITHUB_INSTALLATIONS_PATH, { params: { path: { orgID } } });
+	if (!response.ok || !data) throw fail(`GET ${org(orgID)}/github/installations`, response, error);
+	return data.installations ?? [];
+}
+
+/**
+ * DELETE .../integrations/github/installations/{installationID} (OrganizationIntegrations: Patch): unbinds one installation from
+ * this organization (it stays on GitHub and in any other organization). 409 names how many project links still use it.
+ */
+export async function removeGitHubInstallation(client: ApiClient = createApiClient(), orgID: string, installationID: string): Promise<void> {
+	const { error, response } = await client.DELETE(GITHUB_INSTALLATION_PATH, { params: { path: { orgID, installationID } } });
+	if (!response.ok) throw fail(`DELETE ${org(orgID)}/github/installations/${installationID}`, response, error);
 }
 
 /** POST .../integrations/linear/install (OrganizationIntegrations: Patch): Linear's authorize URL, carrying a one-time state. 409 while the operator has not configured the Linear OAuth app. */

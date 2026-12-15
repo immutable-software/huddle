@@ -55,3 +55,24 @@ WHERE organization_id = sqlc.arg(organization_id) AND installation_id = sqlc.arg
 -- The organization removed its GitHub integration: every installation it
 -- held goes with the row, as the installation in the row's config once did.
 DELETE FROM organization_github_installations WHERE organization_id = sqlc.arg(organization_id);
+
+-- name: LockOrganizationGitHubInstallation :one
+-- One of the organization's installations, by its row id, locked against a
+-- concurrent link (a link insert takes a key-share lock on the row through
+-- project_integration_links.github_installation) until the transaction ends,
+-- so the count of links that use it holds while it is removed (IMM-3418).
+SELECT id, organization_id, installation_id, account_login, account_type, suspended, created_by, created_at
+FROM organization_github_installations
+WHERE organization_id = sqlc.arg(organization_id) AND id = sqlc.arg(id)
+FOR UPDATE;
+
+-- name: CountGitHubInstallationLinks :one
+-- The project links made through the installation row (IMM-3418): removing it
+-- is refused while any remain.
+SELECT count(*) FROM project_integration_links WHERE github_installation = sqlc.arg(github_installation);
+
+-- name: DeleteOrganizationGitHubInstallation :execrows
+-- The organization removes one of its installations in Huddle (IMM-3418). The
+-- installation stays on GitHub and in any other organization holding it.
+DELETE FROM organization_github_installations
+WHERE organization_id = sqlc.arg(organization_id) AND id = sqlc.arg(id);

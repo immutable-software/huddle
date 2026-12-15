@@ -5,18 +5,21 @@ import { ApiError } from '$lib/api';
 import {
 	listIntegrationKinds,
 	listOrgIntegrations,
+	listGitHubInstallations,
+	removeGitHubInstallation,
 	removeOrgIntegration,
 	setOrgIntegration,
 	setInstallIntegration,
 	startGitHubInstall,
 	startLinearInstall,
 	type IntegrationKind,
+	type OrgGitHubInstallation,
 	type OrgIntegration
 } from '$lib/api/integrations';
 
 vi.mock('$lib/api/integrations', async (importOriginal) => {
 	const actual = (await importOriginal()) as Record<string, unknown>;
-	return { ...actual, listIntegrationKinds: vi.fn(), listOrgIntegrations: vi.fn(), setOrgIntegration: vi.fn(), setInstallIntegration: vi.fn(), removeOrgIntegration: vi.fn(), startGitHubInstall: vi.fn(), startLinearInstall: vi.fn(), listLinearTeams: vi.fn().mockResolvedValue({ teams: [], truncated: false }), listLinearProjects: vi.fn().mockResolvedValue([]) };
+	return { ...actual, listIntegrationKinds: vi.fn(), listOrgIntegrations: vi.fn(), listGitHubInstallations: vi.fn(), removeGitHubInstallation: vi.fn(), setOrgIntegration: vi.fn(), setInstallIntegration: vi.fn(), removeOrgIntegration: vi.fn(), startGitHubInstall: vi.fn(), startLinearInstall: vi.fn(), listLinearTeams: vi.fn().mockResolvedValue({ teams: [], truncated: false }), listLinearProjects: vi.fn().mockResolvedValue([]) };
 });
 
 const kindsMock = vi.mocked(listIntegrationKinds);
@@ -26,6 +29,8 @@ const installSetMock = vi.mocked(setInstallIntegration);
 const removeMock = vi.mocked(removeOrgIntegration);
 const installMock = vi.mocked(startGitHubInstall);
 const linearInstallMock = vi.mocked(startLinearInstall);
+const installationsMock = vi.mocked(listGitHubInstallations);
+const removeInstallationMock = vi.mocked(removeGitHubInstallation);
 
 const ORG = '00000000-0000-4000-8000-000000000002';
 const TOKEN = 'xoxb-secret-value-0001';
@@ -72,6 +77,7 @@ beforeEach(() => {
 	vi.clearAllMocks();
 	kindsMock.mockResolvedValue([slack]);
 	listMock.mockResolvedValue([]);
+	installationsMock.mockResolvedValue([]);
 });
 afterEach(cleanup);
 
@@ -349,44 +355,91 @@ describe('app-install kinds (IMM-2980)', () => {
 		}
 	});
 
-	it('links to uninstall on GitHub for an installed account (an organization has its own settings page)', async () => {
-		kindsMock.mockResolvedValue([{ ...github, global: { present: true, valid: true } }]);
-		listMock.mockResolvedValue([row({ kind: 'github', config: { installation_id: 7, account_login: 'acme-inc', account_type: 'Organization' }, secrets_set: [] })]);
+	const inst = (over: Partial<OrgGitHubInstallation> = {}): OrgGitHubInstallation => ({
+		id: '22222222-2222-4222-8222-222222222222',
+		installation_id: 7,
+		account_login: 'acme-inc',
+		account_type: 'Organization',
+		suspended: false,
+		created_by: 'u-1',
+		created_at: '2026-12-01T00:00:00Z',
+		...over
+	});
+	const ready = { ...github, global: { present: true, valid: true } };
+
+	it('lists each installation with its account, type and suspension, an uninstall link per account, and Install always on offer (IMM-3418)', async () => {
+		kindsMock.mockResolvedValue([ready]);
+		listMock.mockResolvedValue([row({ kind: 'github', config: {}, secrets_set: [] })]);
+		installationsMock.mockResolvedValue([
+			inst(),
+			inst({ id: '33333333-3333-4333-8333-333333333333', installation_id: 9, account_login: 'me', account_type: 'User', suspended: true })
+		]);
 		render(OrgIntegrations, { orgID: ORG, orgName: 'Acme' });
-		const link = (await screen.findByRole('link', { name: 'Uninstall on GitHub' })) as HTMLAnchorElement;
-		expect(link.href).toBe('https://github.com/organizations/acme-inc/settings/installations/7');
-		expect(screen.queryByRole('button', { name: /Install on GitHub/ })).toBeNull();
+		const list = await screen.findByRole('list', { name: 'GitHub installations' });
+		const items = within(list).getAllByRole('listitem');
+		expect(items).toHaveLength(2);
+		expect(items[0].textContent).toContain('acme-inc');
+		expect(items[0].textContent).toContain('Organization');
+		expect(items[0].textContent).not.toContain('Suspended');
+		expect(items[1].textContent).toContain('Personal account');
+		expect(items[1].textContent).toContain('Suspended on GitHub');
+		const links = within(list).getAllByRole('link', { name: 'Uninstall on GitHub' }) as HTMLAnchorElement[];
+		expect(links.map((l) => l.href)).toEqual([
+			'https://github.com/organizations/acme-inc/settings/installations/7',
+			'https://github.com/settings/installations/9'
+		]);
+		expect(screen.getByRole('button', { name: /Install on GitHub/ })).toBeTruthy();
+		expect(screen.getByText('Installed')).toBeTruthy();
+		expect(installationsMock).toHaveBeenCalledWith(undefined, ORG);
 	});
 
-	it('links a personal account to its own settings page', async () => {
-		kindsMock.mockResolvedValue([{ ...github, global: { present: true, valid: true } }]);
-		listMock.mockResolvedValue([row({ kind: 'github', config: { installation_id: 9, account_login: 'me', account_type: 'User' }, secrets_set: [] })]);
-		render(OrgIntegrations, { orgID: ORG, orgName: 'Acme' });
-		const link = (await screen.findByRole('link', { name: 'Uninstall on GitHub' })) as HTMLAnchorElement;
-		expect(link.href).toBe('https://github.com/settings/installations/9');
-	});
-
-	it('shows "Not connected" and the Install button for an enabled row with no installation_id, and "Installed" once bound (IMM-3415)', async () => {
-		kindsMock.mockResolvedValue([{ ...github, global: { present: true, valid: true } }]);
-		listMock.mockResolvedValue([row({ kind: 'github', enabled: true, config: { account_type: 'Organization' }, secrets_set: [] })]);
+	it('shows "Not connected" and Install when the organization holds no installation, whatever the row config says (IMM-3418)', async () => {
+		kindsMock.mockResolvedValue([ready]);
+		listMock.mockResolvedValue([row({ kind: 'github', enabled: true, config: { installation_id: 7, account_login: 'acme-inc' }, secrets_set: [] })]);
+		installationsMock.mockResolvedValue([]);
 		const first = render(OrgIntegrations, { orgID: ORG, orgName: 'Acme' });
 		expect(await screen.findByText('Not connected')).toBeTruthy();
 		expect(screen.queryByText('Installed')).toBeNull();
+		expect(screen.getByTestId('not-installed-yet')).toBeTruthy();
 		expect(screen.getByRole('button', { name: /Install on GitHub/ })).toBeTruthy();
+		expect(screen.queryByRole('list', { name: 'GitHub installations' })).toBeNull();
 		first.unmount();
-		listMock.mockResolvedValue([row({ kind: 'github', enabled: true, config: { installation_id: 7, account_login: 'acme-inc' }, secrets_set: [] })]);
+		listMock.mockResolvedValue([row({ kind: 'github', enabled: true, config: {}, secrets_set: [] })]);
+		installationsMock.mockResolvedValue([inst()]);
 		render(OrgIntegrations, { orgID: ORG, orgName: 'Acme' });
 		expect(await screen.findByText('Installed')).toBeTruthy();
 		expect(screen.queryByText('Not connected')).toBeNull();
-	});
-
-	it('shows the account once bound and no install hint', async () => {
-		kindsMock.mockResolvedValue([{ ...github, global: { present: true, valid: true } }]);
-		listMock.mockResolvedValue([row({ kind: 'github', config: { installation_id: 7, account_login: 'acme-inc' }, secrets_set: [] })]);
-		render(OrgIntegrations, { orgID: ORG, orgName: 'Acme' });
-		expect((await screen.findAllByText('acme-inc')).length).toBeGreaterThan(0);
 		expect(screen.queryByTestId('not-installed-yet')).toBeNull();
 	});
+
+	it('removes an installation after confirming, and drops it from the list (IMM-3418)', async () => {
+		kindsMock.mockResolvedValue([ready]);
+		listMock.mockResolvedValue([row({ kind: 'github', config: {}, secrets_set: [] })]);
+		installationsMock.mockResolvedValue([inst()]);
+		removeInstallationMock.mockResolvedValue(undefined);
+		render(OrgIntegrations, { orgID: ORG, orgName: 'Acme' });
+		await fireEvent.click(await screen.findByRole('button', { name: 'Remove the installation on acme-inc' }));
+		const dialog = await screen.findByRole('alertdialog');
+		await fireEvent.click(within(dialog).getByRole('button', { name: 'Remove' }));
+		await waitFor(() => expect(removeInstallationMock).toHaveBeenCalledWith(undefined, ORG, '22222222-2222-4222-8222-222222222222'));
+		expect(await screen.findByText(/The GitHub installation on acme-inc was removed/)).toBeTruthy();
+		expect(screen.queryByRole('list', { name: 'GitHub installations' })).toBeNull();
+		expect(screen.getByText('Not connected')).toBeTruthy();
+		expect(screen.getByRole('button', { name: /Install on GitHub/ })).toBeTruthy();
+	});
+
+	it('shows the 409 when project links still use the installation, and keeps it listed (IMM-3418)', async () => {
+		kindsMock.mockResolvedValue([ready]);
+		listMock.mockResolvedValue([row({ kind: 'github', config: {}, secrets_set: [] })]);
+		installationsMock.mockResolvedValue([inst()]);
+		removeInstallationMock.mockRejectedValue(problem(409, '2 project links still use the GitHub installation on acme-inc; unlink those repositories first'));
+		render(OrgIntegrations, { orgID: ORG, orgName: 'Acme' });
+		await fireEvent.click(await screen.findByRole('button', { name: 'Remove the installation on acme-inc' }));
+		await fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Remove' }));
+		expect((await screen.findByRole('alert')).textContent).toContain('2 project links still use the GitHub installation on acme-inc');
+		expect(within(screen.getByRole('list', { name: 'GitHub installations' })).getByText('acme-inc')).toBeTruthy();
+	});
+
 	it('shows email as set up on its own tab: its status, and no Add, Edit, Enable or Remove (IMM-3005)', async () => {
 		const email: IntegrationKind = { kind: 'email', name: 'Email', description: 'Mail.', auth_model: 'keys', linkable: false, requires: [], levels: [], managed_elsewhere: true };
 		kindsMock.mockResolvedValue([email]);
