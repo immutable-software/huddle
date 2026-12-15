@@ -124,8 +124,8 @@ describe('SchemaForm row editor and option picker (IMM-3147)', () => {
 	it('shows a server validation failure under the field it names', () => {
 		mount({ config: { classes: [{ name: 'a', largest: '1Gi' }], org_cap: '1Ti' }, serverError: 'The request was refused: /classes/0/largest: minLength; /org_cap: type' });
 		// described by the field, not announced a second time (the screen's banner already carries the full text)
-		expect(screen.getByText('Row 1: largest cannot be empty.').id).toBe('t-classes-err');
-		expect(screen.getByText('This has the wrong type.').id).toBe('t-org_cap-err');
+		expect(screen.getByText('Row 1: largest cannot be empty.').id).toBe('t-classes-error');
+		expect(screen.getByText('This has the wrong type.').id).toBe('t-org_cap-error');
 	});
 });
 
