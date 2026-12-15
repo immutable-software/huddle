@@ -294,6 +294,8 @@ func TestOpenAPISpecPathsCarryThePrefix(t *testing.T) {
 		"/api/v1/orgs/{orgID}/integrations/github/install": true, "/api/v1/integrations/github/setup": true,
 		// An organization's GitHub installations (IMM-3418).
 		"/api/v1/orgs/{orgID}/integrations/github/installations": true, "/api/v1/orgs/{orgID}/integrations/github/installations/{installationID}": true,
+		// Linking an existing installation (IMM-3417).
+		"/api/v1/orgs/{orgID}/integrations/github/link": true,
 		// The Linear OAuth install (IMM-3368): start, and the app's redirect URI.
 		"/api/v1/orgs/{orgID}/integrations/linear/install": true,
 		// The organization's Linear team links (IMM-3382).

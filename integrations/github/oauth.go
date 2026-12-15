@@ -26,10 +26,25 @@ var ErrOAuthRefused = errors.New("github: the authorization code was refused")
 // page), so a huge or looping answer cannot hold a request.
 const maxUserInstallationPages = 10
 
-// UserInstallation is one installation a user can access.
+// UserInstallation is one installation a user can access: its id, the App it
+// belongs to, and the GitHub account it is installed on (login, and type User
+// or Organization).
 type UserInstallation struct {
-	ID    int64
-	AppID int64
+	ID           int64
+	AppID        int64
+	AccountLogin string
+	AccountType  string
+}
+
+// AuthorizeURL is GitHub's OAuth authorize page for the App, carrying a
+// one-time state (IMM-3417): the link flow sends the person there to prove,
+// with their own token, which of the App's installations they can access. It
+// sends no redirect_uri: GitHub then uses the App's registered callback URL,
+// which docs/integrations.md requires to be the Setup URL, so a deployment
+// address that differs from the registered one cannot cause a mismatch.
+func (a AppConfig) AuthorizeURL(state string) string {
+	q := url.Values{"client_id": {a.ClientID}, "state": {state}}
+	return a.WebBase + "/login/oauth/authorize?" + q.Encode()
 }
 
 // ExchangeCode trades the OAuth code GitHub appended to the Setup URL for the
@@ -100,15 +115,19 @@ func (c *Client) UserInstallations(ctx context.Context, tok Token) ([]UserInstal
 		}
 		var r struct {
 			Installations []struct {
-				ID    int64 `json:"id"`
-				AppID int64 `json:"app_id"`
+				ID      int64 `json:"id"`
+				AppID   int64 `json:"app_id"`
+				Account struct {
+					Login string `json:"login"`
+					Type  string `json:"type"`
+				} `json:"account"`
 			} `json:"installations"`
 		}
 		if json.Unmarshal(raw, &r) != nil {
 			return nil, errors.New("github: unreadable answer")
 		}
 		for _, i := range r.Installations {
-			out = append(out, UserInstallation{ID: i.ID, AppID: i.AppID})
+			out = append(out, UserInstallation{ID: i.ID, AppID: i.AppID, AccountLogin: i.Account.Login, AccountType: i.Account.Type})
 		}
 		if len(r.Installations) < 100 {
 			break

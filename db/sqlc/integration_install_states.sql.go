@@ -11,12 +11,62 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const claimIntegrationInstallCandidate = `-- name: ClaimIntegrationInstallCandidate :one
+WITH picked AS (
+    SELECT s.state_hash, s.candidates, s.candidates_expires_at FROM integration_install_states s
+    WHERE s.organization_id = $1 AND s.user_id = $2 AND s.kind = $3
+      AND s.purpose = 'link' AND s.candidates IS NOT NULL AND s.candidates_expires_at > $4
+      AND s.candidates @> jsonb_build_array(jsonb_build_object('id', $5::bigint))
+    ORDER BY s.candidates_expires_at DESC
+    LIMIT 1
+    FOR UPDATE
+)
+UPDATE integration_install_states t
+SET candidates = NULL, candidates_expires_at = NULL
+FROM picked
+WHERE t.state_hash = picked.state_hash
+RETURNING picked.state_hash, picked.candidates, picked.candidates_expires_at
+`
+
+type ClaimIntegrationInstallCandidateParams struct {
+	OrganizationID pgtype.UUID
+	UserID         string
+	Kind           string
+	Now            pgtype.Timestamptz
+	InstallationID int64
+}
+
+type ClaimIntegrationInstallCandidateRow struct {
+	StateHash           []byte
+	Candidates          []byte
+	CandidatesExpiresAt pgtype.Timestamptz
+}
+
+// Takes the caller's newest unexpired link candidates in this organization
+// that include installation_id, clearing them in the same statement, so of two
+// concurrent choices only one gets a row (IMM-3417): the row is locked, and
+// the second re-checks it after the first commits and finds it cleared. A row
+// without that id is left alone. No rows: not a candidate, expired or
+// already chosen. Returns what was cleared, to restore it if the bind fails.
+func (q *Queries) ClaimIntegrationInstallCandidate(ctx context.Context, arg ClaimIntegrationInstallCandidateParams) (ClaimIntegrationInstallCandidateRow, error) {
+	row := q.db.QueryRow(ctx, claimIntegrationInstallCandidate,
+		arg.OrganizationID,
+		arg.UserID,
+		arg.Kind,
+		arg.Now,
+		arg.InstallationID,
+	)
+	var i ClaimIntegrationInstallCandidateRow
+	err := row.Scan(&i.StateHash, &i.Candidates, &i.CandidatesExpiresAt)
+	return i, err
+}
+
 const consumeIntegrationInstallState = `-- name: ConsumeIntegrationInstallState :one
 UPDATE integration_install_states
 SET used_at = $1
 WHERE state_hash = $2 AND user_id = $3 AND kind = $4
   AND used_at IS NULL AND expires_at > $1
-RETURNING organization_id
+RETURNING organization_id, purpose
 `
 
 type ConsumeIntegrationInstallStateParams struct {
@@ -26,24 +76,29 @@ type ConsumeIntegrationInstallStateParams struct {
 	Kind      string
 }
 
+type ConsumeIntegrationInstallStateRow struct {
+	OrganizationID pgtype.UUID
+	Purpose        string
+}
+
 // Takes a state exactly once: not used, not expired, issued to this user for
 // this kind. No rows means forged, expired, replayed or someone else's, and
 // the caller cannot tell which. A row of another user is left alone.
-func (q *Queries) ConsumeIntegrationInstallState(ctx context.Context, arg ConsumeIntegrationInstallStateParams) (pgtype.UUID, error) {
+func (q *Queries) ConsumeIntegrationInstallState(ctx context.Context, arg ConsumeIntegrationInstallStateParams) (ConsumeIntegrationInstallStateRow, error) {
 	row := q.db.QueryRow(ctx, consumeIntegrationInstallState,
 		arg.Now,
 		arg.StateHash,
 		arg.UserID,
 		arg.Kind,
 	)
-	var organization_id pgtype.UUID
-	err := row.Scan(&organization_id)
-	return organization_id, err
+	var i ConsumeIntegrationInstallStateRow
+	err := row.Scan(&i.OrganizationID, &i.Purpose)
+	return i, err
 }
 
 const createIntegrationInstallState = `-- name: CreateIntegrationInstallState :exec
-INSERT INTO integration_install_states (state_hash, organization_id, user_id, kind, expires_at)
-VALUES ($1, $2, $3, $4, $5)
+INSERT INTO integration_install_states (state_hash, organization_id, user_id, kind, expires_at, purpose)
+VALUES ($1, $2, $3, $4, $5, $6)
 `
 
 type CreateIntegrationInstallStateParams struct {
@@ -52,9 +107,11 @@ type CreateIntegrationInstallStateParams struct {
 	UserID         string
 	Kind           string
 	ExpiresAt      pgtype.Timestamptz
+	Purpose        string
 }
 
-// Stores the hash of a freshly issued install state (IMM-2981).
+// Stores the hash of a freshly issued install state (IMM-2981). purpose is
+// install or link (IMM-3417); the callback branches on it.
 func (q *Queries) CreateIntegrationInstallState(ctx context.Context, arg CreateIntegrationInstallStateParams) error {
 	_, err := q.db.Exec(ctx, createIntegrationInstallState,
 		arg.StateHash,
@@ -62,6 +119,7 @@ func (q *Queries) CreateIntegrationInstallState(ctx context.Context, arg CreateI
 		arg.UserID,
 		arg.Kind,
 		arg.ExpiresAt,
+		arg.Purpose,
 	)
 	return err
 }
@@ -73,6 +131,85 @@ DELETE FROM integration_install_states WHERE expires_at < $1
 // Drops states that expired before the cutoff, used or not.
 func (q *Queries) DeleteExpiredIntegrationInstallStates(ctx context.Context, cutoff pgtype.Timestamptz) (int64, error) {
 	result, err := q.db.Exec(ctx, deleteExpiredIntegrationInstallStates, cutoff)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const getIntegrationInstallCandidates = `-- name: GetIntegrationInstallCandidates :one
+SELECT state_hash, candidates, candidates_expires_at FROM integration_install_states
+WHERE organization_id = $1 AND user_id = $2 AND kind = $3
+  AND purpose = 'link' AND candidates IS NOT NULL AND candidates_expires_at > $4
+ORDER BY candidates_expires_at DESC
+LIMIT 1
+`
+
+type GetIntegrationInstallCandidatesParams struct {
+	OrganizationID pgtype.UUID
+	UserID         string
+	Kind           string
+	Now            pgtype.Timestamptz
+}
+
+type GetIntegrationInstallCandidatesRow struct {
+	StateHash           []byte
+	Candidates          []byte
+	CandidatesExpiresAt pgtype.Timestamptz
+}
+
+// The newest unexpired candidates of a link this user started in this
+// organization (IMM-3417). No rows when there are none.
+func (q *Queries) GetIntegrationInstallCandidates(ctx context.Context, arg GetIntegrationInstallCandidatesParams) (GetIntegrationInstallCandidatesRow, error) {
+	row := q.db.QueryRow(ctx, getIntegrationInstallCandidates,
+		arg.OrganizationID,
+		arg.UserID,
+		arg.Kind,
+		arg.Now,
+	)
+	var i GetIntegrationInstallCandidatesRow
+	err := row.Scan(&i.StateHash, &i.Candidates, &i.CandidatesExpiresAt)
+	return i, err
+}
+
+const restoreIntegrationInstallCandidates = `-- name: RestoreIntegrationInstallCandidates :execrows
+UPDATE integration_install_states
+SET candidates = $1::jsonb, candidates_expires_at = $2
+WHERE state_hash = $3 AND purpose = 'link' AND candidates IS NULL
+`
+
+type RestoreIntegrationInstallCandidatesParams struct {
+	Candidates          []byte
+	CandidatesExpiresAt pgtype.Timestamptz
+	StateHash           []byte
+}
+
+// Puts claimed candidates back when the chosen installation could not be
+// bound (GitHub unreachable, suspended or gone), until their old expiry.
+func (q *Queries) RestoreIntegrationInstallCandidates(ctx context.Context, arg RestoreIntegrationInstallCandidatesParams) (int64, error) {
+	result, err := q.db.Exec(ctx, restoreIntegrationInstallCandidates, arg.Candidates, arg.CandidatesExpiresAt, arg.StateHash)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const setIntegrationInstallCandidates = `-- name: SetIntegrationInstallCandidates :execrows
+UPDATE integration_install_states
+SET candidates = $1::jsonb, candidates_expires_at = $2
+WHERE state_hash = $3 AND purpose = 'link' AND used_at IS NOT NULL
+`
+
+type SetIntegrationInstallCandidatesParams struct {
+	Candidates          []byte
+	CandidatesExpiresAt pgtype.Timestamptz
+	StateHash           []byte
+}
+
+// Stores the installations a link may choose from on its consumed state row
+// (IMM-3417), until candidates_expires_at. Never a token.
+func (q *Queries) SetIntegrationInstallCandidates(ctx context.Context, arg SetIntegrationInstallCandidatesParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setIntegrationInstallCandidates, arg.Candidates, arg.CandidatesExpiresAt, arg.StateHash)
 	if err != nil {
 		return 0, err
 	}

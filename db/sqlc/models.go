@@ -155,13 +155,16 @@ type IntegrationEventSeen struct {
 }
 
 type IntegrationInstallState struct {
-	StateHash      []byte
-	OrganizationID pgtype.UUID
-	UserID         string
-	Kind           string
-	CreatedAt      pgtype.Timestamptz
-	ExpiresAt      pgtype.Timestamptz
-	UsedAt         pgtype.Timestamptz
+	StateHash           []byte
+	OrganizationID      pgtype.UUID
+	UserID              string
+	Kind                string
+	CreatedAt           pgtype.Timestamptz
+	ExpiresAt           pgtype.Timestamptz
+	UsedAt              pgtype.Timestamptz
+	Purpose             string
+	Candidates          []byte
+	CandidatesExpiresAt pgtype.Timestamptz
 }
 
 type IntegrationManifestState struct {

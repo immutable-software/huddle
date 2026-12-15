@@ -3830,6 +3830,88 @@
         ],
         "type": "object"
       },
+      "GitHubLinkCandidate": {
+        "additionalProperties": false,
+        "properties": {
+          "account_login": {
+            "description": "The GitHub account the App is installed on.",
+            "type": "string"
+          },
+          "account_type": {
+            "description": "User or Organization; empty when GitHub did not say.",
+            "type": "string"
+          },
+          "installation_id": {
+            "description": "GitHub's installation id, as GitHub listed it for the caller's own token.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "installation_id",
+          "account_login",
+          "account_type"
+        ],
+        "type": "object"
+      },
+      "GitHubLinkCandidatesOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "candidates": {
+            "description": "The installations of the Huddle App the caller's GitHub token listed in their latest link of this organization, while they last (10 minutes). Empty when there are none.",
+            "items": {
+              "$ref": "#/components/schemas/GitHubLinkCandidate"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "expires_at": {
+            "description": "When the candidates expire; absent when there are none.",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "candidates"
+        ],
+        "type": "object"
+      },
+      "GitHubLinkChoice": {
+        "additionalProperties": false,
+        "properties": {
+          "installation_id": {
+            "description": "The installation to bind: one of the candidates GET .../github/link lists for the caller. Any other id is 403.",
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "installation_id"
+        ],
+        "type": "object"
+      },
+      "GitHubLinkOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "expires_at": {
+            "description": "Starting: the state works once, until this time (10 minutes).",
+            "format": "date-time",
+            "type": "string"
+          },
+          "installation": {
+            "$ref": "#/components/schemas/GitHubLinkCandidate",
+            "description": "Choosing: the installation now bound to the organization."
+          },
+          "url": {
+            "description": "Starting (no body): where to send the browser, GitHub's OAuth authorize page for the Huddle App, carrying a one-time state.",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "GitHubManifestInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -17442,7 +17524,7 @@
     },
     "/api/v1/integrations/github/setup": {
       "get": {
-        "description": "GitHub sends the admin's browser here after the install, with installation_id, setup_action and the state Start issued. The state must be unused, unexpired and issued to the signed-in caller (otherwise 400), and the caller must still hold OrganizationIntegrations: Patch in that organization (otherwise 403). The installation id is never trusted: the caller's own GitHub token (from the OAuth code) must list it among their installations for this App, then it is looked up with the App's own credentials and bound to the organization beside any installations it already holds (an organization may hold several, and several organizations may hold one). Answers 303 to the organization's Integrations page with ?github=\u003ccode\u003e (installed, pending_approval, installation_not_found, installation_suspended, installation_invalid, installation_not_yours, github_unavailable).",
+        "description": "GitHub sends the admin's browser here after the install, with installation_id, setup_action and the state Start issued. The state must be unused, unexpired and issued to the signed-in caller (otherwise 400), and the caller must still hold OrganizationIntegrations: Patch in that organization (otherwise 403). The installation id is never trusted: the caller's own GitHub token (from the OAuth code) must list it among their installations for this App, then it is looked up with the App's own credentials and bound to the organization beside any installations it already holds (an organization may hold several, and several organizations may hold one). A state issued by a link (POST .../github/link) never reads installation_id: the caller's installations of the App are listed with their own token instead (see github-link). Answers 303 to the organization's Integrations page with ?github=\u003ccode\u003e (installed, linked, choose, no_installations, link_declined, pending_approval, installation_not_found, installation_suspended, installation_invalid, installation_not_yours, github_unavailable).",
         "operationId": "github-install-setup",
         "parameters": [
           {
@@ -19695,6 +19777,101 @@
           }
         },
         "summary": "Remove a GitHub installation from an organization",
+        "tags": [
+          "organization-integrations"
+        ]
+      }
+    },
+    "/api/v1/orgs/{orgID}/integrations/github/link": {
+      "get": {
+        "description": "The installations of the Huddle App that the caller's own GitHub token listed in their latest link of this organization (IMM-3417), while they last (10 minutes after GitHub sent them back with ?github=choose). Only the caller's own candidates; empty when there are none. Needs OrganizationIntegrations: Patch in the organization.",
+        "operationId": "list-github-link-candidates",
+        "parameters": [
+          {
+            "description": "The organization's id or its slug.",
+            "in": "path",
+            "name": "orgID",
+            "required": true,
+            "schema": {
+              "description": "The organization's id or its slug.",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GitHubLinkCandidatesOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List the installations a GitHub link may choose from",
+        "tags": [
+          "organization-integrations"
+        ]
+      },
+      "post": {
+        "description": "With no body, starts a link (IMM-3417): returns GitHub's OAuth authorize URL for the App, carrying a one-time state bound to this organization and caller (10 minutes, single use) and no redirect_uri (GitHub uses the App's registered callback URL, the Setup URL). GitHub sends the browser back to the Setup URL, which lists the caller's installations of the App with their own GitHub token: one is bound at once (?github=linked), several are kept for 10 minutes as candidates (?github=choose), none is ?github=no_installations, and declining on GitHub (no code) is ?github=link_declined. With {installation_id}, claims the caller's stored candidates in one statement (so of two concurrent choices only one binds) and binds that one beside any installations the organization already holds; a choice GitHub then refuses puts the candidates back; an id that is not a candidate is 403, an installation GitHub no longer reports or that is suspended is 409, GitHub unreachable is 502. 409 while the operator has not configured the App or its OAuth client. Needs OrganizationIntegrations: Patch in the organization. Every token (project, organization and install) is refused.",
+        "operationId": "github-link",
+        "parameters": [
+          {
+            "description": "The organization's id or its slug.",
+            "in": "path",
+            "name": "orgID",
+            "required": true,
+            "schema": {
+              "description": "The organization's id or its slug.",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GitHubLinkChoice"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GitHubLinkOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Link the organization to an existing installation of the Huddle GitHub App",
         "tags": [
           "organization-integrations"
         ]

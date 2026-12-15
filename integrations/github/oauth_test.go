@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -83,7 +84,7 @@ func TestExchangeCodeAndListing(t *testing.T) {
 				if i > 0 {
 					b.WriteString(",")
 				}
-				fmt.Fprintf(&b, `{"id":%d,"app_id":5}`, i+1)
+				fmt.Fprintf(&b, `{"id":%d,"app_id":5,"account":{"login":"acct-%d","type":"Organization"}}`, i+1, i+1)
 			}
 			b.WriteString(`]}`)
 			fmt.Fprint(w, b.String())
@@ -105,6 +106,8 @@ func TestExchangeCodeAndListing(t *testing.T) {
 	list, err := c.UserInstallations(ctx, tok)
 	if err != nil || len(list) != 100*maxUserInstallationPages || atomic.LoadInt32(&pages) != int32(maxUserInstallationPages) {
 		t.Errorf("listing = %d rows over %d pages, %v", len(list), pages, err)
+	} else if first := list[0]; first.ID != 1 || first.AppID != 5 || first.AccountLogin != "acct-1" || first.AccountType != "Organization" {
+		t.Errorf("first installation = %+v", first)
 	}
 	if _, err := c.UserInstallations(ctx, Token{value: "other"}); !errors.Is(err, ErrOAuthRefused) {
 		t.Errorf("a refused token = %v", err)
@@ -113,4 +116,25 @@ func TestExchangeCodeAndListing(t *testing.T) {
 		t.Error("a nil client reached GitHub")
 	}
 	_ = integrations.Config{}
+}
+
+// The link flow's authorize URL (IMM-3417) carries the client id and the
+// state, escaped, and no redirect_uri (GitHub uses the App's registered
+// callback URL).
+func TestAuthorizeURL(t *testing.T) {
+	app := oauthApp(t, "")
+	got, err := url.Parse(app.AuthorizeURL("a b&c=d"))
+	if err != nil || got.Scheme != "https" || got.Host != "github.com" || got.Path != "/login/oauth/authorize" {
+		t.Fatalf("authorize url = %v (%v)", got, err)
+	}
+	q := got.Query()
+	if q.Get("client_id") != "Iv1.abc" || q.Get("state") != "a b&c=d" {
+		t.Errorf("query = %v", q)
+	}
+	if _, ok := q["redirect_uri"]; ok {
+		t.Errorf("redirect_uri was sent: %v", got)
+	}
+	if strings.Contains(got.String(), "s3cret-value") {
+		t.Error("the client secret is in the authorize URL")
+	}
 }

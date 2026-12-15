@@ -124,6 +124,13 @@ type Querier interface {
 	// Claims a delivery for an organization. One row inserted means it is new;
 	// zero means it was claimed before (see ReclaimIntegrationEvent).
 	ClaimIntegrationEvent(ctx context.Context, arg ClaimIntegrationEventParams) (int64, error)
+	// Takes the caller's newest unexpired link candidates in this organization
+	// that include installation_id, clearing them in the same statement, so of two
+	// concurrent choices only one gets a row (IMM-3417): the row is locked, and
+	// the second re-checks it after the first commits and finds it cleared. A row
+	// without that id is left alone. No rows: not a candidate, expired or
+	// already chosen. Returns what was cleared, to restore it if the bind fails.
+	ClaimIntegrationInstallCandidate(ctx context.Context, arg ClaimIntegrationInstallCandidateParams) (ClaimIntegrationInstallCandidateRow, error)
 	// One statement claims up to batch due rows: FOR UPDATE SKIP LOCKED skips a
 	// row another worker's claim holds, so two workers (or two pods during a
 	// rollout) never take the same row. The claim stamps a lease and counts the
@@ -166,7 +173,7 @@ type Querier interface {
 	// Takes a state exactly once: not used, not expired, issued to this user for
 	// this kind. No rows means forged, expired, replayed or someone else's, and
 	// the caller cannot tell which. A row of another user is left alone.
-	ConsumeIntegrationInstallState(ctx context.Context, arg ConsumeIntegrationInstallStateParams) (pgtype.UUID, error)
+	ConsumeIntegrationInstallState(ctx context.Context, arg ConsumeIntegrationInstallStateParams) (ConsumeIntegrationInstallStateRow, error)
 	// Takes a state exactly once: not used, not expired, issued to this user for
 	// this kind. No rows means forged, expired, replayed or someone else's, and a
 	// row of another user is left alone.
@@ -260,7 +267,8 @@ type Querier interface {
 	// system_prompt (IMM-2892) are the profile as resolved at dispatch, so a
 	// resume reapplies them and does not re-resolve the name.
 	CreateChildSession(ctx context.Context, arg CreateChildSessionParams) (CreateChildSessionRow, error)
-	// Stores the hash of a freshly issued install state (IMM-2981).
+	// Stores the hash of a freshly issued install state (IMM-2981). purpose is
+	// install or link (IMM-3417); the callback branches on it.
 	CreateIntegrationInstallState(ctx context.Context, arg CreateIntegrationInstallStateParams) error
 	// Stores the hash of a freshly issued manifest state.
 	CreateIntegrationManifestState(ctx context.Context, arg CreateIntegrationManifestStateParams) error
@@ -599,6 +607,9 @@ type Querier interface {
 	// tell a token that is gone (404) from one already revoked (204), and to
 	// name it in the audit row. A token of another scope is never returned.
 	GetInstallToken(ctx context.Context, id pgtype.UUID) (GetInstallTokenRow, error)
+	// The newest unexpired candidates of a link this user started in this
+	// organization (IMM-3417). No rows when there are none.
+	GetIntegrationInstallCandidates(ctx context.Context, arg GetIntegrationInstallCandidatesParams) (GetIntegrationInstallCandidatesRow, error)
 	GetIntegrationOutbox(ctx context.Context, id int64) (IntegrationOutbox, error)
 	GetInvitation(ctx context.Context, arg GetInvitationParams) (OrganizationInvitation, error)
 	// The enabled Linear integration bound to a Linear workspace (organization) id
@@ -1942,6 +1953,9 @@ type Querier interface {
 	// only while it still holds the marker that call wrote (login_started_at equal
 	// to written_started_at), so a login that really started meanwhile is kept.
 	RestoreClaudeSubscriptionLoginMarker(ctx context.Context, arg RestoreClaudeSubscriptionLoginMarkerParams) (int64, error)
+	// Puts claimed candidates back when the chosen installation could not be
+	// bound (GitHub unreachable, suspended or gone), until their old expiry.
+	RestoreIntegrationInstallCandidates(ctx context.Context, arg RestoreIntegrationInstallCandidatesParams) (int64, error)
 	// Claims an ended session for a resume (IMM-2010): only an idle or
 	// interrupted one moves back to running, so of two requests racing to
 	// resume it exactly one gets the row; the other gets no rows. summary is
@@ -1995,6 +2009,9 @@ type Querier interface {
 	// NULL clears a field's ceiling. Writes only the ceiling columns, so the
 	// install default provider and permission mode (the same row) are kept.
 	SetInstallResourceCeiling(ctx context.Context, arg SetInstallResourceCeilingParams) error
+	// Stores the installations a link may choose from on its consumed state row
+	// (IMM-3417), until candidates_expires_at. Never a token.
+	SetIntegrationInstallCandidates(ctx context.Context, arg SetIntegrationInstallCandidatesParams) (int64, error)
 	// Records the outcome of the email send for an invitation (IMM-2690).
 	SetInvitationEmailStatus(ctx context.Context, arg SetInvitationEmailStatusParams) (int64, error)
 	// Both null clears it. The caller checks the pair and that the provider is
