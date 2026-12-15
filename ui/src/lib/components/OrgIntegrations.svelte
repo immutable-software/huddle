@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
+	import LinearAppSetup from '$lib/components/LinearAppSetup.svelte';
 	import LinearIntegration from '$lib/components/LinearIntegration.svelte';
 	import SchemaForm from '$lib/components/SchemaForm.svelte';
 	import { fieldsOf, keepConfig, levelSchema } from '$lib/integrationSchema';
@@ -38,7 +39,7 @@
 	 * Until a concrete integration is compiled in, the list of kinds is empty and
 	 * the screen says so.
 	 */
-	let { orgID, orgName }: { orgID: string; orgName: string } = $props();
+	let { orgID, orgName, isAdmin = false }: { orgID: string; orgName: string; isAdmin?: boolean } = $props();
 
 	let loading = $state(true);
 	// The storage class list for a form's x-options pickers: the organization's own route here; a text input when it fails.
@@ -237,17 +238,12 @@
 						{/if}
 					</div>
 					{#if kind.description}<p class="description">{kind.description}</p>{/if}
-					{#if needsOperator(kind)}
-						<p class="meta" data-testid="needs-operator" id={kind.kind === 'linear' ? 'linear-disabled' : undefined}>
+					{#if needsOperator(kind) && kind.kind === 'linear'}
+						<LinearAppSetup {isAdmin} onsaved={load} />
+					{:else if needsOperator(kind)}
+						<p class="meta" data-testid="needs-operator">
 							Needs operator configuration: the server administrator must set up {kind.name} before it can be installed. See the documentation.
-							{#if kind.kind === 'linear'}The global Admin enters the Linear OAuth app's client id and secret at Settings, Integrations, Linear.{/if}
 						</p>
-						{#if kind.kind === 'linear'}
-							<button type="button" class="button primary" disabled title="The server administrator has not configured the Linear app" aria-describedby="linear-disabled">
-								<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false"><path d="M10 14l-2 2a3 3 0 01-4-4l3-3a3 3 0 014 0M14 10l2-2a3 3 0 014 4l-3 3a3 3 0 01-4 0" fill="none" stroke="currentColor" stroke-width="2" /></svg>
-								<span>{cur ? 'Reconnect' : 'Connect'} {kind.name}</span>
-							</button>
-						{/if}
 					{:else if notBound(kind, cur)}
 						<p class="meta" data-testid="not-installed-yet">
 							Not installed yet. Installing {kind.name} on your account happens on {kind.name}'s own site: you are sent there and brought back here.
