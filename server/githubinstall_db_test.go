@@ -188,8 +188,7 @@ func newGHInstallRig(t *testing.T) *ghInstallRig {
 	}
 	r := &ghInstallRig{t: t, gh: gh, admins: &admins{in: map[string]bool{adminA: true, adminB: true}}, q: q,
 		now: time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC), orgs: map[string]pgtype.UUID{}}
-	r.api = NewGitHubInstallAPI(pool, fakeApp{app}, r.admins, nil).WithHTTP(gh.srv.Client()).WithClock(func() time.Time { return r.now }).
-		WithPublicURL("https://huddle.example.com/")
+	r.api = NewGitHubInstallAPI(pool, fakeApp{app}, r.admins, nil).WithHTTP(gh.srv.Client()).WithClock(func() time.Time { return r.now })
 	for _, slug := range []string{"inst-a", "inst-b"} {
 		id, _ := newUUID()
 		if _, err := q.CreateOrganization(ctx, sqlc.CreateOrganizationParams{ID: id, Slug: slug, Name: slug, CreatedBy: adminA}); err != nil {

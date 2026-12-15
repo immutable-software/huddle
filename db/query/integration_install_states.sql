@@ -30,11 +30,34 @@ WHERE organization_id = sqlc.arg(organization_id) AND user_id = sqlc.arg(user_id
 ORDER BY candidates_expires_at DESC
 LIMIT 1;
 
--- name: ClearIntegrationInstallCandidates :execrows
--- Drops a link's candidates once one of them is bound, so a choice works once.
-UPDATE integration_install_states
+-- name: ClaimIntegrationInstallCandidate :one
+-- Takes the caller's newest unexpired link candidates in this organization
+-- that include installation_id, clearing them in the same statement, so of two
+-- concurrent choices only one gets a row (IMM-3417): the row is locked, and
+-- the second re-checks it after the first commits and finds it cleared. A row
+-- without that id is left alone. No rows: not a candidate, expired or
+-- already chosen. Returns what was cleared, to restore it if the bind fails.
+WITH picked AS (
+    SELECT s.state_hash, s.candidates, s.candidates_expires_at FROM integration_install_states s
+    WHERE s.organization_id = sqlc.arg(organization_id) AND s.user_id = sqlc.arg(user_id) AND s.kind = sqlc.arg(kind)
+      AND s.purpose = 'link' AND s.candidates IS NOT NULL AND s.candidates_expires_at > sqlc.arg(now)
+      AND s.candidates @> jsonb_build_array(jsonb_build_object('id', sqlc.arg(installation_id)::bigint))
+    ORDER BY s.candidates_expires_at DESC
+    LIMIT 1
+    FOR UPDATE
+)
+UPDATE integration_install_states t
 SET candidates = NULL, candidates_expires_at = NULL
-WHERE state_hash = sqlc.arg(state_hash) AND candidates IS NOT NULL;
+FROM picked
+WHERE t.state_hash = picked.state_hash
+RETURNING picked.state_hash, picked.candidates, picked.candidates_expires_at;
+
+-- name: RestoreIntegrationInstallCandidates :execrows
+-- Puts claimed candidates back when the chosen installation could not be
+-- bound (GitHub unreachable, suspended or gone), until their old expiry.
+UPDATE integration_install_states
+SET candidates = sqlc.arg(candidates)::jsonb, candidates_expires_at = sqlc.arg(candidates_expires_at)
+WHERE state_hash = sqlc.arg(state_hash) AND purpose = 'link' AND candidates IS NULL;
 
 -- name: DeleteExpiredIntegrationInstallStates :execrows
 -- Drops states that expired before the cutoff, used or not.

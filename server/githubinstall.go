@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -102,6 +101,7 @@ const (
 	GitHubLinked          = "linked"
 	GitHubChoose          = "choose"
 	GitHubNoInstallations = "no_installations"
+	GitHubLinkDeclined    = "link_declined"
 )
 
 // The flow a state is issued for (integration_install_states.purpose). Linear
@@ -127,9 +127,6 @@ type GitHubInstallAPI struct {
 	hc    *http.Client
 	now   func() time.Time
 	log   *zap.Logger
-	// publicURL is the deployment's address (HUDDLE_PUBLIC_URL), for the link
-	// flow's redirect_uri; empty leaves redirect_uri out.
-	publicURL string
 }
 
 // NewGitHubInstallAPI returns the handlers. The HTTP client every GitHub call
@@ -151,13 +148,6 @@ func NewGitHubInstallAPI(pool *pgxpool.Pool, app GitHubApp, authz Authorizer, lo
 // WithHTTP sets the client used for GitHub, for a test server. It must carry a
 // timeout.
 func (a *GitHubInstallAPI) WithHTTP(hc *http.Client) *GitHubInstallAPI { a.hc = hc; return a }
-
-// WithPublicURL sets the deployment's public address, from which the link
-// flow's redirect_uri (the Setup URL) is built.
-func (a *GitHubInstallAPI) WithPublicURL(u string) *GitHubInstallAPI {
-	a.publicURL = strings.TrimRight(strings.TrimSpace(u), "/")
-	return a
-}
 
 // WithClock sets the clock, for tests.
 func (a *GitHubInstallAPI) WithClock(now func() time.Time) *GitHubInstallAPI { a.now = now; return a }

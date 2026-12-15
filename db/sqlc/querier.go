@@ -124,6 +124,13 @@ type Querier interface {
 	// Claims a delivery for an organization. One row inserted means it is new;
 	// zero means it was claimed before (see ReclaimIntegrationEvent).
 	ClaimIntegrationEvent(ctx context.Context, arg ClaimIntegrationEventParams) (int64, error)
+	// Takes the caller's newest unexpired link candidates in this organization
+	// that include installation_id, clearing them in the same statement, so of two
+	// concurrent choices only one gets a row (IMM-3417): the row is locked, and
+	// the second re-checks it after the first commits and finds it cleared. A row
+	// without that id is left alone. No rows: not a candidate, expired or
+	// already chosen. Returns what was cleared, to restore it if the bind fails.
+	ClaimIntegrationInstallCandidate(ctx context.Context, arg ClaimIntegrationInstallCandidateParams) (ClaimIntegrationInstallCandidateRow, error)
 	// One statement claims up to batch due rows: FOR UPDATE SKIP LOCKED skips a
 	// row another worker's claim holds, so two workers (or two pods during a
 	// rollout) never take the same row. The claim stamps a lease and counts the
@@ -136,8 +143,6 @@ type Querier interface {
 	ClaimInvitationResend(ctx context.Context, arg ClaimInvitationResendParams) (pgtype.UUID, error)
 	// Run before SetClaudeSubscriptionDefault, so the partial unique index never sees two.
 	ClearClaudeSubscriptionDefault(ctx context.Context, ownerUserID string) (int64, error)
-	// Drops a link's candidates once one of them is bound, so a choice works once.
-	ClearIntegrationInstallCandidates(ctx context.Context, stateHash []byte) (int64, error)
 	ClearProjectDefaultImage(ctx context.Context, projectID pgtype.UUID) error
 	// Disconnect: the tokens go, the registered client stays so Connect works
 	// again without registering or typing a client again.
@@ -1948,6 +1953,9 @@ type Querier interface {
 	// only while it still holds the marker that call wrote (login_started_at equal
 	// to written_started_at), so a login that really started meanwhile is kept.
 	RestoreClaudeSubscriptionLoginMarker(ctx context.Context, arg RestoreClaudeSubscriptionLoginMarkerParams) (int64, error)
+	// Puts claimed candidates back when the chosen installation could not be
+	// bound (GitHub unreachable, suspended or gone), until their old expiry.
+	RestoreIntegrationInstallCandidates(ctx context.Context, arg RestoreIntegrationInstallCandidatesParams) (int64, error)
 	// Claims an ended session for a resume (IMM-2010): only an idle or
 	// interrupted one moves back to running, so of two requests racing to
 	// resume it exactly one gets the row; the other gets no rows. summary is

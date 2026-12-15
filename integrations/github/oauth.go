@@ -38,15 +38,12 @@ type UserInstallation struct {
 
 // AuthorizeURL is GitHub's OAuth authorize page for the App, carrying a
 // one-time state (IMM-3417): the link flow sends the person there to prove,
-// with their own token, which of the App's installations they can access.
-// redirectURI is the App's Setup URL; empty leaves it out, and GitHub then
-// uses the App's registered callback URL (which docs/integrations.md requires
-// to be the Setup URL).
-func (a AppConfig) AuthorizeURL(redirectURI, state string) string {
+// with their own token, which of the App's installations they can access. It
+// sends no redirect_uri: GitHub then uses the App's registered callback URL,
+// which docs/integrations.md requires to be the Setup URL, so a deployment
+// address that differs from the registered one cannot cause a mismatch.
+func (a AppConfig) AuthorizeURL(state string) string {
 	q := url.Values{"client_id": {a.ClientID}, "state": {state}}
-	if redirectURI != "" {
-		q.Set("redirect_uri", redirectURI)
-	}
 	return a.WebBase + "/login/oauth/authorize?" + q.Encode()
 }
 

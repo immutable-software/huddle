@@ -118,24 +118,23 @@ func TestExchangeCodeAndListing(t *testing.T) {
 	_ = integrations.Config{}
 }
 
-// The link flow's authorize URL (IMM-3417) carries the client id, the state
-// and the Setup URL as redirect_uri, all escaped; without a redirect URI it is
-// left out so GitHub uses the App's registered callback URL.
+// The link flow's authorize URL (IMM-3417) carries the client id and the
+// state, escaped, and no redirect_uri (GitHub uses the App's registered
+// callback URL).
 func TestAuthorizeURL(t *testing.T) {
 	app := oauthApp(t, "")
-	got, err := url.Parse(app.AuthorizeURL("https://huddle.example.com/api/v1/integrations/github/setup", "a b&c=d"))
+	got, err := url.Parse(app.AuthorizeURL("a b&c=d"))
 	if err != nil || got.Scheme != "https" || got.Host != "github.com" || got.Path != "/login/oauth/authorize" {
 		t.Fatalf("authorize url = %v (%v)", got, err)
 	}
 	q := got.Query()
-	if q.Get("client_id") != "Iv1.abc" || q.Get("state") != "a b&c=d" || q.Get("redirect_uri") != "https://huddle.example.com/api/v1/integrations/github/setup" {
+	if q.Get("client_id") != "Iv1.abc" || q.Get("state") != "a b&c=d" {
 		t.Errorf("query = %v", q)
+	}
+	if _, ok := q["redirect_uri"]; ok {
+		t.Errorf("redirect_uri was sent: %v", got)
 	}
 	if strings.Contains(got.String(), "s3cret-value") {
 		t.Error("the client secret is in the authorize URL")
-	}
-	bare, _ := url.Parse(app.AuthorizeURL("", "s"))
-	if _, ok := bare.Query()["redirect_uri"]; ok {
-		t.Errorf("an empty redirect URI was sent: %v", bare)
 	}
 }

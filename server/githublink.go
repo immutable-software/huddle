@@ -25,19 +25,21 @@ import (
 //
 //  1. Start (POST .../integrations/github/link with no body): an organization
 //     admin (OrganizationIntegrations: Patch) gets GitHub's OAuth authorize
-//     URL with a one-time state of purpose link and redirect_uri the Setup URL.
+//     URL with a one-time state of purpose link and no redirect_uri, so GitHub
+//     uses the App's registered callback URL (the Setup URL).
 //  2. Setup (the App's Setup URL, shared with the install flow): the state is
 //     consumed as for an install, and its stored purpose sends it here. The
 //     code is exchanged for the user's token, GET /user/installations is read
 //     with it, and only this App's installations (app_id) are kept. None is
-//     ?github=no_installations. One is bound at once (bindInstallation, as the
+//     ?github=no_installations; no code (the person declined) is
+//     ?github=link_declined. One is bound at once (bindInstallation, as the
 //     install flow binds) and is ?github=linked. Several are stored on the
 //     consumed state row as candidates (id, login, type) for 10 minutes, never
 //     the token, and the person is sent to ?github=choose.
 //  3. Choose (POST .../integrations/github/link {installation_id}): the id
 //     must be one of the caller's stored candidates for this organization
-//     (otherwise 403); it is bound by bindInstallation and the candidates are
-//     cleared. GET .../integrations/github/link lists them for the page.
+//     (otherwise 403); the candidates are claimed in one statement, so only
+//     one of two concurrent choices binds, then it is bound by bindInstallation. GET .../integrations/github/link lists them for the page.
 
 // GitHubLinkCandidate is an installation a link may choose from.
 type GitHubLinkCandidate struct {
@@ -113,12 +115,11 @@ func (a *GitHubInstallAPI) Link(ctx context.Context, in *GitHubLinkInput) (*GitH
 	if err != nil {
 		return nil, err
 	}
-	redirect := ""
-	if a.publicURL != "" {
-		redirect = a.publicURL + GitHubSetupPath
-	}
+	// No redirect_uri: GitHub then uses the App's registered callback URL,
+	// which is the Setup URL (as the install flow relies on), so a public
+	// address that differs from the registered host cannot cause a mismatch.
 	out := &GitHubLinkOutput{}
-	out.Body.URL = app.AuthorizeURL(redirect, state)
+	out.Body.URL = app.AuthorizeURL(state)
 	out.Body.ExpiresAt = &exp
 	return out, nil
 }
@@ -135,7 +136,7 @@ func (a *GitHubInstallAPI) LinkCandidates(ctx context.Context, in *GitHubLinkCan
 	}
 	out := &GitHubLinkCandidatesOutput{}
 	out.Body.Candidates = []GitHubLinkCandidate{}
-	list, exp, _, err := a.candidates(ctx, s.UserID, org)
+	list, exp, err := a.candidates(ctx, s.UserID, org)
 	if err != nil {
 		return nil, err
 	}
@@ -148,28 +149,39 @@ func (a *GitHubInstallAPI) LinkCandidates(ctx context.Context, in *GitHubLinkCan
 	return out, nil
 }
 
-// candidates are the caller's newest unexpired link candidates in org, their
-// expiry and the state row they are stored on.
-func (a *GitHubInstallAPI) candidates(ctx context.Context, user string, org pgtype.UUID) ([]storedCandidate, time.Time, []byte, error) {
+// candidates are the caller's newest unexpired link candidates in org and
+// their expiry.
+func (a *GitHubInstallAPI) candidates(ctx context.Context, user string, org pgtype.UUID) ([]storedCandidate, time.Time, error) {
 	row, err := a.q.GetIntegrationInstallCandidates(ctx, sqlc.GetIntegrationInstallCandidatesParams{OrganizationID: org, UserID: user,
 		Kind: integrations.KindGitHub, Now: pgtype.Timestamptz{Time: a.now(), Valid: true}})
 	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, time.Time{}, nil, nil
+		return nil, time.Time{}, nil
 	} else if err != nil {
-		return nil, time.Time{}, nil, a.internal(ctx, "read link candidates", err)
+		return nil, time.Time{}, a.internal(ctx, "read link candidates", err)
 	}
 	var list []storedCandidate
 	if err := json.Unmarshal(row.Candidates, &list); err != nil {
-		return nil, time.Time{}, nil, a.internal(ctx, "read link candidates", err)
+		return nil, time.Time{}, a.internal(ctx, "read link candidates", err)
 	}
-	return list, row.CandidatesExpiresAt.Time, row.StateHash, nil
+	return list, row.CandidatesExpiresAt.Time, nil
 }
 
-// choose binds id when it is one of the caller's stored candidates.
+// choose binds id when it is one of the caller's stored candidates. The
+// candidates are claimed (cleared) in one statement before the bind, so of
+// two concurrent choices only one binds; an id that is not a candidate claims
+// nothing. When the bind fails on GitHub's side the candidates are put back.
 func (a *GitHubInstallAPI) choose(ctx context.Context, app github.AppConfig, user string, org pgtype.UUID, id int64) (*GitHubLinkOutput, error) {
-	list, _, stateHash, err := a.candidates(ctx, user, org)
-	if err != nil {
-		return nil, err
+	claimed, err := a.q.ClaimIntegrationInstallCandidate(ctx, sqlc.ClaimIntegrationInstallCandidateParams{OrganizationID: org, UserID: user,
+		Kind: integrations.KindGitHub, Now: pgtype.Timestamptz{Time: a.now(), Valid: true}, InstallationID: id})
+	if errors.Is(err, pgx.ErrNoRows) {
+		a.log.Info("github link: chosen installation is not a candidate", zap.String("organization", uuidString(org)), zap.Int64("installation", id))
+		return nil, huma.Error403Forbidden("that installation is not one GitHub listed for you in this organization's link, or the list expired or was already used; start the link again from the organization's Integrations page")
+	} else if err != nil {
+		return nil, a.internal(ctx, "claim a link candidate", err)
+	}
+	var list []storedCandidate
+	if err := json.Unmarshal(claimed.Candidates, &list); err != nil {
+		return nil, a.internal(ctx, "read link candidates", err)
 	}
 	var picked *storedCandidate
 	for i := range list {
@@ -179,10 +191,18 @@ func (a *GitHubInstallAPI) choose(ctx context.Context, app github.AppConfig, use
 		}
 	}
 	if picked == nil {
-		a.log.Info("github link: chosen installation is not a candidate", zap.String("organization", uuidString(org)), zap.Int64("installation", id))
-		return nil, huma.Error403Forbidden("that installation is not one GitHub listed for you in this organization's link, or the list expired; start the link again from the organization's Integrations page")
+		// The statement matched on this id, so this is a broken row.
+		return nil, a.internal(ctx, "read link candidates", errors.New("claimed candidates do not hold the id"))
 	}
 	code, err := a.bindInstallation(ctx, github.NewClient(app, a.hc), user, org, id)
+	if err == nil && code != GitHubInstalled {
+		// Nothing was bound: the person may try again (or another one) while
+		// the list lasts.
+		if _, rerr := a.q.RestoreIntegrationInstallCandidates(ctx, sqlc.RestoreIntegrationInstallCandidatesParams{StateHash: claimed.StateHash,
+			Candidates: claimed.Candidates, CandidatesExpiresAt: claimed.CandidatesExpiresAt}); rerr != nil {
+			a.log.Warn("restore link candidates failed", zap.Error(rerr))
+		}
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -194,10 +214,6 @@ func (a *GitHubInstallAPI) choose(ctx context.Context, app github.AppConfig, use
 		return nil, huma.Error409Conflict("that installation is suspended on GitHub")
 	default:
 		return nil, huma.Error409Conflict("GitHub no longer reports that installation for the Huddle App")
-	}
-	// A choice works once.
-	if _, err := a.q.ClearIntegrationInstallCandidates(ctx, stateHash); err != nil {
-		a.log.Warn("clear link candidates failed", zap.Error(err))
 	}
 	out := &GitHubLinkOutput{}
 	out.Body.Installation = &GitHubLinkCandidate{InstallationID: picked.ID, AccountLogin: picked.Login, AccountType: picked.Type}
@@ -211,6 +227,11 @@ func (a *GitHubInstallAPI) choose(ctx context.Context, app github.AppConfig, use
 func (a *GitHubInstallAPI) finishLink(ctx context.Context, app github.AppConfig, user string, org pgtype.UUID, stateHash []byte, code string) (string, error) {
 	cctx, cancel := context.WithTimeout(ctx, githubInstallTimeout)
 	defer cancel()
+	if code == "" {
+		// The person declined on GitHub's authorize page (GitHub sends
+		// error=access_denied and no code): nothing to check or bind.
+		return GitHubLinkDeclined, nil
+	}
 	client := github.NewClient(app, a.hc)
 	list, fail := a.userAppInstallations(cctx, client, app, code)
 	if fail != "" {

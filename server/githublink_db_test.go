@@ -26,7 +26,8 @@ func (r *ghInstallRig) startLink(org, user string) string {
 		r.t.Fatalf("authorize url = %q (%v), body %+v", out.Body.URL, err, out.Body)
 	}
 	q := u.Query()
-	if q.Get("client_id") != "Iv1.client" || q.Get("redirect_uri") != "https://huddle.example.com/api/v1/integrations/github/setup" || q.Get("state") == "" {
+	// No redirect_uri: GitHub uses the App's registered callback URL.
+	if _, sent := q["redirect_uri"]; q.Get("client_id") != "Iv1.client" || sent || q.Get("state") == "" {
 		r.t.Fatalf("authorize query = %v", q)
 	}
 	if !out.Body.ExpiresAt.Equal(r.now.Add(GitHubInstallStateTTL)) {
@@ -275,17 +276,95 @@ func TestGitHubLinkNonAdmin(t *testing.T) {
 	}
 }
 
-func TestGitHubLinkRefusedCode(t *testing.T) {
+func TestGitHubLinkDeclinedOrRefusedCode(t *testing.T) {
 	t.Parallel()
 	r := newGHInstallRig(t)
 	r.gh.known[1] = fakeInstallation{login: "x", typ: "User"}
-	for name, code := range map[string]string{"denied (no code)": "", "bad code": "bad"} {
-		got, err := r.setupWithCode(adminA, r.startLink("inst-a", adminA), "", "", code)
-		if err != nil || got != GitHubNotYours {
-			t.Errorf("%s = %q, %v", name, got, err)
-		}
+	// Declining on GitHub's authorize page comes back with error=access_denied
+	// and no code.
+	got, err := r.setupWithCode(adminA, r.startLink("inst-a", adminA), "", "", "")
+	if err != nil || got != GitHubLinkDeclined {
+		t.Errorf("declined = %q, %v, want %q", got, err, GitHubLinkDeclined)
+	}
+	if r.gh.requests() != 0 {
+		t.Error("a declined link reached GitHub")
+	}
+	// A code GitHub refuses is not the person's to use.
+	got, err = r.setupWithCode(adminA, r.startLink("inst-a", adminA), "", "", "bad")
+	if err != nil || got != GitHubNotYours {
+		t.Errorf("bad code = %q, %v, want %q", got, err, GitHubNotYours)
+	}
+	// An install state with no code keeps the install flow's answer.
+	r.gh.calls = nil
+	got, err = r.setupWithCode(adminA, r.start("inst-a", adminA), "1", "install", "")
+	if err != nil || got != GitHubNotYours {
+		t.Errorf("install without a code = %q, %v, want %q", got, err, GitHubNotYours)
 	}
 	if ids := r.boundIDs("inst-a"); len(ids) != 0 {
 		t.Errorf("bound %v", ids)
+	}
+}
+
+// Of two concurrent choices of stored candidates, only one binds: the list is
+// claimed in one statement before the bind.
+func TestGitHubLinkConcurrentChoicesBindOnce(t *testing.T) {
+	t.Parallel()
+	r := newGHInstallRig(t)
+	r.gh.known[1] = fakeInstallation{login: "a", typ: "User"}
+	r.gh.known[2] = fakeInstallation{login: "b", typ: "Organization"}
+	if code, err := r.linkCallback(adminA, r.startLink("inst-a", adminA)); err != nil || code != GitHubChoose {
+		t.Fatalf("link = %q, %v", code, err)
+	}
+	const n = 6
+	errs := make(chan error, n)
+	start := make(chan struct{})
+	for i := 0; i < n; i++ {
+		id := int64(1 + i%2)
+		go func() {
+			<-start
+			_, err := r.choose("inst-a", adminA, id)
+			errs <- err
+		}()
+	}
+	close(start)
+	ok := 0
+	for i := 0; i < n; i++ {
+		if err := <-errs; err == nil {
+			ok++
+		} else {
+			wantError(t, err, http.StatusForbidden, "a losing choice")
+		}
+	}
+	if ok != 1 {
+		t.Errorf("%d choices succeeded, want 1", ok)
+	}
+	if ids := r.boundIDs("inst-a"); len(ids) != 1 {
+		t.Errorf("bound = %v, want one installation", ids)
+	}
+	if n := r.count(`SELECT count(*) FROM organization_audit_events WHERE organization_id = $1 AND kind = 'integration' AND subject = 'github'`, r.orgs["inst-a"]); n != 1 {
+		t.Errorf("%d audit rows, want 1", n)
+	}
+}
+
+// A choice GitHub then refuses (suspended) binds nothing and puts the list
+// back, so the person can pick another while it lasts.
+func TestGitHubLinkFailedChoiceKeepsTheList(t *testing.T) {
+	t.Parallel()
+	r := newGHInstallRig(t)
+	r.gh.known[1] = fakeInstallation{login: "a", typ: "User", suspended: true}
+	r.gh.known[2] = fakeInstallation{login: "b", typ: "User"}
+	if code, err := r.linkCallback(adminA, r.startLink("inst-a", adminA)); err != nil || code != GitHubChoose {
+		t.Fatalf("link = %q, %v", code, err)
+	}
+	_, err := r.choose("inst-a", adminA, 1)
+	wantError(t, err, http.StatusConflict, "suspended")
+	if ids := r.candidateIDs("inst-a", adminA); !slices.Equal(ids, []int64{1, 2}) {
+		t.Errorf("candidates after a failed choice = %v, want [1 2]", ids)
+	}
+	if _, err := r.choose("inst-a", adminA, 2); err != nil {
+		t.Errorf("the other candidate: %v", err)
+	}
+	if ids := r.boundIDs("inst-a"); !slices.Equal(ids, []int64{2}) {
+		t.Errorf("bound = %v, want [2]", ids)
 	}
 }
