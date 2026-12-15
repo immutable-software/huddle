@@ -1,0 +1,256 @@
+{{- if .Values.lanServices }}
+{{- /*
+LAN services published to agents (IMM-3391, docs/lan-services.md). For each
+entry of .Values.lanServices: a socat relay Deployment, a ClusterIP Service in
+front of it, the relay's ingress NetworkPolicy and its egress
+CiliumNetworkPolicy, all in .Values.lanServicesNamespace. Nothing renders when
+the list is empty (the default, and dev).
+
+Why a relay pod and not a selectorless Service with an EndpointSlice to the
+address: the LAN address is a node (the share runs on the control host), and
+under Cilium a node address has the reserved `host` or `remote-node`
+identity, which no Kubernetes NetworkPolicy peer can select (a podSelector
+matches pods only, and an ipBlock does not match node addresses while
+policy-cidr-match-mode is unset; ADR 0002 sections 3.3 and 10). The session
+NetworkPolicy's `service` kind is built as namespaceSelector + podSelector
+(the Service's own selector) on the target port, and discovery refuses a
+Service with no selector (`no_selector`) or a node backend (`host_network`),
+so a selectorless Service could neither be chosen nor reached. A relay is an
+ordinary pod: the existing `service` kind selects it, the harness reaches only
+its port, and only the relay (whose destination is fixed here) may reach the
+node, on the listed ports alone.
+
+The namespace must stay outside the egress hard floor (egress.Floor and
+egress.FloorPrefixes): a floor namespace is not listed by discovery and needs
+the global Admin's grant, and a `huddle-go*` one is in the core, which
+admission refuses outright. A test pins the list below to egress.Floor().
+*/ -}}
+{{- $ns := required "lanServicesNamespace must name the namespace the LAN relays run in" .Values.lanServicesNamespace }}
+{{- if not (regexMatch "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$" $ns) }}
+{{- fail (printf "lanServicesNamespace: %q is not a DNS label" $ns) }}
+{{- end }}
+{{- $floor := list "kube-system" "kube-public" "kube-node-lease" "ingress-nginx" "registry" "woodpecker" "argocd" "longhorn-system" "crossplane-system" "cilium-secrets" "common-secrets" "pai" }}
+{{- if or (has $ns $floor) (hasPrefix "huddle" $ns) (hasPrefix "proj-" $ns) }}
+{{- fail (printf "lanServicesNamespace: %q is in the egress hard floor, so no project could allow it; use a namespace such as lan-services" $ns) }}
+{{- end }}
+{{- $image := required "lanRelayImage must name the relay image (a socat image, pinned by digest)" .Values.lanRelayImage }}
+{{- if not (regexMatch "@sha256:[0-9a-f]{64}$" $image) }}
+{{- fail (printf "lanRelayImage: %q must be pinned by @sha256 digest" $image) }}
+{{- end }}
+{{- $names := list }}
+# LAN relays (IMM-3391): see docs/lan-services.md. Rendered by the
+# huddle-platform chart: a cluster admin applies it with `helm upgrade
+# huddle-platform`, or Sync on the huddle-platform Argo Application (syncs
+# only by hand). An Organization Admin then allows each Service per project on
+# the Network tab (kind `service`); nothing is reachable before that.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ $ns }}
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+  labels:
+    app.kubernetes.io/part-of: huddle-go
+    huddle-go/platform-version: {{ .Chart.Version | quote }}
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: latest
+---
+# Nothing in or out of the namespace unless a policy below allows it.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny
+  namespace: {{ $ns }}
+  labels: {{ include "huddle-platform.labels" . }}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+{{- range .Values.lanServices }}
+{{- $name := required "lanServices[].name is required" .name }}
+{{- if not (regexMatch "^[a-z]([-a-z0-9]{0,40}[a-z0-9])?$" $name) }}
+{{- fail (printf "lanServices: name %q must be a DNS label of at most 42 characters starting with a letter" $name) }}
+{{- end }}
+{{- if has $name $names }}
+{{- fail (printf "lanServices: name %q is listed twice" $name) }}
+{{- end }}
+{{- $names = append $names $name }}
+{{- $addr := default $.Values.hostIP .address }}
+{{- if not $addr }}
+{{- fail (printf "lanServices %s: address is empty and so is hostIP" $name) }}
+{{- end }}
+{{- if not (regexMatch "^(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(\\.(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}$" $addr) }}
+{{- fail (printf "lanServices %s: address %q must be one IPv4 address" $name $addr) }}
+{{- end }}
+{{- if not .ports }}
+{{- fail (printf "lanServices %s: ports must list at least one port" $name) }}
+{{- end }}
+{{- $ports := list }}
+{{- range .ports }}
+{{- $port := int (required (printf "lanServices %s: every port needs port" $name) .port) }}
+{{- if or (lt $port 1) (gt $port 65535) }}
+{{- fail (printf "lanServices %s: port %d is outside 1-65535" $name $port) }}
+{{- end }}
+{{- $proto := default "TCP" .protocol }}
+{{- if ne $proto "TCP" }}
+{{- fail (printf "lanServices %s: port %d is %s; only TCP is supported (the allow-list's service kind is TCP only)" $name $port $proto) }}
+{{- end }}
+{{- /* The relay runs as a non-root user, which cannot bind below 1024, so a
+low port listens 10000 higher unless relayPort says otherwise. The Service
+keeps the real port; only the target port moves. */}}
+{{- $relay := int (default (ternary (add $port 10000) $port (lt $port 1024)) .relayPort) }}
+{{- if or (lt $relay 1024) (gt $relay 65535) }}
+{{- fail (printf "lanServices %s: relayPort %d must be 1024-65535 (the relay is not root)" $name $relay) }}
+{{- end }}
+{{- $ports = append $ports (dict "port" $port "relay" $relay) }}
+{{- end }}
+---
+# The relay for {{ $name }}: TCP on each Service port to {{ $addr }}, nothing
+# else. socat's destination is fixed here, so a harness pod that reaches it
+# reaches only {{ $addr }} on these ports.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: lan-relay-{{ $name }}
+  namespace: {{ $ns }}
+  labels: {{ include "huddle-platform.labels" $ }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: lan-relay
+      huddle-go/lan-service: {{ $name }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: lan-relay
+        app.kubernetes.io/part-of: huddle-go
+        huddle-go/lan-service: {{ $name }}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+      {{- range $ports }}
+        - name: tcp-{{ .port }}
+          image: {{ $image }}
+          command: [socat]
+          args:
+            - "-d"
+            - "-d"
+            - "TCP4-LISTEN:{{ .relay }},fork,reuseaddr,max-children=32"
+            - "TCP4:{{ $addr }}:{{ .port }},connect-timeout=10"
+          ports:
+            - name: relay-{{ .port }}
+              containerPort: {{ .relay }}
+              protocol: TCP
+          readinessProbe:
+            tcpSocket:
+              port: {{ .relay }}
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: {{ .relay }}
+            periodSeconds: 30
+          resources:
+            requests: { cpu: 10m, memory: 16Mi }
+            limits: { cpu: 200m, memory: 64Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            privileged: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+      {{- end }}
+---
+# What a project allows on the Network tab: {{ $ns }} / {{ $name }}. Reached
+# from a session as {{ $name }}.{{ $ns }}.svc.cluster.local on the ports below.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  namespace: {{ $ns }}
+  labels: {{ include "huddle-platform.labels" $ }}
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: lan-relay
+    huddle-go/lan-service: {{ $name }}
+  ports:
+  {{- range $ports }}
+    - name: tcp-{{ .port }}
+      port: {{ .port }}
+      targetPort: {{ .relay }}
+      protocol: TCP
+  {{- end }}
+---
+# Only harness pods in {{ $.Values.agentsNamespace }} may connect, and only to the relay
+# ports. A project still needs the Service on its allow-list: the harness
+# pod's own per-launch NetworkPolicy denies it otherwise.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: lan-relay-{{ $name }}
+  namespace: {{ $ns }}
+  labels: {{ include "huddle-platform.labels" $ }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: lan-relay
+      huddle-go/lan-service: {{ $name }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ $.Values.agentsNamespace }}
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/component: harness
+      ports:
+      {{- range $ports }}
+        - port: {{ .relay }}
+          protocol: TCP
+      {{- end }}
+---
+# The relay's only egress: {{ $addr }} on the listed ports. A Kubernetes ipBlock
+# would not match a node address under Cilium, so the node case is allowed by
+# entity (`host` when the relay runs on that node, `remote-node` otherwise),
+# limited to these ports, and the toCIDR rule covers an address that is not a
+# node. The entity rule lets the relay pod (only it) open these ports on any
+# node; socat's fixed destination is what narrows it to {{ $addr }}.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: lan-relay-{{ $name }}
+  namespace: {{ $ns }}
+  labels: {{ include "huddle-platform.labels" $ }}
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: lan-relay
+      huddle-go/lan-service: {{ $name }}
+  egress:
+    - toCIDR:
+        - {{ $addr }}/32
+      toPorts:
+        - ports:
+          {{- range $ports }}
+            - port: {{ .port | quote }}
+              protocol: TCP
+          {{- end }}
+    - toEntities:
+        - host
+        - remote-node
+      toPorts:
+        - ports:
+          {{- range $ports }}
+            - port: {{ .port | quote }}
+              protocol: TCP
+          {{- end }}
+{{- end }}
+{{- end }}

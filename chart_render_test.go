@@ -224,7 +224,17 @@ var chartEnvFiles = map[string]map[string][]chartItem{
 		"files-volume-brokers.yaml": volumeBrokerItems,
 		"agents-observer-rbac.yaml": {{"Role", "huddle-agents-observer", "{agents}"}, {"RoleBinding", "huddle-agents-observer", "{agents}"}},
 		"app-observer-rbac.yaml":    {{"Role", "huddle-app-observer", "{ns}"}, {"RoleBinding", "huddle-app-observer", "{ns}"}},
+		// IMM-3391: only prod lists a LAN service (the samba share).
+		"lan-services.yaml": lanServiceItems,
 	},
+}
+
+// lanServiceItems are the objects prod's lanServices (one entry, samba)
+// renders in the lan-services namespace (IMM-3391, docs/lan-services.md).
+var lanServiceItems = []chartItem{
+	{"Namespace", "lan-services", ""}, {"NetworkPolicy", "default-deny", "lan-services"},
+	{"Deployment", "lan-relay-samba", "lan-services"}, {"Service", "samba", "lan-services"},
+	{"NetworkPolicy", "lan-relay-samba", "lan-services"}, {"CiliumNetworkPolicy", "lan-relay-samba", "lan-services"},
 }
 
 // volumeBrokerItems are the objects only a render with filesBroker.perVolumePods
