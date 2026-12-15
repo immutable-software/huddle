@@ -537,7 +537,8 @@ type Querier interface {
 	FinishWorkflowRun(ctx context.Context, arg FinishWorkflowRunParams) (int64, error)
 	// Ends a running execution. 0 rows: it was cancelled meanwhile.
 	FinishWorkflowRunStep(ctx context.Context, arg FinishWorkflowRunStepParams) (int64, error)
-	// The organization's oldest installation. Temporary (IMM-3416): the readers
+	// The organization's oldest installation that is not suspended, or its
+	// oldest when every one is suspended. Temporary (IMM-3416): the readers
 	// that still act on one installation per organization (repository links,
 	// session tokens, the huddle_github tools) use it until the links and tokens
 	// children (IMM-3419, IMM-3420) resolve the installation per link. No rows:
@@ -1135,6 +1136,11 @@ type Querier interface {
 	// (session_undelivered_results). The status is checked here too, so a row a
 	// resume is clearing in the same moment is not taken.
 	ListExpiredChildSessions(ctx context.Context, arg ListExpiredChildSessionsParams) ([]ListExpiredChildSessionsRow, error)
+	// Every organization that holds the App installation, whether or not its
+	// GitHub integration is enabled. Only GitHub's own `installation` events
+	// (deleted, suspend, unsuspend) route this way, so a turned-off organization
+	// does not keep a dead or wrongly flagged binding (IMM-3416).
+	ListGitHubInstallationHolders(ctx context.Context, installationID int64) ([]ListGitHubInstallationHoldersRow, error)
 	// Inbound integration events (IMM-2997, ADR 0004 section 4). The Slack and
 	// Linear routing lookups name the kind as a literal so the planner can use the
 	// partial unique indexes of migrations 000086 and 000139; GitHub routes through

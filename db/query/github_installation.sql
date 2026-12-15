@@ -24,7 +24,8 @@ WHERE organization_id = sqlc.arg(organization_id)
 ORDER BY created_at, id;
 
 -- name: FirstOrganizationGitHubInstallation :one
--- The organization's oldest installation. Temporary (IMM-3416): the readers
+-- The organization's oldest installation that is not suspended, or its
+-- oldest when every one is suspended. Temporary (IMM-3416): the readers
 -- that still act on one installation per organization (repository links,
 -- session tokens, the huddle_github tools) use it until the links and tokens
 -- children (IMM-3419, IMM-3420) resolve the installation per link. No rows:
@@ -32,7 +33,7 @@ ORDER BY created_at, id;
 SELECT id, organization_id, installation_id, account_login, account_type, suspended, created_by, created_at
 FROM organization_github_installations
 WHERE organization_id = sqlc.arg(organization_id)
-ORDER BY created_at, id
+ORDER BY suspended, created_at, id
 LIMIT 1;
 
 -- name: DeleteGitHubInstallation :execrows

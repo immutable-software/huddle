@@ -119,7 +119,8 @@ func TestGitHubInstallationsOverPostgres(t *testing.T) {
 // The whole path over Postgres (IMM-3416): organizations holding one
 // installation get GitHub's suspend, then its delete, through the shared route
 // and the real GitHub integration, each in its own organization. An
-// organization with GitHub turned off is not routed to.
+// organization with GitHub turned off gets them too, so it keeps no dead or
+// wrongly flagged binding.
 func TestGitHubInstallationEventsFanOutOverPostgres(t *testing.T) {
 	t.Parallel()
 	pool := testDBPool(t)
@@ -156,7 +157,7 @@ func TestGitHubInstallationEventsFanOutOverPostgres(t *testing.T) {
 		t.Fatalf("suspend: status %d: %s", rec.Code, rec.Body)
 	}
 	for _, o := range orgs {
-		if held, s := state(o.id); !held || s != o.enabled {
+		if held, s := state(o.id); !held || !s {
 			t.Errorf("after suspend, %s: held %v suspended %v", o.slug, held, s)
 		}
 	}
@@ -165,12 +166,45 @@ func TestGitHubInstallationEventsFanOutOverPostgres(t *testing.T) {
 		t.Fatalf("deleted: status %d: %s", rec.Code, rec.Body)
 	}
 	for _, o := range orgs {
-		if held, _ := state(o.id); held == o.enabled {
+		if held, _ := state(o.id); held {
 			t.Errorf("after delete, %s: held %v", o.slug, held)
 		}
 	}
 	var done int
-	if err := pool.QueryRow(ctx, `SELECT count(*) FROM integration_event_seen WHERE kind = 'github' AND done_at IS NOT NULL`).Scan(&done); err != nil || done != 4 {
-		t.Errorf("%d deliveries marked done (%v), want 4 (two events, two organizations)", done, err)
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM integration_event_seen WHERE kind = 'github' AND done_at IS NOT NULL`).Scan(&done); err != nil || done != 6 {
+		t.Errorf("%d deliveries marked done (%v), want 6 (two events, three organizations)", done, err)
+	}
+}
+
+// The single-installation readers' installation (IMM-3416): the oldest one
+// that is not suspended, or the oldest when every one is.
+func TestFirstGitHubInstallationPrefersAHealthyOne(t *testing.T) {
+	t.Parallel()
+	pool := testDBPool(t)
+	ctx := context.Background()
+	const org = "99999999-9999-4999-8999-99999999f001"
+	if _, err := pool.Exec(ctx, `INSERT INTO organizations (id, slug, name, created_by) VALUES ($1, 'org-first-inst', 'x', 'system')`, org); err != nil {
+		t.Fatal(err)
+	}
+	for _, inst := range []struct {
+		id        int64
+		suspended bool
+		ago       string
+	}{{61, true, "3 hours"}, {62, false, "2 hours"}, {63, false, "1 hour"}} {
+		if _, err := pool.Exec(ctx, `INSERT INTO organization_github_installations (id, organization_id, installation_id, account_login, suspended, created_by, created_at)
+			VALUES (gen_random_uuid(), $1, $2, 'acme', $3, 'x', now() - $4::interval)`, org, inst.id, inst.suspended, inst.ago); err != nil {
+			t.Fatal(err)
+		}
+	}
+	q := sqlc.New(pool)
+	o := evUUID(org)
+	if got, err := q.FirstOrganizationGitHubInstallation(ctx, o); err != nil || got.InstallationID != 62 {
+		t.Errorf("first = %d, %v, want 62 (61 is older but suspended)", got.InstallationID, err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE organization_github_installations SET suspended = true WHERE organization_id = $1`, org); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := q.FirstOrganizationGitHubInstallation(ctx, o); err != nil || got.InstallationID != 61 {
+		t.Errorf("all suspended: first = %d, %v, want the oldest, 61", got.InstallationID, err)
 	}
 }

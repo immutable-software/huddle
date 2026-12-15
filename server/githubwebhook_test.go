@@ -250,8 +250,9 @@ func TestGitHubWebhookInstallationEvents(t *testing.T) {
 	}
 }
 
-// An installation two organizations hold (IMM-3416): suspend and delete reach
-// each of them, once.
+// An installation three organizations hold, one with GitHub turned off
+// (IMM-3416): suspend and delete reach each of them once, the turned-off one
+// included, so it keeps no dead or wrongly flagged binding.
 func TestGitHubWebhookInstallationEventsReachEveryOrganization(t *testing.T) {
 	t.Parallel()
 	g := newGHRig(t, nil)
@@ -269,10 +270,10 @@ func TestGitHubWebhookInstallationEventsReachEveryOrganization(t *testing.T) {
 		}
 		return false
 	}
-	if len(g.inst.suspendFlag) != 2 || !has(g.inst.suspendFlag, evOrg+"/45/on") || !has(g.inst.suspendFlag, evOrg2+"/45/on") {
-		t.Errorf("suspend = %v, want both organizations flagged", g.inst.suspendFlag)
+	if len(g.inst.suspendFlag) != 3 || !has(g.inst.suspendFlag, evOrg+"/45/on") || !has(g.inst.suspendFlag, evOrg2+"/45/on") || !has(g.inst.suspendFlag, evOrgOff+"/45/on") {
+		t.Errorf("suspend = %v, want all three organizations flagged", g.inst.suspendFlag)
 	}
-	if len(g.inst.cleared) != 2 || !has(g.inst.cleared, evOrg+"/45") || !has(g.inst.cleared, evOrg2+"/45") {
-		t.Errorf("cleared = %v, want both organizations", g.inst.cleared)
+	if len(g.inst.cleared) != 3 || !has(g.inst.cleared, evOrg+"/45") || !has(g.inst.cleared, evOrg2+"/45") || !has(g.inst.cleared, evOrgOff+"/45") {
+		t.Errorf("cleared = %v, want all three organizations", g.inst.cleared)
 	}
 }

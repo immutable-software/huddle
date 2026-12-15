@@ -122,6 +122,23 @@ func (s *evStore) ListGitHubIntegrationsByInstallation(_ context.Context, id int
 	}
 	return rows, nil
 }
+
+// ListGitHubInstallationHolders adds evOrgOff, which holds "45" with GitHub
+// turned off, to the enabled holders.
+func (s *evStore) ListGitHubInstallationHolders(ctx context.Context, id int64) ([]sqlc.ListGitHubInstallationHoldersRow, error) {
+	rows, _ := s.ListGitHubIntegrationsByInstallation(ctx, id)
+	var out []sqlc.ListGitHubInstallationHoldersRow
+	for _, r := range rows {
+		out = append(out, sqlc.ListGitHubInstallationHoldersRow(r))
+	}
+	if id == 45 {
+		out = append(out, sqlc.ListGitHubInstallationHoldersRow{OrganizationID: evUUID(evOrgOff)})
+	}
+	return out, nil
+}
+
+const evOrgOff = "55555555-5555-5555-5555-5555555555ff"
+
 func (s *evStore) GetSlackIntegrationByTeam(context.Context, string) (sqlc.GetSlackIntegrationByTeamRow, error) {
 	return sqlc.GetSlackIntegrationByTeamRow{}, pgx.ErrNoRows
 }

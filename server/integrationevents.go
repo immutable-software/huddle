@@ -62,6 +62,7 @@ const (
 // production).
 type IntegrationEventStore interface {
 	ListGitHubIntegrationsByInstallation(ctx context.Context, installationID int64) ([]sqlc.ListGitHubIntegrationsByInstallationRow, error)
+	ListGitHubInstallationHolders(ctx context.Context, installationID int64) ([]sqlc.ListGitHubInstallationHoldersRow, error)
 	GetSlackIntegrationByTeam(ctx context.Context, teamID string) (sqlc.GetSlackIntegrationByTeamRow, error)
 	GetLinearIntegrationByWorkspace(ctx context.Context, workspaceID string) (sqlc.GetLinearIntegrationByWorkspaceRow, error)
 	ClaimIntegrationEvent(ctx context.Context, arg sqlc.ClaimIntegrationEventParams) (int64, error)
@@ -133,7 +134,7 @@ func (a *IntegrationEventsAPI) serve(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		return
 	}
-	orgs, ok := a.route(ctx, kind, ev.ExternalID)
+	orgs, ok := a.route(ctx, kind, ev.Type, ev.ExternalID)
 	if !ok {
 		// Same answer as a bad signature: an unbound installation is not
 		// told apart from a forged delivery.
@@ -217,10 +218,17 @@ func (a *IntegrationEventsAPI) receiver(kind string) integrations.EventReceiver 
 	return recv
 }
 
+// githubInstallationEvent is GitHub's event type for an installation being
+// deleted, suspended or unsuspended.
+const githubInstallationEvent = "installation"
+
 // route finds the organizations bound to the verified external id: at most
 // one for Slack and Linear, every organization holding the installation for
-// GitHub. ok is false when there is none.
-func (a *IntegrationEventsAPI) route(ctx context.Context, kind, externalID string) ([]pgtype.UUID, bool) {
+// GitHub. A GitHub `installation` event reaches every holder, enabled or not,
+// so a turned-off organization's binding is removed or flagged too; every
+// other event reaches only the holders with GitHub enabled. ok is false when
+// there is none.
+func (a *IntegrationEventsAPI) route(ctx context.Context, kind, eventType, externalID string) ([]pgtype.UUID, bool) {
 	if externalID == "" {
 		return nil, false
 	}
@@ -231,14 +239,25 @@ func (a *IntegrationEventsAPI) route(ctx context.Context, kind, externalID strin
 		if err != nil || id < 1 {
 			return nil, false
 		}
-		rows, err := a.store.ListGitHubIntegrationsByInstallation(ctx, id)
-		if err != nil {
-			a.logLookup(kind, err)
-			return nil, false
-		}
-		orgs := make([]pgtype.UUID, 0, len(rows))
-		for _, r := range rows {
-			orgs = append(orgs, r.OrganizationID)
+		var orgs []pgtype.UUID
+		if eventType == githubInstallationEvent {
+			rows, err := a.store.ListGitHubInstallationHolders(ctx, id)
+			if err != nil {
+				a.logLookup(kind, err)
+				return nil, false
+			}
+			for _, r := range rows {
+				orgs = append(orgs, r.OrganizationID)
+			}
+		} else {
+			rows, err := a.store.ListGitHubIntegrationsByInstallation(ctx, id)
+			if err != nil {
+				a.logLookup(kind, err)
+				return nil, false
+			}
+			for _, r := range rows {
+				orgs = append(orgs, r.OrganizationID)
+			}
 		}
 		return orgs, len(orgs) > 0
 	case integrations.KindSlack:

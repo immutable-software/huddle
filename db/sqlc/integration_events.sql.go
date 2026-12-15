@@ -121,6 +121,43 @@ func (q *Queries) GetSlackIntegrationByTeam(ctx context.Context, teamID string) 
 	return i, err
 }
 
+const listGitHubInstallationHolders = `-- name: ListGitHubInstallationHolders :many
+SELECT i.id, i.organization_id
+FROM organization_github_installations g
+JOIN organization_integrations i ON i.organization_id = g.organization_id AND i.kind = 'github'
+WHERE g.installation_id = $1
+ORDER BY i.organization_id
+`
+
+type ListGitHubInstallationHoldersRow struct {
+	ID             pgtype.UUID
+	OrganizationID pgtype.UUID
+}
+
+// Every organization that holds the App installation, whether or not its
+// GitHub integration is enabled. Only GitHub's own `installation` events
+// (deleted, suspend, unsuspend) route this way, so a turned-off organization
+// does not keep a dead or wrongly flagged binding (IMM-3416).
+func (q *Queries) ListGitHubInstallationHolders(ctx context.Context, installationID int64) ([]ListGitHubInstallationHoldersRow, error) {
+	rows, err := q.db.Query(ctx, listGitHubInstallationHolders, installationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListGitHubInstallationHoldersRow
+	for rows.Next() {
+		var i ListGitHubInstallationHoldersRow
+		if err := rows.Scan(&i.ID, &i.OrganizationID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listGitHubIntegrationsByInstallation = `-- name: ListGitHubIntegrationsByInstallation :many
 
 SELECT i.id, i.organization_id

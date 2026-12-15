@@ -101,9 +101,10 @@ type githubInstallationReader interface {
 // withFirstGitHubInstallation now fills from organization_github_installations.
 var githubInstallationKeys = []string{"installation_id", "account_login", "account_type", "suspended"}
 
-// withFirstGitHubInstallation puts the organization's oldest installation into
-// its GitHub config as installation_id, account_login, account_type and
-// suspended, the keys the single-installation readers (repository links,
+// withFirstGitHubInstallation puts the organization's oldest installation that
+// is not suspended (the oldest of all when every one is) into its GitHub
+// config as installation_id, account_login, account_type and suspended, the
+// keys the single-installation readers (repository links,
 // session tokens, the huddle_github tools, the Integrations page) read. Any
 // such key left in the stored config is dropped first, so only the
 // installations table speaks; an organization with none gets none.

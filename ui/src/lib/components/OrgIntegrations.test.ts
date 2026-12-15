@@ -339,10 +339,10 @@ describe('app-install kinds (IMM-2980)', () => {
 
 	it('says what happened when GitHub sends the browser back with ?github=<code>', async () => {
 		kindsMock.mockResolvedValue([{ ...github, global: { present: true, valid: true } }]);
-		window.history.replaceState({}, '', '/orgs/acme/integrations?github=installation_claimed');
+		window.history.replaceState({}, '', '/orgs/acme/integrations?github=installation_suspended');
 		try {
 			render(OrgIntegrations, { orgID: ORG, orgName: 'Acme' });
-			expect((await screen.findByRole('alert')).textContent).toContain('already connected to another organization');
+			expect((await screen.findByRole('alert')).textContent).toContain('suspended on GitHub');
 			expect(window.location.search).toBe('');
 		} finally {
 			window.history.replaceState({}, '', '/');

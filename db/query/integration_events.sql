@@ -13,6 +13,17 @@ JOIN organization_integrations i ON i.organization_id = g.organization_id AND i.
 WHERE g.installation_id = sqlc.arg(installation_id) AND i.enabled
 ORDER BY i.organization_id;
 
+-- name: ListGitHubInstallationHolders :many
+-- Every organization that holds the App installation, whether or not its
+-- GitHub integration is enabled. Only GitHub's own `installation` events
+-- (deleted, suspend, unsuspend) route this way, so a turned-off organization
+-- does not keep a dead or wrongly flagged binding (IMM-3416).
+SELECT i.id, i.organization_id
+FROM organization_github_installations g
+JOIN organization_integrations i ON i.organization_id = g.organization_id AND i.kind = 'github'
+WHERE g.installation_id = sqlc.arg(installation_id)
+ORDER BY i.organization_id;
+
 -- name: GetSlackIntegrationByTeam :one
 -- The enabled Slack integration bound to a Slack team id.
 SELECT id, organization_id

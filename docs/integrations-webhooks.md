@@ -19,11 +19,13 @@ this order:
 3. A verified event is routed by the installation id (GitHub), team id
    (Slack) or workspace id (Linear) it carries. A Slack team or Linear
    workspace belongs to at most one organization (the partial unique indexes
-   of migrations 000086 and 000139). A GitHub installation belongs to every
-   organization that holds it with GitHub enabled
+   of migrations 000086 and 000139). A GitHub delivery routes to every
+   organization that holds the installation with GitHub enabled
    (`organization_github_installations`, migration 000141, IMM-3416), so one
-   delivery may route to several organizations. An id nobody bound, or a
-   disabled integration, is the same 401 with the same body as a bad
+   delivery may route to several organizations. A GitHub `installation` event
+   (deleted, suspend, unsuspend) routes to every holder, enabled or not, so a
+   turned-off organization keeps no dead or wrongly flagged binding. An id
+   nobody bound, or a disabled integration, is the same 401 with the same body as a bad
    signature, so the route does not say which installations exist.
 4. The delivery is claimed, handled and completed once for each organization
    it routes to, in `integration_event_seen (kind, organization_id,
@@ -138,7 +140,7 @@ kind on the shared route above.
   discards; **IMM-2954** (PR state, see below) implements `RecordRepoEvent`, idempotent on
   `(Delivery, ProjectID)`, and installs it with `WithEventSink`.
 - **`installation` events.** They reach every organization holding the
-  installation (IMM-3416). `deleted` removes that organization's row of
+  installation, including one with GitHub turned off (IMM-3416). `deleted` removes that organization's row of
   `organization_github_installations`, and with it the repository links made
   through it (`project_integration_links.github_installation`, `ON DELETE
   CASCADE`); the GitHub integration and the organization's other
