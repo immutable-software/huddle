@@ -66,6 +66,9 @@ type projectIntegrationStore interface {
 	GetOrganizationIntegration(ctx context.Context, arg sqlc.GetOrganizationIntegrationParams) (sqlc.OrganizationIntegration, error)
 	ListProjectIntegrationLinks(ctx context.Context, projectID pgtype.UUID) ([]sqlc.ListProjectIntegrationLinksRow, error)
 	GetProjectIntegrationConfig(ctx context.Context, arg sqlc.GetProjectIntegrationConfigParams) (sqlc.ProjectIntegrationConfig, error)
+	ListOrganizationProjectNames(ctx context.Context, organizationID pgtype.UUID) ([]sqlc.ListOrganizationProjectNamesRow, error)
+	ListOrganizationLinearTeamLinks(ctx context.Context, organizationID pgtype.UUID) ([]sqlc.ListOrganizationLinearTeamLinksRow, error)
+	CountOrganizationSessionIssuePrefixes(ctx context.Context, organizationID pgtype.UUID) ([]sqlc.CountOrganizationSessionIssuePrefixesRow, error)
 	ListProjectIntegrationConfigs(ctx context.Context, projectID pgtype.UUID) ([]sqlc.ListProjectIntegrationConfigsRow, error)
 	// inTx runs fn in one transaction, committed only when fn returns nil.
 	inTx(ctx context.Context, fn func(projectIntegrationTx) error) error
@@ -195,6 +198,16 @@ type ProjectIntegrationsAPI struct {
 	// client is the public-address client a Linker's Host hands out. Nil
 	// fails closed: every request is refused.
 	client *http.Client
+	// authz answers the per-project permission the bulk link route checks
+	// itself (IMM-3382). Nil fails closed: no project may be linked.
+	authz Authorizer
+}
+
+// WithAuthorizer sets the Authorizer the organization-level Linear routes ask
+// whether the caller may link in a project.
+func (a *ProjectIntegrationsAPI) WithAuthorizer(z Authorizer) *ProjectIntegrationsAPI {
+	a.authz = z
+	return a
 }
 
 // WithHTTPClient replaces the client a Linker's Host hands out. Tests point

@@ -1517,6 +1517,24 @@ func registerProjectIntegrations(router *server.Router, a *server.ProjectIntegra
 			Permission:  projectIntegrationsDelete,
 		}, func(r *server.Router, op server.Operation) error { return server.Register(r, op, a.DeleteConfig) }},
 		{server.Operation{
+			OperationID: "list-linear-teams", Method: http.MethodGet, Path: server.OrganizationLinearTeamsPath,
+			Summary:     "List the Linear teams of the organization's connected workspace",
+			Description: "The teams (id, key, name) of the workspace the organization connected, listed with the organization's own grant through the same Linker the project link route uses. 404 while the organization has not installed Linear, 422 with the reason while it is turned off, not connected, or needs to be connected again (needs_reconnect), 502 when Linear cannot be reached. Needs OrganizationIntegrations: Read in the organization." + never,
+			Permission:  organizationIntegrationsRead,
+		}, func(r *server.Router, op server.Operation) error { return server.Register(r, op, a.LinearTeams) }},
+		{server.Operation{
+			OperationID: "list-linear-projects", Method: http.MethodGet, Path: server.OrganizationLinearProjectsPath,
+			Summary:     "List the organization's projects with their Linear team links",
+			Description: "Every project of the organization with the teams it has linked, a suggested team (the not yet linked team whose key is the most frequent issue key prefix in the branches of the project's sessions, computed with one query) and can_link: whether the caller holds ProjectIntegrations: Create in that project. Refused like the teams route when Linear is not installed, not connected or needs to be connected again. Needs OrganizationIntegrations: Read in the organization." + never,
+			Permission:  organizationIntegrationsRead,
+		}, func(r *server.Router, op server.Operation) error { return server.Register(r, op, a.LinearProjects) }},
+		{server.Operation{
+			OperationID: "link-linear-projects", Method: http.MethodPut, Path: server.OrganizationLinearProjectsPath,
+			Summary:     "Link Linear teams to many projects",
+			Description: "The body maps a project id to the ids of the teams to link there. Each project is handled as the single link route handles each team: the caller needs ProjectIntegrations: Create in that project, Linker.Allowed must confirm the team, and each new link writes the same audit event (kind integration, action set). Links are only added; one already there is reported in already. A project is all or nothing (one transaction) and projects do not affect each other: the answer is 200 with one result per project (linked, unchanged, refused with the status the single route would have given, or failed). A project of another organization is reported as no such project. Refused as a whole like the teams route when Linear is not installed, not connected or needs to be connected again. Needs OrganizationIntegrations: Read in the organization, plus the project permission per project." + never,
+			Permission:  organizationIntegrationsRead,
+		}, func(r *server.Router, op server.Operation) error { return server.Register(r, op, a.LinearLinkProjects) }},
+		{server.Operation{
 			OperationID: "delete-project-integration-link", Method: http.MethodDelete, Path: server.ProjectIntegrationLinkPath,
 			Summary:     "Unlink a resource from the project",
 			Description: "Removes one link of the project; 404 for a link the project does not have. Writes an audit event (kind integration, action delete) on the organization. Needs ProjectIntegrations: Delete in the project (a Project Manager)." + never,
