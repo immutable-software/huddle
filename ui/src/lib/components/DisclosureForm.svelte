@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { settingsGlyphs } from './settings/settingsGlyphs';
 	import { tick, type Snippet } from 'svelte';
 	import { settingsGlyphs, type SettingsGlyph } from './settings/settingsGlyphs';
 
