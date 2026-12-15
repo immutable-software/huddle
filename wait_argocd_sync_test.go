@@ -92,6 +92,51 @@ func newFakeArgo(t *testing.T, polls map[string][]map[string]any) (*fakeArgo, st
 	return f, srv.URL
 }
 
+// jqDir is a directory holding a jq for the script (IMM-3380). The CI golang
+// image has no jq, so when none is on PATH the tests build gojq, as the
+// wait-prod-sync step does, once per test binary.
+var (
+	jqOnce sync.Once
+	jqDir  string
+	jqErr  error
+)
+
+// withJQ returns env with a jq on PATH, building gojq when the host has none.
+func withJQ(t *testing.T, env []string) []string {
+	t.Helper()
+	if _, err := exec.LookPath("jq"); err == nil {
+		return env
+	}
+	jqOnce.Do(func() {
+		dir, err := os.MkdirTemp("", "gojq-")
+		if err != nil {
+			jqErr = err
+			return
+		}
+		build := exec.Command("go", "install", "github.com/itchyny/gojq/cmd/gojq@v0.12.17")
+		build.Env = append(os.Environ(), "GOBIN="+dir)
+		if out, err := build.CombinedOutput(); err != nil {
+			jqErr = fmt.Errorf("go install gojq: %v: %s", err, out)
+			return
+		}
+		if err := os.Symlink(filepath.Join(dir, "gojq"), filepath.Join(dir, "jq")); err != nil {
+			jqErr = err
+			return
+		}
+		jqDir = dir
+	})
+	if jqErr != nil {
+		t.Fatalf("no jq on PATH and gojq could not be built: %v", jqErr)
+	}
+	out := make([]string, 0, len(env)+1)
+	for _, kv := range env {
+		if !strings.HasPrefix(kv, "PATH=") {
+			out = append(out, kv)
+		}
+	}
+	return append(out, "PATH="+jqDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+}
+
 func runWaitSync(t *testing.T, url, token, rev string, extra ...string) (string, error, time.Duration) {
 	t.Helper()
 	dir := t.TempDir()
@@ -103,7 +148,7 @@ func runWaitSync(t *testing.T, url, token, rev string, extra ...string) (string,
 	}
 	script, _ := filepath.Abs("scripts/wait-argocd-sync.sh")
 	cmd := exec.Command("sh", script, revFile)
-	cmd.Env = append(os.Environ(), "ARGOCD_SERVER="+url, "ARGOCD_PROD_SYNC_TOKEN="+token, "POLL_INTERVAL=0", "WAIT_TIMEOUT=60")
+	cmd.Env = append(withJQ(t, os.Environ()), "ARGOCD_SERVER="+url, "ARGOCD_PROD_SYNC_TOKEN="+token, "POLL_INTERVAL=0", "WAIT_TIMEOUT=60")
 	cmd.Env = append(cmd.Env, extra...)
 	start := time.Now()
 	o, err := cmd.CombinedOutput()
