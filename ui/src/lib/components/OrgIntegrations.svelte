@@ -8,6 +8,7 @@
 	import SettingsTable from '$lib/components/settings/SettingsTable.svelte';
 	import SettingsAction from '$lib/components/settings/SettingsAction.svelte';
 	import { fieldsOf, keepConfig, levelSchema } from '$lib/integrationSchema';
+	import { ApiError } from '$lib/api';
 	import {
 		integrationErrorText,
 		listIntegrationKinds,
@@ -152,7 +153,13 @@
 			installations = installations.filter((x) => x.id !== i.id);
 			notice = `The GitHub installation on ${i.account_login} was removed from ${orgName}.`;
 		} catch (err) {
-			actionError = integrationErrorText(err, 'remove');
+			if (err instanceof ApiError && err.status === 404) {
+				// Already gone (GitHub's uninstall webhook, another tab): drop the row rather than keep a dead one.
+				installations = installations.filter((x) => x.id !== i.id);
+				notice = `The GitHub installation on ${i.account_login} is no longer bound to ${orgName}.`;
+			} else {
+				actionError = integrationErrorText(err, 'remove');
+			}
 		} finally {
 			confirmInstallation = null;
 			busy = false;
@@ -208,6 +215,8 @@
 		try {
 			await removeOrgIntegration(undefined, orgID, kind);
 			installed = installed.filter((i) => i.kind !== kind);
+			// Removing GitHub removes every installation the organization held.
+			if (kind === 'github') installations = [];
 			if (editing === kind) close();
 			notice = `${label} removed.`;
 			confirmRemove = null;
@@ -223,6 +232,8 @@
 	const orgFields = (k: IntegrationKind) => fieldsOf(orgSchema(k));
 	/** An App-install kind (GitHub) is bound only by the provider's own callback, so it is "installed on the provider" once a server-set field has a value. */
 	const needsOperator = (k: IntegrationKind) => !!k.global && !k.global.valid;
+	/** GitHub's connection is unknown while its installation list failed to load: say so instead of "Not connected". */
+	const statusUnknown = (k: IntegrationKind) => k.kind === 'github' && installationsError !== null;
 	const notBound = (k: IntegrationKind, cur: OrgIntegration | undefined) =>
 		// GitHub is connected while the organization holds at least one installation (IMM-3418), whatever its row's config says.
 		k.kind === 'github' ? installations.length === 0 :
@@ -271,7 +282,9 @@
 					<div class="int" data-kind={kind.kind}>
 						<div class="row-head">
 						<strong class="name">{kind.name}</strong>
-						{#if cur}
+						{#if cur && statusUnknown(kind)}
+							<span class="chip chip-off">Status unknown</span>
+						{:else if cur}
 							{#if notBound(kind, cur)}
 								<span class="chip chip-off">Not connected</span>
 							{:else}
@@ -288,6 +301,8 @@
 						<p class="meta" data-testid="needs-operator">
 							Needs operator configuration: the server administrator must set up {kind.name} before it can be installed. See the documentation.
 						</p>
+					{:else if statusUnknown(kind)}
+						<p class="meta" role="alert" data-testid="github-installations-error">{installationsError}</p>
 					{:else if notBound(kind, cur)}
 						<p class="meta" data-testid="not-installed-yet">
 							Not installed yet. Installing {kind.name} on your account happens on {kind.name}'s own site: you are sent there and brought back here.
@@ -320,7 +335,13 @@
 									<strong>{inst.account_login}</strong>
 									<span class="meta">{inst.account_type === 'Organization' ? 'Organization' : inst.account_type === 'User' ? 'Personal account' : 'GitHub account'}</span>
 									{#if inst.suspended}<span class="chip chip-off">Suspended on GitHub</span>{/if}
-									<a class="meta" href={manageUrl(inst)} rel="noreferrer noopener" target="_blank">Uninstall on GitHub</a>
+									<a
+										class="meta"
+										href={manageUrl(inst)}
+										rel="noreferrer noopener"
+										target="_blank"
+										title="Affects every Huddle organization that uses this installation">Uninstall on GitHub</a
+									>
 									<SettingsAction
 										variant="danger"
 										glyph="remove"
@@ -332,9 +353,12 @@
 								</li>
 							{/each}
 						</ul>
+						<p class="meta" data-testid="github-uninstall-warning">
+							Remove unbinds an installation from {orgName} only. Uninstalling on GitHub removes the App from that account for every
+							Huddle organization that uses it.
+						</p>
 						<SettingsAction variant="primary" glyph="add" label="Install on {kind.name}" disabled={busy} onclick={installOnGitHub} />
 					{/if}
-					{#if kind.kind === 'github' && installationsError}<p class="meta" role="alert">{installationsError}</p>{/if}
 					{#if kind.docs_url}<p class="meta"><a href={kind.docs_url} rel="noreferrer noopener" target="_blank">Documentation</a></p>{/if}
 					{#if cur}
 						<ul class="meta fields" aria-label="{kind.name} settings">

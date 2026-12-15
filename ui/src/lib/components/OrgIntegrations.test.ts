@@ -440,6 +440,53 @@ describe('app-install kinds (IMM-2980)', () => {
 		expect(within(screen.getByRole('list', { name: 'GitHub installations' })).getByText('acme-inc')).toBeTruthy();
 	});
 
+	it('drops a row whose Remove is 404 (already gone, e.g. uninstalled on GitHub) instead of keeping it (IMM-3418)', async () => {
+		kindsMock.mockResolvedValue([ready]);
+		listMock.mockResolvedValue([row({ kind: 'github', config: {}, secrets_set: [] })]);
+		installationsMock.mockResolvedValue([inst()]);
+		removeInstallationMock.mockRejectedValue(problem(404, 'this organization holds no such GitHub installation'));
+		render(OrgIntegrations, { orgID: ORG, orgName: 'Acme' });
+		await fireEvent.click(await screen.findByRole('button', { name: 'Remove the installation on acme-inc' }));
+		await fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Remove' }));
+		expect(await screen.findByText(/no longer bound to Acme/)).toBeTruthy();
+		expect(screen.queryByRole('list', { name: 'GitHub installations' })).toBeNull();
+		expect(screen.queryByRole('alert')).toBeNull();
+	});
+
+	it('shows the list error, not "Not connected" or the install hint, when the installation list fails (IMM-3418)', async () => {
+		kindsMock.mockResolvedValue([ready]);
+		listMock.mockResolvedValue([row({ kind: 'github', config: {}, secrets_set: [] })]);
+		installationsMock.mockRejectedValue(problem(500, 'the organization integration store failed; try again'));
+		render(OrgIntegrations, { orgID: ORG, orgName: 'Acme' });
+		expect((await screen.findByTestId('github-installations-error')).textContent).toContain('store failed');
+		expect(screen.getByText('Status unknown')).toBeTruthy();
+		expect(screen.queryByText('Not connected')).toBeNull();
+		expect(screen.queryByTestId('not-installed-yet')).toBeNull();
+	});
+
+	it('clears the installation list when the whole GitHub integration is removed (IMM-3418)', async () => {
+		kindsMock.mockResolvedValue([ready]);
+		listMock.mockResolvedValue([row({ kind: 'github', config: {}, secrets_set: [] })]);
+		installationsMock.mockResolvedValue([inst()]);
+		removeMock.mockResolvedValue(undefined);
+		render(OrgIntegrations, { orgID: ORG, orgName: 'Acme' });
+		await screen.findByRole('list', { name: 'GitHub installations' });
+		await fireEvent.click(screen.getByRole('button', { name: 'Remove GitHub' }));
+		await fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Remove' }));
+		await waitFor(() => expect(removeMock).toHaveBeenCalledWith(undefined, ORG, 'github'));
+		expect(await screen.findByText('GitHub removed.')).toBeTruthy();
+		expect(screen.queryByRole('list', { name: 'GitHub installations' })).toBeNull();
+		expect(screen.queryByRole('button', { name: /Remove the installation/ })).toBeNull();
+	});
+
+	it('warns that uninstalling on GitHub affects every Huddle organization using the installation (IMM-3413)', async () => {
+		kindsMock.mockResolvedValue([ready]);
+		listMock.mockResolvedValue([row({ kind: 'github', config: {}, secrets_set: [] })]);
+		installationsMock.mockResolvedValue([inst()]);
+		render(OrgIntegrations, { orgID: ORG, orgName: 'Acme' });
+		expect((await screen.findByTestId('github-uninstall-warning')).textContent?.replace(/\s+/g, ' ')).toContain('for every Huddle organization that uses it');
+	});
+
 	it('shows email as set up on its own tab: its status, and no Add, Edit, Enable or Remove (IMM-3005)', async () => {
 		const email: IntegrationKind = { kind: 'email', name: 'Email', description: 'Mail.', auth_model: 'keys', linkable: false, requires: [], levels: [], managed_elsewhere: true };
 		kindsMock.mockResolvedValue([email]);
