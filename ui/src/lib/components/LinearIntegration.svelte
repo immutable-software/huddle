@@ -1,4 +1,5 @@
 <script lang="ts">
+	import SettingsAction from '$lib/components/settings/SettingsAction.svelte';
 	import { integrationErrorText, setOrgIntegration, LINEAR_STAGES, LINEAR_STAGE_LABELS, type OrgIntegration } from '$lib/api/integrations';
 
 	/**
@@ -59,56 +60,41 @@
 			<select aria-label="Stage {i + 1}" onchange={(e) => ((r.stage = e.currentTarget.value), (saved = false))}>
 				{#each LINEAR_STAGES as s (s)}<option value={s} selected={s === r.stage}>{LINEAR_STAGE_LABELS[s]}</option>{/each}
 			</select>
-			<button type="button" class="button danger" disabled={busy || saving} onclick={() => drop(i)}>
-				<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2" /></svg>
-				<span>Remove<span class="sr-only"> override {i + 1}</span></span>
-			</button>
+			<SettingsAction variant="danger" glyph="remove" label="Remove" ariaLabel="Remove override {i + 1}" disabled={busy || saving} onclick={() => drop(i)} />
 		</div>
 	{/each}
 	{#if error}<p class="error" role="alert">{error}</p>{/if}
 	{#if saved}<p class="notice" role="status">Stage overrides saved.</p>{/if}
 	<div class="oactions">
-		<button type="button" class="button" disabled={busy || saving} onclick={add}>
-			<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2" /></svg>
-			<span>Add override</span>
-		</button>
-		<button type="button" class="button primary" disabled={busy || saving} onclick={save}>
-			<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false"><path d="M5 12l5 5 9-10" fill="none" stroke="currentColor" stroke-width="2" /></svg>
-			<span>Save overrides</span>
-		</button>
+		<SettingsAction glyph="add" label="Add override" disabled={busy || saving} onclick={add} />
+		<SettingsAction variant="primary" glyph="save" label="Save overrides" disabled={busy || saving} onclick={save} />
 	</div>
 </div>
 
 <style>
 	.overrides {
 		display: grid;
-		gap: var(--space-xs, 0.25rem);
+		gap: var(--space-xs);
 	}
 	.orow,
 	.oactions {
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
-		gap: var(--space-xs, 0.25rem);
+		gap: var(--space-xs);
 	}
 	.meta {
 		margin: 0;
 		color: var(--ink-dim);
-		font-size: 0.85rem;
+		font-size: var(--text-s);
 	}
 	.error {
 		margin: 0;
-		color: var(--tone-red);
+		color: var(--red);
 	}
 	.notice {
 		margin: 0;
 		color: var(--tone-green, inherit);
-	}
-	.overrides :global(.button) {
-		min-height: var(--control-h);
-		display: inline-flex;
-		align-items: center;
-		gap: 0.3rem;
 	}
 	input,
 	select {
