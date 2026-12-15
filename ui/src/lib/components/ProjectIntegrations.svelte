@@ -1,5 +1,9 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import SettingsTable from '$lib/components/settings/SettingsTable.svelte';
+	import SettingsForm from '$lib/components/settings/SettingsForm.svelte';
+	import SettingsField from '$lib/components/settings/SettingsField.svelte';
+	import SettingsAction from '$lib/components/settings/SettingsAction.svelte';
 	import ProjectVolumes from '$lib/components/ProjectVolumes.svelte';
 	import SchemaForm from '$lib/components/SchemaForm.svelte';
 	import DisclosureForm from '$lib/components/DisclosureForm.svelte';
@@ -62,7 +66,10 @@
 
 	let busy = $state(false);
 	let linkOpen = $state(false);
+	// A refusal of the link form, of a settings action (a row's) and of an unlink (a row's).
+	let linkError: string | null = $state(null);
 	let actionError: string | null = $state(null);
+	let unlinkError: string | null = $state(null);
 	let notice: string | null = $state(null);
 
 	// An option's value is its index in `available`, so no id needs escaping.
@@ -108,16 +115,16 @@
 
 	function closeLink() {
 		linkOpen = false;
+		linkError = null;
 		void chooseKind('');
 	}
 
-	async function link(e: Event) {
-		e.preventDefault();
+	async function link() {
 		const chosen = pick === '' ? undefined : available[Number(pick)];
 		if (!kind || !chosen) return;
 		const { resource_kind, resource_id } = chosen;
 		busy = true;
-		actionError = notice = null;
+		linkError = actionError = unlinkError = notice = null;
 		try {
 			const made = await linkIntegrationResource(undefined, projectID, { kind, resource_kind, resource_id });
 			links = [...links, made];
@@ -125,7 +132,7 @@
 			if (candidates) candidates = candidates.map((c) => (c.resource_kind === made.resource_kind && c.resource_id === made.resource_id ? { ...c, linked: true } : c));
 			closeLink();
 		} catch (err) {
-			actionError = integrationErrorText(err, 'link');
+			linkError = integrationErrorText(err, 'link');
 		} finally {
 			busy = false;
 		}
@@ -133,7 +140,7 @@
 
 	async function saveConfig(c: ProjectConfigurableIntegration, body: { config: Record<string, unknown>; secrets?: Record<string, string> }) {
 		busy = true;
-		actionError = notice = null;
+		linkError = actionError = unlinkError = notice = null;
 		try {
 			const saved = await setProjectIntegrationConfig(undefined, projectID, c.kind, body);
 			configurable = configurable.map((x) => (x.kind === c.kind ? { ...x, ...saved } : x));
@@ -148,7 +155,7 @@
 
 	async function removeConfig(c: ProjectConfigurableIntegration) {
 		busy = true;
-		actionError = notice = null;
+		linkError = actionError = unlinkError = notice = null;
 		try {
 			await removeProjectIntegrationConfig(undefined, projectID, c.kind);
 			configurable = configurable.map((x) => (x.kind === c.kind ? { ...x, configured: false, config: {}, secrets_set: [] } : x));
@@ -162,14 +169,14 @@
 
 	async function unlink(l: ProjectIntegrationLink) {
 		busy = true;
-		actionError = notice = null;
+		linkError = actionError = unlinkError = notice = null;
 		try {
 			await unlinkIntegrationResource(undefined, projectID, l.id);
 			links = links.filter((x) => x.id !== l.id);
 			if (candidates) candidates = candidates.map((c) => (c.resource_kind === l.resource_kind && c.resource_id === l.resource_id ? { ...c, linked: false } : c));
 			notice = `${l.resource_label} unlinked.`;
 		} catch (err) {
-			actionError = integrationErrorText(err, 'unlink');
+			unlinkError = integrationErrorText(err, 'unlink');
 		} finally {
 			busy = false;
 		}
@@ -183,7 +190,6 @@
 		{#if canManage}Link one to let this project's agents use it; unlinking stops them on their next call.{:else}Only a Project Manager can change them.{/if}
 	</p>
 
-	{#if actionError}<p class="error" role="alert">{actionError}</p>{/if}
 	{#if notice}<p class="notice" role="status">{notice}</p>{/if}
 
 	{#if loading}
@@ -192,44 +198,33 @@
 		<p class="error" role="alert">{loadError}</p>
 	{:else}
 		{#if configurable.length > 0}
-			<ul class="list" aria-label="Integration settings">
-				{#each configurable as c (c.kind)}
+			<SettingsTable label="Integration settings" items={configurable} key={(c) => c.kind} empty="" {actionError}>
+				{#snippet row(c)}
 					{#if c.kind === 'volumes'}
-						<li class="row settings" data-kind={c.kind}>
+						<div class="wide" data-kind={c.kind}>
 							<ProjectVolumes {projectID} integration={c} {canManage} onchange={(saved) => (configurable = configurable.map((x) => (x.kind === saved.kind ? saved : x)))} />
-						</li>
-					{:else}
-					<li class="row settings" data-kind={c.kind}>
-						<div class="row-line">
-							<strong class="label">{c.name}</strong>
-							<span class="chip" class:chip-off={!c.configured}>{c.configured ? 'Configured' : 'Not configured'}</span>
 						</div>
-						<ul class="meta fields" aria-label="{c.name} settings">
-							{#each fieldsOf(c.schema) as f (f.name)}
-								<li>
-									{f.label}:
-									{#if f.secret}
-										{#if (c.secrets_set ?? []).includes(f.name)}<span>Set</span>{:else}<span class="unset">Not set</span>{/if}
-									{:else if c.config[f.name] !== undefined && c.config[f.name] !== null && c.config[f.name] !== ''}
-										<code>{typeof c.config[f.name] === 'object' ? JSON.stringify(c.config[f.name]) : String(c.config[f.name])}</code>
-									{:else}
-										<span class="unset">Not set</span>
-									{/if}
-								</li>
-							{/each}
-						</ul>
-						{#if canManage}
-							<div class="line-actions">
-								<button type="button" class="button" disabled={busy} onclick={() => (editingConfig = editingConfig === c.kind ? null : c.kind)}>
-									{c.configured ? 'Edit' : 'Configure'}<span class="sr-only"> {c.name}</span>
-								</button>
-								{#if c.configured}
-									<button type="button" class="button danger" disabled={busy} onclick={() => removeConfig(c)}>
-										Remove settings<span class="sr-only"> {c.name}</span>
-									</button>
-								{/if}
+					{:else}
+						<div class="wide" data-kind={c.kind}>
+							<div class="row-line">
+								<strong class="name">{c.name}</strong>
+								<span class="chip" class:chip-off={!c.configured}>{c.configured ? 'Configured' : 'Not configured'}</span>
 							</div>
-							{#if editingConfig === c.kind}
+							<ul class="meta fields" aria-label="{c.name} settings">
+								{#each fieldsOf(c.schema) as f (f.name)}
+									<li>
+										{f.label}:
+										{#if f.secret}
+											{#if (c.secrets_set ?? []).includes(f.name)}<span>Set</span>{:else}<span class="unset">Not set</span>{/if}
+										{:else if c.config[f.name] !== undefined && c.config[f.name] !== null && c.config[f.name] !== ''}
+											<code>{typeof c.config[f.name] === 'object' ? JSON.stringify(c.config[f.name]) : String(c.config[f.name])}</code>
+										{:else}
+											<span class="unset">Not set</span>
+										{/if}
+									</li>
+								{/each}
+							</ul>
+							{#if editingConfig === c.kind && canManage}
 								<SchemaForm
 									schema={c.schema}
 									config={c.config}
@@ -243,54 +238,67 @@
 									oncancel={() => (editingConfig = null)}
 								/>
 							{/if}
-						{/if}
-					</li>
+						</div>
 					{/if}
-				{/each}
-			</ul>
+				{/snippet}
+				{#snippet actions(c)}
+					{#if canManage && c.kind !== 'volumes'}
+						<SettingsAction glyph="edit" label={c.configured ? 'Edit' : 'Configure'} ariaLabel="{c.configured ? 'Edit' : 'Configure'} {c.name}" disabled={busy} onclick={() => (editingConfig = editingConfig === c.kind ? null : c.kind)} />
+						{#if c.configured}
+							<SettingsAction glyph="remove" label="Remove settings" variant="danger" ariaLabel="Remove settings {c.name}" disabled={busy} onclick={() => removeConfig(c)} />
+						{/if}
+					{/if}
+				{/snippet}
+			</SettingsTable>
 		{/if}
 
 		{#if canManage && linkable.length > 0}
-			<div class="section" data-testid="link-section">
+			<div data-testid="link-section">
 			<DisclosureForm id="pint-link" label="Link a resource..." open={linkOpen} onopen={() => (linkOpen = true)} onclose={closeLink} disabled={busy}>
 				{#snippet children(close)}
-			<form class="set" onsubmit={link} aria-label="Link a resource">
-				<h4>Link a resource</h4>
-				<div class="field">
-					<label for="pint-kind">Integration</label>
-					<select id="pint-kind" value={kind} onchange={(e) => chooseKind(e.currentTarget.value)}>
-						<option value="">Choose one</option>
-						{#each linkable as l (l.kind)}<option value={l.kind}>{l.name}</option>{/each}
-					</select>
-				</div>
-				{#if kind}
-					{#if loadingCandidates}
-						<p role="status">Asking {nameOf(kind)} what you can link…</p>
-					{:else if candidatesError}
-						<p class="error" role="alert">{candidatesError}</p>
-					{:else if candidates}
-						{#if available.length === 0}
-							<p class="empty">{candidates.length === 0 ? `${nameOf(kind)} offers nothing you can link.` : 'Everything it offers is already linked.'}</p>
-						{:else}
-							<div class="field">
-								<label for="pint-resource">Resource</label>
-								<select id="pint-resource" value={pick} onchange={(e) => (pick = e.currentTarget.value)} required>
+					<SettingsForm
+						label="Link a resource"
+						onsubmit={link}
+						{busy}
+						busyLabel="Linking…"
+						submitLabel="Link"
+						submitGlyph="add"
+						submitDisabled={pick === '' || available.length === 0}
+						oncancel={close}
+						error={linkError}
+					>
+						<h4>Link a resource</h4>
+						<SettingsField id="pint-kind" label="Integration">
+							{#snippet children(described)}
+								<select id="pint-kind" value={kind} aria-describedby={described} onchange={(e) => chooseKind(e.currentTarget.value)}>
 									<option value="">Choose one</option>
-									{#each available as c, i (c.resource_kind + '/' + c.resource_id)}
-										<option value={String(i)}>{c.resource_label} ({c.resource_kind})</option>
-									{/each}
+									{#each linkable as l (l.kind)}<option value={l.kind}>{l.name}</option>{/each}
 								</select>
-							</div>
+							{/snippet}
+						</SettingsField>
+						{#if kind}
+							{#if loadingCandidates}
+								<p role="status">Asking {nameOf(kind)} what you can link…</p>
+							{:else if candidatesError}
+								<p class="error" role="alert">{candidatesError}</p>
+							{:else if candidates}
+								{#if available.length === 0}
+									<p class="empty">{candidates.length === 0 ? `${nameOf(kind)} offers nothing you can link.` : 'Everything it offers is already linked.'}</p>
+								{:else}
+									<SettingsField id="pint-resource" label="Resource">
+										{#snippet children(described)}
+											<select id="pint-resource" value={pick} aria-describedby={described} onchange={(e) => (pick = e.currentTarget.value)} required>
+												<option value="">Choose one</option>
+												{#each available as c, i (c.resource_kind + '/' + c.resource_id)}
+													<option value={String(i)}>{c.resource_label} ({c.resource_kind})</option>
+												{/each}
+											</select>
+										{/snippet}
+									</SettingsField>
+								{/if}
+							{/if}
 						{/if}
-					{/if}
-				{/if}
-				<div class="form-actions">
-					{#if available.length > 0}
-						<button type="submit" class="button primary" disabled={busy || pick === ''}>{busy ? 'Linking…' : 'Link'}</button>
-					{/if}
-					<button type="button" class="button" disabled={busy} onclick={close}>Cancel</button>
-				</div>
-			</form>
+					</SettingsForm>
 				{/snippet}
 			</DisclosureForm>
 			</div>
@@ -301,25 +309,19 @@
 				Nothing to link yet. This project's organization has not installed an integration that offers resources. An
 				Organization Admin or Owner installs them under the organization's Integrations tab.
 			</p>
-		{:else if links.length === 0}
-			<p class="empty">No resources are linked to this project yet.</p>
-		{/if}
-
-		{#if links.length > 0}
-			<ul class="list" aria-label="Linked resources">
-				{#each links as l (l.id)}
-					<li class="row">
-						<span class="chip">{nameOf(l.kind)}</span>
-						<span class="label">{l.resource_label}</span>
-						<span class="meta">{l.resource_kind}</span>
-						{#if canManage}
-							<button type="button" class="button danger" disabled={busy} onclick={() => unlink(l)}>
-								Unlink<span class="sr-only"> {l.resource_label}</span>
-							</button>
-						{/if}
-					</li>
-				{/each}
-			</ul>
+		{:else}
+			<SettingsTable label="Linked resources" items={links} key={(l) => l.id} actionError={unlinkError} empty="No resources are linked to this project yet.">
+				{#snippet row(l)}
+					<span class="chip">{nameOf(l.kind)}</span>
+					<span class="name">{l.resource_label}</span>
+					<span class="meta">{l.resource_kind}</span>
+				{/snippet}
+				{#snippet actions(l)}
+					{#if canManage}
+						<SettingsAction glyph="remove" label="Unlink" variant="danger" ariaLabel="Unlink {l.resource_label}" disabled={busy} onclick={() => unlink(l)} />
+					{/if}
+				{/snippet}
+			</SettingsTable>
 		{/if}
 
 	{/if}
@@ -328,8 +330,8 @@
 <style>
 	.integrations {
 		display: grid;
-		gap: var(--space-s, 0.5rem);
-		margin-top: var(--space-l, 1.5rem);
+		gap: var(--space-s);
+		margin-top: var(--space-l);
 		min-width: 0;
 	}
 
@@ -344,39 +346,21 @@
 		color: var(--ink-dim);
 	}
 
-	.error {
-		margin: 0;
-		color: var(--tone-red);
-	}
-
 	.notice {
 		margin: 0;
 		color: var(--tone-green, inherit);
 	}
 
-	.list {
-		list-style: none;
+	.error {
 		margin: 0;
-		padding: 0;
+		color: var(--red);
+	}
+
+	.wide {
+		flex-basis: 100%;
 		display: grid;
-		gap: var(--space-s, 0.5rem);
-	}
-
-	.row {
-		display: flex;
-		align-items: center;
-		flex-wrap: wrap;
-		gap: var(--space-s, 0.5rem);
+		gap: var(--space-xs);
 		min-width: 0;
-		padding: var(--space-s, 0.5rem);
-		border: var(--edge-width) solid var(--border);
-		box-shadow: var(--shadow-card);
-		border-radius: var(--radius-xs);
-	}
-
-	.label {
-		overflow-wrap: anywhere;
-		font-weight: var(--font-semibold);
 	}
 
 	.chip {
@@ -385,36 +369,15 @@
 		padding: 0.1rem 0.5rem;
 		border: 1px solid var(--border, currentColor);
 		border-radius: 999px;
-		font-size: 0.85rem;
+		font-size: var(--text-s);
 		white-space: nowrap;
 	}
 
-	.meta {
-		color: var(--ink-dim);
-		font-size: 0.85rem;
-		overflow-wrap: anywhere;
-	}
-
-	.row .button {
-		margin-left: auto;
-	}
-
-	.row.settings {
-		display: grid;
-		align-items: start;
-	}
-
-	.row-line,
-	.line-actions {
+	.row-line {
 		display: flex;
 		align-items: center;
 		flex-wrap: wrap;
-		gap: var(--space-s, 0.5rem);
-	}
-
-	.settings .button {
-		margin-left: 0;
-		min-height: var(--control-h);
+		gap: var(--space-s);
 	}
 
 	.fields {
@@ -426,37 +389,5 @@
 	.chip-off,
 	.unset {
 		color: var(--ink-dim);
-	}
-
-	.section {
-		padding: var(--space-s, 0.5rem);
-		border: var(--edge-width) solid var(--border);
-		box-shadow: var(--shadow-card);
-		border-radius: var(--radius-xs);
-		min-width: 0;
-	}
-
-	.set {
-		display: grid;
-		gap: var(--space-s, 0.5rem);
-		max-width: 30rem;
-		min-width: 0;
-	}
-
-	.field {
-		display: grid;
-		gap: var(--space-xs, 0.25rem);
-		min-width: 0;
-	}
-
-	.field label {
-		font-weight: var(--font-semibold);
-	}
-
-	.integrations :global(.button) {
-		min-height: var(--control-h);
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
 	}
 </style>

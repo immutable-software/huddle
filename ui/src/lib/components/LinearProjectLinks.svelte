@@ -10,6 +10,9 @@
 		type LinearTeam
 	} from '$lib/api/integrations';
 	import { onMount } from 'svelte';
+	import SettingsTable from '$lib/components/settings/SettingsTable.svelte';
+	import SettingsForm from '$lib/components/settings/SettingsForm.svelte';
+	import SettingsAction from '$lib/components/settings/SettingsAction.svelte';
 
 	/**
 	 * The organization's projects and their Linear team links (IMM-3383, epic IMM-3381): one picker per project the caller can
@@ -28,7 +31,8 @@
 	let picks = $state<Record<string, string>>({});
 	let allTeam = $state('');
 	let saving = $state(false);
-	let actionError: string | null = $state(null);
+	let saveError: string | null = $state(null);
+	let unlinkError: string | null = $state(null);
 	let results = $state<LinearBulkLinkResult[] | null>(null);
 
 	const linkable = $derived(projects.filter((p) => p.can_link));
@@ -73,7 +77,8 @@
 
 	async function save() {
 		saving = true;
-		actionError = null;
+		saveError = null;
+		unlinkError = null;
 		results = null;
 		try {
 			const body: Record<string, string[]> = {};
@@ -83,7 +88,7 @@
 			projects = await listLinearProjects(undefined, orgID);
 			picks = suggestions(projects);
 		} catch (e) {
-			actionError = integrationErrorText(e);
+			saveError = integrationErrorText(e);
 		} finally {
 			saving = false;
 		}
@@ -91,12 +96,12 @@
 
 	async function unlink(p: LinearOrgProject, linkID: string) {
 		saving = true;
-		actionError = null;
+		unlinkError = null;
 		try {
 			await unlinkIntegrationResource(undefined, p.project_id, linkID);
 			projects = projects.map((x) => (x.project_id === p.project_id ? { ...x, links: (x.links ?? []).filter((l) => l.link_id !== linkID) } : x));
 		} catch (e) {
-			actionError = integrationErrorText(e, 'remove');
+			unlinkError = integrationErrorText(e, 'remove');
 		} finally {
 			saving = false;
 		}
@@ -127,28 +132,32 @@
 				<option value="" selected={allTeam === ''}>Choose a team</option>
 				{#each teams as t (t.id)}<option value={t.id} selected={allTeam === t.id}>{t.key} {t.name}</option>{/each}
 			</select>
-			<button type="button" class="button" disabled={busy || saving || !allTeam} onclick={linkAll}>
-				<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false"><path d="M10 14l-2 2a3 3 0 01-4-4l3-3a3 3 0 014 0M14 10l2-2a3 3 0 014 4l-3 3a3 3 0 01-4 0" fill="none" stroke="currentColor" stroke-width="2" /></svg>
-				<span>Link all projects to {allTeam ? teamLabel(allTeam) : 'team'}</span>
-			</button>
+			<SettingsAction glyph="add" label="Link all projects to {allTeam ? teamLabel(allTeam) : 'team'}" disabled={busy || saving || !allTeam} onclick={linkAll} />
 		</div>
-		<ul class="plist" aria-label="Projects">
-			{#each projects as p (p.project_id)}
-				<li class="prow" data-project={p.project_id}>
-					<strong class="pname">{p.name}</strong>
+		<SettingsForm
+			label="Team links"
+			onsubmit={save}
+			busy={saving}
+			busyLabel="Saving…"
+			submitLabel="Save team links"
+			submitDisabled={busy || changed.length === 0}
+			error={saveError}
+		>
+			<SettingsTable label="Projects" items={projects} key={(p) => p.project_id} actionError={unlinkError} empty="No projects.">
+				{#snippet row(p)}
+					<strong class="name" data-project={p.project_id}>{p.name}</strong>
 					<ul class="links" aria-label="{p.name} links">
 						{#each p.links ?? [] as l (l.link_id)}
 							<li class="link">
 								<span class="chip" data-testid="link-chip">{l.label || l.key}</span>
 								{#if p.can_link}
-									<button type="button" class="button danger" disabled={busy || saving} onclick={() => unlink(p, l.link_id)}>
-										<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2" /></svg>
-										<span class="sr-only">Remove {l.label || l.key} from {p.name}</span>
-									</button>
+									<SettingsAction glyph="remove" label="Remove" variant="danger" ariaLabel="Remove {l.label || l.key} from {p.name}" disabled={busy || saving} onclick={() => unlink(p, l.link_id)} />
 								{/if}
 							</li>
 						{/each}
 					</ul>
+				{/snippet}
+				{#snippet actions(p)}
 					{#if p.can_link}
 						<select aria-label="Team for {p.name}" onchange={(e) => ((picks[p.project_id] = e.currentTarget.value), (results = null))}>
 							<option value="" selected={!picks[p.project_id]}>{(p.links ?? []).length > 0 ? 'Add a team' : 'No team'}</option>
@@ -159,10 +168,9 @@
 					{:else}
 						<span class="meta" data-testid="read-only">Read-only: you cannot manage integrations in this project.</span>
 					{/if}
-				</li>
-			{/each}
-		</ul>
-		{#if actionError}<p class="error" role="alert">{actionError}</p>{/if}
+				{/snippet}
+			</SettingsTable>
+		</SettingsForm>
 		{#if results}
 			<ul class="results" aria-label="Save results">
 				{#each results as r (r.project_id)}
@@ -170,56 +178,38 @@
 				{/each}
 			</ul>
 		{/if}
-		<div class="actions">
-			<button type="button" class="button primary" disabled={busy || saving || changed.length === 0} onclick={save}>
-				<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false"><path d="M5 12l5 5 9-10" fill="none" stroke="currentColor" stroke-width="2" /></svg>
-				<span>{saving ? 'Saving…' : 'Save team links'}</span>
-			</button>
-		</div>
 	{/if}
 </div>
 
 <style>
-	.plinks,
+	.plinks {
+		display: grid;
+		gap: var(--space-xs);
+		justify-items: start;
+		min-width: 0;
+	}
 	.all,
-	.actions,
 	.links,
 	.link {
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
-		gap: var(--space-xs, 0.25rem);
-	}
-	.plinks {
-		display: grid;
-		justify-items: start;
+		gap: var(--space-xs);
 	}
 	.title {
 		margin: 0;
 		font-size: inherit;
 	}
-	.plist,
 	.results,
 	.links {
 		list-style: none;
 		margin: 0;
 		padding: 0;
 	}
-	.plist,
 	.results {
 		display: grid;
-		gap: var(--space-xs, 0.25rem);
+		gap: var(--space-xs);
 		width: 100%;
-	}
-	.prow {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: var(--space-s, 0.5rem);
-		min-width: 0;
-	}
-	.pname {
-		overflow-wrap: anywhere;
 	}
 	.chip {
 		display: inline-flex;
@@ -231,19 +221,17 @@
 	.meta {
 		margin: 0;
 		color: var(--ink-dim);
-		font-size: 0.85rem;
+		font-size: var(--text-s);
 	}
 	.error {
 		margin: 0;
-		color: var(--tone-red);
+		color: var(--red);
 	}
 	select {
 		min-height: var(--control-h);
 	}
-	.plinks :global(.button) {
-		min-height: var(--control-h);
-		display: inline-flex;
-		align-items: center;
-		gap: 0.3rem;
+	.plinks :global(.settings-form) {
+		max-width: none;
+		width: 100%;
 	}
 </style>

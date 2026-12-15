@@ -460,7 +460,7 @@ describe('the link form behind a button (IMM-3333)', () => {
 		await waitFor(() => expect(document.activeElement).toBe(button));
 	});
 
-	it('wraps the link section in the same bordered container as the other sections', async () => {
+	it('keeps the link section with its button and draws every list as shared settings rows', async () => {
 		listMock.mockResolvedValue({
 			links: [link()],
 			linkable: [slack],
@@ -471,9 +471,8 @@ describe('the link form behind a button (IMM-3333)', () => {
 		const settingsRow = screen.getByRole('list', { name: 'Integration settings' }).querySelector('li') as HTMLElement;
 		const linkedRow = within(screen.getByRole('list', { name: 'Linked resources' })).getAllByRole('listitem')[0];
 		const css = (e: HTMLElement) => e.className;
-		expect(css(section)).toContain('section');
-		expect(css(settingsRow)).toContain('row');
-		expect(css(linkedRow)).toContain('row');
+		expect(css(settingsRow)).toContain('settings-row');
+		expect(css(linkedRow)).toContain('settings-row');
 		expect(section.contains(screen.getByRole('button', { name: 'Link a resource...' }))).toBe(true);
 	});
 });
