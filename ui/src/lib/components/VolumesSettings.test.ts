@@ -107,7 +107,7 @@ describe('VolumesSettings (IMM-3386)', () => {
 			serverError:
 				'builtin.sessions.size "2Ti" is above builtin.max_size 1Ti; org_cap "x" is not a size such as 10Gi; class "nfs" smallest 5Gi is above its largest 1Gi; something odd'
 		});
-		const near = (id: string) => document.getElementById(`${id}-err`)?.textContent ?? '';
+		const near = (id: string) => document.getElementById(`${id}-error`)?.textContent ?? '';
 		expect(near('volumes-sessions-size')).toMatch(/above builtin.max_size/);
 		expect(near('volumes-org-cap')).toMatch(/is not a size/);
 		expect(screen.getByText(/class "nfs" smallest 5Gi is above/)).toBeTruthy();

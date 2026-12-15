@@ -12,6 +12,7 @@
 		type = 'button',
 		disabled = false,
 		ariaLabel,
+		pressed,
 		onclick
 	}: {
 		glyph: SettingsGlyph;
@@ -20,6 +21,8 @@
 		type?: 'button' | 'submit';
 		disabled?: boolean;
 		ariaLabel?: string;
+		/** A toggle: its `aria-pressed`. */
+		pressed?: boolean;
 		onclick?: (e: MouseEvent) => void;
 	} = $props();
 </script>
@@ -31,6 +34,7 @@
 	class:danger={variant === 'danger'}
 	{disabled}
 	aria-label={ariaLabel}
+	aria-pressed={pressed}
 	{onclick}
 ><span class="glyph" aria-hidden="true">{settingsGlyphs[glyph]}</span>{label}</button>
 
