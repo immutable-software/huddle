@@ -66,6 +66,7 @@ var prodFromDev = []struct{ dev, prod string }{
 	{"huddle-dev.immutablesoftware.dev", "huddle.immutablesoftware.dev"},
 	{"huddle-go-api-project-claims", "huddle-go-prod-api-project-claims"},
 	{"huddle-go-api-harness-pods", "huddle-go-prod-api-harness-pods"},
+	{"huddle-go-api-volume-broker-pods", "huddle-go-prod-api-volume-broker-pods"},
 	{"huddle-go-api-agents-claims", "huddle-go-prod-api-agents-claims"},
 	{"huddle-go-api-harness-netpols", "huddle-go-prod-api-harness-netpols"},
 	{"huddle-go-api-agents-serviceaccounts", "huddle-go-prod-api-agents-serviceaccounts"},
@@ -90,8 +91,9 @@ var prodFileSubstitutions = map[string][]struct{ dev, prod string }{}
 // prodOnly are prod manifests dev has no counterpart for: the guard that
 // no pod runs as the prod deployer (it also guards huddle-deployer, which
 // is cluster-wide). Dev's own guard is devOnly. The agents observer (IMM-3141)
-// is prod's too: dev lists none.
-var prodOnly = []string{"deployer-guard-policy.yaml", "agents-observer-rbac.yaml", "app-observer-rbac.yaml"}
+// is prod's too: dev lists none. So are the per-volume broker objects
+// (IMM-3387): prod turns filesBroker.perVolumePods on, dev leaves it off.
+var prodOnly = []string{"deployer-guard-policy.yaml", "agents-observer-rbac.yaml", "app-observer-rbac.yaml", "files-volume-brokers.yaml"}
 
 // devOnly are dev manifests prod has no counterpart for (IMM-2444): dev's
 // deployer guard, and the digest record ConfigMap with the Roles that let
@@ -228,11 +230,15 @@ func TestProdMirrorsDev(t *testing.T) {
 	if !reflect.DeepEqual(devPlain, prodPlain) {
 		t.Errorf("prod renders %v, want dev's %v", prodPlain, devPlain)
 	}
-	for _, f := range devPlain {
+	// Prod runs the per-volume broker pods (IMM-3387) and dev does not, so prod
+	// mirrors dev rendered with the flag on ("devvol"): the quota, the harness
+	// policy's skip condition, the API env and the volume objects are the only
+	// differences that makes, and each must equal dev's with the flag.
+	for _, f := range append(slices.Clone(devPlain), "files-volume-brokers.yaml") {
 		if f == "namespace.yaml" {
 			continue // dev's carries no difference worth a rule; pinned below
 		}
-		want := mapStrings(decodeAll(t, filepath.Join(devEnv.dir, f)), toProdFile(f))
+		want := mapStrings(decodeAll(t, filepath.Join("devvol", f)), toProdFile(f))
 		for name, val := range prodEnvOverrides[f] {
 			if n := setEnvValue(want, name, val); n != 1 {
 				t.Errorf("dev %s: prod env override %s matched %d env entries, want exactly 1", f, name, n)
@@ -268,6 +274,15 @@ func TestProdSubstitutionsTakeHold(t *testing.T) {
 			b, _ := yaml.Marshal(mapStrings(d, func(s string) string { return s }))
 			prod.Write(b)
 		}
+	}
+	// The per-volume broker objects exist in dev only when the flag is on (IMM-3387).
+	for _, d := range decodeAll(t, "devvol/files-volume-brokers.yaml") {
+		b, _ := yaml.Marshal(mapStrings(d, func(s string) string { return s }))
+		dev.Write(b)
+	}
+	for _, d := range decodeAll(t, filepath.Join(prodEnv.dir, "files-volume-brokers.yaml")) {
+		b, _ := yaml.Marshal(mapStrings(d, func(s string) string { return s }))
+		prod.Write(b)
 	}
 	for _, r := range prodFromDev {
 		if !strings.Contains(dev.String(), r.dev) {

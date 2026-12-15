@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"go.yaml.in/yaml/v3"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	"k8s.io/client-go/kubernetes/fake"
@@ -237,5 +238,78 @@ func TestVolumeBrokerPodsNeedASingleAPIReplica(t *testing.T) {
 	}
 	if out, err := run("filesBroker.perVolumePods=false", "api.replicas=2"); err != nil {
 		t.Errorf("two replicas with the flag off refused: %v %s", err, out)
+	}
+}
+
+// IMM-3387: prod turns the per-volume broker pods on, dev leaves them off.
+// The rendered charts are the ground truth: prod holds the admission policy and
+// binding, the volume NetworkPolicy, the quota growth and the API's pod image
+// setting, on one API replica and one shared pod cap; dev holds none of it.
+func TestPerVolumeBrokersAreOnInProdAndOffInDev(t *testing.T) {
+	has := func(env, kind, name string) bool {
+		objs, err := envObjects(env)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, o := range objs {
+			md, _ := o["metadata"].(map[string]any)
+			if o["kind"] == kind && md["name"] == name {
+				return true
+			}
+		}
+		return false
+	}
+	for _, c := range []struct {
+		env, policy string
+		on          bool
+	}{{"prod", "huddle-go-prod-api-volume-broker-pods", true}, {"dev", "huddle-go-api-volume-broker-pods", false}} {
+		for _, k := range [][2]string{
+			{"ValidatingAdmissionPolicy", c.policy}, {"ValidatingAdmissionPolicyBinding", c.policy},
+			{"NetworkPolicy", "huddle-files-volume"},
+		} {
+			if got := has(c.env, k[0], k[1]); got != c.on {
+				t.Errorf("%s renders %s %s = %v, want %v", c.env, k[0], k[1], got, c.on)
+			}
+		}
+		d := map[string]deployEnv{"prod": prodEnv, "dev": devEnv}[c.env]
+		env := apiEnv(t, d)
+		img, hasImg := env["HUDDLE_FILES_VOLUME_POD_IMAGE"]
+		_, hasMax := env["HUDDLE_FILES_VOLUME_POD_MAX"]
+		if hasImg != c.on || hasMax != c.on || (c.on && !strings.Contains(img, "@sha256:")) {
+			t.Errorf("%s API env: HUDDLE_FILES_VOLUME_POD_IMAGE=%q (set %v), POD_MAX set %v, want set %v and a digest", c.env, img, hasImg, hasMax, c.on)
+		}
+		if c.on && env["HUDDLE_FILES_VOLUME_POD_MAX"] != "4" {
+			t.Errorf("%s HUDDLE_FILES_VOLUME_POD_MAX = %q, want 4 (the platform quota's maxVolumePods)", c.env, env["HUDDLE_FILES_VOLUME_POD_MAX"])
+		}
+	}
+	// The quota: 21 pods without the flag, 25 with it (maxVolumePods 4).
+	for env, pods := range map[string]string{"dev": "21", "prod": "25"} {
+		if !strings.Contains(mustChartManifest(t, env+"/agents-namespace.yaml"), "pods: \""+pods+"\"") {
+			t.Errorf("%s agents quota is not %s pods", env, pods)
+		}
+	}
+	// One API replica in both: the flag is refused with more.
+	for _, env := range []string{"dev", "prod"} {
+		if !strings.Contains(mustChartManifest(t, env+"/api.yaml"), "replicas: 1\n") {
+			t.Errorf("%s api is not on 1 replica", env)
+		}
+	}
+	// The two prod values files agree on the flag and the cap.
+	read := func(f string) (bool, int) {
+		var v struct {
+			FilesBroker struct {
+				PerVolumePods bool `yaml:"perVolumePods"`
+				MaxVolumePods int  `yaml:"maxVolumePods"`
+			} `yaml:"filesBroker"`
+		}
+		if err := yaml.Unmarshal([]byte(mustRead(t, f)), &v); err != nil {
+			t.Fatal(err)
+		}
+		return v.FilesBroker.PerVolumePods, v.FilesBroker.MaxVolumePods
+	}
+	ap, am := read("charts/huddle/values-prod.yaml")
+	pp, pm := read("charts/huddle-platform/values-prod.yaml")
+	if !ap || !pp || am != pm || am != 4 {
+		t.Errorf("prod filesBroker: app (%v, %d), platform (%v, %d), want both on with maxVolumePods 4", ap, am, pp, pm)
 	}
 }

@@ -1085,10 +1085,16 @@ func agentsQuotaFitsTheDriver(t *testing.T, dir string) {
 	// The quota holds quotaHarnessPods harness pods plus the one files broker
 	// pod (IMM-2423): its requests are quotaHarnessPods x the driver's per-pod
 	// requests plus the broker manifest's own.
+	// Prod runs per-volume broker pods (IMM-3387): maxVolumePods more pods, each
+	// requesting what the broker container requests. Dev has none.
+	vol := int64(0)
+	if dir == "prod" {
+		vol = 4
+	}
 	pods := resource.MustParse(hard["pods"])
-	n := pods.Value() - 1
+	n := pods.Value() - 1 - vol
 	if n != quotaHarnessPods {
-		t.Fatalf("pods = %v, want %d (%d harness pods and the broker)", hard["pods"], quotaHarnessPods+1, quotaHarnessPods)
+		t.Fatalf("pods = %v, want %d (%d harness pods, the broker and %d volume brokers)", hard["pods"], quotaHarnessPods+1+vol, quotaHarnessPods, vol)
 	}
 	for _, key := range []string{"limits.cpu", "limits.memory"} {
 		if v, ok := hard[key]; ok {
@@ -1098,7 +1104,7 @@ func agentsQuotaFitsTheDriver(t *testing.T, dir string) {
 	broker := brokerContainer(t, dir).Resources
 	times := func(s string, extra resource.Quantity) resource.Quantity {
 		q := resource.MustParse(s)
-		sum := resource.NewMilliQuantity(q.MilliValue()*n+extra.MilliValue(), q.Format)
+		sum := resource.NewMilliQuantity(q.MilliValue()*n+extra.MilliValue()*(1+vol), q.Format)
 		return *sum
 	}
 	for key, c := range map[string]struct {
@@ -1112,7 +1118,7 @@ func agentsQuotaFitsTheDriver(t *testing.T, dir string) {
 	} {
 		got, want := resource.MustParse(hard[key]), times(c.per, c.extra)
 		if got.Cmp(want) != 0 {
-			t.Errorf("quota %s = %s, want %d x %s + the broker's %s = %s", key, hard[key], n, c.per, c.extra.String(), want.String())
+			t.Errorf("quota %s = %s, want %d x %s + %d brokers of %s = %s", key, hard[key], n, c.per, 1+vol, c.extra.String(), want.String())
 		}
 	}
 	l := limits[0]
