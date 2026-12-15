@@ -11,6 +11,7 @@ export const settingsGlyphs = {
 	resend: '↻',
 	send: '✉',
 	copy: '⧉',
+	import: '⤓',
 	back: '←'
 } as const;
 
