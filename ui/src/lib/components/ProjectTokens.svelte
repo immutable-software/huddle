@@ -1,4 +1,8 @@
 <script lang="ts">
+	import SettingsTable from '$lib/components/settings/SettingsTable.svelte';
+	import SettingsForm from '$lib/components/settings/SettingsForm.svelte';
+	import SettingsField from '$lib/components/settings/SettingsField.svelte';
+	import SettingsAction from '$lib/components/settings/SettingsAction.svelte';
 	import { onMount, type Snippet } from 'svelte';
 	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
 	import DisclosureForm from '$lib/components/DisclosureForm.svelte';
@@ -310,6 +314,13 @@
 
 	const STATUS_LABEL: Record<AnyToken['status'], string> = { active: 'Active', expired: 'Expired', revoked: 'Revoked' };
 	const helpOf = (r: Role) => PROJECT_TOKEN_ROLES.find((x) => x.role === r)?.help ?? (r === 'Custom' ? 'Exactly the permissions listed.' : '');
+	const expiresHelp = $derived(
+		isInstall
+			? `Required: an install token lasts at most ${INSTALL_TOKEN_MAX_DAYS} days (${INSTALL_TOKEN_DEFAULT_DAYS} by default). It stops working at the end of that day.`
+			: isOrg
+				? `Set to ${ORGANIZATION_TOKEN_DEFAULT_DAYS} days from today. Clear it for a token that never expires. It stops working at the end of that day.`
+				: 'Leave empty for a token that never expires. It stops working at the end of that day.'
+	);
 </script>
 
 <section class="tokens" aria-labelledby={heading ? 'tokens-heading' : undefined} aria-label={heading ? undefined : 'Tokens'}>
@@ -340,10 +351,6 @@
 	</p>
 	{/if}
 
-	{#if actionError}
-		<p class="error" role="alert">{actionError}</p>
-	{/if}
-
 	{#if revealed}
 		<div class="reveal" role="region" aria-label="New token secret">
 			<p class="reveal-head">
@@ -365,30 +372,44 @@
 					value={revealed.secret}
 					onfocus={(e) => (e.currentTarget as HTMLInputElement).select()}
 				/>
-				<button type="button" class="button primary" onclick={copy}>{copied ? 'Copied' : 'Copy'}</button>
+				<SettingsAction variant="primary" glyph="copy" label={copied ? 'Copied' : 'Copy'} onclick={copy} />
 			</div>
 			<p class="note">Huddle stores only a hash of it. If it is lost, revoke the token and create a new one.</p>
-			<button type="button" class="button" onclick={() => (revealed = null)}>Done</button>
+			<SettingsAction glyph="save" label="Done" onclick={() => (revealed = null)} />
 		</div>
 	{/if}
 
 	<DisclosureForm id="tokens-create" label="Create token..." open={formOpen} onopen={() => (formOpen = true)} onclose={() => (formOpen = false)} disabled={busy}>
 		{#snippet children(close)}
-	<form class="create" onsubmit={create} aria-label="Create a token">
-		<div class="field">
-			<label for="token-name">Token name</label>
-			<input
-				id="token-name"
-				type="text"
-				bind:value={name}
-				required
-				maxlength="64"
-				pattern={NAME_PATTERN}
-				autocomplete="off"
-				spellcheck="false"
-			/>
-			<p class="field-note">Lowercase letters, digits, “.”, “_” and “-”. What the token starts is recorded as {isInstall ? 'token:install:' : isOrg ? 'token:org:' : 'token:'}&lt;name&gt;.</p>
-		</div>
+	<SettingsForm
+		label="Create a token"
+		onsubmit={create}
+		{busy}
+		submitLabel="Create token"
+		busyLabel="Working…"
+		submitGlyph="add"
+		submitDisabled={name.trim() === '' || chosen.length === 0 || expiryProblem !== null}
+		oncancel={close}
+	>
+		<SettingsField
+			id="token-name"
+			label="Token name"
+			help="Lowercase letters, digits, “.”, “_” and “-”. What the token starts is recorded as {isInstall ? 'token:install:' : isOrg ? 'token:org:' : 'token:'}<name>."
+		>
+			{#snippet children(described)}
+				<input
+					id="token-name"
+					type="text"
+					bind:value={name}
+					required
+					maxlength="64"
+					pattern={NAME_PATTERN}
+					autocomplete="off"
+					spellcheck="false"
+					aria-describedby={described}
+				/>
+			{/snippet}
+		</SettingsField>
 		<fieldset class="field">
 			<legend>Permissions</legend>
 			<p class="field-note">
@@ -468,44 +489,20 @@
 				</fieldset>
 			{/each}
 		</fieldset>
-		<div class="field">
-			<label for="token-expires">{isInstall ? 'Expires on' : 'Expires on (optional)'}</label>
-			<input id="token-expires" type="date" bind:value={expires} required={isInstall} max={maxDay} />
-			{#if isInstall}
-				<p class="field-note">
-					Required: an install token lasts at most {INSTALL_TOKEN_MAX_DAYS} days ({INSTALL_TOKEN_DEFAULT_DAYS} by default). It stops
-					working at the end of that day.
-				</p>
-				{#if expiryProblem}<p class="error" role="alert" data-testid="expiry-problem">{expiryProblem}</p>{/if}
-			{:else if isOrg}
-				<p class="field-note">
-					Set to {ORGANIZATION_TOKEN_DEFAULT_DAYS} days from today. Clear it for a token that never expires. It stops working at
-					the end of that day.
-				</p>
-			{:else}
-				<p class="field-note">Leave empty for a token that never expires. It stops working at the end of that day.</p>
-			{/if}
-		</div>
-		<div>
-			<button type="submit" class="button primary" disabled={busy || name.trim() === '' || chosen.length === 0 || expiryProblem !== null}>
-				{busy ? 'Working…' : 'Create token'}
-			</button>
-			<button type="button" class="button" disabled={busy} onclick={close}>Cancel</button>
-		</div>
-	</form>
+		<SettingsField id="token-expires" label={isInstall ? 'Expires on' : 'Expires on (optional)'} help={expiresHelp} error={isInstall ? expiryProblem : null} errorTestId="expiry-problem">
+			{#snippet children(described)}
+				<input id="token-expires" type="date" bind:value={expires} required={isInstall} max={maxDay} aria-describedby={described} />
+			{/snippet}
+		</SettingsField>
+	</SettingsForm>
 		{/snippet}
 	</DisclosureForm>
 
 	{#if loading}
 		<p role="status">Loading tokens…</p>
-	{:else if listError}
-		<p class="error" role="alert">{listError}</p>
-	{:else if tokens.length === 0}
-		<p class="empty">No tokens yet.</p>
 	{:else}
-		<ul class="list" aria-label="Tokens">
-			{#each tokens as t (t.id)}
-				<li class="token">
+		<SettingsTable label="Tokens" items={tokens} key={(t) => t.id} empty="No tokens yet." error={listError} {actionError}>
+			{#snippet row(t)}
 					<div class="token-main">
 						<span class="token-name">{t.name}</span>
 						<span class="status status-{t.status}">{STATUS_LABEL[t.status]}</span>
@@ -520,15 +517,14 @@
 							{#if t.revoked_at}· revoked {when(t.revoked_at)}{/if}
 						</span>
 					</div>
-					{#if t.status !== 'revoked'}
-						<div class="row-actions">
-							{@render rowActions?.(t, { rotate: (x) => (toRotate = x), busy })}
-							<button type="button" class="button danger" onclick={() => (toRevoke = t)} disabled={busy}>Revoke</button>
-						</div>
-					{/if}
-				</li>
-			{/each}
-		</ul>
+			{/snippet}
+			{#snippet actions(t)}
+				{#if t.status !== 'revoked'}
+					{@render rowActions?.(t, { rotate: (x) => (toRotate = x), busy })}
+					<SettingsAction variant="danger" glyph="remove" label="Revoke" disabled={busy} onclick={() => (toRevoke = t)} />
+				{/if}
+			{/snippet}
+		</SettingsTable>
 	{/if}
 
 	{#if toRotate}
@@ -587,19 +583,9 @@
 		font-size: var(--text-s);
 	}
 
-	.error {
-		margin: 0;
-		color: var(--tone-red);
-	}
-
 	code {
 		font-family: var(--font-mono, monospace);
 		overflow-wrap: anywhere;
-	}
-
-	.create {
-		display: grid;
-		gap: var(--space-m);
 	}
 
 	.field {
@@ -617,15 +603,12 @@
 		padding: 0;
 	}
 
-	.field input[type='text'],
-	.field input[type='date'],
 	.secret {
 		font: inherit;
 		color: var(--ink);
 		max-width: 30rem;
 		width: 100%;
-		/* A 44px touch target on a phone (IMM-2843). */
-		min-height: 44px;
+		min-height: var(--control-h);
 		box-sizing: border-box;
 	}
 
@@ -633,10 +616,6 @@
 		display: flex;
 		flex-wrap: wrap;
 		gap: var(--space-xs);
-	}
-
-	.preset {
-		min-height: 44px;
 	}
 
 	.group {
@@ -654,7 +633,7 @@
 		padding: 0 var(--space-xs);
 	}
 
-	/* Each tick is a 44px-high target, two to a row on a phone. */
+	/* Ticks are compact rows, several to a line. */
 	.verbs {
 		display: grid;
 		grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr));
@@ -665,7 +644,7 @@
 		display: flex;
 		align-items: center;
 		gap: var(--space-s);
-		min-height: 44px;
+		min-height: var(--control-h);
 		font-weight: var(--font-medium);
 	}
 
@@ -673,12 +652,6 @@
 		width: 1.25rem;
 		height: 1.25rem;
 		flex: none;
-	}
-
-	.row-actions {
-		display: flex;
-		flex-wrap: wrap;
-		gap: var(--space-xs);
 	}
 
 	.token-perms {
@@ -714,33 +687,13 @@
 		max-width: none;
 	}
 
-	.list {
-		list-style: none;
-		margin: 0;
-		padding: 0;
-		display: grid;
-		gap: var(--space-xs);
-	}
-
-	.token {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		justify-content: space-between;
-		gap: var(--space-s) var(--space-m);
-		padding: var(--space-s) var(--space-m);
-		border: var(--edge-width) solid var(--border);
-		box-shadow: var(--shadow-card);
-		border-radius: var(--radius-m);
-		background: var(--surface);
-	}
-
 	.token-main {
 		display: flex;
 		flex-wrap: wrap;
 		align-items: baseline;
-		gap: var(--space-xxs) var(--space-s);
+		gap: 0 var(--space-s);
 		min-width: 0;
+		flex: 1 1 12rem;
 	}
 
 	.token-name {
