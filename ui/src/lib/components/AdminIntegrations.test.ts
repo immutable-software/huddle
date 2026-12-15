@@ -105,6 +105,19 @@ describe('install integrations (IMM-3040)', () => {
 		expect(document.body.textContent).not.toContain('PEM-VALUE');
 	});
 
+	it('edits Volumes in its own panel, not the generic form, and saves through the same route (IMM-3386)', async () => {
+		const seeded = { builtin: { repos: { class: 'longhorn', size: '10Gi' } } };
+		const volumes = github({ kind: 'volumes', name: 'Volumes', schema: { type: 'object', properties: { enabled: { type: 'boolean' } } }, config: seeded, secrets_set: [], can_create_app: false, status: { state: 'configured', source: 'seed', env_ignored: false } });
+		listMock.mockResolvedValue([volumes]);
+		setMock.mockResolvedValue(volumes);
+		render(AdminIntegrations);
+		expect((await screen.findByTestId('volumes-summary')).textContent).toContain('Projects cannot add their own volumes');
+		expect(screen.queryByText('Not set')).toBeNull();
+		await fireEvent.click(screen.getByRole('button', { name: /Edit/ }));
+		await fireEvent.click(await screen.findByRole('button', { name: 'Save' }));
+		await waitFor(() => expect(setMock).toHaveBeenCalledWith(undefined, 'volumes', { config: seeded }));
+	});
+
 	it('shows the property and keyword the server refused on, as it comes', async () => {
 		setMock.mockRejectedValue(problem(422, 'config: /app_id: pattern'));
 		render(AdminIntegrations);

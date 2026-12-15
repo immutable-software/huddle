@@ -2,6 +2,7 @@
 	import { onMount } from 'svelte';
 	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
 	import SchemaForm from '$lib/components/SchemaForm.svelte';
+	import VolumesSettings from '$lib/components/VolumesSettings.svelte';
 	import {
 		GITHUB_MANIFEST_MESSAGES,
 		integrationErrorText,
@@ -128,6 +129,16 @@
 		invalid: 'Invalid'
 	};
 
+	/** One plain line for the Volumes card in place of the raw key list. */
+	function volumesSummary(k: InstallIntegration): string {
+		const c = (k.config ?? {}) as Record<string, unknown>;
+		const b = (c.builtin ?? {}) as Record<string, { class?: string }>;
+		const classes = Array.isArray(c.classes) ? c.classes.length : 0;
+		const builtin = b.repos?.class || b.sessions?.class ? `Built-in volumes use ${[b.repos?.class, b.sessions?.class].filter(Boolean).filter((x, i, a) => a.indexOf(x) === i).join(' and ')}.` : 'Built-in volumes use the platform defaults.';
+		const projects = c.enabled === true ? (classes > 0 ? `Projects may add volumes from ${classes} class${classes === 1 ? '' : 'es'}.` : 'Projects may add volumes, but no class is allowed yet.') : 'Projects cannot add their own volumes.';
+		return `${builtin} ${projects}`;
+	}
+
 	const isSet = (k: InstallIntegration, name: string) => !!k.secrets_set?.includes(name);
 	const shown = (v: unknown) => (typeof v === 'object' ? JSON.stringify(v) : String(v));
 </script>
@@ -174,6 +185,9 @@
 							The deployment also supplies a value for this and it is not used. Removing the stored settings returns to the deployment's.
 						</p>
 					{/if}
+					{#if kind.kind === 'volumes'}
+						<p class="meta" data-testid="volumes-summary">{volumesSummary(kind)}</p>
+					{:else}
 					<ul class="meta fields" aria-label="{kind.name} settings">
 							{#each fieldsOf(kind.schema) as f (f.name)}
 								<li>
@@ -188,6 +202,7 @@
 								</li>
 							{/each}
 						</ul>
+					{/if}
 					{#if kind.docs_url}<p class="meta"><a href={kind.docs_url} rel="noreferrer noopener" target="_blank">Documentation</a></p>{/if}
 
 					{#if kind.can_create_app}
@@ -211,7 +226,17 @@
 								</button>
 							{/if}
 						</div>
-						{#if editing === kind.kind}
+						{#if editing === kind.kind && kind.kind === 'volumes'}
+							<VolumesSettings
+								config={kind.config ?? {}}
+								idPrefix="install-volumes"
+								{busy}
+								onsave={(form) => save(kind, form)}
+								optionLoader={loadOptions}
+								serverError={actionError}
+								oncancel={() => (editing = null)}
+							/>
+						{:else if editing === kind.kind}
 							<SchemaForm
 								schema={kind.schema}
 								config={kind.config ?? {}}
