@@ -45,6 +45,7 @@ type fakeArgo struct {
 	syncCode int
 	syncMsg  string
 	syncBody map[string]string
+	autoSync bool // refuse a sync pinned to a revision, as Argo does with auto-sync on
 }
 
 func newFakeArgo(t *testing.T, polls map[string][]map[string]any) (*fakeArgo, string) {
@@ -64,6 +65,12 @@ func newFakeArgo(t *testing.T, polls map[string][]map[string]any) (*fakeArgo, st
 			var b map[string]string
 			_ = json.NewDecoder(r.Body).Decode(&b)
 			f.syncBody[app] = b["revision"]
+			if f.autoSync && b["revision"] != "" {
+				w.WriteHeader(http.StatusBadRequest)
+				m := "Cannot sync to " + b["revision"] + ": auto-sync currently set to deploy"
+				fmt.Fprintf(w, `{"error":%q,"message":%q,"code":9}`, m, m)
+				return
+			}
 			if f.syncCode != 0 {
 				w.WriteHeader(f.syncCode)
 				fmt.Fprintf(w, `{"error":%q,"message":%q,"code":9}`, f.syncMsg, f.syncMsg)
@@ -293,5 +300,33 @@ func TestWaitArgoSyncAPIErrorsNeverLeakToken(t *testing.T) {
 	o, err, _ = runWaitSync(t, url, "wrong-"+syncToken, syncRev)
 	if err == nil || strings.Contains(o, syncToken) {
 		t.Errorf("bad token: err=%v:\n%s", err, o)
+	}
+}
+
+func TestWaitArgoSyncAutoSyncRefusesRevision(t *testing.T) {
+	f, url := newFakeArgo(t, both(
+		argoApp("OutOfSync", "old", "Healthy", "Running", ""),
+		healthyApp()))
+	f.autoSync = true
+	o, err, _ := runWaitSync(t, url, syncToken, syncRev)
+	if err != nil {
+		t.Fatalf("failed: %v\n%s", err, o)
+	}
+	if !strings.Contains(o, "auto-sync is on, syncing to its target branch") {
+		t.Errorf("no auto-sync fallback line:\n%s", o)
+	}
+	for _, app := range []string{"huddle-platform-prod", "huddle-prod"} {
+		if f.syncBody[app] != "" {
+			t.Errorf("%s: last sync pinned %q, want an unpinned retry", app, f.syncBody[app])
+		}
+	}
+	n := 0
+	for _, c := range f.calls {
+		if strings.HasSuffix(c, "/huddle-platform-prod/sync") {
+			n++
+		}
+	}
+	if n != 2 {
+		t.Errorf("platform sync calls = %d, want 2 (pinned, then unpinned): %v", n, f.calls)
 	}
 }
