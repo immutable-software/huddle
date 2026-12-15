@@ -60,7 +60,63 @@ allow (destinations, cluster scope, kinds).
    exist in the registry, writes the pins and pushes one commit to `deploy`. If a
    version is missing or came from another commit it stops with a message and
    pushes nothing. If prod is already pinned to those versions it pushes nothing.
-4. Argo CD rolls prod. Check the site and the API afterwards.
+4. The `wait-prod-sync` step (IMM-3380) runs after `bump-prod-pins`, manual on
+   `main` only. If step 3 pushed a commit, it asks Argo CD to refresh and sync
+   `huddle-platform-prod`, then `huddle-prod`, to that exact `deploy` commit, and
+   waits until each is Synced at that revision and Healthy with its operation
+   finished (`scripts/wait-argocd-sync.sh`, 15 minutes per Application). On a
+   sync error, a Degraded app or the timeout it fails and prints Argo's message
+   and the unhealthy resources.
+5. **A green manual pipeline now means prod has rolled**: both Applications are
+   Synced at the pinned commit and Healthy. Before, it only meant the pins were
+   pushed and Argo CD would pick them up on its next poll. Still check the site
+   and the API afterwards.
+
+`wait-prod-sync` skips with one line and exits 0 while the secret
+`argocd_prod_sync_token` is unset, and when step 3 pushed nothing (it reads the
+pushed sha from `.deploy-revision` in the workspace, which `bump-prod-pins`
+writes only after a push). It never fails a deploy before the owner has set it
+up. It calls the Argo CD REST API with curl and jq: `GET
+/api/v1/applications/{name}?refresh=normal`, `POST
+/api/v1/applications/{name}/sync` with the revision, and `GET
+/api/v1/applications/{name}`, reading `status.sync.status`, `status.sync.revision`,
+`status.health.status` and `status.operationState.phase`. The token is sent in a
+curl config on stdin and is never printed. `ARGOCD_SERVER` is a plain
+environment value in `.woodpecker.yml`, default
+`http://argocd-server.argocd.svc.cluster.local` (the in-cluster Service; the
+name is the Argo CD default and is **to confirm** against the homelab repo).
+
+**Argo CD setup for `wait-prod-sync` (the repository owner, homelab repo)**
+
+1. A local account with an API key and no login. In `argocd-cm`:
+
+   ```yaml
+   data:
+     accounts.woodpecker-prod-sync: apiKey
+   ```
+
+2. RBAC that allows only `get` and `sync` on the two Applications. In
+   `argocd-rbac-cm`, `policy.csv` (the Argo CD project is `huddle`; use the
+   project names the Applications really have):
+
+   ```csv
+   p, woodpecker-prod-sync, applications, get, huddle/huddle-platform-prod, allow
+   p, woodpecker-prod-sync, applications, sync, huddle/huddle-platform-prod, allow
+   p, woodpecker-prod-sync, applications, get, huddle/huddle-prod, allow
+   p, woodpecker-prod-sync, applications, sync, huddle/huddle-prod, allow
+   ```
+
+   The account has no other rights (`policy.default` should stay empty or
+   `role:readonly` at most, which grants no sync). Refresh uses `get`.
+3. Generate the token: `argocd account generate-token --account
+   woodpecker-prod-sync` (add `--expires-in` to rotate it).
+4. In Woodpecker, add the repository secret `argocd_prod_sync_token` with that
+   token, restricted to the `manual` event only, like `huddle_go_pins_app_*`.
+5. Network: the step pod must reach `argocd-server` in the `argocd` namespace on
+   port 80 (or 443 if you point `ARGOCD_SERVER` at https). If the cluster uses
+   NetworkPolicies, allow egress from the Woodpecker step pods' namespace to
+   `argocd-server`, and ingress to it from there. With the server running
+   `--insecure` plain HTTP on 80 works; otherwise change `ARGOCD_SERVER`.
 
 **Rollback**: run the manual pipeline with the variables `PIN_HUDDLE_VERSION` and
 `PIN_PLATFORM_VERSION` set to previous exact versions (name both; each must

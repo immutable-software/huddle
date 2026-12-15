@@ -908,6 +908,9 @@ steps:
     commands:
       - |
         set -eu
+        # IMM-3380: the pushed `deploy` sha goes to .deploy-revision in the shared
+        # workspace for wait-prod-sync; no file means nothing was pushed.
+        rm -f "$${CI_WORKSPACE}/.deploy-revision"
         # Mint the token (stdlib only, so this compiles in seconds). It stays an
         # unexported shell variable, handed only to the two git commands that
         # need it and read only by a credential helper scoped to github.com, so
@@ -931,4 +934,38 @@ steps:
         fi
         git -c user.name='huddle-go prod pins' -c user.email='noreply@users.noreply.github.com' commit --quiet -m "Pin prod to the charts built from $${CI_COMMIT_SHA}" -m "Woodpecker pipeline $${CI_PIPELINE_NUMBER}."
         PINS_TOKEN="$$PINS_TOKEN" git push origin HEAD:deploy
+        git rev-parse HEAD > "$${CI_WORKSPACE}/.deploy-revision"
         git log --stat -1
+
+  # IMM-3380: a green manual pipeline means prod is rolled. After bump-prod-pins
+  # pushed new pins, ask Argo CD to refresh and sync huddle-platform-prod then
+  # huddle-prod and wait until each is Synced at that exact `deploy` commit and
+  # Healthy (scripts/wait-argocd-sync.sh, 15 minutes each). The token is the
+  # repo secret argocd_prod_sync_token, manual events only, for the Argo CD local
+  # account woodpecker-prod-sync (get and sync on the two apps; docs/deploy-config.md,
+  # Deploying prod). While the secret is unset the step skips and exits 0, as
+  # it does when bump-prod-pins pushed nothing. ARGOCD_SERVER is not a secret;
+  # its default is the in-cluster argocd-server Service (to confirm).
+  - name: wait-prod-sync
+    image: registry.registry.svc.cluster.local:5000/ci-mirror/golang:1.26@sha256:5f240956f965ebed294243ca174e775f8357e25d3a7bce8923d69c0909b08f7f
+    depends_on: [bump-prod-pins]
+    when:
+      - event: manual
+        branch: main
+    backend_options:
+      kubernetes:
+        resources:
+          requests:
+            cpu: "50m"
+            memory: 64Mi
+          limits:
+            cpu: "500m"
+            memory: 256Mi
+    environment:
+      ARGOCD_PROD_SYNC_TOKEN:
+        from_secret: argocd_prod_sync_token
+      ARGOCD_SERVER: http://argocd-server.argocd.svc.cluster.local
+    commands:
+      # The golang image has curl but no jq: gojq (a Go jq) is built here and named jq.
+      - export GOBIN=/tmp/jq-bin && export PATH="$GOBIN:$PATH" && go install github.com/itchyny/gojq/cmd/gojq@v0.12.17 && ln -sf "$GOBIN/gojq" "$GOBIN/jq"
+      - sh scripts/wait-argocd-sync.sh "$${CI_WORKSPACE}/.deploy-revision"
