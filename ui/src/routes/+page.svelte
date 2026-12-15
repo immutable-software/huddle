@@ -272,6 +272,8 @@
 	let target: Target | null = $state(null);
 
 	const targetOf = (id: string): Target | null => (target?.id === id ? target : null);
+	const sameTarget = (a: Target | null, b: Target) =>
+		!!a && a.id === b.id && a.projectID === b.projectID && a.projectName === b.projectName && a.projectSlug === b.projectSlug && a.organization === b.organization;
 
 	$effect(() => {
 		const id = selectedID;
@@ -282,8 +284,14 @@
 				target = null;
 				return;
 			}
-			if (row) target = { id, projectID: row.project.id, projectName: row.project.name, projectSlug: row.project.slug, organization: row.organization.slug };
-			else if (fresh) target = { id, projectID: fresh.id, projectName: fresh.name, projectSlug: fresh.slug, organization: fresh.organization_slug };
+			const next = row
+				? { id, projectID: row.project.id, projectName: row.project.name, projectSlug: row.project.slug, organization: row.organization.slug }
+				: fresh
+					? { id, projectID: fresh.id, projectName: fresh.name, projectSlug: fresh.slug, organization: fresh.organization_slug }
+					: null;
+			// Kept as it is when nothing in it changed (IMM-3388): every list read hands back new row objects, and a new
+			// target re-ran everything that reads it (the open session's view and its Files tab, which read its folder again).
+			if (next && !sameTarget(target, next)) target = next;
 		});
 	});
 

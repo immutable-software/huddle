@@ -1,9 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { MIN_LIVED_MS, createListingFeed, LISTING_STREAM_URL } from '$lib/listingFeed';
+import { MIN_LIVED_MS, REOPEN_JITTER_MS, backoffDelay, createListingFeed, LISTING_STREAM_URL } from '$lib/listingFeed';
 import { sourceFactory } from '$lib/testing/fakeEventSource';
 
-beforeEach(() => vi.useFakeTimers());
-afterEach(() => vi.useRealTimers());
+// The jitter draws 0 unless a test says otherwise (IMM-3388), so the delays below are the backoff itself.
+beforeEach(() => {
+	vi.useFakeTimers();
+	vi.spyOn(Math, 'random').mockReturnValue(0);
+});
+afterEach(() => {
+	vi.useRealTimers();
+	vi.restoreAllMocks();
+});
 
 function doc(state = 'visible') {
 	let fn: (() => void) | null = null;
@@ -49,6 +56,7 @@ describe('the listing feed (IMM-2649)', () => {
 		vi.advanceTimersByTime(MIN_LIVED_MS);
 		f.last.drop(); // the server ends a stream every few minutes
 		expect(feed.live()).toBe(false);
+		vi.advanceTimersByTime(0); // the reopen's jitter
 		f.last.listing();
 		expect(feed.live()).toBe(true);
 		expect(lives).toEqual([true, false, true]);
@@ -56,7 +64,7 @@ describe('the listing feed (IMM-2649)', () => {
 		expect(feed.live()).toBe(false);
 	});
 
-	it('reopens at once after a stream that was up has ended, and signals on its first listing', () => {
+	it('reopens soon after a stream that was up has ended, and signals on its first listing', () => {
 		const f = sourceFactory();
 		const feed = createListingFeed({ create: f.create, doc: doc(), retryMs: 1000 });
 		const signal = vi.fn();
@@ -64,6 +72,7 @@ describe('the listing feed (IMM-2649)', () => {
 		f.last.listing();
 		vi.advanceTimersByTime(5 * 60_000); // the server's five minutes
 		f.last.drop();
+		vi.advanceTimersByTime(0); // a jitter of 0: no backoff, no fallback
 		expect(f.made).toHaveLength(2); // no wait, no fallback
 		expect(f.made[0].closed).toBe(true);
 		signal.mockClear();
@@ -81,9 +90,11 @@ describe('the listing feed (IMM-2649)', () => {
 		expect(f.made).toHaveLength(2);
 		f.last.listing();
 		vi.advanceTimersByTime(MIN_LIVED_MS - 1);
-		f.last.drop(); // spoke, then dropped too soon: a loop must not run hot
+		f.last.drop(); // spoke, then dropped too soon: a loop must not run hot, and its first event did not reset the backoff
 		expect(f.made).toHaveLength(2);
-		vi.advanceTimersByTime(1000);
+		vi.advanceTimersByTime(1999);
+		expect(f.made).toHaveLength(2);
+		vi.advanceTimersByTime(1);
 		expect(f.made).toHaveLength(3);
 	});
 
@@ -189,5 +200,82 @@ describe('the listing feed (IMM-2649)', () => {
 		(f.last as unknown as { emit: (t: string, d?: string) => void }).emit('listing');
 		(f.last as unknown as { emit: (t: string, d?: string) => void }).emit('listing', 'not json');
 		expect(got).toEqual(['events', 'structure', 'structure', 'structure']);
+	});
+
+	// IMM-3388: the server sends a listing event the moment a stream opens. A stream dropped right after it was reopened
+	// every retryMs for ever, since that first event reset the backoff, and each reopen read every list.
+	it('does not reconnect faster than the backoff when each stream ends right after its first event', () => {
+		const f = sourceFactory();
+		const feed = createListingFeed({ create: f.create, doc: doc(), retryMs: 1000, maxRetryMs: 8000 });
+		feed.subscribe(() => {});
+		const waits: number[] = [];
+		for (let i = 0; i < 6; i++) {
+			f.last.listing();
+			f.last.drop();
+			const before = f.made.length;
+			let waited = 0;
+			while (f.made.length === before) {
+				vi.advanceTimersByTime(100);
+				waited += 100;
+			}
+			waits.push(waited);
+		}
+		// Doubling from retryMs, capped, and never shorter.
+		expect(waits).toEqual([1000, 2000, 4000, 8000, 8000, 8000]);
+	});
+
+	it('counts the reopens over two minutes of streams that end at once: a handful, not one per retryMs', () => {
+		const f = sourceFactory();
+		const feed = createListingFeed({ create: f.create, doc: doc(), retryMs: 2000, maxRetryMs: 30_000 });
+		feed.subscribe(() => {});
+		const end = Date.now() + 120_000;
+		let seen = 0;
+		while (Date.now() < end) {
+			if (f.made.length > seen) {
+				seen = f.made.length;
+				f.last.listing();
+				f.last.drop();
+			}
+			vi.advanceTimersByTime(100);
+		}
+		// 2, 4, 8, 16, 30, 30, 30 s: 8 streams. Before IMM-3388 it was one every 2 s: 61.
+		expect(f.made.length).toBeLessThanOrEqual(8);
+	});
+
+	it('resets the backoff only after a stream that lived MIN_LIVED_MS', () => {
+		const f = sourceFactory();
+		const feed = createListingFeed({ create: f.create, doc: doc(), retryMs: 1000 });
+		feed.subscribe(() => {});
+		f.last.giveUp();
+		vi.advanceTimersByTime(1000);
+		f.last.giveUp();
+		vi.advanceTimersByTime(2000);
+		expect(f.made).toHaveLength(3);
+		f.last.listing();
+		vi.advanceTimersByTime(MIN_LIVED_MS);
+		f.last.drop();
+		vi.advanceTimersByTime(0);
+		expect(f.made).toHaveLength(4);
+		f.last.giveUp();
+		vi.advanceTimersByTime(1000); // back to the first delay
+		expect(f.made).toHaveLength(5);
+	});
+
+	it('adds a jitter of up to half the backoff, and up to REOPEN_JITTER_MS after a stream that lived', () => {
+		expect(backoffDelay(0, 2000, 30_000, () => 0)).toBe(2000);
+		expect(backoffDelay(0, 2000, 30_000, () => 0.999)).toBe(2999);
+		expect(backoffDelay(3, 2000, 30_000, () => 0.5)).toBe(20_000);
+		expect(backoffDelay(10, 2000, 30_000, () => 0)).toBe(30_000);
+		expect(backoffDelay(100, 2000, 30_000, () => 0.999)).toBeLessThanOrEqual(45_000);
+		const f = sourceFactory();
+		const feed = createListingFeed({ create: f.create, doc: doc(), random: () => 0.999 });
+		feed.subscribe(() => {});
+		f.last.listing();
+		vi.advanceTimersByTime(MIN_LIVED_MS);
+		f.last.drop();
+		vi.advanceTimersByTime(REOPEN_JITTER_MS - 2);
+		expect(f.made).toHaveLength(1);
+		vi.advanceTimersByTime(2);
+		expect(f.made).toHaveLength(2);
 	});
 });

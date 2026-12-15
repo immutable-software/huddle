@@ -7,7 +7,8 @@ import type { FilesSourceLike, VisibilityDoc } from '$lib/filesStream';
  * stream was down is never missed.
  *
  * `live()` says whether the stream is up. Nothing reads a list on a timer: a stream that ends or fails is reopened
- * (at once after one that was up, with a doubling delay after one that never came up), and its first event reads.
+ * (soon after one that was up for MIN_LIVED_MS, with a doubling delay after one that was not), and its first event reads.
+ * Every reopen waits a random part of its delay more (jitter), so a server restart is not met by every tab at once.
  */
 export const LISTING_STREAM_URL = '/api/v1/listing/stream';
 
@@ -27,10 +28,24 @@ export interface ListingFeedOptions {
 	/** Reopen delays after the browser gives up: the first, and the longest (it doubles per failure). */
 	retryMs?: number;
 	maxRetryMs?: number;
+	/** The random draw in [0, 1) for jitter; tests pin it. */
+	random?: () => number;
 }
 
-/** The least a stream must have lived for its end to be reopened at once rather than after a backoff. */
+/** The least a stream must have lived for its end to be reopened soon rather than after a backoff. */
 export const MIN_LIVED_MS = 5000;
+
+/** The most a reopen after a stream that lived waits (its jitter), so tabs do not all reconnect in the same instant. */
+export const REOPEN_JITTER_MS = 1000;
+
+/**
+ * The wait before reopen number `failures` (0 for the first in a row): `first` doubled per failure, at most `longest`,
+ * plus up to half of it again at random (IMM-3388). It is never shorter than the backoff itself.
+ */
+export function backoffDelay(failures: number, first: number, longest: number, random: () => number = Math.random): number {
+	const base = Math.min(longest, first * 2 ** Math.min(failures, 30));
+	return Math.round(base + base * 0.5 * random());
+}
 
 export function createListingFeed(o: ListingFeedOptions = {}): ListingFeed {
 	// Looked up when a stream opens, so a test (or a browser without EventSource) is seen as it is then.
@@ -38,6 +53,7 @@ export function createListingFeed(o: ListingFeedOptions = {}): ListingFeed {
 	const doc = o.doc ?? (typeof document !== 'undefined' ? document : undefined);
 	const first = o.retryMs ?? 2000;
 	const longest = o.maxRetryMs ?? 30000;
+	const random = o.random ?? Math.random;
 	const signals = new Set<(reason: ListingReason) => void>();
 	const lives = new Set<(live: boolean) => void>();
 	let src: FilesSourceLike | null = null;
@@ -71,7 +87,8 @@ export function createListingFeed(o: ListingFeedOptions = {}): ListingFeed {
 		openedAt = Date.now();
 		s.addEventListener('listing', (ev) => {
 			if (src !== s) return;
-			failures = 0;
+			// Not a reset of the backoff (IMM-3388): the server sends one at once, so a stream that is dropped right after
+			// it would otherwise be reopened every `first` ms for ever. A stream that lived MIN_LIVED_MS resets it.
 			setLive(true);
 			let reason: ListingReason = 'structure';
 			try {
@@ -100,18 +117,19 @@ export function createListingFeed(o: ListingFeedOptions = {}): ListingFeed {
 				}
 			} else {
 				// The server ends a stream every few minutes on purpose, and a network drop ends it too. One that was
-				// up is reopened at once, whose first event reads the lists; one that never came up backs off.
-				// A stream that lived less than MIN_LIVED_MS counts as a failure, so a server that drops each one at
-				// once is not reopened in a tight loop.
+				// up is reopened soon (a jitter of at most REOPEN_JITTER_MS), whose first event reads the lists; one
+				// that never came up backs off. A stream that lived less than MIN_LIVED_MS counts as a failure, so a
+				// server that drops each one at once is not reopened in a tight loop.
 				const wasLive = isLive && Date.now() - openedAt >= MIN_LIVED_MS;
 				stop();
 				if (wasLive) {
-					connect();
+					failures = 0;
+					timer = setTimeout(connect, Math.round(REOPEN_JITTER_MS * random()));
 					return;
 				}
 			}
 			stop();
-			timer = setTimeout(connect, Math.min(longest, first * 2 ** failures));
+			timer = setTimeout(connect, backoffDelay(failures, first, longest, random));
 			failures++;
 		});
 	};
@@ -167,7 +185,8 @@ let shared: ListingFeed | null = null;
 /** The page's shared feed, made when first used. */
 export const listingFeed: ListingFeed = {
 	live: () => (shared ?? (shared = createListingFeed())).live(),
-	subscribe: (onSignal, onLive) => (shared ?? (shared = createListingFeed())).subscribe(onSignal, onLive)
+	// The options too (IMM-3388): whileHidden and onEnded were dropped here, so a list never heard that its stream ended.
+	subscribe: (onSignal, onLive, opts) => (shared ?? (shared = createListingFeed())).subscribe(onSignal, onLive, opts)
 };
 
 /** Replaces the shared feed. For tests: the component tests run with a feed that is never up (src/test-setup.ts). */
