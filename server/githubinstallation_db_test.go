@@ -18,7 +18,7 @@ func TestGitHubInstallationsOverPostgres(t *testing.T) {
 	if _, err := pool.Exec(ctx, `INSERT INTO organizations (id, slug, name, created_by) VALUES ($1, 'org-ghinst', 'x', 'system')`, org); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pool.Exec(ctx, `INSERT INTO organization_integrations (id, organization_id, kind, config, updated_by) VALUES (gen_random_uuid(), $1, 'github', '{"installation_id":42,"account_login":"acme"}'::jsonb, 'x')`, org); err != nil {
+	if _, err := pool.Exec(ctx, `INSERT INTO organization_integrations (id, organization_id, kind, config, updated_by) VALUES (gen_random_uuid(), $1, 'github', '{"installation_id":42,"account_login":"acme","account_type":"Organization"}'::jsonb, 'x')`, org); err != nil {
 		t.Fatal(err)
 	}
 	s := NewGitHubInstallations(pool)
@@ -57,7 +57,7 @@ func TestGitHubInstallationsOverPostgres(t *testing.T) {
 		t.Fatalf("clear: changed=%v err=%v audits=%d", ch, err, audits())
 	}
 	if c := cfg(); c != `{}` {
-		t.Errorf("config after clear = %s, want {}", c)
+		t.Errorf("config after clear = %s, want {} (no account_type either)", c)
 	}
 	if ch, err := s.ClearInstallation(ctx, org, "42"); err != nil || ch || audits() != 3 {
 		t.Fatalf("repeat clear: changed=%v err=%v audits=%d", ch, err, audits())

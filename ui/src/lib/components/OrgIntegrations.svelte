@@ -244,7 +244,11 @@
 						<div class="row-head">
 						<strong class="name">{kind.name}</strong>
 						{#if cur}
-							<span class="chip" class:chip-off={!cur.enabled}>{cur.enabled ? 'Installed' : 'Installed, turned off'}</span>
+							{#if notBound(kind, cur)}
+								<span class="chip chip-off">Not connected</span>
+							{:else}
+								<span class="chip" class:chip-off={!cur.enabled}>{cur.enabled ? 'Installed' : 'Installed, turned off'}</span>
+							{/if}
 						{:else}
 							<span class="chip chip-off">Not installed</span>
 						{/if}
