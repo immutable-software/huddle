@@ -49,6 +49,62 @@ describe('MessageEditor lists (IMM-3412)', () => {
 		expect(markdownOf(field).trim()).toBe('- a\n- b');
 	});
 
+	const itemTexts = (f: HTMLElement) =>
+		(listsOf(f)[0].content as { content: { content?: { text?: string }[] }[] }[]).map((i) => i.content[0].content?.[0]?.text);
+
+	it('typing the numbers yourself: "1. Yes", Shift+Enter, "2. Anyone", Shift+Enter, "3. Yes" is one clean list', async () => {
+		const { field } = mount();
+		await typeKeys(field, '1. Yes', true);
+		await shiftEnter(field);
+		await typeKeys(field, '2. Anyone');
+		await shiftEnter(field);
+		await typeKeys(field, '3. Yes');
+		expect(listsOf(field)).toHaveLength(1);
+		expect(listsOf(field)[0].type).toBe('orderedList');
+		expect(itemTexts(field)).toEqual(['Yes', 'Anyone', 'Yes']);
+		expect(markdownOf(field).trim()).toBe('1. Yes\n2. Anyone\n3. Yes');
+	});
+
+	it('typing "- " bullets yourself is one clean bullet list', async () => {
+		const { field } = mount();
+		await typeKeys(field, '- Yes', true);
+		await shiftEnter(field);
+		await typeKeys(field, '- Anyone');
+		await shiftEnter(field);
+		await typeKeys(field, '- Yes');
+		expect(listsOf(field)).toHaveLength(1);
+		expect(listsOf(field)[0].type).toBe('bulletList');
+		expect(itemTexts(field)).toEqual(['Yes', 'Anyone', 'Yes']);
+		expect(markdownOf(field).trim()).toBe('- Yes\n- Anyone\n- Yes');
+	});
+
+	it('a typed "5. " in item 2 still gives the list its own numbering', async () => {
+		const { field } = mount();
+		await typeKeys(field, '1. a', true);
+		await shiftEnter(field);
+		await typeKeys(field, '5. b');
+		expect(markdownOf(field).trim()).toBe('1. a\n2. b');
+	});
+
+	it('a marker of the other kind is absorbed: "- " in an ordered list keeps the item ordered', async () => {
+		const { field } = mount();
+		await typeKeys(field, '1. a', true);
+		await shiftEnter(field);
+		await typeKeys(field, '- b');
+		expect(listsOf(field)).toHaveLength(1);
+		expect(listsOf(field)[0].type).toBe('orderedList');
+		expect(markdownOf(field).trim()).toBe('1. a\n2. b');
+	});
+
+	it('"2. " typed mid-item or in a non-empty item stays literal text', async () => {
+		const { field } = mount();
+		await typeKeys(field, '1. a', true);
+		await shiftEnter(field);
+		await typeKeys(field, 'b 2. c');
+		expect(itemTexts(field)).toEqual(['a', 'b 2. c']);
+		expect(field.querySelectorAll('li')).toHaveLength(2);
+	});
+
 	it('Shift+Enter outside a list is still a newline character', async () => {
 		const { field } = mount();
 		await typeKeys(field, 'a', true);

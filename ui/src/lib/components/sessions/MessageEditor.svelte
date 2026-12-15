@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { Editor } from '@tiptap/core';
+	import { Editor, Extension } from '@tiptap/core';
+	import { Plugin } from '@tiptap/pm/state';
 	import type { Node as PMNode } from '@tiptap/pm/model';
 	import type { EditorState } from '@tiptap/pm/state';
 	import { closeHistory } from '@tiptap/pm/history';
@@ -167,6 +168,35 @@
 		return a;
 	}
 
+	// In this composer Enter sends, so a person builds a list with Shift+Enter and types each marker themselves ("2. Anyone").
+	// A marker typed at the very start of a list item is absorbed: the list numbers itself, so the typed number is dropped.
+	// A marker of the other kind (a "- " in an ordered list) is absorbed the same way: the item keeps its list's kind.
+	// Anywhere else (mid-text, a non-empty item) the same characters stay literal text (IMM-3412).
+	const TypedListMarker = Extension.create({
+		name: 'typedListMarker',
+		priority: 1000,
+		addProseMirrorPlugins() {
+			return [
+				new Plugin({
+					props: {
+						handleTextInput(view, from, to, text) {
+							if (text !== ' ' || from !== to) return false;
+							const rpos = view.state.doc.resolve(from);
+							const para = rpos.parent;
+							if (para.type.name !== 'paragraph' || rpos.depth < 2) return false;
+							const item = rpos.node(rpos.depth - 1);
+							if (item.type.name !== 'listItem' || item.firstChild !== para) return false;
+							// The marker is all the item holds, and the caret sits after it.
+							if (para.textContent !== para.textBetween(0, rpos.parentOffset) || !/^(\d+[.)]|[-*+])$/.test(para.textContent)) return false;
+							view.dispatch(view.state.tr.delete(from - para.textContent.length, from));
+							return true;
+						}
+					}
+				})
+			];
+		}
+	});
+
 	onMount(() => {
 		const ed = new Editor({
 			element: host,
@@ -176,6 +206,7 @@
 			extensions: [
 				StarterKit.configure({ paragraph: false, bold: false, italic: false, strike: false, code: false, underline: false, dropcursor: false, gapcursor: false, link: false }),
 				NewlineParagraph,
+				TypedListMarker,
 				FlankedBold,
 				FlankedItalic,
 				PlainStrike,
