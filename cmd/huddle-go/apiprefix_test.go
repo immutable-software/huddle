@@ -342,3 +342,40 @@ func TestOpenAPISpecPathsCarryThePrefix(t *testing.T) {
 		t.Errorf("spec is missing path %s", p)
 	}
 }
+
+// TestIntegrationWebhooksAreServedUnderTheVersionPrefix (IMM-3414): GitHub and
+// Linear post to /api/v1/integrations/{kind}/events. An unsigned delivery
+// reaches the handler (401) under the prefix and is a 404 without it.
+func TestIntegrationWebhooksAreServedUnderTheVersionPrefix(t *testing.T) {
+	kinds, err := newIntegrationKinds()
+	if err != nil {
+		t.Fatalf("newIntegrationKinds: %v", err)
+	}
+	router, err := newRouter(deps{
+		sessions:          sessionsOf{},
+		authorizer:        grantsOnly{},
+		integrationEvents: server.NewIntegrationEventsAPI(kinds, struct{ server.IntegrationEventStore }{}, nil, nil),
+	})
+	if err != nil {
+		t.Fatalf("newRouter: %v", err)
+	}
+	h, err := router.Build(zap.NewNop())
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	for _, c := range []struct {
+		path string
+		want int
+	}{
+		{"/api/v1/integrations/github/events", http.StatusUnauthorized},
+		{"/api/v1/integrations/linear/events", http.StatusUnauthorized},
+		{"/integrations/github/events", http.StatusNotFound},
+		{"/integrations/linear/events", http.StatusNotFound},
+	} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, c.path, strings.NewReader("{}")))
+		if rec.Code != c.want {
+			t.Errorf("POST %s = %d, want %d", c.path, rec.Code, c.want)
+		}
+	}
+}

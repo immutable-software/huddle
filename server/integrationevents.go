@@ -35,8 +35,9 @@ import (
 // with the same body, so the route is not an oracle for which installations
 // exist.
 const (
-	// IntegrationEventsPath is the route, relative to the API prefix.
-	IntegrationEventsPath = "/integrations/{kind}/events"
+	// IntegrationEventsPath is the full route, API prefix included, like every
+	// other path constant.
+	IntegrationEventsPath = APIPrefix + "/integrations/{kind}/events"
 	// IntegrationEventMaxBytes is the body bound (ADR 0004 section 4.1).
 	IntegrationEventMaxBytes = 1 << 20
 	// IntegrationEventRetention is how long a delivery id is remembered.
@@ -82,7 +83,7 @@ func NewIntegrationEventsAPI(reg *integrations.Registry, store IntegrationEventS
 	return &IntegrationEventsAPI{reg: reg, store: store, host: host, log: log}
 }
 
-// Handler serves POST /integrations/{kind}/events.
+// Handler serves POST /api/v1/integrations/{kind}/events.
 func (a *IntegrationEventsAPI) Handler() http.Handler {
 	return http.HandlerFunc(a.serve)
 }

@@ -207,7 +207,7 @@ func sign(body []byte) string {
 }
 
 func (g *evRig) post(kind string, body []byte, sig, delivery string) *httptest.ResponseRecorder {
-	req := httptest.NewRequest(http.MethodPost, "/integrations/"+kind+"/events", bytes.NewReader(body))
+	req := httptest.NewRequest(http.MethodPost, strings.Replace(IntegrationEventsPath, "{kind}", kind, 1), bytes.NewReader(body))
 	if sig != "" {
 		req.Header.Set("X-Hub-Signature-256", sig)
 	}
@@ -275,7 +275,7 @@ func TestIntegrationEventsRefusesAnOversizedBody(t *testing.T) {
 		t.Errorf("declared length: status = %d, want 413", rec.Code)
 	}
 	// Undeclared length (chunked): the reader's own bound must stop it.
-	req := httptest.NewRequest(http.MethodPost, "/integrations/github/events", noLen(big))
+	req := httptest.NewRequest(http.MethodPost, strings.Replace(IntegrationEventsPath, "{kind}", "github", 1), noLen(big))
 	req.ContentLength = -1
 	req.Header.Set("X-Hub-Signature-256", sign(big))
 	rec2 := httptest.NewRecorder()
