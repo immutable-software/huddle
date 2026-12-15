@@ -88,8 +88,7 @@ describe('project sessions table (IMM-3331)', () => {
 	});
 
 	it('scrolls the table sideways inside its box at a phone width, never the page (the shared SettingsTable)', () => {
-		const css = tableSource.match(/\n\t\.settings-scroll\s*\{([^}]*)\}\n\n\t\.settings-row/)![1];
-		expect(css).toContain('overflow-x: auto');
+		expect(tableSource).toMatch(/\.settings-scroll\s*\{\s*overflow-x: auto;/);
 		expect(tableSource.match(/\.settings-table\s*\{([^}]*)\}/)![1]).toContain('min-width: 0');
 	});
 
