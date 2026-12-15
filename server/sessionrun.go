@@ -1238,41 +1238,10 @@ func (c *sessionRunner) launchSession(row sqlc.Session, p labPlan, first string,
 	}
 	id := uuidString(row.ID)
 	project := uuidString(row.ProjectID)
-	env := make(map[string]string, len(p.projectEnv)+len(p.env)+4)
-	// The project's secrets first (IMM-2461), so every value the server
-	// sets below wins on a name both use; the API refuses such names
-	// anyway (validateSecretName).
-	for k, v := range p.projectEnv {
-		env[k] = v
-	}
-	for k, v := range p.env {
-		env[k] = v
-	}
-	if p.subscription != "" {
-		// No fallback to an API key, ever (IMM-2958): whatever a project
-		// secret or the plan put in env that would take precedence over the
-		// subscription's login is removed, after every source has been merged.
-		stripSubscriptionEnv(env)
-	}
-	// The scoped GitHub token (IMM-3004), after the project's secrets so its
-	// names win, and redacted and scrubbed like one.
-	ghNames, ghValues := p.github.apply(env)
-	// The project's volume mounts, for the harness's system prompt (IMM-3182).
-	applyVolumeMounts(env, p.mounts)
-	names, values := projectSecretsDelivered(p.projectEnv, env)
-	names, values = append(names, ghNames...), append(values, ghValues...)
+	env, names, values := p.launchEnv(row)
 	if p.proxy != nil {
 		// The proxy token is redacted from output like a project secret.
 		values = append(values, []byte(p.proxy.Token))
-	}
-	if len(names) > 0 {
-		// Names only, so the harness redacts these values whatever their
-		// names look like (harnesses/claude, secretValues).
-		env[ProjectSecretNamesEnv] = strings.Join(names, ",")
-	}
-	env[SessionIDEnv] = id
-	if row.ParentSessionID.Valid {
-		env[WorktreeIDEnv] = id
 	}
 	if p.instructions != "" {
 		// IMM-2566: the agent instructions, appended to the system prompt.
