@@ -10,6 +10,10 @@ import (
 	"sync"
 	"testing"
 
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
+
 	"github.com/andrewmyhre/huddle/integrations"
 )
 
@@ -26,9 +30,11 @@ type linkGitHub struct {
 	classic     string
 	rules       int
 	adminDenied bool
-	calls       []string
-	mintBodies  []string
-	auth        []string
+	// failList is an installation whose repository listing answers 500.
+	failList   string
+	calls      []string
+	mintBodies []string
+	auth       []string
 }
 
 func newLinkGitHub(t *testing.T) *linkGitHub {
@@ -79,6 +85,9 @@ func newLinkGitHub(t *testing.T) *linkGitHub {
 			}
 			w.WriteHeader(http.StatusCreated)
 			fmt.Fprintf(w, `{"token":"tok-%s","expires_at":"2030-01-01T00:00:00Z"}`, id)
+		case r.URL.Path == "/installation/repositories" && f.failList != "" && inst == f.failList:
+			w.WriteHeader(http.StatusInternalServerError)
+			fmt.Fprint(w, `{"message":"boom"}`)
 		case r.URL.Path == "/installation/repositories":
 			all := append([]string{}, repos[inst]...)
 			if inst == "777" {
@@ -234,6 +243,38 @@ func TestCandidatesSpanEveryInstallation(t *testing.T) {
 	}
 }
 
+// IMM-3419: one installation that cannot be listed (here GitHub no longer has
+// 999) leaves the others listed, logged and the answer marked partial; when
+// none can be listed the error stands.
+func TestCandidatesSkipAnInstallationThatFails(t *testing.T) {
+	f := newLinkGitHub(t)
+	g, h := linker(t, f)
+	core, logs := observer.New(zapcore.DebugLevel)
+	g.WithLogger(zap.New(core))
+	ctx := context.Background()
+	acme := OrgInstallation{Ref: "ref-777", ID: 777, AccountLogin: "acme"}
+	gone := OrgInstallation{Ref: "ref-999", ID: 999, AccountLogin: "gone"}
+	f.failList = "999"
+	rs, cut, err := g.CandidatesTruncated(ctx, h, orgCfgOf(gone, acme), "u")
+	if err != nil || len(rs) != 2 || !cut {
+		t.Fatalf("%d candidates, truncated=%v, err=%v; want acme's 2, partial", len(rs), cut, err)
+	}
+	warned := logs.FilterMessageSnippet("could not be listed").All()
+	if len(warned) != 1 || warned[0].ContextMap()["installation_id"] != int64(999) || warned[0].ContextMap()["account"] != "gone" {
+		t.Errorf("log = %+v", warned)
+	}
+	for _, e := range logs.All() {
+		for _, v := range e.ContextMap() {
+			if strings.Contains(fmt.Sprint(v), "tok-") {
+				t.Errorf("a token reached the log: %v", e.ContextMap())
+			}
+		}
+	}
+	if _, _, err := g.CandidatesTruncated(ctx, h, orgCfgOf(gone), "u"); err == nil {
+		t.Error("no installation listed, and no error")
+	}
+}
+
 func TestCandidatesRefuseNoInstallationAndSuspended(t *testing.T) {
 	f := newLinkGitHub(t)
 	g, h := linker(t, f)
@@ -305,8 +346,13 @@ func TestAllowedReverifiesAgainstGitHub(t *testing.T) {
 	// IMM-3419: with two installations held, a repository is allowed only
 	// through the installation of its own account.
 	both := orgCfgOf(OrgInstallation{Ref: "ref-777", ID: 777, AccountLogin: "acme"}, OrgInstallation{Ref: "ref-888", ID: 888, AccountLogin: "other"})
+	core, logs := observer.New(zapcore.DebugLevel)
+	g.WithLogger(zap.New(core))
 	if err := g.Allowed(ctx, h, both, repo("acme/api", "11", "ref-888")); err == nil {
 		t.Error("acme/api was allowed through other's installation")
+	}
+	if l := logs.FilterMessageSnippet("not the installation's account").All(); len(l) != 1 || l[0].ContextMap()["owner"] != "acme" || l[0].ContextMap()["account"] != "other" {
+		t.Errorf("owner mismatch log = %+v", l)
 	}
 	if err := g.Allowed(ctx, h, both, good); err != nil {
 		t.Errorf("acme/api through acme's installation: %v", err)

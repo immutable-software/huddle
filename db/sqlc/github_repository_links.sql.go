@@ -130,7 +130,13 @@ func (q *Queries) ListProjectGitHubRepositoryLinks(ctx context.Context, projectI
 
 const renameGitHubRepositoryLinks = `-- name: RenameGitHubRepositoryLinks :execrows
 UPDATE project_integration_links l
-SET resource_id = $1, resource_label = $2
+SET resource_id = $1, resource_label = $2,
+    github_installation = coalesce((
+        SELECT g.id FROM organization_github_installations g
+        WHERE g.organization_id = i.organization_id
+          AND lower(g.account_login) = lower(split_part($1::text, '/', 1))
+        ORDER BY g.created_at, g.id
+        LIMIT 1), l.github_installation)
 FROM organization_integrations i
 WHERE i.id = l.integration_id
   AND i.organization_id = $3
@@ -162,7 +168,10 @@ type RenameGitHubRepositoryLinksParams struct {
 // the new name is left alone, so the unique key is never broken. A name whose
 // owner is the account of none of the organization's installations (a
 // transfer out) renames nothing: the link keeps the old name, which no longer
-// matches the repository's events.
+// matches the repository's events. A transfer between two accounts the
+// organization holds moves the link to the new account's installation
+// (IMM-3419), so it keeps acting through the installation that holds the
+// repository; with no such installation the link's installation stays.
 func (q *Queries) RenameGitHubRepositoryLinks(ctx context.Context, arg RenameGitHubRepositoryLinksParams) (int64, error) {
 	result, err := q.db.Exec(ctx, renameGitHubRepositoryLinks,
 		arg.NewName,

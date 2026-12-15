@@ -72,6 +72,8 @@ type memLinkStore struct {
 	prefixCalls int
 	// ghInstalls are the organizations' GitHub installations (IMM-3419).
 	ghInstalls []sqlc.OrganizationGithubInstallation
+	// ghGone are installations deleted between the listing and the insert.
+	ghGone map[pgtype.UUID]bool
 }
 
 func (m *memLinkStore) GetProjectIntegrationConfig(_ context.Context, a sqlc.GetProjectIntegrationConfigParams) (sqlc.ProjectIntegrationConfig, error) {
@@ -256,8 +258,8 @@ func (t *memLinkTx) InsertProjectIntegrationLink(_ context.Context, a sqlc.Inser
 			return sqlc.ProjectIntegrationLink{}, &pgconn.PgError{Code: "23505"}
 		}
 	}
-	if _, ok := t.m.ghInstall(a.GithubInstallation); a.GithubInstallation.Valid && !ok {
-		return sqlc.ProjectIntegrationLink{}, &pgconn.PgError{Code: "23503"}
+	if _, ok := t.m.ghInstall(a.GithubInstallation); a.GithubInstallation.Valid && (!ok || t.m.ghGone[a.GithubInstallation]) {
+		return sqlc.ProjectIntegrationLink{}, &pgconn.PgError{Code: "23503", ConstraintName: linkGitHubInstallationFKey}
 	}
 	l := sqlc.ProjectIntegrationLink{ID: a.ID, ProjectID: a.ProjectID, IntegrationID: a.IntegrationID, ResourceKind: a.ResourceKind, ResourceID: a.ResourceID,
 		ResourceLabel: a.ResourceLabel, CreatedBy: a.CreatedBy, ResourceExternalID: a.ResourceExternalID, GithubInstallation: a.GithubInstallation,

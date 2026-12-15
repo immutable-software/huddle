@@ -11,6 +11,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"go.uber.org/zap"
@@ -540,6 +541,11 @@ func (a *ProjectIntegrationsAPI) Create(ctx context.Context, in *CreateProjectIn
 	if err != nil {
 		return nil, err
 	}
+	// A GitHub repository is listed only through its own account's
+	// installation, not every one the organization holds (IMM-3419).
+	if t, err = githubTargetFor(t, b.ResourceID); err != nil {
+		return nil, err
+	}
 	rs, _, err := a.candidates(ctx, t, s.UserID)
 	if err != nil {
 		return nil, err
@@ -637,12 +643,57 @@ func (a *ProjectIntegrationsAPI) insertLink(ctx context.Context, tx projectInteg
 		ResourceKind: res.Kind, ResourceID: res.ID, ResourceLabel: label, CreatedBy: user, ResourceExternalID: res.ExternalID, GithubInstallation: installation})
 	if isUniqueViolation(err) {
 		return row, huma.Error409Conflict("that resource is already linked to this project")
-	} else if installation.Valid && isForeignKeyViolation(err) {
+	} else if isGitHubInstallationGone(err) {
 		return row, errIntegration("the GitHub installation was removed while linking; try again")
 	} else if err != nil {
 		return row, a.internal(ctx, "store the project integration link", err)
 	}
 	return row, a.audit(ctx, tx, t.org, user, "set", t.row.Kind, res.Kind, res.ID)
+}
+
+// linkGitHubInstallationFKey is the foreign key of
+// project_integration_links.github_installation (migration 000141, named by
+// Postgres's default).
+const linkGitHubInstallationFKey = "project_integration_links_github_installation_fkey"
+
+// isGitHubInstallationGone is a link insert refused because its GitHub
+// installation was removed meanwhile; any other foreign key stays a store
+// failure.
+func isGitHubInstallationGone(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == "23503" && pgErr.ConstraintName == linkGitHubInstallationFKey
+}
+
+// githubTargetFor narrows a GitHub target to the installations whose account
+// owns the repository a link names, so Create lists only those instead of
+// every installation the organization holds. Any other kind, or an id with
+// no owner, is t unchanged; no installation of that account is
+// errNotOffered.
+func githubTargetFor(t *linkTarget, resID string) (*linkTarget, error) {
+	if t.row.Kind != integrations.KindGitHub {
+		return t, nil
+	}
+	owner, _, ok := strings.Cut(resID, "/")
+	if !ok || owner == "" {
+		return nil, errNotOffered()
+	}
+	var keep []github.OrgInstallation
+	for _, in := range github.Installations(t.cfg) {
+		if strings.EqualFold(in.AccountLogin, owner) {
+			keep = append(keep, in)
+		}
+	}
+	if len(keep) == 0 {
+		return nil, errNotOffered()
+	}
+	pub := make(map[string]any, len(t.cfg.Public))
+	for k, v := range t.cfg.Public {
+		pub[k] = v
+	}
+	pub[github.ConfigInstallations] = keep
+	n := *t
+	n.cfg.Public = pub
+	return &n, nil
 }
 
 // checkLink runs the integration's read-only LinkChecker when it has one. An

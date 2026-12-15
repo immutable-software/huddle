@@ -270,8 +270,8 @@ func TestGitHubLinkInstallationOverPostgres(t *testing.T) {
 	gone, _ := newUUID()
 	lid2, _ := newUUID()
 	if _, err := q.InsertProjectIntegrationLink(ctx, sqlc.InsertProjectIntegrationLinkParams{ID: lid2, ProjectID: evUUID(project), IntegrationID: integ,
-		ResourceKind: "repository", ResourceID: "acme/y", ResourceLabel: "acme/y", CreatedBy: "x", GithubInstallation: gone}); !isForeignKeyViolation(err) {
-		t.Errorf("a link through no installation: %v, want a foreign key violation", err)
+		ResourceKind: "repository", ResourceID: "acme/y", ResourceLabel: "acme/y", CreatedBy: "x", GithubInstallation: gone}); !isGitHubInstallationGone(err) {
+		t.Errorf("a link through no installation: %v, want a violation of %s", err, linkGitHubInstallationFKey)
 	}
 	// installation.deleted for 72 removes the link made through it.
 	if ch, err := NewGitHubInstallations(pool).ClearInstallation(ctx, org, "72"); err != nil || !ch {
@@ -279,5 +279,87 @@ func TestGitHubLinkInstallationOverPostgres(t *testing.T) {
 	}
 	if links, err := q.ListProjectIntegrationLinks(ctx, evUUID(project)); err != nil || len(links) != 0 {
 		t.Errorf("links after the installation was deleted = %+v, %v", links, err)
+	}
+}
+
+// IMM-3419: a repository transferred between two accounts the organization
+// holds follows to the new account's installation, in the same rename. A
+// link that stored none (made before IMM-3419) gets the new one too.
+func TestGitHubTransferMovesTheLinkInstallationOverPostgres(t *testing.T) {
+	t.Parallel()
+	pool := testDBPool(t)
+	ctx := context.Background()
+	const org, project = "99999999-9999-4999-8999-99999999f201", "99999999-9999-4999-8999-99999999f202"
+	if _, err := pool.Exec(ctx, `INSERT INTO organizations (id, slug, name, created_by) VALUES ($1, 'org-xfer-inst', 'x', 'system')`, org); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO projects (id, slug, name, created_by, restrict_providers, organization_id) VALUES ($1, 'p-xfer-inst', 'P', 'x', false, $2)`, project, org); err != nil {
+		t.Fatal(err)
+	}
+	var integ pgtype.UUID
+	if err := pool.QueryRow(ctx, `INSERT INTO organization_integrations (id, organization_id, kind, config, updated_by) VALUES (gen_random_uuid(), $1, 'github', '{}'::jsonb, 'x') RETURNING id`, org).Scan(&integ); err != nil {
+		t.Fatal(err)
+	}
+	inst := map[string]pgtype.UUID{}
+	for i, login := range []string{"Acme", "other"} {
+		var id pgtype.UUID
+		if err := pool.QueryRow(ctx, `INSERT INTO organization_github_installations (id, organization_id, installation_id, account_login, created_by) VALUES (gen_random_uuid(), $1, $2, $3, 'x') RETURNING id`,
+			org, 81+i, login).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		inst[login] = id
+	}
+	q := sqlc.New(pool)
+	for _, l := range []struct {
+		name, ext string
+		via       pgtype.UUID
+	}{{"acme/api", "31", inst["Acme"]}, {"acme/legacy", "32", pgtype.UUID{}}} {
+		lid, _ := newUUID()
+		if _, err := q.InsertProjectIntegrationLink(ctx, sqlc.InsertProjectIntegrationLinkParams{ID: lid, ProjectID: evUUID(project), IntegrationID: integ,
+			ResourceKind: "repository", ResourceID: l.name, ResourceLabel: l.name, CreatedBy: "x", ResourceExternalID: l.ext, GithubInstallation: l.via}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	via := func(ext string) (string, pgtype.UUID) {
+		var name string
+		var id pgtype.UUID
+		if err := pool.QueryRow(ctx, `SELECT resource_id, github_installation FROM project_integration_links WHERE project_id = $1 AND resource_external_id = $2`, project, ext).Scan(&name, &id); err != nil {
+			t.Fatal(err)
+		}
+		return name, id
+	}
+	rename := func(ext, name string) int64 {
+		n, err := q.RenameGitHubRepositoryLinks(ctx, sqlc.RenameGitHubRepositoryLinksParams{OrganizationID: evUUID(org), ExternalID: ext, NewName: name, NewLabel: name})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	// A plain rename within the account keeps the installation.
+	if n := rename("31", "acme/api2"); n != 1 {
+		t.Fatalf("rename = %d", n)
+	}
+	if name, id := via("31"); name != "acme/api2" || id != inst["Acme"] {
+		t.Errorf("after rename: %s via %v, want acme/api2 via Acme", name, id)
+	}
+	// A transfer to the other account the organization holds moves it.
+	if n := rename("31", "other/api2"); n != 1 {
+		t.Fatalf("transfer = %d", n)
+	}
+	if name, id := via("31"); name != "other/api2" || id != inst["other"] {
+		t.Errorf("after transfer: %s via %v, want other/api2 via other", name, id)
+	}
+	if n := rename("32", "other/legacy"); n != 1 {
+		t.Fatalf("legacy transfer = %d", n)
+	}
+	if _, id := via("32"); id != inst["other"] {
+		t.Errorf("a legacy link transferred stayed via %v, want other", id)
+	}
+	// A transfer out of every account renames nothing and keeps the installation.
+	if n := rename("31", "stranger/api2"); n != 0 {
+		t.Errorf("transfer out renamed %d", n)
+	}
+	if name, id := via("31"); name != "other/api2" || id != inst["other"] {
+		t.Errorf("after transfer out: %s via %v", name, id)
 	}
 }

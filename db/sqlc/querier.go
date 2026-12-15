@@ -1166,7 +1166,10 @@ type Querier interface {
 	// under the organization's own, enabled GitHub integration. A link whose
 	// integration is in another organization than the project's is dropped, as
 	// everywhere else. resource_external_id is GitHub's numeric repository id as
-	// text ('' for a link that stored none).
+	// text ('' for a link that stored none). github_installation is the
+	// installation the link was made through (null for a link made before
+	// IMM-3419) and github_account_login that installation's account ('' when
+	// null).
 	ListGitHubSessionRepositories(ctx context.Context, projectID pgtype.UUID) ([]ListGitHubSessionRepositoriesRow, error)
 	// harness_images.toolbox is unused since IMM-3112 (every catalog image gets
 	// the harness injected) and is dropped in a later release; pods of the old
@@ -1890,7 +1893,10 @@ type Querier interface {
 	// the new name is left alone, so the unique key is never broken. A name whose
 	// owner is the account of none of the organization's installations (a
 	// transfer out) renames nothing: the link keeps the old name, which no longer
-	// matches the repository's events.
+	// matches the repository's events. A transfer between two accounts the
+	// organization holds moves the link to the new account's installation
+	// (IMM-3419), so it keeps acting through the installation that holds the
+	// repository; with no such installation the link's installation stays.
 	RenameGitHubRepositoryLinks(ctx context.Context, arg RenameGitHubRepositoryLinksParams) (int64, error)
 	// Sets a session's title (IMM-2610) and, when it changed, writes the
 	// project's audit row in the same statement, so the two cannot part. The

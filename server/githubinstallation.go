@@ -115,14 +115,23 @@ var githubInstallationKeys = []string{"installation_id", "account_login", "accou
 // the tokens and installation list children (IMM-3420, IMM-3418) replace
 // this with the installation of each link.
 func withFirstGitHubInstallation(ctx context.Context, q githubInstallationReader, org pgtype.UUID, cfg map[string]any) error {
+	_, err := firstGitHubInstallation(ctx, q, org, cfg)
+	return err
+}
+
+// firstGitHubInstallation is withFirstGitHubInstallation and also returns
+// the id of the installation row it put in cfg (not valid when the
+// organization holds none), so a reader can tell which links were made
+// through it.
+func firstGitHubInstallation(ctx context.Context, q githubInstallationReader, org pgtype.UUID, cfg map[string]any) (pgtype.UUID, error) {
 	for _, k := range githubInstallationKeys {
 		delete(cfg, k)
 	}
 	inst, err := q.FirstOrganizationGitHubInstallation(ctx, org)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return nil
+		return pgtype.UUID{}, nil
 	} else if err != nil {
-		return err
+		return pgtype.UUID{}, err
 	}
 	cfg["installation_id"] = inst.InstallationID
 	cfg["account_login"] = inst.AccountLogin
@@ -130,7 +139,7 @@ func withFirstGitHubInstallation(ctx context.Context, q githubInstallationReader
 		cfg["account_type"] = inst.AccountType
 	}
 	cfg["suspended"] = inst.Suspended
-	return nil
+	return inst.ID, nil
 }
 
 // githubInstallationLister reads every installation the organization holds.

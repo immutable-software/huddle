@@ -102,6 +102,10 @@ const (
 	// NoticeGitHubOff: the project has linked repositories but the
 	// organization's GitHub integration is missing or disabled (IMM-3052).
 	NoticeGitHubOff = "github_off"
+	// NoticeGitHubOtherInstallation: some linked repositories were made
+	// through another installation than the one the session token is minted
+	// on, so they were left out (until IMM-3420 mints one per installation).
+	NoticeGitHubOtherInstallation = "github_other_installation"
 	// NoticeRepoClonesUnsupported: the session's image does not clone
 	// repositories (IMM-3052).
 	NoticeRepoClonesUnsupported = "repo_clones_unsupported"
@@ -219,36 +223,64 @@ func (a *GitHubSessionAccess) access(ctx context.Context, project sqlc.Project) 
 	if len(links) == 0 {
 		return gitHubLaunch{}, nil
 	}
-	repos := make([]github.SessionRepo, 0, len(links))
-	names := make([]string, 0, len(links))
-	for _, l := range links {
-		repos = append(repos, github.SessionRepo{FullName: l.ResourceID, ExternalID: l.ResourceExternalID})
-		names = append(names, l.ResourceID)
-	}
 	// The repository workspace (IMM-3041): the install setting, and where each
 	// linked repository goes.
 	size, class := a.gh.RepoWorkspace()
-	launch := gitHubLaunch{clones: repoClones(names), workspace: &runtime.RepoWorkspace{Size: size, Class: class}}
+	workspace := func(names []string) gitHubLaunch {
+		return gitHubLaunch{clones: repoClones(names), workspace: &runtime.RepoWorkspace{Size: size, Class: class}}
+	}
+	all := make([]string, 0, len(links))
+	for _, l := range links {
+		all = append(all, l.ResourceID)
+	}
 	cfg := map[string]any{}
 	if len(row.Config) > 0 {
 		if err := json.Unmarshal(row.Config, &cfg); err != nil {
-			return launch, a.failed(ctx, project, "read the stored GitHub config", err)
+			return workspace(all), a.failed(ctx, project, "read the stored GitHub config", err)
 		}
 	}
-	if err := withFirstGitHubInstallation(ctx, a.q, project.OrganizationID, cfg); err != nil {
-		return launch, a.failed(ctx, project, "read the GitHub installation", err)
+	first, err := firstGitHubInstallation(ctx, a.q, project.OrganizationID, cfg)
+	if err != nil {
+		return workspace(all), a.failed(ctx, project, "read the GitHub installation", err)
 	}
+	// One token comes from one installation, and GitHub refuses the whole
+	// request when any repository is outside it, so only the links made
+	// through the installation the token is minted on (or before links
+	// stored theirs) go in; the rest are left out with a notice naming them.
+	// Temporary: IMM-3420 mints one token per installation.
+	repos := make([]github.SessionRepo, 0, len(links))
+	names := make([]string, 0, len(links))
+	var skipped []string
+	for _, l := range links {
+		if l.GithubInstallation.Valid && l.GithubInstallation != first {
+			skipped = append(skipped, l.ResourceID+" ("+l.GithubAccountLogin+")")
+			continue
+		}
+		repos = append(repos, github.SessionRepo{FullName: l.ResourceID, ExternalID: l.ResourceExternalID})
+		names = append(names, l.ResourceID)
+	}
+	var notices []SessionNotice
+	if len(skipped) > 0 {
+		a.log.Info("session: linked repositories of another GitHub installation left out of the session token",
+			zap.String("project_id", uuidString(project.ID)), zap.Strings("repositories", skipped))
+		notices = append(notices, SessionNotice{Code: NoticeGitHubOtherInstallation, Text: "These linked repositories are on another GitHub installation than this session's token, so they were not cloned and this session has no git access to them: " +
+			strings.Join(skipped, ", ") + "."})
+	}
+	if len(repos) == 0 {
+		return gitHubLaunch{}, notices
+	}
+	launch := workspace(names)
 	mctx, cancel := context.WithTimeout(ctx, linkerTimeout)
 	defer cancel()
 	tok, err := a.gh.SessionToken(mctx, a.host, integrations.Config{Public: cfg}, repos)
 	switch {
 	case errors.Is(err, github.ErrSuspended):
-		return launch, []SessionNotice{{Code: NoticeGitHubSuspended, Text: "The organization's GitHub installation is suspended, so this session has no git access to the project's linked repositories. Resume the installation on GitHub and start a new turn."}}
+		return launch, append(notices, SessionNotice{Code: NoticeGitHubSuspended, Text: "The organization's GitHub installation is suspended, so this session has no git access to the project's linked repositories. Resume the installation on GitHub and start a new turn."})
 	case err != nil:
-		return launch, a.failed(ctx, project, "mint the GitHub session token", err)
+		return launch, append(notices, a.failed(ctx, project, "mint the GitHub session token", err)...)
 	}
 	launch.token, launch.expires, launch.repos = tok.Reveal(), tok.ExpiresAt, names
-	return launch, nil
+	return launch, notices
 }
 
 // failed logs err (its text carries no token: APIError messages are cut and

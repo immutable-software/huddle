@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 
+	"go.uber.org/zap"
+
 	"github.com/andrewmyhre/huddle/integrations"
 )
 
@@ -169,15 +171,21 @@ func (g *GitHub) CandidatesTruncated(ctx context.Context, h integrations.Host, c
 	}
 	var out []integrations.Resource
 	cut := false
+	listed := 0
+	var lastErr error
+	_, _, _, log := g.seams()
 	for _, in := range active {
-		tok, err := c.InstallationToken(ctx, in.ID, TokenOptions{Permissions: metadataRead})
+		repos, truncated, err := g.installationRepositories(ctx, c, in)
 		if err != nil {
-			return nil, false, err
+			// One installation failing (uninstalled on GitHub, a network
+			// error) leaves the others listable: skip it, log it and say
+			// the list is partial.
+			log.Warn("github: an installation's repositories could not be listed",
+				zap.Int64("installation_id", in.ID), zap.String("account", in.AccountLogin), zap.Error(err))
+			lastErr, cut = err, true
+			continue
 		}
-		repos, truncated, err := c.InstallationRepositories(ctx, tok)
-		if err != nil {
-			return nil, false, err
-		}
+		listed++
 		cut = cut || truncated
 		for _, r := range repos {
 			if !validFullName(r.FullName) || r.ID < 1 {
@@ -198,10 +206,23 @@ func (g *GitHub) CandidatesTruncated(ctx context.Context, h integrations.Host, c
 			})
 		}
 	}
+	if listed == 0 {
+		return nil, false, lastErr
+	}
 	if out == nil {
 		out = []integrations.Resource{}
 	}
 	return out, cut, nil
+}
+
+// installationRepositories lists one installation's repositories with a
+// token narrowed to metadata:read.
+func (g *GitHub) installationRepositories(ctx context.Context, c *Client, in OrgInstallation) ([]Repository, bool, error) {
+	tok, err := c.InstallationToken(ctx, in.ID, TokenOptions{Permissions: metadataRead})
+	if err != nil {
+		return nil, false, err
+	}
+	return c.InstallationRepositories(ctx, tok)
 }
 
 // validFullName is repoRe plus the two names GitHub never has and a URL path
@@ -248,6 +269,11 @@ func (g *GitHub) Allowed(ctx context.Context, h integrations.Host, cfg integrati
 		return err
 	}
 	if !strings.EqualFold(in.AccountLogin, owner) {
+		// Worth a line: a GitHub account renamed since it was installed reads
+		// exactly like this until the installation is refreshed.
+		_, _, _, log := g.seams()
+		log.Info("github: a link was refused: the repository's owner is not the installation's account",
+			zap.String("repository", r.ID), zap.String("owner", owner), zap.String("account", in.AccountLogin), zap.Int64("installation_id", in.ID))
 		return errors.New("github: the repository is not in the installation's account")
 	}
 	tok, err := c.InstallationToken(ctx, in.ID, TokenOptions{Repositories: []string{name}, Permissions: metadataRead})

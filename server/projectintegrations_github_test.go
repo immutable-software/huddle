@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/andrewmyhre/huddle/db/sqlc"
@@ -74,10 +75,14 @@ func TestGitHubLinksStoreTheirInstallation(t *testing.T) {
 		t.Errorf("other/x offered through %+v", in)
 	}
 
-	// Linking stores the installation and answers with it.
+	// Linking stores the installation and answers with it, listing only the
+	// installation of the repository's account.
 	rec = rig.link(rig.project, "github", "repository", "acme/api")
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("link = %d %s", rec.Code, rec.Body)
+	}
+	if ins := github.Installations(gh.seenCfg); len(ins) != 1 || ins[0].AccountLogin != "acme" {
+		t.Errorf("Create listed through %+v, want only acme's installation", ins)
 	}
 	var got ProjectIntegrationLink
 	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
@@ -100,13 +105,18 @@ func TestGitHubLinksStoreTheirInstallation(t *testing.T) {
 		t.Errorf("a repository with no installation = %d %s", rec.Code, rec.Body)
 	}
 	// An installation removed between listing and storing: the link refuses.
-	rig.store.ghInstalls = rig.store.ghInstalls[:1]
-	gh.offered = []integrations.Resource{repo("other/x", uuidString(other), "other")}
+	rig.store.ghGone = map[pgtype.UUID]bool{other: true}
 	if rec := rig.link(rig.project, "github", "repository", "other/x"); rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "removed while linking") {
 		t.Errorf("a removed installation = %d %s", rec.Code, rec.Body)
 	}
 	if len(rig.store.links) != 1 {
 		t.Errorf("links after the refusals = %+v", rig.store.links)
+	}
+	// A repository of an account the organization holds no installation of
+	// is refused before GitHub is asked.
+	calls := gh.candCalls
+	if rec := rig.link(rig.project, "github", "repository", "nobody/x"); rec.Code != http.StatusUnprocessableEntity || gh.candCalls != calls {
+		t.Errorf("an account with no installation = %d %s, %d listings", rec.Code, rec.Body, gh.candCalls-calls)
 	}
 	// Another kind stores no installation.
 	if rec := rig.link(rig.project, "slack", "channel", "C1"); rec.Code != http.StatusCreated {
@@ -115,6 +125,20 @@ func TestGitHubLinksStoreTheirInstallation(t *testing.T) {
 	for _, l := range rig.store.links {
 		if l.ResourceKind == "channel" && l.GithubInstallation != (pgtype.UUID{}) {
 			t.Errorf("a slack link stored an installation: %+v", l)
+		}
+	}
+}
+
+// Only the github_installation foreign key reads as an installation removed
+// while linking; another foreign key stays a store failure.
+func TestGitHubInstallationGoneIsThatConstraintOnly(t *testing.T) {
+	t.Parallel()
+	if !isGitHubInstallationGone(&pgconn.PgError{Code: "23503", ConstraintName: linkGitHubInstallationFKey}) {
+		t.Error("the installation foreign key was not recognised")
+	}
+	for _, e := range []error{&pgconn.PgError{Code: "23503", ConstraintName: "project_integration_links_project_id_fkey"}, &pgconn.PgError{Code: "23505", ConstraintName: linkGitHubInstallationFKey}, nil} {
+		if isGitHubInstallationGone(e) {
+			t.Errorf("%v read as the installation removed", e)
 		}
 	}
 }
