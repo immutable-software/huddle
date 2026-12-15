@@ -95,9 +95,12 @@ spec:
     {{- /* IMM-3320: with per-volume broker pods on, room for maxVolumePods more (50m and 64Mi requested each). */}}
     {{- $vp := 0 }}
     {{- if .Values.filesBroker.perVolumePods }}{{ $vp = int .Values.filesBroker.maxVolumePods }}{{ end }}
-    pods: {{ add 21 $vp | quote }}
-    requests.cpu: {{ add 5050 (mul 50 $vp) }}m
-    requests.memory: {{ add 61504 (mul 64 $vp) }}Mi
+    {{- /* IMM-3406: with session shells on, room for maxShells more (at most 100m and 256Mi requested each, the session-shell-pods policy's cap). */}}
+    {{- $sh := 0 }}
+    {{- if .Values.sessionShell.enabled }}{{ $sh = int .Values.sessionShell.maxShells }}{{ end }}
+    pods: {{ add 21 $vp $sh | quote }}
+    requests.cpu: {{ add 5050 (mul 50 $vp) (mul 100 $sh) }}m
+    requests.memory: {{ add 61504 (mul 64 $vp) (mul 256 $sh) }}Mi
     requests.storage: 3Ti
     persistentvolumeclaims: "400"
 ---

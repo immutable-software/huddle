@@ -135,6 +135,15 @@ spec:
         !(has(object.metadata.labels) && 'app.kubernetes.io/component' in object.metadata.labels &&
           object.metadata.labels['app.kubernetes.io/component'] == 'volume-broker')
     {{- end }}
+    {{- if .Values.sessionShell.enabled }}
+    # IMM-3406: a session shell pod is judged by {{ .Values.policyPrefix }}-session-shell-pods
+    # alone (the same label selects it there), so every pod the API makes is
+    # checked by exactly one policy. Rendered only with sessionShell.enabled.
+    - name: not-a-session-shell
+      expression: |-
+        !(has(object.metadata.labels) && 'app.kubernetes.io/component' in object.metadata.labels &&
+          object.metadata.labels['app.kubernetes.io/component'] == 'session-shell')
+    {{- end }}
   variables:
     # One harness image repository per SDK. Adding an SDK is one entry.
     - name: repos
@@ -729,14 +738,31 @@ spec:
     - name: canonicalV4
       expression: |-
         '^(0|[1-9][0-9]{0,2})(\\.(0|[1-9][0-9]{0,2})){3}/(0|[1-9][0-9]?)$'
+    {{- if .Values.sessionShell.enabled }}
+    # A session shell's policy (IMM-3406, docs/design/session-shell.md):
+    # labelled component=session-shell, it selects one shell pod and admits
+    # the harness egress shapes plus one ingress rule from the API's pods.
+    - name: isShell
+      expression: |-
+        has(variables.np.metadata.labels) &&
+        'app.kubernetes.io/component' in variables.np.metadata.labels &&
+        variables.np.metadata.labels['app.kubernetes.io/component'] == 'session-shell'
+    {{- end }}
   validations:
     - expression: |-
         has(variables.np.metadata.labels) &&
         'app.kubernetes.io/component' in variables.np.metadata.labels &&
+{{- if .Values.sessionShell.enabled }}
+        variables.np.metadata.labels['app.kubernetes.io/component'] in ['harness', 'session-shell']
+      messageExpression: |-
+        'huddle-go-api may only ' + request.operation.lowerAscii() +
+        ' harness or session shell network policies (app.kubernetes.io/component=harness or session-shell), not ' + variables.np.metadata.name
+{{- else }}
         variables.np.metadata.labels['app.kubernetes.io/component'] == 'harness'
       messageExpression: |-
         'huddle-go-api may only ' + request.operation.lowerAscii() +
         ' harness network policies (app.kubernetes.io/component=harness), not ' + variables.np.metadata.name
+{{- end }}
       reason: Forbidden
     # An UPDATE (IMM-2770) is checked as a CREATE of the new object: every
     # check below reads object, so a widening update is refused exactly as a
@@ -747,9 +773,57 @@ spec:
         request.operation != 'UPDATE' || (
           has(oldObject.metadata.labels) &&
           'app.kubernetes.io/component' in oldObject.metadata.labels &&
+{{- if .Values.sessionShell.enabled }}
+          has(object.metadata.labels) && 'app.kubernetes.io/component' in object.metadata.labels &&
+          oldObject.metadata.labels['app.kubernetes.io/component'] in ['harness', 'session-shell'] &&
+          oldObject.metadata.labels['app.kubernetes.io/component'] == object.metadata.labels['app.kubernetes.io/component'])
+      message: huddle-go-api may only update harness or session shell network policies, keeping the app.kubernetes.io/component label (harness stays harness, session-shell stays session-shell)
+{{- else }}
           oldObject.metadata.labels['app.kubernetes.io/component'] == 'harness')
       message: huddle-go-api may only update harness network policies (app.kubernetes.io/component=harness)
+{{- end }}
       reason: Forbidden
+{{- if .Values.sessionShell.enabled }}
+    - expression: |-
+        request.operation == 'DELETE' || (
+          has(object.spec.podSelector.matchLabels) &&
+          !has(object.spec.podSelector.matchExpressions) &&
+          size(object.spec.podSelector.matchLabels) == 1 &&
+          (variables.isShell ?
+            ('huddle-go/shell' in object.spec.podSelector.matchLabels &&
+             object.spec.podSelector.matchLabels['huddle-go/shell'].matches('^[0-9a-f]{20}$') &&
+             object.metadata.name == 'shell-' + object.spec.podSelector.matchLabels['huddle-go/shell']) :
+            ('huddle-go/launch' in object.spec.podSelector.matchLabels &&
+             object.spec.podSelector.matchLabels['huddle-go/launch'].matches('^[0-9a-f]{20}$') &&
+             object.metadata.name == 'harness-' + object.spec.podSelector.matchLabels['huddle-go/launch'])))
+      message: a harness network policy must select exactly one launch pod (huddle-go/launch=<hash>, named harness-<hash>), and a session shell's exactly one shell pod (huddle-go/shell=<hash>, named shell-<hash>)
+      reason: Forbidden
+    # A shell's one ingress rule (IMM-3406): from the API's pods in
+    # {{ .Values.appNamespace }} only, on the PTY server's one TCP port. A harness policy
+    # still allows no ingress.
+    - expression: |-
+        request.operation == 'DELETE' || (
+          has(object.spec.policyTypes) &&
+          'Ingress' in object.spec.policyTypes && 'Egress' in object.spec.policyTypes &&
+          (variables.isShell ?
+            (has(object.spec.ingress) && size(object.spec.ingress) == 1 &&
+             object.spec.ingress.all(r,
+               has(r.from) && size(r.from) == 1 &&
+               !has(r.from[0].ipBlock) &&
+               has(r.from[0].namespaceSelector) && has(r.from[0].namespaceSelector.matchLabels) &&
+               !has(r.from[0].namespaceSelector.matchExpressions) &&
+               r.from[0].namespaceSelector.matchLabels == {'kubernetes.io/metadata.name': '{{ .Values.appNamespace }}'} &&
+               has(r.from[0].podSelector) && has(r.from[0].podSelector.matchLabels) &&
+               !has(r.from[0].podSelector.matchExpressions) &&
+               r.from[0].podSelector.matchLabels == {'app.kubernetes.io/name': 'huddle-go-api'} &&
+               has(r.ports) && size(r.ports) == 1 &&
+               has(r.ports[0].protocol) && r.ports[0].protocol == 'TCP' &&
+               has(r.ports[0].port) && r.ports[0].port == {{ int .Values.sessionShell.port }} &&
+               !has(r.ports[0].endPort))) :
+            (!has(object.spec.ingress) || size(object.spec.ingress) == 0)))
+      message: a harness network policy must govern ingress and egress and allow no ingress; a session shell's must govern both and allow exactly one ingress rule, from the huddle-go-api pods in {{ .Values.appNamespace }} on TCP {{ int .Values.sessionShell.port }}
+      reason: Forbidden
+{{- else }}
     - expression: |-
         request.operation == 'DELETE' || (
           has(object.spec.podSelector.matchLabels) &&
@@ -767,6 +841,7 @@ spec:
           (!has(object.spec.ingress) || size(object.spec.ingress) == 0))
       message: a harness network policy must govern ingress and egress and allow no ingress
       reason: Forbidden
+{{- end }}
     - expression: |-
         request.operation == 'DELETE' || (
           has(object.spec.egress) && object.spec.egress.all(r,
@@ -1233,5 +1308,270 @@ metadata:
   labels: {{ include "huddle-platform.labels" . }}
 spec:
   policyName: {{ .Values.policyPrefix }}-volume-broker-pods
+  validationActions: [Deny]
+{{- end }}
+{{- if .Values.sessionShell.enabled }}
+---
+# IMM-3406: the session shell pod the API starts on demand (IMM-3396,
+# docs/design/session-shell.md section 1): one per person per session, in the
+# session's image with the agent's volumes, ServiceAccount and egress, running
+# the huddle-shell PTY server that an init container copies in. The API's Role
+# already holds create, get, list and delete on pods; this policy is the whole
+# limit. Only a pod labelled component=session-shell reaches it (the
+# harness-pods policy skips exactly those). It must be named shell-<hash>
+# after its huddle-go/shell label, for one project and one session (uuids);
+# run one container from an allowed harness image (the harness-pods rule) with
+# the command /shell/huddle-shell alone, from a read-only, size-limited
+# emptyDir at /shell that exactly one init container, shell-server, fills from
+# {{ .Values.registry }}/huddle-go-shell by @sha256:digest; mount only its
+# project's files, sessions and vol-<name> claims, its own session's repos
+# claim, size-limited emptyDirs and the kube-api-access token volume, never a
+# subscription's claude-auth claim; load env only from the Secret named as the
+# pod, with no valueFrom; run as proj-<project> with automount off; keep the
+# harness security context (non-root, seccomp RuntimeDefault, read-only root,
+# no privilege escalation, every capability dropped, no host namespaces,
+# service links off); request at most 100m and 256Mi per container (the quota
+# is sized on that); and pick no node beyond one required kubernetes.io/hostname
+# term (the agent's node, for the ReadWriteOnce repos claim). Admission cannot
+# read the claims, so which volumes a shell mounts read-only is the API's call;
+# a mount of a claim source marked readOnly must be readOnly.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: {{ .Values.policyPrefix }}-session-shell-pods
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+  labels: {{ include "huddle-platform.labels" . }}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    namespaceSelector:
+      matchLabels: { kubernetes.io/metadata.name: {{ .Values.agentsNamespace }} }
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE]
+        resources: [pods]
+  matchConditions:
+    - name: requester-is-huddle-go-api
+      expression: request.userInfo.username == 'system:serviceaccount:{{ .Values.appNamespace }}:huddle-go-api'
+    - name: is-a-session-shell
+      expression: |-
+        has(object.metadata.labels) && 'app.kubernetes.io/component' in object.metadata.labels &&
+        object.metadata.labels['app.kubernetes.io/component'] == 'session-shell'
+  variables:
+    # The harness-pods policy's image rule, so a shell runs any image a
+    # session may (the session's own image).
+    - name: repos
+      expression: |-
+        [
+          '{{ .Values.registry }}/huddle-go-harness-claude'
+        ]
+    - name: prefix
+      expression: "'{{ .Values.registry }}/huddle-go-harness-'"
+    # The PTY server's image (cmd/huddle-shell, IMM-3403), by digest only.
+    - name: shellRepo
+      expression: "'{{ .Values.registry }}/huddle-go-shell'"
+    - name: ctrs
+      expression: |-
+        object.spec.containers + (has(object.spec.initContainers) ? object.spec.initContainers : [])
+    - name: uuid
+      expression: "'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'"
+    - name: project
+      expression: |-
+        'huddle-go/project' in object.metadata.labels &&
+        object.metadata.labels['huddle-go/project'].matches(variables.uuid) ?
+          object.metadata.labels['huddle-go/project'] : ''
+    - name: session
+      expression: |-
+        'huddle-go/session' in object.metadata.labels &&
+        object.metadata.labels['huddle-go/session'].matches(variables.uuid) ?
+          object.metadata.labels['huddle-go/session'] : ''
+    - name: shell
+      expression: |-
+        'huddle-go/shell' in object.metadata.labels &&
+        object.metadata.labels['huddle-go/shell'].matches('^[0-9a-f]{20}$') ?
+          object.metadata.labels['huddle-go/shell'] : ''
+    - name: vols
+      expression: "has(object.spec.volumes) ? object.spec.volumes : []"
+  validations:
+    # Identity. Not a launch's pod (no huddle-go/launch, so no harness
+    # NetworkPolicy selects it) and not a subscription's.
+    - expression: |-
+        variables.project != '' && variables.session != '' && variables.shell != '' &&
+        object.metadata.name == 'shell-' + variables.shell &&
+        !('huddle-go/launch' in object.metadata.labels) &&
+        !('huddle-go/subscription' in object.metadata.labels)
+      message: a session shell pod must be named shell-<hash> and labelled huddle-go/shell=<that 20-hex hash>, huddle-go/project=<uuid> and huddle-go/session=<uuid>, with no huddle-go/launch or huddle-go/subscription label
+      reason: Forbidden
+    - expression: |-
+        size(object.spec.containers) == 1 &&
+        object.spec.containers.all(c, variables.repos.exists(r,
+          (c.image.startsWith(r + ':') &&
+            c.image.substring(size(r) + 1).matches('^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$')) ||
+          (c.image.startsWith(r + '@sha256:') &&
+            c.image.substring(size(r) + 8).matches('^[a-f0-9]{64}$'))) ||
+          (c.image.startsWith(variables.prefix) &&
+            c.image.substring(size(variables.prefix)).matches('^[a-z0-9]+([._-][a-z0-9]+)*@sha256:[a-f0-9]{64}$')))
+      message: a session shell pod must have exactly one container, whose image is a harness image (an allowed harness repository plus :tag or @sha256:digest, or a catalog image under the allowed prefix by @sha256:digest)
+      reason: Forbidden
+    - expression: |-
+        has(object.spec.initContainers) && size(object.spec.initContainers) == 1 &&
+        object.spec.initContainers.all(c,
+          c.name == 'shell-server' &&
+          c.image.startsWith(variables.shellRepo + '@sha256:') &&
+          c.image.substring(size(variables.shellRepo) + 8).matches('^[a-f0-9]{64}$') &&
+          has(c.volumeMounts) && size(c.volumeMounts) == 1 &&
+          c.volumeMounts.all(m, m.name == 'shell') &&
+          !has(c.envFrom) && !has(c.env) &&
+          (!has(c.ports) || size(c.ports) == 0))
+      message: a session shell pod must have exactly one init container, shell-server, from {{ .Values.registry }}/huddle-go-shell by @sha256:digest (a tag is refused), mounting only the shell volume, with no env, envFrom or ports
+      reason: Forbidden
+    - expression: |-
+        variables.vols.exists(v, v.name == 'shell' && has(v.emptyDir)) &&
+        object.spec.containers.all(c,
+          has(c.command) && size(c.command) == 1 && c.command[0] == '/shell/huddle-shell' &&
+          (!has(c.args) || size(c.args) == 0) &&
+          has(c.volumeMounts) &&
+          c.volumeMounts.exists(m, m.name == 'shell' && m.mountPath == '/shell') &&
+          c.volumeMounts.all(m, m.name != 'shell' ||
+            (m.mountPath == '/shell' && has(m.readOnly) && m.readOnly == true)))
+      message: a session shell container must run /shell/huddle-shell alone (no args), from the shell emptyDir mounted read-only at /shell
+      reason: Forbidden
+    - expression: |-
+        object.spec.containers.all(c,
+          !has(c.lifecycle) && !has(c.volumeDevices) &&
+          (!has(c.livenessProbe) || !has(c.livenessProbe.exec)) &&
+          (!has(c.readinessProbe) || !has(c.readinessProbe.exec)) &&
+          (!has(c.startupProbe) || !has(c.startupProbe.exec)) &&
+          (!has(c.ports) || (size(c.ports) <= 1 && c.ports.all(p,
+            p.containerPort == {{ int .Values.sessionShell.port }} &&
+            (!has(p.protocol) || p.protocol == 'TCP') &&
+            (!has(p.hostPort) || p.hostPort == 0) &&
+            (!has(p.hostIP) || p.hostIP == '')))))
+      message: a session shell container may declare only TCP {{ int .Values.sessionShell.port }} (no host port), and no lifecycle hook, exec probe or block device
+      reason: Forbidden
+    # The pod's one Secret is its own (the harness rule, ADR 0002 D5).
+    - expression: |-
+        object.spec.containers.all(c,
+          has(c.envFrom) && size(c.envFrom) == 1 &&
+          c.envFrom.all(e, has(e.secretRef) && !has(e.configMapRef) &&
+            e.secretRef.name == object.metadata.name &&
+            (!has(e.prefix) || e.prefix == ''))) &&
+        variables.ctrs.all(c, !has(c.env) || c.env.all(e, !has(e.valueFrom)))
+      message: a session shell container must load env from exactly its own Secret (envFrom secretRef named as the pod, no ConfigMap, no prefix), and its env vars must be literal values (no valueFrom)
+      reason: Forbidden
+    - expression: |-
+        has(object.spec.securityContext) &&
+        has(object.spec.securityContext.runAsNonRoot) && object.spec.securityContext.runAsNonRoot == true &&
+        (!has(object.spec.securityContext.runAsUser) || object.spec.securityContext.runAsUser != 0) &&
+        (!has(object.spec.securityContext.runAsGroup) || object.spec.securityContext.runAsGroup != 0) &&
+        has(object.spec.securityContext.seccompProfile) &&
+        object.spec.securityContext.seccompProfile.type == 'RuntimeDefault' &&
+        (!has(object.spec.securityContext.sysctls) || size(object.spec.securityContext.sysctls) == 0) &&
+        (!has(object.spec.securityContext.supplementalGroups) || size(object.spec.securityContext.supplementalGroups) == 0) &&
+        (!has(object.spec.hostNetwork) || object.spec.hostNetwork == false) &&
+        (!has(object.spec.hostPID) || object.spec.hostPID == false) &&
+        (!has(object.spec.hostIPC) || object.spec.hostIPC == false) &&
+        (!has(object.spec.shareProcessNamespace) || object.spec.shareProcessNamespace == false) &&
+        has(object.spec.enableServiceLinks) && object.spec.enableServiceLinks == false
+      message: a session shell pod must run non-root (not uid or gid 0) with seccomp RuntimeDefault, no sysctls, no supplemental groups, no host namespace, no shared process namespace and service links off
+      reason: Forbidden
+    # The agent's Kubernetes identity (owner decision, IMM-3396): its project's
+    # account with the one explicit one-hour token volume, never automounted.
+    - expression: |-
+        has(object.spec.automountServiceAccountToken) && object.spec.automountServiceAccountToken == false &&
+        has(object.spec.serviceAccountName) && object.spec.serviceAccountName == 'proj-' + variables.project &&
+        (!has(object.spec.serviceAccount) || object.spec.serviceAccount == object.spec.serviceAccountName) &&
+        variables.vols.exists(v, v.name == 'kube-api-access')
+      message: a session shell pod must run as proj-<its own project uuid> with automountServiceAccountToken false and the kube-api-access token volume
+      reason: Forbidden
+    - expression: |-
+        variables.vols.all(v,
+          (has(v.persistentVolumeClaim) &&
+            (v.persistentVolumeClaim.claimName == 'project-' + variables.project + '-files' ||
+             v.persistentVolumeClaim.claimName == 'project-' + variables.project + '-sessions' ||
+             v.persistentVolumeClaim.claimName == 'session-' + variables.session + '-repos' ||
+             (v.persistentVolumeClaim.claimName.startsWith('project-' + variables.project + '-vol-') &&
+              v.persistentVolumeClaim.claimName.substring(size('project-' + variables.project + '-vol-')).matches('^[a-z0-9]([a-z0-9-]{0,12}[a-z0-9])?$')))) ||
+          (has(v.emptyDir) && has(v.emptyDir.sizeLimit)) ||
+          (v.name == 'kube-api-access' && has(v.projected) && has(v.projected.sources) &&
+            size(v.projected.sources) == 3 &&
+            v.projected.sources.exists(s, has(s.serviceAccountToken) && !has(s.serviceAccountToken.audience) &&
+              has(s.serviceAccountToken.expirationSeconds) && s.serviceAccountToken.expirationSeconds == 3600 &&
+              s.serviceAccountToken.path == 'token') &&
+            v.projected.sources.exists(s, has(s.configMap) && s.configMap.name == 'kube-root-ca.crt') &&
+            v.projected.sources.exists(s, has(s.downwardAPI) && size(s.downwardAPI.items) == 1 &&
+              s.downwardAPI.items[0].fieldRef.fieldPath == 'metadata.namespace')))
+      message: a session shell pod may only mount its own project's claims (project-<uuid>-files, -sessions or -vol-<name>), its own session's repository workspace (session-<uuid>-repos), emptyDirs with a sizeLimit and the one kube-api-access token volume; never a subscription's claude-auth claim
+      reason: Forbidden
+    - expression: |-
+        variables.ctrs.all(c, !has(c.volumeMounts) || c.volumeMounts.all(m,
+          (!has(m.subPath) || m.subPath == '') && (!has(m.subPathExpr) || m.subPathExpr == '') &&
+          (!variables.vols.exists(v, v.name == m.name && has(v.persistentVolumeClaim) &&
+             has(v.persistentVolumeClaim.readOnly) && v.persistentVolumeClaim.readOnly) ||
+           (has(m.readOnly) && m.readOnly))))
+      message: a session shell mount may not use a subPath, and a claim marked readOnly must be mounted readOnly
+      reason: Forbidden
+    - expression: |-
+        variables.ctrs.all(c,
+          has(c.securityContext) &&
+          (!has(c.securityContext.privileged) || c.securityContext.privileged == false) &&
+          has(c.securityContext.allowPrivilegeEscalation) && c.securityContext.allowPrivilegeEscalation == false &&
+          has(c.securityContext.readOnlyRootFilesystem) && c.securityContext.readOnlyRootFilesystem == true &&
+          (!has(c.securityContext.runAsUser) || c.securityContext.runAsUser != 0) &&
+          (!has(c.securityContext.runAsGroup) || c.securityContext.runAsGroup != 0) &&
+          (!has(c.securityContext.runAsNonRoot) || c.securityContext.runAsNonRoot == true) &&
+          (!has(c.securityContext.seccompProfile) || c.securityContext.seccompProfile.type == 'RuntimeDefault') &&
+          has(c.securityContext.capabilities) && has(c.securityContext.capabilities.drop) &&
+          'ALL' in c.securityContext.capabilities.drop &&
+          (!has(c.securityContext.capabilities.add) || size(c.securityContext.capabilities.add) == 0))
+      message: every session shell container must be unprivileged, without privilege escalation, non-root, seccomp RuntimeDefault if set, with a read-only root filesystem and all capabilities dropped
+      reason: Forbidden
+    # Resources: the quota grows by 100m and 256Mi per shell (sessionShell.maxShells),
+    # so no container may request more; the limits bound a build as the agent's do.
+    - expression: |-
+        variables.ctrs.all(c,
+          has(c.resources) && has(c.resources.limits) && has(c.resources.requests) &&
+          'cpu' in c.resources.limits && 'memory' in c.resources.limits &&
+          'cpu' in c.resources.requests && 'memory' in c.resources.requests &&
+          quantity(string(c.resources.requests['cpu'])).compareTo(quantity('100m')) <= 0 &&
+          quantity(string(c.resources.requests['memory'])).compareTo(quantity('256Mi')) <= 0)
+      message: every session shell container must set cpu and memory limits, and cpu and memory requests of at most 100m and 256Mi
+      reason: Forbidden
+    # Placement: none of its own, except the agent's node (the ReadWriteOnce
+    # repos claim) as one required kubernetes.io/hostname term; a preferred
+    # node affinity is allowed, as for a harness pod.
+    - expression: |-
+        (!has(object.spec.priorityClassName) || object.spec.priorityClassName == '') &&
+        (!has(object.spec.nodeName) || object.spec.nodeName == '') &&
+        (!has(object.spec.nodeSelector) || size(object.spec.nodeSelector) == 0) &&
+        (!has(object.spec.affinity) || (
+          !has(object.spec.affinity.podAffinity) && !has(object.spec.affinity.podAntiAffinity) &&
+          (!has(object.spec.affinity.nodeAffinity) ||
+            !has(object.spec.affinity.nodeAffinity.requiredDuringSchedulingIgnoredDuringExecution) ||
+            (size(object.spec.affinity.nodeAffinity.requiredDuringSchedulingIgnoredDuringExecution.nodeSelectorTerms) == 1 &&
+             object.spec.affinity.nodeAffinity.requiredDuringSchedulingIgnoredDuringExecution.nodeSelectorTerms.all(t,
+               !has(t.matchFields) &&
+               has(t.matchExpressions) && size(t.matchExpressions) == 1 &&
+               t.matchExpressions.all(r, r.key == 'kubernetes.io/hostname' && r.operator == 'In' &&
+                 has(r.values) && size(r.values) == 1)))))) &&
+        (!has(object.spec.runtimeClassName) || object.spec.runtimeClassName == '') &&
+        (!has(object.spec.schedulerName) || object.spec.schedulerName == 'default-scheduler') &&
+        (!has(object.spec.tolerations) || object.spec.tolerations.all(t,
+          has(t.key) && t.key in ['node.kubernetes.io/not-ready', 'node.kubernetes.io/unreachable'] &&
+          has(t.effect) && t.effect == 'NoExecute'))
+      message: a session shell pod may not set its priority class, node, node selector, pod affinity, runtime class, scheduler or extra tolerations, and its only required node affinity is one kubernetes.io/hostname In [one node]
+      reason: Forbidden
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: {{ .Values.policyPrefix }}-session-shell-pods
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+  labels: {{ include "huddle-platform.labels" . }}
+spec:
+  policyName: {{ .Values.policyPrefix }}-session-shell-pods
   validationActions: [Deny]
 {{- end }}
