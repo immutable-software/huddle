@@ -133,10 +133,10 @@ Order: 1 and 2 first, then 3 to 7, then 8 to 10, and 11 last.
 
 ## 8. Open questions
 
-1. **May a Project Manager delegate Shell User?** Today a Project Manager grants nothing. **Recommend no** for now: Organization Admins and Owners delegate, through the bindings that exist.
-2. **"Project owners": Project Manager and above, or Organization Admin and Owner only?** **Recommend Project Manager and above**, the archive precedent. Project Managers already manage the project's secrets.
+1. **May a Project Manager delegate Shell User?** Decided (owner, 2026-12-15): **anyone holding `SessionShell: Open` may grant Shell User** in that project (a `CanGrant` rule on the shell permission, so a Project Manager can, and so can a delegated Shell User).
+2. **"Project owners":** Decided: **Project Manager and above.**
 3. ~~The acknowledgement~~ Decided: none (owner, 2026-12-15).
-4. **Shell of a stopped session:** **recommend allowed**, never starting the agent.
-5. **Kill the shell when the agent starts on another node?** **Recommend yes, with a reason**, as for brokers. The alternative is a launch that waits on the volume.
-6. **Limits:** **recommend** 4 live shells, 2 per user, 10 minutes idle, 8 hours at most.
+4. **Shell of a stopped session:** Decided: **allowed**, never starting the agent.
+5. **Kill the shell when the agent starts on another node?** Decided: **yes, with a reason**, as for brokers.
+6. **Limits:** Decided: 4 live shells, 2 per user, 10 minutes idle, 8 hours at most.
 7. **Subscription credential:** **recommend never mounted**, even for the subscription's owner.
