@@ -137,6 +137,13 @@ func (m *memConvDB) unreadLocked(viewer string, id pgtype.UUID) bool {
 	return false
 }
 
+// SessionUnreadFor is the SQL's unread flag of one session for one viewer.
+func (m *memConvDB) SessionUnreadFor(_ context.Context, a sqlc.SessionUnreadForParams) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.unreadLocked(a.Viewer, a.SessionID), nil
+}
+
 // readKey keys the read markers: a person and a session.
 type readKey struct {
 	user string

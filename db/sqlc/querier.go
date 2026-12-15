@@ -1935,6 +1935,11 @@ type Querier interface {
 	// Heartbeats do not count (IMM-2830), as in ListSessionEventsBefore: older
 	// history that is only heartbeats is none.
 	SessionHasEventsBefore(ctx context.Context, arg SessionHasEventsBeforeParams) (bool, error)
+	// Whether the session reads as unread for viewer: the same test as the
+	// listings' unread column (IMM-2505). A read marker that moves without
+	// changing it changes nothing a list shows, so it wakes no listing stream
+	// (IMM-3388).
+	SessionUnreadFor(ctx context.Context, arg SessionUnreadForParams) (bool, error)
 	SetClaudeSubscriptionDefault(ctx context.Context, arg SetClaudeSubscriptionDefaultParams) (int64, error)
 	// Flags (or unflags) the installation as suspended on GitHub. A row already in
 	// the requested state is not matched, so a repeat changes and audits nothing.

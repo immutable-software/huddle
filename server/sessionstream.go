@@ -485,6 +485,16 @@ func (s *statusRecorder) Header() http.Header         { return s.header }
 func (s *statusRecorder) WriteHeader(status int)      { s.status = status }
 func (s *statusRecorder) Write(p []byte) (int, error) { return len(p), nil }
 
+// reauthLog is the logger a re-authorization router is built with (IMM-3388): its warnings and errors, without the
+// info-level line per request. A recheck is not a request a client made, yet it was logged as one on the stream's
+// own route, every heartbeat, with a duration of 0 ms: in the logs a long stream read as one that kept reconnecting.
+func reauthLog(l *zap.Logger) *zap.Logger {
+	if l == nil {
+		return nil
+	}
+	return l.WithOptions(zap.IncreaseLevel(zap.WarnLevel))
+}
+
 // NewStreamReauth gives c the handler its event streams re-authorize with
 // (IMM-2407). It is a router of its own, built over the same Access (so the
 // same guard, stores, slugs and token roles) and the same session store as
@@ -516,7 +526,7 @@ func NewStreamReauth(a *Access, sessions SessionStore, c *SessionAPI) error {
 	}, c.reauthSessionEvents); err != nil {
 		return err
 	}
-	h, err := r.Build(a.g.log)
+	h, err := r.Build(reauthLog(a.g.log))
 	if err != nil {
 		return err
 	}

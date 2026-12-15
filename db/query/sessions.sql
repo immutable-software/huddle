@@ -1221,6 +1221,20 @@ FROM sessions
 WHERE project_id = sqlc.arg(project_id)
   AND status = ANY (sqlc.arg(statuses)::text[]);
 
+-- name: SessionUnreadFor :one
+-- Whether the session reads as unread for viewer: the same test as the
+-- listings' unread column (IMM-2505). A read marker that moves without
+-- changing it changes nothing a list shows, so it wakes no listing stream
+-- (IMM-3388).
+SELECT EXISTS (
+    SELECT 1 FROM session_events ev
+    WHERE ev.session_id = sqlc.arg(session_id)::uuid
+      AND ev.kind IN ('message', 'turn_completed', 'permission_requested', 'question_asked', 'provider_error')
+      AND ev.received_at > (SELECT rc.cutoff FROM session_read_cutoff rc)
+      AND ev.seq > COALESCE((SELECT cr.seq FROM session_reads cr
+                             WHERE cr.user_id = sqlc.arg(viewer)::text AND cr.session_id = sqlc.arg(session_id)::uuid), 0)
+)::boolean AS unread;
+
 -- name: UpsertSessionRead :one
 -- Advances the viewer's read marker of a session to seq, never back
 -- (GREATEST of the stored marker and the new one) and never past the
