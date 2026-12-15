@@ -117,6 +117,9 @@ Everywhere: destructive buttons are `.button.danger`, a few behind `ConfirmDialo
 ### Where they are used
 
 Moved so far: the organization's Roles and Access, Invitations, Email, Providers (the lists, Add, Back, and the
-organization default's form, `OrgProviderDefault`) and Projects pages. The remaining pages, mostly the shared
-`Project*`, `Org*` and `Admin*` components, move in follow-up issues listed on IMM-3390. `orgSection.css` keeps its
-`.rows`/`.row` card rules until those components have moved, because they still render inside `.org-section`.
+organization default's form, `OrgProviderDefault`) and Projects pages (IMM-3390), and the shared Permissions
+(`ProjectPermissionRules`, `DefaultPermissionMode`), Tokens (`ProjectTokens`, `TokenRotateAction`), Instructions
+(`InstructionsEditor`), organization Integrations (`OrgIntegrations`, with the Linear and Volumes panels restyled but
+behaving as before), organization Workflows (`OrgWorkflows`) and provider form (`ProviderForm`) components
+(IMM-3394). The remaining pages, mostly the `Project*` and `Admin*` components, move in the follow-up issues listed on
+IMM-3390. `orgSection.css` no longer has the `.rows`/`.row`/`.main` card rules.
