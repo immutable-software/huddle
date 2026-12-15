@@ -33,6 +33,7 @@
 		empty,
 		error = null,
 		actionError = null,
+		rowTestId,
 		sortKey = $bindable(null),
 		sortDir = $bindable('ascending'),
 		onsort
@@ -56,6 +57,8 @@
 		error?: string | null;
 		/** A failed row action: shown above the rows and focused. */
 		actionError?: string | null;
+		/** A `data-testid` for each row. */
+		rowTestId?: string;
 		sortKey?: string | null;
 		sortDir?: SortDir;
 		onsort?: (key: string, dir: SortDir) => void;
@@ -119,7 +122,7 @@
 				</thead>
 				<tbody>
 					{#each sorted as item (key(item))}
-						<tr>
+						<tr data-testid={rowTestId}>
 							{#each columns as c (c.key)}
 								<td>{@render cell?.(item, c)}</td>
 							{/each}
@@ -132,7 +135,7 @@
 	{:else}
 		<ul class="settings-rows" aria-label={label}>
 			{#each items as item (key(item))}
-				<li class="settings-row">
+				<li class="settings-row" data-testid={rowTestId}>
 					<div class="settings-row-main">{@render row?.(item)}</div>
 					{#if actions}<div class="settings-row-actions">{@render actions(item)}</div>{/if}
 				</li>

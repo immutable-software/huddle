@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, cleanup, within } from '@testing-library/svelte';
 import source from './ProjectSessions.svelte?raw';
+import tableSource from './settings/SettingsTable.svelte?raw';
 import ProjectSessions from './ProjectSessions.svelte';
 import { getMe, listSessionPage, listUsers, resumeSession, dismissSession, setSessionHidden, setSessionArchived, ApiError, type Session, type Me, type Project } from '$lib/api';
 import { goto } from '$app/navigation';
@@ -77,7 +78,7 @@ describe('project sessions table (IMM-3331)', () => {
 		await screen.findByRole('table', { name: 'Sessions' });
 		const link = await screen.findByRole('link', { name: /A very long title/ });
 		expect(link.getAttribute('title')).toContain('A very long title');
-		expect(link.closest('td')?.classList.contains('cell')).toBe(true);
+		expect(link.closest('.cell')).not.toBeNull();
 		const css = source;
 		const cell = css.match(/\.cell\s*\{([^}]*)\}/)![1];
 		expect(cell).toContain('white-space: nowrap');
@@ -86,11 +87,10 @@ describe('project sessions table (IMM-3331)', () => {
 		expect(container.querySelectorAll('tbody tr').length).toBe(1);
 	});
 
-	it('scrolls the table sideways inside its box at a phone width, never the page', () => {
-		const css = source;
-		expect(css.match(/\.scroller\s*\{([^}]*)\}/)![1]).toContain('overflow-x: auto');
-		expect(css.match(/\.scroller\s*\{([^}]*)\}/)![1]).toContain('max-width: 100%');
-		expect(css.match(/\.sessions\s*\{([^}]*)\}/)![1]).toMatch(/min-width: \d+rem/);
+	it('scrolls the table sideways inside its box at a phone width, never the page (the shared SettingsTable)', () => {
+		const css = tableSource.match(/\n\t\.settings-scroll\s*\{([^}]*)\}\n\n\t\.settings-row/)![1];
+		expect(css).toContain('overflow-x: auto');
+		expect(tableSource.match(/\.settings-table\s*\{([^}]*)\}/)![1]).toContain('min-width: 0');
 	});
 
 	it('finds a closed session with the Status filter, asks the API and puts it in the URL', async () => {
@@ -265,7 +265,7 @@ describe('hide and archive in the project sessions list (IMM-3327)', () => {
 		vi.mocked(listSessionPage).mockResolvedValue({ sessions: [conv(A, 'idle', 'Alpha')] });
 		render(ProjectSessions, { project });
 		await fireEvent.click(await screen.findByRole('button', { name: 'Hide Alpha' }));
-		expect((await screen.findByTestId('hide-error')).textContent).toMatch(/Could not change Alpha/);
+		expect((await screen.findByRole('alert')).textContent).toMatch(/Could not change Alpha/);
 		expect(screen.getByText('Alpha')).toBeTruthy();
 	});
 

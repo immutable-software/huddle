@@ -12,6 +12,7 @@
 		type = 'button',
 		disabled = false,
 		ariaLabel,
+		href,
 		onclick
 	}: {
 		glyph: SettingsGlyph;
@@ -20,10 +21,17 @@
 		type?: 'button' | 'submit';
 		disabled?: boolean;
 		ariaLabel?: string;
+		/** A link that looks like the button (a navigation, not an action). */
+		href?: string;
 		onclick?: (e: MouseEvent) => void;
 	} = $props();
 </script>
 
+{#if href}
+	<a class="button" class:primary={variant === 'primary'} {href} aria-label={ariaLabel}
+		><span class="glyph" aria-hidden="true">{settingsGlyphs[glyph]}</span>{label}</a
+	>
+{:else}
 <button
 	{type}
 	class="button"
@@ -33,6 +41,7 @@
 	aria-label={ariaLabel}
 	{onclick}
 ><span class="glyph" aria-hidden="true">{settingsGlyphs[glyph]}</span>{label}</button>
+{/if}
 
 <style>
 	.glyph {

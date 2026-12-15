@@ -4,6 +4,8 @@
 	import { ApiError } from '$lib/api';
 	import { workflowRunErrorText, workflowRunsRegistry, type ProjectWorkflow, type WorkflowRunDetail } from '$lib/api/workflowRuns';
 	import { projectWorkflowHistoryHref, projectWorkflowsHref } from '$lib/routing';
+	import SettingsTable, { type SettingsColumn } from '$lib/components/settings/SettingsTable.svelte';
+	import SettingsAction from '$lib/components/settings/SettingsAction.svelte';
 	import WorkflowRunForm from '$lib/components/WorkflowRunForm.svelte';
 	import WorkflowRunsList from '$lib/components/WorkflowRunsList.svelte';
 	import WorkflowRunView from '$lib/components/WorkflowRunView.svelte';
@@ -29,6 +31,11 @@
 		canChooseMode?: boolean;
 	} = $props();
 
+	const wfColumns: SettingsColumn<ProjectWorkflow>[] = [
+		{ key: 'name', label: 'Name' },
+		{ key: 'description', label: 'Description' },
+		{ key: 'inputs', label: 'Inputs' }
+	];
 	let workflows: ProjectWorkflow[] = $state([]);
 	let loadError: string | null = $state(null);
 	let loaded = $state(false);
@@ -66,29 +73,24 @@
 					<p class="error" role="alert">{loadError}</p>
 				{:else if !loaded}
 					<p role="status">Loading workflows…</p>
-				{:else if workflows.length === 0}
-					<p>The organization has no workflows yet.</p>
 				{:else}
-					<div class="scroll">
-						<table aria-label="Workflows">
-							<thead>
-								<tr><th scope="col">Name</th><th scope="col">Description</th><th scope="col">Inputs</th><th scope="col"><span class="sr-only">Actions</span></th></tr>
-							</thead>
-							<tbody>
-								{#each workflows as w (w.id)}
-									<tr>
-										<td class="name">{w.name}</td>
-										<td>{w.description}</td>
-										<td>{(w.inputs ?? []).length}</td>
-										<td class="actions">
-											<button type="button" class="button" onclick={() => (running = w)}>Run...<span class="sr-only"> {w.name}</span></button>
-											{#if canRead}<a class="button" href={projectWorkflowHistoryHref(project, { workflow: w.id })}>History<span class="sr-only"> of {w.name}</span></a>{/if}
-										</td>
-									</tr>
-								{/each}
-							</tbody>
-						</table>
-					</div>
+					<SettingsTable
+						label="Workflows"
+						items={workflows}
+						key={(w) => w.id}
+						columns={wfColumns}
+						empty="The organization has no workflows yet."
+					>
+						{#snippet cell(w, c)}
+							{#if c.key === 'name'}<span class="name">{w.name}</span>
+							{:else if c.key === 'description'}{w.description}
+							{:else}{(w.inputs ?? []).length}{/if}
+						{/snippet}
+						{#snippet actions(w)}
+							<SettingsAction glyph="run" label="Run..." ariaLabel="Run... {w.name}" onclick={() => (running = w)} />
+							{#if canRead}<SettingsAction glyph="open" label="History" ariaLabel="History of {w.name}" href={projectWorkflowHistoryHref(project, { workflow: w.id })} />{/if}
+						{/snippet}
+					</SettingsTable>
 				{/if}
 			</section>
 		{/if}
@@ -113,46 +115,8 @@
 	p {
 		margin: 0;
 	}
-	.scroll {
-		overflow-x: auto;
-		max-width: 100%;
-	}
-	table {
-		border-collapse: collapse;
-		width: 100%;
-	}
-	th,
-	td {
-		text-align: left;
-		padding: var(--space-xs, 0.25rem) var(--space-s, 0.5rem);
-		border-bottom: var(--edge-width) solid var(--border);
-		vertical-align: middle;
-	}
-	.actions {
-		display: flex;
-		gap: var(--space-s, 0.5rem);
-		white-space: nowrap;
-	}
-	.name {
-		overflow-wrap: anywhere;
-		min-width: 0;
-	}
-	.button {
-		display: inline-flex;
-		align-items: center;
-		min-height: var(--control-h);
-		min-width: 44px;
-	}
 	.error {
 		color: var(--tone-red);
 		overflow-wrap: anywhere;
-	}
-	.sr-only {
-		position: absolute;
-		width: 1px;
-		height: 1px;
-		overflow: hidden;
-		clip-path: inset(50%);
-		white-space: nowrap;
 	}
 </style>
