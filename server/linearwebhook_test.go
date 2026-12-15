@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -80,7 +81,7 @@ func lwRig(t *testing.T) (http.Handler, *lwQueries) {
 func lwPost(h http.Handler, body []byte, secret, delivery string) *httptest.ResponseRecorder {
 	mac := hmac.New(sha256.New, []byte(secret))
 	mac.Write(body)
-	req := httptest.NewRequest(http.MethodPost, "/integrations/linear/events", bytes.NewReader(body))
+	req := httptest.NewRequest(http.MethodPost, strings.Replace(IntegrationEventsPath, "{kind}", "linear", 1), bytes.NewReader(body))
 	req.Header.Set("Linear-Signature", hex.EncodeToString(mac.Sum(nil)))
 	req.Header.Set("Linear-Delivery", delivery)
 	req.Header.Set("Linear-Event", "Issue")

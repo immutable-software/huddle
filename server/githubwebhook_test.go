@@ -100,7 +100,7 @@ func ghSign(body []byte) string {
 }
 
 func (g *ghRig) post(event, delivery string, body []byte, sig string) *httptest.ResponseRecorder {
-	req := httptest.NewRequest(http.MethodPost, "/integrations/github/events", bytes.NewReader(body))
+	req := httptest.NewRequest(http.MethodPost, strings.Replace(IntegrationEventsPath, "{kind}", "github", 1), bytes.NewReader(body))
 	if sig != "" {
 		req.Header.Set("X-Hub-Signature-256", sig)
 	}
