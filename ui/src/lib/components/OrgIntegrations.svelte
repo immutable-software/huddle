@@ -18,11 +18,15 @@
 		removeOrgIntegration,
 		setOrgIntegration,
 		startGitHubInstall,
+		startGitHubLink,
+		listGitHubLinkCandidates,
+		chooseGitHubLink,
 		startLinearInstall,
 		LINEAR_INSTALL_MESSAGES,
 		githubManageUrl,
 		GITHUB_INSTALL_MESSAGES,
 		type IntegrationKind,
+		type GitHubLinkCandidate,
 		type OrgGitHubInstallation,
 		type OrgIntegration,
 		type SetIntegrationInput,
@@ -58,6 +62,9 @@
 	let installations = $state<OrgGitHubInstallation[]>([]);
 	let installationsError: string | null = $state(null);
 	let confirmInstallation = $state<OrgGitHubInstallation | null>(null);
+	/** After ?github=choose: the installations the caller's own GitHub account can use, to pick the one to link (IMM-3422). */
+	let linkCandidates = $state<GitHubLinkCandidate[] | null>(null);
+	let linkChoice = $state<number | null>(null);
 
 	/** The kind being added or edited; one at a time. */
 	let editing = $state<string | null>(null);
@@ -103,6 +110,7 @@
 			const m = GITHUB_INSTALL_MESSAGES[code] ?? { ok: false, text: 'GitHub could not be connected. Start again from here.' };
 			if (m.ok) notice = m.text;
 			else actionError = m.text;
+			if (code === 'choose') void loadLinkCandidates();
 			url.searchParams.delete('github');
 			window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
 		}
@@ -140,6 +148,57 @@
 			busy = false;
 		}
 	}
+
+	/** Sends the browser to GitHub's authorize page; the server's Setup URL lists the person's installations and comes back with ?github=<code>. */
+	async function linkExistingInstallation() {
+		busy = true;
+		actionError = notice = null;
+		try {
+			window.location.assign(await startGitHubLink(undefined, orgID));
+		} catch (err) {
+			actionError = integrationErrorText(err, 'link');
+			busy = false;
+		}
+	}
+
+	/** The candidates the Setup URL stored for this person (10 minutes); none means they expired or were already used. */
+	async function loadLinkCandidates() {
+		try {
+			const cs = await listGitHubLinkCandidates(undefined, orgID);
+			if (cs.length === 0) {
+				notice = null;
+				actionError = "The list of installations to choose from has expired or was already used. Press 'Link an existing installation' to start again.";
+				return;
+			}
+			linkCandidates = cs;
+			linkChoice = null;
+		} catch (err) {
+			notice = null;
+			actionError = integrationErrorText(err, 'link');
+		}
+	}
+
+	/** Binds the chosen candidate, then reloads so the installation list shows it. */
+	async function chooseLink(e: Event) {
+		e.preventDefault();
+		const chosen = linkCandidates?.find((c) => c.installation_id === linkChoice);
+		if (!chosen) return;
+		busy = true;
+		actionError = notice = null;
+		try {
+			const bound = await chooseGitHubLink(undefined, orgID, chosen.installation_id);
+			linkCandidates = null;
+			linkChoice = null;
+			await load();
+			notice = `The GitHub installation on ${bound?.account_login ?? chosen.account_login} is linked to ${orgName}.`;
+		} catch (err) {
+			actionError = integrationErrorText(err, 'link');
+		} finally {
+			busy = false;
+		}
+	}
+
+	const accountTypeText = (t: string | undefined) => (t === 'Organization' ? 'Organization' : t === 'User' ? 'Personal account' : 'GitHub account');
 
 	/** The github.com page that uninstalls the App from one installation's account. */
 	const manageUrl = (i: OrgGitHubInstallation) => githubManageUrl(i.installation_id, i.account_login, i.account_type || undefined);
@@ -259,6 +318,36 @@
 
 	{#if notice}<p class="notice" role="status">{notice}</p>{/if}
 
+	{#snippet githubAdd()}
+		<div class="github-add">
+			<SettingsAction variant="primary" glyph="add" label="Install on GitHub" disabled={busy} onclick={installOnGitHub} />
+			<SettingsAction glyph="connect" label="Link an existing installation" disabled={busy} onclick={linkExistingInstallation} />
+		</div>
+		<p class="meta">
+			Install puts the App on a GitHub account that does not have it yet. Link uses an installation that already exists (for example one
+			another Huddle organization installed) that your own GitHub account can use.
+		</p>
+	{/snippet}
+
+	{#if linkCandidates}
+		{@const installedIDs = new Set(installations.map((i) => i.installation_id))}
+		<form class="link-choose" aria-label="Choose a GitHub installation" onsubmit={chooseLink}>
+			<fieldset>
+				<legend>Choose the GitHub installation to link to {orgName}</legend>
+				{#each linkCandidates as c (c.installation_id)}
+					<label class="check">
+						<input type="radio" name="github-link-choice" value={c.installation_id} checked={linkChoice === c.installation_id} disabled={busy} onchange={() => (linkChoice = c.installation_id)} />
+						<span><strong>{c.account_login}</strong> <span class="meta">{accountTypeText(c.account_type)}{installedIDs.has(c.installation_id) ? `, already linked to ${orgName}` : ''}</span></span>
+					</label>
+				{/each}
+			</fieldset>
+			<div class="github-add">
+				<SettingsAction type="submit" variant="primary" glyph="connect" label="Link" disabled={busy || linkChoice === null} />
+				<SettingsAction glyph="cancel" label="Cancel" disabled={busy} onclick={() => ((linkCandidates = null), (linkChoice = null), (notice = null))} />
+			</div>
+		</form>
+	{/if}
+
 	{#if loading}
 		<p role="status">Loading integrations…</p>
 	{:else}
@@ -308,7 +397,7 @@
 							Not installed yet. Installing {kind.name} on your account happens on {kind.name}'s own site: you are sent there and brought back here.
 						</p>
 						{#if kind.kind === 'github'}
-							<SettingsAction variant="primary" glyph="add" label="Install on {kind.name}" disabled={busy} onclick={installOnGitHub} />
+							{@render githubAdd()}
 						{:else if kind.kind === 'linear'}
 							<button type="button" class="button primary" disabled={busy} onclick={connectLinear}>
 								<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false"><path d="M10 14l-2 2a3 3 0 01-4-4l3-3a3 3 0 014 0M14 10l2-2a3 3 0 014 4l-3 3a3 3 0 01-4 0" fill="none" stroke="currentColor" stroke-width="2" /></svg>
@@ -333,7 +422,7 @@
 							{#each installations as inst (inst.id)}
 								<li>
 									<strong>{inst.account_login}</strong>
-									<span class="meta">{inst.account_type === 'Organization' ? 'Organization' : inst.account_type === 'User' ? 'Personal account' : 'GitHub account'}</span>
+									<span class="meta">{accountTypeText(inst.account_type)}</span>
 									{#if inst.suspended}<span class="chip chip-off">Suspended on GitHub</span>{/if}
 									<a
 										class="meta"
@@ -357,7 +446,7 @@
 							Remove unbinds an installation from {orgName} only. Uninstalling on GitHub removes the App from that account for every
 							Huddle organization that uses it.
 						</p>
-						<SettingsAction variant="primary" glyph="add" label="Install on {kind.name}" disabled={busy} onclick={installOnGitHub} />
+						{@render githubAdd()}
 					{/if}
 					{#if kind.docs_url}<p class="meta"><a href={kind.docs_url} rel="noreferrer noopener" target="_blank">Documentation</a></p>{/if}
 					{#if cur}
@@ -501,6 +590,27 @@
 		padding: 0;
 		display: grid;
 		gap: 0;
+	}
+
+	.github-add {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--space-s);
+	}
+
+	.link-choose {
+		display: grid;
+		gap: var(--space-s);
+	}
+
+	.link-choose fieldset {
+		display: grid;
+		gap: var(--space-xs);
+		margin: 0;
+		padding: var(--space-s);
+		border: 1px solid var(--border);
+		border-radius: var(--radius-s);
+		min-width: 0;
 	}
 
 	.installations {

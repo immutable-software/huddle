@@ -11,7 +11,11 @@ import {
 	setOrgIntegration,
 	setInstallIntegration,
 	startGitHubInstall,
+	startGitHubLink,
+	listGitHubLinkCandidates,
+	chooseGitHubLink,
 	startLinearInstall,
+	GITHUB_INSTALL_MESSAGES,
 	type IntegrationKind,
 	type OrgGitHubInstallation,
 	type OrgIntegration
@@ -19,7 +23,7 @@ import {
 
 vi.mock('$lib/api/integrations', async (importOriginal) => {
 	const actual = (await importOriginal()) as Record<string, unknown>;
-	return { ...actual, listIntegrationKinds: vi.fn(), listOrgIntegrations: vi.fn(), listGitHubInstallations: vi.fn(), removeGitHubInstallation: vi.fn(), setOrgIntegration: vi.fn(), setInstallIntegration: vi.fn(), removeOrgIntegration: vi.fn(), startGitHubInstall: vi.fn(), startLinearInstall: vi.fn(), listLinearTeams: vi.fn().mockResolvedValue({ teams: [], truncated: false }), listLinearProjects: vi.fn().mockResolvedValue([]) };
+	return { ...actual, listIntegrationKinds: vi.fn(), listOrgIntegrations: vi.fn(), listGitHubInstallations: vi.fn(), removeGitHubInstallation: vi.fn(), setOrgIntegration: vi.fn(), setInstallIntegration: vi.fn(), removeOrgIntegration: vi.fn(), startGitHubInstall: vi.fn(), startGitHubLink: vi.fn(), listGitHubLinkCandidates: vi.fn(), chooseGitHubLink: vi.fn(), startLinearInstall: vi.fn(), listLinearTeams: vi.fn().mockResolvedValue({ teams: [], truncated: false }), listLinearProjects: vi.fn().mockResolvedValue([]) };
 });
 
 const kindsMock = vi.mocked(listIntegrationKinds);
@@ -31,6 +35,9 @@ const installMock = vi.mocked(startGitHubInstall);
 const linearInstallMock = vi.mocked(startLinearInstall);
 const installationsMock = vi.mocked(listGitHubInstallations);
 const removeInstallationMock = vi.mocked(removeGitHubInstallation);
+const linkStartMock = vi.mocked(startGitHubLink);
+const linkCandidatesMock = vi.mocked(listGitHubLinkCandidates);
+const linkChooseMock = vi.mocked(chooseGitHubLink);
 
 const ORG = '00000000-0000-4000-8000-000000000002';
 const TOKEN = 'xoxb-secret-value-0001';
@@ -485,6 +492,139 @@ describe('app-install kinds (IMM-2980)', () => {
 		installationsMock.mockResolvedValue([inst()]);
 		render(OrgIntegrations, { orgID: ORG, orgName: 'Acme' });
 		expect((await screen.findByTestId('github-uninstall-warning')).textContent?.replace(/\s+/g, ' ')).toContain('for every Huddle organization that uses it');
+	});
+
+	describe('linking an existing installation (IMM-3422)', () => {
+		const withLocation = async (fn: (assign: ReturnType<typeof vi.fn>) => Promise<void>) => {
+			const assign = vi.fn();
+			const real = window.location;
+			Object.defineProperty(window, 'location', { configurable: true, value: { ...real, href: real.href, assign } });
+			try {
+				await fn(assign);
+			} finally {
+				Object.defineProperty(window, 'location', { configurable: true, value: real });
+			}
+		};
+		const withQuery = async (q: string, fn: () => Promise<void>) => {
+			window.history.replaceState({}, '', `/orgs/acme/integrations?github=${q}`);
+			try {
+				await fn();
+				expect(window.location.search).toBe('');
+			} finally {
+				window.history.replaceState({}, '', '/');
+			}
+		};
+
+		it('offers Link beside Install while unbound, and Link sends the browser to the URL the server issued', async () => {
+			kindsMock.mockResolvedValue([ready]);
+			linkStartMock.mockResolvedValue('https://github.com/login/oauth/authorize?client_id=Iv1&state=abc');
+			await withLocation(async (assign) => {
+				render(OrgIntegrations, { orgID: ORG, orgName: 'Acme' });
+				expect(await screen.findByTestId('not-installed-yet')).toBeTruthy();
+				expect(screen.getByRole('button', { name: /Install on GitHub/ })).toBeTruthy();
+				await fireEvent.click(screen.getByRole('button', { name: /Link an existing installation/ }));
+				await waitFor(() => expect(assign).toHaveBeenCalledWith('https://github.com/login/oauth/authorize?client_id=Iv1&state=abc'));
+				expect(linkStartMock).toHaveBeenCalledWith(undefined, ORG);
+				expect(installMock).not.toHaveBeenCalled();
+			});
+		});
+
+		it('offers Link beside Install while bound too, so another installation can be added', async () => {
+			kindsMock.mockResolvedValue([ready]);
+			listMock.mockResolvedValue([row({ kind: 'github', config: {}, secrets_set: [] })]);
+			installationsMock.mockResolvedValue([inst()]);
+			linkStartMock.mockResolvedValue('https://github.com/login/oauth/authorize?state=x');
+			await withLocation(async (assign) => {
+				render(OrgIntegrations, { orgID: ORG, orgName: 'Acme' });
+				await screen.findByRole('list', { name: 'GitHub installations' });
+				expect(screen.getByRole('button', { name: /Install on GitHub/ })).toBeTruthy();
+				await fireEvent.click(screen.getByRole('button', { name: /Link an existing installation/ }));
+				await waitFor(() => expect(assign).toHaveBeenCalledWith('https://github.com/login/oauth/authorize?state=x'));
+				expect(screen.getByTestId('github-uninstall-warning')).toBeTruthy();
+			});
+		});
+
+		it('shows the server text when starting a link is refused', async () => {
+			kindsMock.mockResolvedValue([ready]);
+			linkStartMock.mockRejectedValue(problem(409, 'the GitHub App has no OAuth client configured'));
+			render(OrgIntegrations, { orgID: ORG, orgName: 'Acme' });
+			await fireEvent.click(await screen.findByRole('button', { name: /Link an existing installation/ }));
+			expect((await screen.findByRole('alert')).textContent).toContain('no OAuth client');
+		});
+
+		it.each([
+			['linked', 'status', 'The existing GitHub installation is linked.'],
+			['no_installations', 'alert', 'cannot use any installation of the Huddle App'],
+			['link_declined', 'alert', 'GitHub was not authorized, so nothing was linked']
+		])('says what ?github=%s means', async (code, role, text) => {
+			kindsMock.mockResolvedValue([ready]);
+			expect(GITHUB_INSTALL_MESSAGES[code]).toBeTruthy();
+			await withQuery(code, async () => {
+				render(OrgIntegrations, { orgID: ORG, orgName: 'Acme' });
+				await waitFor(() => expect(screen.getAllByRole(role).map((e) => e.textContent).join(' ')).toContain(text));
+			});
+			expect(linkCandidatesMock).not.toHaveBeenCalled();
+		});
+
+		it('on ?github=choose lists the candidates with account and type, posts the chosen id and refreshes the installation list', async () => {
+			kindsMock.mockResolvedValue([ready]);
+			listMock.mockResolvedValue([row({ kind: 'github', config: {}, secrets_set: [] })]);
+			installationsMock.mockResolvedValue([inst()]);
+			linkCandidatesMock.mockResolvedValue([
+				{ installation_id: 7, account_login: 'acme-inc', account_type: 'Organization' },
+				{ installation_id: 11, account_login: 'andrew', account_type: 'User' }
+			]);
+			linkChooseMock.mockResolvedValue({ installation_id: 11, account_login: 'andrew', account_type: 'User' });
+			await withQuery('choose', async () => {
+				render(OrgIntegrations, { orgID: ORG, orgName: 'Acme' });
+				const form = await screen.findByRole('form', { name: 'Choose a GitHub installation' });
+				expect(screen.getByText(/Choose the one to link/)).toBeTruthy();
+				expect(linkCandidatesMock).toHaveBeenCalledWith(undefined, ORG);
+				const radios = within(form).getAllByRole('radio') as HTMLInputElement[];
+				expect(radios).toHaveLength(2);
+				expect(radios[0].closest('label')!.textContent).toContain('acme-inc');
+				expect(radios[0].closest('label')!.textContent).toContain('Organization, already linked to Acme');
+				expect(radios[1].closest('label')!.textContent).toContain('Personal account');
+				const submit = within(form).getByRole('button', { name: /Link/ }) as HTMLButtonElement;
+				expect(submit.disabled).toBe(true);
+				installationsMock.mockResolvedValue([inst(), inst({ id: '44444444-4444-4444-8444-444444444444', installation_id: 11, account_login: 'andrew', account_type: 'User' })]);
+				await fireEvent.click(radios[1]);
+				await fireEvent.click(submit);
+				await waitFor(() => expect(linkChooseMock).toHaveBeenCalledWith(undefined, ORG, 11));
+				expect(await screen.findByText('The GitHub installation on andrew is linked to Acme.')).toBeTruthy();
+				expect(screen.queryByRole('form', { name: 'Choose a GitHub installation' })).toBeNull();
+				expect(installationsMock).toHaveBeenCalledTimes(2);
+				expect(within(screen.getByRole('list', { name: 'GitHub installations' })).getByText('andrew')).toBeTruthy();
+			});
+		});
+
+		it('on ?github=choose shows the refusal and keeps the list when the choice is refused', async () => {
+			kindsMock.mockResolvedValue([ready]);
+			linkCandidatesMock.mockResolvedValue([
+				{ installation_id: 7, account_login: 'acme-inc', account_type: 'Organization' },
+				{ installation_id: 11, account_login: 'andrew', account_type: 'User' }
+			]);
+			linkChooseMock.mockRejectedValue(problem(409, 'that installation is suspended on GitHub'));
+			await withQuery('choose', async () => {
+				render(OrgIntegrations, { orgID: ORG, orgName: 'Acme' });
+				const form = await screen.findByRole('form', { name: 'Choose a GitHub installation' });
+				await fireEvent.click(within(form).getAllByRole('radio')[0]);
+				await fireEvent.click(within(form).getByRole('button', { name: /Link/ }));
+				expect((await screen.findByRole('alert')).textContent).toContain('suspended on GitHub');
+				expect(linkChooseMock).toHaveBeenCalledWith(undefined, ORG, 7);
+				expect(screen.getByRole('form', { name: 'Choose a GitHub installation' })).toBeTruthy();
+			});
+		});
+
+		it('on ?github=choose says the list expired when no candidates are stored', async () => {
+			kindsMock.mockResolvedValue([ready]);
+			linkCandidatesMock.mockResolvedValue([]);
+			await withQuery('choose', async () => {
+				render(OrgIntegrations, { orgID: ORG, orgName: 'Acme' });
+				expect((await screen.findByRole('alert')).textContent).toContain('has expired or was already used');
+				expect(screen.queryByRole('form', { name: 'Choose a GitHub installation' })).toBeNull();
+			});
+		});
 	});
 
 	it('shows email as set up on its own tab: its status, and no Add, Edit, Enable or Remove (IMM-3005)', async () => {
