@@ -348,7 +348,7 @@ func TestGitHubRepositoryLinksOverPostgres(t *testing.T) {
 	}
 
 	// A suspended installation is refused.
-	if _, err := pool.Exec(ctx, `UPDATE organization_integrations SET config = config || '{"suspended":true}'::jsonb WHERE organization_id = $1`, orgA); err != nil {
+	if _, err := pool.Exec(ctx, `UPDATE organization_github_installations SET suspended = true WHERE organization_id = $1`, orgA); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := cands(projA); status(err) != http.StatusUnprocessableEntity || !strings.Contains(err.Error(), "suspended") {

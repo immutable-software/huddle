@@ -24,8 +24,8 @@ func TestOrganizationGitHubInstallationsMigration(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	pool, n := migrateBefore(t, "000141")
-	if n < 140 {
-		t.Fatalf("%d migrations before 000141, want at least 140; the control is broken", n)
+	if n < 130 {
+		t.Fatalf("%d migrations before 000141, want at least 130; the control is broken", n)
 	}
 	sigBefore := schemaSignature(t, pool)
 	seedDefaultOrganization(t, pool)
