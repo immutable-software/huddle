@@ -140,7 +140,7 @@ type Querier interface {
 	// `installation` webhook (IMM-2982). Both statements match the installation id
 	// as well as the organization, so a late event about an installation the
 	// organization no longer holds changes nothing.
-	// Unbinds the installation: the id, account and suspended flag leave the
+	// Unbinds the installation: the id, account, account type and suspended flag leave the
 	// config, so inbound routing for that installation stops.
 	ClearGitHubInstallation(ctx context.Context, arg ClearGitHubInstallationParams) (int64, error)
 	ClearProjectDefaultImage(ctx context.Context, projectID pgtype.UUID) error

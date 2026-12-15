@@ -4,10 +4,10 @@
 -- organization no longer holds changes nothing.
 
 -- name: ClearGitHubInstallation :execrows
--- Unbinds the installation: the id, account and suspended flag leave the
+-- Unbinds the installation: the id, account, account type and suspended flag leave the
 -- config, so inbound routing for that installation stops.
 UPDATE organization_integrations
-SET config = config - 'installation_id' - 'account_login' - 'suspended',
+SET config = config - 'installation_id' - 'account_login' - 'account_type' - 'suspended',
     updated_by = sqlc.arg(updated_by), updated_at = now()
 WHERE organization_id = sqlc.arg(organization_id) AND kind = 'github'
   AND config->>'installation_id' = sqlc.arg(installation_id)::text;

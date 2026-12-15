@@ -14,7 +14,7 @@ import (
 const clearGitHubInstallation = `-- name: ClearGitHubInstallation :execrows
 
 UPDATE organization_integrations
-SET config = config - 'installation_id' - 'account_login' - 'suspended',
+SET config = config - 'installation_id' - 'account_login' - 'account_type' - 'suspended',
     updated_by = $1, updated_at = now()
 WHERE organization_id = $2 AND kind = 'github'
   AND config->>'installation_id' = $3::text
@@ -30,7 +30,7 @@ type ClearGitHubInstallationParams struct {
 // `installation` webhook (IMM-2982). Both statements match the installation id
 // as well as the organization, so a late event about an installation the
 // organization no longer holds changes nothing.
-// Unbinds the installation: the id, account and suspended flag leave the
+// Unbinds the installation: the id, account, account type and suspended flag leave the
 // config, so inbound routing for that installation stops.
 func (q *Queries) ClearGitHubInstallation(ctx context.Context, arg ClearGitHubInstallationParams) (int64, error) {
 	result, err := q.db.Exec(ctx, clearGitHubInstallation, arg.UpdatedBy, arg.OrganizationID, arg.InstallationID)

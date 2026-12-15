@@ -366,6 +366,20 @@ describe('app-install kinds (IMM-2980)', () => {
 		expect(link.href).toBe('https://github.com/settings/installations/9');
 	});
 
+	it('shows "Not connected" and the Install button for an enabled row with no installation_id, and "Installed" once bound (IMM-3415)', async () => {
+		kindsMock.mockResolvedValue([{ ...github, global: { present: true, valid: true } }]);
+		listMock.mockResolvedValue([row({ kind: 'github', enabled: true, config: { account_type: 'Organization' }, secrets_set: [] })]);
+		const first = render(OrgIntegrations, { orgID: ORG, orgName: 'Acme' });
+		expect(await screen.findByText('Not connected')).toBeTruthy();
+		expect(screen.queryByText('Installed')).toBeNull();
+		expect(screen.getByRole('button', { name: /Install on GitHub/ })).toBeTruthy();
+		first.unmount();
+		listMock.mockResolvedValue([row({ kind: 'github', enabled: true, config: { installation_id: 7, account_login: 'acme-inc' }, secrets_set: [] })]);
+		render(OrgIntegrations, { orgID: ORG, orgName: 'Acme' });
+		expect(await screen.findByText('Installed')).toBeTruthy();
+		expect(screen.queryByText('Not connected')).toBeNull();
+	});
+
 	it('shows the account once bound and no install hint', async () => {
 		kindsMock.mockResolvedValue([{ ...github, global: { present: true, valid: true } }]);
 		listMock.mockResolvedValue([row({ kind: 'github', config: { installation_id: 7, account_login: 'acme-inc' }, secrets_set: [] })]);
