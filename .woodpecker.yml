@@ -1012,10 +1012,11 @@ steps:
         resources:
           requests:
             cpu: "50m"
-            memory: 64Mi
-          limits:
-            cpu: "500m"
             memory: 256Mi
+          limits:
+            cpu: "1"
+            # Building gojq needs more than 256Mi: it was OOM-killed at 256Mi.
+            memory: 1Gi
     environment:
       ARGOCD_PROD_SYNC_TOKEN:
         from_secret: argocd_prod_sync_token
