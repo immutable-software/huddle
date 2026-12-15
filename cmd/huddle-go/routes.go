@@ -1447,6 +1447,22 @@ func registerOrganizationIntegrations(router *server.Router, a *server.Organizat
 			Description: "Deletes the integration, its stored secrets and every project link to it. 404 while it is not installed. Needs OrganizationIntegrations: Delete in the organization (an Organization Admin or Owner). Writes an audit event (kind integration, action delete). Every token (project, organization and install) is refused.",
 			Permission:  organizationIntegrationsDelete,
 		}, func(r *server.Router, op server.Operation) error { return server.Register(r, op, a.Delete) }},
+		{server.Operation{
+			OperationID: "list-github-installations", Method: http.MethodGet, Path: server.OrganizationGitHubInstallationsPath,
+			Summary:     "List the GitHub installations an organization holds",
+			Description: "Every installation of the Huddle GitHub App bound to the organization, oldest first, with its account and whether it is suspended on GitHub. Empty while it holds none. Needs OrganizationIntegrations: Read in the organization (an Organization Admin or Owner). Every token (project, organization and install) is refused.",
+			Permission:  organizationIntegrationsRead,
+		}, func(r *server.Router, op server.Operation) error {
+			return server.Register(r, op, a.ListGitHubInstallations)
+		}},
+		{server.Operation{
+			OperationID: "remove-github-installation", Method: http.MethodDelete, Path: server.OrganizationGitHubInstallationPath,
+			Summary:     "Remove a GitHub installation from an organization",
+			Description: "Unbinds the installation (by the id the list gives) from this organization only: it stays installed on GitHub and in any other organization holding it. 409 naming the count while project links made through it remain; 404 when the organization does not hold it. Needs OrganizationIntegrations: Patch in the organization (an Organization Admin or Owner). Writes an audit event (kind integration, action delete). Every token (project, organization and install) is refused.",
+			Permission:  organizationIntegrationsPatch,
+		}, func(r *server.Router, op server.Operation) error {
+			return server.Register(r, op, a.RemoveGitHubInstallation)
+		}},
 	} {
 		x.op.Tags = []string{"organization-integrations"}
 		if err := x.h(router, x.op); err != nil {

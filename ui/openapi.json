@@ -6569,6 +6569,67 @@
         ],
         "type": "object"
       },
+      "OrgGitHubInstallation": {
+        "additionalProperties": false,
+        "properties": {
+          "account_login": {
+            "description": "The GitHub account the App is installed on.",
+            "type": "string"
+          },
+          "account_type": {
+            "description": "User or Organization; empty when GitHub did not say.",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "created_by": {
+            "type": "string"
+          },
+          "id": {
+            "description": "The binding's id in Huddle, the one DELETE takes.",
+            "type": "string"
+          },
+          "installation_id": {
+            "description": "GitHub's installation id.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "suspended": {
+            "description": "True while the installation is suspended on GitHub.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "installation_id",
+          "account_login",
+          "account_type",
+          "suspended",
+          "created_by",
+          "created_at"
+        ],
+        "type": "object"
+      },
+      "OrgGitHubInstallationsOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "installations": {
+            "items": {
+              "$ref": "#/components/schemas/OrgGitHubInstallation"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "installations"
+        ],
+        "type": "object"
+      },
       "Organization": {
         "additionalProperties": false,
         "properties": {
@@ -19543,6 +19604,97 @@
           }
         },
         "summary": "Start installing the Huddle GitHub App for an organization",
+        "tags": [
+          "organization-integrations"
+        ]
+      }
+    },
+    "/api/v1/orgs/{orgID}/integrations/github/installations": {
+      "get": {
+        "description": "Every installation of the Huddle GitHub App bound to the organization, oldest first, with its account and whether it is suspended on GitHub. Empty while it holds none. Needs OrganizationIntegrations: Read in the organization (an Organization Admin or Owner). Every token (project, organization and install) is refused.",
+        "operationId": "list-github-installations",
+        "parameters": [
+          {
+            "description": "The organization's id or its slug.",
+            "in": "path",
+            "name": "orgID",
+            "required": true,
+            "schema": {
+              "description": "The organization's id or its slug.",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrgGitHubInstallationsOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List the GitHub installations an organization holds",
+        "tags": [
+          "organization-integrations"
+        ]
+      }
+    },
+    "/api/v1/orgs/{orgID}/integrations/github/installations/{installationID}": {
+      "delete": {
+        "description": "Unbinds the installation (by the id the list gives) from this organization only: it stays installed on GitHub and in any other organization holding it. 409 naming the count while project links made through it remain; 404 when the organization does not hold it. Needs OrganizationIntegrations: Patch in the organization (an Organization Admin or Owner). Writes an audit event (kind integration, action delete). Every token (project, organization and install) is refused.",
+        "operationId": "remove-github-installation",
+        "parameters": [
+          {
+            "description": "The organization's id or its slug.",
+            "in": "path",
+            "name": "orgID",
+            "required": true,
+            "schema": {
+              "description": "The organization's id or its slug.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The binding's id (the id the list gives), not GitHub's installation id.",
+            "in": "path",
+            "name": "installationID",
+            "required": true,
+            "schema": {
+              "description": "The binding's id (the id the list gives), not GitHub's installation id.",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Remove a GitHub installation from an organization",
         "tags": [
           "organization-integrations"
         ]

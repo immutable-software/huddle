@@ -11,6 +11,19 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const countGitHubInstallationLinks = `-- name: CountGitHubInstallationLinks :one
+SELECT count(*) FROM project_integration_links WHERE github_installation = $1
+`
+
+// The project links made through the installation row (IMM-3418): removing it
+// is refused while any remain.
+func (q *Queries) CountGitHubInstallationLinks(ctx context.Context, githubInstallation pgtype.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countGitHubInstallationLinks, githubInstallation)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const deleteGitHubInstallation = `-- name: DeleteGitHubInstallation :execrows
 DELETE FROM organization_github_installations
 WHERE organization_id = $1 AND installation_id = $2
@@ -25,6 +38,26 @@ type DeleteGitHubInstallationParams struct {
 // and with it the repository links made through it (ON DELETE CASCADE).
 func (q *Queries) DeleteGitHubInstallation(ctx context.Context, arg DeleteGitHubInstallationParams) (int64, error) {
 	result, err := q.db.Exec(ctx, deleteGitHubInstallation, arg.OrganizationID, arg.InstallationID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteOrganizationGitHubInstallation = `-- name: DeleteOrganizationGitHubInstallation :execrows
+DELETE FROM organization_github_installations
+WHERE organization_id = $1 AND id = $2
+`
+
+type DeleteOrganizationGitHubInstallationParams struct {
+	OrganizationID pgtype.UUID
+	ID             pgtype.UUID
+}
+
+// The organization removes one of its installations in Huddle (IMM-3418). The
+// installation stays on GitHub and in any other organization holding it.
+func (q *Queries) DeleteOrganizationGitHubInstallation(ctx context.Context, arg DeleteOrganizationGitHubInstallationParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteOrganizationGitHubInstallation, arg.OrganizationID, arg.ID)
 	if err != nil {
 		return 0, err
 	}
@@ -108,6 +141,38 @@ func (q *Queries) ListOrganizationGitHubInstallations(ctx context.Context, organ
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockOrganizationGitHubInstallation = `-- name: LockOrganizationGitHubInstallation :one
+SELECT id, organization_id, installation_id, account_login, account_type, suspended, created_by, created_at
+FROM organization_github_installations
+WHERE organization_id = $1 AND id = $2
+FOR UPDATE
+`
+
+type LockOrganizationGitHubInstallationParams struct {
+	OrganizationID pgtype.UUID
+	ID             pgtype.UUID
+}
+
+// One of the organization's installations, by its row id, locked against a
+// concurrent link (a link insert takes a key-share lock on the row through
+// project_integration_links.github_installation) until the transaction ends,
+// so the count of links that use it holds while it is removed (IMM-3418).
+func (q *Queries) LockOrganizationGitHubInstallation(ctx context.Context, arg LockOrganizationGitHubInstallationParams) (OrganizationGithubInstallation, error) {
+	row := q.db.QueryRow(ctx, lockOrganizationGitHubInstallation, arg.OrganizationID, arg.ID)
+	var i OrganizationGithubInstallation
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.InstallationID,
+		&i.AccountLogin,
+		&i.AccountType,
+		&i.Suspended,
+		&i.CreatedBy,
+		&i.CreatedAt,
+	)
+	return i, err
 }
 
 const setGitHubInstallationSuspended = `-- name: SetGitHubInstallationSuspended :execrows

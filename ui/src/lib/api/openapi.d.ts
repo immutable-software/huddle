@@ -1774,6 +1774,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/orgs/{orgID}/integrations/github/installations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the GitHub installations an organization holds
+         * @description Every installation of the Huddle GitHub App bound to the organization, oldest first, with its account and whether it is suspended on GitHub. Empty while it holds none. Needs OrganizationIntegrations: Read in the organization (an Organization Admin or Owner). Every token (project, organization and install) is refused.
+         */
+        get: operations["list-github-installations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orgs/{orgID}/integrations/github/installations/{installationID}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove a GitHub installation from an organization
+         * @description Unbinds the installation (by the id the list gives) from this organization only: it stays installed on GitHub and in any other organization holding it. 409 naming the count while project links made through it remain; 404 when the organization does not hold it. Needs OrganizationIntegrations: Patch in the organization (an Organization Admin or Owner). Writes an audit event (kind integration, action delete). Every token (project, organization and install) is refused.
+         */
+        delete: operations["remove-github-installation"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/orgs/{orgID}/integrations/kinds": {
         parameters: {
             query?: never;
@@ -8684,6 +8724,27 @@ export interface components {
              */
             source: "detected" | "error" | "static" | "none";
         };
+        OrgGitHubInstallation: {
+            /** @description The GitHub account the App is installed on. */
+            account_login: string;
+            /** @description User or Organization; empty when GitHub did not say. */
+            account_type: string;
+            /** Format: date-time */
+            created_at: string;
+            created_by: string;
+            /** @description The binding's id in Huddle, the one DELETE takes. */
+            id: string;
+            /**
+             * Format: int64
+             * @description GitHub's installation id.
+             */
+            installation_id: number;
+            /** @description True while the installation is suspended on GitHub. */
+            suspended: boolean;
+        };
+        OrgGitHubInstallationsOutputBody: {
+            installations: components["schemas"]["OrgGitHubInstallation"][] | null;
+        };
         Organization: {
             /** Format: date-time */
             created_at: string;
@@ -15495,6 +15556,70 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["GitHubInstallOutputBody"];
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-github-installations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The organization's id or its slug. */
+                orgID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrgGitHubInstallationsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "remove-github-installation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The organization's id or its slug. */
+                orgID: string;
+                /** @description The binding's id (the id the list gives), not GitHub's installation id. */
+                installationID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {

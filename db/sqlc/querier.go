@@ -204,6 +204,9 @@ type Querier interface {
 	// pins both plans.
 	CountActivityByStatus(ctx context.Context, arg CountActivityByStatusParams) ([]CountActivityByStatusRow, error)
 	CountClaudeSubscriptions(ctx context.Context, ownerUserID string) (int64, error)
+	// The project links made through the installation row (IMM-3418): removing it
+	// is refused while any remain.
+	CountGitHubInstallationLinks(ctx context.Context, githubInstallation pgtype.UUID) (int64, error)
 	// Links of the organization that hold this repository id under another name
 	// than new_name: after a rename these are the ones that were skipped (the new
 	// name was taken in the project, or the owner is none of the organization's
@@ -372,6 +375,9 @@ type Querier interface {
 	// Every role binding made in an organization's domain (org: and its id),
 	// removed in the same transaction as the organization (IMM-2184).
 	DeleteOrganizationBindings(ctx context.Context, domain string) (int64, error)
+	// The organization removes one of its installations in Huddle (IMM-3418). The
+	// installation stays on GitHub and in any other organization holding it.
+	DeleteOrganizationGitHubInstallation(ctx context.Context, arg DeleteOrganizationGitHubInstallationParams) (int64, error)
 	// The organization removed its GitHub integration: every installation it
 	// held goes with the row, as the installation in the row's config once did.
 	DeleteOrganizationGitHubInstallations(ctx context.Context, organizationID pgtype.UUID) error
@@ -1681,6 +1687,11 @@ type Querier interface {
 	// registrations of one name run one after the other. No rows: no such
 	// organization.
 	LockOrganizationForMCPServers(ctx context.Context, id pgtype.UUID) (pgtype.UUID, error)
+	// One of the organization's installations, by its row id, locked against a
+	// concurrent link (a link insert takes a key-share lock on the row through
+	// project_integration_links.github_installation) until the transaction ends,
+	// so the count of links that use it holds while it is removed (IMM-3418).
+	LockOrganizationGitHubInstallation(ctx context.Context, arg LockOrganizationGitHubInstallationParams) (OrganizationGithubInstallation, error)
 	LockPersonalMCPServer(ctx context.Context, arg LockPersonalMCPServerParams) (ProjectMcpServer, error)
 	// Reads the personal organization of owner and locks its row until the
 	// transaction ends, so two callers deciding whether to recreate General
