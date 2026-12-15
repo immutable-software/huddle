@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { Editor } from '@tiptap/core';
+	import { Editor, Extension } from '@tiptap/core';
+	import { Plugin, TextSelection } from '@tiptap/pm/state';
 	import type { Node as PMNode } from '@tiptap/pm/model';
 	import type { EditorState } from '@tiptap/pm/state';
 	import { closeHistory } from '@tiptap/pm/history';
@@ -167,6 +168,48 @@
 		return a;
 	}
 
+	// In this composer Enter sends, so a person builds a list with Shift+Enter and types each marker themselves ("2. Anyone").
+	// A marker typed at the very start of a list item is absorbed: the list numbers itself, so the typed number is dropped.
+	// A marker of the other kind (a "- " in an ordered list) is absorbed the same way: the item keeps its list's kind.
+	// A marker right after a newline inside an item (Shift+Enter, then "2. ") splits the item there. Plain Shift+Enter stays a newline in the item (IMM-2951).
+	// Anywhere else (mid-text, a non-empty item) the same characters stay literal text (IMM-3412).
+	const TypedListMarker = Extension.create({
+		name: 'typedListMarker',
+		priority: 1000,
+		addProseMirrorPlugins() {
+			return [
+				new Plugin({
+					props: {
+						handleTextInput(view, from, to, text) {
+							if (text !== ' ' || from !== to) return false;
+							const rpos = view.state.doc.resolve(from);
+							const para = rpos.parent;
+							if (para.type.name !== 'paragraph' || rpos.depth < 2) return false;
+							const item = rpos.node(rpos.depth - 1);
+							if (item.type.name !== 'listItem') return false;
+							// A line is a run of text after the item's start or after a newline (Shift+Enter writes `\n` in the text).
+							const before = para.textBetween(0, rpos.parentOffset, undefined, '\n');
+							const nl = before.lastIndexOf('\n');
+							const line = before.slice(nl + 1);
+							if (!/^(\d+[.)]|[-*+])$/.test(line)) return false;
+							if (nl < 0) {
+								// The marker is all the item holds, and the caret sits after it: absorb it.
+								if (item.firstChild !== para || para.textContent !== line) return false;
+								view.dispatch(view.state.tr.delete(from - line.length, from));
+								return true;
+							}
+							// A marker after a newline starts the next item: drop the newline and the marker, split the item there.
+							const at = from - line.length - 1;
+							const tr = view.state.tr.delete(at, from).split(at, 2);
+							view.dispatch(tr.setSelection(TextSelection.near(tr.doc.resolve(at + 4))).scrollIntoView());
+							return true;
+						}
+					}
+				})
+			];
+		}
+	});
+
 	onMount(() => {
 		const ed = new Editor({
 			element: host,
@@ -176,6 +219,7 @@
 			extensions: [
 				StarterKit.configure({ paragraph: false, bold: false, italic: false, strike: false, code: false, underline: false, dropcursor: false, gapcursor: false, link: false }),
 				NewlineParagraph,
+				TypedListMarker,
 				FlankedBold,
 				FlankedItalic,
 				PlainStrike,
@@ -347,6 +391,11 @@
 	.editor :global(ol) {
 		margin: 0 0 0.4rem;
 		padding-left: 1.5rem;
+		list-style-position: outside;
+	}
+	.editor :global(li) {
+		margin: 0;
+		padding: 0;
 	}
 	.editor :global(li > p) {
 		margin: 0;
