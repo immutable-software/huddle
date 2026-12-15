@@ -36,6 +36,9 @@ export type InstallIntegration = components['schemas']['InstallIntegration'];
 export type InstallIntegrationStatus = components['schemas']['InstallIntegrationStatus'];
 export type SetInstallIntegrationInput = Omit<components['schemas']['SetInstallIntegrationInputBody'], '$schema'>;
 export type GitHubManifestForm = Omit<components['schemas']['GitHubManifestOutputBody'], '$schema'>;
+export type LinearTeam = components['schemas']['LinearTeam'];
+export type LinearOrgProject = components['schemas']['LinearOrgProject'];
+export type LinearBulkLinkResult = components['schemas']['LinearBulkLinkResult'];
 export type ProjectVolumeClass = components['schemas']['ProjectVolumeClass'];
 export type ProjectIntegrations = {
 	links: ProjectIntegrationLink[];
@@ -48,6 +51,8 @@ export const ORG_INTEGRATIONS_PATH = '/api/v1/orgs/{orgID}/integrations' satisfi
 export const ORG_INTEGRATION_PATH = '/api/v1/orgs/{orgID}/integrations/{kind}' satisfies keyof paths;
 export const GITHUB_INSTALL_PATH = '/api/v1/orgs/{orgID}/integrations/github/install' satisfies keyof paths;
 export const LINEAR_INSTALL_PATH = '/api/v1/orgs/{orgID}/integrations/linear/install' satisfies keyof paths;
+export const LINEAR_TEAMS_PATH = '/api/v1/orgs/{orgID}/integrations/linear/teams' satisfies keyof paths;
+export const LINEAR_PROJECTS_PATH = '/api/v1/orgs/{orgID}/integrations/linear/projects' satisfies keyof paths;
 export const INSTALL_INTEGRATIONS_PATH = '/api/v1/admin/integrations' satisfies keyof paths;
 export const INSTALL_INTEGRATION_PATH = '/api/v1/admin/integrations/{kind}' satisfies keyof paths;
 export const GITHUB_MANIFEST_PATH = '/api/v1/admin/integrations/github/manifest' satisfies keyof paths;
@@ -112,6 +117,27 @@ export const LINEAR_INSTALL_MESSAGES: Record<string, { ok: boolean; text: string
 	workspace_invalid: { ok: false, text: 'Linear did not send a usable workspace. Start again from here.' },
 	workspace_claimed: { ok: false, text: 'That Linear workspace is already connected to another organization.' }
 };
+
+/** GET .../integrations/linear/teams (OrganizationIntegrations: Read). 404 not installed, 422 turned off / not connected / needs_reconnect, 502 Linear unreachable. */
+export async function listLinearTeams(client: ApiClient = createApiClient(), orgID: string): Promise<{ teams: LinearTeam[]; truncated: boolean }> {
+	const { data, error, response } = await client.GET(LINEAR_TEAMS_PATH, { params: { path: { orgID } } });
+	if (!response.ok || !data) throw fail(`GET ${org(orgID)}/linear/teams`, response, error);
+	return { teams: data.teams ?? [], truncated: data.truncated };
+}
+
+/** GET .../integrations/linear/projects: every project of the organization with its team links, a suggested team and can_link. */
+export async function listLinearProjects(client: ApiClient = createApiClient(), orgID: string): Promise<LinearOrgProject[]> {
+	const { data, error, response } = await client.GET(LINEAR_PROJECTS_PATH, { params: { path: { orgID } } });
+	if (!response.ok || !data) throw fail(`GET ${org(orgID)}/linear/projects`, response, error);
+	return data.projects ?? [];
+}
+
+/** PUT .../integrations/linear/projects: `{projectID: [teamID...]}`; links are only added. One result per project. */
+export async function linkLinearProjects(client: ApiClient = createApiClient(), orgID: string, body: Record<string, string[]>): Promise<LinearBulkLinkResult[]> {
+	const { data, error, response } = await client.PUT(LINEAR_PROJECTS_PATH, { params: { path: { orgID } }, body });
+	if (!response.ok || !data) throw fail(`PUT ${org(orgID)}/linear/projects`, response, error);
+	return data.results ?? [];
+}
 
 /** The stages a Linear workflow state name can be mapped to. */
 export const LINEAR_STAGES = ['todo', 'in_progress', 'blocked', 'in_review', 'done', 'canceled'] as const;
