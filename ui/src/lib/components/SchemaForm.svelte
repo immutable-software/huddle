@@ -1,5 +1,8 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
+	import SettingsForm from './settings/SettingsForm.svelte';
+	import SettingsField from './settings/SettingsField.svelte';
+	import SettingsAction from './settings/SettingsAction.svelte';
 	import OptionSelect from '$lib/components/OptionSelect.svelte';
 	import type { OptionItem, OptionLoader } from '$lib/api/integrations';
 	import {
@@ -191,52 +194,65 @@
 	{/if}
 {/snippet}
 
-<form class="schema-form" onsubmit={submit} aria-label={label}>
+<SettingsForm {label} onsubmit={submit} {busy} {submitLabel} {oncancel} error={problem}>
 	{#each fields as f (f.name)}
-		<div class="field">
-			{#if f.serverSet}
+		{@const fid = `${idPrefix}-${f.name}`}
+		{@const note = f.description && f.kind !== 'object' ? f.description : undefined}
+		{#if f.serverSet}
+			<div class="field">
 				<span class="label">{f.label}</span>
 				<p class="readonly">
 					{#if config[f.name] !== undefined && config[f.name] !== null && config[f.name] !== ''}<code>{String(config[f.name])}</code>{:else}Set by Huddle when the account is connected.{/if}
 				</p>
-			{:else if f.secret}
-				<label for="{idPrefix}-{f.name}">{f.label}</label>
-				<input
-					id="{idPrefix}-{f.name}"
-					type="password"
-					autocomplete="new-password"
-					bind:value={secrets[f.name]}
-					placeholder={isSet(f.name) ? 'Stored. Leave empty to keep it.' : ''}
-					required={f.required && !isSet(f.name)}
-					maxlength={f.maxLength}
-				/>
-				{#if isSet(f.name)}<p class="field-note">A value is stored and is never shown.</p>{/if}
-			{:else if f.kind === 'boolean'}
-				<label class="check" for="{idPrefix}-{f.name}">
-					<input id="{idPrefix}-{f.name}" type="checkbox" checked={values[f.name] === true} onchange={(e) => (values[f.name] = e.currentTarget.checked)} />
+			</div>
+		{:else if f.secret}
+			<SettingsField id={fid} label={f.label} help={isSet(f.name) ? `A value is stored and is never shown.${note ? ` ${note}` : ''}` : note}>
+				{#snippet children(describedby)}
+					<input
+						id={fid}
+						type="password"
+						autocomplete="new-password"
+						bind:value={secrets[f.name]}
+						placeholder={isSet(f.name) ? 'Stored. Leave empty to keep it.' : ''}
+						required={f.required && !isSet(f.name)}
+						maxlength={f.maxLength}
+						aria-describedby={describedby}
+					/>
+				{/snippet}
+			</SettingsField>
+		{:else if f.kind === 'boolean'}
+			<div class="field">
+				<label class="settings-check" for={fid}>
+					<input id={fid} type="checkbox" checked={values[f.name] === true} onchange={(e) => (values[f.name] = e.currentTarget.checked)} aria-describedby={note ? `${fid}-note` : undefined} />
 					<span>{f.label}</span>
 				</label>
-			{:else if f.kind === 'select'}
-				<label for="{idPrefix}-{f.name}">{f.label}</label>
-				<select id="{idPrefix}-{f.name}" value={String(values[f.name] ?? '')} onchange={(e) => (values[f.name] = e.currentTarget.value)} required={f.required}>
-					{#if !f.required}<option value="">Not set</option>{/if}
-					{#each f.options as o (o)}<option value={o}>{o}</option>{/each}
-				</select>
-			{:else if f.kind === 'object'}
-				{@render node(f, f.name)}
-			{:else if f.kind === 'rows'}
-				<fieldset class="rows" aria-describedby={f.description ? `${idPrefix}-${f.name}-note` : undefined}>
+				{#if note}<p class="field-note" id="{fid}-note">{note}</p>{/if}
+			</div>
+		{:else if f.kind === 'select'}
+			<SettingsField id={fid} label={f.label} help={note}>
+				{#snippet children(describedby)}
+					<select id={fid} value={String(values[f.name] ?? '')} onchange={(e) => (values[f.name] = e.currentTarget.value)} required={f.required} aria-describedby={describedby}>
+						{#if !f.required}<option value="">Not set</option>{/if}
+						{#each f.options as o (o)}<option value={o}>{o}</option>{/each}
+					</select>
+				{/snippet}
+			</SettingsField>
+		{:else if f.kind === 'object'}
+			<div class="field">{@render node(f, f.name)}</div>
+		{:else if f.kind === 'rows'}
+			<div class="field">
+				<fieldset class="rows" aria-describedby={f.description ? `${fid}-note` : undefined}>
 					<legend>{f.label}</legend>
 					{#if asJson[f.name]}
-						<label class="sub" for="{idPrefix}-{f.name}-json">{f.label} (JSON)</label>
+						<label class="sub" for="{fid}-json">{f.label} (JSON)</label>
 						<textarea
-							id="{idPrefix}-{f.name}-json"
+							id="{fid}-json"
 							rows="8"
 							autocomplete="off"
 							spellcheck="false"
 							bind:value={values[f.name] as string}
 							aria-invalid={jsonProblem(f) ? true : undefined}
-							aria-describedby="{idPrefix}-{f.name}-err"
+							aria-describedby="{fid}-err"
 						></textarea>
 					{:else}
 						{#each drafts[f.name] ?? [] as row, i (i)}
@@ -245,7 +261,7 @@
 									{@const iid = `${idPrefix}-${f.name}-${i}-${it.name}`}
 									<div class="cell">
 										{#if it.kind === 'boolean'}
-											<label class="check" for={iid}>
+											<label class="settings-check" for={iid}>
 												<input id={iid} type="checkbox" checked={row[it.name] === true} onchange={(e) => (row[it.name] = e.currentTarget.checked)} />
 												<span>{it.label}</span>
 											</label>
@@ -277,75 +293,71 @@
 										{/if}
 									</div>
 								{/each}
-								<button type="button" class="button" onclick={() => drafts[f.name].splice(i, 1)}>Remove<span class="sr-only"> {f.label} row {i + 1}</span></button>
+								<div class="row-actions">
+									<SettingsAction variant="danger" glyph="remove" label="Remove" ariaLabel="Remove {f.label} row {i + 1}" onclick={() => drafts[f.name].splice(i, 1)} />
+								</div>
 							</div>
 						{:else}
 							<p class="field-note">No rows yet.</p>
 						{/each}
 						<div>
-							<button type="button" class="button" onclick={() => (drafts[f.name] = [...(drafts[f.name] ?? []), emptyDraft(f.items ?? [])])}>Add row<span class="sr-only"> to {f.label}</span></button>
+							<SettingsAction glyph="add" label="Add row" ariaLabel="Add row to {f.label}" onclick={() => (drafts[f.name] = [...(drafts[f.name] ?? []), emptyDraft(f.items ?? [])])} />
 						</div>
 					{/if}
 					<div>
-						<button type="button" class="button" aria-pressed={asJson[f.name] === true} onclick={() => toggleJson(f)}>
-							{asJson[f.name] ? 'Back to rows' : 'View as JSON'}<span class="sr-only"> for {f.label}</span>
-						</button>
+						<SettingsAction
+							glyph="json"
+							label={asJson[f.name] ? 'Back to rows' : 'View as JSON'}
+							ariaLabel="{asJson[f.name] ? 'Back to rows' : 'View as JSON'} for {f.label}"
+							pressed={asJson[f.name] === true}
+							onclick={() => toggleJson(f)}
+						/>
 					</div>
 				</fieldset>
-			{:else if f.kind === 'json'}
-				<label for="{idPrefix}-{f.name}">{f.label} (JSON)</label>
-				<textarea id="{idPrefix}-{f.name}" rows="4" autocomplete="off" bind:value={values[f.name] as string} required={f.required}></textarea>
-			{:else if f.optionSource}
-				<label for="{idPrefix}-{f.name}">{f.label}</label>
-				<OptionSelect
-					id="{idPrefix}-{f.name}"
-					value={String(values[f.name] ?? '')}
-					load={loaderFor(f)}
-					required={f.required}
-					placeholder={f.examples[0] ?? ''}
-					invalid={!!fieldProblem(f)}
-					describedby="{idPrefix}-{f.name}-err"
-					onchange={(v) => (values[f.name] = v)}
-				/>
-			{:else}
-				<label for="{idPrefix}-{f.name}">{f.label}</label>
-				<input
-					id="{idPrefix}-{f.name}"
-					type={f.kind === 'text' ? 'text' : 'number'}
-					step={f.kind === 'integer' ? '1' : 'any'}
-					autocomplete="off"
-					value={String(values[f.name] ?? '')}
-					oninput={(e) => (values[f.name] = e.currentTarget.value)}
-					placeholder={f.examples[0] ?? ''}
-					aria-invalid={fieldProblem(f) ? true : undefined}
-					aria-describedby="{idPrefix}-{f.name}-err"
-					required={f.required}
-					maxlength={f.maxLength}
-					min={f.minimum}
-					max={f.maximum}
-				/>
-			{/if}
-			{#if f.description && f.kind !== 'object'}<p class="field-note" id="{idPrefix}-{f.name}-note">{f.description}</p>{/if}
-			<p class="field-error" id="{idPrefix}-{f.name}-err" role={toggleProblem[f.name] || jsonProblem(f) ? 'alert' : undefined}>{fieldProblem(f) ?? ''}</p>
-		</div>
+				{#if note}<p class="field-note" id="{fid}-note">{note}</p>{/if}
+				<p class="field-error" id="{fid}-err" role={toggleProblem[f.name] || jsonProblem(f) ? 'alert' : undefined}>{fieldProblem(f) ?? ''}</p>
+			</div>
+		{:else}
+			<SettingsField id={fid} label={f.kind === 'json' ? `${f.label} (JSON)` : f.label} help={note} error={fieldProblem(f)} announce={false}>
+				{#snippet children(describedby)}
+					{#if f.kind === 'json'}
+						<textarea id={fid} rows="4" autocomplete="off" bind:value={values[f.name] as string} required={f.required} aria-describedby={describedby}></textarea>
+					{:else if f.optionSource}
+						<OptionSelect
+							id={fid}
+							value={String(values[f.name] ?? '')}
+							load={loaderFor(f)}
+							required={f.required}
+							placeholder={f.examples[0] ?? ''}
+							invalid={!!fieldProblem(f)}
+							describedby={describedby}
+							onchange={(v) => (values[f.name] = v)}
+						/>
+					{:else}
+						<input
+							id={fid}
+							type={f.kind === 'text' ? 'text' : 'number'}
+							step={f.kind === 'integer' ? '1' : 'any'}
+							autocomplete="off"
+							value={String(values[f.name] ?? '')}
+							oninput={(e) => (values[f.name] = e.currentTarget.value)}
+							placeholder={f.examples[0] ?? ''}
+							aria-invalid={fieldProblem(f) ? true : undefined}
+							aria-describedby={describedby}
+							required={f.required}
+							maxlength={f.maxLength}
+							min={f.minimum}
+							max={f.maximum}
+						/>
+					{/if}
+				{/snippet}
+			</SettingsField>
+		{/if}
 	{/each}
-	{#if problem}<p class="error" role="alert">{problem}</p>{/if}
 	{@render children?.()}
-	<div class="form-actions">
-		<button type="submit" class="button primary" disabled={busy}>{busy ? 'Saving…' : submitLabel}</button>
-		{#if oncancel}<button type="button" class="button" disabled={busy} onclick={oncancel}>Cancel</button>{/if}
-	</div>
-</form>
+</SettingsForm>
 
 <style>
-	.schema-form {
-		display: grid;
-		gap: var(--space-m, 1rem);
-		max-width: 30rem;
-		min-width: 0;
-		margin-top: var(--space-s, 0.5rem);
-	}
-
 	.field {
 		display: grid;
 		gap: var(--space-xs, 0.25rem);
@@ -355,19 +367,6 @@
 	.field label,
 	.field .label {
 		font-weight: var(--font-semibold);
-	}
-
-	.check {
-		display: flex;
-		align-items: center;
-		gap: var(--space-s, 0.5rem);
-		min-height: 44px;
-	}
-
-	.check input {
-		width: 1.25rem;
-		height: 1.25rem;
-		flex: none;
 	}
 
 	.field-note,
@@ -421,22 +420,8 @@
 		font-size: 0.9rem;
 	}
 
-	.error {
-		margin: 0;
-		color: var(--tone-red);
-	}
-
-	.form-actions {
+	.row-actions {
 		display: flex;
-		align-items: center;
-		flex-wrap: wrap;
-		gap: var(--space-s, 0.5rem);
-	}
-
-	.schema-form :global(.button) {
-		min-height: var(--control-h);
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
+		justify-content: flex-start;
 	}
 </style>

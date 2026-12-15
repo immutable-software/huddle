@@ -1,6 +1,9 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
+	import SettingsTable from './settings/SettingsTable.svelte';
+	import SettingsField from './settings/SettingsField.svelte';
+	import SettingsAction from './settings/SettingsAction.svelte';
 	import SchemaForm from '$lib/components/SchemaForm.svelte';
 	import VolumesSettings from '$lib/components/VolumesSettings.svelte';
 	import {
@@ -151,19 +154,21 @@
 		one. The deployment's environment only supplies the first value; after that what is stored here is used.
 	</p>
 
-	{#if actionError}<p class="error" role="alert">{actionError}</p>{/if}
 	{#if notice}<p class="notice" role="status">{notice}</p>{/if}
 
 	{#if loading}
 		<p role="status">Loading integrations…</p>
-	{:else if loadError}
-		<p class="error" role="alert">{loadError}</p>
-	{:else if kinds.length === 0}
-		<p class="empty">No integration on this server needs install-level settings.</p>
 	{:else}
-		<ul class="list" aria-label="Integrations">
-			{#each kinds as kind (kind.kind)}
-				<li class="row" data-kind={kind.kind}>
+		<SettingsTable
+			label="Integrations"
+			items={kinds}
+			key={(k) => k.kind}
+			error={loadError}
+			{actionError}
+			empty="No integration on this server needs install-level settings."
+		>
+			{#snippet row(kind)}
+				<div class="kind-body" data-kind={kind.kind}>
 					<div class="row-head">
 						<strong class="name">{kind.name}</strong>
 						<span class="chip" class:chip-off={kind.status.state === 'not_configured'} class:chip-bad={kind.status.state === 'invalid'} data-testid="state-{kind.kind}">
@@ -188,7 +193,7 @@
 					{#if kind.kind === 'volumes'}
 						<p class="meta" data-testid="volumes-summary">{volumesSummary(kind)}</p>
 					{:else}
-					<ul class="meta fields" aria-label="{kind.name} settings">
+						<ul class="meta fields" aria-label="{kind.name} settings">
 							{#each fieldsOf(kind.schema) as f (f.name)}
 								<li>
 									{f.label}:
@@ -206,53 +211,65 @@
 					{#if kind.docs_url}<p class="meta"><a href={kind.docs_url} rel="noreferrer noopener" target="_blank">Documentation</a></p>{/if}
 
 					{#if kind.can_create_app}
-							<div class="create-app">
-								<label for="gh-app-owner">GitHub organization that should own the App (optional)</label>
-								<input id="gh-app-owner" type="text" autocomplete="off" maxlength="39" placeholder="Your own account" bind:value={appOwner} />
-								<p class="meta">
-									Opens GitHub with the App already filled in from this deployment's address. Confirm there and you are brought
-									back with everything stored.{kind.status.state === 'configured' ? ' This replaces the current App.' : ''}
-								</p>
-								<button type="button" class="button primary" disabled={busy} onclick={() => (kind.status.state === 'configured' ? (confirmReplace = kind) : createGitHubApp())}>Create GitHub App</button>
-							</div>
-						{/if}
-						<div class="row-actions">
-							<button type="button" class="button" disabled={busy} onclick={() => ((editing = kind.kind), (actionError = notice = null))}>
-								{kind.status.state === 'not_configured' ? 'Set up' : 'Edit'}<span class="sr-only"> {kind.name}</span>
-							</button>
-							{#if kind.status.state !== 'not_configured' && kind.updated_at}
-								<button type="button" class="button danger" disabled={busy} onclick={() => ((confirmRemove = kind.kind), (actionError = notice = null))}>
-									Remove<span class="sr-only"> {kind.name}</span>
-								</button>
-							{/if}
+						<div class="create-app">
+							<SettingsField
+								id="gh-app-owner"
+								label="GitHub organization that should own the App (optional)"
+								help="Opens GitHub with the App already filled in from this deployment's address. Confirm there and you are brought back with everything stored.{kind.status.state === 'configured' ? ' This replaces the current App.' : ''}"
+							>
+								{#snippet children(describedby)}
+									<input id="gh-app-owner" type="text" autocomplete="off" maxlength="39" placeholder="Your own account" aria-describedby={describedby} bind:value={appOwner} />
+								{/snippet}
+							</SettingsField>
+							<div><SettingsAction variant="primary" glyph="add" label="Create GitHub App" disabled={busy} onclick={() => (kind.status.state === 'configured' ? (confirmReplace = kind) : createGitHubApp())} /></div>
 						</div>
-						{#if editing === kind.kind && kind.kind === 'volumes'}
-							<VolumesSettings
-								config={kind.config ?? {}}
-								idPrefix="install-volumes"
-								{busy}
-								onsave={(form) => save(kind, form)}
-								optionLoader={loadOptions}
-								serverError={actionError}
-								oncancel={() => (editing = null)}
-							/>
-						{:else if editing === kind.kind}
-							<SchemaForm
-								schema={kind.schema}
-								config={kind.config ?? {}}
-								secretsSet={kind.secrets_set ?? []}
-								idPrefix="install-{kind.kind}"
-								label="Edit {kind.name}"
-								{busy}
-								onsave={(form) => save(kind, form)}
-								optionLoader={loadOptions}
-								serverError={actionError}
-								oncancel={() => (editing = null)}
-							/>
 					{/if}
-				</li>
-			{/each}
-		</ul>
+					{#if editing === kind.kind && kind.kind === 'volumes'}
+						<VolumesSettings
+							config={kind.config ?? {}}
+							idPrefix="install-volumes"
+							{busy}
+							onsave={(form) => save(kind, form)}
+							optionLoader={loadOptions}
+							serverError={actionError}
+							oncancel={() => (editing = null)}
+						/>
+					{:else if editing === kind.kind}
+						<SchemaForm
+							schema={kind.schema}
+							config={kind.config ?? {}}
+							secretsSet={kind.secrets_set ?? []}
+							idPrefix="install-{kind.kind}"
+							label="Edit {kind.name}"
+							{busy}
+							onsave={(form) => save(kind, form)}
+							optionLoader={loadOptions}
+							serverError={actionError}
+							oncancel={() => (editing = null)}
+						/>
+					{/if}
+				</div>
+			{/snippet}
+			{#snippet actions(kind)}
+				<SettingsAction
+					glyph="edit"
+					label={kind.status.state === 'not_configured' ? 'Set up' : 'Edit'}
+					ariaLabel="{kind.status.state === 'not_configured' ? 'Set up' : 'Edit'} {kind.name}"
+					disabled={busy}
+					onclick={() => ((editing = kind.kind), (actionError = notice = null))}
+				/>
+				{#if kind.status.state !== 'not_configured' && kind.updated_at}
+					<SettingsAction
+						variant="danger"
+						glyph="remove"
+						label="Remove"
+						ariaLabel="Remove {kind.name}"
+						disabled={busy}
+						onclick={() => ((confirmRemove = kind.kind), (actionError = notice = null))}
+					/>
+				{/if}
+			{/snippet}
+		</SettingsTable>
 	{/if}
 
 	{#if confirmReplace}
@@ -294,15 +311,14 @@
 		min-width: 0;
 	}
 
-	.lede,
-	.empty {
+	.lede {
 		margin: 0;
 		color: var(--ink-dim);
 	}
 
 	.error {
 		margin: 0;
-		color: var(--tone-red);
+		color: var(--red);
 	}
 
 	.notice {
@@ -310,35 +326,26 @@
 		color: var(--tone-green, inherit);
 	}
 
-	.list,
+	.kind-body {
+		display: grid;
+		gap: var(--space-xs);
+		flex-basis: 100%;
+		min-width: 0;
+	}
+
 	.fields {
 		list-style: none;
 		margin: 0;
 		padding: 0;
 		display: grid;
-		gap: var(--space-s, 0.5rem);
-	}
-
-	.fields {
 		gap: 0;
 	}
 
-	.row {
-		display: grid;
-		gap: var(--space-xs, 0.25rem);
-		min-width: 0;
-		padding: var(--space-s, 0.5rem);
-		border: var(--edge-width) solid var(--border);
-		box-shadow: var(--shadow-card);
-		border-radius: var(--radius-xs);
-	}
-
-	.row-head,
-	.row-actions {
+	.row-head {
 		display: flex;
 		align-items: center;
 		flex-wrap: wrap;
-		gap: var(--space-s, 0.5rem);
+		gap: var(--space-s);
 		min-width: 0;
 	}
 
@@ -354,7 +361,7 @@
 		padding: 0.1rem 0.5rem;
 		border: 1px solid currentColor;
 		border-radius: 999px;
-		font-size: 0.85rem;
+		font-size: var(--text-s);
 		white-space: nowrap;
 	}
 
@@ -370,29 +377,15 @@
 	.meta {
 		margin: 0;
 		color: var(--ink-dim);
-		font-size: 0.85rem;
+		font-size: var(--text-s);
 		overflow-wrap: anywhere;
+		flex-basis: auto;
 	}
 
 	.create-app {
 		display: grid;
-		gap: var(--space-xs, 0.25rem);
+		gap: var(--space-xs);
 		max-width: 30rem;
 		min-width: 0;
-	}
-
-	.create-app label {
-		font-weight: var(--font-semibold);
-	}
-
-	.create-app input {
-		min-height: 44px;
-	}
-
-	.integrations :global(.button) {
-		min-height: var(--control-h);
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
 	}
 </style>

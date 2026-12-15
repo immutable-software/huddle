@@ -10,17 +10,23 @@
 		id,
 		label,
 		help,
+		raw,
 		error = null,
 		errorTestId,
+		announce = true,
 		children
 	}: {
 		/** The control's id: the label points at it. */
 		id: string;
 		label: string;
 		help?: string | Snippet;
+		/** The setting's key as the API names it, shown dim after the label. */
+		raw?: string;
 		error?: string | null;
 		/** A `data-testid` for the error line. */
 		errorTestId?: string;
+		/** False when the page already announces the same refusal (a banner), so a screen reader hears it once. */
+		announce?: boolean;
 		children: Snippet<[string | undefined]>;
 	} = $props();
 
@@ -30,7 +36,7 @@
 </script>
 
 <div class="settings-field" class:invalid={!!error}>
-	<label for={id}>{label}</label>
+	<label for={id}>{label}{#if raw} <code class="raw">{raw}</code>{/if}</label>
 	{@render children(describedby)}
 	{#if help}
 		<p class="settings-help" id={helpId}>
@@ -38,7 +44,7 @@
 		</p>
 	{/if}
 	{#if error}
-		<p class="settings-field-error" id={errorId} role="alert" data-testid={errorTestId}>{error}</p>
+		<p class="settings-field-error" id={errorId} role={announce ? 'alert' : undefined} data-testid={errorTestId}>{error}</p>
 	{/if}
 </div>
 
@@ -62,6 +68,12 @@
 
 	.invalid :global(:where(input, select, textarea)) {
 		border-color: var(--red);
+	}
+
+	.raw {
+		color: var(--ink-dim);
+		font-size: 0.85em;
+		font-weight: normal;
 	}
 
 	.settings-help,
