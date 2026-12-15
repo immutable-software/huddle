@@ -11,6 +11,49 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const countOrganizationSessionIssuePrefixes = `-- name: CountOrganizationSessionIssuePrefixes :many
+SELECT s.project_id,
+       upper((regexp_match(split_part(b.branch, '/', 2), '^([A-Za-z]+)-[0-9]+([^A-Za-z0-9].*)?$'))[1])::text AS prefix,
+       count(*)::bigint AS sessions
+FROM session_branches b
+JOIN sessions s ON s.id = b.session_id
+JOIN projects p ON p.id = s.project_id
+WHERE p.organization_id = $1
+  AND split_part(b.branch, '/', 2) ~ '^[A-Za-z]+-[0-9]+([^A-Za-z0-9].*)?$'
+GROUP BY s.project_id, 2
+`
+
+type CountOrganizationSessionIssuePrefixesRow struct {
+	ProjectID pgtype.UUID
+	Prefix    string
+	Sessions  int64
+}
+
+// How many sessions of each project of the organization are on a branch
+// naming an issue key, by key prefix, upper-cased (IMM-3382). The same rule
+// as the session's linked issue: the second path segment starts with
+// letters, a hyphen and digits (fix/imm-1234-slug is IMM). One query for the
+// whole organization.
+func (q *Queries) CountOrganizationSessionIssuePrefixes(ctx context.Context, organizationID pgtype.UUID) ([]CountOrganizationSessionIssuePrefixesRow, error) {
+	rows, err := q.db.Query(ctx, countOrganizationSessionIssuePrefixes, organizationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CountOrganizationSessionIssuePrefixesRow
+	for rows.Next() {
+		var i CountOrganizationSessionIssuePrefixesRow
+		if err := rows.Scan(&i.ProjectID, &i.Prefix, &i.Sessions); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const deleteProjectIntegrationLink = `-- name: DeleteProjectIntegrationLink :execrows
 DELETE FROM project_integration_links WHERE id = $1 AND project_id = $2
 `
@@ -113,6 +156,51 @@ func (q *Queries) InsertProjectIntegrationLink(ctx context.Context, arg InsertPr
 		&i.ResourceExternalID,
 	)
 	return i, err
+}
+
+const listOrganizationLinearTeamLinks = `-- name: ListOrganizationLinearTeamLinks :many
+SELECT l.id, l.project_id, l.resource_id, l.resource_label, l.resource_external_id
+FROM project_integration_links l
+JOIN organization_integrations i ON i.id = l.integration_id
+JOIN projects p ON p.id = l.project_id AND p.organization_id = i.organization_id
+WHERE i.organization_id = $1 AND i.kind = 'linear' AND l.resource_kind = 'team'
+ORDER BY l.project_id, l.resource_label, l.id
+`
+
+type ListOrganizationLinearTeamLinksRow struct {
+	ID                 pgtype.UUID
+	ProjectID          pgtype.UUID
+	ResourceID         string
+	ResourceLabel      string
+	ResourceExternalID string
+}
+
+// Every Linear team link of the organization's projects in one read
+// (IMM-3382). resource_external_id is the team key.
+func (q *Queries) ListOrganizationLinearTeamLinks(ctx context.Context, organizationID pgtype.UUID) ([]ListOrganizationLinearTeamLinksRow, error) {
+	rows, err := q.db.Query(ctx, listOrganizationLinearTeamLinks, organizationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListOrganizationLinearTeamLinksRow
+	for rows.Next() {
+		var i ListOrganizationLinearTeamLinksRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ProjectID,
+			&i.ResourceID,
+			&i.ResourceLabel,
+			&i.ResourceExternalID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listProjectIntegrationLinks = `-- name: ListProjectIntegrationLinks :many

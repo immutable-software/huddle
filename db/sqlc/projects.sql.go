@@ -313,6 +313,40 @@ func (q *Queries) ListAllProjects(ctx context.Context) ([]ListAllProjectsRow, er
 	return items, nil
 }
 
+const listOrganizationProjectNames = `-- name: ListOrganizationProjectNames :many
+SELECT id, slug, name
+FROM projects
+WHERE organization_id = $1
+ORDER BY name, id
+`
+
+type ListOrganizationProjectNamesRow struct {
+	ID   pgtype.UUID
+	Slug string
+	Name string
+}
+
+// An organization's projects by name (IMM-3382: the Linear team links card).
+func (q *Queries) ListOrganizationProjectNames(ctx context.Context, organizationID pgtype.UUID) ([]ListOrganizationProjectNamesRow, error) {
+	rows, err := q.db.Query(ctx, listOrganizationProjectNames, organizationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListOrganizationProjectNamesRow
+	for rows.Next() {
+		var i ListOrganizationProjectNamesRow
+		if err := rows.Scan(&i.ID, &i.Slug, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listProjectProviders = `-- name: ListProjectProviders :many
 SELECT project_id, provider_id, models, organization_id, provider_organization_id
 FROM project_providers

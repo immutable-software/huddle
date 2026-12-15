@@ -697,7 +697,7 @@ func (w *wiring) buildStores(d *deps, cd app.Deps, cfg settings.Config, box *sec
 	// builtin (IMM-3151), seeded from the environment when it has none.
 	startBuiltinVolumes(context.Background(), cfg, integrationKinds, d.installIntegrations, log)
 	// The project links (IMM-2999) read the same registry.
-	d.projectIntegrations = server.NewProjectIntegrationsAPI(pool, box, integrationKinds, log)
+	d.projectIntegrations = server.NewProjectIntegrationsAPI(pool, box, integrationKinds, log).WithAuthorizer(d.authorizer)
 	// A person's own connections to them (IMM-3002), sealed with the same key.
 	d.userIntegrations = server.NewUserIntegrationsAPI(pool, box, integrationKinds, log)
 	// The built-in Huddle Mail MCP server (IMM-2754): listed at launch for a

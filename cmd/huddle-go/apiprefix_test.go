@@ -293,7 +293,9 @@ func TestOpenAPISpecPathsCarryThePrefix(t *testing.T) {
 		// The GitHub App install flow (IMM-2981): start, and the App's Setup URL.
 		"/api/v1/orgs/{orgID}/integrations/github/install": true, "/api/v1/integrations/github/setup": true,
 		// The Linear OAuth install (IMM-3368): start, and the app's redirect URI.
-		"/api/v1/orgs/{orgID}/integrations/linear/install": true, "/api/v1/integrations/linear/callback": true,
+		"/api/v1/orgs/{orgID}/integrations/linear/install": true,
+		// The organization's Linear team links (IMM-3382).
+		"/api/v1/orgs/{orgID}/integrations/linear/teams": true, "/api/v1/orgs/{orgID}/integrations/linear/projects": true, "/api/v1/integrations/linear/callback": true,
 		// The install tier of an integration's config and the GitHub App manifest flow (IMM-3040).
 		"/api/v1/admin/integrations": true, "/api/v1/admin/integrations/{kind}": true,
 		"/api/v1/admin/integrations/volumes/storage-classes": true, "/api/v1/admin/integrations/github/manifest": true, "/api/v1/admin/integrations/github/manifest/callback": true,

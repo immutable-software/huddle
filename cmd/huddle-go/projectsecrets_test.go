@@ -369,3 +369,32 @@ func TestPersonalMCPSwitchRoutesPermissions(t *testing.T) {
 		}
 	}
 }
+
+// TestLinearOrgTeamRoutesPermissions: the organization's Linear team routes
+// (IMM-3382) are registered with OrganizationIntegrations: Read in the
+// organization; the bulk link checks ProjectIntegrations: Create per project in
+// its handler (server/linearorgteams_test.go).
+func TestLinearOrgTeamRoutesPermissions(t *testing.T) {
+	router, err := newRouter(deps{sessions: sessionsOf{}, authorizer: grantsOnly{}, projectIntegrations: server.NewProjectIntegrationsAPI(nil, nil, nil, nil)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]server.RouteInfo{}
+	for _, r := range router.Routes() {
+		got[r.OperationID] = r
+	}
+	for _, w := range []struct{ method, id, path string }{
+		{http.MethodGet, "list-linear-teams", "/api/v1/orgs/{orgID}/integrations/linear/teams"},
+		{http.MethodGet, "list-linear-projects", "/api/v1/orgs/{orgID}/integrations/linear/projects"},
+		{http.MethodPut, "link-linear-projects", "/api/v1/orgs/{orgID}/integrations/linear/projects"},
+	} {
+		r, ok := got[w.id]
+		if !ok {
+			t.Errorf("route %s is not registered", w.id)
+			continue
+		}
+		if r.Method != w.method || r.Path != w.path || r.Permission != organizationIntegrationsRead {
+			t.Errorf("route %s = %+v, want %s %s with OrganizationIntegrations: Read", w.id, r, w.method, w.path)
+		}
+	}
+}

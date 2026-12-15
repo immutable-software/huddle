@@ -5248,6 +5248,78 @@
         ],
         "type": "object"
       },
+      "LinearBulkLinkOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "results": {
+            "description": "One per project in the request, ordered by project id.",
+            "items": {
+              "$ref": "#/components/schemas/LinearBulkLinkResult"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "results"
+        ],
+        "type": "object"
+      },
+      "LinearBulkLinkResult": {
+        "additionalProperties": false,
+        "properties": {
+          "already": {
+            "description": "Team ids the project had linked before.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "code": {
+            "description": "The HTTP status the single link route would have answered with for the refusal.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "error": {
+            "type": "string"
+          },
+          "linked": {
+            "description": "Team ids linked by this request.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "status": {
+            "description": "linked: every team is linked now. unchanged: they all were already. refused: the project was not changed (see error). failed: the store failed and the project was not changed.",
+            "enum": [
+              "linked",
+              "unchanged",
+              "refused",
+              "failed"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "project_id",
+          "status",
+          "linked",
+          "already"
+        ],
+        "type": "object"
+      },
       "LinearInstallOutputBody": {
         "additionalProperties": false,
         "properties": {
@@ -5264,6 +5336,158 @@
         "required": [
           "url",
           "expires_at"
+        ],
+        "type": "object"
+      },
+      "LinearOrgProject": {
+        "additionalProperties": false,
+        "properties": {
+          "can_link": {
+            "description": "Whether the caller holds ProjectIntegrations: Create in this project, the permission a link needs.",
+            "type": "boolean"
+          },
+          "links": {
+            "items": {
+              "$ref": "#/components/schemas/LinearProjectTeamLink"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "suggested_team": {
+            "$ref": "#/components/schemas/LinearSuggestedTeam",
+            "description": "The not yet linked team whose key is the most frequent issue key prefix among the project's sessions' branches (ties by key). Absent when no session names a team of the workspace."
+          }
+        },
+        "required": [
+          "project_id",
+          "slug",
+          "name",
+          "links",
+          "can_link"
+        ],
+        "type": "object"
+      },
+      "LinearOrgProjectsOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "projects": {
+            "items": {
+              "$ref": "#/components/schemas/LinearOrgProject"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "projects"
+        ],
+        "type": "object"
+      },
+      "LinearProjectTeamLink": {
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "description": "The label stored when the link was made, KEY Name.",
+            "type": "string"
+          },
+          "link_id": {
+            "type": "string"
+          },
+          "team_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "link_id",
+          "team_id",
+          "key",
+          "label"
+        ],
+        "type": "object"
+      },
+      "LinearSuggestedTeam": {
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "sessions": {
+            "description": "How many of the project's sessions are on a branch naming an issue of this team.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "team_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "team_id",
+          "key",
+          "name",
+          "sessions"
+        ],
+        "type": "object"
+      },
+      "LinearTeam": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "key": {
+            "description": "The team key, the prefix of its issue keys (IMM in IMM-12).",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "key",
+          "name"
+        ],
+        "type": "object"
+      },
+      "LinearTeamsOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "teams": {
+            "items": {
+              "$ref": "#/components/schemas/LinearTeam"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "truncated": {
+            "description": "True when the listing stopped at its cap, so a team Linear has may be missing.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "teams",
+          "truncated"
         ],
         "type": "object"
       },
@@ -19375,6 +19599,155 @@
         "summary": "Start connecting an organization to its Linear workspace",
         "tags": [
           "organization-integrations"
+        ]
+      }
+    },
+    "/api/v1/orgs/{orgID}/integrations/linear/projects": {
+      "get": {
+        "description": "Every project of the organization with the teams it has linked, a suggested team (the not yet linked team whose key is the most frequent issue key prefix in the branches of the project's sessions, computed with one query) and can_link: whether the caller holds ProjectIntegrations: Create in that project. Refused like the teams route when Linear is not installed, not connected or needs to be connected again. Needs OrganizationIntegrations: Read in the organization. Every token (project, organization and install) is refused.",
+        "operationId": "list-linear-projects",
+        "parameters": [
+          {
+            "description": "The organization's id or its slug.",
+            "in": "path",
+            "name": "orgID",
+            "required": true,
+            "schema": {
+              "description": "The organization's id or its slug.",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinearOrgProjectsOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List the organization's projects with their Linear team links",
+        "tags": [
+          "project-integrations"
+        ]
+      },
+      "put": {
+        "description": "The body maps a project id to the ids of the teams to link there. Each project is handled as the single link route handles each team: the caller needs ProjectIntegrations: Create in that project, Linker.Allowed must confirm the team, and each new link writes the same audit event (kind integration, action set). Links are only added; one already there is reported in already. A project is all or nothing (one transaction) and projects do not affect each other: the answer is 200 with one result per project (linked, unchanged, refused with the status the single route would have given, or failed). A project of another organization is reported as no such project. Refused as a whole like the teams route when Linear is not installed, not connected or needs to be connected again. Needs OrganizationIntegrations: Read in the organization, plus the project permission per project. Every token (project, organization and install) is refused.",
+        "operationId": "link-linear-projects",
+        "parameters": [
+          {
+            "description": "The organization's id or its slug.",
+            "in": "path",
+            "name": "orgID",
+            "required": true,
+            "schema": {
+              "description": "The organization's id or its slug.",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinearBulkLinkOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Link Linear teams to many projects",
+        "tags": [
+          "project-integrations"
+        ]
+      }
+    },
+    "/api/v1/orgs/{orgID}/integrations/linear/teams": {
+      "get": {
+        "description": "The teams (id, key, name) of the workspace the organization connected, listed with the organization's own grant through the same Linker the project link route uses. 404 while the organization has not installed Linear, 422 with the reason while it is turned off, not connected, or needs to be connected again (needs_reconnect), 502 when Linear cannot be reached. Needs OrganizationIntegrations: Read in the organization. Every token (project, organization and install) is refused.",
+        "operationId": "list-linear-teams",
+        "parameters": [
+          {
+            "description": "The organization's id or its slug.",
+            "in": "path",
+            "name": "orgID",
+            "required": true,
+            "schema": {
+              "description": "The organization's id or its slug.",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinearTeamsOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List the Linear teams of the organization's connected workspace",
+        "tags": [
+          "project-integrations"
         ]
       }
     },

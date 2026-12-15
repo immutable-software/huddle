@@ -1814,6 +1814,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/orgs/{orgID}/integrations/linear/projects": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the organization's projects with their Linear team links
+         * @description Every project of the organization with the teams it has linked, a suggested team (the not yet linked team whose key is the most frequent issue key prefix in the branches of the project's sessions, computed with one query) and can_link: whether the caller holds ProjectIntegrations: Create in that project. Refused like the teams route when Linear is not installed, not connected or needs to be connected again. Needs OrganizationIntegrations: Read in the organization. Every token (project, organization and install) is refused.
+         */
+        get: operations["list-linear-projects"];
+        /**
+         * Link Linear teams to many projects
+         * @description The body maps a project id to the ids of the teams to link there. Each project is handled as the single link route handles each team: the caller needs ProjectIntegrations: Create in that project, Linker.Allowed must confirm the team, and each new link writes the same audit event (kind integration, action set). Links are only added; one already there is reported in already. A project is all or nothing (one transaction) and projects do not affect each other: the answer is 200 with one result per project (linked, unchanged, refused with the status the single route would have given, or failed). A project of another organization is reported as no such project. Refused as a whole like the teams route when Linear is not installed, not connected or needs to be connected again. Needs OrganizationIntegrations: Read in the organization, plus the project permission per project. Every token (project, organization and install) is refused.
+         */
+        put: operations["link-linear-projects"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orgs/{orgID}/integrations/linear/teams": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the Linear teams of the organization's connected workspace
+         * @description The teams (id, key, name) of the workspace the organization connected, listed with the organization's own grant through the same Linker the project link route uses. 404 while the organization has not installed Linear, 422 with the reason while it is turned off, not connected, or needs to be connected again (needs_reconnect), 502 when Linear cannot be reached. Needs OrganizationIntegrations: Read in the organization. Every token (project, organization and install) is refused.
+         */
+        get: operations["list-linear-teams"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/orgs/{orgID}/integrations/volumes/storage-classes": {
         parameters: {
             query?: never;
@@ -8258,6 +8302,28 @@ export interface components {
         LabelOutputBody: {
             label: components["schemas"]["Label"];
         };
+        LinearBulkLinkOutputBody: {
+            /** @description One per project in the request, ordered by project id. */
+            results: components["schemas"]["LinearBulkLinkResult"][] | null;
+        };
+        LinearBulkLinkResult: {
+            /** @description Team ids the project had linked before. */
+            already: string[] | null;
+            /**
+             * Format: int64
+             * @description The HTTP status the single link route would have answered with for the refusal.
+             */
+            code?: number;
+            error?: string;
+            /** @description Team ids linked by this request. */
+            linked: string[] | null;
+            project_id: string;
+            /**
+             * @description linked: every team is linked now. unchanged: they all were already. refused: the project was not changed (see error). failed: the store failed and the project was not changed.
+             * @enum {string}
+             */
+            status: "linked" | "unchanged" | "refused" | "failed";
+        };
         LinearInstallOutputBody: {
             /**
              * Format: date-time
@@ -8266,6 +8332,47 @@ export interface components {
             expires_at: string;
             /** @description Where to send the browser: Linear's authorize page for the deployment's OAuth app (actor=app, scope read), carrying a one-time state. */
             url: string;
+        };
+        LinearOrgProject: {
+            /** @description Whether the caller holds ProjectIntegrations: Create in this project, the permission a link needs. */
+            can_link: boolean;
+            links: components["schemas"]["LinearProjectTeamLink"][] | null;
+            name: string;
+            project_id: string;
+            slug: string;
+            /** @description The not yet linked team whose key is the most frequent issue key prefix among the project's sessions' branches (ties by key). Absent when no session names a team of the workspace. */
+            suggested_team?: components["schemas"]["LinearSuggestedTeam"];
+        };
+        LinearOrgProjectsOutputBody: {
+            projects: components["schemas"]["LinearOrgProject"][] | null;
+        };
+        LinearProjectTeamLink: {
+            key: string;
+            /** @description The label stored when the link was made, KEY Name. */
+            label: string;
+            link_id: string;
+            team_id: string;
+        };
+        LinearSuggestedTeam: {
+            key: string;
+            name: string;
+            /**
+             * Format: int64
+             * @description How many of the project's sessions are on a branch naming an issue of this team.
+             */
+            sessions: number;
+            team_id: string;
+        };
+        LinearTeam: {
+            id: string;
+            /** @description The team key, the prefix of its issue keys (IMM in IMM-12). */
+            key: string;
+            name: string;
+        };
+        LinearTeamsOutputBody: {
+            teams: components["schemas"]["LinearTeam"][] | null;
+            /** @description True when the listing stopped at its cap, so a team Linear has may be missing. */
+            truncated: boolean;
         };
         ListActivityOutputBody: {
             /** @description Present when counts=true: the sessions in each state, as ActivityStateCounts says, over the readable set and the request's filters. A session can be in two of them (a running one that waits), so the numbers are not a partition. */
@@ -15437,6 +15544,108 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LinearInstallOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-linear-projects": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The organization's id or its slug. */
+                orgID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LinearOrgProjectsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "link-linear-projects": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The organization's id or its slug. */
+                orgID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    [key: string]: string[] | null;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LinearBulkLinkOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-linear-teams": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The organization's id or its slug. */
+                orgID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LinearTeamsOutputBody"];
                 };
             };
             /** @description Error */
