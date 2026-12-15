@@ -14,7 +14,9 @@ export const settingsGlyphs = {
 	import: '⤓',
 	back: '←',
 	json: '{}',
-	open: '→'
+	open: '→',
+	download: '↓',
+	replace: '⇄'
 } as const;
 
 export type SettingsGlyph = keyof typeof settingsGlyphs;
