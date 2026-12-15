@@ -23,30 +23,23 @@ describe('MessageEditor lists (IMM-3412)', () => {
 	const shiftEnter = (f: HTMLElement) => fireEvent.keyDown(f, { key: 'Enter', shiftKey: true });
 	const listsOf = (f: HTMLElement) => editorOf(f).getJSON().content!.filter((n) => n.type === 'orderedList' || n.type === 'bulletList');
 
-	it('typed "1. " then Shift+Enter starts the next item: one list, every line an item', async () => {
+	it('plain Shift+Enter in an item is a line inside it: one item of two lines (IMM-2951)', async () => {
 		const { field } = mount();
 		await typeKeys(field, '1. Yes', true);
 		await shiftEnter(field);
-		await typeKeys(field, 'Anyone');
-		await shiftEnter(field);
-		await typeKeys(field, 'Yes');
-		const lists = listsOf(field);
-		expect(lists).toHaveLength(1);
-		expect(lists[0].type).toBe('orderedList');
-		expect((lists[0].content as { content: { content?: { text?: string }[] }[] }[]).map((i) => i.content[0].content?.[0]?.text)).toEqual(['Yes', 'Anyone', 'Yes']);
-		expect(field.querySelectorAll('ol > li')).toHaveLength(3);
-		expect(field.querySelectorAll('li').length).toBe(3);
-		expect(markdownOf(field).trim()).toBe('1. Yes\n2. Anyone\n3. Yes');
+		await typeKeys(field, 'more text');
+		expect(listsOf(field)).toHaveLength(1);
+		expect(field.querySelectorAll('li')).toHaveLength(1);
+		expect(editorOf(field).state.doc.textContent).toBe('Yes\nmore text');
+		expect(markdownOf(field).trim().split('\n')[0]).toBe('1. Yes');
 	});
 
-	it('bullets typed with "- " behave the same', async () => {
+	it('a bullet item with Shift+Enter also stays one item', async () => {
 		const { field } = mount();
 		await typeKeys(field, '- a', true);
 		await shiftEnter(field);
 		await typeKeys(field, 'b');
-		expect(listsOf(field)).toHaveLength(1);
-		expect(field.querySelectorAll('ul > li')).toHaveLength(2);
-		expect(markdownOf(field).trim()).toBe('- a\n- b');
+		expect(field.querySelectorAll('ul > li')).toHaveLength(1);
 	});
 
 	const itemTexts = (f: HTMLElement) =>
@@ -83,6 +76,7 @@ describe('MessageEditor lists (IMM-3412)', () => {
 		await typeKeys(field, '1. a', true);
 		await shiftEnter(field);
 		await typeKeys(field, '5. b');
+		expect(field.querySelectorAll('li')).toHaveLength(2);
 		expect(markdownOf(field).trim()).toBe('1. a\n2. b');
 	});
 
@@ -101,8 +95,8 @@ describe('MessageEditor lists (IMM-3412)', () => {
 		await typeKeys(field, '1. a', true);
 		await shiftEnter(field);
 		await typeKeys(field, 'b 2. c');
-		expect(itemTexts(field)).toEqual(['a', 'b 2. c']);
-		expect(field.querySelectorAll('li')).toHaveLength(2);
+		expect(field.querySelectorAll('li')).toHaveLength(1);
+		expect(editorOf(field).state.doc.textContent).toBe('a\nb 2. c');
 	});
 
 	it('Shift+Enter outside a list is still a newline character', async () => {

@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { Editor, Extension } from '@tiptap/core';
-	import { Plugin } from '@tiptap/pm/state';
+	import { Plugin, TextSelection } from '@tiptap/pm/state';
 	import type { Node as PMNode } from '@tiptap/pm/model';
 	import type { EditorState } from '@tiptap/pm/state';
 	import { closeHistory } from '@tiptap/pm/history';
@@ -171,6 +171,7 @@
 	// In this composer Enter sends, so a person builds a list with Shift+Enter and types each marker themselves ("2. Anyone").
 	// A marker typed at the very start of a list item is absorbed: the list numbers itself, so the typed number is dropped.
 	// A marker of the other kind (a "- " in an ordered list) is absorbed the same way: the item keeps its list's kind.
+	// A marker right after a newline inside an item (Shift+Enter, then "2. ") splits the item there. Plain Shift+Enter stays a newline in the item (IMM-2951).
 	// Anywhere else (mid-text, a non-empty item) the same characters stay literal text (IMM-3412).
 	const TypedListMarker = Extension.create({
 		name: 'typedListMarker',
@@ -185,10 +186,22 @@
 							const para = rpos.parent;
 							if (para.type.name !== 'paragraph' || rpos.depth < 2) return false;
 							const item = rpos.node(rpos.depth - 1);
-							if (item.type.name !== 'listItem' || item.firstChild !== para) return false;
-							// The marker is all the item holds, and the caret sits after it.
-							if (para.textContent !== para.textBetween(0, rpos.parentOffset) || !/^(\d+[.)]|[-*+])$/.test(para.textContent)) return false;
-							view.dispatch(view.state.tr.delete(from - para.textContent.length, from));
+							if (item.type.name !== 'listItem') return false;
+							// A line is a run of text after the item's start or after a newline (Shift+Enter writes `\n` in the text).
+							const before = para.textBetween(0, rpos.parentOffset, undefined, '\n');
+							const nl = before.lastIndexOf('\n');
+							const line = before.slice(nl + 1);
+							if (!/^(\d+[.)]|[-*+])$/.test(line)) return false;
+							if (nl < 0) {
+								// The marker is all the item holds, and the caret sits after it: absorb it.
+								if (item.firstChild !== para || para.textContent !== line) return false;
+								view.dispatch(view.state.tr.delete(from - line.length, from));
+								return true;
+							}
+							// A marker after a newline starts the next item: drop the newline and the marker, split the item there.
+							const at = from - line.length - 1;
+							const tr = view.state.tr.delete(at, from).split(at, 2);
+							view.dispatch(tr.setSelection(TextSelection.near(tr.doc.resolve(at + 4))).scrollIntoView());
 							return true;
 						}
 					}
@@ -228,9 +241,6 @@
 						// A newline is the character `\n` in the text, as the textarea this replaced wrote it, so what is sent is one `\n` and
 						// the message reads back the same. Not a block split: in a list item it stays in the item, in a paragraph it adds no paragraph.
 						if (editor?.isActive('codeBlock')) return !!editor.commands.newlineInCode();
-						// In a list a newline starts the next item. A `\n` inside the item left one marker for every line (the first line
-						// at the marker, the rest indented under its text), so the list read as broken (IMM-3412).
-						if (editor?.isActive('listItem') && editor.commands.splitListItem('listItem')) return true;
 						const view = editor?.view;
 						if (!view) return false;
 						view.dispatch(view.state.tr.insertText('\n').scrollIntoView());
