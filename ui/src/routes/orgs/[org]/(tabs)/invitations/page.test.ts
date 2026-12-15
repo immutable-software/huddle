@@ -86,7 +86,7 @@ describe('invitations tab (IMM-2250, IMM-2365)', () => {
 		const form = await inviteForm();
 		fireEvent.change(within(form).getByLabelText('Where'), { target: { value: research.id } });
 		const options = within(within(form).getByLabelText('Role')).getAllByRole('option').map((o) => o.textContent);
-		expect(options).toEqual(['Contributor', 'Secrets Manager', 'Project Manager']);
+		expect(options).toEqual(['Contributor', 'Secrets Manager', 'Shell User', 'Project Manager']);
 		fill(form, 'a@b.co');
 		fireEvent.submit(form);
 		await waitFor(() =>

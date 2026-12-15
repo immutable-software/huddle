@@ -1633,12 +1633,12 @@ export interface paths {
         put?: never;
         /**
          * Bind a user to a role in an organization or one of its projects
-         * @description Needs RoleBindings: Create where the binding is made and every permission the role grants there, so nobody grants more than they hold. The subject must be a user id: not a role name, a project token, a domain (global, org: and anything, or a uuid), or padded with whitespace. Answers 201, also when the binding already existed; 404 if the organization was deleted while binding (the binding is revoked).
+         * @description Needs RoleBindings: Create where the binding is made and every permission the role grants there, so nobody grants more than they hold. The one exception (IMM-3402): a holder of SessionShell: Open in a project may bind Shell User in that project without RoleBindings: Create. The subject must be a user id: not a role name, a project token, a domain (global, org: and anything, or a uuid), or padded with whitespace. Answers 201, also when the binding already existed; 404 if the organization was deleted while binding (the binding is revoked).
          */
         post: operations["create-organization-binding"];
         /**
          * Remove a role binding from an organization or one of its projects
-         * @description Needs RoleBindings: Delete where the binding is, and CanGrant on the role there (nobody removes a role they could not grant). Removes only a binding in the organization or one of its projects, never a global one. 404 when there is no such binding there. 409 for the organization's last Organization Owner binding, whoever the caller is.
+         * @description Needs RoleBindings: Delete where the binding is, and CanGrant on the role there (nobody removes a role they could not grant). The one exception (IMM-3402): a holder of SessionShell: Open in a project may remove a Shell User binding in that project without RoleBindings: Delete. Removes only a binding in the organization or one of its projects, never a global one. 404 when there is no such binding there. 409 for the organization's last Organization Owner binding, whoever the caller is.
          */
         delete: operations["delete-organization-binding"];
         options?: never;

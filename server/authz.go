@@ -155,7 +155,9 @@ func (g *guard) Check(ctx context.Context, req coreserver.GuardRequest) coreserv
 			return coreserver.GuardResult{Status: status, Detail: detail}
 		}
 	}
-	ctx, status, detail := g.check(ctx, req.Permission, ref, req.SessionLookupFailed, signedInOrTokenRoutes[req.Method+" "+req.Path])
+	route := signedInOrTokenRoutes[req.Method+" "+req.Path]
+	route.deferDenied = deferredBindingRoutes[req.Method+" "+req.Path]
+	ctx, status, detail := g.check(ctx, req.Permission, ref, req.SessionLookupFailed, route)
 	if status != 0 {
 		return coreserver.GuardResult{Status: status, Detail: detail}
 	}
@@ -386,6 +388,16 @@ func (g *guard) check(ctx context.Context, p Permission, ref routeRef, sessionFa
 	allowed, own := g.decide(p, &decision, func(action string) (bool, error) {
 		return g.authorizer.Authorize(s.UserID, scope, object, action)
 	})
+	if !allowed && route.deferDenied && !hidden {
+		// IMM-3402: a holder of SessionShell: Open may bind or unbind Shell
+		// User in a project without RoleBindings. The body names the role and
+		// the project, which the guard does not read, so the handler decides
+		// (OrganizationAPI.shellUserDelegation). The denial here is still
+		// logged, and the handler logs its own decision.
+		rbac.Check(decision)
+		ctx = noteAuthScope(ctx, scope)
+		return noteDeferredDenial(ctx), 0, ""
+	}
 	if !allowed {
 		rbac.Check(decision)
 		return ctx, http.StatusForbidden, "you do not have " + p.String()
