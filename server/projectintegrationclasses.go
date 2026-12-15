@@ -34,7 +34,8 @@ type ProjectVolumeClass struct {
 // ProjectVolumeClassesOutput is the answer of the classes route.
 type ProjectVolumeClassesOutput struct {
 	Body struct {
-		Classes []ProjectVolumeClass `json:"classes" doc:"The classes the cluster has and the global config allows, by name."`
+		Classes []ProjectVolumeClass `json:"classes" doc:"The classes the cluster has, the platform admits and the global config allows, by name."`
+		Reason  string               `json:"reason,omitempty" doc:"Why classes is empty and who can change it, one sentence; absent when a class is offered."`
 	}
 }
 
@@ -54,12 +55,13 @@ func (a *ProjectIntegrationsAPI) VolumeClasses(ctx context.Context, in *ProjectI
 	}
 	cctx, cancel := context.WithTimeout(ctx, classesTimeout)
 	defer cancel()
-	offers, err := lister.OfferedClasses(cctx)
+	offers, reason, err := lister.OfferedClasses(cctx)
 	if err != nil {
 		a.log.Warn("list storage classes failed", zap.String("request_id", RequestIDFromContext(ctx)), zap.Error(err))
 		return nil, huma.Error502BadGateway("the cluster's storage classes could not be listed; try again")
 	}
 	out := &ProjectVolumeClassesOutput{}
+	out.Body.Reason = reason
 	out.Body.Classes = make([]ProjectVolumeClass, 0, len(offers))
 	for _, o := range offers {
 		out.Body.Classes = append(out.Body.Classes, ProjectVolumeClass{Name: o.Name, Provisioner: o.Provisioner, Default: o.Default, Smallest: o.Smallest, Largest: o.Largest})

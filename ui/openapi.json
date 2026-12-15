@@ -9578,7 +9578,7 @@
         "additionalProperties": false,
         "properties": {
           "classes": {
-            "description": "The classes the cluster has and the global config allows, by name.",
+            "description": "The classes the cluster has, the platform admits and the global config allows, by name.",
             "items": {
               "$ref": "#/components/schemas/ProjectVolumeClass"
             },
@@ -9586,6 +9586,10 @@
               "array",
               "null"
             ]
+          },
+          "reason": {
+            "description": "Why classes is empty and who can change it, one sentence; absent when a class is offered.",
+            "type": "string"
           }
         },
         "required": [

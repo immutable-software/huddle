@@ -320,9 +320,11 @@ type ClassOffer struct {
 
 // ClassLister lists the storage classes a project picks from. It is
 // optional, discovered by interface assertion, and answers only what is both
-// detected and allowed; it is empty while the kind is off.
+// detected and allowed. When the list is empty (the kind is off, or no class is
+// allowed, present and admitted), reason says why in one sentence naming who
+// can change it; it is empty whenever a class is offered.
 type ClassLister interface {
-	OfferedClasses(ctx context.Context) ([]ClassOffer, error)
+	OfferedClasses(ctx context.Context) (offers []ClassOffer, reason string, err error)
 }
 
 // Refusal is an error a kind returns when the user's request breaks one of

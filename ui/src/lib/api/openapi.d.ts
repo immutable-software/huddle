@@ -9794,8 +9794,10 @@ export interface components {
             smallest: string;
         };
         ProjectVolumeClassesOutputBody: {
-            /** @description The classes the cluster has and the global config allows, by name. */
+            /** @description The classes the cluster has, the platform admits and the global config allows, by name. */
             classes: components["schemas"]["ProjectVolumeClass"][] | null;
+            /** @description Why classes is empty and who can change it, one sentence; absent when a class is offered. */
+            reason?: string;
         };
         ProjectWorkflow: {
             /** @description What the workflow is for; empty when none. */
