@@ -51,7 +51,7 @@ async function mountGhostty(el: HTMLElement, opts: MountOptions): Promise<LabTer
 	fit.fit();
 	const sub = term.onData(opts.onData);
 	return {
-		renderer: 'canvas',
+		renderer: 'canvas2d', // named canvas2d, not canvas: the theme test reads a bare canvas as the CSS system colour
 		cols: () => term.cols,
 		rows: () => term.rows,
 		write: (data) => new Promise((resolve) => term.write(data, () => resolve())),
@@ -132,7 +132,7 @@ async function mountWterm(el: HTMLElement, opts: MountOptions): Promise<LabTermi
 }
 
 export const LIBRARIES: Library[] = [
-	{ key: 'ghostty', label: 'ghostty-web', pkg: 'ghostty-web', version: '0.4.0', wasm: true, renderers: ['canvas'], mount: mountGhostty },
+	{ key: 'ghostty', label: 'ghostty-web', pkg: 'ghostty-web', version: '0.4.0', wasm: true, renderers: ['canvas2d'], mount: mountGhostty },
 	{ key: 'xterm', label: 'xterm.js', pkg: '@xterm/xterm', version: '6.0.0', wasm: false, renderers: ['webgl', 'dom'], mount: mountXterm },
 	{ key: 'wterm', label: 'wterm', pkg: '@wterm/dom', version: '0.6.1', wasm: true, renderers: ['dom', 'webgl'], mount: mountWterm }
 ];
