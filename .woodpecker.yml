@@ -966,4 +966,6 @@ steps:
         from_secret: argocd_prod_sync_token
       ARGOCD_SERVER: http://argocd-server.argocd.svc.cluster.local
     commands:
+      # The golang image has curl but no jq: gojq (a Go jq) is built here and named jq.
+      - export GOBIN=/tmp/jq-bin && export PATH="$GOBIN:$PATH" && go install github.com/itchyny/gojq/cmd/gojq@v0.12.17 && ln -sf "$GOBIN/gojq" "$GOBIN/jq"
       - sh scripts/wait-argocd-sync.sh "$${CI_WORKSPACE}/.deploy-revision"

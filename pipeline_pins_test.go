@@ -277,6 +277,10 @@ func TestWaitProdSyncStep(t *testing.T) {
 	if !strings.Contains(cmds, `sh scripts/wait-argocd-sync.sh "$${CI_WORKSPACE}/.deploy-revision"`) {
 		t.Errorf("wait-prod-sync commands = %q", cmds)
 	}
+	// The golang image has no jq; the step builds gojq and names it jq, before the script runs.
+	if i, j := strings.Index(cmds, "gojq@"), strings.Index(cmds, "wait-argocd-sync.sh"); i < 0 || i > j {
+		t.Errorf("wait-prod-sync must install gojq before running the script: %q", cmds)
+	}
 	for _, bad := range []string{"set -x", "echo", "printf", "ARGOCD_PROD_SYNC_TOKEN"} {
 		if strings.Contains(cmds, bad) {
 			t.Errorf("wait-prod-sync commands contain %q", bad)
