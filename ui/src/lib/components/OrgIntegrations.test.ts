@@ -15,7 +15,7 @@ import {
 
 vi.mock('$lib/api/integrations', async (importOriginal) => {
 	const actual = (await importOriginal()) as Record<string, unknown>;
-	return { ...actual, listIntegrationKinds: vi.fn(), listOrgIntegrations: vi.fn(), setOrgIntegration: vi.fn(), removeOrgIntegration: vi.fn(), startGitHubInstall: vi.fn(), startLinearInstall: vi.fn() };
+	return { ...actual, listIntegrationKinds: vi.fn(), listOrgIntegrations: vi.fn(), setOrgIntegration: vi.fn(), removeOrgIntegration: vi.fn(), startGitHubInstall: vi.fn(), startLinearInstall: vi.fn(), listLinearTeams: vi.fn().mockResolvedValue({ teams: [], truncated: false }), listLinearProjects: vi.fn().mockResolvedValue([]) };
 });
 
 const kindsMock = vi.mocked(listIntegrationKinds);

@@ -2,6 +2,7 @@
 	import { onMount } from 'svelte';
 	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
 	import LinearIntegration from '$lib/components/LinearIntegration.svelte';
+	import LinearProjectLinks from '$lib/components/LinearProjectLinks.svelte';
 	import SchemaForm from '$lib/components/SchemaForm.svelte';
 	import { fieldsOf, keepConfig, levelSchema } from '$lib/integrationSchema';
 	import {
@@ -271,6 +272,7 @@
 								<span>Reconnect {kind.name}</span>
 							</button>
 						{/if}
+						{#if cur.enabled && !cur.config?.needs_reconnect}<LinearProjectLinks {orgID} {busy} />{/if}
 						<LinearIntegration {orgID} {cur} {busy} onsaved={replace} />
 					{:else if kind.kind === 'github' && manageUrl(cur)}
 						<p class="meta" data-testid="github-installed">
