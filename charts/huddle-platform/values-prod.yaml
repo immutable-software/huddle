@@ -20,3 +20,12 @@ agentsObservers: [proj-37a2fa50-7351-4313-ad6a-f330a4ae1813]
 filesBroker:
   perVolumePods: true
   maxVolumePods: 4
+# IMM-3391: the samba share on the control host (TCP 445), published to
+# agents through a relay (docs/lan-services.md). No address: it is hostIP,
+# which the real install sets (the repository carries only the documentation
+# range). Projects reach it only once an Organization Admin allows
+# lan-services / samba on their Network tab.
+lanServices:
+  - name: samba
+    ports:
+      - port: 445
