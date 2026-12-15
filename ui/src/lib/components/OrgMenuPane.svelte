@@ -15,4 +15,4 @@
 	const items: SectionMenuItem[] = $derived(orgTabs(org, me).map((t) => ({ key: t.key, label: t.label, href: t.href, current: t.key === current })));
 </script>
 
-<LeftPane level="section" label="Organization"><SectionMenu title={org.name} label="Organization sections" backHref="/orgs" {items} /></LeftPane>
+<LeftPane level="section" label="Organization"><SectionMenu title={org.name} label="Organization sections" {items} /></LeftPane>

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { escMeansBack } from './sectionMenu';
+import { escMeansBack, sectionBackHref } from './sectionMenu';
 
 afterEach(() => {
 	document.body.innerHTML = '';
@@ -62,5 +62,41 @@ describe('escMeansBack (IMM-2941)', () => {
 
 	it('is false while an input method composes text', () => {
 		expect(escMeansBack(press({ isComposing: true }))).toBe(false);
+	});
+});
+
+describe('sectionBackHref: route to Back target (IMM-3389)', () => {
+	const table: [string, string, string][] = [
+		['Sessions', '/', '/'],
+		['Organizations list', '/orgs', '/'],
+		['organization General', '/orgs/acme', '/orgs'],
+		['organization page', '/orgs/acme/providers', '/orgs'],
+		['organization deep page', '/orgs/acme/mcp-servers', '/orgs'],
+		['organization Projects tab', '/orgs/acme/projects', '/orgs'],
+		['Projects list', '/projects', '/orgs'],
+		['project, bare', '/projects/research', '/projects'],
+		['project General', '/projects/research/general', '/projects'],
+		['project Sessions', '/projects/research/sessions', '/projects'],
+		['project Workflows', '/projects/research/workflows', '/projects'],
+		['project Files deep link', '/projects/research/files', '/projects'],
+		['project Network', '/projects/research/network', '/projects'],
+		['project Secrets', '/projects/research/secrets', '/projects'],
+		['project Integrations', '/projects/research/integrations', '/projects'],
+		['project MCP Servers', '/projects/research/mcp-servers', '/projects'],
+		['project, one-organization shape', '/research/sessions', '/projects'],
+		['project, several-organization shape', '/acme/research/sessions', '/projects'],
+		['Settings', '/settings', '/'],
+		['Settings tab', '/settings/mcp-servers', '/'],
+		['Admin (redirects to Settings)', '/admin', '/'],
+		['Account', '/account', '/'],
+		['Account tab', '/account/tokens', '/'],
+		['unknown or empty path', '', '/']
+	];
+	it.each(table)('%s: %s goes Back to %s', (_name, path, target) => {
+		expect(sectionBackHref(path)).toBe(target);
+	});
+	it('ignores a query string and a trailing slash', () => {
+		expect(sectionBackHref('/projects/research/files?path=a&org=acme')).toBe('/projects');
+		expect(sectionBackHref('/orgs/acme/')).toBe('/orgs');
 	});
 });

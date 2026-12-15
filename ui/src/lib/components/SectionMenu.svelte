@@ -1,20 +1,22 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
-	import { BACK_HREF, escMeansBack, type SectionMenuItem } from '$lib/sectionMenu';
+	import { page } from '$app/state';
+	import { escMeansBack, sectionBackHref, type SectionMenuItem } from '$lib/sectionMenu';
 
 	/**
 	 * A section's side menu (IMM-2941, step D of IMM-2937): a `<- Back` button with an `Esc` hint over the section's
 	 * menu. A section's layout mounts it inside `<LeftPane level="section">`, so it shows on every page below the
-	 * layout that has no menu of its own. Back goes to `backHref` (the Sessions page by default); `Esc` does the same unless the key was
+	 * layout that has no menu of its own. Back goes to the parent level, `sectionBackHref(path)` (IMM-3389), unless `backHref` overrides it; `Esc` does the same unless the key was
 	 * already used, the person is typing, or a dialog is open (`escMeansBack`). The entries are links, the open one
 	 * marked `aria-current="page"`, so the selected entry lives in the URL.
 	 */
-	let { title, label, items, backHref = BACK_HREF }: { title: string; label: string; items: SectionMenuItem[]; backHref?: string } = $props();
+	let { title, label, items, backHref }: { title: string; label: string; items: SectionMenuItem[]; backHref?: string } = $props();
 
 	const uid = $props.id();
+	const target = $derived(backHref ?? sectionBackHref(page.url?.pathname ?? ''));
 
 	function back() {
-		void goto(backHref);
+		void goto(target);
 	}
 
 	function onKey(e: KeyboardEvent) {
