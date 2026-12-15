@@ -1,5 +1,9 @@
 <script lang="ts">
 	import { onMount, tick, untrack } from 'svelte';
+	import SettingsTable from '$lib/components/settings/SettingsTable.svelte';
+	import SettingsForm from '$lib/components/settings/SettingsForm.svelte';
+	import SettingsField from '$lib/components/settings/SettingsField.svelte';
+	import SettingsAction from '$lib/components/settings/SettingsAction.svelte';
 	import {
 		listProjectEgress,
 		listDiscoveredEgress,
@@ -230,7 +234,8 @@
 	let ruleCIDR = $state('');
 	let ruleProtocol: '' | 'tcp' | 'udp' = $state('tcp');
 	let rulePorts = $state('');
-	let ruleError: string | null = $state(null);
+	let cidrError: string | null = $state(null);
+	let portsError: string | null = $state(null);
 
 	const looksLikeCIDR = (v: string) =>
 		/^(\d{1,3}\.){3}\d{1,3}(\/\d{1,2})?$/.test(v) || (/^[0-9a-fA-F:]+(\/\d{1,3})?$/.test(v) && v.includes(':'));
@@ -256,15 +261,16 @@
 
 	async function addRule(ev: SubmitEvent) {
 		ev.preventDefault();
-		ruleError = null;
+		cidrError = null;
+		portsError = null;
 		const cidr = ruleCIDR.trim();
 		if (!looksLikeCIDR(cidr)) {
-			ruleError = 'Enter an address or a range, such as 192.168.77.29 or 192.168.77.0/24.';
+			cidrError = 'Enter an address or a range, such as 192.168.77.29 or 192.168.77.0/24.';
 			return;
 		}
 		const parsed = ruleProtocol === '' ? { ports: [] as number[] } : parsePorts(rulePorts);
 		if ('error' in parsed) {
-			ruleError = parsed.error;
+			portsError = parsed.error;
 			return;
 		}
 		const input: AddProjectEgressInput = { kind: 'cidr', cidr };
@@ -283,8 +289,8 @@
 	// and put focus back on the button.
 	let ruleOpen = $state(false);
 	let accessOpen = $state(false);
-	let ruleButton: HTMLButtonElement | undefined = $state();
-	let accessButton: HTMLButtonElement | undefined = $state();
+	let ruleButton: HTMLElement | undefined = $state();
+	let accessButton: HTMLElement | undefined = $state();
 	let ruleField: HTMLInputElement | undefined = $state();
 	let filterField: HTMLInputElement | undefined = $state();
 
@@ -296,7 +302,8 @@
 
 	async function closeRule() {
 		ruleOpen = false;
-		ruleError = null;
+		cidrError = null;
+		portsError = null;
 		await tick();
 		ruleButton?.focus();
 	}
@@ -365,9 +372,6 @@
 <section class="network" aria-labelledby={heading ? 'network-heading' : undefined} aria-label={heading ? undefined : 'Network'}>
 	{#if heading}<h2 id="network-heading">Network</h2>{/if}
 
-	{#if actionError}
-		<p class="error" role="alert">{actionError}</p>
-	{/if}
 	{#if notice}
 		<p class="notice" role="status">{notice}</p>
 	{/if}
@@ -378,46 +382,43 @@
 		<h3>Network access</h3>
 		{#if canEdit}
 			<div class="actions">
-				<button type="button" class="button" bind:this={ruleButton} onclick={openRule}>Add rule...</button>
+				<SettingsAction glyph="add" label="Add rule..." bind:el={ruleButton} onclick={openRule} />
 				{#if discovery === 'ready'}
-					<button type="button" class="button" bind:this={accessButton} onclick={openAccess}>Add access...</button>
+					<SettingsAction glyph="add" label="Add access..." bind:el={accessButton} onclick={openAccess} />
 				{/if}
 			</div>
 			{#if ruleOpen}
-				<form class="rule" onsubmit={addRule} aria-label="Add custom rule">
-					<div class="field">
-						<label for="rule-cidr">Address or range (CIDR)</label>
-						<input id="rule-cidr" type="text" bind:this={ruleField} bind:value={ruleCIDR} placeholder="192.168.77.29 or 192.168.77.0/24" autocomplete="off" autocapitalize="off" spellcheck="false" />
-					</div>
-					<div class="field">
-						<label for="rule-protocol">Protocol</label>
-						<select id="rule-protocol" value={ruleProtocol} onchange={onProtocolChange}>
-							<option value="tcp">TCP</option>
-							<option value="udp">UDP</option>
-							<option value="">Any protocol, every port</option>
-						</select>
-					</div>
-					<div class="field">
-						<label for="rule-ports">Ports</label>
-						<input
-							id="rule-ports"
-							type="text"
-							bind:value={rulePorts}
-							disabled={ruleProtocol === ''}
-							placeholder="8123, 443 (empty: every port)"
-							inputmode="numeric"
-							autocomplete="off"
-							spellcheck="false"
-						/>
-					</div>
-					{#if ruleError}
-						<p class="error" role="alert">{ruleError}</p>
-					{/if}
-					<div class="actions">
-						<button type="submit" class="button primary" disabled={busy}>Add custom rule</button>
-						<button type="button" class="button" onclick={closeRule}>Cancel</button>
-					</div>
-				</form>
+				<SettingsForm label="Add custom rule" onsubmit={addRule} busy={busy} submitLabel="Add custom rule" busyLabel="Add custom rule" submitGlyph="add" oncancel={closeRule}>
+					<SettingsField id="rule-cidr" label="Address or range (CIDR)" help="For example 192.168.77.29 or 192.168.77.0/24." error={cidrError}>
+						{#snippet children(described)}
+							<input id="rule-cidr" type="text" bind:this={ruleField} bind:value={ruleCIDR} aria-describedby={described} placeholder="192.168.77.29 or 192.168.77.0/24" autocomplete="off" autocapitalize="off" spellcheck="false" />
+						{/snippet}
+					</SettingsField>
+					<SettingsField id="rule-protocol" label="Protocol">
+						{#snippet children(described)}
+							<select id="rule-protocol" value={ruleProtocol} aria-describedby={described} onchange={onProtocolChange}>
+								<option value="tcp">TCP</option>
+								<option value="udp">UDP</option>
+								<option value="">Any protocol, every port</option>
+							</select>
+						{/snippet}
+					</SettingsField>
+					<SettingsField id="rule-ports" label="Ports" help="Commas or spaces, 1 to 65535; empty means every port." error={portsError}>
+						{#snippet children(described)}
+							<input
+								id="rule-ports"
+								type="text"
+								bind:value={rulePorts}
+								aria-describedby={described}
+								disabled={ruleProtocol === ''}
+								placeholder="8123, 443 (empty: every port)"
+								inputmode="numeric"
+								autocomplete="off"
+								spellcheck="false"
+							/>
+						{/snippet}
+					</SettingsField>
+				</SettingsForm>
 				<p class="meta">
 					A custom rule reaches hosts outside the cluster, such as a device on the LAN. It can never reach the cluster’s own
 					addresses (its nodes, pods and services), loopback or link-local space: a range that contains them is allowed
@@ -425,10 +426,11 @@
 				</p>
 			{/if}
 			{#if discovery === 'ready' && accessOpen}
-				<div class="field">
-					<label for="network-filter">Filter by namespace or service</label>
-					<input id="network-filter" type="search" bind:this={filterField} bind:value={filter} autocomplete="off" spellcheck="false" />
-				</div>
+				<SettingsField id="network-filter" label="Filter by namespace or service">
+					{#snippet children(described)}
+						<input id="network-filter" type="search" bind:this={filterField} bind:value={filter} aria-describedby={described} autocomplete="off" spellcheck="false" />
+					{/snippet}
+				</SettingsField>
 				{#if needle === ''}
 					<label class="check">
 						<input type="checkbox" checked={clusterEntry !== undefined} disabled={busy} onchange={(ev) => toggleCluster(ev.currentTarget)} aria-label="Whole network" />
@@ -497,8 +499,8 @@
 					</ul>
 				{/if}
 				<div class="actions">
-					<button type="button" class="button primary" onclick={closeAccess}>Done</button>
-					<button type="button" class="button" onclick={closeAccess}>Cancel</button>
+					<SettingsAction glyph="save" label="Done" variant="primary" onclick={closeAccess} />
+					<SettingsAction glyph="cancel" label="Cancel" onclick={closeAccess} />
 				</div>
 			{/if}
 		{/if}
@@ -515,32 +517,29 @@
 		<p class="meta">Public addresses on ports 80 and 443 (HTTP and HTTPS) only; never the LAN or the cluster’s internal addresses.</p>
 
 		<h3>Allowed</h3>
-		{#if listError}
-			<p class="error" role="alert">{listError}</p>
-		{:else if entries.length === 0}
-			<p class="empty">No in-cluster or custom network access is allowed.</p>
-		{:else}
-			<ul class="list" aria-label="Allow-list">
-				{#each entries as e (e.id)}
-					<li class="row">
-						<div class="row-main">
-							<code class="name">{label(e)}</code>
-							{#if e.floor}
-								<span class="meta">Protected (granted by Admin)</span>
-							{/if}
-							{#if notFound(e)}
-								<span class="meta warn">not found: the cluster no longer lists it, so it is skipped at launch</span>
-							{/if}
-						</div>
-						{#if canEdit && !e.floor}
-							<button type="button" class="button danger" onclick={() => remove(e)} disabled={busy} aria-label={`Remove ${label(e)}`}>
-								Remove
-							</button>
-						{/if}
-					</li>
-				{/each}
-			</ul>
-		{/if}
+		<SettingsTable
+			label="Allow-list"
+			items={entries}
+			key={(e) => e.id}
+			error={listError}
+			{actionError}
+			empty="No in-cluster or custom network access is allowed."
+		>
+			{#snippet row(e)}
+				<code class="name">{label(e)}</code>
+				{#if e.floor}
+					<span class="meta">Protected (granted by Admin)</span>
+				{/if}
+				{#if notFound(e)}
+					<span class="meta warn">not found: the cluster no longer lists it, so it is skipped at launch</span>
+				{/if}
+			{/snippet}
+			{#snippet actions(e)}
+				{#if canEdit && !e.floor}
+					<SettingsAction glyph="remove" label="Remove" variant="danger" onclick={() => remove(e)} disabled={busy} ariaLabel={`Remove ${label(e)}`} />
+				{/if}
+			{/snippet}
+		</SettingsTable>
 
 		{#if !canEdit}
 			<p class="meta">Only an organization admin can change this list.</p>
@@ -550,12 +549,12 @@
 			<!-- read-only: nothing to pick from -->
 		{:else if discovery === 'off'}
 			<p class="empty" role="status">Network discovery is not enabled on this server.</p>
-			<div><button type="button" class="button" onclick={loadDiscovered}>Check again</button></div>
+			<div><SettingsAction glyph="resend" label="Check again" onclick={loadDiscovered} /></div>
 		{:else if discovery === 'forbidden'}
 			<p class="error" role="alert">You do not have permission to browse the cluster’s services.</p>
 		{:else if discovery === 'failed'}
 			<p class="error" role="alert">Could not load the cluster’s services. Please try again.</p>
-			<div><button type="button" class="button" onclick={loadDiscovered}>Try again</button></div>
+			<div><SettingsAction glyph="resend" label="Try again" onclick={loadDiscovered} /></div>
 		{/if}
 	{/if}
 </section>
@@ -592,7 +591,6 @@
 		color: var(--tone-green, inherit);
 	}
 
-	.list,
 	.tree,
 	.services {
 		list-style: none;
@@ -604,21 +602,6 @@
 
 	.services {
 		padding-left: var(--space-m, 1rem);
-	}
-
-	.row {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: var(--space-s, 0.5rem);
-		flex-wrap: wrap;
-		min-width: 0;
-	}
-
-	.row-main {
-		display: grid;
-		gap: 0.15rem;
-		min-width: 0;
 	}
 
 	.name {
@@ -644,7 +627,7 @@
 		display: flex;
 		align-items: center;
 		gap: var(--space-s, 0.5rem);
-		min-height: 44px;
+		min-height: var(--control-h);
 		cursor: pointer;
 		flex-wrap: wrap;
 	}
@@ -653,7 +636,7 @@
 		display: flex;
 		align-items: center;
 		gap: var(--space-s, 0.5rem);
-		min-height: 44px;
+		min-height: var(--control-h);
 		flex-wrap: wrap;
 	}
 
@@ -662,39 +645,9 @@
 		height: 1.25rem;
 	}
 
-	.field {
-		display: grid;
-		gap: var(--space-xs, 0.25rem);
-		min-width: 0;
-	}
-
-	.field label {
-		font-weight: var(--font-semibold);
-	}
-
 	.actions {
 		display: flex;
 		gap: var(--space-s, 0.5rem);
 		flex-wrap: wrap;
-	}
-
-	.rule .button {
-		min-height: var(--control-h);
-	}
-
-	.rule {
-		display: grid;
-		gap: var(--space-s, 0.5rem);
-		min-width: 0;
-	}
-
-	.field input,
-	.field select {
-		font: inherit;
-		min-height: 44px;
-		color: var(--ink);
-		max-width: 30rem;
-		width: 100%;
-		box-sizing: border-box;
 	}
 </style>

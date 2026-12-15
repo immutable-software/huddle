@@ -13,6 +13,7 @@
 		disabled = false,
 		ariaLabel,
 		href,
+		el = $bindable(),
 		onclick
 	}: {
 		glyph: SettingsGlyph;
@@ -23,16 +24,19 @@
 		ariaLabel?: string;
 		/** A link that looks like the button (a navigation, not an action). */
 		href?: string;
+		/** The rendered element, to return focus to it. */
+		el?: HTMLElement;
 		onclick?: (e: MouseEvent) => void;
 	} = $props();
 </script>
 
 {#if href}
-	<a class="button" class:primary={variant === 'primary'} {href} aria-label={ariaLabel}
+	<a bind:this={el} class="button" class:primary={variant === 'primary'} {href} aria-label={ariaLabel}
 		><span class="glyph" aria-hidden="true">{settingsGlyphs[glyph]}</span>{label}</a
 	>
 {:else}
 <button
+	bind:this={el}
 	{type}
 	class="button"
 	class:primary={variant === 'primary'}
