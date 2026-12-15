@@ -11,6 +11,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"go.uber.org/zap"
@@ -18,6 +19,7 @@ import (
 	"github.com/andrewmyhre/go-web-base/core/logging"
 	"github.com/andrewmyhre/huddle/db/sqlc"
 	"github.com/andrewmyhre/huddle/integrations"
+	"github.com/andrewmyhre/huddle/integrations/github"
 	"github.com/andrewmyhre/huddle/secretbox"
 )
 
@@ -70,7 +72,7 @@ type projectIntegrationStore interface {
 	ListOrganizationLinearTeamLinks(ctx context.Context, organizationID pgtype.UUID) ([]sqlc.ListOrganizationLinearTeamLinksRow, error)
 	CountOrganizationSessionIssuePrefixes(ctx context.Context, organizationID pgtype.UUID) ([]sqlc.CountOrganizationSessionIssuePrefixesRow, error)
 	ListProjectIntegrationConfigs(ctx context.Context, projectID pgtype.UUID) ([]sqlc.ListProjectIntegrationConfigsRow, error)
-	githubInstallationReader
+	githubInstallationLister
 	// inTx runs fn in one transaction, committed only when fn returns nil.
 	inTx(ctx context.Context, fn func(projectIntegrationTx) error) error
 }
@@ -107,10 +109,30 @@ type ProjectIntegrationLink struct {
 	ResourceLabel string    `json:"resource_label" doc:"The label the integration gave when the link was made."`
 	CreatedBy     string    `json:"created_by"`
 	CreatedAt     time.Time `json:"created_at"`
+	// Installation is the GitHub installation a repository link was made
+	// through (IMM-3419); absent for every other kind.
+	Installation *ProjectIntegrationInstallation `json:"installation,omitempty" doc:"For a GitHub repository: the installation (and its GitHub account) the link was made through. Absent for other kinds."`
 	// Check is the integration's read-only look at the resource when it was
 	// linked (IMM-2983: a repository's branch protection). Only a link
 	// answer carries it; it never blocks the link.
 	Check *ProjectIntegrationLinkCheck `json:"check,omitempty" doc:"What the integration found when the link was made, for the manager to read. Never blocks the link."`
+}
+
+// ProjectIntegrationInstallation is the GitHub installation a repository is
+// offered or linked through, named by its GitHub account (IMM-3419).
+type ProjectIntegrationInstallation struct {
+	ID           string `json:"id" doc:"Huddle's id of the organization's installation."`
+	AccountLogin string `json:"account_login" doc:"The GitHub account (user or organization) the App is installed on."`
+	AccountType  string `json:"account_type,omitempty" doc:"User or Organization, when GitHub said."`
+}
+
+// resourceInstallation is the installation a GitHub candidate was listed
+// through, from the attributes the integration gave it; nil for any other.
+func resourceInstallation(kind string, attrs map[string]string) *ProjectIntegrationInstallation {
+	if kind != integrations.KindGitHub || attrs[github.AttrInstallation] == "" {
+		return nil
+	}
+	return &ProjectIntegrationInstallation{ID: attrs[github.AttrInstallation], AccountLogin: attrs[github.AttrAccount], AccountType: attrs[github.AttrAccountType]}
 }
 
 // ProjectIntegrationLinkCheck is a LinkChecker's answer.
@@ -143,6 +165,9 @@ type ProjectIntegrationResource struct {
 	ResourceID    string `json:"resource_id"`
 	ResourceLabel string `json:"resource_label"`
 	Linked        bool   `json:"linked" doc:"Whether the project has linked it already."`
+	// Installation is the GitHub installation a repository is offered
+	// through (IMM-3419): an organization may hold several.
+	Installation *ProjectIntegrationInstallation `json:"installation,omitempty" doc:"For a GitHub repository: the installation (and its GitHub account) it is offered through. Linking it links through that installation."`
 	// Attributes are display facts the integration gave (a repository's
 	// visibility and default branch). They are not stored with the link.
 	Attributes map[string]string `json:"attributes,omitempty"`
@@ -343,8 +368,10 @@ func (a *ProjectIntegrationsAPI) orgTarget(ctx context.Context, org pgtype.UUID,
 		}
 	}
 	if kind == integrations.KindGitHub {
-		if err := withFirstGitHubInstallation(ctx, a.store, org, cfg); err != nil {
-			return nil, a.internal(ctx, "read the GitHub installation", err)
+		// Every installation the organization holds (IMM-3419): candidates
+		// span them all, and a link acts through its own.
+		if err := withGitHubInstallations(ctx, a.store, org, cfg); err != nil {
+			return nil, a.internal(ctx, "read the GitHub installations", err)
 		}
 	}
 	secrets := map[string]string{}
@@ -410,7 +437,11 @@ func (a *ProjectIntegrationsAPI) List(ctx context.Context, in *ProjectIntegratio
 	out := &ProjectIntegrationsOutput{}
 	out.Body.Links = make([]ProjectIntegrationLink, 0, len(links))
 	for _, l := range links {
-		out.Body.Links = append(out.Body.Links, linkAnswer(l.ID, l.IntegrationKind, l.ResourceKind, l.ResourceID, l.ResourceLabel, l.CreatedBy, l.CreatedAt))
+		la := linkAnswer(l.ID, l.IntegrationKind, l.ResourceKind, l.ResourceID, l.ResourceLabel, l.CreatedBy, l.CreatedAt)
+		if l.GithubInstallation.Valid {
+			la.Installation = &ProjectIntegrationInstallation{ID: uuidString(l.GithubInstallation), AccountLogin: l.GithubAccountLogin, AccountType: l.GithubAccountType}
+		}
+		out.Body.Links = append(out.Body.Links, la)
 	}
 	out.Body.Linkable = []ProjectLinkableIntegration{}
 	for _, r := range rows {
@@ -471,7 +502,7 @@ func (a *ProjectIntegrationsAPI) Candidates(ctx context.Context, in *ProjectInte
 	out.Body.Resources = make([]ProjectIntegrationResource, 0, len(rs))
 	for _, r := range rs {
 		out.Body.Resources = append(out.Body.Resources, ProjectIntegrationResource{ResourceKind: r.Kind, ResourceID: r.ID, ResourceLabel: r.Label,
-			Linked: linked[linkResourceKey(r.Kind, r.ID)], Attributes: r.Attrs})
+			Linked: linked[linkResourceKey(r.Kind, r.ID)], Attributes: r.Attrs, Installation: resourceInstallation(in.Kind, r.Attrs)})
 	}
 	return out, nil
 }
@@ -510,6 +541,11 @@ func (a *ProjectIntegrationsAPI) Create(ctx context.Context, in *CreateProjectIn
 	if err != nil {
 		return nil, err
 	}
+	// A GitHub repository is listed only through its own account's
+	// installation, not every one the organization holds (IMM-3419).
+	if t, err = githubTargetFor(t, b.ResourceID); err != nil {
+		return nil, err
+	}
 	rs, _, err := a.candidates(ctx, t, s.UserID)
 	if err != nil {
 		return nil, err
@@ -541,6 +577,7 @@ func (a *ProjectIntegrationsAPI) Create(ctx context.Context, in *CreateProjectIn
 			return err
 		}
 		out = &ProjectIntegrationLinkOutput{Status: http.StatusCreated, Body: linkAnswer(row.ID, b.Kind, row.ResourceKind, row.ResourceID, row.ResourceLabel, row.CreatedBy, row.CreatedAt)}
+		out.Body.Installation = resourceInstallation(b.Kind, res.Attrs)
 		out.Body.Check = check
 		return nil
 	})
@@ -585,19 +622,78 @@ func (a *ProjectIntegrationsAPI) offered(ctx context.Context, t *linkTarget, rs 
 // transaction, which has locked the organization and re-read the integration
 // row (integration is its id). A resource already linked is 409. The single
 // link route and the bulk route both come through here.
+//
+// A GitHub repository link stores the installation it was listed through
+// (IMM-3419), so it keeps acting through that one and goes when the
+// installation is deleted (ON DELETE CASCADE). The resource is the server's
+// own candidate, so the installation is one the organization holds; a GitHub
+// resource without one is refused.
 func (a *ProjectIntegrationsAPI) insertLink(ctx context.Context, tx projectIntegrationTx, t *linkTarget, integration, project pgtype.UUID, user string, res *integrations.Resource, label string) (sqlc.ProjectIntegrationLink, error) {
+	var installation pgtype.UUID
+	if t.row.Kind == integrations.KindGitHub {
+		if err := installation.Scan(res.Attrs[github.AttrInstallation]); err != nil || !installation.Valid {
+			return sqlc.ProjectIntegrationLink{}, errNotOffered()
+		}
+	}
 	id, err := newUUID()
 	if err != nil {
 		return sqlc.ProjectIntegrationLink{}, a.internal(ctx, "mint link id", err)
 	}
 	row, err := tx.InsertProjectIntegrationLink(ctx, sqlc.InsertProjectIntegrationLinkParams{ID: id, ProjectID: project, IntegrationID: integration,
-		ResourceKind: res.Kind, ResourceID: res.ID, ResourceLabel: label, CreatedBy: user, ResourceExternalID: res.ExternalID})
+		ResourceKind: res.Kind, ResourceID: res.ID, ResourceLabel: label, CreatedBy: user, ResourceExternalID: res.ExternalID, GithubInstallation: installation})
 	if isUniqueViolation(err) {
 		return row, huma.Error409Conflict("that resource is already linked to this project")
+	} else if isGitHubInstallationGone(err) {
+		return row, errIntegration("the GitHub installation was removed while linking; try again")
 	} else if err != nil {
 		return row, a.internal(ctx, "store the project integration link", err)
 	}
 	return row, a.audit(ctx, tx, t.org, user, "set", t.row.Kind, res.Kind, res.ID)
+}
+
+// linkGitHubInstallationFKey is the foreign key of
+// project_integration_links.github_installation (migration 000141, named by
+// Postgres's default).
+const linkGitHubInstallationFKey = "project_integration_links_github_installation_fkey"
+
+// isGitHubInstallationGone is a link insert refused because its GitHub
+// installation was removed meanwhile; any other foreign key stays a store
+// failure.
+func isGitHubInstallationGone(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == "23503" && pgErr.ConstraintName == linkGitHubInstallationFKey
+}
+
+// githubTargetFor narrows a GitHub target to the installations whose account
+// owns the repository a link names, so Create lists only those instead of
+// every installation the organization holds. Any other kind, or an id with
+// no owner, is t unchanged; no installation of that account is
+// errNotOffered.
+func githubTargetFor(t *linkTarget, resID string) (*linkTarget, error) {
+	if t.row.Kind != integrations.KindGitHub {
+		return t, nil
+	}
+	owner, _, ok := strings.Cut(resID, "/")
+	if !ok || owner == "" {
+		return nil, errNotOffered()
+	}
+	var keep []github.OrgInstallation
+	for _, in := range github.Installations(t.cfg) {
+		if strings.EqualFold(in.AccountLogin, owner) {
+			keep = append(keep, in)
+		}
+	}
+	if len(keep) == 0 {
+		return nil, errNotOffered()
+	}
+	pub := make(map[string]any, len(t.cfg.Public))
+	for k, v := range t.cfg.Public {
+		pub[k] = v
+	}
+	pub[github.ConfigInstallations] = keep
+	n := *t
+	n.cfg.Public = pub
+	return &n, nil
 }
 
 // checkLink runs the integration's read-only LinkChecker when it has one. An

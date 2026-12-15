@@ -26,9 +26,10 @@ ORDER BY created_at, id;
 -- name: FirstOrganizationGitHubInstallation :one
 -- The organization's oldest installation that is not suspended, or its
 -- oldest when every one is suspended. Temporary (IMM-3416): the readers
--- that still act on one installation per organization (repository links,
--- session tokens, the huddle_github tools) use it until the links and tokens
--- children (IMM-3419, IMM-3420) resolve the installation per link. No rows:
+-- that still act on one installation per organization (session tokens, the
+-- huddle_github tools, the Integrations page) use it until the tokens child
+-- (IMM-3420) resolves the installation per link; repository links use every
+-- installation since IMM-3419. No rows:
 -- the organization holds none.
 SELECT id, organization_id, installation_id, account_login, account_type, suspended, created_by, created_at
 FROM organization_github_installations

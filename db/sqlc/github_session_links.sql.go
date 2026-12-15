@@ -12,10 +12,12 @@ import (
 )
 
 const listGitHubSessionRepositories = `-- name: ListGitHubSessionRepositories :many
-SELECT l.resource_id, l.resource_external_id
+SELECT l.resource_id, l.resource_external_id, l.github_installation,
+       coalesce(gi.account_login, '')::text AS github_account_login
 FROM project_integration_links l
 JOIN organization_integrations i ON i.id = l.integration_id
 JOIN projects p ON p.id = l.project_id AND p.organization_id = i.organization_id
+LEFT JOIN organization_github_installations gi ON gi.id = l.github_installation
 WHERE l.project_id = $1
   AND i.kind = 'github' AND i.enabled
   AND l.resource_kind = 'repository'
@@ -25,13 +27,18 @@ ORDER BY l.resource_id
 type ListGitHubSessionRepositoriesRow struct {
 	ResourceID         string
 	ResourceExternalID string
+	GithubInstallation pgtype.UUID
+	GithubAccountLogin string
 }
 
 // The repositories a session of the project may push to (IMM-3004): its links
 // under the organization's own, enabled GitHub integration. A link whose
 // integration is in another organization than the project's is dropped, as
 // everywhere else. resource_external_id is GitHub's numeric repository id as
-// text (” for a link that stored none).
+// text (” for a link that stored none). github_installation is the
+// installation the link was made through (null for a link made before
+// IMM-3419) and github_account_login that installation's account (” when
+// null).
 func (q *Queries) ListGitHubSessionRepositories(ctx context.Context, projectID pgtype.UUID) ([]ListGitHubSessionRepositoriesRow, error) {
 	rows, err := q.db.Query(ctx, listGitHubSessionRepositories, projectID)
 	if err != nil {
@@ -41,7 +48,12 @@ func (q *Queries) ListGitHubSessionRepositories(ctx context.Context, projectID p
 	var items []ListGitHubSessionRepositoriesRow
 	for rows.Next() {
 		var i ListGitHubSessionRepositoriesRow
-		if err := rows.Scan(&i.ResourceID, &i.ResourceExternalID); err != nil {
+		if err := rows.Scan(
+			&i.ResourceID,
+			&i.ResourceExternalID,
+			&i.GithubInstallation,
+			&i.GithubAccountLogin,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

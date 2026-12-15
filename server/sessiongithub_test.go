@@ -95,6 +95,8 @@ type fakeSessionQueries struct {
 	row      *sqlc.OrganizationIntegration
 	links    []sqlc.ListGitHubSessionRepositoriesRow
 	linksErr error
+	// firstID is the id of the installation row the token is minted on.
+	firstID pgtype.UUID
 }
 
 func (q *fakeSessionQueries) GetOrganizationIntegration(context.Context, sqlc.GetOrganizationIntegrationParams) (sqlc.OrganizationIntegration, error) {
@@ -115,7 +117,9 @@ func (q *fakeSessionQueries) ListGitHubSessionRepositories(context.Context, pgty
 func (q *fakeSessionQueries) FirstOrganizationGitHubInstallation(context.Context, pgtype.UUID) (sqlc.OrganizationGithubInstallation, error) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	return installationInConfig(q.row)
+	in, err := installationInConfig(q.row)
+	in.ID = q.firstID
+	return in, err
 }
 
 func installedRow(suspended bool) *sqlc.OrganizationIntegration {
@@ -558,4 +562,40 @@ func TestGitHubOffWithLinkedRepositoriesIsANotice(t *testing.T) {
 	c := rig.create(t, "hi")
 	rig.waitTurns(t, c.ID, 1)
 	waitUntil(t, "the notice to be stored", func() bool { return strings.Contains(rig.db.everything(), NoticeGitHubOff) })
+}
+
+// IMM-3419 until IMM-3420: the token comes from one installation, so a link
+// made through another installation is left out of it, with a notice naming
+// it, rather than making GitHub refuse the whole mint. A link that stored no
+// installation (made before IMM-3419) stays in.
+func TestGitHubTokenLeavesOutAnotherInstallationsLinks(t *testing.T) {
+	t.Parallel()
+	a := newAccessRig(t)
+	instA, _ := newUUID()
+	instB, _ := newUUID()
+	a.q.firstID = instA
+	a.q.links = []sqlc.ListGitHubSessionRepositoriesRow{
+		{ResourceID: "acme/api", ResourceExternalID: "11", GithubInstallation: instA, GithubAccountLogin: "acme"},
+		{ResourceID: "acme/old", ResourceExternalID: "13"},
+		{ResourceID: "other/x", ResourceExternalID: "21", GithubInstallation: instB, GithubAccountLogin: "other"},
+	}
+	p, notes := a.acc.access(context.Background(), sqlc.Project{})
+	if !p.set() || p.repos == nil || strings.Join(p.repos, ",") != "acme/api,acme/old" {
+		t.Fatalf("token repos = %v (set %v), want acme/api and acme/old", p.repos, p.set())
+	}
+	if len(p.clones) != 2 {
+		t.Errorf("clones = %+v, want acme's two", p.clones)
+	}
+	if a.fake.count() != 1 || !reflect.DeepEqual(a.fake.bodies[0]["repository_ids"], []any{float64(11), float64(13)}) {
+		t.Errorf("mint bodies = %v, want repository_ids [11 13]", a.fake.bodies)
+	}
+	if len(notes) != 1 || notes[0].Code != NoticeGitHubOtherInstallation || !strings.Contains(notes[0].Text, "other/x (other)") || strings.Contains(notes[0].Text, "acme/api") {
+		t.Errorf("notices = %+v", notes)
+	}
+	// Every link on the other installation: no token, no mint, the notice.
+	a.q.links = a.q.links[2:]
+	p, notes = a.acc.access(context.Background(), sqlc.Project{})
+	if p.set() || len(p.clones) != 0 || a.fake.count() != 1 || len(notes) != 1 || notes[0].Code != NoticeGitHubOtherInstallation {
+		t.Errorf("only B's links: set=%v clones=%v mints=%d notices=%+v", p.set(), p.clones, a.fake.count(), notes)
+	}
 }

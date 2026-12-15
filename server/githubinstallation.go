@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/andrewmyhre/huddle/db/sqlc"
+	"github.com/andrewmyhre/huddle/integrations/github"
 )
 
 // githubWebhookActor is the audit actor and updated_by of a change GitHub's
@@ -104,23 +105,33 @@ var githubInstallationKeys = []string{"installation_id", "account_login", "accou
 // withFirstGitHubInstallation puts the organization's oldest installation that
 // is not suspended (the oldest of all when every one is) into its GitHub
 // config as installation_id, account_login, account_type and suspended, the
-// keys the single-installation readers (repository links,
-// session tokens, the huddle_github tools, the Integrations page) read. Any
+// keys the single-installation readers (session tokens, the huddle_github
+// tools, the Integrations page) read. Repository links read every
+// installation instead (withGitHubInstallations, IMM-3419). Any
 // such key left in the stored config is dropped first, so only the
 // installations table speaks; an organization with none gets none.
 //
 // Temporary (IMM-3416): an organization may hold several installations, and
-// the links, tokens and installation list children (IMM-3419, IMM-3420,
-// IMM-3418) replace this with the installation of each link.
+// the tokens and installation list children (IMM-3420, IMM-3418) replace
+// this with the installation of each link.
 func withFirstGitHubInstallation(ctx context.Context, q githubInstallationReader, org pgtype.UUID, cfg map[string]any) error {
+	_, err := firstGitHubInstallation(ctx, q, org, cfg)
+	return err
+}
+
+// firstGitHubInstallation is withFirstGitHubInstallation and also returns
+// the id of the installation row it put in cfg (not valid when the
+// organization holds none), so a reader can tell which links were made
+// through it.
+func firstGitHubInstallation(ctx context.Context, q githubInstallationReader, org pgtype.UUID, cfg map[string]any) (pgtype.UUID, error) {
 	for _, k := range githubInstallationKeys {
 		delete(cfg, k)
 	}
 	inst, err := q.FirstOrganizationGitHubInstallation(ctx, org)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return nil
+		return pgtype.UUID{}, nil
 	} else if err != nil {
-		return err
+		return pgtype.UUID{}, err
 	}
 	cfg["installation_id"] = inst.InstallationID
 	cfg["account_login"] = inst.AccountLogin
@@ -128,5 +139,32 @@ func withFirstGitHubInstallation(ctx context.Context, q githubInstallationReader
 		cfg["account_type"] = inst.AccountType
 	}
 	cfg["suspended"] = inst.Suspended
+	return inst.ID, nil
+}
+
+// githubInstallationLister reads every installation the organization holds.
+type githubInstallationLister interface {
+	ListOrganizationGitHubInstallations(ctx context.Context, organizationID pgtype.UUID) ([]sqlc.OrganizationGithubInstallation, error)
+}
+
+// withGitHubInstallations puts every installation the organization holds,
+// oldest first, into its GitHub config under github.ConfigInstallations, for
+// the repository link calls (IMM-3419), which act through the installation a
+// repository was listed through (github.InstallationByRef). The
+// single-installation keys are dropped first, so a link call never reads
+// them; an organization with none gets an empty list.
+func withGitHubInstallations(ctx context.Context, q githubInstallationLister, org pgtype.UUID, cfg map[string]any) error {
+	for _, k := range githubInstallationKeys {
+		delete(cfg, k)
+	}
+	rows, err := q.ListOrganizationGitHubInstallations(ctx, org)
+	if err != nil {
+		return err
+	}
+	ins := make([]github.OrgInstallation, 0, len(rows))
+	for _, r := range rows {
+		ins = append(ins, github.OrgInstallation{Ref: uuidString(r.ID), ID: r.InstallationID, AccountLogin: r.AccountLogin, AccountType: r.AccountType, Suspended: r.Suspended})
+	}
+	cfg[github.ConfigInstallations] = ins
 	return nil
 }

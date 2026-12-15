@@ -9530,6 +9530,14 @@ export interface components {
             updated_at?: string;
             updated_by?: string;
         };
+        ProjectIntegrationInstallation: {
+            /** @description The GitHub account (user or organization) the App is installed on. */
+            account_login: string;
+            /** @description User or Organization, when GitHub said. */
+            account_type?: string;
+            /** @description Huddle's id of the organization's installation. */
+            id: string;
+        };
         ProjectIntegrationLink: {
             /** @description What the integration found when the link was made, for the manager to read. Never blocks the link. */
             check?: components["schemas"]["ProjectIntegrationLinkCheck"];
@@ -9537,6 +9545,8 @@ export interface components {
             created_at: string;
             created_by: string;
             id: string;
+            /** @description For a GitHub repository: the installation (and its GitHub account) the link was made through. Absent for other kinds. */
+            installation?: components["schemas"]["ProjectIntegrationInstallation"];
             /** @description The integration kind. */
             kind: string;
             resource_id: string;
@@ -9553,6 +9563,8 @@ export interface components {
             attributes?: {
                 [key: string]: string;
             };
+            /** @description For a GitHub repository: the installation (and its GitHub account) it is offered through. Linking it links through that installation. */
+            installation?: components["schemas"]["ProjectIntegrationInstallation"];
             /** @description Whether the project has linked it already. */
             linked: boolean;
             resource_id: string;
