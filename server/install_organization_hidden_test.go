@@ -200,6 +200,7 @@ var installGuardedRoutes = []string{
 	"POST /api/v1/orgs/{orgID}/workflows/{workflowID}/steps",
 	"PUT /api/v1/orgs/{orgID}/email",
 	"PUT /api/v1/orgs/{orgID}/instructions",
+	"PUT /api/v1/orgs/{orgID}/integrations/linear/projects",
 	"PUT /api/v1/orgs/{orgID}/integrations/{kind}",
 	"PUT /api/v1/orgs/{orgID}/personal-mcp",
 	"PUT /api/v1/orgs/{orgID}/profiles/{profileID}",

@@ -353,6 +353,10 @@ func parseGlobal(public map[string]any) (limits, error) {
 		}
 	}
 	for _, c := range g.Classes {
+		c.Name = strings.TrimSpace(c.Name)
+		if c.Name == "" {
+			return limits{}, errors.New("a class has no name")
+		}
 		if _, dup := l.classes[c.Name]; dup {
 			return limits{}, fmt.Errorf("class %q is listed twice", c.Name)
 		}
@@ -548,25 +552,63 @@ func toAny(list []vol) []any {
 	return out
 }
 
+// Why the offer is empty, in one sentence that says who can change it. The
+// project form shows it in place of an empty picker (IMM-3385).
+const (
+	ReasonOff        = "Project volumes are turned off for this installation: the global Admin turns them on at Settings, Integrations, Volumes."
+	ReasonNoClasses  = "No storage class is allowed for project volumes: the global Admin lists them at Settings, Integrations, Volumes."
+	reasonNotInClust = "None of the storage classes allowed for project volumes (%s) exists in the cluster: the global Admin lists one the cluster has at Settings, Integrations, Volumes."
+	reasonNotAdmit   = "The platform admits none of the storage classes allowed for project volumes (%s): the cluster operator adds one to admittedStorageClasses in the huddle-platform chart (docs/install.md), or the global Admin lists an admitted one at Settings, Integrations, Volumes."
+)
+
 // OfferedClasses is the classes a project may pick, with the config's size
-// limits, sorted by name: see offeredAdmitted. Empty while the kind is off.
-func (i *Integration) OfferedClasses(ctx context.Context) ([]integrations.ClassOffer, error) {
+// limits, sorted by name: see offeredAdmitted. When the list is empty, reason
+// says why (the kind is off, the global config lists no class, the cluster has
+// none of them, or the platform admits none of them) and who can fix it.
+func (i *Integration) OfferedClasses(ctx context.Context) ([]integrations.ClassOffer, string, error) {
 	l, on, err := i.limits()
-	if err != nil || !on {
-		return nil, err
-	}
-	got, err := i.offeredAdmitted(ctx, l)
 	if err != nil {
-		return nil, fmt.Errorf("list storage classes: %w", err)
+		return nil, "", err
 	}
-	out := make([]integrations.ClassOffer, 0, len(got))
-	for _, c := range got {
+	if !on {
+		return nil, ReasonOff, nil
+	}
+	if len(l.classes) == 0 {
+		return nil, ReasonNoClasses, nil
+	}
+	inCluster, err := i.offered(ctx, l)
+	if err != nil {
+		return nil, "", fmt.Errorf("list storage classes: %w", err)
+	}
+	admitted := i.admittedOrLegacy(ctx)
+	out := make([]integrations.ClassOffer, 0, len(inCluster))
+	for _, c := range inCluster {
+		if ok, _ := admitted(c.Name); !ok {
+			continue
+		}
 		small, large := l.smallest[c.Name], l.largest[c.Name]
 		out = append(out, integrations.ClassOffer{Name: c.Name, Provisioner: c.Provisioner, Default: c.Default,
 			Smallest: small.String(), Largest: large.String()})
 	}
 	sort.Slice(out, func(a, b int) bool { return out[a].Name < out[b].Name })
-	return out, nil
+	switch {
+	case len(out) > 0:
+		return out, "", nil
+	case len(inCluster) == 0:
+		return out, fmt.Sprintf(reasonNotInClust, l.classNames()), nil
+	default:
+		return out, fmt.Sprintf(reasonNotAdmit, l.classNames()), nil
+	}
+}
+
+// classNames is the global config's class names, sorted and comma separated.
+func (l limits) classNames() string {
+	names := make([]string, 0, len(l.classes))
+	for n := range l.classes {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	return strings.Join(names, ", ")
 }
 
 // GuardProjectConfig applies the save rules and provisions the claims of

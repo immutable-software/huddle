@@ -232,7 +232,7 @@ describe('project integrations tab (IMM-2999)', () => {
 		const withVolumes = (config: Record<string, unknown>) => listMock.mockResolvedValue({ links: [], linkable: [], configurable: [volumes(config)] });
 		const refusal = (detail: string) => new ApiError(422, 'x', { title: 'x', status: 422, detail } as never);
 
-		beforeEach(() => classesMock.mockResolvedValue(classes));
+		beforeEach(() => classesMock.mockResolvedValue({ classes, reason: '' }));
 
 		it('lists active and kept volumes read-only for a member, without asking for classes', async () => {
 			withVolumes({ volumes: [{ name: 'data', size: '10Gi', class: 'longhorn' }], retained: [{ name: 'old', size: '2Gi', class: 'nfs' }] });
@@ -368,6 +368,39 @@ describe('project integrations tab (IMM-2999)', () => {
 			await fireEvent.click(screen.getByRole('button', { name: 'Add volume' }));
 			await waitFor(() => expect(setConfigMock).toHaveBeenCalledTimes(2));
 			expect(setConfigMock.mock.calls[1][3]).toMatchObject({ expected_updated_at: '2026-12-04T10:05:00Z' });
+		});
+
+		it('with no class offered shows the server’s reason instead of an empty picker, and Add volume is disabled with it (IMM-3385)', async () => {
+			const reason = 'No storage class is allowed for project volumes: the global Admin lists them at Settings, Integrations, Volumes.';
+			classesMock.mockResolvedValue({ classes: [], reason });
+			withVolumes({ volumes: [], retained: [] });
+			mount(true);
+			const why = await screen.findByText(reason);
+			expect(screen.queryByLabelText('Storage class')).toBeNull();
+			const add = screen.getByRole('button', { name: 'Add volume' }) as HTMLButtonElement;
+			expect(add.disabled).toBe(true);
+			expect(add.title).toBe(reason);
+			expect(add.getAttribute('aria-describedby')).toBe(why.id);
+		});
+
+		it('with no class and no reason from the server still says why and who can fix it', async () => {
+			classesMock.mockResolvedValue({ classes: [], reason: '' });
+			withVolumes({ volumes: [], retained: [] });
+			mount(true);
+			expect(await screen.findByText(/No storage class is offered for project volumes: the global Admin/)).toBeTruthy();
+			expect(screen.queryByLabelText('Storage class')).toBeNull();
+			expect((screen.getByRole('button', { name: 'Add volume' }) as HTMLButtonElement).disabled).toBe(true);
+		});
+
+		it('with classes offered shows no reason and Add volume carries no title', async () => {
+			withVolumes({ volumes: [], retained: [] });
+			mount(true);
+			const pick = (await screen.findByLabelText('Storage class')) as HTMLSelectElement;
+			await waitFor(() => expect(pick.options.length).toBe(2));
+			const add = screen.getByRole('button', { name: 'Add volume' }) as HTMLButtonElement;
+			expect(add.getAttribute('title')).toBeNull();
+			expect(add.getAttribute('aria-describedby')).toBeNull();
+			expect(screen.queryByText(/No storage class/)).toBeNull();
 		});
 
 		it('retries loading the classes after a failure', async () => {

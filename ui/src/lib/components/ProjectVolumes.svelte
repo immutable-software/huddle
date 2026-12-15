@@ -61,6 +61,9 @@
 
 	let classes = $state<ProjectVolumeClass[]>([]);
 	let classesError: string | null = $state(null);
+	/** Set once the classes are read: an empty list then shows this sentence, never an empty picker (IMM-3385). */
+	let classesLoaded = $state(false);
+	let classesReason = $state('');
 	let name = $state('');
 	let size = $state('');
 	let chosenClass = $state('');
@@ -72,12 +75,18 @@
 	const selected = $derived(classes.find((c) => c.name === chosenClass));
 	const reattaching = $derived(kept.find((v) => v.name === name.trim()));
 
+	/** Said when the server leaves the reason out (an older server). */
+	const NO_CLASS_FALLBACK = 'No storage class is offered for project volumes: the global Admin allows them at Settings, Integrations, Volumes.';
+	const noClassReason = $derived(classesLoaded && classes.length === 0 ? classesReason || NO_CLASS_FALLBACK : '');
+
 	function loadClasses() {
 		classesError = null;
 		listVolumeClasses(undefined, projectID).then(
 			(got) => {
-				classes = got;
-				chosenClass = (got.find((c) => c.default) ?? got[0])?.name ?? '';
+				classes = got.classes;
+				classesReason = got.reason;
+				classesLoaded = true;
+				chosenClass = (got.classes.find((c) => c.default) ?? got.classes[0])?.name ?? '';
 			},
 			(e) => {
 				classesError = integrationErrorText(e, 'list storage classes for');
@@ -244,19 +253,29 @@
 				<input id="pvol-size" bind:value={size} placeholder="10Gi" autocomplete="off" required />
 				{#if selected}<span class="meta">{selected.smallest} to {selected.largest} for {selected.name}</span>{/if}
 			</div>
-			<div class="field">
-				<label for="pvol-class">Storage class</label>
-				<select id="pvol-class" bind:value={chosenClass} required>
-					{#each classes as c (c.name)}
-						<option value={c.name}>{c.name} ({c.provisioner}){c.default ? ' - cluster default' : ''}</option>
-					{/each}
-				</select>
-			</div>
+			{#if noClassReason}
+				<p class="meta" id="pvol-no-class">{noClassReason}</p>
+			{:else}
+				<div class="field">
+					<label for="pvol-class">Storage class</label>
+					<select id="pvol-class" bind:value={chosenClass} required>
+						{#each classes as c (c.name)}
+							<option value={c.name}>{c.name} ({c.provisioner}){c.default ? ' - cluster default' : ''}</option>
+						{/each}
+					</select>
+				</div>
+			{/if}
 			{#if reattaching}
 				<p class="meta">A removed volume has this name. Adding it reattaches its data, and the size and class must match ({reattaching.size}, {reattaching.class ?? 'default'}).</p>
 			{/if}
 			<div class="form-actions">
-				<button type="submit" class="button primary" disabled={busy || classes.length === 0}>{busy ? 'Saving…' : 'Add volume'}</button>
+				<button
+					type="submit"
+					class="button primary"
+					disabled={busy || classes.length === 0}
+					title={noClassReason || undefined}
+					aria-describedby={noClassReason ? 'pvol-no-class' : undefined}
+				>{busy ? 'Saving…' : 'Add volume'}</button>
 			</div>
 		</form>
 	{/if}

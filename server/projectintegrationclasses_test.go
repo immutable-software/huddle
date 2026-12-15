@@ -16,11 +16,12 @@ import (
 type volumesIntegration struct {
 	*fakeIntegration
 	classes []integrations.ClassOffer
+	reason  string
 	err     error
 }
 
-func (v *volumesIntegration) OfferedClasses(context.Context) ([]integrations.ClassOffer, error) {
-	return v.classes, v.err
+func (v *volumesIntegration) OfferedClasses(context.Context) ([]integrations.ClassOffer, string, error) {
+	return v.classes, v.reason, v.err
 }
 
 // classesRig is the link rig with a volumes kind installed in organization A
@@ -57,6 +58,9 @@ func TestProjectVolumeClasses(t *testing.T) {
 	if len(out.Body.Classes) != 2 || out.Body.Classes[0] != (ProjectVolumeClass{Name: "longhorn", Provisioner: "driver.longhorn.io", Default: true, Smallest: "1Gi", Largest: "20Gi"}) {
 		t.Errorf("classes = %+v", out.Body.Classes)
 	}
+	if strings.Contains(rec.Body.String(), `"reason"`) {
+		t.Errorf("a non-empty list carries a reason: %s", rec.Body)
+	}
 	// A Contributor (every member) reads it too.
 	rig.bind(t, roles.Contributor, rig.project)
 	if rec := rig.do(http.MethodGet, path, ""); rec.Code != http.StatusOK {
@@ -91,5 +95,28 @@ func TestProjectVolumeClassesIntegrationStates(t *testing.T) {
 	rec = rig.do(http.MethodGet, pathOf(ProjectVolumeClassesPath, rig.project), "")
 	if rec.Code != http.StatusBadGateway || strings.Contains(rec.Body.String(), "boom") {
 		t.Errorf("cluster failure = %d %s", rec.Code, rec.Body)
+	}
+}
+
+// TestProjectVolumeClassesEmptyCarriesTheReason: an empty list (IMM-3385) is a
+// 200 with classes [] and the kind's reason, so the form can say why.
+func TestProjectVolumeClassesEmptyCarriesTheReason(t *testing.T) {
+	t.Parallel()
+	rig, vi := classesRig(t, true)
+	vi.classes = nil
+	vi.reason = "No storage class is allowed for project volumes: the global Admin lists them at Settings, Integrations, Volumes."
+	rec := rig.do(http.MethodGet, pathOf(ProjectVolumeClassesPath, rig.project), "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("classes = %d: %s", rec.Code, rec.Body)
+	}
+	var body struct {
+		Classes []ProjectVolumeClass `json:"classes"`
+		Reason  string               `json:"reason"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if body.Classes == nil || len(body.Classes) != 0 || body.Reason != vi.reason {
+		t.Errorf("empty answer = %s", rec.Body)
 	}
 }

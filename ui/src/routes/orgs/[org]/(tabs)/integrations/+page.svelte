@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { organizationAccess } from '$lib/api';
+	import { isGlobalAdmin, organizationAccess } from '$lib/api';
 	import { getOrgContext } from '$lib/components/orgContext';
 	import OrgIntegrations from '$lib/components/OrgIntegrations.svelte';
 
@@ -18,6 +18,6 @@
 	<p role="alert">Changing an organization’s integrations needs an Organization Admin or Owner.</p>
 {:else}
 	{#key org.id}
-		<OrgIntegrations orgID={org.id} orgName={org.name} />
+		<OrgIntegrations orgID={org.id} orgName={org.name} isAdmin={isGlobalAdmin(ctx.me)} />
 	{/key}
 {/if}

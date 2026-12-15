@@ -204,11 +204,14 @@ export async function removeProjectIntegrationConfig(client: ApiClient = createA
 	if (!response.ok) throw fail(`DELETE ${proj(projectID)}/config/${kind}`, response, error);
 }
 
-/** GET .../integrations/volumes/classes (ProjectIntegrations: Read): the classes the cluster has and the operator allows, with each one's size limits. 404 while volumes is not installed, 422 while it is off. */
-export async function listVolumeClasses(client: ApiClient = createApiClient(), projectID: string): Promise<ProjectVolumeClass[]> {
+/** The classes a project may pick, and why there are none when the list is empty (IMM-3385). */
+export type ProjectVolumeClassList = { classes: ProjectVolumeClass[]; reason: string };
+
+/** GET .../integrations/volumes/classes (ProjectIntegrations: Read): the classes the cluster has, the platform admits and the operator allows, with each one's size limits, and when there are none the server's reason (who can change it). 404 while volumes is not installed, 422 while it is off. */
+export async function listVolumeClasses(client: ApiClient = createApiClient(), projectID: string): Promise<ProjectVolumeClassList> {
 	const { data, error, response } = await client.GET(PROJECT_VOLUME_CLASSES_PATH, { params: { path: { projectID } } });
 	if (!response.ok || !data) throw fail(`GET ${proj(projectID)}/volumes/classes`, response, error);
-	return data.classes ?? [];
+	return { classes: data.classes ?? [], reason: data.reason ?? '' };
 }
 
 export const ADMIN_STORAGE_CLASSES_PATH = '/api/v1/admin/integrations/volumes/storage-classes';

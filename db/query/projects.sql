@@ -131,3 +131,10 @@ SELECT p.id, p.name, p.organization_id, o.name AS organization_name
 FROM projects p
 JOIN organizations o ON o.id = p.organization_id
 ORDER BY o.name, o.id, p.name, p.id;
+
+-- name: ListOrganizationProjectNames :many
+-- An organization's projects by name (IMM-3382: the Linear team links card).
+SELECT id, slug, name
+FROM projects
+WHERE organization_id = sqlc.arg(organization_id)
+ORDER BY name, id;

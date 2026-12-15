@@ -26,3 +26,29 @@ WHERE l.id = sqlc.arg(id) AND l.project_id = sqlc.arg(project_id);
 
 -- name: DeleteProjectIntegrationLink :execrows
 DELETE FROM project_integration_links WHERE id = sqlc.arg(id) AND project_id = sqlc.arg(project_id);
+
+-- name: ListOrganizationLinearTeamLinks :many
+-- Every Linear team link of the organization's projects in one read
+-- (IMM-3382). resource_external_id is the team key.
+SELECT l.id, l.project_id, l.resource_id, l.resource_label, l.resource_external_id
+FROM project_integration_links l
+JOIN organization_integrations i ON i.id = l.integration_id
+JOIN projects p ON p.id = l.project_id AND p.organization_id = i.organization_id
+WHERE i.organization_id = sqlc.arg(organization_id) AND i.kind = 'linear' AND l.resource_kind = 'team'
+ORDER BY l.project_id, l.resource_label, l.id;
+
+-- name: CountOrganizationSessionIssuePrefixes :many
+-- How many sessions of each project of the organization are on a branch
+-- naming an issue key, by key prefix, upper-cased (IMM-3382). The same rule
+-- as the session's linked issue: the second path segment starts with
+-- letters, a hyphen and digits (fix/imm-1234-slug is IMM). One query for the
+-- whole organization.
+SELECT s.project_id,
+       upper((regexp_match(split_part(b.branch, '/', 2), '^([A-Za-z]+)-[0-9]+([^A-Za-z0-9].*)?$'))[1])::text AS prefix,
+       count(*)::bigint AS sessions
+FROM session_branches b
+JOIN sessions s ON s.id = b.session_id
+JOIN projects p ON p.id = s.project_id
+WHERE p.organization_id = sqlc.arg(organization_id)
+  AND split_part(b.branch, '/', 2) ~ '^[A-Za-z]+-[0-9]+([^A-Za-z0-9].*)?$'
+GROUP BY s.project_id, 2;
