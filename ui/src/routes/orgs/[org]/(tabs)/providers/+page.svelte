@@ -24,6 +24,8 @@
 	import { getOrgContext } from '$lib/components/orgContext';
 	import ProviderForm from '$lib/components/ProviderForm.svelte';
 	import OrgProviderDefault from '$lib/components/OrgProviderDefault.svelte';
+	import SettingsTable from '$lib/components/settings/SettingsTable.svelte';
+	import SettingsAction from '$lib/components/settings/SettingsAction.svelte';
 
 	/**
 	 * An organization's model providers (IMM-2243): list, add, edit and remove
@@ -226,60 +228,51 @@
 	<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 	<div class="stack" role="region" aria-label="Model providers" tabindex="-1" bind:this={headingEl}>
 		{#if view === 'list'}
-			{#if actionError}
-				<p class="error" role="alert" tabindex="-1" bind:this={actionErrorEl}>{actionError}</p>
-			{/if}
 			{#if canWrite}
 				<div class="list-head">
-					<button type="button" class="button primary" onclick={startAdd}>Add provider</button>
+					<SettingsAction glyph="add" label="Add provider" variant="primary" onclick={startAdd} />
 				</div>
 			{/if}
-			{#if providers.length === 0}
-				<p class="empty">{canWrite ? 'No providers yet. Add one to get started.' : 'No providers yet.'}</p>
-			{:else}
-				<ul class="providers" aria-label="Providers in {org.name}">
-					{#each providers as p (p.id)}
-						<li class="provider">
-							<div class="provider-main">
-								<span class="provider-name">{p.name}</span>
-								<span class="provider-kind">{PROVIDER_KIND_LABELS[p.kind]} · Organization</span>
-								<span class="provider-baseurl">{p.base_url}</span>
-								<span class="provider-cred">{p.credential_set ? 'Credential set' : 'No credential'}</span>
-								<span class="provider-cred">{p.concurrency_limit != null ? `Limit ${p.concurrency_limit}` : 'No limit'}</span>
-								{#if p.run_cap_seconds != null}<span class="provider-cred">Run cap {Math.round(p.run_cap_seconds / 60)} min</span>{/if}
-							</div>
-							{#if canWrite}
-								<div class="provider-actions">
-									<button type="button" class="button" onclick={() => startEdit(org, p)} aria-label="Edit {p.name}">Edit</button>
-									<button type="button" class="button danger" onclick={() => (toDelete = p)} aria-label="Delete {p.name}">Delete</button>
-								</div>
-							{/if}
-						</li>
-					{/each}
-				</ul>
-			{/if}
+			<SettingsTable
+				label="Providers in {org.name}"
+				items={providers}
+				key={(p) => p.id}
+				empty={canWrite ? 'No providers yet. Add one to get started.' : 'No providers yet.'}
+				{actionError}
+			>
+				{#snippet row(p)}
+					<span class="name">{p.name}</span>
+					<span class="mono">{PROVIDER_KIND_LABELS[p.kind]} · Organization</span>
+					<span class="meta">{p.base_url}</span>
+					<span class="meta">{p.credential_set ? 'Credential set' : 'No credential'}</span>
+					<span class="meta">{p.concurrency_limit != null ? `Limit ${p.concurrency_limit}` : 'No limit'}</span>
+					{#if p.run_cap_seconds != null}<span class="meta">Run cap {Math.round(p.run_cap_seconds / 60)} min</span>{/if}
+				{/snippet}
+				{#snippet actions(p)}
+					{#if canWrite}
+						<SettingsAction glyph="edit" label="Edit" ariaLabel="Edit {p.name}" onclick={() => startEdit(org, p)} />
+						<SettingsAction glyph="remove" label="Delete" variant="danger" ariaLabel="Delete {p.name}" onclick={() => (toDelete = p)} />
+					{/if}
+				{/snippet}
+			</SettingsTable>
 			<section class="inherited" aria-labelledby="inherited-heading">
 				<h3 id="inherited-heading">Inherited from the install</h3>
 				<p class="lede">The Admin registered these for everyone. {org.name}'s projects can use them, and you can choose one as the organization default below. You cannot change them here.</p>
-				{#if inheritedError}
-					<p class="error" role="alert">{inheritedError}</p>
-				{:else if inherited.length === 0}
-					<p class="empty">The install has no shared providers.</p>
-				{:else}
-					<ul class="providers" aria-label="Install providers inherited by {org.name}">
-						{#each inherited as p (p.id)}
-							<li class="provider">
-								<div class="provider-main">
-									<span class="provider-name">{p.name}</span>
-									<span class="provider-kind">Install</span>
-									<span class="provider-cred">{p.allowed_models.length > 0 ? `Models: ${p.allowed_models.join(', ')}` : 'Any model it offers'}</span>
-									<span class="provider-cred">{p.concurrency_limit != null ? `Limit ${p.concurrency_limit}` : 'No limit'}</span>
-									{#if p.run_cap_seconds != null}<span class="provider-cred">Run cap {Math.round(p.run_cap_seconds / 60)} min</span>{/if}
-								</div>
-							</li>
-						{/each}
-					</ul>
-				{/if}
+				<SettingsTable
+					label="Install providers inherited by {org.name}"
+					items={inherited}
+					key={(p) => p.id}
+					empty="The install has no shared providers."
+					error={inheritedError}
+				>
+					{#snippet row(p)}
+						<span class="name">{p.name}</span>
+						<span class="mono">Install</span>
+						<span class="meta">{p.allowed_models.length > 0 ? `Models: ${p.allowed_models.join(', ')}` : 'Any model it offers'}</span>
+						<span class="meta">{p.concurrency_limit != null ? `Limit ${p.concurrency_limit}` : 'No limit'}</span>
+						{#if p.run_cap_seconds != null}<span class="meta">Run cap {Math.round(p.run_cap_seconds / 60)} min</span>{/if}
+					{/snippet}
+				</SettingsTable>
 			</section>
 			{#key `${providers.length}:${inherited.length}`}
 				<OrgProviderDefault orgID={org.id} own={providers} {inherited} {canWrite} />
@@ -302,7 +295,7 @@
 					onSubmit={(payload) => submit(org, payload)}
 				/>
 			{/key}
-			<button type="button" class="button" onclick={backToList} disabled={busy}>Back to providers</button>
+			<div><SettingsAction glyph="back" label="Back to providers" onclick={backToList} disabled={busy} /></div>
 		{/if}
 
 		{#if toDelete}
@@ -332,15 +325,10 @@
 
 	.list-head {
 		display: flex;
-		justify-content: flex-end;
 	}
 
 	.lede {
 		margin: var(--space-xs) 0 0;
-		color: var(--ink-dim);
-	}
-
-	.empty {
 		color: var(--ink-dim);
 	}
 
@@ -357,65 +345,8 @@
 		color: var(--ink-dim);
 		font-size: 0.9em;
 	}
+
 	.error {
 		color: var(--red);
-	}
-
-	.providers {
-		list-style: none;
-		margin: 0;
-		padding: 0;
-		display: grid;
-		grid-template-columns: minmax(0, 1fr);
-		gap: var(--space-xs);
-		max-width: 44rem;
-	}
-
-	.provider {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		justify-content: space-between;
-		gap: var(--space-m);
-		padding: var(--space-s) var(--space-m);
-		border: var(--edge-width) solid var(--border);
-		box-shadow: var(--shadow-card);
-		border-radius: var(--radius-m);
-		background: var(--surface);
-	}
-
-	.provider-main {
-		flex: 1 1 14rem;
-		display: grid;
-		grid-template-columns: minmax(0, max-content) minmax(0, 1fr);
-		gap: 0 var(--space-s);
-		min-width: 0;
-	}
-
-	.provider-name {
-		font-weight: var(--font-semibold);
-	}
-
-	.provider-kind {
-		color: var(--ink-dim);
-	}
-
-	.provider-name,
-	.provider-baseurl,
-	.provider-cred {
-		overflow-wrap: anywhere;
-	}
-
-	.provider-baseurl,
-	.provider-cred {
-		grid-column: 1 / -1;
-		font-size: var(--text-s);
-		color: var(--ink-dim);
-	}
-
-	.provider-actions {
-		display: inline-flex;
-		gap: var(--space-xs);
-		flex-shrink: 0;
 	}
 </style>

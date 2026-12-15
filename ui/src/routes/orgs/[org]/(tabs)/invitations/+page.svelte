@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { tick } from 'svelte';
 	import {
 		listOrganizationInvitations,
 		inviteToOrganization,
@@ -16,6 +15,10 @@
 	import { userDirectory } from '$lib/userDirectory.svelte';
 	import { getOrgContext } from '$lib/components/orgContext';
 	import PersonalMembersNote from '$lib/components/PersonalMembersNote.svelte';
+	import SettingsTable from '$lib/components/settings/SettingsTable.svelte';
+	import SettingsForm from '$lib/components/settings/SettingsForm.svelte';
+	import SettingsField from '$lib/components/settings/SettingsField.svelte';
+	import SettingsAction from '$lib/components/settings/SettingsAction.svelte';
 
 	/**
 	 * The Invitations tab (IMM-2250, IMM-2365): for whoever holds
@@ -35,10 +38,8 @@
 	let inviteRole = $state<string>(PROJECT_ROLES[0]);
 	let inviteWhere = $state('');
 	let inviteError: string | null = $state(null);
-	let inviteErrorEl: HTMLElement | undefined = $state();
 	let inviteNotice: string | null = $state(null);
 	let revokeError: string | null = $state(null);
-	let revokeErrorEl: HTMLElement | undefined = $state();
 	let busy = $state(false);
 	$effect(() => userDirectory.want(invitations.map((i) => i.invited_by)));
 
@@ -112,16 +113,13 @@
 		if (!choices.includes(inviteRole)) inviteRole = choices[0];
 	}
 
-	async function invite(e: SubmitEvent, o: Organization) {
-		e.preventDefault();
+	async function invite(o: Organization) {
 		inviteError = null;
 		inviteNotice = null;
 		revokeError = null;
 		const email = inviteEmail.trim();
 		if (!EMAIL_SHAPE.test(email)) {
 			inviteError = 'Enter an email address such as person@example.com.';
-			await tick();
-			inviteErrorEl?.focus();
 			return;
 		}
 		busy = true;
@@ -143,8 +141,6 @@
 			await loadInvitations(o);
 		} catch (err) {
 			inviteError = describeInvite(err);
-			await tick();
-			inviteErrorEl?.focus();
 		} finally {
 			busy = false;
 		}
@@ -163,8 +159,6 @@
 				err instanceof ApiError && err.status === 429
 					? 'That invitation was emailed a moment ago. Wait a minute before sending it again.'
 					: describeInvite(err);
-			await tick();
-			revokeErrorEl?.focus();
 		} finally {
 			busy = false;
 		}
@@ -180,8 +174,6 @@
 			await loadInvitations(o);
 		} catch (err) {
 			revokeError = describeInvite(err);
-			await tick();
-			revokeErrorEl?.focus();
 		} finally {
 			busy = false;
 		}
@@ -190,86 +182,92 @@
 
 {#if allowed}
 	<section aria-label="Invitations">
-		{#if revokeError}
-			<p class="error" role="alert" tabindex="-1" bind:this={revokeErrorEl}>{revokeError}</p>
-		{/if}
-		{#if invitationsError}
-			<p class="error" role="alert">{invitationsError}</p>
-		{:else if invitations.length === 0}
-			<p class="empty">No pending invitations.</p>
-		{:else}
-			<ul class="rows" aria-label="Pending invitations">
-				{#each invitations as i (i.id)}
-					<li class="row">
-						<span class="main">
-							<span class="name">{i.email}</span>
-							<span class="person">{i.role}</span>
-							<span class="meta">
-								{projectLabel(i.project_id ?? null)}. Invited by {userDirectory.label(i.invited_by)}. Expires {expiry(i.expires_at)}.
-							</span>
-							{#if emailStatusText(i.email_status)}
-								<span class="meta email-status">{emailStatusText(i.email_status)}</span>
-							{/if}
-						</span>
-{#if i.email_status !== 'not_configured'}
-						<button
-							type="button"
-							class="button"
-							aria-label="Resend the email of the invitation of {i.email} as {i.role} in {projectLabel(i.project_id ?? null)}"
-							onclick={() => resend(org, i)}
-							disabled={busy}
-						>
-							Resend
-						</button>
-{/if}
-						<button
-							type="button"
-							class="button danger"
-							aria-label="Revoke the invitation of {i.email} as {i.role} in {projectLabel(i.project_id ?? null)}"
-							onclick={() => revoke(org, i)}
-							disabled={busy}
-						>
-							Revoke
-						</button>
-					</li>
-				{/each}
-			</ul>
-		{/if}
+		<SettingsTable
+			label="Pending invitations"
+			items={invitations}
+			key={(i) => i.id}
+			empty="No pending invitations."
+			error={invitationsError}
+			actionError={revokeError}
+		>
+			{#snippet row(i)}
+				<span class="name">{i.email}</span>
+				<span class="person">{i.role}</span>
+				<span class="meta">
+					{projectLabel(i.project_id ?? null)}. Invited by {userDirectory.label(i.invited_by)}. Expires {expiry(i.expires_at)}.
+				</span>
+				{#if emailStatusText(i.email_status)}
+					<span class="meta email-status">{emailStatusText(i.email_status)}</span>
+				{/if}
+			{/snippet}
+			{#snippet actions(i)}
+				{#if i.email_status !== 'not_configured'}
+					<SettingsAction
+						glyph="resend"
+						label="Resend"
+						ariaLabel="Resend the email of the invitation of {i.email} as {i.role} in {projectLabel(i.project_id ?? null)}"
+						onclick={() => resend(org, i)}
+						disabled={busy}
+					/>
+				{/if}
+				<SettingsAction
+					glyph="remove"
+					label="Revoke"
+					variant="danger"
+					ariaLabel="Revoke the invitation of {i.email} as {i.role} in {projectLabel(i.project_id ?? null)}"
+					onclick={() => revoke(org, i)}
+					disabled={busy}
+				/>
+			{/snippet}
+		</SettingsTable>
 
 		{#if personal}<PersonalMembersNote />{/if}
-		<form class="bind" onsubmit={(e) => invite(e, org)} aria-label="Invite by email" novalidate>
-			<div class="field">
-				<label for="invite-email">Email</label>
-				<input id="invite-email" type="text" inputmode="email" bind:value={inviteEmail} autocomplete="off" autocapitalize="off" spellcheck="false" disabled={busy} />
-				<p class="field-note">The Google account's email address.</p>
-			</div>
-			<div class="field">
-				<label for="invite-where">Where</label>
-				<select id="invite-where" value={where} onchange={(e) => changeInviteWhere(e.currentTarget.value)} disabled={busy}>
-					{#if !personal}<option value="">Whole organization</option>{/if}
-					{#each projects as p (p.id)}
-						<option value={p.id}>{p.slug}</option>
-					{/each}
-				</select>
-			</div>
-			<div class="field">
-				<label for="invite-role">Role</label>
-				<select id="invite-role" value={shownRole} onchange={(e) => (inviteRole = e.currentTarget.value)} disabled={busy}>
-					{#each inviteRoleChoices as r (r)}
-						<option value={r}>{r}</option>
-					{/each}
-				</select>
-			</div>
-			{#if inviteError}
-				<p class="error" role="alert" tabindex="-1" bind:this={inviteErrorEl}>{inviteError}</p>
-			{/if}
-			{#if inviteNotice}
-				<p class="notice" role="status">{inviteNotice}</p>
-			{/if}
-			<div>
-				<button type="submit" class="button primary" disabled={busy || (personal && where === '')}>{busy ? 'Saving…' : 'Invite'}</button>
-			</div>
-		</form>
+		<SettingsForm
+			label="Invite by email"
+			onsubmit={() => invite(org)}
+			{busy}
+			submitLabel="Invite"
+			submitGlyph="send"
+			submitDisabled={personal && where === ''}
+			error={inviteError}
+			notice={inviteNotice}
+			novalidate
+		>
+			<SettingsField id="invite-email" label="Email" help="The Google account's email address.">
+				{#snippet children(describedby)}
+					<input
+						id="invite-email"
+						type="text"
+						inputmode="email"
+						bind:value={inviteEmail}
+						autocomplete="off"
+						autocapitalize="off"
+						spellcheck="false"
+						disabled={busy}
+						aria-describedby={describedby}
+					/>
+				{/snippet}
+			</SettingsField>
+			<SettingsField id="invite-where" label="Where">
+				{#snippet children()}
+					<select id="invite-where" value={where} onchange={(e) => changeInviteWhere(e.currentTarget.value)} disabled={busy}>
+						{#if !personal}<option value="">Whole organization</option>{/if}
+						{#each projects as p (p.id)}
+							<option value={p.id}>{p.slug}</option>
+						{/each}
+					</select>
+				{/snippet}
+			</SettingsField>
+			<SettingsField id="invite-role" label="Role">
+				{#snippet children()}
+					<select id="invite-role" value={shownRole} onchange={(e) => (inviteRole = e.currentTarget.value)} disabled={busy}>
+						{#each inviteRoleChoices as r (r)}
+							<option value={r}>{r}</option>
+						{/each}
+					</select>
+				{/snippet}
+			</SettingsField>
+		</SettingsForm>
 	</section>
 {:else}
 	<p class="error" role="alert">You do not have permission to view invitations in this organization.</p>

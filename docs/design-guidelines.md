@@ -77,3 +77,46 @@ settings page, an admin page, anything reached outside Home) keeps its breadcrum
 
 On a desktop the session view has a maximum width, `--session-max-width` (50rem, about 100 characters of stream text
 a line; IMM-3357). A wider window gives the extra width to the side menu, not to the session view.
+
+## Settings pages: tables and forms (IMM-3390)
+
+Every settings page (an organization's pages under `/orgs/{org}`, a project's under `/projects/{slug}`, `/settings`
+and its Admin tabs) shows its lists and forms the same way, through three shared components in
+`ui/src/lib/components/settings/`: `SettingsTable`, `SettingsForm` and `SettingsField`, with `SettingsAction` for a
+button with its glyph.
+
+### What the audit found (2026-12-15)
+
+| area | pages | lists | forms |
+|---|---|---|---|
+| Organization | Access, Invitations, Providers, Projects (own markup); Integrations, MCP servers, Skills, Profiles, Permissions, Tokens, Workflows, Instructions (shared `Project*`/`Org*` components) | a `ul.rows` of separate cards (`orgSection.css`); Providers its own `.provider` cards; actions at the right; empty state a dim line | label above, `.field-note` help; one error line above the submit; submit alone at the bottom left with no Cancel; Email's buttons pinned at 44px and its Save an unstyled `<button>` |
+| Project | General, Providers (`SchemaForm`/`ProjectSettings`), Network, Secrets, Integrations (Linear), MCP servers, Skills, Profiles, Permissions, Tokens, Images, Instructions, Sessions, Workflows | `ul.list` of `.row` cards with `.row-actions` (each component its own CSS); Sessions and Workflows a real `<table>` | label above; help under in some, as a placeholder in others; errors at the top or by the button; several fields still pinned at 44px |
+| Settings and Admin | Preferences, Images, Directory, Install providers, Provider networks, Integrations, Floor grants, Activity, MCP servers, Skills, Profiles, Permissions, Tokens | cards like Project; Directory a sortable `<table>` (`aria-sort` header buttons) | as Project |
+
+Everywhere: destructive buttons are `.button.danger`, a few behind `ConfirmDialog`; most buttons have no glyph.
+
+### The rules
+
+- **Lists.** The add action (`+`) sits above the list, at its left. A list of things is a `SettingsTable`: one bordered surface with hairline dividers, each row at least
+  `--row-h` with the row padding, the thing's name first (`.name`, then `.mono` ids and a `.meta` line), and its
+  actions at the right of the row. Below 520px the actions go under the text. Pass `columns` for real columns: it is
+  then a `<table>`, and a column with a comparator sorts from its header button (`aria-sort` on the header).
+- **Empty and error.** An empty list shows one dim line in place of the rows, saying what is missing and, where the
+  caller can, what to do. A failed load replaces the rows with the error. A failed row action shows its error above
+  the rows and takes focus.
+- **Forms.** A form is a `SettingsForm` of `SettingsField`s: the label above the field, help text under it (never only
+  a placeholder), and a field's error under that field. A refusal of the whole form sits above the button row and
+  takes focus. Save, then Cancel (when there is something to cancel), sit at the bottom left; other actions (Send test
+  email) follow them in the same row.
+- **Destructive actions** are `.button.danger`. In a row they are the last action; in a form they sit in a separate
+  block under a divider, apart from Save and Cancel. Deleting something that cannot be recovered asks first
+  (`ConfirmDialog`).
+- **Glyphs.** Every action button has its glyph left of the label (`settingsGlyphs.ts`): `+` add, `✓` save, `✕`
+  cancel, `✎` edit, `−` remove, revoke or delete, `↻` resend or retry, `✉` send. The label stays the accessible name.
+
+### Where they are used
+
+Moved so far: the organization's Roles and Access, Invitations, Email, Providers (the lists, Add, Back, and the
+organization default's form, `OrgProviderDefault`) and Projects pages. The remaining pages, mostly the shared
+`Project*`, `Org*` and `Admin*` components, move in follow-up issues listed on IMM-3390. `orgSection.css` keeps its
+`.rows`/`.row` card rules until those components have moved, because they still render inside `.org-section`.
