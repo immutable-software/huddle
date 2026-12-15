@@ -22,7 +22,7 @@ func (r *ghInstallRig) startLink(org, user string) string {
 		r.t.Fatalf("start link: %v", err)
 	}
 	u, err := url.Parse(out.Body.URL)
-	if err != nil || u.Host != "github.com" || u.Path != "/login/oauth/authorize" || out.Body.ExpiresAt == nil || out.Body.Installation != nil {
+	if err != nil || "http://"+u.Host != r.gh.srv.URL || u.Path != "/login/oauth/authorize" || out.Body.ExpiresAt == nil || out.Body.Installation != nil {
 		r.t.Fatalf("authorize url = %q (%v), body %+v", out.Body.URL, err, out.Body)
 	}
 	q := u.Query()
