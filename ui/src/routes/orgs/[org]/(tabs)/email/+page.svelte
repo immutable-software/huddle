@@ -3,6 +3,9 @@
 	import { problemText, ApiError, organizationAccess } from '$lib/api';
 	import { getOrgEmail, setOrgEmail, sendOrgEmailTest, type OrgEmail, type SetOrgEmailInput } from '$lib/api/orgEmail';
 	import { getOrgContext } from '$lib/components/orgContext';
+	import SettingsForm from '$lib/components/settings/SettingsForm.svelte';
+	import SettingsField from '$lib/components/settings/SettingsField.svelte';
+	import SettingsAction from '$lib/components/settings/SettingsAction.svelte';
 
 	/**
 	 * An organization's email backend (IMM-2753, epic IMM-2752): AWS SES or
@@ -106,8 +109,7 @@
 		return b;
 	}
 
-	async function save(e: Event) {
-		e.preventDefault();
+	async function save() {
 		busy = true;
 		saved = false;
 		actionError = null;
@@ -165,127 +167,110 @@
 		{#if current && !current.configured}
 			<p class="empty">No email backend is set up yet.</p>
 		{/if}
-		<form onsubmit={save}>
-			<div class="field">
-				<label for="email-kind">Backend</label>
-				<select id="email-kind" value={kind} onchange={(e) => (kind = e.currentTarget.value === 'smtp' ? 'smtp' : 'ses')}>
-					<option value="ses">AWS SES</option>
-					<option value="smtp">SMTP</option>
-				</select>
-			</div>
-			<div class="field">
-				<label for="email-sender">Sender address</label>
-				<input id="email-sender" type="text" inputmode="email" autocomplete="off" bind:value={senderAddress} placeholder="agents@example.com" required />
-			</div>
-			<div class="field">
-				<label for="email-domain">Sender domain (optional)</label>
-				<input id="email-domain" type="text" autocomplete="off" bind:value={senderDomain} placeholder="mail.example.com" />
-				<p class="field-note">A domain you control, so a project's mail can come from its own address at it.</p>
-			</div>
+		<SettingsForm label="Email backend" onsubmit={save} {busy} error={actionError} notice={saved ? 'Saved.' : null}>
+			<SettingsField id="email-kind" label="Backend">
+				{#snippet children()}
+					<select id="email-kind" value={kind} onchange={(e) => (kind = e.currentTarget.value === 'smtp' ? 'smtp' : 'ses')}>
+						<option value="ses">AWS SES</option>
+						<option value="smtp">SMTP</option>
+					</select>
+				{/snippet}
+			</SettingsField>
+			<SettingsField id="email-sender" label="Sender address">
+				{#snippet children()}
+					<input id="email-sender" type="text" inputmode="email" autocomplete="off" bind:value={senderAddress} placeholder="agents@example.com" required />
+				{/snippet}
+			</SettingsField>
+			<SettingsField id="email-domain" label="Sender domain (optional)" help="A domain you control, so a project's mail can come from its own address at it.">
+				{#snippet children(describedby)}
+					<input id="email-domain" type="text" autocomplete="off" bind:value={senderDomain} placeholder="mail.example.com" aria-describedby={describedby} />
+				{/snippet}
+			</SettingsField>
 			{#if senderDomain.trim()}
-				<div class="field">
-					<label for="email-template">Address template</label>
-					<input id="email-template" type="text" autocomplete="off" bind:value={addressTemplate} placeholder={'{project}.{org}'} />
-					<p class="field-note">The part before the @, using {'{project}'} and {'{org}'}.</p>
-				</div>
+				<SettingsField id="email-template" label="Address template" help={'The part before the @, using {project} and {org}.'}>
+					{#snippet children(describedby)}
+						<input id="email-template" type="text" autocomplete="off" bind:value={addressTemplate} placeholder={'{project}.{org}'} aria-describedby={describedby} />
+					{/snippet}
+				</SettingsField>
 			{/if}
 
 			{#if kind === 'ses'}
-				<div class="field">
-					<label for="email-region">AWS region</label>
-					<input id="email-region" type="text" autocomplete="off" bind:value={region} placeholder="us-east-1" required />
-				</div>
-				<div class="field">
-					<label for="email-akid">Access key id</label>
-					<input id="email-akid" type="text" autocomplete="off" bind:value={accessKeyId} required />
-				</div>
-				<div class="field">
-					<label for="email-secret">Secret access key</label>
-					<input
-						id="email-secret"
-						type="password"
-						autocomplete="new-password"
-						bind:value={secretAccessKey}
-						placeholder={hasSecret ? 'Stored. Leave empty to keep it.' : ''}
-						required={!hasSecret}
-					/>
-				</div>
-			{:else}
-				<div class="field">
-					<label for="email-host">SMTP host</label>
-					<input id="email-host" type="text" autocomplete="off" bind:value={host} placeholder="smtp.example.com" required />
-				</div>
-				<div class="field">
-					<label for="email-port">Port</label>
-					<input id="email-port" type="number" min="1" max="65535" bind:value={port} required />
-				</div>
-				<div class="field">
-					<label for="email-tls">Encryption</label>
-					<select id="email-tls" value={tls} onchange={(e) => (tls = e.currentTarget.value === 'implicit' ? 'implicit' : 'starttls')}>
-						<option value="starttls">STARTTLS (usually port 587)</option>
-						<option value="implicit">TLS from the start (usually port 465)</option>
-					</select>
-				</div>
-				<div class="field">
-					<label for="email-user">Username (optional)</label>
-					<input id="email-user" type="text" autocomplete="off" bind:value={username} />
-				</div>
-				{#if username}
-					<div class="field">
-						<label for="email-pass">Password</label>
+				<SettingsField id="email-region" label="AWS region">
+					{#snippet children()}
+						<input id="email-region" type="text" autocomplete="off" bind:value={region} placeholder="us-east-1" required />
+					{/snippet}
+				</SettingsField>
+				<SettingsField id="email-akid" label="Access key id">
+					{#snippet children()}
+						<input id="email-akid" type="text" autocomplete="off" bind:value={accessKeyId} required />
+					{/snippet}
+				</SettingsField>
+				<SettingsField id="email-secret" label="Secret access key">
+					{#snippet children()}
 						<input
-							id="email-pass"
+							id="email-secret"
 							type="password"
 							autocomplete="new-password"
-							bind:value={password}
+							bind:value={secretAccessKey}
 							placeholder={hasSecret ? 'Stored. Leave empty to keep it.' : ''}
 							required={!hasSecret}
 						/>
-					</div>
+					{/snippet}
+				</SettingsField>
+			{:else}
+				<SettingsField id="email-host" label="SMTP host">
+					{#snippet children()}
+						<input id="email-host" type="text" autocomplete="off" bind:value={host} placeholder="smtp.example.com" required />
+					{/snippet}
+				</SettingsField>
+				<SettingsField id="email-port" label="Port">
+					{#snippet children()}
+						<input id="email-port" type="number" min="1" max="65535" bind:value={port} required />
+					{/snippet}
+				</SettingsField>
+				<SettingsField id="email-tls" label="Encryption">
+					{#snippet children()}
+						<select id="email-tls" value={tls} onchange={(e) => (tls = e.currentTarget.value === 'implicit' ? 'implicit' : 'starttls')}>
+							<option value="starttls">STARTTLS (usually port 587)</option>
+							<option value="implicit">TLS from the start (usually port 465)</option>
+						</select>
+					{/snippet}
+				</SettingsField>
+				<SettingsField id="email-user" label="Username (optional)">
+					{#snippet children()}
+						<input id="email-user" type="text" autocomplete="off" bind:value={username} />
+					{/snippet}
+				</SettingsField>
+				{#if username}
+					<SettingsField id="email-pass" label="Password">
+						{#snippet children()}
+							<input
+								id="email-pass"
+								type="password"
+								autocomplete="new-password"
+								bind:value={password}
+								placeholder={hasSecret ? 'Stored. Leave empty to keep it.' : ''}
+								required={!hasSecret}
+							/>
+						{/snippet}
+					</SettingsField>
 				{/if}
 			{/if}
 
-			<label class="check"><input type="checkbox" bind:checked={enabled} /> Agents may send mail through this backend</label>
+			<label class="settings-check"><input type="checkbox" bind:checked={enabled} /> Agents may send mail through this backend</label>
 
-			<div class="actions">
-				<button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
+			{#snippet extra()}
 				{#if current?.configured}
-					<button type="button" onclick={test} disabled={testing || busy}>{testing ? 'Sending…' : 'Send test email to me'}</button>
+					<SettingsAction glyph="send" label={testing ? 'Sending…' : 'Send test email to me'} onclick={test} disabled={testing || busy} />
 				{/if}
-			</div>
-			{#if saved}<p class="notice" role="status">Saved.</p>{/if}
-			{#if actionError}<p class="error" role="alert">{actionError}</p>{/if}
-			{#if testResult}<p class="notice" role="status">{testResult}</p>{/if}
-			{#if testError}<p class="error" role="alert">{testError}</p>{/if}
-			{#if current?.configured}
-				<p class="field-note">The test goes to your own address only, through the settings last saved.</p>
-			{/if}
-		</form>
+			{/snippet}
+			{#snippet after()}
+				{#if testResult}<p class="notice" role="status">{testResult}</p>{/if}
+				{#if testError}<p class="error" role="alert">{testError}</p>{/if}
+				{#if current?.configured}
+					<p class="field-note">The test goes to your own address only, through the settings last saved.</p>
+				{/if}
+			{/snippet}
+		</SettingsForm>
 	</section>
 {/if}
-
-<style>
-	form {
-		display: grid;
-		gap: var(--space-m);
-		max-width: 30rem;
-		min-width: 0;
-	}
-
-	.check {
-		min-height: 44px;
-		display: flex;
-		gap: var(--space-s);
-		align-items: center;
-	}
-
-	.actions {
-		display: flex;
-		flex-wrap: wrap;
-		gap: var(--space-s);
-	}
-
-	.actions button {
-		min-height: 44px;
-	}
-</style>

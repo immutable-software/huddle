@@ -1,5 +1,8 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import SettingsForm from './settings/SettingsForm.svelte';
+	import SettingsField from './settings/SettingsField.svelte';
+	import SettingsAction from './settings/SettingsAction.svelte';
 	import {
 		getOrganizationDefault,
 		listOrganizationProviderModels,
@@ -117,8 +120,7 @@
 		}
 	}
 
-	function submit(e: SubmitEvent) {
-		e.preventDefault();
+	function submit() {
 		if (providerID === '' || model.trim() === '') return;
 		save({ provider_id: providerID, model: model.trim() });
 	}
@@ -139,6 +141,10 @@
 	});
 </script>
 
+{#snippet resetAction()}
+	<SettingsAction glyph="remove" label="Reset to default" variant="danger" onclick={() => save(null)} disabled={busy} />
+{/snippet}
+
 <section class="default" aria-labelledby="org-default-heading">
 	<h3 id="org-default-heading">Organization default</h3>
 	<p class="lede">
@@ -150,52 +156,65 @@
 		<p class="error" role="alert">{loadError}</p>
 	{:else}
 		<p class="current" data-testid="org-default-summary">{summary}</p>
-		{#if actionError}
+		{#if actionError && !(canWrite && choices.length > 0)}
 			<p class="error" role="alert">{actionError}</p>
 		{/if}
 		{#if canWrite}
 			{#if choices.length === 0}
 				<p class="empty">Add a provider, or ask the Admin to register an install one, before choosing a default.</p>
 			{:else}
-				<form class="pick" onsubmit={submit} aria-label="Set the organization default">
-					<div class="field">
-						<label for="org-default-provider">Provider</label>
-						<select id="org-default-provider" value={providerID} onchange={(e) => pickProvider((e.currentTarget as HTMLSelectElement).value)}>
-							<option value="" disabled>Choose a provider</option>
-							{#if own.length > 0}
-								<optgroup label="This organization">
-									{#each own as p (p.id)}<option value={p.id}>{p.name} (this organization)</option>{/each}
-								</optgroup>
-							{/if}
-							{#if inherited.length > 0}
-								<optgroup label="Install (inherited)">
-									{#each inherited as p (p.id)}<option value={p.id}>{p.name} (install)</option>{/each}
-								</optgroup>
-							{/if}
-						</select>
-					</div>
+				<SettingsForm
+					label="Set the organization default"
+					onsubmit={submit}
+					{busy}
+					submitLabel="Save default"
+					submitDisabled={providerID === '' || model.trim() === ''}
+					error={actionError}
+					danger={hasOwn ? resetAction : undefined}
+				>
+					<SettingsField id="org-default-provider" label="Provider">
+						{#snippet children()}
+							<select id="org-default-provider" value={providerID} onchange={(e) => pickProvider((e.currentTarget as HTMLSelectElement).value)}>
+								<option value="" disabled>Choose a provider</option>
+								{#if own.length > 0}
+									<optgroup label="This organization">
+										{#each own as p (p.id)}<option value={p.id}>{p.name} (this organization)</option>{/each}
+									</optgroup>
+								{/if}
+								{#if inherited.length > 0}
+									<optgroup label="Install (inherited)">
+										{#each inherited as p (p.id)}<option value={p.id}>{p.name} (install)</option>{/each}
+									</optgroup>
+								{/if}
+							</select>
+						{/snippet}
+					</SettingsField>
 					{#if chosen}
-						<div class="field">
-							<label for="org-default-model">Model</label>
-							{#if chosen.models.length > 0}
-								<select id="org-default-model" value={model} onchange={(e) => (model = (e.currentTarget as HTMLSelectElement).value)}>
-									{#each chosen.models as m (m)}<option value={m}>{m}</option>{/each}
-								</select>
-							{:else}
-								<input id="org-default-model" type="text" bind:value={model} autocomplete="off" autocapitalize="off" spellcheck="false" />
-								<p class="field-note">This provider allows any model it offers, so type the model id.</p>
-							{/if}
-						</div>
+						<SettingsField
+							id="org-default-model"
+							label="Model"
+							help={chosen.models.length > 0 ? undefined : 'This provider allows any model it offers, so type the model id.'}
+						>
+							{#snippet children(describedby)}
+								{#if chosen.models.length > 0}
+									<select id="org-default-model" value={model} onchange={(e) => (model = (e.currentTarget as HTMLSelectElement).value)}>
+										{#each chosen.models as m (m)}<option value={m}>{m}</option>{/each}
+									</select>
+								{:else}
+									<input
+										id="org-default-model"
+										type="text"
+										bind:value={model}
+										autocomplete="off"
+										autocapitalize="off"
+										spellcheck="false"
+										aria-describedby={describedby}
+									/>
+								{/if}
+							{/snippet}
+						</SettingsField>
 					{/if}
-					<div class="actions">
-						<button type="submit" class="button primary" disabled={busy || providerID === '' || model.trim() === ''}>
-							{busy ? 'Saving…' : 'Save default'}
-						</button>
-					</div>
-					{#if hasOwn}
-						<button type="button" class="link reset" onclick={() => save(null)} disabled={busy}>Reset to default</button>
-					{/if}
-				</form>
+				</SettingsForm>
 			{/if}
 		{/if}
 	{/if}
@@ -212,13 +231,9 @@
 		margin: 0;
 	}
 	.lede,
-	.empty,
-	.field-note {
+	.empty {
 		margin: 0;
 		color: var(--ink-dim);
-	}
-	.field-note {
-		font-size: var(--text-s);
 	}
 	.current {
 		margin: 0;
@@ -227,49 +242,5 @@
 	.error {
 		margin: 0;
 		color: var(--red);
-	}
-	.pick {
-		display: grid;
-		gap: var(--space-m);
-	}
-	.field {
-		display: grid;
-		gap: var(--space-xs);
-		min-width: 0;
-	}
-	.field label {
-		font-weight: var(--font-semibold);
-	}
-	.field select,
-	.field input {
-		font: inherit;
-		min-height: 44px;
-		box-sizing: border-box;
-		color: var(--ink);
-		max-width: 30rem;
-		width: 100%;
-	}
-	.actions {
-		display: flex;
-		flex-wrap: wrap;
-		gap: var(--space-xs);
-	}
-	.reset {
-		justify-self: start;
-		min-height: 44px;
-		padding: 0;
-		border: 0;
-		background: none;
-		font: inherit;
-		color: var(--accent, currentColor);
-		text-decoration: underline;
-		cursor: pointer;
-	}
-	.reset:disabled {
-		opacity: 0.6;
-		cursor: default;
-	}
-	.actions :global(.button) {
-		min-height: var(--control-h);
 	}
 </style>

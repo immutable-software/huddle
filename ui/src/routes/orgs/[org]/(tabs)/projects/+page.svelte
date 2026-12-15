@@ -2,6 +2,7 @@
 	import { onMount } from 'svelte';
 	import { projectSectionHref } from '$lib/routing';
 	import { getOrgContext } from '$lib/components/orgContext';
+	import SettingsTable from '$lib/components/settings/SettingsTable.svelte';
 	import { getOrganizationProjectLimit, projectAccess, type ProjectLimit } from '$lib/api';
 
 	/** The Projects tab (IMM-2365): the projects of the organization the caller can see. */
@@ -30,22 +31,14 @@
 		</p>
 	{/if}
 	{#if canCreate}
-		<a class="button primary" href={`/projects?new=${encodeURIComponent(ctx.org.id)}`}>+ New Project</a>
+		<div><a class="button primary" href={`/projects?new=${encodeURIComponent(ctx.org.id)}`}>+ New Project</a></div>
 	{/if}
-	{#if ctx.projects.length === 0}
-		<p class="empty">No projects you can see in this organization.</p>
-	{:else}
-		<ul class="rows" aria-label="Projects in {ctx.org.name}">
-			{#each ctx.projects as p (p.id)}
-				<li class="row">
-					<span class="main">
-						<a class="name" href={projectSectionHref(p, 'general')}>{p.name}</a>
-						<span class="mono">{p.slug}</span>
-					</span>
-				</li>
-			{/each}
-		</ul>
-	{/if}
+	<SettingsTable label="Projects in {ctx.org.name}" items={ctx.projects} key={(p) => p.id} empty="No projects you can see in this organization.">
+		{#snippet row(p)}
+			<a class="name" href={projectSectionHref(p, 'general')}>{p.name}</a>
+			<span class="mono">{p.slug}</span>
+		{/snippet}
+	</SettingsTable>
 </section>
 
 <style>

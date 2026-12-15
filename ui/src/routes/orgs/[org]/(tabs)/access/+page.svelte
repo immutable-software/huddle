@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { tick } from 'svelte';
 	import {
 		listOrganizationBindings,
 		bindOrganizationRole,
@@ -16,6 +15,10 @@
 	import { userDirectory } from '$lib/userDirectory.svelte';
 	import { getOrgContext } from '$lib/components/orgContext';
 	import PersonalMembersNote from '$lib/components/PersonalMembersNote.svelte';
+	import SettingsTable from '$lib/components/settings/SettingsTable.svelte';
+	import SettingsForm from '$lib/components/settings/SettingsForm.svelte';
+	import SettingsField from '$lib/components/settings/SettingsField.svelte';
+	import SettingsAction from '$lib/components/settings/SettingsAction.svelte';
 
 	/**
 	 * The Roles and Access tab (IMM-2185, IMM-2365): for whoever holds
@@ -35,12 +38,11 @@
 	// Each bound subject by name, email in its tooltip where the API gives one (IMM-2202).
 	$effect(() => userDirectory.want(bindings.map((b) => b.subject)));
 	// Shown beside what failed: an unbind's above the bindings, a bind's in
-	// its form by the button (on a phone the top of the page is far away), and
-	// focused so a screen reader and a scrolled view both land on it.
+	// its form by the button (on a phone the top of the page is far away).
+	// SettingsTable and SettingsForm focus them, so a screen reader and a
+	// scrolled view both land on it.
 	let unbindError: string | null = $state(null);
 	let bindError: string | null = $state(null);
-	let bindErrorEl: HTMLElement | undefined = $state();
-	let unbindErrorEl: HTMLElement | undefined = $state();
 	let busy = $state(false);
 
 	// The bind form. `where` is '' for the organization itself, or a project id.
@@ -98,8 +100,7 @@
 		if (!choices.includes(role)) role = choices[0];
 	}
 
-	async function bind(e: SubmitEvent, o: Organization) {
-		e.preventDefault();
+	async function bind(o: Organization) {
 		busy = true;
 		bindError = null;
 		unbindError = null;
@@ -113,8 +114,6 @@
 			await loadBindings(o);
 		} catch (err) {
 			bindError = describe(err);
-			await tick();
-			bindErrorEl?.focus();
 		} finally {
 			busy = false;
 		}
@@ -133,8 +132,6 @@
 			await loadBindings(o);
 		} catch (err) {
 			unbindError = describe(err);
-			await tick();
-			unbindErrorEl?.focus();
 		} finally {
 			busy = false;
 		}
@@ -143,74 +140,73 @@
 
 {#if allowed}
 	<section aria-label="Role bindings">
-		{#if unbindError}
-			<p class="error" role="alert" tabindex="-1" bind:this={unbindErrorEl}>{unbindError}</p>
-		{/if}
-		{#if bindingsError}
-			<p class="error" role="alert">{bindingsError}</p>
-		{:else if bindings.length === 0}
-			<p class="empty">No bindings yet.</p>
-		{:else}
-			<ul class="rows" aria-label="Role bindings">
-				{#each bindings as b (`${b.project_id}|${b.subject}|${b.role}`)}
-					{@const name = userDirectory.user(b.subject)?.name.trim()}
-					{@const you = ctx.me && b.subject === ctx.me.id ? ' (you)' : ''}
-					<li class="row">
-						<span class="main">
-							<span class="name">{b.role}</span>
-							{#if name}
-								<span class="person" title={userDirectory.title(b.subject)}>{name}{you}</span>
-								<span class="mono">{b.subject}</span>
-							{:else}
-								<span class="mono">{b.subject}{you}</span>
-							{/if}
-							<span class="meta">{projectLabel(b.project_id)}</span>
-						</span>
-						<button
-							type="button"
-							class="button danger"
-							aria-label="Remove {b.role} from {userDirectory.label(b.subject)} in {projectLabel(b.project_id)}"
-							onclick={() => unbind(org, b)}
-							disabled={busy}
-						>
-							Remove
-						</button>
-					</li>
-				{/each}
-			</ul>
-		{/if}
+		<SettingsTable
+			label="Role bindings"
+			items={bindings}
+			key={(b) => `${b.project_id}|${b.subject}|${b.role}`}
+			empty="No bindings yet."
+			error={bindingsError}
+			actionError={unbindError}
+		>
+			{#snippet row(b)}
+				{@const name = userDirectory.user(b.subject)?.name.trim()}
+				{@const you = ctx.me && b.subject === ctx.me.id ? ' (you)' : ''}
+				<span class="name">{b.role}</span>
+				{#if name}
+					<span class="person" title={userDirectory.title(b.subject)}>{name}{you}</span>
+					<span class="mono">{b.subject}</span>
+				{:else}
+					<span class="mono">{b.subject}{you}</span>
+				{/if}
+				<span class="meta">{projectLabel(b.project_id)}</span>
+			{/snippet}
+			{#snippet actions(b)}
+				<SettingsAction
+					glyph="remove"
+					label="Remove"
+					variant="danger"
+					ariaLabel="Remove {b.role} from {userDirectory.label(b.subject)} in {projectLabel(b.project_id)}"
+					onclick={() => unbind(org, b)}
+					disabled={busy}
+				/>
+			{/snippet}
+		</SettingsTable>
 
 		{#if personal}<PersonalMembersNote />{/if}
-		<form class="bind" onsubmit={(e) => bind(e, org)} aria-label="Add a role binding">
-			<div class="field">
-				<label for="bind-subject">User id</label>
-				<input id="bind-subject" type="text" bind:value={subject} required autocomplete="off" disabled={busy} />
-				<p class="field-note">The user's Google account id: the User id on their Account page.</p>
-			</div>
-			<div class="field">
-				<label for="bind-where">Where</label>
-				<select id="bind-where" value={place} onchange={(e) => changeWhere(e.currentTarget.value)} disabled={busy}>
-					{#if !personal}<option value="">Whole organization</option>{/if}
-					{#each projects as p (p.id)}
-						<option value={p.id}>{p.slug}</option>
-					{/each}
-				</select>
-			</div>
-			<div class="field">
-				<label for="bind-role">Role</label>
-				<select id="bind-role" value={shownRole} onchange={(e) => (role = e.currentTarget.value)} disabled={busy}>
-					{#each roleChoices as r (r)}
-						<option value={r}>{r}</option>
-					{/each}
-				</select>
-			</div>
-			{#if bindError}
-				<p class="error" role="alert" tabindex="-1" bind:this={bindErrorEl}>{bindError}</p>
-			{/if}
-			<div>
-				<button type="submit" class="button primary" disabled={busy || (personal && place === '')}>{busy ? 'Saving…' : 'Add binding'}</button>
-			</div>
-		</form>
+		<SettingsForm
+			label="Add a role binding"
+			onsubmit={() => bind(org)}
+			{busy}
+			submitLabel="Add binding"
+			submitGlyph="add"
+			submitDisabled={personal && place === ''}
+			error={bindError}
+		>
+			<SettingsField id="bind-subject" label="User id" help="The user's Google account id: the User id on their Account page.">
+				{#snippet children(describedby)}
+					<input id="bind-subject" type="text" bind:value={subject} required autocomplete="off" disabled={busy} aria-describedby={describedby} />
+				{/snippet}
+			</SettingsField>
+			<SettingsField id="bind-where" label="Where">
+				{#snippet children()}
+					<select id="bind-where" value={place} onchange={(e) => changeWhere(e.currentTarget.value)} disabled={busy}>
+						{#if !personal}<option value="">Whole organization</option>{/if}
+						{#each projects as p (p.id)}
+							<option value={p.id}>{p.slug}</option>
+						{/each}
+					</select>
+				{/snippet}
+			</SettingsField>
+			<SettingsField id="bind-role" label="Role">
+				{#snippet children()}
+					<select id="bind-role" value={shownRole} onchange={(e) => (role = e.currentTarget.value)} disabled={busy}>
+						{#each roleChoices as r (r)}
+							<option value={r}>{r}</option>
+						{/each}
+					</select>
+				{/snippet}
+			</SettingsField>
+		</SettingsForm>
 	</section>
 {:else}
 	<p class="error" role="alert">You do not have permission to view role bindings in this organization.</p>

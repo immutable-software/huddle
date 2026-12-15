@@ -97,7 +97,7 @@ Everywhere: destructive buttons are `.button.danger`, a few behind `ConfirmDialo
 
 ### The rules
 
-- **Lists.** A list of things is a `SettingsTable`: one bordered surface with hairline dividers, each row at least
+- **Lists.** The add action (`+`) sits above the list, at its left. A list of things is a `SettingsTable`: one bordered surface with hairline dividers, each row at least
   `--row-h` with the row padding, the thing's name first (`.name`, then `.mono` ids and a `.meta` line), and its
   actions at the right of the row. Below 520px the actions go under the text. Pass `columns` for real columns: it is
   then a `<table>`, and a column with a comparator sorts from its header button (`aria-sort` on the header).
@@ -113,3 +113,10 @@ Everywhere: destructive buttons are `.button.danger`, a few behind `ConfirmDialo
   (`ConfirmDialog`).
 - **Glyphs.** Every action button has its glyph left of the label (`settingsGlyphs.ts`): `+` add, `✓` save, `✕`
   cancel, `✎` edit, `−` remove, revoke or delete, `↻` resend or retry, `✉` send. The label stays the accessible name.
+
+### Where they are used
+
+Moved so far: the organization's Roles and Access, Invitations, Email, Providers (the lists, Add, Back, and the
+organization default's form, `OrgProviderDefault`) and Projects pages. The remaining pages, mostly the shared
+`Project*`, `Org*` and `Admin*` components, move in follow-up issues listed on IMM-3390. `orgSection.css` keeps its
+`.rows`/`.row` card rules until those components have moved, because they still render inside `.org-section`.
