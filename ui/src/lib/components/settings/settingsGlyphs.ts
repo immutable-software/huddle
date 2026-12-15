@@ -12,7 +12,8 @@ export const settingsGlyphs = {
 	send: '✉',
 	back: '←',
 	run: '▶',
-	open: '→'
+	open: '→',
+	show: '◉'
 } as const;
 
 export type SettingsGlyph = keyof typeof settingsGlyphs;

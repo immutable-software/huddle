@@ -13,6 +13,7 @@
 		disabled = false,
 		ariaLabel,
 		href,
+		pressed,
 		el = $bindable(),
 		onclick
 	}: {
@@ -24,6 +25,8 @@
 		ariaLabel?: string;
 		/** A link that looks like the button (a navigation, not an action). */
 		href?: string;
+		/** A toggle's state (`aria-pressed`). */
+		pressed?: boolean;
 		/** The rendered element, to return focus to it. */
 		el?: HTMLElement;
 		onclick?: (e: MouseEvent) => void;
@@ -43,6 +46,7 @@
 	class:danger={variant === 'danger'}
 	{disabled}
 	aria-label={ariaLabel}
+	aria-pressed={pressed}
 	{onclick}
 ><span class="glyph" aria-hidden="true">{settingsGlyphs[glyph]}</span>{label}</button>
 {/if}
