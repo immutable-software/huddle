@@ -90,4 +90,25 @@ describe('SettingsTable (IMM-3390)', () => {
 		const names = within(table).getAllByRole('row').slice(1).map((r) => within(r).getAllByRole('cell')[0].textContent);
 		expect(names).toEqual(['Beta', 'Alpha', 'Gamma']);
 	});
+
+	it('shows a detail row under an open item, in table mode', () => {
+		const detail = createRawSnippet((i: () => Item) => ({ render: () => `<p>Details of ${i().name}</p>` }));
+		render(SettingsTable<Item>, {
+			label: 'Things',
+			items,
+			key,
+			columns,
+			cell,
+			actions,
+			empty: 'None',
+			detail,
+			detailOpen: (i: Item) => i.id === 'b',
+			detailId: (i: Item) => `detail-${i.id}`
+		});
+		const table = screen.getByRole('table', { name: 'Things' });
+		expect(within(table).getAllByText(/^Details of/)).toHaveLength(1);
+		const row = document.getElementById('detail-b') as HTMLElement;
+		expect(row.previousElementSibling?.textContent).toContain('Alpha');
+		expect(row.querySelector('td')?.getAttribute('colspan')).toBe('3');
+	});
 });

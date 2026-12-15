@@ -82,7 +82,7 @@ beforeEach(() => {
 afterEach(cleanup);
 
 const bodyRows = () => screen.getAllByRole('row').slice(1);
-const memberColumn = () => bodyRows().map((r) => within(r).getAllByRole('cell')[4]?.textContent?.trim());
+const memberColumn = () => bodyRows().map((r) => within(r).getAllByRole('cell')[3]?.textContent?.trim());
 
 describe('AdminDirectory (IMM-2931)', () => {
 	it('lists every organization as a sortable table, linking each to its page, and starts on Organizations', async () => {
@@ -98,7 +98,7 @@ describe('AdminDirectory (IMM-2931)', () => {
 		render(AdminDirectory);
 		await screen.findAllByRole('link', { name: 'Personal' });
 		// Default: by name, both "Personal", so the id decides: ORG1 (alice) before ORG2 (bob).
-		expect(bodyRows().map((r) => within(r).getAllByRole('cell')[2].textContent)).toEqual(['alice', 'bob']);
+		expect(bodyRows().map((r) => within(r).getAllByRole('cell')[1].textContent)).toEqual(['alice', 'bob']);
 		const members = screen.getByRole('button', { name: /^Members/ });
 		await fireEvent.click(members);
 		expect(members.closest('th')?.getAttribute('aria-sort')).toBe('ascending');

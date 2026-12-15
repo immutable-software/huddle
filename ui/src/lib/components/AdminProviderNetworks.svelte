@@ -1,5 +1,9 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import SettingsForm from './settings/SettingsForm.svelte';
+	import SettingsField from './settings/SettingsField.svelte';
+	import SettingsTable from './settings/SettingsTable.svelte';
+	import SettingsAction from './settings/SettingsAction.svelte';
 	import { ApiError, getProviderPrivateCIDRs, problemText, setProviderPrivateCIDRs } from '$lib/api';
 
 	/**
@@ -87,41 +91,38 @@
 	{#if loadError}
 		<p class="error" role="alert">{loadError}</p>
 	{:else}
-		<form class="form" onsubmit={save} aria-label="Private provider networks">
+		<SettingsForm label="Private provider networks" onsubmit={save} {busy} submitLabel="Save networks" error={actionError} {notice}>
 			<p class="meta">
 				A provider whose address is private (a model server on your LAN) is refused unless its network is listed here. One list is for install providers and one for organization providers, which stay empty unless you need them. List the narrowest range that covers the provider, such as <code>192.168.77.11/32</code>. A list cannot include loopback, link-local or metadata addresses, or every address (0.0.0.0/0). The API checks a provider's address against it, and the egress proxy enforces it.
 			</p>
-			{#each [{ key: 'install' as const, title: 'Install providers', list: installCidrs }, { key: 'org' as const, title: 'Organization providers', list: orgCidrs }] as group (group.key)}
-				<div class="field">
-					<span class="label" id={`networks-${group.key}`}>{group.title}</span>
-					{#if group.list.length === 0}
-						<p class="meta">No private network. Every private address is refused.</p>
-					{:else}
-						<ul class="cidrs" aria-labelledby={`networks-${group.key}`}>
-							{#each group.list as cidr (cidr)}
-								<li>
-									<code>{cidr}</code>
-									<button type="button" class="button" onclick={() => remove(group.key, cidr)} disabled={busy} aria-label={`Remove ${cidr} from ${group.title}`}>Remove</button>
-								</li>
-							{/each}
-						</ul>
-					{/if}
-					<div class="add">
-						{#if group.key === 'install'}
-							<input type="text" bind:value={installDraft} disabled={busy} placeholder="192.168.77.11/32" aria-label={`Add a network to ${group.title}`} autocomplete="off" autocapitalize="off" spellcheck="false" />
-						{:else}
-							<input type="text" bind:value={orgDraft} disabled={busy} placeholder="10.1.0.0/16" aria-label={`Add a network to ${group.title}`} autocomplete="off" autocapitalize="off" spellcheck="false" />
-						{/if}
-						<button type="button" class="button" onclick={() => add(group.key)} disabled={busy}>Add</button>
-					</div>
+			{#each [{ key: 'install' as const, title: 'Install providers', list: installCidrs, placeholder: '192.168.77.11/32' }, { key: 'org' as const, title: 'Organization providers', list: orgCidrs, placeholder: '10.1.0.0/16' }] as group (group.key)}
+				<div class="group">
+					<SettingsTable
+						label={group.title}
+						items={group.list}
+						key={(c) => c}
+						empty="No private network. Every private address is refused."
+					>
+						{#snippet row(cidr)}<code class="mono">{cidr}</code>{/snippet}
+						{#snippet actions(cidr)}
+							<SettingsAction glyph="remove" label="Remove" ariaLabel={`Remove ${cidr} from ${group.title}`} disabled={busy} onclick={() => remove(group.key, cidr)} />
+						{/snippet}
+					</SettingsTable>
+					<SettingsField id={`networks-add-${group.key}`} label={`Add a network to ${group.title}`}>
+						{#snippet children(describedby)}
+							<div class="add">
+								{#if group.key === 'install'}
+									<input id="networks-add-install" type="text" bind:value={installDraft} disabled={busy} placeholder={group.placeholder} aria-describedby={describedby} autocomplete="off" autocapitalize="off" spellcheck="false" />
+								{:else}
+									<input id="networks-add-org" type="text" bind:value={orgDraft} disabled={busy} placeholder={group.placeholder} aria-describedby={describedby} autocomplete="off" autocapitalize="off" spellcheck="false" />
+								{/if}
+								<SettingsAction glyph="add" label="Add" disabled={busy} onclick={() => add(group.key)} />
+							</div>
+						{/snippet}
+					</SettingsField>
 				</div>
 			{/each}
-			{#if actionError}<p class="error" role="alert">{actionError}</p>{/if}
-			{#if notice}<p class="notice" role="status">{notice}</p>{/if}
-			<div class="actions">
-				<button type="submit" class="button primary" disabled={busy}>{busy ? 'Saving…' : 'Save networks'}</button>
-			</div>
-		</form>
+		</SettingsForm>
 	{/if}
 </section>
 
@@ -149,31 +150,12 @@
 		color: var(--red);
 	}
 
-	.notice {
-		margin: 0;
-		color: var(--tone-green);
-	}
-
-	.form,
-	.field {
+	.group {
 		display: grid;
 		gap: var(--space-s);
 		min-width: 0;
 	}
 
-	.label {
-		font-weight: 600;
-	}
-
-	.cidrs {
-		list-style: none;
-		margin: 0;
-		padding: 0;
-		display: grid;
-		gap: var(--space-xs);
-	}
-
-	.cidrs li,
 	.add {
 		display: flex;
 		gap: var(--space-s);
