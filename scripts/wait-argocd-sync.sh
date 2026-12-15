@@ -14,7 +14,8 @@
 #
 # API calls (Argo CD REST API, bearer token):
 #   GET  /api/v1/applications/{name}?refresh=normal   refresh
-#   POST /api/v1/applications/{name}/sync             {"revision": "<sha>"}
+#   POST /api/v1/applications/{name}/sync             {"revision": "<sha>"}, or {}
+#                                                     when auto-sync refuses a revision
 #   GET  /api/v1/applications/{name}                  poll
 # Fields read: status.sync.status, status.sync.revision, status.health.status,
 # status.operationState.phase and .message, status.resources[], status.conditions[].
@@ -101,6 +102,13 @@ wait_app() {
 
   say "$app: syncing to $REV"
   code=$(api POST "/api/v1/applications/$app/sync" "{\"revision\":\"$REV\"}")
+  # An Application with auto-sync refuses a sync pinned to a revision
+  # ("auto-sync currently set to <branch>"). Sync it to its target branch
+  # instead: after the refresh its head is $REV, which the poll below checks.
+  if [ "$code" != 200 ] && argo_msg | grep -qi 'auto-sync currently set to'; then
+    say "$app: auto-sync is on, syncing to its target branch"
+    code=$(api POST "/api/v1/applications/$app/sync" '{}')
+  fi
   case "$code" in
     200) ;;
     *)
