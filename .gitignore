@@ -11,3 +11,4 @@ secrets/
 .files-image-digest
 # Build output of cmd/huddle-import (go build in that directory).
 /cmd/huddle-import/huddle-import
+.shell-image-digest

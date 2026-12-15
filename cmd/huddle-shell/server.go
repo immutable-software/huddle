@@ -2,7 +2,8 @@
 
 package main
 
-// The PTY server protocol (docs/design/session-shell.md, section 2).
+// The PTY server protocol (docs/session-shell-server.md; design
+// docs/design/session-shell.md, section 2).
 //
 // Routes:
 //

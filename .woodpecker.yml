@@ -19,6 +19,8 @@
 # waits for test and lint only, as build-api does. build-egress-proxy is the
 # same for <registry>/huddle-go-egress-proxy:<full commit sha>, from
 # deploy/egress-proxy.Dockerfile (the cmd/huddle-egress-proxy provider proxy).
+# build-shell is the same for <registry>/huddle-go-shell:<full commit sha>,
+# from deploy/shell.Dockerfile (the cmd/huddle-shell session shell PTY server).
 #
 # IMM-2543: db and server each run as two shard steps (scripts/ci-go-shard.sh),
 # split by the per-test seconds in scripts/ci-go-shard-costs.txt.
@@ -786,6 +788,59 @@ steps:
         fi
         printf '%s\n' "$${DIGEST}" > .egress-proxy-image-digest
         echo "Pushed $${IMAGE} as $${REGISTRY}/huddle-go-egress-proxy@$${DIGEST}"
+
+  # build-shell (IMM-3403) pushes the cmd/huddle-shell image, tagged with the
+  # commit like the other images, from deploy/shell.Dockerfile: the session
+  # shell's PTY server, which an init container copies into the shell pod
+  # (docs/design/session-shell.md). Like the other build-* steps (IMM-2531) it
+  # has `depends_on: []` and runs beside the checks. Its digest is recorded in
+  # .shell-image-digest; publish-charts does not read it until the shell pod
+  # manager and its chart values land (IMM-3396 plan rows 4 and 5). Main only;
+  # pipeline_test.go pins the filter, the depends_on and the Dockerfile.
+  - name: build-shell
+    image: registry.registry.svc.cluster.local:5000/ci-mirror/buildkit:v0.28.1@sha256:a82d1ab899cda51aade6fe818d71e4b58c4079e047a0cf29dbb93b2b0465ea69
+    backend_options:
+      kubernetes:
+        resources:
+          requests:
+            cpu: "100m"
+            memory: 64Mi
+          limits:
+            cpu: "500m"
+            memory: 256Mi
+    depends_on: []
+    # Main only, like build-api; pipeline_test.go pins the filter.
+    when:
+      - event: push
+        branch: main
+    environment:
+      REGISTRY:
+        from_secret: huddle_go_registry
+      BUILDKIT_HOST: tcp://buildkitd.buildkit.svc.cluster.local:1234
+    commands:
+      - |
+        set -eu
+        case "$${REGISTRY:-}" in
+          ""|unset) echo "build-shell: REGISTRY is empty or the placeholder unset: set repo secret huddle_go_registry, push events only (docs/deploy-config.md)" >&2; exit 1 ;;
+        esac
+        IMAGE="$${REGISTRY}/huddle-go-shell:$${CI_COMMIT_SHA}"
+        buildctl --addr "$${BUILDKIT_HOST}" build \
+          --frontend dockerfile.v0 \
+          --local context=. \
+          --local dockerfile=deploy \
+          --opt filename=shell.Dockerfile \
+          --opt target=runtime \
+          --output type=image,name=$${IMAGE},push=true,registry.insecure=true \
+          --metadata-file /tmp/shell-image.json
+        # The digest buildkit pushed, measured here and left in the workspace
+        # for publish-charts. Deploys use this digest, never the tag.
+        DIGEST=$(sed -n 's/.*"containerimage.digest": *"\(sha256:[0-9a-f]*\)".*/\1/p' /tmp/shell-image.json)
+        if ! printf '%s' "$${DIGEST}" | grep -Eq '^sha256:[0-9a-f]{64}$'; then
+          echo "build-shell: no image digest in the buildkit metadata ($${DIGEST:-empty})" >&2
+          exit 1
+        fi
+        printf '%s\n' "$${DIGEST}" > .shell-image-digest
+        echo "Pushed $${IMAGE} as $${REGISTRY}/huddle-go-shell@$${DIGEST}"
 
   # IMM-3210: copy the Woodpecker lines of ci/mirror-images.txt from Docker
   # Hub into the cluster registry (plain HTTP, no credential), so the step

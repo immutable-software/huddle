@@ -10,8 +10,7 @@
 // The API reaches it by pod IP with a per-pod bearer token, as it reaches the
 // per-volume files brokers. It starts the image's login shell in a PTY on the
 // first attach and serves one WebSocket at a time on /shell. The protocol is
-// in server.go and docs/design/session-shell.md (section 2, "The PTY server
-// protocol").
+// in server.go and docs/session-shell-server.md.
 //
 // Usage:
 //
