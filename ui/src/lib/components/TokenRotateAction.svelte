@@ -1,4 +1,5 @@
 <script lang="ts">
+	import SettingsAction from '$lib/components/settings/SettingsAction.svelte';
 	import type { InstallToken, OrganizationToken, ProjectToken } from '$lib/api';
 
 	/**
@@ -22,5 +23,5 @@
 </script>
 
 {#if token.status !== 'revoked' && token.rotated_at === null}
-	<button type="button" class="button" onclick={() => rotate(token)} disabled={busy}>Rotate</button>
+	<SettingsAction glyph="resend" label="Rotate" onclick={() => rotate(token)} disabled={busy} />
 {/if}

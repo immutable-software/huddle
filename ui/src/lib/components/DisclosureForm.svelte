@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { settingsGlyphs } from './settings/settingsGlyphs';
 	import { tick, type Snippet } from 'svelte';
 
 	/**
@@ -71,7 +72,7 @@
 			{disabled}
 			onclick={() => (open ? onclose() : onopen())}
 		>
-			{label}
+			<span class="glyph" aria-hidden="true">{settingsGlyphs.add}</span>{label}
 		</button>
 	</div>
 	<div bind:this={region} id="{id}-region" class="disclosure-region" hidden={!open}>

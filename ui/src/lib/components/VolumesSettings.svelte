@@ -1,4 +1,6 @@
 <script lang="ts">
+	import SettingsForm from '$lib/components/settings/SettingsForm.svelte';
+	import SettingsAction from '$lib/components/settings/SettingsAction.svelte';
 	import { onMount } from 'svelte';
 	import type { OptionItem, OptionLoader } from '$lib/api/integrations';
 	import {
@@ -139,7 +141,8 @@
 	</div>
 {/snippet}
 
-<form class="volumes" onsubmit={submit} aria-label="Edit Volumes">
+<div class="volumes">
+<SettingsForm label="Edit Volumes" onsubmit={submit} {busy} error={placed.rest} {oncancel}>
 	<div class="head">
 		<button type="button" class="button" aria-pressed={jsonMode} onclick={toggleJson}>
 			<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false"><path d="M9 6l-6 6 6 6M15 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" /></svg>
@@ -230,28 +233,15 @@
 			{/if}
 		</fieldset>
 	{/if}
-
-	{#if placed.rest}<p class="error" role="alert">{placed.rest}</p>{/if}
-
-	<div class="actions">
-		<button type="submit" class="button primary" disabled={busy}>
-			<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false"><path d="M5 12l5 5 9-10" fill="none" stroke="currentColor" stroke-width="2" /></svg>
-			<span>{busy ? 'Saving…' : 'Save'}</span>
-		</button>
-		{#if oncancel}
-			<button type="button" class="button" disabled={busy} onclick={oncancel}>
-				<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2" /></svg>
-				<span>Cancel</span>
-			</button>
-		{/if}
-	</div>
-</form>
+</SettingsForm>
+</div>
 
 <style>
 	.volumes {
-		display: grid;
-		gap: var(--space-s, 0.5rem);
 		min-width: 0;
+	}
+	.volumes :global(.settings-form) {
+		max-width: none;
 	}
 	fieldset {
 		display: grid;
@@ -306,12 +296,12 @@
 	}
 	.error {
 		margin: 0;
-		color: var(--tone-red);
+		color: var(--red);
 		overflow-wrap: anywhere;
 	}
 	.warn {
 		margin: 0;
-		color: var(--tone-amber, var(--tone-red));
+		color: var(--tone-amber, var(--red));
 		overflow-wrap: anywhere;
 	}
 	.class-row {
@@ -327,8 +317,7 @@
 	.row-error {
 		flex-basis: 100%;
 	}
-	.head,
-	.actions {
+	.head {
 		display: flex;
 		flex-wrap: wrap;
 		gap: var(--space-xs, 0.25rem);

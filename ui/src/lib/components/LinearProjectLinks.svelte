@@ -1,4 +1,6 @@
 <script lang="ts">
+	import SettingsTable from '$lib/components/settings/SettingsTable.svelte';
+	import SettingsAction from '$lib/components/settings/SettingsAction.svelte';
 	import {
 		integrationErrorText,
 		linkLinearProjects,
@@ -127,24 +129,18 @@
 				<option value="" selected={allTeam === ''}>Choose a team</option>
 				{#each teams as t (t.id)}<option value={t.id} selected={allTeam === t.id}>{t.key} {t.name}</option>{/each}
 			</select>
-			<button type="button" class="button" disabled={busy || saving || !allTeam} onclick={linkAll}>
-				<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false"><path d="M10 14l-2 2a3 3 0 01-4-4l3-3a3 3 0 014 0M14 10l2-2a3 3 0 014 4l-3 3a3 3 0 01-4 0" fill="none" stroke="currentColor" stroke-width="2" /></svg>
-				<span>Link all projects to {allTeam ? teamLabel(allTeam) : 'team'}</span>
-			</button>
+			<SettingsAction glyph="add" label="Link all projects to {allTeam ? teamLabel(allTeam) : 'team'}" disabled={busy || saving || !allTeam} onclick={linkAll} />
 		</div>
-		<ul class="plist" aria-label="Projects">
-			{#each projects as p (p.project_id)}
-				<li class="prow" data-project={p.project_id}>
+		<SettingsTable label="Projects" items={projects} key={(p) => p.project_id} empty="No projects." {actionError}>
+			{#snippet row(p)}
+				<div class="prow" data-project={p.project_id}>
 					<strong class="pname">{p.name}</strong>
 					<ul class="links" aria-label="{p.name} links">
 						{#each p.links ?? [] as l (l.link_id)}
 							<li class="link">
 								<span class="chip" data-testid="link-chip">{l.label || l.key}</span>
 								{#if p.can_link}
-									<button type="button" class="button danger" disabled={busy || saving} onclick={() => unlink(p, l.link_id)}>
-										<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2" /></svg>
-										<span class="sr-only">Remove {l.label || l.key} from {p.name}</span>
-									</button>
+									<SettingsAction variant="danger" glyph="remove" label="" ariaLabel="Remove {l.label || l.key} from {p.name}" disabled={busy || saving} onclick={() => unlink(p, l.link_id)} />
 								{/if}
 							</li>
 						{/each}
@@ -159,10 +155,9 @@
 					{:else}
 						<span class="meta" data-testid="read-only">Read-only: you cannot manage integrations in this project.</span>
 					{/if}
-				</li>
-			{/each}
-		</ul>
-		{#if actionError}<p class="error" role="alert">{actionError}</p>{/if}
+				</div>
+			{/snippet}
+		</SettingsTable>
 		{#if results}
 			<ul class="results" aria-label="Save results">
 				{#each results as r (r.project_id)}
@@ -171,10 +166,7 @@
 			</ul>
 		{/if}
 		<div class="actions">
-			<button type="button" class="button primary" disabled={busy || saving || changed.length === 0} onclick={save}>
-				<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false"><path d="M5 12l5 5 9-10" fill="none" stroke="currentColor" stroke-width="2" /></svg>
-				<span>{saving ? 'Saving…' : 'Save team links'}</span>
-			</button>
+			<SettingsAction variant="primary" glyph="save" label={saving ? 'Saving…' : 'Save team links'} disabled={busy || saving || changed.length === 0} onclick={save} />
 		</div>
 	{/if}
 </div>
@@ -188,7 +180,7 @@
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
-		gap: var(--space-xs, 0.25rem);
+		gap: var(--space-xs);
 	}
 	.plinks {
 		display: grid;
@@ -198,24 +190,23 @@
 		margin: 0;
 		font-size: inherit;
 	}
-	.plist,
 	.results,
 	.links {
 		list-style: none;
 		margin: 0;
 		padding: 0;
 	}
-	.plist,
 	.results {
 		display: grid;
-		gap: var(--space-xs, 0.25rem);
+		gap: var(--space-xs);
 		width: 100%;
 	}
 	.prow {
+		flex: 1 1 100%;
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
-		gap: var(--space-s, 0.5rem);
+		gap: var(--space-s);
 		min-width: 0;
 	}
 	.pname {
@@ -231,19 +222,13 @@
 	.meta {
 		margin: 0;
 		color: var(--ink-dim);
-		font-size: 0.85rem;
+		font-size: var(--text-s);
 	}
 	.error {
 		margin: 0;
-		color: var(--tone-red);
+		color: var(--red);
 	}
 	select {
 		min-height: var(--control-h);
-	}
-	.plinks :global(.button) {
-		min-height: var(--control-h);
-		display: inline-flex;
-		align-items: center;
-		gap: 0.3rem;
 	}
 </style>

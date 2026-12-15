@@ -1,4 +1,6 @@
 <script lang="ts">
+	import SettingsField from '$lib/components/settings/SettingsField.svelte';
+	import SettingsAction from '$lib/components/settings/SettingsAction.svelte';
 	import { onMount } from 'svelte';
 	import {
 		ApiError,
@@ -150,25 +152,24 @@
 	{:else if loadError}
 		<p class="error" role="alert">{loadError}</p>
 	{:else if current}
-		<label class="field">
-			<span>Default permission mode</span>
-			<select value={shown} disabled={busy} {onchange}>
-				<option value="inherit">{inheritLabel}</option>
-				<option value="ask">Ask: every tool call waits for a person</option>
-				<option value="accept_edits">Auto-accept edits: file edits in the working directory run without a prompt</option>
-				<option value="auto">Auto: every tool call is allowed at once</option>
-			</select>
-		</label>
+		<SettingsField id="mode-select-{scope.tier}" label="Default permission mode">
+			{#snippet children(described)}
+				<select id="mode-select-{scope.tier}" value={shown} disabled={busy} {onchange} aria-describedby={described}>
+					<option value="inherit">{inheritLabel}</option>
+					<option value="ask">Ask: every tool call waits for a person</option>
+					<option value="accept_edits">Auto-accept edits: file edits in the working directory run without a prompt</option>
+					<option value="auto">Auto: every tool call is allowed at once</option>
+				</select>
+			{/snippet}
+		</SettingsField>
 		<p class="effective" role="status">
 			New sessions start in {MODE_NAMES[current.mode]}{current.source === 'default' ? ' (nothing sets a default)' : ` (from the ${SOURCE_NAMES[current.source]})`}.
 		</p>
 		{#if asking}
 			<div class="confirm" role="group" aria-label="Make Auto the default?">
 				<p>{confirmText}</p>
-				<button type="button" class="button danger" disabled={busy} onclick={() => save(asking === 'inherit' ? null : (asking as PermissionMode))}>
-					{busy ? 'Saving…' : asking === 'inherit' ? 'Inherit Auto' : 'Make Auto the default'}
-				</button>
-				<button type="button" class="button" disabled={busy} onclick={() => (asking = null)}>Cancel</button>
+				<SettingsAction variant="danger" glyph="save" disabled={busy} label={busy ? 'Saving…' : asking === 'inherit' ? 'Inherit Auto' : 'Make Auto the default'} onclick={() => save(asking === 'inherit' ? null : (asking as PermissionMode))} />
+				<SettingsAction glyph="cancel" label="Cancel" disabled={busy} onclick={() => (asking = null)} />
 			</div>
 		{/if}
 	{/if}
@@ -178,7 +179,7 @@
 <style>
 	.mode {
 		display: grid;
-		gap: var(--space-s, 0.5rem);
+		gap: var(--space-s);
 		min-width: 0;
 	}
 
@@ -192,20 +193,10 @@
 		color: var(--ink-dim);
 	}
 
-	.field {
-		display: grid;
-		gap: var(--space-xs, 0.25rem);
-	}
-
-	select {
-		max-width: 100%;
-		min-width: 0;
-	}
-
 	.confirm {
 		display: flex;
 		flex-wrap: wrap;
-		gap: var(--space-s, 0.5rem);
+		gap: var(--space-s);
 		align-items: center;
 	}
 

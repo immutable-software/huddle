@@ -1,4 +1,6 @@
 <script lang="ts">
+	import SettingsForm from '$lib/components/settings/SettingsForm.svelte';
+	import SettingsField from '$lib/components/settings/SettingsField.svelte';
 	import CopyButton from '$lib/components/CopyButton.svelte';
 	import { integrationErrorText, setInstallIntegration } from '$lib/api/integrations';
 
@@ -41,7 +43,7 @@
 {#if !isAdmin}
 	<p class="meta" data-testid="linear-ask-admin">Ask your Huddle administrator to set up the Linear app (Settings, Integrations, Linear).</p>
 {:else}
-	<form class="setup" aria-label="Set up the Linear app" onsubmit={save}>
+	<SettingsForm label="Set up the Linear app" onsubmit={save} busy={saving} submitLabel="Save Linear app" busyLabel="Save Linear app" submitDisabled={!clientId.trim() || !clientSecret} error={error}>
 		<p class="meta">
 			Register an OAuth app in Linear, then enter its credentials here.
 			<a href="https://linear.app/settings/api/applications/new" rel="noreferrer noopener" target="_blank">Create the app in Linear</a>
@@ -56,62 +58,40 @@
 			<code data-testid="linear-webhook-url">{webhookUrl}</code>
 			<CopyButton text={webhookUrl} label="Copy webhook URL" />
 		</div>
-		<label>
-			<span>Client ID</span>
-			<input type="text" bind:value={clientId} required autocomplete="off" />
-		</label>
-		<label>
-			<span>Client secret</span>
-			<input type="password" bind:value={clientSecret} required autocomplete="new-password" />
-		</label>
-		<label>
-			<span>Webhook secret (optional)</span>
-			<input type="password" bind:value={webhookSecret} autocomplete="new-password" />
-		</label>
-		{#if error}<p class="error" role="alert">{error}</p>{/if}
-		<div>
-			<button type="submit" class="button primary" disabled={saving || !clientId.trim() || !clientSecret}>
-				<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false"><path d="M5 12l5 5 9-10" fill="none" stroke="currentColor" stroke-width="2" /></svg>
-				<span>Save Linear app</span>
-			</button>
-		</div>
-	</form>
+		<SettingsField id="linear-client-id" label="Client ID">
+			{#snippet children(described)}
+				<input id="linear-client-id" type="text" bind:value={clientId} required autocomplete="off" aria-describedby={described} />
+			{/snippet}
+		</SettingsField>
+		<SettingsField id="linear-client-secret" label="Client secret">
+			{#snippet children(described)}
+				<input id="linear-client-secret" type="password" bind:value={clientSecret} required autocomplete="new-password" aria-describedby={described} />
+			{/snippet}
+		</SettingsField>
+		<SettingsField id="linear-webhook-secret" label="Webhook secret (optional)">
+			{#snippet children(described)}
+				<input id="linear-webhook-secret" type="password" bind:value={webhookSecret} autocomplete="new-password" aria-describedby={described} />
+			{/snippet}
+		</SettingsField>
+	</SettingsForm>
 {/if}
 
 <style>
-	.setup {
-		display: grid;
-		gap: var(--space-xs, 0.25rem);
-	}
 	.meta {
 		margin: 0;
 		color: var(--ink-dim);
-		font-size: 0.85rem;
+		font-size: var(--text-s);
 	}
 	.url {
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
-		gap: var(--space-xs, 0.25rem);
+		gap: var(--space-xs);
 	}
 	.url code {
 		overflow-wrap: anywhere;
 	}
-	label {
-		display: grid;
-		gap: 0.15rem;
-	}
 	input {
 		min-height: var(--control-h);
-	}
-	.error {
-		margin: 0;
-		color: var(--tone-red);
-	}
-	.setup :global(.button) {
-		min-height: var(--control-h);
-		display: inline-flex;
-		align-items: center;
-		gap: 0.3rem;
 	}
 </style>

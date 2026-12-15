@@ -5,6 +5,8 @@
 	import LinearIntegration from '$lib/components/LinearIntegration.svelte';
 	import LinearProjectLinks from '$lib/components/LinearProjectLinks.svelte';
 	import SchemaForm from '$lib/components/SchemaForm.svelte';
+	import SettingsTable from '$lib/components/settings/SettingsTable.svelte';
+	import SettingsAction from '$lib/components/settings/SettingsAction.svelte';
 	import { fieldsOf, keepConfig, levelSchema } from '$lib/integrationSchema';
 	import {
 		integrationErrorText,
@@ -201,6 +203,11 @@
 		(k.auth_model === 'app_install' || k.auth_model === 'org_oauth') &&
 		!orgFields(k).some((f) => f.serverSet && cur?.config?.[f.name] !== undefined && cur?.config?.[f.name] !== null && cur?.config?.[f.name] !== '');
 	const labelOf = (kind: string) => kinds.find((k) => k.kind === kind)?.name ?? kind;
+	/** One row per kind this server offers, then one per installed integration the server no longer includes. */
+	const entries = $derived([
+		...kinds.map((k) => ({ id: k.kind, kind: k, orphan: null })),
+		...orphans.map((o) => ({ id: `orphan:${o.kind}`, kind: null, orphan: o }))
+	]);
 </script>
 
 <section class="integrations" aria-labelledby="integrations-heading">
@@ -211,26 +218,30 @@
 		again, and leaving one empty keeps the stored one.
 	</p>
 
-	{#if actionError}<p class="error" role="alert">{actionError}</p>{/if}
 	{#if notice}<p class="notice" role="status">{notice}</p>{/if}
 
 	{#if loading}
 		<p role="status">Loading integrations…</p>
-	{:else if loadError}
-		<p class="error" role="alert">{loadError}</p>
 	{:else}
-		{#if kinds.length === 0 && orphans.length === 0}
-			<p class="empty">
-				No integrations are available on this server yet. When one is added to Huddle it will be listed here for you to
-				install; nothing is installed in {orgName} now.
-			</p>
-		{/if}
-
-		<ul class="list" aria-label="Integrations">
-			{#each kinds as kind (kind.kind)}
-				{@const cur = byKind.get(kind.kind)}
-				<li class="row" data-kind={kind.kind}>
-					<div class="row-head">
+		<SettingsTable
+			label="Integrations"
+			items={entries}
+			key={(e) => e.id}
+			empty="No integrations are available on this server yet. When one is added to Huddle it will be listed here for you to install; nothing is installed in {orgName} now."
+			error={loadError}
+			{actionError}
+		>
+			{#snippet row(e)}
+				{#if e.orphan}
+					<div class="int" data-kind={e.orphan.kind}>
+						<div class="row-head"><strong class="name">{e.orphan.kind}</strong><span class="chip chip-off">Not available on this server</span></div>
+						<p class="meta">This integration is installed but this server no longer includes it. It can only be removed.</p>
+					</div>
+				{:else if e.kind}
+					{@const kind = e.kind}
+					{@const cur = byKind.get(kind.kind)}
+					<div class="int" data-kind={kind.kind}>
+						<div class="row-head">
 						<strong class="name">{kind.name}</strong>
 						{#if cur}
 							<span class="chip" class:chip-off={!cur.enabled}>{cur.enabled ? 'Installed' : 'Installed, turned off'}</span>
@@ -250,7 +261,7 @@
 							Not installed yet. Installing {kind.name} on your account happens on {kind.name}'s own site: you are sent there and brought back here.
 						</p>
 						{#if kind.kind === 'github'}
-							<button type="button" class="button primary" disabled={busy} onclick={installOnGitHub}>Install on {kind.name}</button>
+							<SettingsAction variant="primary" glyph="add" label="Install on {kind.name}" disabled={busy} onclick={installOnGitHub} />
 						{:else if kind.kind === 'linear'}
 							<button type="button" class="button primary" disabled={busy} onclick={connectLinear}>
 								<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false"><path d="M10 14l-2 2a3 3 0 01-4-4l3-3a3 3 0 014 0M14 10l2-2a3 3 0 014 4l-3 3a3 3 0 01-4 0" fill="none" stroke="currentColor" stroke-width="2" /></svg>
@@ -300,31 +311,6 @@
 						<p class="meta" data-testid="managed-elsewhere">
 							{kind.name} is set up on the {kind.name} tab of {orgName}, not here. This list shows whether it is configured and turned on.
 						</p>
-					{:else}
-					<div class="row-actions">
-						{#if cur && kind.kind === 'linear'}
-							<label class="check">
-								<input type="checkbox" checked={cur.enabled} disabled={busy} onchange={(e) => toggle(kind, cur, e.currentTarget.checked)} />
-								<span>Enabled<span class="sr-only"> {kind.name}</span></span>
-							</label>
-							<button type="button" class="button danger" disabled={busy} onclick={() => ((confirmRemove = kind.kind), (actionError = notice = null))}>
-								Remove<span class="sr-only"> {kind.name}</span>
-							</button>
-						{:else if kind.kind === 'linear'}
-							<!-- Connect is shown above once the operator has configured the app -->
-						{:else if cur}
-							<label class="check">
-								<input type="checkbox" checked={cur.enabled} disabled={busy} onchange={(e) => toggle(kind, cur, e.currentTarget.checked)} />
-								<span>Enabled<span class="sr-only"> {kind.name}</span></span>
-							</label>
-							<button type="button" class="button" disabled={busy} onclick={() => open(kind)}>Edit<span class="sr-only"> {kind.name}</span></button>
-							<button type="button" class="button danger" disabled={busy} onclick={() => ((confirmRemove = kind.kind), (actionError = notice = null))}>
-								Remove<span class="sr-only"> {kind.name}</span>
-							</button>
-						{:else}
-							<button type="button" class="button primary" disabled={busy} onclick={() => open(kind)}>Add<span class="sr-only"> {kind.name}</span></button>
-						{/if}
-					</div>
 					{/if}
 
 					{#if editing === kind.kind}
@@ -343,18 +329,37 @@
 							<label class="check"><input type="checkbox" bind:checked={enabled} /> <span>Agents and projects may use this integration</span></label>
 						</SchemaForm>
 					{/if}
-				</li>
-			{/each}
-			{#each orphans as o (o.kind)}
-				<li class="row" data-kind={o.kind}>
-					<div class="row-head"><strong class="name">{o.kind}</strong><span class="chip chip-off">Not available on this server</span></div>
-					<p class="meta">This integration is installed but this server no longer includes it. It can only be removed.</p>
-					<div class="row-actions">
-						<button type="button" class="button danger" disabled={busy} onclick={() => (confirmRemove = o.kind)}>Remove<span class="sr-only"> {o.kind}</span></button>
 					</div>
-				</li>
-			{/each}
-		</ul>
+				{/if}
+			{/snippet}
+			{#snippet actions(e)}
+				{#if e.orphan}
+					{@const o = e.orphan}
+					<SettingsAction variant="danger" glyph="remove" label="Remove" ariaLabel="Remove {o.kind}" disabled={busy} onclick={() => (confirmRemove = o.kind)} />
+				{:else if e.kind && !e.kind.managed_elsewhere}
+					{@const kind = e.kind}
+					{@const cur = byKind.get(kind.kind)}
+					{#if cur && kind.kind === 'linear'}
+						<label class="check">
+							<input type="checkbox" checked={cur.enabled} disabled={busy} onchange={(ev) => toggle(kind, cur, ev.currentTarget.checked)} />
+							<span>Enabled<span class="sr-only"> {kind.name}</span></span>
+						</label>
+						<SettingsAction variant="danger" glyph="remove" label="Remove" ariaLabel="Remove {kind.name}" disabled={busy} onclick={() => ((confirmRemove = kind.kind), (actionError = notice = null))} />
+					{:else if kind.kind === 'linear'}
+						<!-- Connect is shown in the row once the operator has configured the app -->
+					{:else if cur}
+						<label class="check">
+							<input type="checkbox" checked={cur.enabled} disabled={busy} onchange={(ev) => toggle(kind, cur, ev.currentTarget.checked)} />
+							<span>Enabled<span class="sr-only"> {kind.name}</span></span>
+						</label>
+						<SettingsAction glyph="edit" label="Edit" ariaLabel="Edit {kind.name}" disabled={busy} onclick={() => open(kind)} />
+						<SettingsAction variant="danger" glyph="remove" label="Remove" ariaLabel="Remove {kind.name}" disabled={busy} onclick={() => ((confirmRemove = kind.kind), (actionError = notice = null))} />
+					{:else}
+						<SettingsAction variant="primary" glyph="add" label="Add" ariaLabel="Add {kind.name}" disabled={busy} onclick={() => open(kind)} />
+					{/if}
+				{/if}
+			{/snippet}
+		</SettingsTable>
 	{/if}
 
 	{#if confirmRemove}
@@ -378,19 +383,13 @@
 <style>
 	.integrations {
 		display: grid;
-		gap: var(--space-s, 0.5rem);
+		gap: var(--space-s);
 		min-width: 0;
 	}
 
-	.lede,
-	.empty {
+	.lede {
 		margin: 0;
 		color: var(--ink-dim);
-	}
-
-	.error {
-		margin: 0;
-		color: var(--tone-red);
 	}
 
 	.notice {
@@ -398,35 +397,27 @@
 		color: var(--tone-green, inherit);
 	}
 
-	.list,
+	/* The row's text and its kind-specific panels take the row's full width. */
+	.int {
+		display: grid;
+		gap: var(--space-xs);
+		flex: 1 1 100%;
+		min-width: 0;
+	}
+
 	.fields {
 		list-style: none;
 		margin: 0;
 		padding: 0;
 		display: grid;
-		gap: var(--space-s, 0.5rem);
-	}
-
-	.fields {
 		gap: 0;
 	}
 
-	.row {
-		display: grid;
-		gap: var(--space-xs, 0.25rem);
-		min-width: 0;
-		padding: var(--space-s, 0.5rem);
-		border: var(--edge-width) solid var(--border);
-		box-shadow: var(--shadow-card);
-		border-radius: var(--radius-xs);
-	}
-
-	.row-head,
-	.row-actions {
+	.row-head {
 		display: flex;
 		align-items: center;
 		flex-wrap: wrap;
-		gap: var(--space-s, 0.5rem);
+		gap: var(--space-s);
 		min-width: 0;
 	}
 
@@ -442,7 +433,7 @@
 		padding: 0.1rem 0.5rem;
 		border: 1px solid currentColor;
 		border-radius: 999px;
-		font-size: 0.85rem;
+		font-size: var(--text-s);
 		white-space: nowrap;
 	}
 
@@ -454,21 +445,15 @@
 	.meta {
 		margin: 0;
 		color: var(--ink-dim);
-		font-size: 0.85rem;
+		font-size: var(--text-s);
 		overflow-wrap: anywhere;
 	}
 
 	.check {
 		display: flex;
 		align-items: center;
-		gap: var(--space-s, 0.5rem);
-		min-height: 44px;
-	}
-
-	.check input {
-		width: 1.25rem;
-		height: 1.25rem;
-		flex: none;
+		gap: var(--space-s);
+		min-height: var(--control-h);
 	}
 
 	.integrations :global(.button) {

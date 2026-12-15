@@ -10,6 +10,8 @@ export const settingsGlyphs = {
 	remove: '−',
 	resend: '↻',
 	send: '✉',
+	copy: '⧉',
+	import: '⤓',
 	back: '←'
 } as const;
 

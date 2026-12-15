@@ -1,4 +1,7 @@
 <script lang="ts">
+	import SettingsForm from '$lib/components/settings/SettingsForm.svelte';
+	import SettingsField from '$lib/components/settings/SettingsField.svelte';
+	import SettingsAction from '$lib/components/settings/SettingsAction.svelte';
 	import { onMount } from 'svelte';
 	import { problemText, ApiError, PROJECT_INSTRUCTIONS_MAX_BYTES } from '$lib/api';
 
@@ -98,22 +101,29 @@
 				<pre data-testid="inherited-text">{inherited}</pre>
 			</section>
 		{/if}
-		<form onsubmit={save} aria-label="Agent instructions">
-			<label for="instructions-text">Instructions</label>
-			<textarea id="instructions-text" bind:value={text} rows="14" spellcheck="true" disabled={busy}></textarea>
-			<p class="count" class:over={tooLong} data-testid="instructions-count">
-				{bytes.toLocaleString('en-US')} of {PROJECT_INSTRUCTIONS_MAX_BYTES.toLocaleString('en-US')} bytes{tooLong ? ': too long to save' : ''}
-			</p>
-			{#if actionError}
-				<p class="error" role="alert">{actionError}</p>
-			{:else if saved && !dirty}
-				<p role="status">Saved. It applies from each session's next start or resume.</p>
-			{/if}
-			<div class="actions">
-				<button type="submit" class="button primary" disabled={busy || tooLong || !dirty}>{busy ? 'Saving…' : 'Save instructions'}</button>
-				<button type="button" class="button" disabled={busy || !dirty} onclick={() => (text = stored)}>Discard changes</button>
-			</div>
-		</form>
+		<SettingsForm
+			label="Agent instructions"
+			onsubmit={save}
+			{busy}
+			submitLabel="Save instructions"
+			submitDisabled={tooLong || !dirty}
+			error={actionError}
+			notice={!actionError && saved && !dirty ? "Saved. It applies from each session's next start or resume." : null}
+		>
+			<SettingsField id="instructions-text" label="Instructions">
+				{#snippet help()}
+					<span class="count" class:over={tooLong} data-testid="instructions-count">
+						{bytes.toLocaleString('en-US')} of {PROJECT_INSTRUCTIONS_MAX_BYTES.toLocaleString('en-US')} bytes{tooLong ? ': too long to save' : ''}
+					</span>
+				{/snippet}
+				{#snippet children(described)}
+					<textarea id="instructions-text" bind:value={text} rows="14" spellcheck="true" disabled={busy} aria-describedby={described}></textarea>
+				{/snippet}
+			</SettingsField>
+			{#snippet extra()}
+				<SettingsAction glyph="cancel" label="Discard changes" disabled={busy || !dirty} onclick={() => (text = stored)} />
+			{/snippet}
+		</SettingsForm>
 	{/if}
 </section>
 
@@ -141,7 +151,7 @@
 
 	.count.over,
 	.error {
-		color: var(--tone-red);
+		color: var(--red);
 	}
 
 	.error {
@@ -172,26 +182,9 @@
 		font: inherit;
 	}
 
-	form {
-		display: grid;
-		gap: var(--space-s);
-	}
-
-	label {
-		font-weight: var(--font-semibold);
-	}
-
 	textarea {
 		font: inherit;
-		width: 100%;
-		box-sizing: border-box;
 		color: var(--ink);
 		resize: vertical;
-	}
-
-	.actions {
-		display: flex;
-		flex-wrap: wrap;
-		gap: var(--space-xs);
 	}
 </style>
