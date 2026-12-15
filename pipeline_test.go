@@ -1214,6 +1214,15 @@ func TestGoTestStepsSplitThePackages(t *testing.T) {
 				parallel = 4
 			}
 			pkgCommand(fmt.Sprintf("test-%s-%d", pkg, i), fmt.Sprintf("sh scripts/ci-go-shard.sh ./%s %d 2 -timeout 20m -parallel %d", pkg, i, parallel))
+			// IMM-3413: compiling the server package with its tests peaks
+			// above 4 GiB; the shards cap the compiler's heap and have room.
+			if pkg == "server" {
+				step := fmt.Sprintf("test-server-%d", i)
+				pkgCommand(step, "export GOMEMLIMIT=3GiB")
+				if got := pipelineStepNamed(t, step).Backend.Kubernetes.Resources.Limits["memory"]; got != "6Gi" {
+					t.Errorf("step %s memory limit = %q, want 6Gi", step, got)
+				}
+			}
 		}
 	}
 	rest := "go test -timeout 20m $(go list ./... | grep -v -e '/db$' -e '/server$')"

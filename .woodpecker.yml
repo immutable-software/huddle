@@ -112,6 +112,14 @@ steps:
   # IMM-3378: the server shards run at -parallel 4 (db stays at 8): at 8 the
   # server test binaries were OOM-killed at the 4Gi limit on main. lint has 4Gi
   # for the same reason.
+  # IMM-3413: compiling the server package with its tests (about 250k lines
+  # in one package) is the step's memory peak, not the tests: one compile
+  # process reached 4.1-4.4 GiB RSS, with vet of the same package (0.9 GiB)
+  # beside it, so pipelines 390 and 391 were OOM-killed at 4Gi once IMM-3419
+  # added code. The server shards have a 6Gi limit and export
+  # GOMEMLIMIT=3GiB, so the compiler collects harder near 3 GiB (at 2500MiB it
+  # peaked at 2.9 GiB, at about 1.4x the compile time). The tests themselves
+  # peak near 0.6 GiB.
   - name: test-db-1
     image: registry.registry.svc.cluster.local:5000/ci-mirror/golang:1.26@sha256:5f240956f965ebed294243ca174e775f8357e25d3a7bce8923d69c0909b08f7f
     depends_on: []
@@ -192,13 +200,14 @@ steps:
             memory: 1Gi
           limits:
             cpu: "3"
-            memory: 4Gi
+            memory: 6Gi
     environment: *go-test-environment
     volumes: *go-test-volumes
     commands:
       - sh scripts/ci-cache-guard.sh
       - if sh scripts/ci-unchanged.sh server; then exit 0; fi
       - for v in HUDDLE_TEST_DATABASE_URL HUDDLE_TEST_REDIS_ADDR HUDDLE_TEST_REDIS_PASSWORD; do eval "test -n \"\$$v\"" || { echo "$v is not set; add it as a Woodpecker repo secret" >&2; exit 1; }; done
+      - export GOMEMLIMIT=3GiB
       - sh scripts/ci-go-shard.sh ./server 1 2 -timeout 20m -parallel 4
       - sh "$${CI_WORKSPACE}/scripts/ci-pass.sh"
 
@@ -215,13 +224,14 @@ steps:
             memory: 1Gi
           limits:
             cpu: "3"
-            memory: 4Gi
+            memory: 6Gi
     environment: *go-test-environment
     volumes: *go-test-volumes
     commands:
       - sh scripts/ci-cache-guard.sh
       - if sh scripts/ci-unchanged.sh server; then exit 0; fi
       - for v in HUDDLE_TEST_DATABASE_URL HUDDLE_TEST_REDIS_ADDR HUDDLE_TEST_REDIS_PASSWORD; do eval "test -n \"\$$v\"" || { echo "$v is not set; add it as a Woodpecker repo secret" >&2; exit 1; }; done
+      - export GOMEMLIMIT=3GiB
       - sh scripts/ci-go-shard.sh ./server 2 2 -timeout 20m -parallel 4
       - sh "$${CI_WORKSPACE}/scripts/ci-pass.sh"
 
