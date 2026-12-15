@@ -110,11 +110,15 @@ name is the Argo CD default and is **to confirm** against the homelab repo).
    project names the Applications really have):
 
    ```csv
-   p, woodpecker-prod-sync, applications, get, huddle/huddle-platform-prod, allow
-   p, woodpecker-prod-sync, applications, sync, huddle/huddle-platform-prod, allow
+   p, woodpecker-prod-sync, applications, get, huddle-platform/huddle-platform-prod, allow
+   p, woodpecker-prod-sync, applications, sync, huddle-platform/huddle-platform-prod, allow
    p, woodpecker-prod-sync, applications, get, huddle/huddle-prod, allow
    p, woodpecker-prod-sync, applications, sync, huddle/huddle-prod, allow
    ```
+
+   Each line names `<Argo project>/<Application>`: `huddle-platform-prod` is in the
+   `huddle-platform` project and `huddle-prod` in `huddle` (confirmed by the owner on
+   2026-12-15). Check with `kubectl get application -n argocd <name> -o jsonpath='{.spec.project}'`.
 
    The account has no other rights (`policy.default` should stay empty or
    `role:readonly` at most, which grants no sync). Refresh uses `get`.
