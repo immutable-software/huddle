@@ -1082,7 +1082,7 @@ export interface paths {
         };
         /**
          * Finish installing the Huddle GitHub App (the App's Setup URL)
-         * @description GitHub sends the admin's browser here after the install, with installation_id, setup_action and the state Start issued. The state must be unused, unexpired and issued to the signed-in caller (otherwise 400), and the caller must still hold OrganizationIntegrations: Patch in that organization (otherwise 403). The installation id is never trusted: the caller's own GitHub token (from the OAuth code) must list it among their installations for this App, then it is looked up with the App's own credentials and bound to the organization beside any installations it already holds (an organization may hold several, and several organizations may hold one). Answers 303 to the organization's Integrations page with ?github=<code> (installed, pending_approval, installation_not_found, installation_suspended, installation_invalid, installation_not_yours, github_unavailable).
+         * @description GitHub sends the admin's browser here after the install, with installation_id, setup_action and the state Start issued. The state must be unused, unexpired and issued to the signed-in caller (otherwise 400), and the caller must still hold OrganizationIntegrations: Patch in that organization (otherwise 403). The installation id is never trusted: the caller's own GitHub token (from the OAuth code) must list it among their installations for this App, then it is looked up with the App's own credentials and bound to the organization beside any installations it already holds (an organization may hold several, and several organizations may hold one). A state issued by a link (POST .../github/link) never reads installation_id: the caller's installations of the App are listed with their own token instead (see github-link). Answers 303 to the organization's Integrations page with ?github=<code> (installed, linked, choose, no_installations, pending_approval, installation_not_found, installation_suspended, installation_invalid, installation_not_yours, github_unavailable).
          */
         get: operations["github-install-setup"];
         put?: never;
@@ -1809,6 +1809,30 @@ export interface paths {
          * @description Unbinds the installation (by the id the list gives) from this organization only: it stays installed on GitHub and in any other organization holding it. 409 naming the count while project links made through it remain; 404 when the organization does not hold it. Needs OrganizationIntegrations: Patch in the organization (an Organization Admin or Owner). Writes an audit event (kind integration, action delete). Every token (project, organization and install) is refused.
          */
         delete: operations["remove-github-installation"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orgs/{orgID}/integrations/github/link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the installations a GitHub link may choose from
+         * @description The installations of the Huddle App that the caller's own GitHub token listed in their latest link of this organization (IMM-3417), while they last (10 minutes after GitHub sent them back with ?github=choose). Only the caller's own candidates; empty when there are none. Needs OrganizationIntegrations: Patch in the organization.
+         */
+        get: operations["list-github-link-candidates"];
+        put?: never;
+        /**
+         * Link the organization to an existing installation of the Huddle GitHub App
+         * @description With no body, starts a link (IMM-3417): returns GitHub's OAuth authorize URL for the App, carrying a one-time state bound to this organization and caller (10 minutes, single use), with the App's Setup URL as redirect_uri. GitHub sends the browser back to the Setup URL, which lists the caller's installations of the App with their own GitHub token: one is bound at once (?github=linked), several are kept for 10 minutes as candidates (?github=choose), none is ?github=no_installations. With {installation_id}, binds one of the caller's stored candidates beside any installations the organization already holds and clears the candidates; an id that is not a candidate is 403, an installation GitHub no longer reports or that is suspended is 409, GitHub unreachable is 502. 409 while the operator has not configured the App or its OAuth client. Needs OrganizationIntegrations: Patch in the organization. Every token (project, organization and install) is refused.
+         */
+        post: operations["github-link"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -7830,6 +7854,44 @@ export interface components {
             expires_at: string;
             /** @description Where to send the browser: the Huddle GitHub App's install page on github.com, carrying a one-time state. */
             url: string;
+        };
+        GitHubLinkCandidate: {
+            /** @description The GitHub account the App is installed on. */
+            account_login: string;
+            /** @description User or Organization; empty when GitHub did not say. */
+            account_type: string;
+            /**
+             * Format: int64
+             * @description GitHub's installation id, as GitHub listed it for the caller's own token.
+             */
+            installation_id: number;
+        };
+        GitHubLinkCandidatesOutputBody: {
+            /** @description The installations of the Huddle App the caller's GitHub token listed in their latest link of this organization, while they last (10 minutes). Empty when there are none. */
+            candidates: components["schemas"]["GitHubLinkCandidate"][] | null;
+            /**
+             * Format: date-time
+             * @description When the candidates expire; absent when there are none.
+             */
+            expires_at?: string;
+        };
+        GitHubLinkChoice: {
+            /**
+             * Format: int64
+             * @description The installation to bind: one of the candidates GET .../github/link lists for the caller. Any other id is 403.
+             */
+            installation_id: number;
+        };
+        GitHubLinkOutputBody: {
+            /**
+             * Format: date-time
+             * @description Starting: the state works once, until this time (10 minutes).
+             */
+            expires_at?: string;
+            /** @description Choosing: the installation now bound to the organization. */
+            installation?: components["schemas"]["GitHubLinkCandidate"];
+            /** @description Starting (no body): where to send the browser, GitHub's OAuth authorize page for the Huddle App, carrying a one-time state. */
+            url?: string;
         };
         GitHubManifestInputBody: {
             /** @description The App's name on GitHub (at most 34 characters, unique across GitHub). Default: Huddle and this deployment's host name. */
@@ -15620,6 +15682,74 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-github-link-candidates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The organization's id or its slug. */
+                orgID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GitHubLinkCandidatesOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "github-link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The organization's id or its slug. */
+                orgID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["GitHubLinkChoice"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GitHubLinkOutputBody"];
+                };
             };
             /** @description Error */
             default: {

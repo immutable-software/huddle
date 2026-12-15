@@ -22,7 +22,7 @@ func TestGitHubCodeNeverUsesTheDefaultHTTPClient(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	files = append(files, "githubinstall.go")
+	files = append(files, "githubinstall.go", "githublink.go")
 	checked := 0
 	for _, f := range files {
 		if strings.HasSuffix(f, "_test.go") {
@@ -43,7 +43,7 @@ func TestGitHubCodeNeverUsesTheDefaultHTTPClient(t *testing.T) {
 		}
 	}
 	if checked < 3 {
-		t.Errorf("checked %d files, want the github package and githubinstall.go", checked)
+		t.Errorf("checked %d files, want the github package, githubinstall.go and githublink.go", checked)
 	}
 	// Positive control: the pattern fires on each shape it names.
 	for _, bad := range []string{"c := http.DefaultClient", "http.Get(u)", "x := &http.Client{}", "http.DefaultTransport"} {

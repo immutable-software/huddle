@@ -666,7 +666,7 @@ func (w *wiring) buildStores(d *deps, cd app.Deps, cfg settings.Config, box *sec
 	// organization; it reads the deployment's App from the github kind.
 	if i, err := integrationKinds.Get(integrations.KindGitHub); err == nil {
 		if gh, ok := i.(*github.GitHub); ok {
-			d.githubInstall = server.NewGitHubInstallAPI(pool, gh, d.authorizer, log)
+			d.githubInstall = server.NewGitHubInstallAPI(pool, gh, d.authorizer, log).WithPublicURL(cfg.PublicURL)
 		}
 	}
 	// The Linear OAuth install (IMM-3368) reads the deployment's OAuth app

@@ -29,6 +29,13 @@ func TestGitHubInstallRoutes(t *testing.T) {
 		start.Permission != server.InOrganization(server.Permission{Resource: server.OrganizationIntegrations, Verb: server.Patch}) {
 		t.Errorf("start-github-install = %+v (registered %v)", start, ok)
 	}
+	patch := server.InOrganization(server.Permission{Resource: server.OrganizationIntegrations, Verb: server.Patch})
+	for id, method := range map[string]string{"github-link": http.MethodPost, "list-github-link-candidates": http.MethodGet} {
+		r, ok := got[id]
+		if !ok || r.Method != method || r.Path != "/api/v1/orgs/{orgID}/integrations/github/link" || r.Permission != patch {
+			t.Errorf("%s = %+v (registered %v)", id, r, ok)
+		}
+	}
 	setup, ok := got["github-install-setup"]
 	if !ok || setup.Method != http.MethodGet || setup.Path != "/api/v1/integrations/github/setup" || setup.Permission != server.Authenticated {
 		t.Errorf("github-install-setup = %+v (registered %v)", setup, ok)
@@ -48,6 +55,8 @@ func TestGitHubSetupURLRefusesAnonymous(t *testing.T) {
 	for _, c := range []struct{ method, path string }{
 		{http.MethodGet, "/api/v1/integrations/github/setup?installation_id=1&setup_action=install&state=x"},
 		{http.MethodPost, "/api/v1/orgs/default/integrations/github/install"},
+		{http.MethodPost, "/api/v1/orgs/default/integrations/github/link"},
+		{http.MethodGet, "/api/v1/orgs/default/integrations/github/link"},
 	} {
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, httptest.NewRequest(c.method, c.path, nil))

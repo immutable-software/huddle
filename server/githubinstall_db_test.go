@@ -90,7 +90,11 @@ func newFakeGitHub(t *testing.T) *fakeGitHub {
 				if o, ok := f.appOf[id]; ok {
 					app = o
 				}
-				list = append(list, map[string]any{"id": id, "app_id": app})
+				entry := map[string]any{"id": id, "app_id": app}
+				if inst, ok := f.known[id]; ok {
+					entry["account"] = map[string]any{"login": inst.login, "type": inst.typ}
+				}
+				list = append(list, entry)
 			}
 			for id := range f.known {
 				if !f.hidden[id] {
@@ -184,7 +188,8 @@ func newGHInstallRig(t *testing.T) *ghInstallRig {
 	}
 	r := &ghInstallRig{t: t, gh: gh, admins: &admins{in: map[string]bool{adminA: true, adminB: true}}, q: q,
 		now: time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC), orgs: map[string]pgtype.UUID{}}
-	r.api = NewGitHubInstallAPI(pool, fakeApp{app}, r.admins, nil).WithHTTP(gh.srv.Client()).WithClock(func() time.Time { return r.now })
+	r.api = NewGitHubInstallAPI(pool, fakeApp{app}, r.admins, nil).WithHTTP(gh.srv.Client()).WithClock(func() time.Time { return r.now }).
+		WithPublicURL("https://huddle.example.com/")
 	for _, slug := range []string{"inst-a", "inst-b"} {
 		id, _ := newUUID()
 		if _, err := q.CreateOrganization(ctx, sqlc.CreateOrganizationParams{ID: id, Slug: slug, Name: slug, CreatedBy: adminA}); err != nil {

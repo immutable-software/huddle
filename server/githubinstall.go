@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -60,13 +61,22 @@ import (
 //     stored, logged or returned, and every call goes through the
 //     public-address client.
 //
+// The same Setup URL finishes a link to an existing installation (IMM-3417,
+// githublink.go): each state stores the flow it was issued for (purpose
+// install or link) and Setup branches on that, never on whether GitHub's
+// redirect carries an installation_id. Both flows bind through
+// bindInstallation.
+//
 // After the state is consumed, every outcome is a redirect to the
 // organization's Integrations page with ?github=<code>, since the person is in
 // a browser, not a script. Before that (no valid state) there is no page to
 // send them to, so it is a 400 problem.
 const (
-	// GitHubInstallPath starts an install; GitHubSetupPath is the App's Setup URL.
+	// GitHubInstallPath starts an install; GitHubLinkPath starts a link to an
+	// existing installation, lists its candidates and binds the chosen one;
+	// GitHubSetupPath is the App's Setup URL (and OAuth redirect URI).
 	GitHubInstallPath = OrganizationIntegrationsPath + "/github/install"
+	GitHubLinkPath    = OrganizationIntegrationsPath + "/github/link"
 	GitHubSetupPath   = APIPrefix + "/integrations/github/setup"
 
 	// GitHubInstallStateTTL is how long a state may be used.
@@ -87,6 +97,18 @@ const (
 	GitHubUnavailable     = "github_unavailable"
 	GitHubBadInstallation = "installation_invalid"
 	GitHubNotYours        = "installation_not_yours"
+	// The link flow's own codes (IMM-3417): bound the one installation the
+	// person can access, choose among several, or none of this App's.
+	GitHubLinked          = "linked"
+	GitHubChoose          = "choose"
+	GitHubNoInstallations = "no_installations"
+)
+
+// The flow a state is issued for (integration_install_states.purpose). Linear
+// states are always install.
+const (
+	installPurposeInstall = "install"
+	installPurposeLink    = "link"
 )
 
 const errInstallState = "this install link is invalid, expired or was already used; start again from the organization's Integrations page"
@@ -105,6 +127,9 @@ type GitHubInstallAPI struct {
 	hc    *http.Client
 	now   func() time.Time
 	log   *zap.Logger
+	// publicURL is the deployment's address (HUDDLE_PUBLIC_URL), for the link
+	// flow's redirect_uri; empty leaves redirect_uri out.
+	publicURL string
 }
 
 // NewGitHubInstallAPI returns the handlers. The HTTP client every GitHub call
@@ -126,6 +151,13 @@ func NewGitHubInstallAPI(pool *pgxpool.Pool, app GitHubApp, authz Authorizer, lo
 // WithHTTP sets the client used for GitHub, for a test server. It must carry a
 // timeout.
 func (a *GitHubInstallAPI) WithHTTP(hc *http.Client) *GitHubInstallAPI { a.hc = hc; return a }
+
+// WithPublicURL sets the deployment's public address, from which the link
+// flow's redirect_uri (the Setup URL) is built.
+func (a *GitHubInstallAPI) WithPublicURL(u string) *GitHubInstallAPI {
+	a.publicURL = strings.TrimRight(strings.TrimSpace(u), "/")
+	return a
+}
 
 // WithClock sets the clock, for tests.
 func (a *GitHubInstallAPI) WithClock(now func() time.Time) *GitHubInstallAPI { a.now = now; return a }
@@ -165,9 +197,22 @@ func (a *GitHubInstallAPI) Start(ctx context.Context, in *GitHubInstallInput) (*
 	if !app.OAuthConfigured() {
 		return nil, huma.Error409Conflict("the GitHub App's OAuth client_id and client_secret are not configured on this server; the install check needs them (docs/integrations.md)")
 	}
+	state, exp, err := a.newState(ctx, org, s.UserID, installPurposeInstall)
+	if err != nil {
+		return nil, err
+	}
+	out := &GitHubInstallOutput{}
+	out.Body.URL = app.InstallURLWithState(state)
+	out.Body.ExpiresAt = exp
+	return out, nil
+}
+
+// newState mints a one-time state for user in org and stores its hash with
+// the flow it is for (install or link) and a 10 minute expiry.
+func (a *GitHubInstallAPI) newState(ctx context.Context, org pgtype.UUID, user, purpose string) (string, time.Time, error) {
 	raw := make([]byte, githubStateBytes)
 	if _, err := rand.Read(raw); err != nil {
-		return nil, a.internal(ctx, "mint install state", err)
+		return "", time.Time{}, a.internal(ctx, "mint install state", err)
 	}
 	state := base64.RawURLEncoding.EncodeToString(raw)
 	now := a.now()
@@ -177,13 +222,10 @@ func (a *GitHubInstallAPI) Start(ctx context.Context, in *GitHubInstallInput) (*
 		a.log.Warn("expire install states failed", zap.Error(err))
 	}
 	if err := a.q.CreateIntegrationInstallState(ctx, sqlc.CreateIntegrationInstallStateParams{StateHash: hashState(state), OrganizationID: org,
-		UserID: s.UserID, Kind: integrations.KindGitHub, ExpiresAt: pgtype.Timestamptz{Time: exp, Valid: true}}); err != nil {
-		return nil, a.internal(ctx, "store install state", err)
+		UserID: user, Kind: integrations.KindGitHub, ExpiresAt: pgtype.Timestamptz{Time: exp, Valid: true}, Purpose: purpose}); err != nil {
+		return "", time.Time{}, a.internal(ctx, "store install state", err)
 	}
-	out := &GitHubInstallOutput{}
-	out.Body.URL = app.InstallURLWithState(state)
-	out.Body.ExpiresAt = exp
-	return out, nil
+	return state, exp, nil
 }
 
 func hashState(state string) []byte {
@@ -221,17 +263,28 @@ func (a *GitHubInstallAPI) Setup(ctx context.Context, in *GitHubSetupInput) (*Gi
 	}
 	// Consumed first and in one statement: a replay, a forgery, an expired state
 	// and another user's state are all no rows, and another user's is not burnt.
-	org, err := a.q.ConsumeIntegrationInstallState(ctx, sqlc.ConsumeIntegrationInstallStateParams{StateHash: hashState(in.State),
+	taken, err := a.q.ConsumeIntegrationInstallState(ctx, sqlc.ConsumeIntegrationInstallStateParams{StateHash: hashState(in.State),
 		UserID: s.UserID, Kind: integrations.KindGitHub, Now: pgtype.Timestamptz{Time: a.now(), Valid: true}})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, huma.Error400BadRequest(errInstallState)
 	} else if err != nil {
 		return nil, a.internal(ctx, "consume install state", err)
 	}
+	org := taken.OrganizationID
 	if !a.mayInstall(s.UserID, org) {
 		return nil, huma.Error403Forbidden("you no longer manage this organization's integrations")
 	}
-	code, err := a.finish(ctx, app, s.UserID, org, in)
+	// The flow is the one the state was issued for, never inferred from what
+	// GitHub's redirect carries: a link never reads installation_id.
+	var code string
+	switch taken.Purpose {
+	case installPurposeInstall:
+		code, err = a.finish(ctx, app, s.UserID, org, in)
+	case installPurposeLink:
+		code, err = a.finishLink(ctx, app, s.UserID, org, hashState(in.State), in.Code)
+	default:
+		return nil, huma.Error400BadRequest(errInstallState)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -266,31 +319,15 @@ func (a *GitHubInstallAPI) redirect(ctx context.Context, org pgtype.UUID, code s
 
 // ownsInstallation checks, with the user's own GitHub token, that installation
 // id is one of the installations they can access and belongs to this App. The
-// token lives only in this function. When it returns false the string is the
-// code to show.
+// token lives only in userAppInstallations. When it returns false the string
+// is the code to show.
 func (a *GitHubInstallAPI) ownsInstallation(ctx context.Context, client *github.Client, app github.AppConfig, id int64, code string, org pgtype.UUID) (string, bool) {
-	if code == "" {
-		return GitHubNotYours, false
+	list, fail := a.userAppInstallations(ctx, client, app, code)
+	if fail != "" {
+		return fail, false
 	}
-	tok, err := client.ExchangeCode(ctx, code)
-	switch {
-	case errors.Is(err, github.ErrOAuthRefused):
-		return GitHubNotYours, false
-	case err != nil:
-		a.log.Warn("github install: code exchange failed", zap.String("request_id", RequestIDFromContext(ctx)), zap.Error(err))
-		return GitHubUnavailable, false
-	}
-	list, err := client.UserInstallations(ctx, tok)
-	switch {
-	case errors.Is(err, github.ErrOAuthRefused):
-		return GitHubNotYours, false
-	case err != nil:
-		a.log.Warn("github install: listing the user's installations failed", zap.String("request_id", RequestIDFromContext(ctx)), zap.Error(err))
-		return GitHubUnavailable, false
-	}
-	appID, _ := app.AppIDNumber()
 	for _, inst := range list {
-		if inst.ID == id && inst.AppID == appID {
+		if inst.ID == id {
 			return "", true
 		}
 	}
@@ -298,8 +335,45 @@ func (a *GitHubInstallAPI) ownsInstallation(ctx context.Context, client *github.
 	return GitHubNotYours, false
 }
 
-// finish does everything after the state and the admin are known good and
-// returns the code to show. An error is a failure of Huddle's own store.
+// userAppInstallations exchanges the OAuth code for the user's own token and
+// returns the installations of this App (app_id) that the token lists; another
+// App's are dropped. The token is used for those two calls only: never stored,
+// logged or returned. A non-empty string is the ?github= code of a failure.
+func (a *GitHubInstallAPI) userAppInstallations(ctx context.Context, client *github.Client, app github.AppConfig, code string) ([]github.UserInstallation, string) {
+	if code == "" {
+		return nil, GitHubNotYours
+	}
+	tok, err := client.ExchangeCode(ctx, code)
+	switch {
+	case errors.Is(err, github.ErrOAuthRefused):
+		return nil, GitHubNotYours
+	case err != nil:
+		a.log.Warn("github install: code exchange failed", zap.String("request_id", RequestIDFromContext(ctx)), zap.Error(err))
+		return nil, GitHubUnavailable
+	}
+	list, err := client.UserInstallations(ctx, tok)
+	switch {
+	case errors.Is(err, github.ErrOAuthRefused):
+		return nil, GitHubNotYours
+	case err != nil:
+		a.log.Warn("github install: listing the user's installations failed", zap.String("request_id", RequestIDFromContext(ctx)), zap.Error(err))
+		return nil, GitHubUnavailable
+	}
+	appID, ok := app.AppIDNumber()
+	if !ok {
+		return nil, GitHubUnavailable
+	}
+	ours := list[:0:0]
+	for _, inst := range list {
+		if inst.AppID == appID && inst.ID > 0 {
+			ours = append(ours, inst)
+		}
+	}
+	return ours, ""
+}
+
+// finish does everything after an install state and the admin are known good
+// and returns the code to show. An error is a failure of Huddle's own store.
 func (a *GitHubInstallAPI) finish(ctx context.Context, app github.AppConfig, user string, org pgtype.UUID, in *GitHubSetupInput) (string, error) {
 	if in.SetupAction == "request" {
 		// The account's owner has to approve; nothing is installed yet.
@@ -316,6 +390,21 @@ func (a *GitHubInstallAPI) finish(ctx context.Context, app github.AppConfig, use
 	if code, ok := a.ownsInstallation(cctx, client, app, id, in.Code, org); !ok {
 		return code, nil
 	}
+	return a.bindInstallation(ctx, client, user, org, id)
+}
+
+// bindInstallation binds installation id to the organization, the last step of
+// both the install and the link flow. The caller has already proved, with the
+// person's own GitHub token, that they can access id and that it is this
+// App's. The installation is looked up with the App's own JWT (it must exist,
+// carry that id and not be suspended), then a row of
+// organization_github_installations is added, or refreshed when the
+// organization already holds it, under the organization lock with an audit
+// row. It never replaces another installation. It returns the ?github= code;
+// an error is a failure of Huddle's own store.
+func (a *GitHubInstallAPI) bindInstallation(ctx context.Context, client *github.Client, user string, org pgtype.UUID, id int64) (string, error) {
+	cctx, cancel := context.WithTimeout(ctx, githubInstallTimeout)
+	defer cancel()
 	inst, err := client.Installation(cctx, id)
 	var apiErr *github.APIError
 	switch {
