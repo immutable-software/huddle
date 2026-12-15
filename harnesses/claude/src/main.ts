@@ -22,7 +22,7 @@ import { shimDir, withGhWrapper } from './ghWrapper.js';
 import { ProxyTokenBroker, startForwarder, takeProxyConfig, withForwarder } from './egressProxy.js';
 import { Mapper } from './mapper.js';
 import { ALLOWED_TOOLS_ENV, answerFromWire, decisionFromWire, HOOK_NAMES, Runner } from './runner.js';
-import { SESSION_CONTEXT_ENV, refreshSessionContext, setRepoSection, writeSessionContext } from './sessionContext.js';
+import { SESSION_CONTEXT_ENV, SESSION_DIR, refreshSessionContext, setRepoSection, writeSessionContext } from './sessionContext.js';
 import { chooseSession } from './session.js';
 import { BranchWatcher } from './branch.js';
 import { GOAL_STOP_LIMIT_ENV, GoalEnforcer, goalStopLimit, parseGoalEnv, SESSION_GOAL_ENV, type GoalSpec } from './goal.js';
@@ -193,7 +193,7 @@ async function main(): Promise<number> {
   const forwarder = proxyCfg ? await startForwarder(proxyCfg, { onError: report, refresh: () => proxyTokens.fetch() }) : undefined;
   const runner = new Runner(
     mapper,
-    runnerOptions(config, { env: withGhWrapper(forwarder ? withForwarder(sdkEnv(), forwarder.port, forwarder.secret) : sdkEnv(), shimDir(import.meta.url)), onError: report, session, dispatch, agents, mcp, skillsPlugin: () => skillsPluginDir, goal }),
+    runnerOptions(config, { env: withGhWrapper(forwarder ? withForwarder(sdkEnv(), forwarder.port, forwarder.secret) : sdkEnv(), shimDir(import.meta.url), join(SESSION_DIR, 'gh-path.sh')), onError: report, session, dispatch, agents, mcp, skillsPlugin: () => skillsPluginDir, goal }),
     branchWatcher.tap((ev) => hubSend(ev)),
   );
   const onPrompt = promptHandler(runner);

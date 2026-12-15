@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { repoGit, storeCredential } from './repoClone.js';
-import { shimDir, withGhWrapper } from './ghWrapper.js';
+import { CLAUDE_ENV_FILE, pathScript, shimDir, withGhWrapper } from './ghWrapper.js';
 
 // IMM-3421. The wrapper is run for real (sh, git) against temp clones whose
 // credentials repoClone's own storeCredential wrote, ahead of a fake gh that
@@ -55,7 +55,7 @@ afterEach(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
-function gh(cwd: string, args: string[], extra: Record<string, string> = {}, input?: string) {
+function gh(cwd: string, args: string[], extra: Record<string, string> = {}, input?: string, timeout = 20_000) {
   const env: Record<string, string | undefined> = {
     PATH: [SHIMS, fakeBin, process.env['PATH'] ?? ''].join(delimiter),
     HOME: root,
@@ -64,7 +64,7 @@ function gh(cwd: string, args: string[], extra: Record<string, string> = {}, inp
     HUDDLE_REPOS_ROOT: repos,
     ...extra,
   };
-  const r = spawnSync(join(SHIMS, 'gh'), args, { cwd, env: env as NodeJS.ProcessEnv, encoding: 'utf8', input });
+  const r = spawnSync(join(SHIMS, 'gh'), args, { cwd, env: env as NodeJS.ProcessEnv, encoding: 'utf8', input, timeout });
   const token = /^token=(.*)$/m.exec(r.stdout)?.[1];
   return { ...r, token };
 }
@@ -107,10 +107,57 @@ describe('the gh wrapper', () => {
     expect(gh(outside, ['auth', 'status']).token).toBe(TOK_DEFAULT);
   });
 
-  it('falls back to the default for an unknown repository, one with no credential, or a -R it cannot read', () => {
+  it('falls back to the default for an unknown repository or one with no credential', () => {
     expect(gh(join(repos, 'a'), ['pr', 'list', '-R', 'nobody/nothing']).token).toBe(TOK_DEFAULT);
     expect(gh(join(repos, 'plain'), ['pr', 'list']).token).toBe(TOK_DEFAULT);
-    expect(gh(join(repos, 'a'), ['pr', 'list', '-R', 'ghe.example.com/acct-b/x']).token).toBe(TOK_DEFAULT);
+    expect(gh(outside, ['pr', 'list', '-R', 'acct-c/plain']).token).toBe(TOK_DEFAULT);
+  });
+
+  it('reads a -R it cannot parse as the current directory, as gh would', () => {
+    expect(gh(join(repos, 'a'), ['pr', 'list', '-R', 'ghe.example.com/acct-b/x']).token).toBe(TOK_A);
+    expect(gh(outside, ['pr', 'list', '-R', 'ghe.example.com/acct-b/x']).token).toBe(TOK_DEFAULT);
+  });
+
+  it('never reads another flag\'s value as -R, and stops at --', () => {
+    const a = join(repos, 'a');
+    expect(gh(a, ['pr', 'comment', '5', '--body', '-Racct-b/x']).token).toBe(TOK_A);
+    expect(gh(a, ['issue', 'list', '--search', '--repo=acct-b/x']).token).toBe(TOK_A);
+    expect(gh(a, ['issue', 'list', '-S', '-R', 'acct-b/x']).token).toBe(TOK_A);
+    expect(gh(a, ['api', 'graphql', '-f', '-Racct-b/x']).token).toBe(TOK_A);
+    expect(gh(a, ['pr', 'list', '--', '-R', 'acct-b/x']).token).toBe(TOK_A);
+    // A value flag is skipped and a later -R still counts; a merge switch takes no value.
+    expect(gh(a, ['pr', 'create', '-t', 'T', '-b', 'B', '-R', 'acct-b/x']).token).toBe(TOK_B);
+    expect(gh(a, ['pr', 'merge', '-s', '-R', 'acct-b/x']).token).toBe(TOK_B);
+  });
+
+  it('reads ssh remotes with a port and ignores a bare relative remote', async () => {
+    const d = await clone('port', 'ssh://git@github.com:22/acct-d/port.git', 'marker-token-account-d');
+    expect(gh(d, ['pr', 'list']).token).toBe('marker-token-account-d');
+    const rel = await clone('rel', 'acct-b/x', 'marker-token-relative');
+    expect(gh(rel, ['pr', 'list']).token).toBe(TOK_DEFAULT);
+  });
+
+  it('asks only a clone holding the harness credential, and keeps looking past one without it', async () => {
+    // Sorts before x: a clone of the same repository with no credential.
+    const bare = await clone('b-nocred', 'https://github.com/acct-b/x.git');
+    expect(gh(outside, ['pr', 'list', '-R', 'acct-b/x']).token).toBe(TOK_B);
+    expect(gh(bare, ['pr', 'list']).token).toBe(TOK_B);
+    // A global helper never answers for a clone without the harness credential.
+    const global = join(root, 'gitconfig-global');
+    writeFileSync(global, '[credential]\n\thelper = "!f() { echo username=u; echo password=global-helper-token; }; f"\n');
+    expect(gh(join(repos, 'plain'), ['pr', 'list'], { GIT_CONFIG_GLOBAL: global }).token).toBe(TOK_DEFAULT);
+  });
+
+  it('does not recurse through a global `gh auth git-credential` helper', async () => {
+    // The credential file without the repo-local helper list: git falls through to the global helper, which runs gh.
+    const half = await clone('half', 'https://github.com/acct-e/half.git');
+    writeFileSync(join(half, '.git', 'huddle-github-credential'), 'username=x-access-token\npassword=unused\n');
+    const global = join(root, 'gitconfig-gh');
+    writeFileSync(global, '[credential]\n\thelper = !gh auth git-credential\n');
+    const r = gh(half, ['pr', 'list'], { GIT_CONFIG_GLOBAL: global }, undefined, 10_000);
+    expect(r.error).toBeUndefined();
+    expect(r.status).toBe(0);
+    expect(r.token).toBe(TOK_DEFAULT);
   });
 
   it('passes exit codes, arguments, stdin and stderr through and never prints the token itself', () => {
@@ -147,6 +194,22 @@ describe('withGhWrapper', () => {
     const env = withGhWrapper({ PATH: `/usr/local/bin${delimiter}${SHIMS}${delimiter}/usr/bin`, X: 'y' }, SHIMS);
     expect(env['PATH']).toBe([SHIMS, '/usr/local/bin', '/usr/bin'].join(delimiter));
     expect(env['X']).toBe('y');
+  });
+
+  it('writes a CLAUDE_ENV_FILE script that puts the folder first again after a login profile', () => {
+    const file = join(root, 'agent', 'gh-path.sh');
+    const env: Record<string, string | undefined> = withGhWrapper({ PATH: '/usr/bin' }, SHIMS, file);
+    expect(env[CLAUDE_ENV_FILE]).toBe(file);
+    // As a Debian /etc/profile does: PATH set afresh, then the CLI runs the env file.
+    const path = execFileSync('sh', ['-c', `PATH=/usr/local/bin:/usr/bin:/bin; . '${file}'; printf %s "$PATH"`], { encoding: 'utf8' });
+    expect(path).toBe(`${SHIMS}:/usr/local/bin:/usr/bin:/bin`);
+    // One the launch already names is kept.
+    expect(withGhWrapper({ PATH: '/usr/bin', CLAUDE_ENV_FILE: '/x' }, SHIMS, file)[CLAUDE_ENV_FILE]).toBe('/x');
+  });
+
+  it('quotes the folder in the script', () => {
+    const out = execFileSync('sh', ['-c', `PATH=/bin; ${pathScript("/a b/it's")} printf %s "$PATH"`], { encoding: 'utf8' });
+    expect(out).toBe("/a b/it's:/bin");
   });
 
   it('leaves PATH alone when the folder has no gh', () => {
