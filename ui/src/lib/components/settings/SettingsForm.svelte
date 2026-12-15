@@ -53,6 +53,8 @@
 		danger?: Snippet;
 	} = $props();
 
+	const uid = $props.id();
+	const errorId = `${uid}-error`;
 	let errorEl: HTMLElement | undefined = $state();
 
 	$effect(() => {
@@ -65,10 +67,10 @@
 	}
 </script>
 
-<form class="settings-form" aria-label={label} onsubmit={submit} {novalidate}>
+<form class="settings-form" aria-label={label} aria-describedby={error ? errorId : undefined} onsubmit={submit} {novalidate}>
 	{@render children()}
 	{#if error}
-		<p class="settings-form-error" role="alert" tabindex="-1" bind:this={errorEl}>{error}</p>
+		<p class="settings-form-error" id={errorId} role="alert" tabindex="-1" bind:this={errorEl}>{error}</p>
 	{/if}
 	{#if notice}
 		<p class="settings-form-notice" role="status">{notice}</p>
