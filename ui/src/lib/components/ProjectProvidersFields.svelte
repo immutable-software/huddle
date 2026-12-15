@@ -1,4 +1,6 @@
 <script lang="ts">
+	import SettingsTable from './settings/SettingsTable.svelte';
+	import SettingsAction from './settings/SettingsAction.svelte';
 	import type { ProjectFormModel } from './projectFormModel.svelte';
 
 	/**
@@ -43,9 +45,9 @@
 				<p class="field-note" role="status">Loading providers…</p>
 			{/if}
 			{#if !model.everyProvider && model.providersStatus === 'ready'}
-				<ul class="provider-choices">
-					{#each model.providers as p (p.id)}
-						<li class="provider-choice">
+				<SettingsTable label="Providers" items={model.providers} key={(p) => p.id} empty="No providers available yet.">
+					{#snippet row(p)}
+						<div class="provider-choice">
 							<label class="provider-line">
 								<input
 									type="checkbox"
@@ -72,54 +74,9 @@
 													>
 														&times;
 													</button>
-												</li>
-											{/each}
-										</ul>
-									{/if}
-									<div class="model-input-row">
-										{#if choices}
-											<select
-												aria-label="Model for {p.name}"
-												value={model.drafts[p.id] ?? ''}
-												onchange={(e) => (model.drafts[p.id] = e.currentTarget.value)}
-												disabled={model.busy}
-											>
-												<option value="">Choose a model…</option>
-												{#each choices.filter((m) => !model.pickedModels(p.id).includes(m)) as m (m)}
-													<option value={m}>{m}</option>
-												{/each}
-											</select>
-										{:else if model.upstream[p.id]?.status === 'loading'}
-											<span class="field-note" role="status">Loading models…</span>
-										{:else}
-											<input
-												type="text"
-												aria-label="Model for {p.name}"
-												bind:value={model.drafts[p.id]}
-												placeholder="Add a model id…"
-												autocomplete="off"
-												disabled={model.busy}
-											/>
-										{/if}
-										{#if model.upstream[p.id]?.status !== 'loading' || choices}
-											<button type="button" class="button" onclick={() => model.commitModel(p.id)} disabled={model.busy}>Add model</button>
-										{/if}
-									</div>
-									{#if !choices && model.upstream[p.id]?.status === 'failed'}
-										<p class="field-note">Could not load this provider's models; type a model id.</p>
-									{/if}
-									<p class="field-note">
-										Only the models you choose can be used through this provider. Leave it empty to allow every model {p.allowed_models.length > 0 ? 'it allows.' : 'it offers.'}
-									</p>
-								</div>
-							{/if}
-						</li>
-					{/each}
-				</ul>
-				{#if model.providers.length === 0}
-					<p class="field-note">No providers available yet.</p>
-				{/if}
-			{/if}
+						</div>
+					{/snippet}
+				</SettingsTable>
 			<p class="field-note">Leave this at "Every provider" to allow all of them.</p>
 		{/if}
 	</div>
@@ -134,7 +91,7 @@
 
 	.field label,
 	.providers-label {
-		font-weight: 600;
+		font-weight: var(--font-semibold);
 	}
 
 	.field input[type='text'],
@@ -164,24 +121,13 @@
 	.radio {
 		display: flex;
 		align-items: center;
-		gap: 8px;
+		gap: var(--space-s);
+		min-height: var(--control-h);
 		font-weight: 500;
 	}
 
-	.provider-choices {
-		list-style: none;
-		margin: 8px 0 0;
-		padding: 0;
-		display: flex;
-		flex-direction: column;
-		gap: 12px;
-	}
-
 	.provider-choice {
-		border: var(--edge-width) solid var(--border);
-		box-shadow: var(--shadow-card);
-		border-radius: var(--radius-s);
-		padding: 10px 12px;
+		width: 100%;
 		display: flex;
 		flex-direction: column;
 		gap: 8px;
@@ -255,19 +201,5 @@
 
 	.chip-remove:hover {
 		color: var(--ink);
-	}
-
-	.button {
-		font: inherit;
-		padding: 8px 14px;
-		border-radius: var(--radius-xs);
-		border: var(--edge-control) solid var(--border);
-		background: var(--surface);
-		color: inherit;
-		cursor: pointer;
-	}
-
-	.button:hover {
-		background: var(--border);
 	}
 </style>

@@ -22,6 +22,7 @@
 		error = null,
 		notice = null,
 		novalidate = false,
+		hideSubmit = false,
 		children,
 		extra,
 		after,
@@ -44,6 +45,8 @@
 		/** A success line (role=status), such as "Saved.". */
 		notice?: string | null;
 		novalidate?: boolean;
+		/** No Save row: a pane of a shared form that has nothing to save. */
+		hideSubmit?: boolean;
 		children: Snippet;
 		/** Other buttons, after Save and Cancel in the same row. */
 		extra?: Snippet;
@@ -73,13 +76,15 @@
 	{#if notice}
 		<p class="settings-form-notice" role="status">{notice}</p>
 	{/if}
+	{#if !hideSubmit || extra}
 	<div class="settings-form-actions">
-		<SettingsAction type="submit" variant="primary" glyph={submitGlyph} label={busy ? busyLabel : submitLabel} disabled={busy || submitDisabled} />
+		{#if !hideSubmit}<SettingsAction type="submit" variant="primary" glyph={submitGlyph} label={busy ? busyLabel : submitLabel} disabled={busy || submitDisabled} />{/if}
 		{#if oncancel}
 			<SettingsAction glyph="cancel" label={cancelLabel} disabled={busy} onclick={() => oncancel?.()} />
 		{/if}
 		{@render extra?.()}
 	</div>
+	{/if}
 	{@render after?.()}
 	{#if danger}
 		<div class="settings-form-danger">{@render danger()}</div>

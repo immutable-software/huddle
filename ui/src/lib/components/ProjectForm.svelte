@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { type Organization, type Project, type Provider, type CreateProjectInput, type PatchProjectInput } from '$lib/api';
 	import { ProjectFormModel, type ProvidersStatus } from './projectFormModel.svelte';
+	import SettingsForm from './settings/SettingsForm.svelte';
 	import ProjectGeneralFields from './ProjectGeneralFields.svelte';
 	import ProjectProvidersFields from './ProjectProvidersFields.svelte';
 
@@ -105,72 +106,33 @@
 		onDirtyChange?.(model.dirty);
 	});
 
-	function submit(e: SubmitEvent) {
-		e.preventDefault();
+	function submit() {
 		if (busy) return;
 		onSubmit(model.payload());
 	}
 </script>
 
-<form class="project-form" onsubmit={submit}>
-	{#if tabbed}
-		{#if tab === 'general'}
+<div class="project-form">
+	<SettingsForm label={existing ? 'Project settings' : 'Add a project'} onsubmit={submit} {busy} submitLabel={submitLabel} submitGlyph={existing ? 'save' : 'add'} hideSubmit={!showSave}>
+		{#if tabbed}
+			{#if tab === 'general'}
+				<ProjectGeneralFields {model} />
+			{:else if tab === 'providers'}
+				<ProjectProvidersFields {model} />
+			{/if}
+		{:else}
 			<ProjectGeneralFields {model} />
-		{:else if tab === 'providers'}
 			<ProjectProvidersFields {model} />
 		{/if}
-	{:else}
-		<ProjectGeneralFields {model} />
-		<ProjectProvidersFields {model} />
-	{/if}
-
-	{#if busy}
-		<p class="form-busy" role="status">Saving…</p>
-	{/if}
-
-	{#if showSave}
-		<button type="submit" class="button primary" disabled={busy}>{submitLabel}</button>
-	{/if}
-</form>
+	</SettingsForm>
+</div>
 
 <style>
-.project-form {
-		display: flex;
-		flex-direction: column;
-		gap: 20px;
-		max-width: 52rem;
-		margin: 0;
-		/* Lets a select with a long option shrink to the screen. */
+	.project-form {
 		min-width: 0;
 	}
 
-.button {
-		font: inherit;
-		padding: 8px 14px;
-		border-radius: var(--radius-xs);
-		border: var(--edge-control) solid var(--border);
-		background: var(--surface);
-		color: inherit;
-		cursor: pointer;
-	}
-
-.button:hover {
-		background: var(--border);
-	}
-
-.button.primary {
-		background: var(--accent);
-		border-color: var(--accent);
-		color: var(--text-on-accent);
-		align-self: flex-start;
-	}
-
-.button.primary:hover {
-		background: var(--accent-hover);
-	}
-
-.form-busy {
-		margin: 0;
-		color: var(--ink-dim);
+	.project-form :global(.settings-form) {
+		max-width: 44rem;
 	}
 </style>
