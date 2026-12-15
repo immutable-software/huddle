@@ -11,6 +11,7 @@
 		label,
 		help,
 		error = null,
+		errorTestId,
 		children
 	}: {
 		/** The control's id: the label points at it. */
@@ -18,6 +19,8 @@
 		label: string;
 		help?: string | Snippet;
 		error?: string | null;
+		/** A `data-testid` for the error line. */
+		errorTestId?: string;
 		children: Snippet<[string | undefined]>;
 	} = $props();
 
@@ -35,7 +38,7 @@
 		</p>
 	{/if}
 	{#if error}
-		<p class="settings-field-error" id={errorId} role="alert">{error}</p>
+		<p class="settings-field-error" id={errorId} role="alert" data-testid={errorTestId}>{error}</p>
 	{/if}
 </div>
 
