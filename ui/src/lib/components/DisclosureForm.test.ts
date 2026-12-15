@@ -14,8 +14,10 @@ describe('DisclosureForm glyph (IMM-3393)', () => {
 		expect(b.textContent?.trim()).toBe('+Add thing...');
 	});
 
-	it('shows no glyph when none is given', () => {
+	it('shows the add glyph (+) when none is given, as every disclosure button does since IMM-3392', () => {
 		render(DisclosureForm, { id: 'x', label: 'Add thing...', open: false, onopen: () => {}, onclose: () => {}, children });
-		expect(screen.getByRole('button', { name: 'Add thing...' }).textContent?.trim()).toBe('Add thing...');
+		const button = screen.getByRole('button', { name: 'Add thing...' });
+		expect(button.querySelector('.glyph')?.textContent).toBe('+');
+		expect(button.textContent?.trim()).toBe('+Add thing...');
 	});
 });
