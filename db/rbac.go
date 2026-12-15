@@ -79,6 +79,9 @@ const AdminRole = rolegraph.Admin
 // The organization-scope roles (IMM-2183): Admin and Manager inside one
 // organization.
 const (
+	// ShellUserRole is a project role (IMM-3402): it opens a shell in a
+	// session. db.CanGrant lets any holder of its permission grant it.
+	ShellUserRole           = rolegraph.ShellUser
 	OrganizationManagerRole = rolegraph.OrganizationManager
 	OrganizationAdminRole   = rolegraph.OrganizationAdmin
 	// ProviderManagerRole manages one organization's providers and and holds HarnessLab: Run
@@ -807,7 +810,8 @@ func GrantDomain(scope Scope) string {
 //     project role anywhere but globally.
 //   - no role but Admin is bound globally (ErrGlobalRoleNotAdmin), since the
 //     global domain grants only through Admin (IMM-2254).
-//   - granter must hold RoleBindings: Create in scope.
+//   - granter must hold RoleBindings: Create in scope, except for Shell User
+//     (IMM-3402): any holder of SessionShell: Open in scope may grant it.
 //   - granter must hold, in scope, every permission role grants. So an
 //     Organization Admin can grant at most Organization Admin, and only in
 //     its own organization and that organization's projects.
@@ -831,6 +835,13 @@ func CanGrant(e *Enforcer, granter string, scope Scope, roleName string) (bool, 
 	}
 	if domainScope(GrantDomain(scope)) < r.scope {
 		return false, fmt.Errorf("%w: %s is a %s role, not bindable in %s", ErrScopeTooNarrow, r.name, r.scope, GrantDomain(scope))
+	}
+	if r.name == ShellUserRole {
+		// The delegation rule (IMM-3402): whoever holds SessionShell: Open
+		// in scope may grant Shell User there, with no RoleBindings: Create.
+		// Nothing wider follows: the role grants only that permission, so
+		// the granter holds everything it grants.
+		return AuthorizeIn(e, granter, scope, "SessionShell", "Open")
 	}
 	return holdsGrantPermissions(e, granter, scope, r)
 }
