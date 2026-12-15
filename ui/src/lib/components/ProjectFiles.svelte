@@ -184,13 +184,14 @@
 		}
 	}
 
+	// What the list is of, as one string (IMM-3388): the effect below runs again only when it changes. A parent that
+	// hands the same project and organization in a new object re-ran it before, and each run read the folder again.
+	const listKey = $derived(JSON.stringify([projectID, organization, dir, qvol, retry, viewing === '']));
 	$effect(() => {
-		const folder = dir;
-		const vol = qvol;
-		retry; // read, so Try again re-runs the load
-		organization; // read, so a change of project or organization loads again
-		projectID;
-		if (viewing === '') {
+		void listKey;
+		const folder = untrack(() => dir);
+		const vol = untrack(() => qvol);
+		if (untrack(() => viewing) === '') {
 			untrack(() => {
 				// Another volume's folder of the same name is not a reload: its list is not kept.
 				if (vol !== loadedVolume) shownDir = null;

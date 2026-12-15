@@ -225,7 +225,7 @@ func NewListingStreamReauth(a *Access, sessions SessionStore, c *SessionAPI) err
 	}); err != nil {
 		return err
 	}
-	h, err := r.Build(a.g.log)
+	h, err := r.Build(reauthLog(a.g.log))
 	if err != nil {
 		return err
 	}

@@ -6,6 +6,7 @@ import {
 	roleLabel,
 	signOut as signBaseOut
 } from '@andrewmyhre/web-base-ui/api';
+import { shared } from './inflight';
 import type { components, paths } from './openapi';
 import { foldDispatched } from '../dispatched';
 
@@ -2821,14 +2822,20 @@ export function canDeleteSession(me: Me | null, projectID: string, organizationI
  * aborts the request (a poll that a newer one replaces).
  */
 export async function listActivity(
-	client: ApiClient = createApiClient(),
+	client?: ApiClient,
 	query: ActivityQuery = {},
 	opts: { signal?: AbortSignal } = {}
 ): Promise<ActivitySession[]> {
+	// The page's own client (no organization header): concurrent identical reads share one request (IMM-3388).
+	if (!client) return shared(`GET ${ACTIVITY_PATH}?${stableKey(query)}`, (signal) => readActivity(createApiClient(), query, signal), opts.signal);
+	return readActivity(client, query, opts.signal);
+}
+
+async function readActivity(client: ApiClient, query: ActivityQuery, signal?: AbortSignal): Promise<ActivitySession[]> {
 	const { data, error, response } = await client.GET(ACTIVITY_PATH, {
 		params: { query },
 		querySerializer: { array: { style: 'form', explode: false } },
-		...(opts.signal ? { signal: opts.signal } : {})
+		...(signal ? { signal } : {})
 	});
 	if (!response.ok || !data) throw new ApiError(response.status, `GET ${ACTIVITY_PATH}`, asProblem(error));
 	// parent_session_id is the session name of parent_conversation_id (IMM-2662); an older server sends only the old key.
@@ -2838,6 +2845,11 @@ export async function listActivity(
 			return parent === undefined ? s : { ...s, parent_session_id: parent };
 		})
 	);
+}
+
+/** A query as a key that does not depend on the order its fields were written in. */
+function stableKey(query: object): string {
+	return JSON.stringify(Object.entries(query).filter(([, v]) => v !== undefined).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
 }
 
 /** The sessions in each state under the listing's filters (IMM-2947): a session can be in two, so these are not a partition. */
@@ -3033,9 +3045,11 @@ export type SessionInvitation = Omit<WireSessionInvitation, 'conversation_id' | 
 
 /** GET /api/v1/session-invitations: the caller's open invitations, newest first, at most 100. */
 export async function listSessionInvitations(
-	client: ApiClient = createApiClient(),
+	client?: ApiClient,
 	opts: { signal?: AbortSignal } = {}
 ): Promise<SessionInvitation[]> {
+	// Concurrent reads on the page's own client share one request (IMM-3388).
+	if (!client) return shared('GET /api/v1/session-invitations', (signal) => listSessionInvitations(createApiClient(), { signal }), opts.signal);
 	const { data, error, response } = await client.GET('/api/v1/session-invitations', { ...(opts.signal ? { signal: opts.signal } : {}) });
 	if (!response.ok || !data) throw new ApiError(response.status, 'GET /api/v1/session-invitations', asProblem(error));
 	return data.invitations.map((i) => ({ ...i, session_id: i.session_id ?? i.conversation_id }));

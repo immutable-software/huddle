@@ -91,6 +91,8 @@ type sessionQueries interface {
 	// IMM-2505.
 	ListOpenActivity(ctx context.Context, arg sqlc.ListOpenActivityParams) ([]sqlc.ListOpenActivityRow, error)
 	UpsertSessionRead(ctx context.Context, arg sqlc.UpsertSessionReadParams) (int64, error)
+	// IMM-3388: the unread flag alone, so a read marker that does not change it wakes no list.
+	SessionUnreadFor(ctx context.Context, arg sqlc.SessionUnreadForParams) (bool, error)
 	ListRequests(ctx context.Context, arg sqlc.ListRequestsParams) ([]sqlc.ListRequestsRow, error)
 	CountActivityByOrganization(ctx context.Context, arg sqlc.CountActivityByOrganizationParams) ([]sqlc.CountActivityByOrganizationRow, error)
 	ListLiveActivityScope(ctx context.Context, arg sqlc.ListLiveActivityScopeParams) ([]sqlc.ListLiveActivityScopeRow, error)

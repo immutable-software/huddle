@@ -371,3 +371,52 @@ func TestReadMarkerOwnOnly(t *testing.T) {
 		t.Fatalf("ReadOwn marking its own = %+v, %v; want seq 1", out, err)
 	}
 }
+
+// TestReadMarkerWakesTheListOnlyWhenUnreadChanges (IMM-3388): a page that follows a running session moves its marker
+// with every batch of events. Only a move that changes the unread flag the lists show wakes the person's listing
+// streams; a wake per move made every list read again every two seconds.
+func TestReadMarkerWakesTheListOnlyWhenUnreadChanges(t *testing.T) {
+	rig := newActivityRig(t, nil)
+	id := rig.stored(t, rig.project, SessionRunning, "m", activityT0)
+	rig.events(id, "message", "heartbeat")
+	sub := rig.api.runner.listing.subscribe(testSub, lsScope(true, nil, nil))
+	defer sub.close()
+	me := rig.selfDo(t)
+
+	rig.mark(t, me, id, 2) // unread -> read
+	if !woke(sub) {
+		t.Fatal("a marker that cleared unread did not wake the list")
+	}
+	rig.events(id, "heartbeat", "usage")
+	rig.mark(t, me, id, 4) // read -> read: only non-content events were passed
+	if woke(sub) {
+		t.Fatal("a marker that left unread as it was woke the list")
+	}
+	rig.mark(t, me, id, 4) // no move at all
+	if woke(sub) {
+		t.Fatal("a marker that did not move woke the list")
+	}
+	rig.events(id, "message")
+	rig.mark(t, me, id, 5) // a message passed: unread was true, now false
+	if !woke(sub) {
+		t.Fatal("a marker past a new message did not wake the list")
+	}
+}
+
+// TestStreamReauthIsNotLoggedAsARequest (IMM-3388): a stream re-authorizes on every heartbeat by replaying its
+// request into a router of its own. That replay is not a request a client made, and logging it as one on the
+// stream's route (with a duration of 0 ms) made a long stream read in the logs as one that kept reconnecting.
+func TestStreamReauthIsNotLoggedAsARequest(t *testing.T) {
+	rig := newActivityRig(t, nil)
+	id := rig.stored(t, rig.project, SessionRunning, "m", activityT0)
+	path := convPath(ConversationEventsStreamPath, rig.project, id)
+	req := httptest.NewRequest(http.MethodGet, path, nil)
+	req.AddCookie(&http.Cookie{Name: SessionCookie, Value: testSessionID})
+	before := len(rig.logs.String())
+	if st := recheckWith(req, rig.api.streamReauth)(context.Background()); st != http.StatusOK {
+		t.Fatalf("recheck = %d, want 200", st)
+	}
+	if logged := rig.logs.String()[before:]; strings.Contains(logged, `"msg":"request"`) {
+		t.Fatalf("a recheck was logged as a request: %s", logged)
+	}
+}

@@ -46,11 +46,18 @@ func (a *SessionAPI) MarkRead(ctx context.Context, in *MarkConversationReadInput
 	if err != nil {
 		return nil, err
 	}
-	// Unread is per person: wake only this person's streams (IMM-2649).
-	defer a.listingChangedFor(s.UserID)
+	// Unread is per person: wake only this person's streams (IMM-2649), and only when the flag the lists show
+	// changed (IMM-3388). A page that follows a running session moves its marker with every batch of events; a
+	// wake for each one made every list read again every two seconds, which changed nothing they show.
+	// A read of the flag that fails counts as a change, so an unread mark is never left stale.
+	unread := sqlc.SessionUnreadForParams{SessionID: row.ID, Viewer: s.UserID}
+	before, berr := a.q.SessionUnreadFor(ctx, unread)
 	seq, err := a.q.UpsertSessionRead(ctx, sqlc.UpsertSessionReadParams{UserID: s.UserID, SessionID: row.ID, Seq: in.Body.Seq})
 	if err != nil {
 		return nil, a.internal(ctx, "advance read marker", err)
+	}
+	if after, aerr := a.q.SessionUnreadFor(ctx, unread); berr != nil || aerr != nil || before != after {
+		a.listingChangedFor(s.UserID)
 	}
 	out := &MarkConversationReadOutput{}
 	out.Body.Seq = seq

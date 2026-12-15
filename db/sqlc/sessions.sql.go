@@ -3487,6 +3487,33 @@ func (q *Queries) SessionHasEventsBefore(ctx context.Context, arg SessionHasEven
 	return has_older, err
 }
 
+const sessionUnreadFor = `-- name: SessionUnreadFor :one
+SELECT EXISTS (
+    SELECT 1 FROM session_events ev
+    WHERE ev.session_id = $1::uuid
+      AND ev.kind IN ('message', 'turn_completed', 'permission_requested', 'question_asked', 'provider_error')
+      AND ev.received_at > (SELECT rc.cutoff FROM session_read_cutoff rc)
+      AND ev.seq > COALESCE((SELECT cr.seq FROM session_reads cr
+                             WHERE cr.user_id = $2::text AND cr.session_id = $1::uuid), 0)
+)::boolean AS unread
+`
+
+type SessionUnreadForParams struct {
+	SessionID pgtype.UUID
+	Viewer    string
+}
+
+// Whether the session reads as unread for viewer: the same test as the
+// listings' unread column (IMM-2505). A read marker that moves without
+// changing it changes nothing a list shows, so it wakes no listing stream
+// (IMM-3388).
+func (q *Queries) SessionUnreadFor(ctx context.Context, arg SessionUnreadForParams) (bool, error) {
+	row := q.db.QueryRow(ctx, sessionUnreadFor, arg.SessionID, arg.Viewer)
+	var unread bool
+	err := row.Scan(&unread)
+	return unread, err
+}
+
 const setSessionBranch = `-- name: SetSessionBranch :execrows
 WITH fence AS (
     SELECT c.id
