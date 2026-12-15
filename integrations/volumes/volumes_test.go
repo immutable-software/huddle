@@ -647,9 +647,12 @@ func TestMountsOfADeletedProjectLeaveNoClaim(t *testing.T) {
 // allowed, so it is absent.
 func TestOfferedClassesAreDetectedAndAllowed(t *testing.T) {
 	r := newRig(t, nil)
-	got, err := r.k.OfferedClasses(context.Background())
+	got, reason, err := r.k.OfferedClasses(context.Background())
 	if err != nil {
 		t.Fatal(err)
+	}
+	if reason != "" {
+		t.Errorf("reason with classes offered = %q", reason)
 	}
 	want := []integrations.ClassOffer{
 		{Name: "longhorn", Provisioner: "x", Default: true, Smallest: "1Gi", Largest: "20Gi"},
@@ -667,8 +670,68 @@ func TestOfferedClassesAreDetectedAndAllowed(t *testing.T) {
 
 func TestOfferedClassesEmptyWhileOff(t *testing.T) {
 	r := newRig(t, map[string]any{"enabled": false, "org_cap": "50Gi", "classes": []any{map[string]any{"name": "longhorn", "largest": "20Gi"}}})
-	if got, err := r.k.OfferedClasses(context.Background()); err != nil || len(got) != 0 {
-		t.Errorf("classes while off = %v %v", got, err)
+	if got, reason, err := r.k.OfferedClasses(context.Background()); err != nil || len(got) != 0 || reason != ReasonOff {
+		t.Errorf("classes while off = %v %q %v", got, reason, err)
+	}
+}
+
+// emptyOffer asserts an empty offer whose reason contains want.
+func emptyOffer(t *testing.T, r *rig, want ...string) {
+	t.Helper()
+	got, reason, err := r.k.OfferedClasses(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 0 {
+		t.Fatalf("classes = %+v, want none", got)
+	}
+	for _, w := range want {
+		if !strings.Contains(reason, w) {
+			t.Errorf("reason = %q, want it to contain %q", reason, w)
+		}
+	}
+}
+
+// TestOfferedClassesEmptyForTheSeededGlobalRow reproduces IMM-3385: every
+// install gets a Volumes global row from the built-in seed (IMM-3151), holding
+// only builtin, so enabled is absent and no class is listed. The org can still
+// install the kind, and the project picker was an empty list with no reason.
+// It is now empty with the reason and who can fix it.
+func TestOfferedClassesEmptyForTheSeededGlobalRow(t *testing.T) {
+	seeded := map[string]any{"builtin": map[string]any{
+		"sessions": map[string]any{"class": "longhorn", "access_mode": "ReadWriteMany", "size": "1Gi"},
+		"repos":    map[string]any{"class": "longhorn", "size": "10Gi"},
+	}}
+	emptyOffer(t, newRig(t, seeded), "turned off", "global Admin", "Settings, Integrations, Volumes")
+}
+
+// Turned on with no class listed: empty, and the reason says so.
+func TestOfferedClassesEmptyWithNoClassListed(t *testing.T) {
+	r := newRig(t, map[string]any{"enabled": true, "org_cap": "50Gi"})
+	got, reason, err := r.k.OfferedClasses(context.Background())
+	if err != nil || len(got) != 0 || reason != ReasonNoClasses {
+		t.Errorf("offer = %v %q %v, want none with %q", got, reason, err, ReasonNoClasses)
+	}
+}
+
+// Listed classes the cluster lacks, or the platform does not admit, each give
+// their own reason naming the listed classes.
+func TestOfferedClassesEmptyReasons(t *testing.T) {
+	r := newRig(t, map[string]any{"enabled": true, "org_cap": "50Gi", "classes": []any{map[string]any{"name": "ceph", "largest": "20Gi"}}})
+	emptyOffer(t, r, "(ceph)", "exists in the cluster", "global Admin")
+	r, _ = offerRig(t, fakeAdmission{classes: []string{"ebs"}, known: true})
+	emptyOffer(t, r, "(longhorn, nfs)", "admittedStorageClasses", "cluster operator")
+}
+
+// A class name typed with spaces still matches the cluster's class.
+func TestOfferedClassesTrimTheConfiguredName(t *testing.T) {
+	r := newRig(t, map[string]any{"enabled": true, "org_cap": "50Gi", "classes": []any{map[string]any{"name": " longhorn ", "largest": "20Gi"}}})
+	got, _, err := r.k.OfferedClasses(context.Background())
+	if err != nil || len(got) != 1 || got[0].Name != "longhorn" {
+		t.Errorf("offer = %+v %v, want longhorn", got, err)
+	}
+	if _, err := parseGlobal(map[string]any{"classes": []any{map[string]any{"name": "  ", "largest": "20Gi"}}}); err == nil {
+		t.Error("a blank class name was accepted")
 	}
 }
 
@@ -880,7 +943,7 @@ func offerRig(t *testing.T, adm Admission) (*rig, *[]string) {
 
 func offerNames(t *testing.T, r *rig) []string {
 	t.Helper()
-	got, err := r.k.OfferedClasses(context.Background())
+	got, _, err := r.k.OfferedClasses(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
