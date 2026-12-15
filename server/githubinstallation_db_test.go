@@ -5,7 +5,11 @@ import (
 	"net/http"
 	"testing"
 
+	"github.com/jackc/pgx/v5/pgtype"
+
 	"github.com/andrewmyhre/huddle/db/sqlc"
+	"github.com/andrewmyhre/huddle/integrations"
+	"github.com/andrewmyhre/huddle/integrations/github"
 )
 
 // The installation webhook's store over real Postgres (IMM-2982, IMM-3416):
@@ -206,5 +210,74 @@ func TestFirstGitHubInstallationPrefersAHealthyOne(t *testing.T) {
 	}
 	if got, err := q.FirstOrganizationGitHubInstallation(ctx, o); err != nil || got.InstallationID != 61 {
 		t.Errorf("all suspended: first = %d, %v, want the oldest, 61", got.InstallationID, err)
+	}
+}
+
+// IMM-3419 over Postgres: the link reader gets every installation of the
+// organization, a link stores the installation it was made through and lists
+// its account, and deleting the installation on GitHub removes the link.
+func TestGitHubLinkInstallationOverPostgres(t *testing.T) {
+	t.Parallel()
+	pool := testDBPool(t)
+	ctx := context.Background()
+	const org, project = "99999999-9999-4999-8999-99999999f101", "99999999-9999-4999-8999-99999999f102"
+	if _, err := pool.Exec(ctx, `INSERT INTO organizations (id, slug, name, created_by) VALUES ($1, 'org-link-inst', 'x', 'system')`, org); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO projects (id, slug, name, created_by, restrict_providers, organization_id) VALUES ($1, 'p-link-inst', 'P', 'x', false, $2)`, project, org); err != nil {
+		t.Fatal(err)
+	}
+	var integ pgtype.UUID
+	if err := pool.QueryRow(ctx, `INSERT INTO organization_integrations (id, organization_id, kind, config, updated_by) VALUES (gen_random_uuid(), $1, 'github', '{}'::jsonb, 'x') RETURNING id`, org).Scan(&integ); err != nil {
+		t.Fatal(err)
+	}
+	for _, in := range []struct {
+		id          int64
+		login, kind string
+		ago         string
+	}{{71, "acme", "Organization", "2 hours"}, {72, "someone", "User", "1 hour"}} {
+		if _, err := pool.Exec(ctx, `INSERT INTO organization_github_installations (id, organization_id, installation_id, account_login, account_type, created_by, created_at)
+			VALUES (gen_random_uuid(), $1, $2, $3, $4, 'x', now() - $5::interval)`, org, in.id, in.login, in.kind, in.ago); err != nil {
+			t.Fatal(err)
+		}
+	}
+	q := sqlc.New(pool)
+	cfg := map[string]any{"installation_id": float64(1)}
+	if err := withGitHubInstallations(ctx, q, evUUID(org), cfg); err != nil {
+		t.Fatal(err)
+	}
+	ins := github.Installations(integrations.Config{Public: cfg})
+	if len(ins) != 2 || ins[0].ID != 71 || ins[0].AccountLogin != "acme" || ins[1].ID != 72 || ins[1].AccountType != "User" {
+		t.Fatalf("installations = %+v", ins)
+	}
+	if _, ok := cfg["installation_id"]; ok {
+		t.Error("the single installation_id key stayed")
+	}
+	var second pgtype.UUID
+	if err := second.Scan(ins[1].Ref); err != nil {
+		t.Fatal(err)
+	}
+	lid, _ := newUUID()
+	if _, err := q.InsertProjectIntegrationLink(ctx, sqlc.InsertProjectIntegrationLinkParams{ID: lid, ProjectID: evUUID(project), IntegrationID: integ,
+		ResourceKind: "repository", ResourceID: "someone/x", ResourceLabel: "someone/x", CreatedBy: "x", ResourceExternalID: "5", GithubInstallation: second}); err != nil {
+		t.Fatal(err)
+	}
+	links, err := q.ListProjectIntegrationLinks(ctx, evUUID(project))
+	if err != nil || len(links) != 1 || links[0].GithubInstallation != second || links[0].GithubAccountLogin != "someone" || links[0].GithubAccountType != "User" {
+		t.Fatalf("links = %+v, %v", links, err)
+	}
+	// An installation that is not there is a foreign key violation.
+	gone, _ := newUUID()
+	lid2, _ := newUUID()
+	if _, err := q.InsertProjectIntegrationLink(ctx, sqlc.InsertProjectIntegrationLinkParams{ID: lid2, ProjectID: evUUID(project), IntegrationID: integ,
+		ResourceKind: "repository", ResourceID: "acme/y", ResourceLabel: "acme/y", CreatedBy: "x", GithubInstallation: gone}); !isForeignKeyViolation(err) {
+		t.Errorf("a link through no installation: %v, want a foreign key violation", err)
+	}
+	// installation.deleted for 72 removes the link made through it.
+	if ch, err := NewGitHubInstallations(pool).ClearInstallation(ctx, org, "72"); err != nil || !ch {
+		t.Fatalf("clear: %v %v", ch, err)
+	}
+	if links, err := q.ListProjectIntegrationLinks(ctx, evUUID(project)); err != nil || len(links) != 0 {
+		t.Errorf("links after the installation was deleted = %+v, %v", links, err)
 	}
 }

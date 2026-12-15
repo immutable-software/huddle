@@ -40,11 +40,12 @@ type linkerIntegration struct {
 	candCalls  int
 	seenUser   string
 	seenSecret string
+	seenCfg    integrations.Config
 }
 
 func (l *linkerIntegration) Candidates(_ context.Context, h integrations.Host, cfg integrations.Config, user string) ([]integrations.Resource, error) {
 	l.candCalls++
-	l.seenUser, l.seenSecret = user, cfg.Secrets["bot_token"]
+	l.seenUser, l.seenSecret, l.seenCfg = user, cfg.Secrets["bot_token"], cfg
 	if l.candErr != nil {
 		return nil, l.candErr
 	}
@@ -69,6 +70,8 @@ type memLinkStore struct {
 	// prefixes is what the issue key prefix count answers, prefixCalls how often it was asked (IMM-3382).
 	prefixes    []sqlc.CountOrganizationSessionIssuePrefixesRow
 	prefixCalls int
+	// ghInstalls are the organizations' GitHub installations (IMM-3419).
+	ghInstalls []sqlc.OrganizationGithubInstallation
 }
 
 func (m *memLinkStore) GetProjectIntegrationConfig(_ context.Context, a sqlc.GetProjectIntegrationConfigParams) (sqlc.ProjectIntegrationConfig, error) {
@@ -126,12 +129,25 @@ func (m *memLinkStore) GetOrganizationIntegration(_ context.Context, a sqlc.GetO
 	return r, nil
 }
 
-func (m *memLinkStore) FirstOrganizationGitHubInstallation(_ context.Context, org pgtype.UUID) (sqlc.OrganizationGithubInstallation, error) {
-	r, ok := m.integs[integKey(org, "github")]
-	if !ok {
-		return sqlc.OrganizationGithubInstallation{}, pgx.ErrNoRows
+func (m *memLinkStore) ListOrganizationGitHubInstallations(_ context.Context, org pgtype.UUID) ([]sqlc.OrganizationGithubInstallation, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []sqlc.OrganizationGithubInstallation
+	for _, in := range m.ghInstalls {
+		if in.OrganizationID == org {
+			out = append(out, in)
+		}
 	}
-	return installationInConfig(&r)
+	return out, nil
+}
+
+func (m *memLinkStore) ghInstall(id pgtype.UUID) (sqlc.OrganizationGithubInstallation, bool) {
+	for _, in := range m.ghInstalls {
+		if in.ID == id {
+			return in, true
+		}
+	}
+	return sqlc.OrganizationGithubInstallation{}, false
 }
 
 func (m *memLinkStore) kindOf(id pgtype.UUID) string {
@@ -149,8 +165,13 @@ func (m *memLinkStore) ListProjectIntegrationLinks(_ context.Context, project pg
 	var out []sqlc.ListProjectIntegrationLinksRow
 	for _, l := range m.links {
 		if l.ProjectID == project {
-			out = append(out, sqlc.ListProjectIntegrationLinksRow{ID: l.ID, ProjectID: l.ProjectID, IntegrationID: l.IntegrationID, IntegrationKind: m.kindOf(l.IntegrationID),
-				ResourceKind: l.ResourceKind, ResourceID: l.ResourceID, ResourceLabel: l.ResourceLabel, CreatedBy: l.CreatedBy, CreatedAt: l.CreatedAt})
+			row := sqlc.ListProjectIntegrationLinksRow{ID: l.ID, ProjectID: l.ProjectID, IntegrationID: l.IntegrationID, IntegrationKind: m.kindOf(l.IntegrationID),
+				ResourceKind: l.ResourceKind, ResourceID: l.ResourceID, ResourceLabel: l.ResourceLabel, CreatedBy: l.CreatedBy, CreatedAt: l.CreatedAt,
+				GithubInstallation: l.GithubInstallation}
+			if in, ok := m.ghInstall(l.GithubInstallation); ok {
+				row.GithubAccountLogin, row.GithubAccountType = in.AccountLogin, in.AccountType
+			}
+			out = append(out, row)
 		}
 	}
 	return out, nil
@@ -235,8 +256,12 @@ func (t *memLinkTx) InsertProjectIntegrationLink(_ context.Context, a sqlc.Inser
 			return sqlc.ProjectIntegrationLink{}, &pgconn.PgError{Code: "23505"}
 		}
 	}
+	if _, ok := t.m.ghInstall(a.GithubInstallation); a.GithubInstallation.Valid && !ok {
+		return sqlc.ProjectIntegrationLink{}, &pgconn.PgError{Code: "23503"}
+	}
 	l := sqlc.ProjectIntegrationLink{ID: a.ID, ProjectID: a.ProjectID, IntegrationID: a.IntegrationID, ResourceKind: a.ResourceKind, ResourceID: a.ResourceID,
-		ResourceLabel: a.ResourceLabel, CreatedBy: a.CreatedBy, ResourceExternalID: a.ResourceExternalID, CreatedAt: pgtype.Timestamptz{Time: time.Now(), Valid: true}}
+		ResourceLabel: a.ResourceLabel, CreatedBy: a.CreatedBy, ResourceExternalID: a.ResourceExternalID, GithubInstallation: a.GithubInstallation,
+		CreatedAt: pgtype.Timestamptz{Time: time.Now(), Valid: true}}
 	t.links = append(t.links, l)
 	return l, nil
 }

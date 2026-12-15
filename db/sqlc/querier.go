@@ -539,9 +539,10 @@ type Querier interface {
 	FinishWorkflowRunStep(ctx context.Context, arg FinishWorkflowRunStepParams) (int64, error)
 	// The organization's oldest installation that is not suspended, or its
 	// oldest when every one is suspended. Temporary (IMM-3416): the readers
-	// that still act on one installation per organization (repository links,
-	// session tokens, the huddle_github tools) use it until the links and tokens
-	// children (IMM-3419, IMM-3420) resolve the installation per link. No rows:
+	// that still act on one installation per organization (session tokens, the
+	// huddle_github tools, the Integrations page) use it until the tokens child
+	// (IMM-3420) resolves the installation per link; repository links use every
+	// installation since IMM-3419. No rows:
 	// the organization holds none.
 	FirstOrganizationGitHubInstallation(ctx context.Context, organizationID pgtype.UUID) (OrganizationGithubInstallation, error)
 	// ForceProjectMCPServerStatus for any realm, the personal one (owner_user_id)
@@ -862,6 +863,9 @@ type Querier interface {
 	// The text an audit event's change replaced.
 	InsertProjectInstructionRevision(ctx context.Context, arg InsertProjectInstructionRevisionParams) error
 	// A unique violation is a resource the project already has linked.
+	// github_installation is the installation a GitHub repository link is made
+	// through (IMM-3419), null for every other kind; a foreign key violation is
+	// an installation removed while linking.
 	InsertProjectIntegrationLink(ctx context.Context, arg InsertProjectIntegrationLinkParams) (ProjectIntegrationLink, error)
 	InsertProjectMCPServer(ctx context.Context, arg InsertProjectMCPServerParams) (ProjectMcpServer, error)
 	InsertProjectSecret(ctx context.Context, arg InsertProjectSecretParams) error
@@ -1344,7 +1348,9 @@ type Querier interface {
 	ListProjectIntegrationConfigs(ctx context.Context, projectID pgtype.UUID) ([]ListProjectIntegrationConfigsRow, error)
 	// A project's links with the kind of the integration each names, ordered so
 	// the answer is stable. The join also drops a link whose integration is in
-	// another organization than the project's (which no route can create).
+	// another organization than the project's (which no route can create). A
+	// GitHub repository link carries the installation it was made through and
+	// that installation's account (IMM-3419); other links carry none.
 	ListProjectIntegrationLinks(ctx context.Context, projectID pgtype.UUID) ([]ListProjectIntegrationLinksRow, error)
 	// IMM-3301: a project's labels and the labels on its sessions. Every query
 	// names the project, so an id of another project's label is no row.

@@ -8792,6 +8792,28 @@
         ],
         "type": "object"
       },
+      "ProjectIntegrationInstallation": {
+        "additionalProperties": false,
+        "properties": {
+          "account_login": {
+            "description": "The GitHub account (user or organization) the App is installed on.",
+            "type": "string"
+          },
+          "account_type": {
+            "description": "User or Organization, when GitHub said.",
+            "type": "string"
+          },
+          "id": {
+            "description": "Huddle's id of the organization's installation.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "account_login"
+        ],
+        "type": "object"
+      },
       "ProjectIntegrationLink": {
         "additionalProperties": false,
         "properties": {
@@ -8808,6 +8830,10 @@
           },
           "id": {
             "type": "string"
+          },
+          "installation": {
+            "$ref": "#/components/schemas/ProjectIntegrationInstallation",
+            "description": "For a GitHub repository: the installation (and its GitHub account) the link was made through. Absent for other kinds."
           },
           "kind": {
             "description": "The integration kind.",
@@ -8860,6 +8886,10 @@
               "type": "string"
             },
             "type": "object"
+          },
+          "installation": {
+            "$ref": "#/components/schemas/ProjectIntegrationInstallation",
+            "description": "For a GitHub repository: the installation (and its GitHub account) it is offered through. Linking it links through that installation."
           },
           "linked": {
             "description": "Whether the project has linked it already.",
