@@ -59,12 +59,12 @@ func TestBumpProdPinsStep(t *testing.T) {
 	// The workflow admits manual, so a step without its own manual-free
 	// filter would run on it. Every other step must stay push only.
 	for _, o := range allSteps(t) {
-		if o.Name == "bump-prod-pins" {
+		if o.Name == "bump-prod-pins" || o.Name == "wait-prod-sync" {
 			continue
 		}
 		for _, w := range o.When {
 			if fmt.Sprint(w["event"]) != "push" {
-				t.Errorf("step %s when %v: only bump-prod-pins may run on another event", o.Name, o.When)
+				t.Errorf("step %s when %v: only bump-prod-pins and wait-prod-sync may run on another event", o.Name, o.When)
 			}
 		}
 	}
@@ -249,5 +249,44 @@ func TestBumpProdPinsFailsClearly(t *testing.T) {
 				t.Errorf("a failed run wrote pin files")
 			}
 		})
+	}
+}
+
+// IMM-3380: wait-prod-sync follows bump-prod-pins, on manual main only, with
+// the Argo CD token as its one secret, and calls scripts/wait-argocd-sync.sh.
+func TestWaitProdSyncStep(t *testing.T) {
+	s := pipelineStepNamed(t, "wait-prod-sync")
+	if len(s.When) != 1 || s.When[0]["event"] != "manual" || s.When[0]["branch"] != "main" {
+		t.Errorf("wait-prod-sync when = %v, want exactly: manual on main", s.When)
+	}
+	if fmt.Sprint(s.DependsOn) != "[bump-prod-pins]" {
+		t.Errorf("wait-prod-sync depends_on = %v, want [bump-prod-pins]", s.DependsOn)
+	}
+	if sec, _ := s.Environment["ARGOCD_PROD_SYNC_TOKEN"].(map[string]any); sec["from_secret"] != "argocd_prod_sync_token" {
+		t.Errorf("ARGOCD_PROD_SYNC_TOKEN = %v, want from_secret argocd_prod_sync_token", s.Environment["ARGOCD_PROD_SYNC_TOKEN"])
+	}
+	if s.Environment["ARGOCD_SERVER"] != "http://argocd-server.argocd.svc.cluster.local" {
+		t.Errorf("ARGOCD_SERVER = %v, want the plain in-cluster default", s.Environment["ARGOCD_SERVER"])
+	}
+	for env := range s.Environment {
+		if env != "ARGOCD_PROD_SYNC_TOKEN" && env != "ARGOCD_SERVER" {
+			t.Errorf("wait-prod-sync has unexpected environment %s", env)
+		}
+	}
+	cmds := strings.Join(s.Commands, "\n")
+	if !strings.Contains(cmds, `sh scripts/wait-argocd-sync.sh "$${CI_WORKSPACE}/.deploy-revision"`) {
+		t.Errorf("wait-prod-sync commands = %q", cmds)
+	}
+	for _, bad := range []string{"set -x", "echo", "printf", "ARGOCD_PROD_SYNC_TOKEN"} {
+		if strings.Contains(cmds, bad) {
+			t.Errorf("wait-prod-sync commands contain %q", bad)
+		}
+	}
+	// bump-prod-pins hands over the pushed sha, and clears a stale one first.
+	b := strings.Join(pipelineStepNamed(t, "bump-prod-pins").Commands, "\n")
+	for _, want := range []string{`rm -f "$${CI_WORKSPACE}/.deploy-revision"`, `git rev-parse HEAD > "$${CI_WORKSPACE}/.deploy-revision"`} {
+		if !strings.Contains(b, want) {
+			t.Errorf("bump-prod-pins commands lack %q", want)
+		}
 	}
 }

@@ -320,7 +320,8 @@ func TestWorkflowWhen(t *testing.T) {
 }
 
 // TestNothingRunsOnManual: since IMM-3126 there is no deploy step, so no step
-// but bump-prod-pins (IMM-3138, which touches no cluster) runs on a manual
+// but bump-prod-pins (IMM-3138, which touches no cluster) and wait-prod-sync
+// (IMM-3380, which only calls the Argo CD API) runs on a manual
 // event. Every other step has a `when:` with no manual entry.
 func TestNothingRunsOnManual(t *testing.T) {
 	data, err := os.ReadFile(".woodpecker.yml")
@@ -338,7 +339,7 @@ func TestNothingRunsOnManual(t *testing.T) {
 		if len(s.When) == 0 {
 			t.Errorf("step %s has no when:", s.Name)
 		}
-		if manual && s.Name != "bump-prod-pins" {
+		if manual && s.Name != "bump-prod-pins" && s.Name != "wait-prod-sync" {
 			t.Errorf("step %s when = %v, runs on a manual event", s.Name, s.When)
 		}
 	}
