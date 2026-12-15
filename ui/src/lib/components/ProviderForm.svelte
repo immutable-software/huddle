@@ -1,4 +1,7 @@
 <script lang="ts">
+	import SettingsForm from '$lib/components/settings/SettingsForm.svelte';
+	import SettingsField from '$lib/components/settings/SettingsField.svelte';
+	import SettingsAction from '$lib/components/settings/SettingsAction.svelte';
 	import {
 		PROVIDER_KINDS,
 		PROVIDER_KIND_LABELS,
@@ -192,74 +195,79 @@
 	}
 </script>
 
-<form class="provider-form" onsubmit={handleSubmit}>
-	<div class="field">
-		<label for="pf-name">Name</label>
-		<input id="pf-name" type="text" bind:value={name} placeholder="My provider" autocomplete="off" disabled={busy} required />
-	</div>
+<SettingsForm label={mode === 'add' ? 'Add a provider' : 'Edit a provider'} onsubmit={handleSubmit} {busy} submitLabel={submitLabel} busyLabel={submitLabel} submitGlyph={mode === 'add' ? 'add' : 'save'}>
+	<SettingsField id="pf-name" label="Name">
+		{#snippet children(described)}
+			<input id="pf-name" type="text" bind:value={name} placeholder="My provider" autocomplete="off" disabled={busy} required aria-describedby={described} />
+		{/snippet}
+	</SettingsField>
 
-	<div class="field">
-		<label for="pf-kind">Kind</label>
-		{#if mode === 'add'}
-			<select id="pf-kind" disabled={busy} onchange={onKindChange}>
-				{#each PROVIDER_KINDS as k (k)}
-					<option value={k}>{PROVIDER_KIND_LABELS[k]}</option>
-				{/each}
-			</select>
-		{:else}
-			<p class="field-note">{PROVIDER_KIND_LABELS[kind]}</p>
-		{/if}
-	</div>
+	<SettingsField id="pf-kind" label="Kind">
+		{#snippet children(described)}
+			{#if mode === 'add'}
+				<select id="pf-kind" disabled={busy} onchange={onKindChange} aria-describedby={described}>
+					{#each PROVIDER_KINDS as k (k)}
+						<option value={k}>{PROVIDER_KIND_LABELS[k]}</option>
+					{/each}
+				</select>
+			{:else}
+				<p class="static" id="pf-kind">{PROVIDER_KIND_LABELS[kind]}</p>
+			{/if}
+		{/snippet}
+	</SettingsField>
 
-	<div class="field">
-		<label for="pf-base">Base URL</label>
-		<input
-			id="pf-base"
-			type="text"
-			bind:value={base_url}
-			placeholder="Required except for Anthropic and DeepSeek"
-			autocomplete="off"
-			aria-describedby={clearsCredential ? 'pf-base-warning' : undefined}
-			disabled={busy}
-		/>
-		{#if clearsCredential}
-			<p id="pf-base-warning" class="field-warning" role="status">
-				Saving this base URL clears the stored credential, so a key is never sent to the new address. Enter a new credential below to keep one.
-			</p>
-		{/if}
-	</div>
+	<SettingsField id="pf-base" label="Base URL">
+		{#snippet children(described)}
+			<input
+				id="pf-base"
+				type="text"
+				bind:value={base_url}
+				placeholder="Required except for Anthropic and DeepSeek"
+				autocomplete="off"
+				aria-describedby={[described, clearsCredential ? 'pf-base-warning' : ''].filter(Boolean).join(' ') || undefined}
+				disabled={busy}
+			/>
+			{#if clearsCredential}
+				<p id="pf-base-warning" class="field-warning" role="status">
+					Saving this base URL clears the stored credential, so a key is never sent to the new address. Enter a new credential below to keep one.
+				</p>
+			{/if}
+		{/snippet}
+	</SettingsField>
 
-	<div class="field">
-		<label for="pf-limit">Concurrency limit</label>
-		<input
-			id="pf-limit"
-			type="number"
-			min="1"
-			step="1"
-			inputmode="numeric"
-			bind:value={limit}
-			placeholder="Blank = unlimited"
-			autocomplete="off"
-			disabled={busy}
-		/>
-		<p class="field-note">Max requests in flight at once; leave blank for unlimited.</p>
-	</div>
+	<SettingsField id="pf-limit" label="Concurrency limit" help="Max requests in flight at once; leave blank for unlimited.">
+		{#snippet children(described)}
+			<input
+				id="pf-limit"
+				type="number"
+				min="1"
+				step="1"
+				inputmode="numeric"
+				bind:value={limit}
+				placeholder="Blank = unlimited"
+				autocomplete="off"
+				disabled={busy}
+				aria-describedby={described}
+			/>
+		{/snippet}
+	</SettingsField>
 
-	<div class="field">
-		<label for="pf-runcap">Run cap (minutes)</label>
-		<input
-			id="pf-runcap"
-			type="number"
-			min="1"
-			step="any"
-			inputmode="decimal"
-			bind:value={runCapMinutes}
-			placeholder="Blank = no cap"
-			autocomplete="off"
-			disabled={busy}
-		/>
-		<p class="field-note">The longest one session turn may run on this provider before it is stopped; leave blank for no cap. Applies from a session's next launch.</p>
-	</div>
+	<SettingsField id="pf-runcap" label="Run cap (minutes)" help="The longest one session turn may run on this provider before it is stopped; leave blank for no cap. Applies from a session's next launch.">
+		{#snippet children(described)}
+			<input
+				id="pf-runcap"
+				type="number"
+				min="1"
+				step="any"
+				inputmode="decimal"
+				bind:value={runCapMinutes}
+				placeholder="Blank = no cap"
+				autocomplete="off"
+				disabled={busy}
+				aria-describedby={described}
+			/>
+		{/snippet}
+	</SettingsField>
 
 	{#if mode === 'edit'}
 		<div class="field" data-testid="model-capabilities">
@@ -282,109 +290,110 @@
 		</div>
 	{/if}
 
-	<div class="field">
-		<label for="pf-models">Allowed models</label>
-		{#if models.length > 0}
-			<ul class="chips">
-				{#each models as m (m)}
-					<li class="chip">
-						{m}
-						<button
-							type="button"
-							class="chip-remove"
-							aria-label="Remove {m}"
-							onclick={() => removeModel(m)}
-							disabled={busy}
-						>
-							&times;
-						</button>
-					</li>
-				{/each}
-			</ul>
-		{/if}
-		<div class="model-input-row">
-			<input
-				id="pf-models"
-				type="text"
-				list="pf-model-list"
-				bind:value={modelDraft}
-				placeholder="Add a model id (e.g. gpt-4o)"
-				autocomplete="off"
-				disabled={busy}
-				onkeydown={onModelKeydown}
-			/>
-			<button type="button" class="button" onclick={commitModel} disabled={busy}>
-				Add model
-			</button>
-		</div>
-		{#if availableModels.length > 0}
-			<datalist id="pf-model-list">
-				{#each availableModels as m (m)}
-					<option value={m}></option>
-				{/each}
-			</datalist>
-		{/if}
-		<p class="field-note">Only the models you choose can be used. Leave it empty to allow every model.</p>
-	</div>
+	<SettingsField id="pf-models" label="Allowed models" help="Only the models you choose can be used. Leave it empty to allow every model.">
+		{#snippet children(described)}
+			{#if models.length > 0}
+				<ul class="chips">
+					{#each models as m (m)}
+						<li class="chip">
+							{m}
+							<button
+								type="button"
+								class="chip-remove"
+								aria-label="Remove {m}"
+								onclick={() => removeModel(m)}
+								disabled={busy}
+							>
+								&times;
+							</button>
+						</li>
+					{/each}
+				</ul>
+			{/if}
+			<div class="model-input-row">
+				<input
+					id="pf-models"
+					type="text"
+					list="pf-model-list"
+					bind:value={modelDraft}
+					placeholder="Add a model id (e.g. gpt-4o)"
+					autocomplete="off"
+					disabled={busy}
+					onkeydown={onModelKeydown}
+					aria-describedby={described}
+				/>
+				<SettingsAction glyph="add" label="Add model" onclick={commitModel} disabled={busy} />
+			</div>
+			{#if availableModels.length > 0}
+				<datalist id="pf-model-list">
+					{#each availableModels as m (m)}
+						<option value={m}></option>
+					{/each}
+				</datalist>
+			{/if}
+		{/snippet}
+	</SettingsField>
 
-	<div class="field">
-		{#if mode === 'add'}
-			<label for="pf-credential">Credential</label>
-			<input
-				id="pf-credential"
-				type="password"
-				bind:value={credential}
-				placeholder="API key"
-				autocomplete="new-password"
-				disabled={busy}
-			/>
-		{:else}
+	{#if mode === 'add'}
+		<SettingsField id="pf-credential" label="Credential">
+			{#snippet children(described)}
+				<input
+					id="pf-credential"
+					type="password"
+					bind:value={credential}
+					placeholder="API key"
+					autocomplete="new-password"
+					disabled={busy}
+					aria-describedby={described}
+				/>
+			{/snippet}
+		</SettingsField>
+	{:else}
+		<div class="field">
 			<span class="credential-head">
 				<strong class="credential-label">Credential</strong>
 				<span class="credential-status" role="status">{credentialStatus}</span>
 			</span>
 			<div class="credential-actions">
-				<button type="button" class="button" onclick={openReplace} disabled={busy}>Replace</button>
-				<button type="button" class="button" onclick={clearCredential} disabled={busy}>Clear</button>
+				<SettingsAction glyph="edit" label="Replace" onclick={openReplace} disabled={busy} />
+				<SettingsAction glyph="remove" label="Clear" onclick={clearCredential} disabled={busy} />
 			</div>
 			<!-- Revealed only on Replace, and always starts empty. -->
 			{#if replaceOpen}
-				<label for="pf-credential">New credential</label>
-				<input
-					id="pf-credential"
-					type="password"
-					bind:value={credential}
-					placeholder="Enter a new credential"
-					autocomplete="new-password"
-					disabled={busy}
-				/>
+				<SettingsField id="pf-credential" label="New credential">
+					{#snippet children(described)}
+						<input
+							id="pf-credential"
+							type="password"
+							bind:value={credential}
+							placeholder="Enter a new credential"
+							autocomplete="new-password"
+							disabled={busy}
+							aria-describedby={described}
+						/>
+					{/snippet}
+				</SettingsField>
 			{/if}
-		{/if}
-	</div>
+		</div>
+	{/if}
 
 	{#if busy}
 		<p class="form-busy" role="status">Saving…</p>
 	{/if}
-
-	<button type="submit" class="button primary" disabled={busy}>{submitLabel}</button>
-</form>
+</SettingsForm>
 
 <style>
-	.provider-form {
-		display: grid;
-		gap: var(--space-m);
-		max-width: 32rem;
-	}
-
 	.field {
 		display: grid;
 		gap: var(--space-xs);
 	}
 
-	.field label,
 	.credential-label {
-		font-size: var(--text-s);
-		font-weight: var(--font-medium);
+		font-weight: var(--font-semibold);
+	}
+
+	.static {
+		margin: 0;
 	}
 
 	.field-warning {
