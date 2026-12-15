@@ -2,6 +2,8 @@
 
 Design, 2026-12-15. A terminal button in the session header opens a shell in the agent's working directory with the agent's environment. Fixed by the owner (IMM-3396 comments, 2026-12-15): a **separate shell pod sharing the session's volumes**; the **same secrets, Kubernetes identity and egress** as the agent; a **new permission, project owners first, delegable by owners**; **xterm.js 6.0.0 with WebGL** (`docs/design/web-terminals.md`). Everything else below is a recommendation.
 
+**Status (2026-12-15).** Plan row 5 (IMM-3406) is built, off by default in dev and prod: the admission policy, the harness-pods skip, the shell NetworkPolicy shape, the apiserver CiliumNetworkPolicy selector, the quota and the single-replica guard, behind `sessionShell.enabled` in both charts (`docs/harness-runtime-kubernetes.md`, "Session shell pods"). The flag is `sessionShell.enabled`, not `shell.enabled`; the init container's image is `<registry>/huddle-go-shell` by digest; the shell container may request at most 100m and 256Mi.
+
 ## 1. The shell pod
 
 **Image.** (a) The session's own image, so `kubectl`, `aws` and `git` are the agent's; or (b) a slim image, which lacks the agent's tools and defeats the use case. **Recommend (a)**, with the PTY server added as `harness-cli` is (IMM-3088): an init container from our image by digest copies a static `huddle-shell` into a read-only `emptyDir` at `/shell`, the command. Any catalog image works unchanged.
@@ -34,7 +36,7 @@ Working directory: the session's (the harness's cwd, `/repos/<repo>` or `/worksp
 - **The session need not be running:** a stopped or failed session is where a person most wants to look. Opening never starts the agent, and Stop leaves the shell.
 - **Placement (`/repos` is ReadWriteOnce).** With the agent pod up, the shell gets required affinity to its node (the broker's shape). With none, it schedules freely and a later launch gets *preferred* affinity to the shell's node (all harness admission allows). If the agent still lands elsewhere, the launch closes the shell with "the agent started on another node", as `ReleaseClaims` does for brokers.
 - **Caps.** `HUDDLE_SHELL_MAX` live shells (default 4, the platform quota raised by 4 pods and their requests), at most 2 per user. Over the cap: 503 with a reason.
-- **One API replica**, as per-volume brokers: idle times and caps are in one process. The chart refuses `shell.enabled` with `api.replicas` above 1. Startup adopts existing shell pods with a fresh idle clock.
+- **One API replica**, as per-volume brokers: idle times and caps are in one process. The chart refuses `sessionShell.enabled` with `api.replicas` above 1. Startup adopts existing shell pods with a fresh idle clock.
 
 **Admission.** Following the broker precedent:
 

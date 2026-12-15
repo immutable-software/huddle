@@ -80,3 +80,19 @@ lanRelayImage: docker.io/alpine/socat:1.8.1.3@sha256:2443f596b9f49110a2c7de7d55c
 filesBroker:
   perVolumePods: false
   maxVolumePods: 4
+
+# Session shell pods (IMM-3396, docs/design/session-shell.md). Off: nothing
+# below is rendered and every object is as before. On: the API may start one
+# shell pod per person per session, admitted only by the
+# <prefix>-session-shell-pods policy (the harness-pods policy skips exactly
+# those pods); the harness-netpols policy also admits each shell's
+# NetworkPolicy (shell-<hash>: the harness egress shapes plus one ingress rule
+# from the API's pods on port); the apiserver CiliumNetworkPolicy also selects
+# shell pods; the agents quota grows by maxShells pods and their requests
+# (100m and 256Mi each, the most the policy admits). Set the same flag and cap
+# on the huddle chart (sessionShell.enabled, sessionShell.maxShells).
+sessionShell:
+  enabled: false
+  maxShells: 4
+  # The PTY server's port in the shell pod (cmd/huddle-shell, IMM-3403).
+  port: 7681

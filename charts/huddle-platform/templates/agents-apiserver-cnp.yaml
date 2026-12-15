@@ -25,6 +25,11 @@
 #
 # Selector: component=harness, the label the driver sets on every harness pod
 # and admission requires (huddle-go-api-harness-pods). Not per project.
+{{- if .Values.sessionShell.enabled }}
+# With sessionShell.enabled (IMM-3406) it also selects component=session-shell,
+# the shell pods, which carry the agent's Kubernetes identity and so need the
+# same reach (docs/design/session-shell.md).
+{{- end }}
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
@@ -35,8 +40,13 @@ metadata:
     huddle-go/platform-version: {{ .Chart.Version | quote }}
 spec:
   endpointSelector:
+    {{- if .Values.sessionShell.enabled }}
+    matchExpressions:
+      - { key: app.kubernetes.io/component, operator: In, values: [harness, session-shell] }
+    {{- else }}
     matchLabels:
       app.kubernetes.io/component: harness
+    {{- end }}
   egress:
     - toEntities:
         - kube-apiserver
