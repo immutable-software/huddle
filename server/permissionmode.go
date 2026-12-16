@@ -211,6 +211,7 @@ func (r *sessionRun) watchAutoMode(ctx context.Context) {
 	if every <= 0 {
 		every = defaultPermissionModeSweepEvery
 	}
+	// replica-safe: sweeps the prompts of runs this replica owns; a mode change made on another replica lands within one sweep
 	t := time.NewTicker(every)
 	defer t.Stop()
 	for {

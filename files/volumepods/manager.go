@@ -222,6 +222,7 @@ func (m *Manager) bring(ctx context.Context, s Spec) (*brokerclient.Client, type
 	}
 	deadline := time.NewTimer(m.cfg.ReadyTimeout)
 	defer deadline.Stop()
+	// replica-unsafe: IMM-3460 the pod cap and idle clock are per process, so another replica can reap a broker pod
 	tick := time.NewTicker(m.cfg.Poll)
 	defer tick.Stop()
 	var last *corev1.Pod
@@ -418,6 +419,7 @@ func (m *Manager) release(ctx context.Context, project string, claims []string) 
 	}
 	deadline := time.NewTimer(m.cfg.ReleaseWait)
 	defer deadline.Stop()
+	// replica-unsafe: IMM-3460 release waits on pods this process started; other replicas do not see its clock or cap
 	tick := time.NewTicker(m.cfg.Poll)
 	defer tick.Stop()
 	for len(gone) > 0 {
@@ -519,6 +521,7 @@ func (m *Manager) Sweep(ctx context.Context) ([]string, error) {
 
 // Run sweeps until ctx ends.
 func (m *Manager) Run(ctx context.Context, warn func(error)) {
+	// replica-unsafe: IMM-3460 the sweep reaps by this process's idle clock, so it can reap a pod another replica just used
 	t := time.NewTicker(m.cfg.SweepEvery)
 	defer t.Stop()
 	for {
