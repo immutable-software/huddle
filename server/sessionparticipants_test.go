@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/andrewmyhre/huddle/db"
+	"github.com/andrewmyhre/huddle/db/sqlc"
 )
 
 // These tests serve the participants model (IMM-2606) through the real router
@@ -851,5 +852,96 @@ func TestAMentionDoesNotAskAgainWhoLeftOrDeclined(t *testing.T) {
 	}
 	if got := states(rig.participants(t, alice, id)); !slices.Equal(got, []string{alice + ":joined", bob + ":invited"}) {
 		t.Errorf("after an explicit invite: %v, want bob invited", got)
+	}
+}
+
+// TestNotificationProducersAndResolvers (IMM-3437): an invite and a
+// mention-invite write one invitation row; a mention of a joined or invited
+// person writes one session_mention row per session while unread (a second
+// mention updates it); join, dismiss, cancel and remove resolve in the same
+// write.
+func TestNotificationProducersAndResolvers(t *testing.T) {
+	t.Parallel()
+	rig := newPartRig(t)
+	id := rig.started(t)
+	sid := mustUUIDNoT(id)
+	mention := func(text string, who ...string) {
+		t.Helper()
+		b, _ := json.Marshal(map[string]any{"message": text, "mentions": who})
+		if rec := rig.sendAs(t, alice, id, string(b)); rec.Code != http.StatusAccepted {
+			t.Fatalf("send = %d: %s", rec.Code, rec.Body)
+		}
+	}
+	resolution := func(n sqlc.Notification) string {
+		if !n.ResolvedAt.Valid {
+			return ""
+		}
+		return n.Resolution.String
+	}
+
+	// A direct invite writes one invitation row; a repeat adds none.
+	rig.invite(t, alice, id, bob)
+	rig.invite(t, alice, id, bob)
+	inv := rig.db.notesOf(bob, "session_invitation")
+	if len(inv) != 1 || inv[0].ActorID != alice || inv[0].SessionID != sid || resolution(inv[0]) != "" {
+		t.Fatalf("bob's invitations = %+v, want one open row from alice", inv)
+	}
+	// A mention of an invited person is a mention row, not a second invitation.
+	mention("one @bob", bob)
+	if got := rig.db.notesOf(bob, "session_invitation"); len(got) != 1 {
+		t.Errorf("mentioning an invited person made %d invitation rows, want 1", len(got))
+	}
+	if got := rig.db.notesOf(bob, "session_mention"); len(got) != 1 {
+		t.Fatalf("bob's mentions = %+v, want one", got)
+	}
+	// Join resolves the invitation as acted, and leaves the mention open.
+	rig.post(t, bob, ConversationParticipantJoinPath, id)
+	if got := rig.db.notesOf(bob, "session_invitation"); len(got) != 1 || resolution(got[0]) != "acted" {
+		t.Errorf("after join: %+v, want the invitation acted", got)
+	}
+	if got := rig.db.notesOf(bob, "session_mention"); resolution(got[0]) != "" {
+		t.Errorf("join resolved the mention: %+v", got)
+	}
+	// A second mention while unread updates the one row.
+	mention("two @bob", bob)
+	got := rig.db.notesOf(bob, "session_mention")
+	if len(got) != 1 || !strings.Contains(string(got[0].Data), "two @bob") {
+		t.Fatalf("bob's mentions after a second = %+v, want one row carrying the second message", got)
+	}
+
+	// A mention that invites writes the invitation only.
+	mention("hi @carol", carol)
+	if got := rig.db.notesOf(carol, "session_invitation"); len(got) != 1 {
+		t.Fatalf("carol's invitations = %+v, want one", got)
+	}
+	if got := rig.db.notesOf(carol, "session_mention"); len(got) != 0 {
+		t.Errorf("a mention that invited also wrote a mention row: %+v", got)
+	}
+	// Dismiss resolves it as acted; a mention of a dismissed person writes nothing.
+	rig.post(t, carol, ConversationParticipantDismissPath, id)
+	if got := rig.db.notesOf(carol, "session_invitation"); resolution(got[0]) != "acted" {
+		t.Errorf("after dismiss: %+v, want acted", got)
+	}
+	mention("again @carol", carol)
+	if got := rig.db.notesOf(carol, "session_mention"); len(got) != 0 {
+		t.Errorf("a mention of a dismissed person wrote %+v", got)
+	}
+	// A re-invite is a new row; cancelling it withdraws it.
+	rig.invite(t, alice, id, carol)
+	if got := rig.db.notesOf(carol, "session_invitation"); len(got) != 2 || resolution(got[1]) != "" {
+		t.Fatalf("after a re-invite: %+v, want a second, open row", got)
+	}
+	if rec := rig.as(t, alice, http.MethodDelete, strings.Replace(rig.partPath(ConversationParticipantPath, id), "{userID}", carol, 1), ""); rec.Code != http.StatusNoContent {
+		t.Fatalf("cancel = %d: %s", rec.Code, rec.Body)
+	}
+	if got := rig.db.notesOf(carol, "session_invitation"); resolution(got[1]) != "withdrawn" {
+		t.Errorf("after the cancel: %+v, want withdrawn", got)
+	}
+	// Removing a joined person expires their open mention.
+	if rec := rig.as(t, alice, http.MethodDelete, strings.Replace(rig.partPath(ConversationParticipantPath, id), "{userID}", bob, 1), ""); rec.Code != http.StatusNoContent {
+		t.Fatalf("remove = %d: %s", rec.Code, rec.Body)
+	}
+	if got := rig.db.notesOf(bob, "session_mention"); resolution(got[0]) != "expired" {
+		t.Errorf("after the removal: %+v, want the mention expired", got)
 	}
 }

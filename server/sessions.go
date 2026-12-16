@@ -2167,6 +2167,10 @@ func (a *SessionAPI) SendMessage(ctx context.Context, in *SendConversationMessag
 	}
 	by, _ := actorFromContext(ctx)
 	cid, _ := parseUUID(in.SessionID)
+	plan.excerpt = in.Body.Message
+	if rs := []rune(plan.excerpt); len(rs) > maxInvitationMessage {
+		plan.excerpt = string(rs[:maxInvitationMessage])
+	}
 	if row, rerr := a.q.GetSession(ctx, cid); rerr == nil {
 		a.applyMentions(ctx, row, out.Body.Message.N, by, plan)
 	} else {

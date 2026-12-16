@@ -474,3 +474,45 @@ func (q *Queries) ResolveNotification(ctx context.Context, arg ResolveNotificati
 	}
 	return result.RowsAffected(), nil
 }
+
+const upsertMentionNotification = `-- name: UpsertMentionNotification :exec
+WITH upd AS (
+    UPDATE notifications SET actor_id = $3, created_at = now(),
+           data = jsonb_build_object('message_n', $4::int, 'excerpt', $5::text)
+    WHERE user_id = $1 AND session_id = $2 AND kind = 'session_mention'
+      AND read_at IS NULL AND dismissed_at IS NULL AND resolved_at IS NULL
+    RETURNING id
+)
+INSERT INTO notifications (user_id, kind, organization_id, project_id, session_id, actor_id, dedupe_key, data)
+SELECT $1, 'session_mention', pr.organization_id, pr.id, $2, $3,
+       'mention:' || $2::text || ':' || $4::int::text,
+       jsonb_build_object('message_n', $4::int, 'excerpt', $5::text)
+FROM projects pr
+WHERE pr.id = $6::uuid AND NOT EXISTS (SELECT 1 FROM upd)
+ON CONFLICT (user_id, dedupe_key) DO NOTHING
+`
+
+type UpsertMentionNotificationParams struct {
+	UserID    string
+	SessionID pgtype.UUID
+	ActorID   string
+	MessageN  int32
+	Excerpt   string
+	ProjectID pgtype.UUID
+}
+
+// IMM-3437: a mention of a joined or invited person. One row per session
+// while it is unread: a second mention updates that row (newest message,
+// excerpt and sender, and it sorts as new) instead of adding one. Once the
+// row is read, dismissed or resolved, the next mention adds a fresh row.
+func (q *Queries) UpsertMentionNotification(ctx context.Context, arg UpsertMentionNotificationParams) error {
+	_, err := q.db.Exec(ctx, upsertMentionNotification,
+		arg.UserID,
+		arg.SessionID,
+		arg.ActorID,
+		arg.MessageN,
+		arg.Excerpt,
+		arg.ProjectID,
+	)
+	return err
+}

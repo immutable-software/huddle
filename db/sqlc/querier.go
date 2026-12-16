@@ -2290,6 +2290,11 @@ type Querier interface {
 	// organization or install MCP server. The ciphertext is read only by the MCP
 	// proxy; no route returns it.
 	UpsertMCPServerHeaderSecret(ctx context.Context, arg UpsertMCPServerHeaderSecretParams) error
+	// IMM-3437: a mention of a joined or invited person. One row per session
+	// while it is unread: a second mention updates that row (newest message,
+	// excerpt and sender, and it sorts as new) instead of adding one. Once the
+	// row is read, dismissed or resolved, the next mention adds a fresh row.
+	UpsertMentionNotification(ctx context.Context, arg UpsertMentionNotificationParams) error
 	UpsertModelCapability(ctx context.Context, arg UpsertModelCapabilityParams) error
 	// The GitHub App installations an organization holds (IMM-2982, IMM-3416). An
 	// organization may hold several, and several organizations may hold one. Only

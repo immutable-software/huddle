@@ -142,6 +142,11 @@ func (m *memConvDB) InviteSessionParticipant(_ context.Context, a sqlc.InviteSes
 	}
 	m.participants[k] = p
 	m.auditLocked(a.InvitedBy, "invite", p)
+	// The SQL's note CTE (IMM-3437).
+	m.notes = append(m.notes, sqlc.Notification{
+		ID: newTestUUIDLocked(len(m.notes) + 1), UserID: p.UserID, Kind: "session_invitation", ProjectID: a.ProjectID, SessionID: p.SessionID,
+		ActorID: p.InvitedBy, DedupeKey: fmt.Sprintf("invite:%s:%d", uuidString(p.SessionID), p.InvitedAt.Time.UnixMilli()),
+	})
 	return sqlc.InviteSessionParticipantRow(p), nil
 }
 
@@ -156,7 +161,60 @@ func (m *memConvDB) moveLocked(id pgtype.UUID, user, action string, ok func(sqlc
 	change(&p)
 	m.participants[k] = p
 	m.auditLocked(user, action, p)
+	if action == "join" || action == "dismiss" {
+		m.resolveNotesLocked(user, id, "acted", "session_invitation")
+	}
 	return p, nil
+}
+
+// resolveNotesLocked is the SQL's resolution UPDATE: the person's open
+// notifications of one of kinds (all kinds when none) in the session are
+// resolved. m.mu must be held.
+func (m *memConvDB) resolveNotesLocked(user string, id pgtype.UUID, resolution string, kinds ...string) {
+	for i, n := range m.notes {
+		if n.UserID == user && n.SessionID == id && !n.ResolvedAt.Valid && (len(kinds) == 0 || slices.Contains(kinds, n.Kind)) {
+			m.notes[i].ResolvedAt = pgtype.Timestamptz{Time: m.tickLocked().Time, Valid: true}
+			m.notes[i].Resolution = pgtype.Text{String: resolution, Valid: true}
+		}
+	}
+}
+
+// newTestUUIDLocked is a distinct id for the n-th notification.
+func newTestUUIDLocked(n int) pgtype.UUID {
+	var id pgtype.UUID
+	id.Bytes[15], id.Valid = byte(n), true
+	return id
+}
+
+// notesOf is user's notifications of kind, oldest first.
+func (m *memConvDB) notesOf(user, kind string) []sqlc.Notification {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []sqlc.Notification
+	for _, n := range m.notes {
+		if n.UserID == user && n.Kind == kind {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+func (m *memConvDB) UpsertMentionNotification(_ context.Context, a sqlc.UpsertMentionNotificationParams) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	data := []byte(fmt.Sprintf(`{"excerpt":%q,"message_n":%d}`, a.Excerpt, a.MessageN))
+	for i, n := range m.notes {
+		if n.UserID == a.UserID && n.SessionID == a.SessionID && n.Kind == "session_mention" &&
+			!n.ReadAt.Valid && !n.DismissedAt.Valid && !n.ResolvedAt.Valid {
+			m.notes[i].ActorID, m.notes[i].Data = a.ActorID, data
+			return nil
+		}
+	}
+	m.notes = append(m.notes, sqlc.Notification{
+		ID: newTestUUIDLocked(len(m.notes) + 1), UserID: a.UserID, Kind: "session_mention", ProjectID: a.ProjectID, SessionID: a.SessionID,
+		ActorID: a.ActorID, DedupeKey: fmt.Sprintf("mention:%s:%d", uuidString(a.SessionID), a.MessageN), Data: data,
+	})
+	return nil
 }
 
 func (m *memConvDB) JoinSession(_ context.Context, a sqlc.JoinSessionParams) (sqlc.JoinSessionRow, error) {
@@ -202,6 +260,16 @@ func (m *memConvDB) RemoveSessionParticipant(_ context.Context, a sqlc.RemoveSes
 	}
 	delete(m.participants, k)
 	m.auditLocked(a.Actor, "remove", p)
+	for i, n := range m.notes {
+		if n.UserID == p.UserID && n.SessionID == p.SessionID && !n.ResolvedAt.Valid {
+			res := "expired"
+			if n.Kind == "session_invitation" {
+				res = "withdrawn"
+			}
+			m.notes[i].ResolvedAt = pgtype.Timestamptz{Time: m.tickLocked().Time, Valid: true}
+			m.notes[i].Resolution = pgtype.Text{String: res, Valid: true}
+		}
+	}
 	return sqlc.RemoveSessionParticipantRow(p), nil
 }
 

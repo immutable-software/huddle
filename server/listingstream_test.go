@@ -333,6 +333,7 @@ func TestListingWriteSitesWakeTheStreams(t *testing.T) {
 		{"sessionrename.go", "Rename", "defer", "a renamed session"},
 		{"sessionparticipants.go", "invite", "defer", "an invitation (also by mention)"},
 		{"sessionparticipants.go", "answerInvitation", "defer", "join, dismiss or leave"},
+		{"sessionparticipants.go", "applyMentions", "defer", "a mention notification for a joined or invited person (IMM-3437)"},
 		{"sessionparticipants.go", "RemoveParticipant", "defer", "a participant removed or an invitation cancelled"},
 		{"sessionread.go", "MarkRead", "after:UpsertSessionRead", "the unread flag, when it changed (this person's streams only)"},
 		{"sessionagentdismiss.go", "DismissAgent", "after:RetireAgent", "a sub-agent dismissed from the Agents dialog"},

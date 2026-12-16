@@ -68,6 +68,26 @@ WHERE user_id = sqlc.arg(user_id) AND session_id = sqlc.arg(session_id) AND kind
 UPDATE notifications SET resolved_at = now(), resolution = 'expired'
 WHERE user_id = sqlc.arg(user_id) AND session_id = sqlc.arg(session_id) AND resolved_at IS NULL;
 
+-- name: UpsertMentionNotification :exec
+-- IMM-3437: a mention of a joined or invited person. One row per session
+-- while it is unread: a second mention updates that row (newest message,
+-- excerpt and sender, and it sorts as new) instead of adding one. Once the
+-- row is read, dismissed or resolved, the next mention adds a fresh row.
+WITH upd AS (
+    UPDATE notifications SET actor_id = sqlc.arg(actor_id), created_at = now(),
+           data = jsonb_build_object('message_n', sqlc.arg(message_n)::int, 'excerpt', sqlc.arg(excerpt)::text)
+    WHERE user_id = sqlc.arg(user_id) AND session_id = sqlc.arg(session_id) AND kind = 'session_mention'
+      AND read_at IS NULL AND dismissed_at IS NULL AND resolved_at IS NULL
+    RETURNING id
+)
+INSERT INTO notifications (user_id, kind, organization_id, project_id, session_id, actor_id, dedupe_key, data)
+SELECT sqlc.arg(user_id), 'session_mention', pr.organization_id, pr.id, sqlc.arg(session_id), sqlc.arg(actor_id),
+       'mention:' || sqlc.arg(session_id)::text || ':' || sqlc.arg(message_n)::int::text,
+       jsonb_build_object('message_n', sqlc.arg(message_n)::int, 'excerpt', sqlc.arg(excerpt)::text)
+FROM projects pr
+WHERE pr.id = sqlc.arg(project_id)::uuid AND NOT EXISTS (SELECT 1 FROM upd)
+ON CONFLICT (user_id, dedupe_key) DO NOTHING;
+
 -- Retention (IMM-3440, docs/design/notifications.md section 5). The hourly
 -- sweep runs each rule in batches: every statement deletes at most row_limit
 -- rows and returns the user of each one, so the sweep wakes the owners. A rule
