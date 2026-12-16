@@ -73,7 +73,7 @@ const cancelWorkflowRun = `-- name: CancelWorkflowRun :one
 UPDATE workflow_runs SET status = 'cancelled', cancelled_by = $1,
     finished_at = now(), updated_at = now()
 WHERE id = $2 AND project_id = $3 AND status IN ('pending', 'running', 'waiting')
-RETURNING id, project_id, workflow_id, workflow_name, status, inputs, snapshot, error, started_by, cancelled_by, created_at, updated_at, finished_at, parent_run_id, parent_step_execution_id, root_run_id, depth, item_index, output, item, permission_mode, archived_at, archived_by
+RETURNING id, project_id, workflow_id, workflow_name, status, inputs, snapshot, error, started_by, cancelled_by, created_at, updated_at, finished_at, parent_run_id, parent_step_execution_id, root_run_id, depth, item_index, output, item, permission_mode, archived_at, archived_by, owner_boot_id
 `
 
 type CancelWorkflowRunParams struct {
@@ -111,6 +111,7 @@ func (q *Queries) CancelWorkflowRun(ctx context.Context, arg CancelWorkflowRunPa
 		&i.PermissionMode,
 		&i.ArchivedAt,
 		&i.ArchivedBy,
+		&i.OwnerBootID,
 	)
 	return i, err
 }
@@ -241,7 +242,7 @@ func (q *Queries) GetWorkflowForProject(ctx context.Context, arg GetWorkflowForP
 }
 
 const getWorkflowRun = `-- name: GetWorkflowRun :one
-SELECT id, project_id, workflow_id, workflow_name, status, inputs, snapshot, error, started_by, cancelled_by, created_at, updated_at, finished_at, parent_run_id, parent_step_execution_id, root_run_id, depth, item_index, output, item, permission_mode, archived_at, archived_by FROM workflow_runs
+SELECT id, project_id, workflow_id, workflow_name, status, inputs, snapshot, error, started_by, cancelled_by, created_at, updated_at, finished_at, parent_run_id, parent_step_execution_id, root_run_id, depth, item_index, output, item, permission_mode, archived_at, archived_by, owner_boot_id FROM workflow_runs
 WHERE id = $1 AND project_id = $2
 `
 
@@ -277,6 +278,7 @@ func (q *Queries) GetWorkflowRun(ctx context.Context, arg GetWorkflowRunParams) 
 		&i.PermissionMode,
 		&i.ArchivedAt,
 		&i.ArchivedBy,
+		&i.OwnerBootID,
 	)
 	return i, err
 }
@@ -327,7 +329,7 @@ INSERT INTO workflow_runs (id, project_id, workflow_id, workflow_name, inputs, s
 SELECT $1, p.id, w.id, w.name, $2::jsonb, $3::jsonb, $4, $5::text
 FROM workflows w JOIN projects p ON p.organization_id = w.organization_id
 WHERE w.id = $6 AND p.id = $7
-RETURNING id, project_id, workflow_id, workflow_name, status, inputs, snapshot, error, started_by, cancelled_by, created_at, updated_at, finished_at, parent_run_id, parent_step_execution_id, root_run_id, depth, item_index, output, item, permission_mode, archived_at, archived_by
+RETURNING id, project_id, workflow_id, workflow_name, status, inputs, snapshot, error, started_by, cancelled_by, created_at, updated_at, finished_at, parent_run_id, parent_step_execution_id, root_run_id, depth, item_index, output, item, permission_mode, archived_at, archived_by, owner_boot_id
 `
 
 type InsertWorkflowRunParams struct {
@@ -378,6 +380,7 @@ func (q *Queries) InsertWorkflowRun(ctx context.Context, arg InsertWorkflowRunPa
 		&i.PermissionMode,
 		&i.ArchivedAt,
 		&i.ArchivedBy,
+		&i.OwnerBootID,
 	)
 	return i, err
 }

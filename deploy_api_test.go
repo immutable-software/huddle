@@ -183,6 +183,10 @@ func checkAPIRunsTheKubernetesDriverAndHub(t *testing.T, d deployEnv) {
 		if k == settings.Env(settings.EgressProxyURLKey) {
 			continue
 		}
+		if k == settings.Env(settings.HubAdvertiseAddrKey) {
+			// Kubernetes expands $(POD_IP) from the downward API; stand in a pod IP.
+			v = strings.ReplaceAll(v, "$(POD_IP)", "10.42.0.7")
+		}
 		if strings.HasPrefix(k, settings.EnvPrefix+"_") && !strings.Contains(v, "$(") && v != "types-set-by-pipeline" && !strings.HasSuffix(v, "@sha256:set-by-pipeline") {
 			t.Setenv(k, v)
 		}
@@ -220,9 +224,32 @@ func checkAPIRunsTheKubernetesDriverAndHub(t *testing.T, d deployEnv) {
 	if svc[1] != "hub" {
 		t.Errorf("Service hub port targets %q, want the hub containerPort", svc[1])
 	}
-	want := net.JoinHostPort(api.ServiceName+"."+api.ServiceNS+".svc.cluster.local", svc[0])
-	if cfg.HubAdvertiseAddr != want || want != "huddle-go-api."+d.ns+".svc.cluster.local:9090" {
-		t.Errorf("HUDDLE_HUB_ADVERTISE_ADDR = %q, want the Service hub port %q", cfg.HubAdvertiseAddr, want)
+	// IMM-3454: each replica advertises its own pod IP (downward API) on the hub port.
+	if cfg.HubAdvertiseAddr != "10.42.0.7:9090" {
+		t.Errorf("HUDDLE_HUB_ADVERTISE_ADDR = %q, want the pod IP on the hub port", cfg.HubAdvertiseAddr)
+	}
+	if raw := apiEnv(t, d)["HUDDLE_HUB_ADVERTISE_ADDR"]; raw != "$(POD_IP):9090" {
+		t.Errorf("HUDDLE_HUB_ADVERTISE_ADDR template = %q, want $(POD_IP):9090", raw)
+	}
+	podIPIdx, advIdx := -1, -1
+	for i, e := range api.Env {
+		switch e.Name {
+		case "POD_IP":
+			podIPIdx = i
+			var vf struct {
+				FieldRef struct {
+					FieldPath string `yaml:"fieldPath"`
+				} `yaml:"fieldRef"`
+			}
+			if err := e.ValueFrom.Decode(&vf); err != nil || vf.FieldRef.FieldPath != "status.podIP" {
+				t.Errorf("POD_IP valueFrom = %+v (%v), want fieldRef status.podIP", vf, err)
+			}
+		case "HUDDLE_HUB_ADVERTISE_ADDR":
+			advIdx = i
+		}
+	}
+	if podIPIdx < 0 || advIdx < podIPIdx {
+		t.Errorf("POD_IP at %d must precede HUDDLE_HUB_ADVERTISE_ADDR at %d for $(POD_IP) to expand", podIPIdx, advIdx)
 	}
 }
 

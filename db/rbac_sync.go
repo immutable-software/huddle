@@ -87,21 +87,11 @@ type policySync struct {
 	beforeSwap func(seq uint64)
 }
 
-// WatchPolicy keeps the enforcer's policy equal to the stored one: see the
-// comment above. It blocks until ctx is done and returns nil then; run it in
-// its own goroutine. log, when not nil, is told of each connection that
-// failed and is about to be retried. It refuses an enforcer with no pool.
-//
-// It is a Listener (notify.go) with one channel, PolicyChannel, whose
-// handler and resync both reload the whole policy.
-func (e *Enforcer) WatchPolicy(ctx context.Context, log func(msg string, err error)) error {
-	if e.pool == nil {
-		return errors.New("watch policy: the enforcer has no database")
-	}
-	l := NewListener(e.pool, ListenerOptions{
-		BackoffMin: e.sync.backoffMin, BackoffMax: e.sync.backoffMax,
-		Coalesce: e.sync.coalesce, Resync: e.sync.resync,
-	})
+// AttachPolicy registers the policy channel and resync on l, so one Listener
+// (one LISTEN connection per process) can serve the policy and the other
+// cross-replica wake-ups: the caller runs l. WatchPolicy is AttachPolicy on a
+// Listener of its own.
+func (e *Enforcer) AttachPolicy(l *Listener) {
 	l.stats = &e.sync.listenStats
 	reload := func(seen string) error {
 		if err := e.LoadPolicy(); err != nil {
@@ -118,5 +108,23 @@ func (e *Enforcer) WatchPolicy(ctx context.Context, log func(msg string, err err
 		seen, _ := e.sync.lastPayload.Load().(string)
 		return reload(seen)
 	})
+}
+
+// WatchPolicy keeps the enforcer's policy equal to the stored one: see the
+// comment above. It blocks until ctx is done and returns nil then; run it in
+// its own goroutine. log, when not nil, is told of each connection that
+// failed and is about to be retried. It refuses an enforcer with no pool.
+//
+// It is a Listener (notify.go) with one channel, PolicyChannel, whose
+// handler and resync both reload the whole policy.
+func (e *Enforcer) WatchPolicy(ctx context.Context, log func(msg string, err error)) error {
+	if e.pool == nil {
+		return errors.New("watch policy: the enforcer has no database")
+	}
+	l := NewListener(e.pool, ListenerOptions{
+		BackoffMin: e.sync.backoffMin, BackoffMax: e.sync.backoffMax,
+		Coalesce: e.sync.coalesce, Resync: e.sync.resync,
+	})
+	e.AttachPolicy(l)
 	return l.Run(ctx, log)
 }

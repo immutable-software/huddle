@@ -467,7 +467,7 @@ The admin's class list (`GET /api/v1/admin/integrations/volumes/storage-classes`
 | `api.database.user` | `huddle` | Database user. Ignored when `postgres.enabled` is false. |
 | `api.database.name` | `huddle` | Database name. Ignored when `postgres.enabled` is false. |
 | `api.redis.addr` | empty | Overrides the in-cluster Redis `host:port`. Ignored when `redis.enabled` is false. |
-| `api.hubPort` | `9090` | Port harness pods use to reach the api. |
+| `api.hubPort` | `9090` | Port harness pods use to reach the api. Each api pod advertises its own pod IP (`POD_IP`, downward API) on this port in `HUDDLE_HUB_ADVERTISE_ADDR`, so a harness connects back to the replica that launched it; the NetworkPolicy already selects api pods by label. The local driver has no pod IP and uses 127.0.0.1. |
 | `api.googleRedirectPath` | `/auth/google/callback` | Path of the Google redirect URI, on `host`. |
 | `api.mcpOAuthCallbackPath` | `/api/v1/mcp/oauth/callback` | Path of the MCP OAuth callback. |
 | `api.filesBrokerURL` | empty | Overrides the in-cluster broker URL. Ignored when `filesBroker.enabled` is false. |

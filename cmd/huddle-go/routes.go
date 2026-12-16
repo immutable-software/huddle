@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strings"
@@ -38,6 +39,10 @@ func (specOnlyAuthorizer) HasRoleBinding(string) (bool, error) { return false, e
 // be nil, and a route whose dependency is missing is not registered. They
 // are built from core's app.Deps by wiring.build.
 type deps struct {
+	// listener is the one LISTEN connection of the process (IMM-3449): the policy sync and the listing broker share it,
+	// and runBackground runs it. publishListings sends the listing wake-ups. Nil without a database.
+	listener        *db.Listener
+	publishListings func(ctx context.Context)
 	// backfill is the one-shot personal-organization backfill (IMM-2740),
 	// started by runBackground once the server is serving. Nil without a
 	// database.
@@ -174,6 +179,8 @@ type deps struct {
 	integrationEvents *server.IntegrationEventsAPI
 	// notificationRetention deletes old notifications hourly (IMM-3440).
 	notificationRetention *server.NotificationRetention
+	// replicas registers this process and answers who is alive (IMM-3450).
+	replicas *server.ReplicaRegistry
 	// organizationIntegrations is an organization's installed integrations
 	// (IMM-2995).
 	organizationIntegrations *server.OrganizationIntegrationsAPI

@@ -208,6 +208,7 @@ func (r *sessionRun) watchHeldCalls(ctx context.Context, sess LabSession) {
 	if timeout <= 0 {
 		return
 	}
+	// replica-safe: sweeps the held calls of runs this replica owns, and the owner always sweeps its own runs
 	t := time.NewTicker(heldCallSweepEvery(timeout))
 	defer t.Stop()
 	for {

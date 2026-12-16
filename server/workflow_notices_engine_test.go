@@ -122,6 +122,16 @@ func (m *memEngineStore) MarkWorkflowRunRunning(_ context.Context, id pgtype.UUI
 	return 0, nil
 }
 
+func (m *memEngineStore) SetWorkflowRunOwner(_ context.Context, a sqlc.SetWorkflowRunOwnerParams) (int64, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if r := m.runs[a.ID]; r != nil && isOpen(r.Status) {
+		r.OwnerBootID = a.OwnerBootID
+		return 1, nil
+	}
+	return 0, nil
+}
+
 func (m *memEngineStore) InsertWorkflowRunStep(_ context.Context, a sqlc.InsertWorkflowRunStepParams) (sqlc.WorkflowRunStep, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

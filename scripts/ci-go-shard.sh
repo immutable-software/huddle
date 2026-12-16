@@ -59,6 +59,7 @@ fi
 costs=${CI_GO_SHARD_COSTS:-$(dirname "$0")/ci-go-shard-costs.txt}
 [ -f "$costs" ] || costs=/dev/null
 key=${pkg#./}
+[ "$key" = . ] && key=root
 
 names=$(grep -E '^(Test|Example|Fuzz)' "$list" | awk '{ print $1 }' |
   awk -v key="$key" -v costs="$costs" '

@@ -262,6 +262,7 @@ func (m *Manager) bring(ctx context.Context, s Spec) (*brokerclient.Client, type
 	}
 	deadline := time.NewTimer(m.cfg.ReadyTimeout)
 	defer deadline.Stop()
+	// replica-safe: polls one pod until ready; the cap is counted from the cluster under an advisory lock and the idle clock is a pod annotation (IMM-3460)
 	tick := time.NewTicker(m.cfg.Poll)
 	defer tick.Stop()
 	var last *corev1.Pod
@@ -491,6 +492,7 @@ func (m *Manager) release(ctx context.Context, project string, claims []string) 
 	}
 	deadline := time.NewTimer(m.cfg.ReleaseWait)
 	defer deadline.Stop()
+	// replica-safe: waits for named pods to be gone, read from the cluster, whichever replica started them (IMM-3460)
 	tick := time.NewTicker(m.cfg.Poll)
 	defer tick.Stop()
 	for len(gone) > 0 {
@@ -587,6 +589,7 @@ func (m *Manager) Sweep(ctx context.Context) ([]string, error) {
 // leader waits in Lead and reaps nothing.
 func (m *Manager) Run(ctx context.Context, warn func(error)) {
 	loop := func(ctx context.Context) error {
+		// leader: the volume broker reap (m.cfg.Lead, db.RunAsLeader; IMM-3460)
 		t := time.NewTicker(m.cfg.SweepEvery)
 		defer t.Stop()
 		for {

@@ -513,6 +513,10 @@ func (w *wiring) buildStores(d *deps, cd app.Deps, cfg settings.Config, box *sec
 		return fmt.Errorf("attachments: %w", err)
 	}
 	d.sessionAPI = server.NewSessionAPI(pool, d.planner, log).WithPermissionTimeout(cfg.PermissionTimeout).WithChildRetention(cfg.SessionsChildRetention).WithStartDeadline(cfg.KubeStartDeadline).WithAttachmentPolicy(attachments).WithActivityAccess(server.ActivityAccess{Authorizer: authz, Roles: authz}).WithProjectFiles(fileReaderOf(folders, log), server.ProjectFileAccess{Authorizer: authz, Roles: authz})
+	// One LISTEN connection for the process, shared by the policy sync and the listing broker (IMM-3449).
+	d.listener = db.NewListener(pool, db.ListenerOptions{})
+	e.AttachPolicy(d.listener)
+	d.publishListings = d.sessionAPI.AttachListings(d.listener)
 	d.projects.WithListingWake(d.sessionAPI.WakeListings)
 	d.organizations.WithListingWake(d.sessionAPI.WakeListings)
 	d.projectTokens = server.NewProjectTokenAPI(pool, log).WithAuthorizer(authz)
@@ -623,6 +627,7 @@ func (w *wiring) buildStores(d *deps, cd app.Deps, cfg settings.Config, box *sec
 	d.integrationEvents = server.NewIntegrationEventsAPI(integrationKinds, q, nil, log)
 	// The notification retention rules (IMM-3440) wake the listing streams of
 	// the people whose rows they delete.
+	d.replicas = server.NewReplicaRegistry(q, server.ReplicaIdentityFromEnv(), log)
 	d.notificationRetention = server.NewNotificationRetention(q, d.sessionAPI.NotifyListingUsers, server.NotificationRetentionConfig{
 		Closed: cfg.NotificationClosedRetention, Read: cfg.NotificationReadRetention, Created: cfg.NotificationCreatedRetention,
 		RowCap: cfg.NotificationRowCap,
