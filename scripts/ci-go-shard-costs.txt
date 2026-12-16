@@ -1,7 +1,8 @@
 # Per-test cost, in seconds, for scripts/ci-go-shard.sh (IMM-2543).
 #
 # Format: <package> <test name> <seconds>. The package is the directory the
-# CI step passes (db, server), without the leading ./.
+# CI step passes (db, server), without the leading ./; the root package is
+# `root` (IMM-3474).
 #
 # The shard script splits a package's tests across its shards by cost,
 # heaviest first, each to the lightest shard so far. A test that is not listed
@@ -339,3 +340,63 @@ server TestOrganizationListIsFiltered 0.3
 server TestProcessNextMovesTheSlotWaitUp 0.3
 server TestStreamBoundsAnAuthStoreOutage 0.3
 server TestZipStreamsWithoutBuffering 0.3
+# root package (IMM-3474): one local `go test . -json -count=1` run (4 CPUs, 225 tests, 187s wall,
+# 152s summed); the tests are t.Parallel, so these are a weight like the others.
+root TestScrubbedValuesDoNotReappear 50.0
+root TestCIChangesCoversTestReads 25.3
+root TestCIUnchangedPassRecord 10.0
+root TestGoTestStepsSplitThePackages 7.5
+root TestLANServicesChartRefuses 4.0
+root TestCIGoShardScript 2.7
+root TestWaitArgoSyncAutoSyncRefusesRevision 2.3
+root TestHuddleChartOptionsAndRequired 1.9
+root TestSessionShellNetpolIsAdmittedOnlyWithTheFlag 1.9
+root TestWaitArgoSyncTimeout 1.7
+root TestPublishChartsPush 1.7
+root TestHuddleChartExternalAlternatives 1.4
+root TestSessionShellPolicyRefusesMutants 1.4
+root TestSessionShellPolicyAdmitsTheShellPod 1.4
+root TestVolumeBrokerPolicyAdmitsTheManagersPod 1.3
+root TestEgressProxyChartHarnessPolicyModes 1.3
+root TestPlatformCapAppliesToSessionsAndNotToFiles 1.3
+root TestAgentsPolicyAdmitsASessionOnASubscription 1.3
+root TestPlatformChartPoliciesCompileAgainstAPIServer 1.2
+root TestVolumeClaimsAdmission 1.2
+root TestVolumeBrokerPolicyRefusesMutants 1.2
+root TestAgentsPolicyAdmitsTheLoginPod 1.2
+root TestPodMountsOnlyItsOwnProjectVolumes 1.2
+root TestAgentsPolicyAuthClaims 1.2
+root TestSessionShellObjectsAreRenderedOnlyWithTheFlag 1.1
+root TestWaitArgoSyncAPIErrorsNeverLeakToken 1.0
+root TestRepoWorkspaceClaimAdmission 1.0
+root TestEgressProxyChartWiresTheAPI 1.0
+root TestAgentsPolicyRefusesNetworkPolicyMutants 1.0
+root TestWaitArgoSyncRevisionMismatchThenMatch 1.0
+root TestProdAgentsPolicyAdmitsTheProdDriversObjects 1.0
+root TestPodMountsOnlyItsOwnRepoWorkspace 1.0
+root TestPublishChartsDryRun 0.9
+root TestServiceAccountPolicyRefusesMutants 0.9
+root TestAdmittedStorageClassesAcceptAStringAndRefuseAWrongType 0.8
+root TestAgentsPolicyRefusesPodMutants 0.8
+root TestEgressProxyChartSwitches 0.7
+root TestWaitArgoSyncSuccess 0.6
+root TestOnlyRawPathTestsOpenTheRawManifests 0.6
+root TestWaitArgoSyncFailures 0.6
+root TestVolumeBrokerObjectsAreRenderedOnlyWithTheFlag 0.5
+root TestHuddleChartLints 0.5
+root TestPlatformKeepAnnotationOnlyOnNamespacesAndVolume 0.5
+root TestVolumeBrokerPodsNeedASingleAPIReplica 0.5
+root TestWaitArgoSyncPlatformFailureStopsBeforeApp 0.5
+root TestPlatformChartRendersVersionConfigMap 0.4
+root TestPlatformAdmissionPoliciesApplyBeforeRBAC 0.4
+root TestDevAPIRunsTheKubernetesDriverAndHub 0.4
+root TestPlatformChartLints 0.4
+root TestCIUnchangedScript 0.4
+root TestBumpProdPinsWritesExactPins 0.4
+root TestHuddleChartPinsAdoptedNames 0.4
+root TestSessionShellNeedsASingleAPIReplica 0.4
+root TestSessionShellReachesTheAPIServer 0.4
+root TestPlatformRendersNoDeployer 0.4
+root TestSessionShellInventory 0.4
+root TestPlatformObjectsCarryTheVersionLabel 0.3
+root TestAgentsPolicyInjectedHarness 0.3
