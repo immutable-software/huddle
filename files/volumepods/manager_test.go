@@ -170,6 +170,7 @@ func TestSweepReapsIdlePodsOnly(t *testing.T) {
 	if err := f.m.Ensure(ctx, spec("busy")); err != nil { // used again
 		t.Fatal(err)
 	}
+	waitStamp(t, f, "fvol-"+proj+"-busy", f.clk.now()) // the use is written to the pod
 	f.clk.add(2 * time.Minute)
 	reaped, err := f.m.Sweep(ctx)
 	if err != nil || len(reaped) != 1 || reaped[0] != "fvol-"+proj+"-idle" {

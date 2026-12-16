@@ -59,7 +59,9 @@ func checkAgentsRole(t *testing.T, e deployEnv) {
 		t.Fatalf("kinds = %v, want %v", kinds, want)
 	}
 	want := []rbacRule{
-		{APIGroups: []string{""}, Resources: []string{"pods"}, Verbs: []string{"create", "get", "list", "delete"}},
+		// patch: the per-volume broker manager writes its huddle-go/last-used
+		// annotation on broker pods (IMM-3460).
+		{APIGroups: []string{""}, Resources: []string{"pods"}, Verbs: []string{"create", "get", "list", "patch", "delete"}},
 		{APIGroups: []string{""}, Resources: []string{"secrets"}, Verbs: []string{"create", "delete"}},
 		{APIGroups: []string{"networking.k8s.io"}, Resources: []string{"networkpolicies"}, Verbs: []string{"create", "get", "update", "delete"}},
 		{APIGroups: []string{""}, Resources: []string{"persistentvolumeclaims"}, Verbs: []string{"create", "get", "list", "delete"}},

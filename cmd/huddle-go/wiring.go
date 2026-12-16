@@ -861,7 +861,7 @@ func (w *wiring) buildStores(d *deps, cd app.Deps, cfg settings.Config, box *sec
 	// Volumes that are not on the shared export get their own broker pod
 	// (IMM-3320) when the setting is on.
 	var fileClient server.ProjectFolders
-	d.volumePods, fileClient = newVolumePods(cfg, folders, log)
+	d.volumePods, fileClient = newVolumePods(cfg, pool, folders, log)
 	d.projectFiles, d.filesWrite = filesAPIs(fileClient, log)
 	// Session shell pods (IMM-3405), behind sessionShell.enabled. The route
 	// that opens them supplies the plan: the session API's shell launch plan.

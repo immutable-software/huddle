@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
@@ -45,8 +46,17 @@ type Config struct {
 	TTL, SweepEvery, ReadyTimeout, Poll time.Duration
 	// ReleaseWait bounds how long a release waits for deleted pods to be gone.
 	ReleaseWait time.Duration
-	// MaxPods caps live broker pods; a request for one more is ErrBusy.
+	// MaxPods caps live broker pods; a request for one more is ErrBusy. The
+	// count is read from the cluster's pod list.
 	MaxPods int
+
+	// Lock runs fn while it holds the cluster-wide lock that makes the pod
+	// cap exact (a Postgres advisory lock). Nil runs fn at once: one process.
+	Lock func(ctx context.Context, fn func(ctx context.Context) error) error
+	// Lead runs fn while this process is the leader that reaps idle pods
+	// (db.RunAsLeader). It blocks until ctx ends. Nil runs fn at once: one
+	// process.
+	Lead func(ctx context.Context, fn func(ctx context.Context) error) error
 
 	// Now and NewClient are for tests.
 	Now       func() time.Time
@@ -57,8 +67,10 @@ type entry struct {
 	done   chan struct{} // closed when the start finished
 	client *brokerclient.Client
 	err    error
-	last   time.Time
-	pod    string
+	// last is when this process last used the pod; stamped is when it last
+	// wrote that to the pod's last-used annotation.
+	last, stamped time.Time
+	pod           string
 	// uid is the UID of the pod the client talks to: a delete is held to it,
 	// so a newer pod of the same name is never removed by mistake.
 	uid types.UID
@@ -72,8 +84,11 @@ type Manager struct {
 
 	mu      sync.Mutex
 	entries map[string]*entry
-	// seen is when the sweep first saw a pod this process did not start.
+	// seen is when the sweep first saw a pod that carries no last-used
+	// annotation (one an older version made).
 	seen map[string]time.Time
+	// sweeps counts sweeps this process ran (tests).
+	sweeps atomic.Int64
 }
 
 // New returns a manager. Namespace, Image and a Token of any length are
@@ -125,8 +140,10 @@ func (m *Manager) Ensure(ctx context.Context, s Spec) error {
 	if e != nil {
 		select {
 		case <-e.done:
-			if e.err == nil {
-				e.last = m.cfg.Now()
+			// An entry idle longer than the TTL may name a pod another
+			// replica's leader has reaped: it is read from the cluster again.
+			if e.err == nil && m.cfg.Now().Sub(e.last) <= m.cfg.TTL {
+				m.useLocked(key, e)
 				m.mu.Unlock()
 				return nil
 			}
@@ -136,10 +153,6 @@ func (m *Manager) Ensure(ctx context.Context, s Spec) error {
 		}
 	}
 	if e == nil {
-		if len(m.entries) >= m.cfg.MaxPods {
-			m.mu.Unlock()
-			return &Error{ErrBusy, "try again when another volume's browsing has gone idle"}
-		}
 		e = &entry{done: make(chan struct{}), last: m.cfg.Now(), pod: s.PodName()}
 		m.entries[key] = e
 		go m.start(context.WithoutCancel(ctx), key, e, s)
@@ -151,6 +164,27 @@ func (m *Manager) Ensure(ctx context.Context, s Spec) error {
 	case <-ctx.Done():
 		return ctx.Err()
 	}
+}
+
+// useLocked marks an entry used and, at most every TTL/10, writes the time to
+// the pod's annotation so the leader on any replica sees it. m.mu is held. A
+// failed write is ignored: the pod is then reaped a little early at worst,
+// and the next use retries.
+func (m *Manager) useLocked(key string, e *entry) {
+	now := m.cfg.Now()
+	e.last = now
+	if now.Sub(e.stamped) < m.cfg.TTL/10 {
+		return
+	}
+	e.stamped = now
+	name := e.pod
+	go m.stamp(name, now)
+}
+
+func (m *Manager) stamp(name string, at time.Time) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_, _ = m.pods().Patch(ctx, name, types.MergePatchType, []byte(`{"metadata":{"annotations":{"`+LastUsedAnnotation+`":"`+at.UTC().Format(time.RFC3339)+`"}}}`), metav1.PatchOptions{})
 }
 
 // start runs once per entry.
@@ -166,6 +200,7 @@ func (m *Manager) start(ctx context.Context, key string, e *entry, s Spec) {
 		e.client = c
 		e.uid = uid
 		e.last = m.cfg.Now()
+		e.stamped = e.last // the pod was made or adopted with a fresh stamp
 		delete(m.seen, e.pod)
 	}
 	m.mu.Unlock()
@@ -177,6 +212,7 @@ func (m *Manager) pods() interface {
 	Get(context.Context, string, metav1.GetOptions) (*corev1.Pod, error)
 	Delete(context.Context, string, metav1.DeleteOptions) error
 	List(context.Context, metav1.ListOptions) (*corev1.PodList, error)
+	Patch(context.Context, string, types.PatchType, []byte, metav1.PatchOptions, ...string) (*corev1.Pod, error)
 } {
 	return m.kube.CoreV1().Pods(m.cfg.Namespace)
 }
@@ -199,7 +235,11 @@ func (m *Manager) bring(ctx context.Context, s Spec) (*brokerclient.Client, type
 		return nil, "", err
 	}
 	want := m.pod(s, node)
-	_, err = m.pods().Create(ctx, want, metav1.CreateOptions{})
+	err = m.create(ctx, want)
+	var busy *Error
+	if errors.As(err, &busy) {
+		return nil, "", busy
+	}
 	switch {
 	case err == nil:
 	case apierrors.IsAlreadyExists(err):
@@ -222,7 +262,7 @@ func (m *Manager) bring(ctx context.Context, s Spec) (*brokerclient.Client, type
 	}
 	deadline := time.NewTimer(m.cfg.ReadyTimeout)
 	defer deadline.Stop()
-	// replica-unsafe: IMM-3460 the pod cap and idle clock are per process, so another replica can reap a broker pod
+	// replica-safe: polls one pod until ready; the cap is counted from the cluster under an advisory lock and the idle clock is a pod annotation (IMM-3460)
 	tick := time.NewTicker(m.cfg.Poll)
 	defer tick.Stop()
 	var last *corev1.Pod
@@ -253,6 +293,39 @@ func (m *Manager) bring(ctx context.Context, s Spec) (*brokerclient.Client, type
 			return nil, "", ctx.Err()
 		}
 	}
+}
+
+// create makes the pod under the cluster-wide lock, after counting the live
+// broker pods in the cluster against the cap. A pod that already exists is
+// AlreadyExists (the create is idempotent, and another replica's pod is
+// adopted by the caller) and takes no cap.
+func (m *Manager) create(ctx context.Context, want *corev1.Pod) error {
+	run := func(ctx context.Context) error {
+		l, err := m.pods().List(ctx, metav1.ListOptions{LabelSelector: Selector})
+		if err != nil {
+			return err
+		}
+		live := 0
+		for i := range l.Items {
+			p := &l.Items[i]
+			if p.Name == want.Name {
+				live = -1 << 30 // adopted below, not counted
+				break
+			}
+			if p.DeletionTimestamp == nil {
+				live++
+			}
+		}
+		if live >= m.cfg.MaxPods {
+			return &Error{ErrBusy, "try again when another volume's browsing has gone idle"}
+		}
+		_, err = m.pods().Create(ctx, want, metav1.CreateOptions{})
+		return err
+	}
+	if m.cfg.Lock == nil {
+		return run(ctx)
+	}
+	return m.cfg.Lock(ctx, run)
 }
 
 // differs is true when the existing pod would serve the volume differently
@@ -325,7 +398,7 @@ func (m *Manager) ClientFor(key string) (*brokerclient.Client, error) {
 		select {
 		case <-e.done:
 			if e.err == nil {
-				e.last = m.cfg.Now()
+				m.useLocked(key, e)
 				return e.client, nil
 			}
 		default:
@@ -338,7 +411,7 @@ func (m *Manager) ClientFor(key string) (*brokerclient.Client, error) {
 func (m *Manager) Touch(key string) {
 	m.mu.Lock()
 	if e := m.entries[key]; e != nil {
-		e.last = m.cfg.Now()
+		m.useLocked(key, e)
 	}
 	m.mu.Unlock()
 }
@@ -419,7 +492,7 @@ func (m *Manager) release(ctx context.Context, project string, claims []string) 
 	}
 	deadline := time.NewTimer(m.cfg.ReleaseWait)
 	defer deadline.Stop()
-	// replica-unsafe: IMM-3460 release waits on pods this process started; other replicas do not see its clock or cap
+	// replica-safe: waits for named pods to be gone, read from the cluster, whichever replica started them (IMM-3460)
 	tick := time.NewTicker(m.cfg.Poll)
 	defer tick.Stop()
 	for len(gone) > 0 {
@@ -459,10 +532,12 @@ func holds(p *corev1.Pod, claims []string) bool {
 	return false
 }
 
-// Sweep deletes broker pods idle longer than the TTL. A pod this process did
-// not start is adopted: its idle time counts from when it was first seen.
-// It returns the pods it deleted.
+// Sweep deletes broker pods idle longer than the TTL, read from each pod's
+// last-used annotation (every replica writes it). A pod with no annotation
+// (one an older version made) counts from when this sweep first saw it. It
+// returns the pods it deleted. Only the leader sweeps: see Run.
 func (m *Manager) Sweep(ctx context.Context) ([]string, error) {
+	m.sweeps.Add(1)
 	l, err := m.pods().List(ctx, metav1.ListOptions{LabelSelector: Selector})
 	if err != nil {
 		return nil, fmt.Errorf("list volume brokers: %w", err)
@@ -473,37 +548,28 @@ func (m *Manager) Sweep(ctx context.Context) ([]string, error) {
 	for i := range l.Items {
 		p := &l.Items[i]
 		live[p.Name] = true
-		key, ok := keyOf(p)
-		m.mu.Lock()
-		e := m.entries[key]
-		var idle time.Duration
-		starting := false
-		switch {
-		case ok && e != nil:
-			select {
-			case <-e.done:
-				idle = now.Sub(e.last)
-			default:
-				starting = true
-			}
-		default:
+		var last time.Time
+		if t, perr := time.Parse(time.RFC3339, p.Annotations[LastUsedAnnotation]); perr == nil {
+			last = t
+		} else {
+			m.mu.Lock()
 			first, known := m.seen[p.Name]
 			if !known {
 				m.seen[p.Name] = now
 				first = now
 			}
-			idle = now.Sub(first)
+			m.mu.Unlock()
+			last = first
 		}
-		m.mu.Unlock()
-		if starting || idle <= m.cfg.TTL {
+		if now.Sub(last) <= m.cfg.TTL {
 			continue
 		}
 		if err := m.del(ctx, p.Name, p.UID); err != nil && !apierrors.IsNotFound(err) {
 			continue
 		}
 		m.mu.Lock()
-		if e != nil && m.entries[key] == e {
-			delete(m.entries, key)
+		if k, ok := keyOf(p); ok {
+			delete(m.entries, k)
 		}
 		delete(m.seen, p.Name)
 		m.mu.Unlock()
@@ -519,19 +585,35 @@ func (m *Manager) Sweep(ctx context.Context) ([]string, error) {
 	return reaped, nil
 }
 
-// Run sweeps until ctx ends.
+// Run sweeps until ctx ends, on the leader only: a replica that is not the
+// leader waits in Lead and reaps nothing.
 func (m *Manager) Run(ctx context.Context, warn func(error)) {
-	// replica-unsafe: IMM-3460 the sweep reaps by this process's idle clock, so it can reap a pod another replica just used
-	t := time.NewTicker(m.cfg.SweepEvery)
-	defer t.Stop()
-	for {
+	loop := func(ctx context.Context) error {
+		// leader: the volume broker reap (m.cfg.Lead, db.RunAsLeader; IMM-3460)
+		t := time.NewTicker(m.cfg.SweepEvery)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return nil
+			case <-t.C:
+				if _, err := m.Sweep(ctx); err != nil && warn != nil {
+					warn(err)
+				}
+			}
+		}
+	}
+	if m.cfg.Lead == nil {
+		_ = loop(ctx)
+		return
+	}
+	for ctx.Err() == nil {
+		if err := m.cfg.Lead(ctx, loop); err != nil && warn != nil {
+			warn(err)
+		}
 		select {
 		case <-ctx.Done():
-			return
-		case <-t.C:
-			if _, err := m.Sweep(ctx); err != nil && warn != nil {
-				warn(err)
-			}
+		case <-time.After(m.cfg.SweepEvery):
 		}
 	}
 }
