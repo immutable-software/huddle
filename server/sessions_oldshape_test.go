@@ -20,6 +20,9 @@ import (
 var (
 	goldenUUID = regexp.MustCompile(`[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}`)
 	goldenTime = regexp.MustCompile(`\d{4}-\d\d-\d\dT[0-9:.]+(Z|[+-]\d\d:\d\d)`)
+	// last_message is the first prompt once the run has stored it, which a run
+	// still starting may or may not have done when a response is read.
+	goldenLast = regexp.MustCompile(`,"last_message":"(?:[^"\\]|\\.)*"|"last_message":"(?:[^"\\]|\\.)*",`)
 	goldenMS   = regexp.MustCompile(`("(?:wall_time_ms|total_time_ms|events|last_seq|elapsed_ms|duration_ms)":)\d+`)
 )
 
@@ -29,6 +32,7 @@ func scrubGolden(s string) string {
 	// starting depends on whether the fake harness has said Hello yet
 	// (IMM-2722), as the event counts do on how far the run has got.
 	s = strings.ReplaceAll(s, `"starting":true,`, "")
+	s = goldenLast.ReplaceAllString(s, "")
 	return goldenMS.ReplaceAllString(s, "${1}0")
 }
 
