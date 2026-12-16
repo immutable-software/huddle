@@ -205,9 +205,12 @@ type sessionQueries interface {
 
 // SessionAPI serves project sessions.
 type SessionAPI struct {
-	q      sessionQueries
-	runner *sessionRunner
-	log    *zap.Logger
+	// runPush sends this API's changes to the other replicas (runpush.go); nil
+	// on a single process.
+	runPush *runPushFanout
+	q       sessionQueries
+	runner  *sessionRunner
+	log     *zap.Logger
 	// linearIssues and linearOrg show the Linear state of a linked issue
 	// (WithLinearIssues, IMM-3371); nil shows the key alone.
 	linearIssues LinearIssueLookup
