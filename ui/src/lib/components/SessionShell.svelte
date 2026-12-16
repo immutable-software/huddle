@@ -4,6 +4,9 @@
 	// terminal and a one-line status. The libraries load on this tab only.
 	import { onDestroy, onMount } from 'svelte';
 	import { ShellClient, shellPath, shellSocketURL, type ShellStatus } from '$lib/shell/client';
+	import { StickyKeys, copyTo, pasteFrom } from '$lib/shell/keys';
+	import { watchViewport } from '$lib/shell/viewport';
+	import ShellKeyBar from './ShellKeyBar.svelte';
 
 	let { projectID, sessionID }: { projectID: string; sessionID: string } = $props();
 
@@ -12,6 +15,16 @@
 	let renderer = $state('');
 	let client: ShellClient | null = null;
 	let dispose: (() => void) | null = null;
+	let root: HTMLDivElement | undefined = $state();
+	let panelHeight: number | null = $state(null);
+	let ctrl = $state(false);
+	let alt = $state(false);
+	const sticky = new StickyKeys(() => {
+		ctrl = sticky.ctrl;
+		alt = sticky.alt;
+	});
+	let doCopy = () => {};
+	let doPaste = () => {};
 	let gone = false;
 
 	const reasons: Record<string, string> = {
@@ -95,7 +108,17 @@
 			onStatus: (s) => (status = s)
 		});
 		client = c;
-		const sub = term.onData((d) => c.input(d));
+		const sub = term.onData((d) => c.input(sticky.data(d)));
+		doCopy = () => void copyTo(term.getSelection(), (t) => navigator.clipboard.writeText(t));
+		doPaste = () => void pasteFrom(() => navigator.clipboard.readText(), (t) => term.paste(t));
+		term.attachCustomKeyEventHandler((e) => {
+			if (e.type === 'keydown' && e.ctrlKey && e.shiftKey && (e.code === 'KeyC' || e.code === 'KeyV')) {
+				if (e.code === 'KeyC') doCopy();
+				else doPaste();
+				return false;
+			}
+			return true;
+		});
 		const sizeSub = term.onResize(({ cols, rows }) => c.resize(cols, rows));
 		const refit = () => {
 			try {
@@ -107,11 +130,21 @@
 		const ro = new ResizeObserver(refit);
 		ro.observe(el);
 		refit();
+		const vv = window.visualViewport;
+		const stopViewport = vv
+			? watchViewport(
+					vv,
+					() => ({ top: root?.getBoundingClientRect().top ?? 0, layoutHeight: window.innerHeight }),
+					(h) => (panelHeight = h),
+					() => requestAnimationFrame(refit)
+				)
+			: () => {};
 		c.resize(term.cols, term.rows);
 		c.connect();
 		term.focus();
 		dispose = () => {
 			ro.disconnect();
+			stopViewport();
 			sub.dispose();
 			sizeSub.dispose();
 			c.close();
@@ -126,8 +159,9 @@
 	});
 </script>
 
-<div class="shell" data-testid="session-shell">
+<div class="shell" data-testid="session-shell" bind:this={root} style:height={panelHeight === null ? null : `${panelHeight}px`}>
 	<div class="term" bind:this={host} data-testid="shell-terminal" data-renderer={renderer}></div>
+	<ShellKeyBar {sticky} {ctrl} {alt} onsend={(d) => client?.input(d)} oncopy={() => doCopy()} onpaste={() => doPaste()} />
 	<div class="status" role="status" data-testid="shell-status" data-state={status.state}>
 		<span class="label">{label}</span>
 		{#if status.state === 'closed'}
