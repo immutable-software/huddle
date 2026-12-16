@@ -527,11 +527,14 @@ func TestMCPLoopbackStoreFailureIsNotAConnection(t *testing.T) {
 		t.Fatalf("a failed store = %d: %s connected=%v", rec.Code, rec.Body, r.connected())
 	}
 	q := mustQuery(t, pasted)
+	// The bare "33418" is not checked: the log's epoch timestamps and ids are
+	// digits and can hold it by chance. The address the person pasted is what
+	// must not appear.
 	logs := r.logs.String()
 	if !strings.Contains(logs, "MCP loopback sign-in failed") {
 		t.Fatalf("the failure was not logged: %s", logs)
 	}
-	if strings.Contains(logs, q.Get("code")) || strings.Contains(logs, q.Get("state")) || strings.Contains(logs, "33418") {
+	if strings.Contains(logs, q.Get("code")) || strings.Contains(logs, q.Get("state")) || strings.Contains(logs, MCPLoopbackRedirectURI) || strings.Contains(logs, "127.0.0.1:33418") {
 		t.Fatal("the failure log carries the pasted address")
 	}
 }

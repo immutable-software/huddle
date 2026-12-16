@@ -74,6 +74,12 @@ func (b Backfills) WithLock(ctx context.Context, fn func(context.Context) error)
 	if raw == nil {
 		return false, nil
 	}
-	defer func() { _ = raw.Close(context.WithoutCancel(ctx)) }()
+	defer func() {
+		// Unlock with a round trip before closing: Close only sends Terminate,
+		// and the server may not have dropped the session's lock by the time
+		// the next caller tries it (a rerun then saw "another pod holds it").
+		_, _ = raw.Exec(context.WithoutCancel(ctx), `SELECT pg_advisory_unlock($1)`, backfillLockKey)
+		_ = raw.Close(context.WithoutCancel(ctx))
+	}()
 	return true, fn(ctx)
 }
