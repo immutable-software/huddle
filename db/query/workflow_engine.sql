@@ -176,12 +176,18 @@ SELECT id FROM tree WHERE status IN ('pending', 'running', 'waiting', 'cancelled
 -- session_profiles row in one statement (as CreateChildSession does), so a
 -- resume reapplies the profile as resolved and never runs wider. No parent.
 WITH created AS (
-    INSERT INTO sessions (id, project_id, created_by, title, harness_kind, provider_id, provider_name, model, status, single_reply, unattended, image_id, image_reference, subscription_id)
-    VALUES (sqlc.arg(id), sqlc.arg(project_id), sqlc.arg(created_by), sqlc.arg(title), sqlc.arg(harness_kind), sqlc.narg(provider_id), sqlc.arg(provider_name), sqlc.arg(model), sqlc.arg(status), sqlc.arg(single_reply), sqlc.arg(unattended), sqlc.narg(image_id), sqlc.arg(image_reference), sqlc.narg(subscription_id))
-    RETURNING id, project_id, created_by, title, harness_kind, provider_id, provider_name, model, status, summary, created_at, updated_at, generation, single_reply, unattended, idempotency_key, request_hash, image_id, image_reference, parent_session_id, parent_tool_call_id, depth, subscription_id
+    INSERT INTO sessions (id, project_id, created_by, title, harness_kind, provider_id, provider_name, model, status, single_reply, unattended, image_id, image_reference, subscription_id, owner_boot_id)
+    VALUES (sqlc.arg(id), sqlc.arg(project_id), sqlc.arg(created_by), sqlc.arg(title), sqlc.arg(harness_kind), sqlc.narg(provider_id), sqlc.arg(provider_name), sqlc.arg(model), sqlc.arg(status), sqlc.arg(single_reply), sqlc.arg(unattended), sqlc.narg(image_id), sqlc.arg(image_reference), sqlc.narg(subscription_id), sqlc.narg(owner_boot_id))
+    RETURNING id, project_id, created_by, title, harness_kind, provider_id, provider_name, model, status, summary, created_at, updated_at, generation, single_reply, unattended, idempotency_key, request_hash, image_id, image_reference, parent_session_id, parent_tool_call_id, depth, subscription_id, owner_boot_id
 ), prof AS (
     INSERT INTO session_profiles (session_id, profile, tier, allowed_tools, system_prompt)
     SELECT created.id, sqlc.arg(profile)::text, sqlc.arg(profile_tier)::text, sqlc.narg(profile_allowed_tools)::text[], sqlc.arg(profile_system_prompt)::text
     FROM created
 )
-SELECT id, project_id, created_by, title, harness_kind, provider_id, provider_name, model, status, summary, created_at, updated_at, generation, single_reply, unattended, idempotency_key, request_hash, image_id, image_reference, parent_session_id, parent_tool_call_id, depth, subscription_id FROM created;
+SELECT id, project_id, created_by, title, harness_kind, provider_id, provider_name, model, status, summary, created_at, updated_at, generation, single_reply, unattended, idempotency_key, request_hash, image_id, image_reference, parent_session_id, parent_tool_call_id, depth, subscription_id, owner_boot_id FROM created;
+
+-- name: SetWorkflowRunOwner :execrows
+-- Stamps the replica whose engine works an open run (IMM-3450), at the claim:
+-- the engine picking it up at boot or at a start. 0 rows: the run is final.
+UPDATE workflow_runs SET owner_boot_id = sqlc.arg(owner_boot_id)
+WHERE id = sqlc.arg(id) AND status IN ('pending', 'running', 'waiting');

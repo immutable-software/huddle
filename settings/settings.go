@@ -418,6 +418,19 @@ const (
 	DefaultNotificationRowCap           = 200
 )
 
+// HubAdvertiseAddr is the host:port harnesses dial this replica's hub at.
+// listenPort is the port the hub really listens on. With the kubernetes driver
+// the chart sets it to the pod's own IP (downward API POD_IP, IMM-3454), so a
+// harness always reaches the replica that launched it; empty, which only the
+// local driver accepts and which has no pod IP, is 127.0.0.1 on listenPort.
+// The replica registry records this value.
+func HubAdvertiseAddr(cfg Config, listenPort int) string {
+	if cfg.HubAdvertiseAddr != "" {
+		return cfg.HubAdvertiseAddr
+	}
+	return net.JoinHostPort("127.0.0.1", strconv.Itoa(listenPort))
+}
+
 // DefaultHubListenAddr is HubListenAddrKey's default.
 const DefaultHubListenAddr = ":9090"
 

@@ -103,7 +103,7 @@ Sizes for one Sonnet or Haiku agent. Haiku suits P15, P16 and P18; the rest are 
 
 | # | issue | size | files |
 |---|---|---|---|
-| P1 | Replica registry: `api_replicas` table, boot id, 10 second heartbeat, dead after 30 seconds, delete on clean stop; `owner_boot_id` on `sessions` and `workflow_runs`, stamped at claim | 3 | `db/migrations/`, `db/query/`, `server/replica.go` (new), `cmd/huddle-go/hub.go`, `cmd/huddle-go/wiring.go`, tests |
+| P1 | Replica registry: `api_replicas` table, boot id, 10 second heartbeat, dead after 30 seconds, delete on clean stop; `owner_boot_id` on `sessions` and `workflow_runs`, stamped at claim | 3 (built, IMM-3450: `server.BootID()`, `ReplicaRegistry.Alive` and `Live`, migration 000145) | `db/migrations/`, `db/query/`, `server/replica.go` (new), `cmd/huddle-go/hub.go`, `cmd/huddle-go/wiring.go`, tests |
 | P2 | Shared LISTEN helper from `db/rbac_sync.go`: one connection, channel registry, coalescing, reconnect with doubling delay, a resync callback; casbin sync moved onto it unchanged | 3 | `db/notify.go` (new), `db/rbac_sync.go`, `db/notify_test.go`, `db/rbac_sync_test.go` |
 | IMM-3449 | Listing broker over LISTEN/NOTIFY, contentless payloads, full wake after reconnect, two brokers on one database in tests | 3 (unsized in Linear; this audit proposes 3) | `server/listingbroker.go`, `server/listingstream.go`, `server/sessionrun.go`, `server/listingbroker_test.go` |
 | P3 | Event brokers and the blocked set over the helper: `session_events`, `project_files`, `blocked_changed`; poll stays as backstop | 2 | `server/sessionstream.go`, `server/projectfiles_read.go`, `server/blocked.go`, tests |

@@ -116,11 +116,11 @@ func pipelineStepNamed(t *testing.T, name string) pipelineStep {
 	return pipelineStep{}
 }
 
-// TestCloneKeepsHistoryForManual pins IMM-2827's clone: deploy-prod checks
-// out the recorded commit, an ancestor of the manual run's commit, so the
-// manual clone must not be partial (plugin-git turns partial into depth 1).
-// The push clone stays Woodpecker's default: the same
-// trusted image with only `depth: 0`. Exactly one clone runs per event.
+// TestCloneKeepsHistoryForManual pins the clone (IMM-3472): the trusted
+// plugin-git, shallow at depth 50 and never `partial` (plugin-git turns that
+// into depth 1 with no trees), as plugin settings only; ci-unchanged.sh deepens
+// it on demand. The same settings for push and manual, and exactly one clone
+// runs per event.
 func TestCloneKeepsHistoryForManual(t *testing.T) {
 	t.Parallel()
 	data, err := os.ReadFile(".woodpecker.yml")
@@ -139,7 +139,7 @@ func TestCloneKeepsHistoryForManual(t *testing.T) {
 	if err := yaml.Unmarshal(data, &doc); err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]map[string]any{"push": {"depth": 0}, "manual": {"depth": 0}}
+	want := map[string]map[string]any{"push": {"depth": 50}, "manual": {"depth": 50}}
 	seen := map[string]int{}
 	for _, c := range doc.Clone {
 		if c.Image != "docker.io/woodpeckerci/plugin-git:2.12.1" || len(c.Commands) != 0 {

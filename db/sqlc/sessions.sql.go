@@ -119,14 +119,14 @@ WITH up AS (
       AND s.status IN ('idle', 'interrupted', 'stopped')
       AND s.image_id IS NOT DISTINCT FROM $5::uuid
       AND s.image_reference = $6
-    RETURNING s.id, project_id, created_by, title, harness_kind, provider_id, provider_name, model, status, summary, created_at, updated_at, generation, single_reply, unattended, idempotency_key, request_hash, image_id, image_reference, parent_session_id, parent_tool_call_id, depth, subscription_id
+    RETURNING s.id, project_id, created_by, title, harness_kind, provider_id, provider_name, model, status, summary, created_at, updated_at, generation, single_reply, unattended, idempotency_key, request_hash, image_id, image_reference, parent_session_id, parent_tool_call_id, depth, subscription_id, owner_boot_id
 ), audit AS (
     INSERT INTO project_audit_events (id, project_id, actor, kind, action, subject)
     SELECT $7::uuid, up.project_id, $8::text, 'session_image', 'set',
            left('session ' || up.id::text || ': ' || $9::text || ' to ' || $10::text, 200)
     FROM up
 )
-SELECT up.id, up.project_id, up.created_by, up.title, up.harness_kind, up.provider_id, up.provider_name, up.model, up.status, up.summary, up.created_at, up.updated_at, up.generation, up.single_reply, up.unattended, up.idempotency_key, up.request_hash, up.image_id, up.image_reference, up.parent_session_id, up.parent_tool_call_id, up.depth, up.subscription_id FROM up
+SELECT up.id, up.project_id, up.created_by, up.title, up.harness_kind, up.provider_id, up.provider_name, up.model, up.status, up.summary, up.created_at, up.updated_at, up.generation, up.single_reply, up.unattended, up.idempotency_key, up.request_hash, up.image_id, up.image_reference, up.parent_session_id, up.parent_tool_call_id, up.depth, up.subscription_id, up.owner_boot_id FROM up
 `
 
 type ChangeSessionImageParams struct {
@@ -166,6 +166,7 @@ type ChangeSessionImageRow struct {
 	ParentToolCallID pgtype.Text
 	Depth            int16
 	SubscriptionID   pgtype.UUID
+	OwnerBootID      pgtype.Text
 }
 
 // Changes the image a session launches with (IMM-2780) and writes the
@@ -215,6 +216,7 @@ func (q *Queries) ChangeSessionImage(ctx context.Context, arg ChangeSessionImage
 		&i.ParentToolCallID,
 		&i.Depth,
 		&i.SubscriptionID,
+		&i.OwnerBootID,
 	)
 	return i, err
 }
@@ -232,14 +234,14 @@ WITH up AS (
       AND s.status IN ('idle', 'interrupted', 'stopped')
       AND s.provider_id IS NOT DISTINCT FROM $8::uuid
       AND s.model = $9
-    RETURNING s.id, project_id, created_by, title, harness_kind, provider_id, provider_name, model, status, summary, created_at, updated_at, generation, single_reply, unattended, idempotency_key, request_hash, image_id, image_reference, parent_session_id, parent_tool_call_id, depth, subscription_id
+    RETURNING s.id, project_id, created_by, title, harness_kind, provider_id, provider_name, model, status, summary, created_at, updated_at, generation, single_reply, unattended, idempotency_key, request_hash, image_id, image_reference, parent_session_id, parent_tool_call_id, depth, subscription_id, owner_boot_id
 ), audit AS (
     INSERT INTO project_audit_events (id, project_id, actor, kind, action, subject)
     SELECT $10::uuid, up.project_id, $11::text, 'session_model', 'set',
            left('session ' || up.id::text || ': ' || $12::text || ' to ' || up.provider_name || '/' || up.model, 200)
     FROM up
 )
-SELECT up.id, up.project_id, up.created_by, up.title, up.harness_kind, up.provider_id, up.provider_name, up.model, up.status, up.summary, up.created_at, up.updated_at, up.generation, up.single_reply, up.unattended, up.idempotency_key, up.request_hash, up.image_id, up.image_reference, up.parent_session_id, up.parent_tool_call_id, up.depth, up.subscription_id FROM up
+SELECT up.id, up.project_id, up.created_by, up.title, up.harness_kind, up.provider_id, up.provider_name, up.model, up.status, up.summary, up.created_at, up.updated_at, up.generation, up.single_reply, up.unattended, up.idempotency_key, up.request_hash, up.image_id, up.image_reference, up.parent_session_id, up.parent_tool_call_id, up.depth, up.subscription_id, up.owner_boot_id FROM up
 `
 
 type ChangeSessionModelParams struct {
@@ -281,6 +283,7 @@ type ChangeSessionModelRow struct {
 	ParentToolCallID pgtype.Text
 	Depth            int16
 	SubscriptionID   pgtype.UUID
+	OwnerBootID      pgtype.Text
 }
 
 // Changes a session's provider and model for its next launch (IMM-2716) and
@@ -337,6 +340,7 @@ func (q *Queries) ChangeSessionModel(ctx context.Context, arg ChangeSessionModel
 		&i.ParentToolCallID,
 		&i.Depth,
 		&i.SubscriptionID,
+		&i.OwnerBootID,
 	)
 	return i, err
 }
@@ -716,19 +720,19 @@ func (q *Queries) CountUnendedSessionDescendants(ctx context.Context, id pgtype.
 const createChildSession = `-- name: CreateChildSession :one
 WITH child AS (
     INSERT INTO sessions (id, project_id, created_by, title, harness_kind, provider_id, provider_name, model, status, single_reply, unattended, image_id, image_reference,
-                               parent_session_id, parent_tool_call_id, depth, subscription_id)
+                               parent_session_id, parent_tool_call_id, depth, subscription_id, owner_boot_id)
     SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13,
-           par.id, $14, par.depth + 1, $15
+           par.id, $14, par.depth + 1, $15, $16
     FROM sessions par
-    WHERE par.id = $16 AND par.project_id = $2
-    RETURNING id, project_id, created_by, title, harness_kind, provider_id, provider_name, model, status, summary, created_at, updated_at, generation, single_reply, unattended, idempotency_key, request_hash, image_id, image_reference, parent_session_id, parent_tool_call_id, depth, subscription_id
+    WHERE par.id = $17 AND par.project_id = $2
+    RETURNING id, project_id, created_by, title, harness_kind, provider_id, provider_name, model, status, summary, created_at, updated_at, generation, single_reply, unattended, idempotency_key, request_hash, image_id, image_reference, parent_session_id, parent_tool_call_id, depth, subscription_id, owner_boot_id
 ), prof AS (
     INSERT INTO session_profiles (session_id, profile, tier, allowed_tools, system_prompt)
-    SELECT child.id, $17::text, $18::text, $19::text[], $20::text
+    SELECT child.id, $18::text, $19::text, $20::text[], $21::text
     FROM child
-    WHERE $17::text <> ''
+    WHERE $18::text <> ''
 )
-SELECT id, project_id, created_by, title, harness_kind, provider_id, provider_name, model, status, summary, created_at, updated_at, generation, single_reply, unattended, idempotency_key, request_hash, image_id, image_reference, parent_session_id, parent_tool_call_id, depth, subscription_id FROM child
+SELECT id, project_id, created_by, title, harness_kind, provider_id, provider_name, model, status, summary, created_at, updated_at, generation, single_reply, unattended, idempotency_key, request_hash, image_id, image_reference, parent_session_id, parent_tool_call_id, depth, subscription_id, owner_boot_id FROM child
 `
 
 type CreateChildSessionParams struct {
@@ -747,6 +751,7 @@ type CreateChildSessionParams struct {
 	ImageReference      string
 	ParentToolCallID    pgtype.Text
 	SubscriptionID      pgtype.UUID
+	OwnerBootID         pgtype.Text
 	ParentID            pgtype.UUID
 	Profile             string
 	ProfileTier         string
@@ -778,6 +783,7 @@ type CreateChildSessionRow struct {
 	ParentToolCallID pgtype.Text
 	Depth            int16
 	SubscriptionID   pgtype.UUID
+	OwnerBootID      pgtype.Text
 }
 
 // CreateSession for a session another one started (IMM-2652,
@@ -808,6 +814,7 @@ func (q *Queries) CreateChildSession(ctx context.Context, arg CreateChildSession
 		arg.ImageReference,
 		arg.ParentToolCallID,
 		arg.SubscriptionID,
+		arg.OwnerBootID,
 		arg.ParentID,
 		arg.Profile,
 		arg.ProfileTier,
@@ -839,14 +846,15 @@ func (q *Queries) CreateChildSession(ctx context.Context, arg CreateChildSession
 		&i.ParentToolCallID,
 		&i.Depth,
 		&i.SubscriptionID,
+		&i.OwnerBootID,
 	)
 	return i, err
 }
 
 const createSession = `-- name: CreateSession :one
-INSERT INTO sessions (id, project_id, created_by, title, harness_kind, provider_id, provider_name, model, status, single_reply, unattended, image_id, image_reference, subscription_id)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
-RETURNING id, project_id, created_by, title, harness_kind, provider_id, provider_name, model, status, summary, created_at, updated_at, generation, single_reply, unattended, idempotency_key, request_hash, image_id, image_reference, parent_session_id, parent_tool_call_id, depth, subscription_id
+INSERT INTO sessions (id, project_id, created_by, title, harness_kind, provider_id, provider_name, model, status, single_reply, unattended, image_id, image_reference, subscription_id, owner_boot_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+RETURNING id, project_id, created_by, title, harness_kind, provider_id, provider_name, model, status, summary, created_at, updated_at, generation, single_reply, unattended, idempotency_key, request_hash, image_id, image_reference, parent_session_id, parent_tool_call_id, depth, subscription_id, owner_boot_id
 `
 
 type CreateSessionParams struct {
@@ -864,6 +872,7 @@ type CreateSessionParams struct {
 	ImageID        pgtype.UUID
 	ImageReference string
 	SubscriptionID pgtype.UUID
+	OwnerBootID    pgtype.Text
 }
 
 // A session starts in the status the caller gives it, normally running;
@@ -887,6 +896,7 @@ func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) (S
 		arg.ImageID,
 		arg.ImageReference,
 		arg.SubscriptionID,
+		arg.OwnerBootID,
 	)
 	var i Session
 	err := row.Scan(
@@ -913,6 +923,7 @@ func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) (S
 		&i.ParentToolCallID,
 		&i.Depth,
 		&i.SubscriptionID,
+		&i.OwnerBootID,
 	)
 	return i, err
 }
@@ -1041,7 +1052,7 @@ func (q *Queries) DismissSession(ctx context.Context, id pgtype.UUID) (pgtype.UU
 }
 
 const getSession = `-- name: GetSession :one
-SELECT id, project_id, created_by, title, harness_kind, provider_id, provider_name, model, status, summary, created_at, updated_at, generation, single_reply, unattended, idempotency_key, request_hash, image_id, image_reference, parent_session_id, parent_tool_call_id, depth, subscription_id
+SELECT id, project_id, created_by, title, harness_kind, provider_id, provider_name, model, status, summary, created_at, updated_at, generation, single_reply, unattended, idempotency_key, request_hash, image_id, image_reference, parent_session_id, parent_tool_call_id, depth, subscription_id, owner_boot_id
 FROM sessions
 WHERE id = $1
 `
@@ -1073,6 +1084,7 @@ func (q *Queries) GetSession(ctx context.Context, id pgtype.UUID) (Session, erro
 		&i.ParentToolCallID,
 		&i.Depth,
 		&i.SubscriptionID,
+		&i.OwnerBootID,
 	)
 	return i, err
 }
@@ -2430,7 +2442,7 @@ func (q *Queries) ListSessionChildEnds(ctx context.Context, id pgtype.UUID) ([]S
 }
 
 const listSessionChildren = `-- name: ListSessionChildren :many
-SELECT id, project_id, created_by, title, harness_kind, provider_id, provider_name, model, status, summary, created_at, updated_at, generation, single_reply, unattended, idempotency_key, request_hash, image_id, image_reference, parent_session_id, parent_tool_call_id, depth, subscription_id
+SELECT id, project_id, created_by, title, harness_kind, provider_id, provider_name, model, status, summary, created_at, updated_at, generation, single_reply, unattended, idempotency_key, request_hash, image_id, image_reference, parent_session_id, parent_tool_call_id, depth, subscription_id, owner_boot_id
 FROM sessions
 WHERE parent_session_id = $1
 ORDER BY created_at, id
@@ -2471,6 +2483,7 @@ func (q *Queries) ListSessionChildren(ctx context.Context, id pgtype.UUID) ([]Se
 			&i.ParentToolCallID,
 			&i.Depth,
 			&i.SubscriptionID,
+			&i.OwnerBootID,
 		); err != nil {
 			return nil, err
 		}
@@ -2866,7 +2879,7 @@ func (q *Queries) ListSessionRowData(ctx context.Context, ids []pgtype.UUID) ([]
 }
 
 const listSessionsByProject = `-- name: ListSessionsByProject :many
-SELECT sessions.id, sessions.project_id, sessions.created_by, sessions.title, sessions.harness_kind, sessions.provider_id, sessions.provider_name, sessions.model, sessions.status, sessions.summary, sessions.created_at, sessions.updated_at, sessions.generation, sessions.single_reply, sessions.unattended, sessions.idempotency_key, sessions.request_hash, sessions.image_id, sessions.image_reference, sessions.parent_session_id, sessions.parent_tool_call_id, sessions.depth, sessions.subscription_id,
+SELECT sessions.id, sessions.project_id, sessions.created_by, sessions.title, sessions.harness_kind, sessions.provider_id, sessions.provider_name, sessions.model, sessions.status, sessions.summary, sessions.created_at, sessions.updated_at, sessions.generation, sessions.single_reply, sessions.unattended, sessions.idempotency_key, sessions.request_hash, sessions.image_id, sessions.image_reference, sessions.parent_session_id, sessions.parent_tool_call_id, sessions.depth, sessions.subscription_id, sessions.owner_boot_id,
        (lt.ended IS NOT NULL)::boolean AS last_turn_ended, lt.success AS last_turn_success,
        COALESCE(lt.failure, '')::text AS last_turn_failure, COALESCE(lt.error, '')::text AS last_turn_error
 FROM sessions
@@ -2943,6 +2956,7 @@ type ListSessionsByProjectRow struct {
 	ParentToolCallID pgtype.Text
 	Depth            int16
 	SubscriptionID   pgtype.UUID
+	OwnerBootID      pgtype.Text
 	LastTurnEnded    bool
 	LastTurnSuccess  pgtype.Bool
 	LastTurnFailure  string
@@ -3021,6 +3035,7 @@ func (q *Queries) ListSessionsByProject(ctx context.Context, arg ListSessionsByP
 			&i.ParentToolCallID,
 			&i.Depth,
 			&i.SubscriptionID,
+			&i.OwnerBootID,
 			&i.LastTurnEnded,
 			&i.LastTurnSuccess,
 			&i.LastTurnFailure,
@@ -3234,7 +3249,7 @@ SET provider_id = $1,
 WHERE id = $4
   AND generation = $5
   AND status IN ('running', 'queued', 'idle', 'interrupted')
-RETURNING id, project_id, created_by, title, harness_kind, provider_id, provider_name, model, status, summary, created_at, updated_at, generation, single_reply, unattended, idempotency_key, request_hash, image_id, image_reference, parent_session_id, parent_tool_call_id, depth, subscription_id
+RETURNING id, project_id, created_by, title, harness_kind, provider_id, provider_name, model, status, summary, created_at, updated_at, generation, single_reply, unattended, idempotency_key, request_hash, image_id, image_reference, parent_session_id, parent_tool_call_id, depth, subscription_id, owner_boot_id
 `
 
 type RedirectSessionParams struct {
@@ -3283,6 +3298,7 @@ func (q *Queries) RedirectSession(ctx context.Context, arg RedirectSessionParams
 		&i.ParentToolCallID,
 		&i.Depth,
 		&i.SubscriptionID,
+		&i.OwnerBootID,
 	)
 	return i, err
 }
@@ -3348,7 +3364,7 @@ WHERE id = $2
   AND generation = $3
   AND status = 'stopped'
   AND NOT single_reply
-RETURNING id, project_id, created_by, title, harness_kind, provider_id, provider_name, model, status, summary, created_at, updated_at, generation, single_reply, unattended, idempotency_key, request_hash, image_id, image_reference, parent_session_id, parent_tool_call_id, depth, subscription_id
+RETURNING id, project_id, created_by, title, harness_kind, provider_id, provider_name, model, status, summary, created_at, updated_at, generation, single_reply, unattended, idempotency_key, request_hash, image_id, image_reference, parent_session_id, parent_tool_call_id, depth, subscription_id, owner_boot_id
 `
 
 type ReopenStoppedSessionParams struct {
@@ -3393,6 +3409,7 @@ func (q *Queries) ReopenStoppedSession(ctx context.Context, arg ReopenStoppedSes
 		&i.ParentToolCallID,
 		&i.Depth,
 		&i.SubscriptionID,
+		&i.OwnerBootID,
 	)
 	return i, err
 }
@@ -3404,7 +3421,7 @@ SET status = 'running',
     updated_at = now()
 WHERE id = $1
   AND status IN ('idle', 'interrupted')
-RETURNING id, project_id, created_by, title, harness_kind, provider_id, provider_name, model, status, summary, created_at, updated_at, generation, single_reply, unattended, idempotency_key, request_hash, image_id, image_reference, parent_session_id, parent_tool_call_id, depth, subscription_id
+RETURNING id, project_id, created_by, title, harness_kind, provider_id, provider_name, model, status, summary, created_at, updated_at, generation, single_reply, unattended, idempotency_key, request_hash, image_id, image_reference, parent_session_id, parent_tool_call_id, depth, subscription_id, owner_boot_id
 `
 
 // Claims an ended session for a resume (IMM-2010): only an idle or
@@ -3440,6 +3457,7 @@ func (q *Queries) ResumeSession(ctx context.Context, id pgtype.UUID) (Session, e
 		&i.ParentToolCallID,
 		&i.Depth,
 		&i.SubscriptionID,
+		&i.OwnerBootID,
 	)
 	return i, err
 }
@@ -3584,6 +3602,29 @@ func (q *Queries) SetSessionMessagePriority(ctx context.Context, arg SetSessionM
 	return result.RowsAffected(), nil
 }
 
+const setSessionOwner = `-- name: SetSessionOwner :execrows
+UPDATE sessions
+SET owner_boot_id = $1
+WHERE id = $2 AND generation = $3
+`
+
+type SetSessionOwnerParams struct {
+	OwnerBootID pgtype.Text
+	ID          pgtype.UUID
+	Generation  int64
+}
+
+// Stamps the replica that claimed a session for a resume (IMM-3450): the
+// claim ResumeSession made, identified by the generation it took. 0 rows:
+// something claimed or swept the session since, and the stamp is not wanted.
+func (q *Queries) SetSessionOwner(ctx context.Context, arg SetSessionOwnerParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setSessionOwner, arg.OwnerBootID, arg.ID, arg.Generation)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const setSessionStatus = `-- name: SetSessionStatus :one
 UPDATE sessions
 SET status = $1,
@@ -3591,7 +3632,7 @@ SET status = $1,
     updated_at = now()
 WHERE id = $3
   AND generation = $4
-RETURNING id, project_id, created_by, title, harness_kind, provider_id, provider_name, model, status, summary, created_at, updated_at, generation, single_reply, unattended, idempotency_key, request_hash, image_id, image_reference, parent_session_id, parent_tool_call_id, depth, subscription_id
+RETURNING id, project_id, created_by, title, harness_kind, provider_id, provider_name, model, status, summary, created_at, updated_at, generation, single_reply, unattended, idempotency_key, request_hash, image_id, image_reference, parent_session_id, parent_tool_call_id, depth, subscription_id, owner_boot_id
 `
 
 type SetSessionStatusParams struct {
@@ -3638,6 +3679,7 @@ func (q *Queries) SetSessionStatus(ctx context.Context, arg SetSessionStatusPara
 		&i.ParentToolCallID,
 		&i.Depth,
 		&i.SubscriptionID,
+		&i.OwnerBootID,
 	)
 	return i, err
 }
@@ -3693,7 +3735,7 @@ WITH stopped AS (
     WHERE sessions.id = $2
       AND sessions.generation = $3
       AND sessions.status IN ('idle', 'interrupted')
-    RETURNING sessions.id, sessions.project_id, sessions.created_by, sessions.title, sessions.harness_kind, sessions.provider_id, sessions.provider_name, sessions.model, sessions.status, sessions.summary, sessions.created_at, sessions.updated_at, sessions.generation, sessions.single_reply, sessions.unattended, sessions.idempotency_key, sessions.request_hash, sessions.image_id, sessions.image_reference, sessions.parent_session_id, sessions.parent_tool_call_id, sessions.depth, sessions.subscription_id
+    RETURNING sessions.id, sessions.project_id, sessions.created_by, sessions.title, sessions.harness_kind, sessions.provider_id, sessions.provider_name, sessions.model, sessions.status, sessions.summary, sessions.created_at, sessions.updated_at, sessions.generation, sessions.single_reply, sessions.unattended, sessions.idempotency_key, sessions.request_hash, sessions.image_id, sessions.image_reference, sessions.parent_session_id, sessions.parent_tool_call_id, sessions.depth, sessions.subscription_id, sessions.owner_boot_id
 ), unqueued AS (
     UPDATE session_messages m
     SET queued = false
@@ -3701,7 +3743,7 @@ WITH stopped AS (
     WHERE m.session_id = stopped.id
       AND m.queued
 )
-SELECT id, project_id, created_by, title, harness_kind, provider_id, provider_name, model, status, summary, created_at, updated_at, generation, single_reply, unattended, idempotency_key, request_hash, image_id, image_reference, parent_session_id, parent_tool_call_id, depth, subscription_id
+SELECT id, project_id, created_by, title, harness_kind, provider_id, provider_name, model, status, summary, created_at, updated_at, generation, single_reply, unattended, idempotency_key, request_hash, image_id, image_reference, parent_session_id, parent_tool_call_id, depth, subscription_id, owner_boot_id
 FROM stopped
 `
 
@@ -3735,6 +3777,7 @@ type StopDormantSessionRow struct {
 	ParentToolCallID pgtype.Text
 	Depth            int16
 	SubscriptionID   pgtype.UUID
+	OwnerBootID      pgtype.Text
 }
 
 // Stops a session no run owns (IMM-2466): one left idle or interrupted
@@ -3775,6 +3818,7 @@ func (q *Queries) StopDormantSession(ctx context.Context, arg StopDormantSession
 		&i.ParentToolCallID,
 		&i.Depth,
 		&i.SubscriptionID,
+		&i.OwnerBootID,
 	)
 	return i, err
 }

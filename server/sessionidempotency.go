@@ -530,7 +530,7 @@ func (a *SessionAPI) createKeyed(ctx context.Context, p sqlc.CreateSessionParams
 		ID: p.ID, ProjectID: p.ProjectID, CreatedBy: p.CreatedBy, Title: p.Title, HarnessKind: p.HarnessKind,
 		ProviderID: p.ProviderID, ProviderName: p.ProviderName, Model: p.Model, Status: p.Status,
 		SingleReply: p.SingleReply, Unattended: p.Unattended, IdempotencyKey: k, RequestHash: digest,
-		ImageID: p.ImageID, ImageReference: p.ImageReference, SubscriptionID: p.SubscriptionID,
+		ImageID: p.ImageID, ImageReference: p.ImageReference, SubscriptionID: p.SubscriptionID, OwnerBootID: p.OwnerBootID,
 	})
 }
 

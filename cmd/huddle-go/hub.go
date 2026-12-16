@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net"
-	"strconv"
 	"sync"
 	"time"
 
@@ -39,9 +38,29 @@ func runBackground(ctx context.Context, d deps, cfg settings.Config, log *zap.Lo
 	// check answers while the backfill works. It stops with ctx, before the
 	// pool closes.
 	defer d.backfill.start(ctx)()
-	if d.policy != nil {
-		// Every API pod reloads the policy when another changes it
-		// (IMM-2194). It stops with ctx, before the pool closes.
+	if d.listener != nil {
+		// Every API pod reloads the policy when another changes it (IMM-2194) and wakes its listing streams when
+		// another replica's write does (IMM-3449), over one LISTEN connection. It stops with ctx, before the pool
+		// closes.
+		var wg sync.WaitGroup
+		watchCtx, stopWatch := context.WithCancel(ctx)
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			_ = d.listener.Run(watchCtx, func(msg string, err error) {
+				if log != nil {
+					log.Warn(msg, zap.Error(err))
+				}
+			})
+		}()
+		go func() {
+			defer wg.Done()
+			if d.publishListings != nil {
+				d.publishListings(watchCtx)
+			}
+		}()
+		defer func() { stopWatch(); wg.Wait() }()
+	} else if d.policy != nil {
 		var wg sync.WaitGroup
 		watchCtx, stopWatch := context.WithCancel(ctx)
 		wg.Add(1)
@@ -54,6 +73,17 @@ func runBackground(ctx context.Context, d deps, cfg settings.Config, log *zap.Lo
 			})
 		}()
 		defer func() { stopWatch(); wg.Wait() }()
+	}
+	if d.replicas != nil {
+		// Registered before any sweep or run starts, so the others can see
+		// this replica from its first claim; the row is deleted on a clean
+		// stop (IMM-3450).
+		stopReplica, err := d.replicas.Start(ctx)
+		if err != nil {
+			log.Error("replica registry failed to start", zap.Error(err))
+			return err
+		}
+		defer stopReplica()
 	}
 	if d.volumePods != nil {
 		// Idle per-volume broker pods are deleted (IMM-3320).
@@ -223,10 +253,7 @@ func startHub(ctx context.Context, rt runtime.RuntimeDriver, cfg settings.Config
 	if err != nil {
 		return nil, fmt.Errorf("HUDDLE_HUB_LISTEN_ADDR %s: %w", cfg.HubListenAddr, err)
 	}
-	adv := cfg.HubAdvertiseAddr
-	if adv == "" {
-		adv = net.JoinHostPort("127.0.0.1", strconv.Itoa(lis.Addr().(*net.TCPAddr).Port))
-	}
+	adv := settings.HubAdvertiseAddr(cfg, lis.Addr().(*net.TCPAddr).Port)
 	h := hub.New(hub.Options{Driver: rt, Addr: adv, Logger: log})
 	cctx, cancel := context.WithTimeout(ctx, hubCleanupTimeout)
 	if err := h.Cleanup(cctx); err != nil {
