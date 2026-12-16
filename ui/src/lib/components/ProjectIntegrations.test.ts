@@ -130,7 +130,7 @@ describe('project integrations tab (IMM-2999)', () => {
 		await fireEvent.change(resource, { target: { value: api.value } });
 		await fireEvent.click(screen.getByRole('button', { name: 'Link' }));
 		await waitFor(() => expect(linkMock).toHaveBeenCalledWith(undefined, PROJECT, { kind: 'github', resource_kind: 'repository', resource_id: 'acme-inc/api' }));
-		const item = within(await screen.findByRole('list', { name: 'Linked resources' })).getByText('acme-inc/api', { selector: '.label' }).closest('li')!;
+		const item = within(await screen.findByRole('list', { name: 'Linked resources' })).getByText('acme-inc/api', { selector: '.name' }).closest('li')!;
 		expect(item.textContent).toContain('through acme-inc (organization)');
 	});
 
@@ -145,8 +145,8 @@ describe('project integrations tab (IMM-2999)', () => {
 		});
 		mount(false);
 		const list = await screen.findByRole('list', { name: 'Linked resources' });
-		expect(within(list).getByText('andrew/dots', { selector: '.label' }).closest('li')!.textContent).toContain('repository, through andrew (personal account)');
-		expect(within(list).getByText('#general', { selector: '.label' }).closest('li')!.textContent).not.toContain('through');
+		expect(within(list).getByText('andrew/dots', { selector: '.name' }).closest('li')!.textContent).toContain('repository, through andrew (personal account)');
+		expect(within(list).getByText('#general', { selector: '.name' }).closest('li')!.textContent).not.toContain('through');
 	});
 
 	it('unlinks a resource and shows it gone', async () => {

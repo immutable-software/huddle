@@ -33,6 +33,7 @@
 		detail,
 		detailOpen,
 		detailId,
+		rowTestId,
 		empty,
 		error = null,
 		actionError = null,
@@ -58,6 +59,8 @@
 		detailOpen?: (item: T) => boolean;
 		/** The id of the detail row, for the expander's `aria-controls`. */
 		detailId?: (item: T) => string;
+		/** A `data-testid` for each row. */
+		rowTestId?: string;
 		/** What an empty list shows: a line of text, or a snippet. */
 		empty: string | Snippet;
 		/** A failed load: shown in place of the rows. */
@@ -127,7 +130,7 @@
 				</thead>
 				<tbody>
 					{#each sorted as item (key(item))}
-						<tr>
+						<tr data-testid={rowTestId}>
 							{#each columns as c (c.key)}
 								<td>{@render cell?.(item, c)}</td>
 							{/each}
@@ -145,7 +148,7 @@
 	{:else}
 		<ul class="settings-rows" aria-label={label}>
 			{#each items as item (key(item))}
-				<li class="settings-row">
+				<li class="settings-row" data-testid={rowTestId}>
 					<div class="settings-row-main">{@render row?.(item)}</div>
 					{#if actions}<div class="settings-row-actions">{@render actions(item)}</div>{/if}
 				</li>
