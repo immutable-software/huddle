@@ -628,6 +628,8 @@ func (w *wiring) buildStores(d *deps, cd app.Deps, cfg settings.Config, box *sec
 	// The notification retention rules (IMM-3440) wake the listing streams of
 	// the people whose rows they delete.
 	d.replicas = server.NewReplicaRegistry(q, server.ReplicaIdentityFromEnv(), log)
+	// The repository workspace sweep spares a session a live replica owns (IMM-3462).
+	d.sessionAPI.WithReplicas(d.replicas)
 	d.notificationRetention = server.NewNotificationRetention(q, d.sessionAPI.NotifyListingUsers, server.NotificationRetentionConfig{
 		Closed: cfg.NotificationClosedRetention, Read: cfg.NotificationReadRetention, Created: cfg.NotificationCreatedRetention,
 		RowCap: cfg.NotificationRowCap,

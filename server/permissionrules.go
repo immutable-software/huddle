@@ -1034,21 +1034,27 @@ func (c *sessionRunner) loadProjectRules(ctx context.Context, r *sessionRun) {
 
 // StopProject marks the project as being deleted (IMM-2446) and stops every
 // session of the project that is in flight on this server, waiting
-// until none is, or ctx ends. The mark makes launchSession refuse any
+// until none is, or ctx ends. The mark is a column of the project's row
+// (IMM-3462), so every replica sees it: it makes launchSession refuse any
 // launch in the project and makes a run still waiting in the provider's line
 // or at the quota gate end instead of launching, so one pass is enough: a
 // run either is in c.active when the pass reads it, waiting runs included
-// (they hold no pod and end on the stop), or it was refused. A run another
-// server drives is not reachable from here; the claims' removal does not
-// wait for it (IMM-2425). The caller ends the mark with EndProjectDelete,
-// whether or not this succeeded.
+// (they hold no pod and end on the stop), or it was refused. The mark is set
+// before the pass reads c.active and a launch reads the mark after it
+// registers, so one sees the other. A run another replica drives is not
+// reachable from here; that replica's own launches see the mark, and the
+// claims' removal does not wait for its sessions (IMM-2425). The caller
+// ends the mark with EndProjectDelete, whether or not this succeeded.
 func (c *sessionRunner) StopProject(ctx context.Context, project string) error {
 	c.mu.Lock()
-	if c.deleting == nil {
-		c.deleting = map[string]int{}
+	if c.deletingLocal == nil {
+		c.deletingLocal = map[string]int{}
 	}
-	c.deleting[project]++
+	c.deletingLocal[project]++
 	c.mu.Unlock()
+	if err := c.cluster.MarkProjectDeleting(ctx, project); err != nil {
+		return fmt.Errorf("mark the project as being deleted: %w", err)
+	}
 	runs := c.activeOfProject(project)
 	for _, r := range runs {
 		r.requestStop()
@@ -1063,55 +1069,42 @@ func (c *sessionRunner) StopProject(ctx context.Context, project string) error {
 	return nil
 }
 
-// maxDeletedProjects bounds the memory of finished deletes (see
-// sessionRunner.deleted).
-const maxDeletedProjects = 1024
-
 // EndProjectDelete ends one StopProject's mark, when the delete ends. A
-// delete that failed (deleted false) leaves the project launching again; one
-// that finished keeps refusing launches in it for good (within the bound),
-// since the project can never exist again.
+// delete that failed (deleted false) leaves the project launching again once
+// the last delete under way on this replica has ended; one that finished
+// keeps the mark: the project's row is gone, which ProjectDeleting reads as
+// marked for good, since a project id is never reused.
 func (c *sessionRunner) EndProjectDelete(project string, deleted bool) {
 	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.deleting[project] <= 1 {
-		delete(c.deleting, project)
+	last := c.deletingLocal[project] <= 1
+	if last {
+		delete(c.deletingLocal, project)
 	} else {
-		c.deleting[project]--
+		c.deletingLocal[project]--
 	}
-	if !deleted {
+	c.mu.Unlock()
+	if deleted || !last {
 		return
 	}
-	if c.deleted == nil {
-		c.deleted = map[string]struct{}{}
-	}
-	if _, ok := c.deleted[project]; ok {
-		return
-	}
-	c.deleted[project] = struct{}{}
-	c.deletedOrder = append(c.deletedOrder, project)
-	if len(c.deletedOrder) > maxDeletedProjects {
-		delete(c.deleted, c.deletedOrder[0])
-		c.deletedOrder = c.deletedOrder[1:]
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := c.cluster.ClearProjectDeleting(ctx, project); err != nil {
+		// The mark expires by itself (ProjectDeleting ignores one older than
+		// 15 minutes), and a retry of the delete ends it.
+		c.log.Warn("session: clear a project's delete mark failed", zap.String("project", project), zap.Error(err))
 	}
 }
 
-// projectDeletingLocked reports whether the project is being deleted or has
-// been. c.mu must be held.
-func (c *sessionRunner) projectDeletingLocked(project string) bool {
-	if c.deleting[project] > 0 {
-		return true
+// projectDeleting reports whether the project is being deleted, on any
+// replica, or has been. A read that fails answers false: the launch that asks
+// reads the mark again at its registration, which fails closed.
+func (c *sessionRunner) projectDeleting(ctx context.Context, project string) bool {
+	gone, err := c.cluster.ProjectDeleting(ctx, project)
+	if err != nil {
+		c.log.Warn("session: read a project's delete mark failed", zap.String("project", project), zap.Error(err))
+		return false
 	}
-	_, gone := c.deleted[project]
 	return gone
-}
-
-// projectDeleting reports whether a delete of the project is under way or
-// has finished.
-func (c *sessionRunner) projectDeleting(project string) bool {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.projectDeletingLocked(project)
 }
 
 func storedRulesOf(rows []sqlc.ProjectPermissionRule) []storedRule {

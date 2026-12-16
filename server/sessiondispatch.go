@@ -43,13 +43,12 @@ import (
 //     the other projects' sub-agents. It counts children only, because roots
 //     are the user's own starts and are not refused.
 //
-// The counts are of runs in flight on this server, taken under the runner's
-// mutex together with the launch's registration, so five simultaneous
-// requests cannot all pass a check of four. A session is in flight on
-// one server at a time and launches its children there, so a parent's
-// fan-out is exact; the per-project count sees only this server's children,
-// which is exact for the single api replica the deploy runs and an
-// undercount (never an overcount) with more.
+// The counts are of the sessions table, taken in the transaction that
+// creates the child's row under a per-project advisory lock (IMM-3462,
+// clusterState.AdmitChild), so five simultaneous requests cannot all pass a
+// check of four, on one replica or on several. A child counts while it is
+// running or queued and its owner is a live replica (api_replicas), so a dead
+// replica's children stop counting after 30 seconds.
 //
 // Provider and model: the parent's unless the request names others
 // (dispatchChoice), which createPlan then checks like a new session's.
@@ -90,99 +89,32 @@ func (l dispatchLimits) withDefaults() dispatchLimits {
 // checks, writes the row and launches the run (SessionAPI.dispatchChild).
 type childLauncher func(ctx context.Context, parent *sessionRun, req *harnessv1.DispatchRequested) (*sessionRun, error)
 
-// dispatchReservations are the children being created (past their cap check,
-// not yet registered in c.active), counted with the live ones so two
-// requests racing cannot both take the last place. Guarded by the runner's
-// mu. A reservation ends exactly once, when its child registers (the launch
-// takes it, so the child is never counted twice) or when the request's
-// launch has failed or returned.
-type dispatchReservations struct {
-	byParent, byProject map[string]int
-	pending             map[string][]*childReservation
-}
-
-type childReservation struct {
-	parent, project string
-	// toolCall is the request's tool call id: the child's row carries it as
-	// parent_tool_call_id, which is how its registration finds its own
-	// reservation.
-	toolCall string
-	released bool
-}
-
-// releaseReservationLocked ends res; a second call does nothing. c.mu held.
-func (c *sessionRunner) releaseReservationLocked(res *childReservation) {
-	if res.released {
-		return
-	}
-	res.released = true
-	c.reserved.byParent[res.parent]--
-	c.reserved.byProject[res.project]--
-	q := c.reserved.pending[res.parent]
-	for i, x := range q {
-		if x == res {
-			c.reserved.pending[res.parent] = append(q[:i:i], q[i+1:]...)
-			break
-		}
-	}
-}
-
-// takeReservationLocked is called as a child registers in c.active: the
-// reservation of its parent made for its own tool call becomes the child
-// itself. A child with no matching one (no tool call id, or a repeated id)
-// takes the oldest of its parent's, which is only ever the same count.
-// c.mu held.
-func (c *sessionRunner) takeReservationLocked(parent, toolCall string) {
-	q := c.reserved.pending[parent]
-	for _, res := range q {
-		if res.toolCall == toolCall && toolCall != "" {
-			c.releaseReservationLocked(res)
-			return
-		}
-	}
-	if len(q) > 0 {
-		c.releaseReservationLocked(q[0])
-	}
-}
-
-// reserveChild checks the caps for one more child of parent and takes its
-// place. The caller calls release once its launch has returned. The error's
-// text is for the model.
-func (c *sessionRunner) reserveChild(parent *sessionRun, toolCall string) (release func(), err error) {
+// checkDispatchOpen answers a request that would be refused before the run
+// gives its slot up: the parent has ended its children, or the caps are
+// reached by a count of the sessions table (clusterState.CheckChildCaps). The
+// check that binds is made when the child's row is created
+// (clusterState.AdmitChild, IMM-3462). The error's text is for the model.
+func (c *sessionRunner) checkDispatchOpen(ctx context.Context, parent *sessionRun) error {
 	c.mu.Lock()
-	defer c.mu.Unlock()
-	lim := c.dispatchLimits.withDefaults()
-	if parent.childrenClosed {
-		return nil, errParentEnded
+	closed, lim := parent.childrenClosed, c.dispatchLimits
+	c.mu.Unlock()
+	if closed {
+		return errParentEnded
 	}
-	if int(parent.depth) >= lim.depth {
-		return nil, fmt.Errorf("dispatch refused: this agent is already %d levels below the session's first agent, the deepest a sub-agent may go. Do this work yourself", parent.depth)
-	}
-	if n := len(c.activeChildrenLocked(parent.idStr)) + c.reserved.byParent[parent.idStr]; n >= lim.fanOut {
-		return nil, fmt.Errorf("dispatch refused: %d sub-agents of this session are already running, the most allowed at once. Wait for one to finish, or do the work yourself", n)
-	}
-	inProject := c.reserved.byProject[parent.projectID]
-	for _, r := range c.active {
-		if r.projectID == parent.projectID && r.parentID != "" {
-			inProject++
+	// An early look at the counts, before the run gives its provider slot up:
+	// a refusal after the yield waits for the run's other dispatches. The
+	// authoritative check is made when the child's row is stored.
+	if err := c.cluster.CheckChildCaps(ctx, parent.projectID, parent.idStr, lim); err != nil {
+		var ref *dispatchRefusal
+		if errors.As(err, &ref) {
+			return ref
 		}
+		c.log.Warn("session: the early dispatch cap check failed; the child's own check decides", zap.Error(err))
 	}
-	if inProject >= lim.perProject {
-		return nil, fmt.Errorf("dispatch refused: the project already has %d sub-agents running, the most allowed at once (the cluster has a limited number of pods). Try again later, or do the work yourself", inProject)
+	if ref := dispatchCapRefusal(dispatchLimits{fanOut: 1 << 30, perProject: 1 << 30, depth: lim.depth}, int(parent.depth), 0, 0); ref != nil {
+		return ref
 	}
-	if c.reserved.byParent == nil {
-		c.reserved.byParent, c.reserved.byProject = map[string]int{}, map[string]int{}
-		c.reserved.pending = map[string][]*childReservation{}
-	}
-	res := &childReservation{parent: parent.idStr, project: parent.projectID, toolCall: toolCall}
-	c.reserved.byParent[res.parent]++
-	c.reserved.byProject[res.project]++
-	c.reserved.pending[res.parent] = append(c.reserved.pending[res.parent], res)
-	return func() {
-		c.mu.Lock()
-		defer c.mu.Unlock()
-		c.releaseReservationLocked(res)
-	}, nil
+	return nil
 }
 
 // dispatchResponder is a session that can answer a DispatchRequested; the
@@ -565,15 +497,14 @@ func (r *sessionRun) dispatchOne(req *harnessv1.DispatchRequested) *harnessv1.Di
 		res.Error = "dispatch refused: this conversation is itself a sub-agent and ends once its turn completes, so a background sub-agent's result could not reach it. Dispatch without background: the call then waits for the sub-agent"
 		return res
 	}
-	release, err := r.c.reserveChild(r, req.GetToolCallId())
-	if err != nil {
-		res.Error = err.Error()
+	if err := r.c.checkDispatchOpen(r.ctx, r); err != nil {
+		res.Error = dispatchLaunchError(err)
 		return res
 	}
 	if r.registeredBackground(req) {
 		// Answered at once, with no provider slot given back (IMM-3096): the
 		// parent's turn is not held open by this call.
-		r.startBackground(req, release, res)
+		r.startBackground(req, res)
 		return res
 	}
 	// The parent's turn stays open while its tool waits, so it gives its
@@ -581,11 +512,10 @@ func (r *sessionRun) dispatchOne(req *harnessv1.DispatchRequested) *harnessv1.Di
 	// the child could never run otherwise. Every yield is paired with one
 	// reacquire below, on every path, and the result is sent only after it.
 	if err := r.yieldSlot(r.ctx); err != nil {
-		release()
 		res.Error = "this conversation ended before the sub-agent could start"
 		return res
 	}
-	r.waitForChild(req, release, res)
+	r.waitForChild(req, res)
 	if err := r.reacquireSlot(r.ctx); err != nil {
 		switch {
 		case errors.Is(err, errSlotTurnOver):
@@ -606,7 +536,7 @@ func (r *sessionRun) dispatchOne(req *harnessv1.DispatchRequested) *harnessv1.Di
 
 // startBackground launches the child of a background request, answers res
 // with its id and title, and watches it for its end.
-func (r *sessionRun) startBackground(req *harnessv1.DispatchRequested, release func(), res *harnessv1.DispatchResult) {
+func (r *sessionRun) startBackground(req *harnessv1.DispatchRequested, res *harnessv1.DispatchResult) {
 	id := req.GetRequestId()
 	cancelC := r.dispatchCancelC(id)
 	cancelled := func() bool {
@@ -618,15 +548,13 @@ func (r *sessionRun) startBackground(req *harnessv1.DispatchRequested, release f
 		}
 	}
 	if cancelled() {
-		release()
 		res.Error = "the dispatch was cancelled before the sub-agent started"
 		return
 	}
 	child, err := r.c.launchChild(r.ctx, r, req)
-	release()
 	if err != nil {
 		r.log.Warn("session: a background sub-agent was refused", zap.String("request_id", id), zap.Error(err))
-		res.Error = "the sub-agent could not be started: " + dispatchErrorText(err)
+		res.Error = dispatchLaunchError(err)
 		return
 	}
 	title := dispatchTitle(req)
@@ -798,13 +726,11 @@ func (c *sessionRunner) recordUndelivered(parent *sessionRun, childID string) {
 }
 
 // waitForChild launches the child of req and waits for its result into res.
-// release ends the request's reservation once the launch has returned.
-func (r *sessionRun) waitForChild(req *harnessv1.DispatchRequested, release func(), res *harnessv1.DispatchResult) {
+func (r *sessionRun) waitForChild(req *harnessv1.DispatchRequested, res *harnessv1.DispatchResult) {
 	child, err := r.c.launchChild(r.ctx, r, req)
-	release()
 	if err != nil {
 		r.log.Warn("session: a sub-agent was refused", zap.String("request_id", req.GetRequestId()), zap.Error(err))
-		res.Error = "the sub-agent could not be started: " + dispatchErrorText(err)
+		res.Error = dispatchLaunchError(err)
 		return
 	}
 	id := req.GetRequestId()
@@ -1030,6 +956,16 @@ func (r *sessionRun) dispatchOutcome(res *harnessv1.DispatchResult) {
 	}
 }
 
+// dispatchLaunchError is the text a failed child launch answers the model
+// with: a cap's refusal as it is, anything else behind "could not be started".
+func dispatchLaunchError(err error) string {
+	var ref *dispatchRefusal
+	if errors.As(err, &ref) {
+		return ref.msg
+	}
+	return "the sub-agent could not be started: " + dispatchErrorText(err)
+}
+
 // dispatchErrorText is err as a sentence for the model.
 func dispatchErrorText(err error) string {
 	var se huma.StatusError
@@ -1222,7 +1158,7 @@ func (a *SessionAPI) dispatchChild(ctx context.Context, parent *sessionRun, req 
 	if err != nil {
 		return nil, fmt.Errorf("mint conversation id: %w", err)
 	}
-	created, err := a.q.CreateChildSession(ctx, sqlc.CreateChildSessionParams{
+	params := sqlc.CreateChildSessionParams{
 		ID: id, ProjectID: prow.ProjectID, CreatedBy: prow.CreatedBy, Title: dispatchTitle(req),
 		HarnessKind: p.cfg.Harness, ProviderID: p.provider.ID, ProviderName: p.provider.Name, SubscriptionID: subscriptionUUID(p),
 		Model: p.cfg.Model, Status: SessionRunning, SingleReply: true, Unattended: prow.Unattended,
@@ -1233,7 +1169,22 @@ func (a *SessionAPI) dispatchChild(ctx context.Context, parent *sessionRun, req 
 		// the two would relaunch the child with no profile.
 		Profile: p.profile.Name, ProfileTier: p.profile.Tier,
 		ProfileAllowedTools: p.profile.AllowedTools, ProfileSystemPrompt: p.profile.SystemPrompt,
+	}
+	// The caps are counted from the sessions table in the transaction that
+	// stores the row, so replicas cannot each admit the last place (IMM-3462).
+	var created sqlc.CreateChildSessionRow
+	err = a.runner.cluster.AdmitChild(ctx, uuidString(prow.ProjectID), uuidString(prow.ID), a.runner.dispatchLimits, func(ctx context.Context, tx *sqlc.Queries) (err error) {
+		if tx != nil {
+			created, err = tx.CreateChildSession(ctx, params)
+		} else {
+			created, err = a.q.CreateChildSession(ctx, params)
+		}
+		return err
 	})
+	var refusal *dispatchRefusal
+	if errors.As(err, &refusal) {
+		return nil, refusal
+	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, errors.New("the parent conversation no longer exists")
 	}
