@@ -91,6 +91,9 @@ func readAPI(t *testing.T, e deployEnv) devAPI {
 				out.ContainerPorts[p.Name] = p.ContainerPort
 			}
 		case "Service":
+			if doc.Metadata.Name != "huddle-go-api" {
+				continue // the headless replicas Service (IMM-3456) has its own test
+			}
 			out.ServiceName, out.ServiceNS = doc.Metadata.Name, doc.Metadata.Namespace
 			out.ServicePorts = map[string][2]string{}
 			for _, p := range doc.Spec.Ports {
@@ -336,6 +339,82 @@ func checkAPIConfiguresInvitationEmail(t *testing.T, d deployEnv) {
 	for name := range wantKey {
 		if seen[name] != 1 {
 			t.Errorf("api.yaml sets %s %d times, want once", name, seen[name])
+		}
+	}
+}
+
+// TestAPIReplicaForwardingObjects pins the headless Service and the API to API
+// policy that run forwarding (IMM-3456) needs, in dev and prod.
+func TestAPIReplicaForwardingObjects(t *testing.T) {
+	t.Parallel()
+	for _, e := range []deployEnv{devEnv, prodEnv} {
+		data, err := chartManifest(e.dir + "/api.yaml")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var svc, pol bool
+		dec := yaml.NewDecoder(bytes.NewReader(data))
+		for {
+			var doc struct {
+				Kind     string `yaml:"kind"`
+				Metadata struct {
+					Name string `yaml:"name"`
+				} `yaml:"metadata"`
+				Spec struct {
+					ClusterIP   string   `yaml:"clusterIP"`
+					PolicyTypes []string `yaml:"policyTypes"`
+					PodSelector struct {
+						MatchLabels map[string]string `yaml:"matchLabels"`
+					} `yaml:"podSelector"`
+					Selector map[string]any `yaml:"selector"`
+					Ports    []struct {
+						Name string `yaml:"name"`
+						Port int    `yaml:"port"`
+					} `yaml:"ports"`
+					Ingress []struct {
+						From []struct {
+							PodSelector struct {
+								MatchLabels map[string]string `yaml:"matchLabels"`
+							} `yaml:"podSelector"`
+						} `yaml:"from"`
+						Ports []struct {
+							Port int `yaml:"port"`
+						} `yaml:"ports"`
+					} `yaml:"ingress"`
+				} `yaml:"spec"`
+			}
+			if err := dec.Decode(&doc); errors.Is(err, io.EOF) {
+				break
+			} else if err != nil {
+				t.Fatal(err)
+			}
+			if doc.Metadata.Name != "huddle-go-api-replicas" {
+				continue
+			}
+			const api = "huddle-go-api"
+			switch doc.Kind {
+			case "Service":
+				svc = true
+				if doc.Spec.ClusterIP != "None" || doc.Spec.Selector["app.kubernetes.io/name"] != api ||
+					len(doc.Spec.Ports) != 1 || doc.Spec.Ports[0].Port != 8080 {
+					t.Errorf("%s: replicas Service = %+v, want headless on the API pods, port 8080", e.dir, doc.Spec)
+				}
+			case "NetworkPolicy":
+				pol = true
+				in := doc.Spec.Ingress
+				if doc.Spec.PodSelector.MatchLabels["app.kubernetes.io/name"] != api || len(in) < 2 ||
+					len(in[0].From) != 1 || in[0].From[0].PodSelector.MatchLabels["app.kubernetes.io/name"] != api ||
+					len(in[0].Ports) != 1 || in[0].Ports[0].Port != 8080 {
+					t.Errorf("%s: replicas policy = %+v, want API pods to API pods on 8080", e.dir, doc.Spec)
+				}
+				// The policy must not isolate the API from its other callers.
+				if len(in[1].From) != 0 || len(in[1].Ports) != 0 {
+					t.Errorf("%s: second ingress rule = %+v, want the allow-all rule", e.dir, in[1])
+				}
+			}
+		}
+		if !svc || !pol {
+			t.Errorf("%s: api.yaml lacks the replicas Service (%v) or policy (%v)", e.dir, svc, pol)
 		}
 	}
 }
