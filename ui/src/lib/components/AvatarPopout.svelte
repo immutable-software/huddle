@@ -26,7 +26,7 @@
 		me: Me;
 		afterLogout?: (href: string) => void;
 		/** Which side of the avatar the popout opens on: above in the footer, below (right-aligned) in the pane header. */
-		placement?: 'above' | 'below';
+		placement?: 'above' | 'below' | 'below-start';
 		/** Open invitations to show as a badge on the avatar (IMM-3307, the collapsed rail); the name carries the count. */
 		invitations?: number;
 	} = $props();
@@ -141,7 +141,7 @@
 	</button>
 	{#if invitations > 0}<span class="badge" data-testid="invitations-badge" aria-hidden="true">{badgeText(invitations)}</span>{/if}
 	{#if open}
-		<div bind:this={panel} id="avatar-panel" class="panel" class:below={placement === 'below'} role="dialog" aria-label="Account" data-testid="avatar-panel">
+		<div bind:this={panel} id="avatar-panel" class="panel" class:below={placement === 'below'} class:below-start={placement === 'below-start'} role="dialog" aria-label="Account" data-testid="avatar-panel">
 			<div class="who">
 				<p class="name">{me.name}</p>
 				{#if me.email}<p class="email">{me.email}</p>{/if}
@@ -207,6 +207,12 @@
 		line-height: 1.1rem;
 		text-align: center;
 		pointer-events: none;
+	}
+
+	/* The collapsed rail's avatar is at the left edge, at the top: open below it and run to the right. */
+	.panel.below-start {
+		top: calc(100% + 0.5rem);
+		bottom: auto;
 	}
 
 	.panel.below {

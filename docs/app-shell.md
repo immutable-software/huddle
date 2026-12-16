@@ -12,6 +12,7 @@ The shell replaced the old sidebar (`AppMenu`, `menuPin`, `menuWidth`). It is tw
 | `ui/src/lib/goTo.ts` | the go-to registry (`openGoTo`, `registerGoTo`) |
 | `components/ShellNav.svelte` | the default left content: organization switcher and a list of today's pages |
 | `components/ShellFooter.svelte` | avatar popout, gear, magnifier |
+| `components/AccountCorner.svelte` | the avatar and the slot beside it (the bell, IMM-3442), on the phone bar and the collapsed rail (IMM-3446) |
 | `components/AvatarPopout.svelte` | the avatar and its popout: name, email, theme, Account, Log out (IMM-2940) |
 | `components/ShellRail.svelte` | the collapsed rail |
 | `components/ShellServices.svelte` | non-visual services the old menu carried: `/me`, organizations, invitation toast, the Go to palette and its Ctrl/Cmd-K key |
@@ -72,6 +73,8 @@ The existing `CommandPalette` already was the switcher (a search box over sessio
 Pointer down calls `preventDefault` (no native drag of a link, no selection) and captures the pointer; `.shell.dragging` sets `user-select: none`. A `pointercancel` is an abort that puts the pane back as it was, not a drop at x=0 (which used to snap the pane to the rail on the first drag).
 
 ## The avatar popout
+
+**Where the avatar is (IMM-3446).** One avatar shows at a time, in an unsurprising place: on a phone, the right end of the shell's top bar on every page (right of the session bar's `...` menu, and the top right of Settings and Account pages); on a desktop with the pane collapsed, the top of the rail (above New, with the invitations badge; it was at the bottom, IMM-3307); on an expanded desktop, the sessions pane header or the footer, as before. The phone bar and the rail draw it through `AccountCorner`, whose `before` snippet is where the notifications bell goes.
 
 This is the app's only avatar menu. The home page's top-right avatar menu (`AccountMenu`) was removed in IMM-3063.
 
