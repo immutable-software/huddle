@@ -348,9 +348,7 @@ func TestHuddleChartAPIDisruptionBudgetAndSpread(t *testing.T) {
 	checkAPIPodSpec(t, "replicas 1", one[apiKey])
 
 	// Two replicas: the budget keeps one running, selecting the API pods.
-	// The dev values enable the session shell, which the chart refuses with
-	// more than one replica until P17 lifts that guard, so this render turns it off.
-	two := appParse(t, "replicas 2", appTemplate(t, e, "--set", "api.replicas=2", "--set", "sessionShell.enabled=false"))
+	two := appParse(t, "replicas 2", appTemplate(t, e, "--set", "api.replicas=2"))
 	pdb, ok := two[pdbKey]
 	if !ok {
 		t.Fatalf("api.replicas 2 must render %s", pdbKey)

@@ -47,11 +47,15 @@ metadata:
     huddle-go/commit: {{ $a.commit | quote }}
   {{- end }}
 spec:
-  {{- if and .Values.filesBroker.perVolumePods (gt (int $a.replicas) 1) }}
-  {{- fail (printf "filesBroker.perVolumePods needs a single API replica (api.replicas is %v): the broker pods' in-memory bookkeeping (idle times, the pod cap, release at session launch) is per API process. See docs/files-broker.md, Per-volume broker pods." $a.replicas) }}
+  {{- /* Flags that are not replica-safe (api.replicaUnsafeFlags, dotted value paths, now empty): turning one on with more than one replica refuses the render. */}}
+  {{- range $path := $a.replicaUnsafeFlags }}
+  {{- $v := $.Values }}
+  {{- range $k := splitList "." $path }}
+  {{- if kindIs "map" $v }}{{ $v = get $v $k }}{{ else }}{{ $v = false }}{{ end }}
   {{- end }}
-  {{- if and .Values.sessionShell.enabled (gt (int $a.replicas) 1) }}
-  {{- fail (printf "sessionShell.enabled needs a single API replica (api.replicas is %v): the shell pods' in-memory bookkeeping (idle times, the caps, adoption at startup) is per API process. See docs/design/session-shell.md, section 1." $a.replicas) }}
+  {{- if and $v (gt (int $a.replicas) 1) }}
+  {{- fail (printf "%s needs a single API replica (api.replicas is %v): its in-memory bookkeeping is per API process, and the flag is listed in api.replicaUnsafeFlags as not replica-safe." $path $a.replicas) }}
+  {{- end }}
   {{- end }}
   replicas: {{ $a.replicas }}
   selector: { matchLabels: { app.kubernetes.io/name: huddle-go-api } }

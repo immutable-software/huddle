@@ -263,9 +263,9 @@ this page; it is covered by the kind job that IMM-3121 adds to CI.
 
 ### Running more than one API replica
 
-Dev and prod run one API replica. This section says what changes with two or
+Dev runs two API replicas (IMM-3467); prod runs one. This section says what changes with two or
 more, what is on `main`, and what is still in progress. It does not change the
-default: `api.replicas` stays `1`. Status and design: `docs/design/multiple-replicas.md`
+default: `api.replicas` stays `1` in `values.yaml` and prod; only `values-dev.yaml` sets `2`. Status and design: `docs/design/multiple-replicas.md`
 (epic IMM-3447).
 
 **What changes with two or more replicas**
@@ -310,11 +310,11 @@ default: `api.replicas` stays `1`. Status and design: `docs/design/multiple-repl
 
 **Before setting `api.replicas` above 1**
 
-- The chart refuses to render with more than one replica while
-  `filesBroker.perVolumePods` or `sessionShell.enabled` is true. Dev has the
-  shell on and prod has the volume brokers on, so neither can go to two yet.
-  IMM-3467 lifts the guards (dev first, at two, after the soak in IMM-3470); the
-  shell guard also needs IMM-3459.
+- No flag refuses more than one replica today (IMM-3467 lifted the guards for
+  `filesBroker.perVolumePods` and `sessionShell.enabled`). The mechanism stays:
+  list a flag that is not replica-safe in `api.replicaUnsafeFlags` (dotted value
+  paths, default empty) and the chart refuses to render it on with more than one
+  replica. Prod stays at one replica until the dev soak (IMM-3470) is read.
 - Check the registry after a start: `select pod_name, heartbeat_at from api_replicas;`
   lists one row per live replica.
 
@@ -517,7 +517,8 @@ The admin's class list (`GET /api/v1/admin/integrations/volumes/storage-classes`
 | `api.image.repository` | `huddle-go-api` | Image path under `registry`. |
 | `api.image.digest` | `sha256:set-by-pipeline` | Image digest. A placeholder in the source tree; real in a published chart version. |
 | `api.commit` | empty | If set, stamped as the Deployment annotation `huddle-go/commit`. |
-| `api.replicas` | `1` | Api replica count. Dev and prod run one. Above one, the chart renders the API PodDisruptionBudget (IMM-3469) and the replica Service (IMM-3456), and refuses `filesBroker.perVolumePods` and `sessionShell.enabled` until IMM-3467 lifts those guards. See *Running more than one API replica*. |
+| `api.replicas` | `1` | Api replica count. Dev runs two, prod one (IMM-3467). Above one, the chart renders the API PodDisruptionBudget (IMM-3469) and the replica Service (IMM-3456). See *Running more than one API replica*. |
+| `api.replicaUnsafeFlags` | `[]` | IMM-3467: dotted value paths of flags that are not replica-safe, for example `someFeature.enabled`. The chart refuses to render one of them on with more than one replica. Empty today. |
 | `api.terminationGracePeriodSeconds` | `90` | IMM-3469: seconds the kubelet waits after SIGTERM before killing the api, so each run stops and its final row is written (a harness stop bound of 15s, up to 2 x 15s per child, a 10s write bound). |
 | `api.serviceAccountName` | `huddle-go-api` | The api's ServiceAccount, rendered by the platform chart. |
 | `api.logLevel` | `info` | Api log level. |
@@ -568,9 +569,9 @@ The admin's class list (`GET /api/v1/admin/integrations/volumes/storage-classes`
 | `redis.resources` | requests 50m, 64Mi; limits 500m, 256Mi | Redis container resources. |
 | `redis.external.addr` | empty | External Redis `host:port`. Required when disabled. |
 | `filesBroker.enabled` | `true` | Render the files broker in the agents namespace. False uses `filesBroker.external`. |
-| `filesBroker.perVolumePods` | `false` | IMM-3320: the API starts one broker pod per project volume that is not on the NFS export (any class, a real read-only mount) and reaps it when idle. Sets `HUDDLE_FILES_VOLUME_POD_IMAGE` on the api and renders the `huddle-files-volume` NetworkPolicy. Needs the platform chart's `filesBroker.perVolumePods` first, and `api.replicas: 1` (the chart refuses to render otherwise until IMM-3467 lifts that guard). Also `filesBroker.maxVolumePods` (default 4, `HUDDLE_FILES_VOLUME_POD_MAX`): equal to the platform chart's. See `docs/files-broker.md`. |
+| `filesBroker.perVolumePods` | `false` | IMM-3320: the API starts one broker pod per project volume that is not on the NFS export (any class, a real read-only mount) and reaps it when idle. Sets `HUDDLE_FILES_VOLUME_POD_IMAGE` on the api and renders the `huddle-files-volume` NetworkPolicy. Needs the platform chart's `filesBroker.perVolumePods` first, and is replica-safe (IMM-3467 lifted the single-replica guard). Also `filesBroker.maxVolumePods` (default 4, `HUDDLE_FILES_VOLUME_POD_MAX`): equal to the platform chart's. See `docs/files-broker.md`. |
 | `filesBroker.maxVolumePods` | `4` | IMM-3320: the most per-volume broker pods alive at once (`HUDDLE_FILES_VOLUME_POD_MAX`). Equal to the platform chart's `filesBroker.maxVolumePods`, which sizes the quota. |
-| `sessionShell.enabled` | `false` | IMM-3406: the API may start session shell pods (`docs/design/session-shell.md`; the pod manager is IMM-3405). Sets `HUDDLE_SHELL_MAX` on the api. Needs the platform chart's `sessionShell.enabled` first, and `api.replicas: 1` (the chart refuses to render otherwise; the guard lifts with IMM-3467, after the shell's cluster-state work, IMM-3459, in progress). |
+| `sessionShell.enabled` | `false` | IMM-3406: the API may start session shell pods (`docs/design/session-shell.md`; the pod manager is IMM-3405). Sets `HUDDLE_SHELL_MAX` on the api. Needs the platform chart's `sessionShell.enabled` first, and is replica-safe (IMM-3467 lifted the single-replica guard). |
 | `sessionShell.maxShells` | `4` | IMM-3406: the most live shell pods (`HUDDLE_SHELL_MAX`). Equal to the platform chart's `sessionShell.maxShells`, which sizes the quota. |
 | `sessionShell.image.repository` | `huddle-go-shell` | IMM-3405: the shell server image (`<registry>/<repository>@<digest>`), the init container of every shell pod (`HUDDLE_SHELL_IMAGE`). |
 | `sessionShell.image.digest` | `sha256:set-by-pipeline` | IMM-3425: its digest (`sha256:...`). `publish-charts` bakes in the one `build-shell` pushed; unpackaged it is the placeholder and the API leaves shells off (logged). |

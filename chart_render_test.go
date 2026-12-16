@@ -252,7 +252,8 @@ var chartEnvFiles = map[string]map[string][]chartItem{
 	// IMM-3141: only prod lists an observer; dev renders nothing for this file.
 	// IMM-3349: the same accounts read the app's pods and logs.
 	// IMM-3410: only dev turns the session shell on, so only dev has its policy.
-	"dev": {"session-shell.yaml": sessionShellItems},
+	// IMM-3467: only dev runs two API replicas, so only dev has the budget.
+	"dev": {"session-shell.yaml": sessionShellItems, "api-pdb.yaml": {{"PodDisruptionBudget", "huddle-go-api", "{ns}"}}},
 	"prod": {
 		"files-volume-brokers.yaml": volumeBrokerItems,
 		"agents-observer-rbac.yaml": {{"Role", "huddle-agents-observer", "{agents}"}, {"RoleBinding", "huddle-agents-observer", "{agents}"}},

@@ -235,13 +235,13 @@ func TestVolumeBrokerPodsNeedASingleAPIReplica(t *testing.T) {
 		out, err := cmd.Output()
 		return string(out) + stderr.String(), err
 	}
-	if out, err := run("filesBroker.perVolumePods=true", "api.replicas=2"); err == nil || !strings.Contains(out, "single API replica") {
-		t.Errorf("two replicas with the flag on rendered (err %v): %s", err, out)
+	if out, err := run("filesBroker.perVolumePods=true", "api.replicas=2"); err != nil {
+		t.Errorf("two replicas with the flag on refused (IMM-3467): %v %s", err, out)
 	}
 	if out, err := run("filesBroker.perVolumePods=true", "api.replicas=1", "filesBroker.maxVolumePods=7"); err != nil || !strings.Contains(out, `HUDDLE_FILES_VOLUME_POD_MAX, value: "7"`) {
 		t.Errorf("one replica with the flag on: %v, max not rendered", err)
 	}
-	if out, err := run("filesBroker.perVolumePods=false", "sessionShell.enabled=false", "api.replicas=2"); err != nil {
+	if out, err := run("filesBroker.perVolumePods=false", "api.replicas=2"); err != nil {
 		t.Errorf("two replicas with the flag off refused: %v %s", err, out)
 	}
 }
@@ -296,10 +296,10 @@ func TestPerVolumeBrokersAreOnInProdAndOffInDev(t *testing.T) {
 			t.Errorf("%s agents quota is not %s pods", env, pods)
 		}
 	}
-	// One API replica in both: the flag is refused with more.
-	for _, env := range []string{"dev", "prod"} {
-		if !strings.Contains(mustChartManifest(t, env+"/api.yaml"), "replicas: 1\n") {
-			t.Errorf("%s api is not on 1 replica", env)
+	// IMM-3467: dev runs two API replicas, prod one (owner decision).
+	for env, n := range map[string]string{"dev": "2", "prod": "1"} {
+		if !strings.Contains(mustChartManifest(t, env+"/api.yaml"), "replicas: "+n+"\n") {
+			t.Errorf("%s api is not on %s replicas", env, n)
 		}
 	}
 	// The two prod values files agree on the flag and the cap.
