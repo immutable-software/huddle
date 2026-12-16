@@ -641,6 +641,16 @@ func (a *SessionAPI) Start(ctx context.Context, launcher LabLauncher) error {
 // Cleanup.
 func (a *SessionAPI) Sweep(ctx context.Context) error { return a.runner.Sweep(ctx) }
 
+// WithNotifyBus makes the session event streams cross-replica (IMM-3452): a
+// run's stored events wake the streams of that session on every replica, over
+// the session_events channel. The store poll stays as the backstop.
+func (a *SessionAPI) WithNotifyBus(bus NotifyBus) *SessionAPI {
+	if a != nil && a.runner != nil {
+		a.runner.broker.attach(bus, ChannelSessionEvents, a.log)
+	}
+	return a
+}
+
 // WakeListings wakes every listing stream for a change of structure (IMM-2831): wired as the listing wake of the
 // project, organization and admin user APIs, whose writes change what lists show.
 func (a *SessionAPI) WakeListings() {

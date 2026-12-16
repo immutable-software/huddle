@@ -64,10 +64,18 @@ func (a *ProjectFilesAPI) StreamFiles(ctx context.Context, in *StreamProjectFile
 	if limit <= 0 {
 		limit = defaultStreamsPerActor
 	}
+	key, err := a.target(ctx, in.ProjectID, in.Volume)
+	if err != nil {
+		return nil, err
+	}
 	release, ok := a.streams.acquire(actor, limit)
 	if !ok {
 		return nil, huma.Error429TooManyRequests("too many open file streams; close one and retry")
 	}
+	// A change made through the write routes, on any replica, wakes the stream
+	// to list at once (IMM-3452); the poll still sees every other writer.
+	sub := a.streams.subscribe(key)
+	release = func(rel func()) func() { return func() { sub.close(); rel() } }(release)
 	poll, hb, life := a.streamPoll, a.streamHeartbeat, a.streamLifetime
 	if poll <= 0 {
 		poll = defaultFilesStreamPoll
@@ -89,11 +97,11 @@ func (a *ProjectFilesAPI) StreamFiles(ctx context.Context, in *StreamProjectFile
 			flush = f.Flush
 		}
 		r, _ := humachi.Unwrap(hctx)
-		a.serveFilesStream(hctx.Context(), w, flush, in, first, poll, hb, life, recheckWith(r, a.streamReauth))
+		a.serveFilesStream(hctx.Context(), w, flush, in, first, sub.C, poll, hb, life, recheckWith(r, a.streamReauth))
 	}}, nil
 }
 
-func (a *ProjectFilesAPI) serveFilesStream(ctx context.Context, w io.Writer, flush func(), in *StreamProjectFilesInput, first *ListProjectFilesOutput, poll, hb, life time.Duration, recheck func(context.Context) int) {
+func (a *ProjectFilesAPI) serveFilesStream(ctx context.Context, w io.Writer, flush func(), in *StreamProjectFilesInput, first *ListProjectFilesOutput, wake <-chan struct{}, poll, hb, life time.Duration, recheck func(context.Context) int) {
 	var last string
 	send := func(out *ListProjectFilesOutput) bool {
 		data, err := json.Marshal(out.Body)
@@ -148,7 +156,11 @@ func (a *ProjectFilesAPI) serveFilesStream(ctx context.Context, w io.Writer, flu
 				return
 			}
 			flush()
+			continue
 		case <-pt.C:
+		case <-wake:
+		}
+		{
 			out, err := a.ListFiles(ctx, &ListProjectFilesInput{ProjectID: in.ProjectID, Volume: in.Volume, Path: in.Path})
 			if err != nil {
 				var he huma.StatusError

@@ -40,10 +40,10 @@ import (
 //   - A modest poll of the store backs the wake-up, so a session whose
 //     run is on another server (or whose notify was lost) still streams.
 //
-// The broker is in memory: it works because one API replica serves dev and
-// prod. A second replica would only receive wake-ups for runs on its own
-// server and fall back to the poll for the rest; making them prompt needs a
-// shared signal (Redis pub/sub or Postgres LISTEN/NOTIFY) calling notify.
+// The broker is in memory, and attach (notifybus.go) makes it cross-replica:
+// notify also publishes the session id on the session_events channel, and a
+// notification from any replica wakes the local streams of that id. A stream
+// on a replica without the run is prompt then; the poll stays as the backstop.
 
 const (
 	// streamPage is the events read per query while draining a backlog.
@@ -67,6 +67,10 @@ type eventBroker struct {
 	mu     sync.Mutex
 	subs   map[string]map[*streamSub]struct{}
 	actors map[string]int
+	// bus, channel and log make it cross-replica (attach, notifybus.go); nil bus is one replica.
+	bus     NotifyBus
+	channel string
+	log     *zap.Logger
 }
 
 func newEventBroker() *eventBroker {
@@ -103,11 +107,21 @@ func (s *streamSub) close() {
 	}
 }
 
-// notify wakes every stream of session id. It never blocks.
+// notify wakes every stream of id here and, when attached, on every replica.
+// It never blocks.
 func (b *eventBroker) notify(id string) {
 	if b == nil {
 		return
 	}
+	b.wake(id)
+	b.mu.Lock()
+	bus, channel, log := b.bus, b.channel, b.log
+	b.mu.Unlock()
+	publish(bus, log, channel, id)
+}
+
+// wake wakes the local streams of id. It never blocks.
+func (b *eventBroker) wake(id string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	for s := range b.subs[id] {
