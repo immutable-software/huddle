@@ -36663,6 +36663,78 @@
         ]
       }
     },
+    "/api/v1/projects/{projectID}/sessions/{sessionID}/shell": {
+      "get": {
+        "description": "IMM-3407, docs/design/session-shell.md. A WebSocket upgrade that relays the browser to the session's shell pod (a separate pod with the agent's working directory, volumes, project secrets, Kubernetes identity and egress). Binary frames are terminal bytes in both directions; text frames are JSON control: from the browser resize {cols,rows}, pause, resume and ping, from the server status (starting, ready, closed with a reason) and pong. Needs SessionShell: Open in the project (a Shell User or a Project Manager and above), AgentConversations: Read, and to be the session's starter, a joined participant or a Project Manager; every token (project, organization, install and personal) is refused, and so is a request whose Origin is not this server's own (403, also without one). 404 where the feature is off or for a session of another project. 429 at 2 open shells per person or 4 in all; a second connection to the same shell displaces the first. The permission is checked again every 60 seconds and a failure ends the shell with reason revoked; a shell ends after 8 hours. Opens and closes are audited (project audit kind session_shell, action open or close); terminal input and output are never logged or stored.",
+        "operationId": "open-session-shell",
+        "parameters": [
+          {
+            "description": "The organization a project slug in the path is resolved in, by id or slug. Without it, a project token's own organization, else the signed-in caller's only one (400 when there is more than one). A project id works without it; an id outside the named organization is not found. A project token should not send it.",
+            "in": "header",
+            "name": "Huddle-Organization",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The project's id or its slug.",
+            "in": "path",
+            "name": "projectID",
+            "required": true,
+            "schema": {
+              "description": "The project's id or its slug.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Session id.",
+            "in": "path",
+            "name": "sessionID",
+            "required": true,
+            "schema": {
+              "description": "Session id.",
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The page's origin; it must be this server's own or an allowed one (403 otherwise, and 403 without one).",
+            "in": "header",
+            "name": "Origin",
+            "schema": {
+              "description": "The page's origin; it must be this server's own or an allowed one (403 otherwise, and 403 without one).",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "User-Agent",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Open a terminal in a session's shell pod (WebSocket)",
+        "tags": [
+          "sessions"
+        ]
+      }
+    },
     "/api/v1/projects/{projectID}/sessions/{sessionID}/stop": {
       "post": {
         "description": "The /sessions form of stop-conversation, which is deprecated: the same route and permission, with session where its JSON says conversation (sessionID in the path; session, sessions and undelivered_sessions in the body; `event: session` on the state stream). Stops the conversation and answers it stopped, keeping its messages and events; messages still queued are never sent. A conversation in flight on this server has its harness stopped and is waited for (one already ending for another reason keeps that ending). One with no run anywhere, stored idle or interrupted (an idle one whose harness ended or when the API restarted, or one a restart interrupted), is marked stopped (IMM-2466); it then cannot be resumed. A resume in progress here is waited for and its run stopped. 404 for an unknown id or one of another project. 409 \"the conversation has ended\" once it has stopped or failed. 409 with a detail ending \"try again shortly\" or \"try again\" while it is in flight on another server (stored running or queued with no run here), a harness of it is still listed by the driver (idle on another server, or shutting down), or another request changed it meanwhile. 503 while it is still stopping when the request ends, or when the harnesses cannot be listed. Needs AgentMessages: Create in the project.",

@@ -13,6 +13,7 @@ import (
 	"github.com/andrewmyhre/huddle/harness/runtime"
 	"github.com/andrewmyhre/huddle/harness/runtime/kube"
 	"github.com/andrewmyhre/huddle/harness/shellpod"
+	"github.com/andrewmyhre/huddle/server"
 	"github.com/andrewmyhre/huddle/settings"
 	"github.com/andrewmyhre/huddle/volumes"
 )
@@ -27,18 +28,40 @@ const (
 
 var shellImageRE = regexp.MustCompile(`@sha256:[0-9a-f]{64}$`)
 
-// errShellPlannerPending is what the shell manager's planner answers until the
-// WebSocket route supplies the plan source (server.sessionRunner.shellPlan,
-// IMM-3404).
-var errShellPlannerPending = errors.New("the session shell route has not supplied its planner")
+// shellPlanSource is what the planner reads a shell's plan from
+// (server.SessionAPI.ShellPlanFor).
+type shellPlanSource interface {
+	ShellPlanFor(ctx context.Context, req shellpod.Request) (server.ShellPlan, error)
+}
 
-// shellPlannerPending is the planner a manager starts with.
-//
-// TODO(IMM-3396 plan row 6): the route (server/sessionshell.go) sets
-// deps.shellPlanner to a function that reads the session row and calls
-// sessionRunner.shellPlan, mapping server.ShellPlan to kube.ShellPlan.
-func shellPlannerPending(context.Context, shellpod.Request) (kube.ShellPlan, error) {
-	return kube.ShellPlan{}, errShellPlannerPending
+// shellPlannerFor adapts the server's shell launch plan to the pod manager's:
+// the env (without the names a shell never gets) and the launch spec carry
+// over; the scrub values stay with the server. It holds secrets: never log
+// the plan.
+func shellPlannerFor(src shellPlanSource) kube.ShellPlanner {
+	return func(ctx context.Context, req shellpod.Request) (kube.ShellPlan, error) {
+		if src == nil {
+			return kube.ShellPlan{}, errShellNoPlanner
+		}
+		p, err := src.ShellPlanFor(ctx, req)
+		if err != nil {
+			return kube.ShellPlan{}, err
+		}
+		return kube.ShellPlan{Env: p.Env, Spec: p.Spec}, nil
+	}
+}
+
+// errShellNoPlanner is the planner's answer when it has no plan source.
+var errShellNoPlanner = errors.New("the session shell has no plan source")
+
+// shellManager is the pod manager as the route takes it: a nil
+// *kube.ShellManager is a nil interface (the route answers 404), not a typed
+// nil that would pass the route's nil check and panic.
+func shellManager(m *kube.ShellManager) shellpod.Manager {
+	if m == nil {
+		return nil
+	}
+	return m
 }
 
 // newShellPods builds the session shell pod manager when the deployment
@@ -71,7 +94,7 @@ func newShellPods(cfg settings.Config, rt runtime.RuntimeDriver, planner kube.Sh
 		return nil
 	}
 	if planner == nil {
-		planner = shellPlannerPending
+		planner = shellPlannerFor(nil)
 	}
 	m, err := kube.NewShellManager(kd, kube.ShellConfig{Planner: planner, Image: image, APINamespace: own, Max: max})
 	if err != nil {

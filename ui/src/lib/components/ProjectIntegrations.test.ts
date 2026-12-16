@@ -130,7 +130,7 @@ describe('project integrations tab (IMM-2999)', () => {
 		await fireEvent.change(resource, { target: { value: api.value } });
 		await fireEvent.click(screen.getByRole('button', { name: 'Link' }));
 		await waitFor(() => expect(linkMock).toHaveBeenCalledWith(undefined, PROJECT, { kind: 'github', resource_kind: 'repository', resource_id: 'acme-inc/api' }));
-		const item = within(await screen.findByRole('list', { name: 'Linked resources' })).getByText('acme-inc/api', { selector: '.label' }).closest('li')!;
+		const item = within(await screen.findByRole('list', { name: 'Linked resources' })).getByText('acme-inc/api', { selector: '.name' }).closest('li')!;
 		expect(item.textContent).toContain('through acme-inc (organization)');
 	});
 
@@ -145,8 +145,8 @@ describe('project integrations tab (IMM-2999)', () => {
 		});
 		mount(false);
 		const list = await screen.findByRole('list', { name: 'Linked resources' });
-		expect(within(list).getByText('andrew/dots', { selector: '.label' }).closest('li')!.textContent).toContain('repository, through andrew (personal account)');
-		expect(within(list).getByText('#general', { selector: '.label' }).closest('li')!.textContent).not.toContain('through');
+		expect(within(list).getByText('andrew/dots', { selector: '.name' }).closest('li')!.textContent).toContain('repository, through andrew (personal account)');
+		expect(within(list).getByText('#general', { selector: '.name' }).closest('li')!.textContent).not.toContain('through');
 	});
 
 	it('unlinks a resource and shows it gone', async () => {
@@ -505,7 +505,7 @@ describe('the link form behind a button (IMM-3333)', () => {
 		await waitFor(() => expect(document.activeElement).toBe(button));
 	});
 
-	it('wraps the link section in the same bordered container as the other sections', async () => {
+	it('keeps the link section with its button and draws every list as shared settings rows', async () => {
 		listMock.mockResolvedValue({
 			links: [link()],
 			linkable: [slack],
@@ -516,9 +516,8 @@ describe('the link form behind a button (IMM-3333)', () => {
 		const settingsRow = screen.getByRole('list', { name: 'Integration settings' }).querySelector('li') as HTMLElement;
 		const linkedRow = within(screen.getByRole('list', { name: 'Linked resources' })).getAllByRole('listitem')[0];
 		const css = (e: HTMLElement) => e.className;
-		expect(css(section)).toContain('section');
-		expect(css(settingsRow)).toContain('row');
-		expect(css(linkedRow)).toContain('row');
+		expect(css(settingsRow)).toContain('settings-row');
+		expect(css(linkedRow)).toContain('settings-row');
 		expect(section.contains(screen.getByRole('button', { name: 'Link a resource...' }))).toBe(true);
 	});
 });

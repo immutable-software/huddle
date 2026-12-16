@@ -433,6 +433,8 @@ func (s *Server) handleShell(w http.ResponseWriter, r *http.Request) {
 	}
 	<-c.written
 
+	// Log before the client is released: anything that sees s.client cleared may then rely on the line being written.
+	s.log.Info("detach", "remote", r.RemoteAddr, "reason", c.reason, "bytes_in_total", s.inBytes.Load(), "bytes_out_total", s.outBytes.Load())
 	s.mu.Lock()
 	if s.client == c {
 		s.client = nil
@@ -441,7 +443,6 @@ func (s *Server) handleShell(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	s.mu.Unlock()
-	s.log.Info("detach", "remote", r.RemoteAddr, "reason", c.reason, "bytes_in_total", s.inBytes.Load(), "bytes_out_total", s.outBytes.Load())
 }
 
 type control struct {

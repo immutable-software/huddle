@@ -19,7 +19,9 @@ export const settingsGlyphs = {
 	replace: '⇄',
 	connect: '⊕',
 	disconnect: '⊖',
-	paste: '⎘'
+	paste: '⎘',
+	run: '▶',
+	show: '◉'
 } as const;
 
 export type SettingsGlyph = keyof typeof settingsGlyphs;

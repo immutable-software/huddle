@@ -2,6 +2,9 @@
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { canCreateSession, canDeleteSession, canStopSession, createApiClient, dismissSession, getMe, listSessionPage, listUsers, resumeSession, setSessionArchived, setSessionHidden, problemText, ApiError, type Session, type SessionStatusFilter, type Me, type Project } from '$lib/api';
+	import SettingsTable, { type SettingsColumn } from '$lib/components/settings/SettingsTable.svelte';
+	import SettingsField from '$lib/components/settings/SettingsField.svelte';
+	import SettingsAction from '$lib/components/settings/SettingsAction.svelte';
 	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
 	import { statusLabel } from '$lib/components/sessions/sessionState';
 	import { resumeFailureText } from '$lib/sessionsController.svelte';
@@ -256,132 +259,141 @@
 		return statusLabel(c.status) + lastTurnFailedSuffix(c);
 	};
 
+	const columns: SettingsColumn<Session>[] = [
+		{ key: 'title', label: 'Title' },
+		{ key: 'status', label: 'Status' },
+		{ key: 'owner', label: 'Owner' },
+		{ key: 'participants', label: 'Participants' },
+		{ key: 'branch', label: 'Branch / PR' },
+		{ key: 'updated', label: 'Last activity' },
+		{ key: 'created', label: 'Created' }
+	];
+	// A failed row action shows once, above the rows (the first row's, in list order), naming its session.
+	const rowError = $derived.by(() => {
+		for (const c of shown) {
+			const text = dismissErrors[c.id] ?? openErrors[c.id] ?? flagErrors[c.id];
+			if (text) return flagErrors[c.id] && !dismissErrors[c.id] && !openErrors[c.id] ? text : `${label(c)}: ${text}`;
+		}
+		return null;
+	});
+
 	const label = (c: Session) => (c.title.trim() !== '' ? c.title : 'Untitled session');
 </script>
 
 <div class="stack">
 	{#if !error && mayResume}
 		<!-- IMM-2795: starts a session here: the form opens with this project preselected. -->
-		<a class="button new" href={newSessionHref(projectID)}>New session</a>
+		<div><SettingsAction glyph="add" label="New session" href={newSessionHref(projectID)} /></div>
 	{/if}
-	{#if error}
-		<p class="error" role="alert">{error}</p>
-	{:else}
-		<div class="scroller" data-testid="sessions-scroller">
-			<table class="sessions" aria-label="Sessions" aria-busy={loading}>
-				<thead>
-					<tr>
-						<th scope="col">Title</th>
-						<th scope="col">Status</th>
-						<th scope="col">Owner</th>
-						<th scope="col">Participants</th>
-						<th scope="col">Branch / PR</th>
-						<th scope="col">Last activity</th>
-						<th scope="col">Created</th>
-						<th scope="col"><span class="visually-hidden">Actions</span></th>
-					</tr>
-					<tr class="filters">
-						<td>
-							<input type="search" aria-label="Filter by title or branch" placeholder="Title or branch" bind:value={q} onchange={refilter} />
-						</td>
-						<td>
-							<details class="multi">
-								<summary aria-label="Filter by status">{statuses.length ? `${statuses.length} selected` : 'Any status'}</summary>
-								<div class="menu" role="group" aria-label="Status">
-									{#each STATUSES as s (s)}
-										<label><input type="checkbox" checked={statuses.includes(s)} onchange={() => toggleStatus(s)} /> {statusLabel(s)}</label>
-									{/each}
-								</div>
-							</details>
-						</td>
-						<td>
-							<select
-								aria-label="Filter by owner"
-								value={owner}
-								onchange={(e) => {
-									owner = e.currentTarget.value;
-									refilter();
-								}}>
-								<option value="">Anyone</option>
-								{#each [...new Set([...(me ? [me.id] : []), ...owners, ...(owner ? [owner] : [])])] as o (o)}
-									<option value={o}>{o === me?.id ? `${who(o)} (you)` : who(o)}</option>
-								{/each}
-							</select>
-						</td>
-						<td></td>
-						<td></td>
-						<td></td>
-						<td></td>
-						<td>
-							<div class="showfilter" role="group" aria-label="Hidden and archived" data-testid="show-filter">
-								<label><input type="checkbox" checked={showHidden} onchange={(e) => { showHidden = e.currentTarget.checked; refilter(); }} /> Show hidden</label>
-								<label><input type="checkbox" checked={showArchived} onchange={(e) => { showArchived = e.currentTarget.checked; refilter(); }} /> Show archived</label>
-							</div>
-							{#if filtered}<button type="button" class="link" onclick={clearFilters}>Clear</button>{/if}
-						</td>
-					</tr>
-				</thead>
-				<tbody>
-					{#if loading && shown.length === 0}
-						<tr><td colspan="8"><span role="status">Loading sessions…</span></td></tr>
-					{:else if shown.length === 0}
-						<tr>
-							<td colspan="8" class="empty">{filtered ? 'No sessions match these filters.' : 'This project has no sessions yet.'}</td>
-						</tr>
-					{/if}
-					{#each shown as c (c.id)}
-						<tr data-session={c.id}>
-							<td class="cell title">
-								<a
-									href={sessionHref(c.id)}
-									title={canOpen(c) ? label(c) : `${label(c)} (you cannot resume sessions here)`}
-									aria-disabled={opening !== null || !canOpen(c)}
-									onclick={(e) => {
-										e.preventDefault();
-										if (opening === null && canOpen(c)) void open(c);
-									}}>{opening === c.id ? 'Opening…' : label(c)}</a>
-								{#if c.workflow_run?.step_workflow_name}<span class="dim" data-testid="row-child-workflow"> {c.workflow_run.step_workflow_name}: {c.workflow_run.step_name}</span>{/if}
-							</td>
-							<td class="cell" title={stateText(c)}><span class="badge" data-status={c.status}>{stateText(c)}</span></td>
-							<td class="cell" title={c.created_by}>{who(c.created_by)}</td>
-							<td class="cell num">{c.participant_ids?.length ?? 1}</td>
-							<td class="cell" title={[c.branch, c.pull_request?.url].filter(Boolean).join(' ')}>
-								{#if c.pull_request?.url}<a href={c.pull_request.url} target="_blank" rel="noreferrer">PR #{c.pull_request.number}</a>{' '}{/if}{c.branch ?? ''}
-							</td>
-							<td class="cell" title={new Date(c.updated_at).toLocaleString()}>{new Date(c.updated_at).toLocaleString()}</td>
-							<td class="cell" title={c.created_at ? new Date(c.created_at).toLocaleString() : ''}>{c.created_at ? new Date(c.created_at).toLocaleString() : ''}</td>
-							<td class="cell">
-								{#if c.archived}<span class="flagmark" data-testid="row-flag">Archived</span>{:else if c.hidden}<span class="flagmark" data-testid="row-flag">Hidden</span>{/if}
-								<button type="button" class="button dismiss" aria-label="{c.hidden ? 'Unhide' : 'Hide'} {label(c)}" title={c.hidden ? 'Show in my lists again' : 'Hide from my view'} onclick={() => setFlag(c, { hidden: !c.hidden })}>{c.hidden ? 'Unhide' : 'Hide'}</button>
-								{#if mayArchive}
-									{#if c.archived}
-										<button type="button" class="button dismiss" aria-label="Unarchive {label(c)}" onclick={() => setFlag(c, { archived: false })}>Unarchive</button>
-									{:else}
-										<button type="button" class="button dismiss" aria-label="Archive {label(c)}" title="Hide from everyone in the project" onclick={() => (archiving = c)}>Archive</button>
-									{/if}
-								{/if}
-								{#if isDismissable(c.status) && c.dismissed !== true && mayDismiss}
-									<button type="button" class="button dismiss" disabled={dismissing.includes(c.id)} aria-label="Dismiss {label(c)}" title="Mark as handled" onclick={() => dismiss(c)}>
-										{dismissing.includes(c.id) ? 'Dismissing…' : 'Dismiss'}
-									</button>
-								{/if}
-							</td>
-						</tr>
-						{#if dismissErrors[c.id] || openErrors[c.id] || flagErrors[c.id]}
-							<tr><td colspan="8" class="error"><span role="alert" data-testid={flagErrors[c.id] ? 'hide-error' : undefined}>{dismissErrors[c.id] ?? openErrors[c.id] ?? flagErrors[c.id]}</span></td></tr>
-						{/if}
+	<div class="filters" role="group" aria-label="Filters">
+		<SettingsField id="sessions-q" label="Title or branch">
+			{#snippet children(described)}
+				<input id="sessions-q" type="search" aria-label="Filter by title or branch" aria-describedby={described} placeholder="Title or branch" bind:value={q} onchange={refilter} />
+			{/snippet}
+		</SettingsField>
+		<div class="filter">
+			<span class="filter-label">Status</span>
+			<details class="multi">
+				<summary aria-label="Filter by status">{statuses.length ? `${statuses.length} selected` : 'Any status'}</summary>
+				<div class="menu" role="group" aria-label="Status">
+					{#each STATUSES as s (s)}
+						<label><input type="checkbox" checked={statuses.includes(s)} onchange={() => toggleStatus(s)} /> {statusLabel(s)}</label>
 					{/each}
-				</tbody>
-			</table>
+				</div>
+			</details>
 		</div>
+		<SettingsField id="sessions-owner" label="Owner">
+			{#snippet children(described)}
+				<select
+					id="sessions-owner"
+					aria-label="Filter by owner"
+					aria-describedby={described}
+					value={owner}
+					onchange={(e) => {
+						owner = e.currentTarget.value;
+						refilter();
+					}}>
+					<option value="">Anyone</option>
+					{#each [...new Set([...(me ? [me.id] : []), ...owners, ...(owner ? [owner] : [])])] as o (o)}
+						<option value={o}>{o === me?.id ? `${who(o)} (you)` : who(o)}</option>
+					{/each}
+				</select>
+			{/snippet}
+		</SettingsField>
+		<div class="showfilter" role="group" aria-label="Hidden and archived" data-testid="show-filter">
+			<label><input type="checkbox" checked={showHidden} onchange={(e) => { showHidden = e.currentTarget.checked; refilter(); }} /> Show hidden</label>
+			<label><input type="checkbox" checked={showArchived} onchange={(e) => { showArchived = e.currentTarget.checked; refilter(); }} /> Show archived</label>
+		</div>
+		{#if filtered}<SettingsAction glyph="cancel" label="Clear" onclick={clearFilters} />{/if}
+	</div>
+	{#if loading && shown.length === 0 && !error}
+		<p role="status">Loading sessions…</p>
+	{:else}
+		<div data-testid="sessions-scroller">
+			<SettingsTable
+				label="Sessions"
+				items={shown}
+				key={(c) => c.id}
+				columns={columns}
+				{error}
+				actionError={rowError}
+				empty={filtered ? 'No sessions match these filters.' : 'This project has no sessions yet.'}
+			>
+				{#snippet cell(c, col)}
+					{#if col.key === 'title'}
+						<span class="cell title" data-session={c.id}>
+							<a
+								href={sessionHref(c.id)}
+								title={canOpen(c) ? label(c) : `${label(c)} (you cannot resume sessions here)`}
+								aria-disabled={opening !== null || !canOpen(c)}
+								onclick={(e) => {
+									e.preventDefault();
+									if (opening === null && canOpen(c)) void open(c);
+								}}>{opening === c.id ? 'Opening…' : label(c)}</a>
+							{#if c.workflow_run?.step_workflow_name}<span class="dim" data-testid="row-child-workflow"> {c.workflow_run.step_workflow_name}: {c.workflow_run.step_name}</span>{/if}
+						</span>
+					{:else if col.key === 'status'}
+						<span class="cell" title={stateText(c)}><span class="badge" data-status={c.status}>{stateText(c)}</span></span>
+					{:else if col.key === 'owner'}
+						<span class="cell" title={c.created_by}>{who(c.created_by)}</span>
+					{:else if col.key === 'participants'}
+						<span class="cell">{c.participant_ids?.length ?? 1}</span>
+					{:else if col.key === 'branch'}
+						<span class="cell" title={[c.branch, c.pull_request?.url].filter(Boolean).join(' ')}>
+							{#if c.pull_request?.url}<a href={c.pull_request.url} target="_blank" rel="noreferrer">PR #{c.pull_request.number}</a>{' '}{/if}{c.branch ?? ''}
+						</span>
+					{:else if col.key === 'updated'}
+						<span class="cell" title={new Date(c.updated_at).toLocaleString()}>{new Date(c.updated_at).toLocaleString()}</span>
+					{:else}
+						<span class="cell" title={c.created_at ? new Date(c.created_at).toLocaleString() : ''}>{c.created_at ? new Date(c.created_at).toLocaleString() : ''}</span>
+					{/if}
+				{/snippet}
+				{#snippet actions(c)}
+					{#if c.archived}<span class="flagmark" data-testid="row-flag">Archived</span>{:else if c.hidden}<span class="flagmark" data-testid="row-flag">Hidden</span>{/if}
+					<SettingsAction glyph={c.hidden ? 'resend' : 'remove'} label={c.hidden ? 'Unhide' : 'Hide'} ariaLabel="{c.hidden ? 'Unhide' : 'Hide'} {label(c)}" onclick={() => setFlag(c, { hidden: !c.hidden })} />
+					{#if mayArchive}
+						{#if c.archived}
+							<SettingsAction glyph="resend" label="Unarchive" ariaLabel="Unarchive {label(c)}" onclick={() => setFlag(c, { archived: false })} />
+						{:else}
+							<SettingsAction glyph="remove" label="Archive" ariaLabel="Archive {label(c)}" onclick={() => (archiving = c)} />
+						{/if}
+					{/if}
+					{#if isDismissable(c.status) && c.dismissed !== true && mayDismiss}
+						<SettingsAction glyph="cancel" label={dismissing.includes(c.id) ? 'Dismissing…' : 'Dismiss'} ariaLabel="Dismiss {label(c)}" disabled={dismissing.includes(c.id)} onclick={() => dismiss(c)} />
+					{/if}
+				{/snippet}
+			</SettingsTable>
+		</div>
+	{/if}
+	{#if !error}
 		{#if undo}
 			{@const u = undo}
-			<p role="status" data-testid="hide-undo">{u.text} <button type="button" class="undo" onclick={() => { const c = rows.find((r) => r.id === u.id); if (c) void setFlag(c, u.flags); }}>Undo</button></p>
+			<p role="status" data-testid="hide-undo">{u.text} <SettingsAction glyph="resend" label="Undo" onclick={() => { const c = rows.find((r) => r.id === u.id); if (c) void setFlag(c, u.flags); }} /></p>
 		{/if}
 		<nav class="pager" aria-label="Sessions pages">
-			<button type="button" class="button" onclick={previous} disabled={loading || (trail.length === 0 && cursor === '')}>Previous</button>
+			<SettingsAction glyph="back" label="Previous" onclick={previous} disabled={loading || (trail.length === 0 && cursor === '')} />
 			<span class="dim">{shown.length} {shown.length === 1 ? 'session' : 'sessions'} on this page</span>
-			<button type="button" class="button" onclick={next} disabled={loading || !nextCursor}>Next</button>
+			<SettingsAction glyph="open" label="Next" onclick={next} disabled={loading || !nextCursor} />
 		</nav>
 	{/if}
 </div>
@@ -396,44 +408,28 @@
 	.stack {
 		display: grid;
 		gap: var(--space-m);
+		min-width: 0;
 	}
-	.new {
-		justify-self: start;
-	}
-	.error {
-		color: var(--red);
-	}
-	.dim,
-	.empty {
+	.dim {
 		color: var(--ink-dim);
 	}
-	/* At a phone's width the table scrolls inside this box, never the page. */
-	.scroller {
-		max-width: 100%;
-		overflow-x: auto;
-		border: var(--edge-width) solid var(--border);
-		border-radius: var(--radius-m);
+	.filters {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: end;
+		gap: var(--space-s);
 	}
-	.sessions {
-		border-collapse: collapse;
-		width: 100%;
-		min-width: 60rem;
-		table-layout: fixed;
-		font-size: var(--text-s);
+	.filter {
+		display: grid;
+		gap: var(--space-xxs);
 	}
-	th,
-	td {
-		text-align: left;
-		padding: var(--space-xs) var(--space-s);
-		border-bottom: 1px solid var(--divider);
-		vertical-align: middle;
-	}
-	th {
+	.filter-label {
 		font-weight: var(--font-semibold);
-		background: var(--surface);
 	}
 	/* One line per row (IMM-3331): every cell truncates; the full text is its title. */
 	.cell {
+		display: block;
+		max-width: 16rem;
 		white-space: nowrap;
 		overflow: hidden;
 		text-overflow: ellipsis;
@@ -441,29 +437,12 @@
 	.title {
 		font-weight: var(--font-semibold);
 	}
-	.num {
-		text-align: right;
-	}
-	.filters td {
-		overflow: visible;
-		background: var(--surface);
-	}
-	.filters input[type='search'],
-	.filters select {
-		width: 100%;
-		min-height: var(--touch);
-		font: inherit;
-		color: inherit;
-		background: var(--surface-raised);
-		border: var(--edge-control) solid var(--border);
-		border-radius: var(--radius-s);
-	}
 	.multi {
 		position: relative;
 	}
 	.multi summary {
 		cursor: pointer;
-		min-height: var(--touch);
+		min-height: var(--control-h);
 		display: flex;
 		align-items: center;
 	}
@@ -477,10 +456,11 @@
 		border-radius: var(--radius-s);
 		box-shadow: var(--shadow-card);
 	}
-	.menu label {
+	.menu label,
+	.showfilter label {
 		display: flex;
 		gap: var(--space-xs);
-		min-height: var(--touch);
+		min-height: var(--control-h);
 		align-items: center;
 	}
 	.badge {
@@ -506,53 +486,18 @@
 	}
 	.pager {
 		display: flex;
+		flex-wrap: wrap;
 		gap: var(--space-m);
 		align-items: center;
-	}
-	.link {
-		font: inherit;
-		background: none;
-		border: 0;
-		color: var(--accent-text);
-		cursor: pointer;
-		min-height: var(--touch);
-	}
-	.dismiss {
-		font: inherit;
-		min-height: var(--touch);
-		padding: var(--space-xs) var(--space-s);
-		border: var(--edge-control) solid var(--border);
-		border-radius: var(--radius-m);
-		background: transparent;
-		color: inherit;
-		cursor: pointer;
-	}
-	.dismiss[disabled] {
-		opacity: 0.5;
-		cursor: not-allowed;
 	}
 	.flagmark {
 		font-size: var(--text-s);
 		color: var(--ink-dim);
+		align-self: center;
 	}
 	.showfilter {
 		display: flex;
-		flex-direction: column;
-	}
-	.undo {
-		font: inherit;
-		color: var(--ink);
-		background: none;
-		border: 0;
-		padding: 0;
-		text-decoration: underline;
-		cursor: pointer;
-	}
-	.visually-hidden {
-		position: absolute;
-		width: 1px;
-		height: 1px;
-		overflow: hidden;
-		clip-path: inset(50%);
+		flex-wrap: wrap;
+		gap: 0 var(--space-m);
 	}
 </style>

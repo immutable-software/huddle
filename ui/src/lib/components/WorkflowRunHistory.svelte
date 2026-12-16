@@ -4,6 +4,8 @@
 	import { workflowRunErrorText, workflowRunsRegistry, type ProjectWorkflow, type WorkflowRun } from '$lib/api/workflowRuns';
 	import { createApiClient, listProjectMembers, listUsers } from '$lib/api';
 	import { projectWorkflowHistoryHref, projectWorkflowsHref } from '$lib/routing';
+	import SettingsTable, { type SettingsColumn } from '$lib/components/settings/SettingsTable.svelte';
+	import SettingsAction from '$lib/components/settings/SettingsAction.svelte';
 	import RunStateIcon, { RUN_STATUS_LABEL, type RunStatus } from '$lib/components/RunStateIcon.svelte';
 
 	/**
@@ -29,6 +31,14 @@
 		before?: string;
 	} = $props();
 
+	const runColumns: SettingsColumn<WorkflowRun>[] = [
+		{ key: 'workflow', label: 'Workflow' },
+		{ key: 'state', label: 'State' },
+		{ key: 'step', label: 'Step' },
+		{ key: 'by', label: 'Started by' },
+		{ key: 'started', label: 'Started' },
+		{ key: 'duration', label: 'Duration' }
+	];
 	const STATUSES = ['pending', 'running', 'waiting', 'finished', 'failed', 'cancelled'] as const;
 	let workflows: ProjectWorkflow[] = $state([]);
 	let runs: WorkflowRun[] = $state([]);
@@ -114,7 +124,7 @@
 
 <section class="history" aria-labelledby="history-heading">
 	<h2 id="history-heading">History</h2>
-	<p><a href={projectWorkflowsHref(project)}>Back to Workflows</a></p>
+	<p><SettingsAction glyph="back" label="Back to Workflows" href={projectWorkflowsHref(project)} /></p>
 	<form class="filters" onsubmit={(e) => (e.preventDefault(), go({ workflow, states, startedBy: by }))}>
 		<label class="field">Workflow
 			<select value={workflow} onchange={(e) => go({ workflow: e.currentTarget.value, states, startedBy })}>
@@ -141,35 +151,33 @@
 			{/if}
 		</label>
 	</form>
-	{#if error}<p class="error" role="alert">{error}</p>{/if}
 	{#if loading}
 		<p role="status">Loading runs…</p>
-	{:else if runs.length === 0 && !error}
-		<p>No runs match.</p>
-	{:else if runs.length > 0}
-		<div class="scroll">
-			<table aria-label="Workflow runs">
-				<thead>
-					<tr><th scope="col">Workflow</th><th scope="col">State</th><th scope="col">Step</th><th scope="col">Started by</th><th scope="col">Started</th><th scope="col">Duration</th><th scope="col"><span class="sr-only">Open</span></th></tr>
-				</thead>
-				<tbody>
-					{#each runs as r (r.id)}
-						<tr data-testid="history-row">
-							<td><a href={projectWorkflowsHref(project, { run: r.id })}>{r.workflow_name}</a></td>
-							<td><span class="state"><RunStateIcon status={r.status as RunStatus} />{RUN_STATUS_LABEL[r.status as RunStatus]}</span></td>
-							<td>{r.step_name ?? ''}{#if r.step_name && r.step_status}<span class="sub"> ({RUN_STATUS_LABEL[r.step_status as RunStatus] ?? r.step_status})</span>{/if}</td>
-							<td>{names.get(r.started_by) ?? r.started_by}</td>
-							<td>{when(r.created_at)}</td>
-							<td>{took(r)}</td>
-							<td><a href={projectWorkflowsHref(project, { run: r.id })} aria-label="Open run {r.workflow_name}">Open</a></td>
-						</tr>
-					{/each}
-				</tbody>
-			</table>
-		</div>
+	{:else}
+		<SettingsTable
+			label="Workflow runs"
+			items={runs}
+			key={(r) => r.id}
+			columns={runColumns}
+			rowTestId="history-row"
+			empty="No runs match."
+			{error}
+		>
+			{#snippet cell(r, c)}
+				{#if c.key === 'workflow'}<a href={projectWorkflowsHref(project, { run: r.id })}>{r.workflow_name}</a>
+				{:else if c.key === 'state'}<span class="state"><RunStateIcon status={r.status as RunStatus} />{RUN_STATUS_LABEL[r.status as RunStatus]}</span>
+				{:else if c.key === 'step'}{r.step_name ?? ''}{#if r.step_name && r.step_status}<span class="sub"> ({RUN_STATUS_LABEL[r.step_status as RunStatus] ?? r.step_status})</span>{/if}
+				{:else if c.key === 'by'}{names.get(r.started_by) ?? r.started_by}
+				{:else if c.key === 'started'}{when(r.created_at)}
+				{:else}{took(r)}{/if}
+			{/snippet}
+			{#snippet actions(r)}
+				<SettingsAction glyph="open" label="Open" ariaLabel="Open run {r.workflow_name}" href={projectWorkflowsHref(project, { run: r.id })} />
+			{/snippet}
+		</SettingsTable>
 	{/if}
 	{#if next && !loading}
-		<p><a class="button" href={projectWorkflowHistoryHref(project, { workflow, states, startedBy, before: next })}>Older runs</a></p>
+		<p><SettingsAction glyph="open" label="Older runs" href={projectWorkflowHistoryHref(project, { workflow, states, startedBy, before: next })} /></p>
 	{/if}
 </section>
 
@@ -199,7 +207,7 @@
 	}
 	.field select,
 	.field input[type='search'] {
-		min-height: 44px;
+		min-height: var(--control-h);
 	}
 	.checks {
 		display: flex;
@@ -210,22 +218,7 @@
 		display: inline-flex;
 		align-items: center;
 		gap: var(--space-xs, 0.25rem);
-		min-height: 44px;
-	}
-	.scroll {
-		overflow-x: auto;
-		max-width: 100%;
-	}
-	table {
-		border-collapse: collapse;
-		width: 100%;
-	}
-	th,
-	td {
-		text-align: left;
-		padding: var(--space-xs, 0.25rem) var(--space-s, 0.5rem);
-		border-bottom: var(--edge-width) solid var(--border);
-		white-space: nowrap;
+		min-height: var(--control-h);
 	}
 	.state {
 		display: inline-flex;
@@ -234,23 +227,5 @@
 	}
 	.sub {
 		color: var(--text-dim, inherit);
-	}
-	.button {
-		display: inline-flex;
-		align-items: center;
-		min-height: var(--control-h);
-		min-width: 44px;
-	}
-	.error {
-		color: var(--tone-red);
-		overflow-wrap: anywhere;
-	}
-	.sr-only {
-		position: absolute;
-		width: 1px;
-		height: 1px;
-		overflow: hidden;
-		clip-path: inset(50%);
-		white-space: nowrap;
 	}
 </style>

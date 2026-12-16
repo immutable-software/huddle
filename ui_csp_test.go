@@ -84,15 +84,15 @@ func TestUINginxIncludesTheSecurityHeadersInEveryLocation(t *testing.T) {
 	if len(locations) < 4 {
 		t.Fatalf("found %d locations in ui-nginx.conf, expected at least 4", len(locations))
 	}
-	// The public docs (IMM-2806) include their own, stricter header file; the terminal lab (IMM-3398) its own.
-	includes := strings.Count(conf, "include /etc/nginx/ui-security-headers.conf;") + strings.Count(conf, "include /etc/nginx/ui-docs-headers.conf;") + strings.Count(conf, "include /etc/nginx/ui-lab-headers.conf;")
+	// The public docs (IMM-2806) include their own, stricter header file.
+	includes := strings.Count(conf, "include /etc/nginx/ui-security-headers.conf;") + strings.Count(conf, "include /etc/nginx/ui-docs-headers.conf;")
 	if includes != len(locations) {
 		t.Errorf("%d locations but %d security-header includes", len(locations), includes)
 	}
 	// Each location block must hold the include itself.
 	for _, block := range strings.Split(conf, "    location ")[1:] {
 		body, _, _ := strings.Cut(block, "\n    }")
-		if !strings.Contains(body, "include /etc/nginx/ui-security-headers.conf;") && !strings.Contains(body, "include /etc/nginx/ui-docs-headers.conf;") && !strings.Contains(body, "include /etc/nginx/ui-lab-headers.conf;") {
+		if !strings.Contains(body, "include /etc/nginx/ui-security-headers.conf;") && !strings.Contains(body, "include /etc/nginx/ui-docs-headers.conf;") {
 			t.Errorf("location %q does not include the security headers", strings.SplitN(body, "\n", 2)[0])
 		}
 	}
@@ -108,11 +108,6 @@ func TestUIDockerfileFillsTheScriptHash(t *testing.T) {
 		"s|@SCRIPT_HASHES@|",
 		"! grep -q '@SCRIPT_HASHES@'",
 		"/etc/nginx/ui-security-headers.conf",
-		"COPY deploy/ui-lab-headers.conf /src/ui-lab-headers.conf",
-		`sed -i "s|@SCRIPT_HASHES@|${HASHES}|" /src/ui-security-headers.conf /src/ui-lab-headers.conf`,
-		"! grep -q '@SCRIPT_HASHES@' /src/ui-security-headers.conf /src/ui-lab-headers.conf",
-		`grep -q "sha256-" /src/ui-lab-headers.conf`,
-		"COPY --from=build /src/ui-lab-headers.conf /etc/nginx/ui-lab-headers.conf",
 	} {
 		if !strings.Contains(df, w) {
 			t.Errorf("deploy/ui.Dockerfile is missing %q", w)
@@ -147,41 +142,5 @@ func TestUICSPAllowsBlobImages(t *testing.T) {
 	}
 	if !slices.Contains(strings.Fields(m[1]), "blob:") {
 		t.Errorf("img-src %q does not allow blob:, so a picked image's thumbnail renders broken", m[1])
-	}
-}
-
-// TestUILabCSP pins the terminal lab's policy (IMM-3398): the app's, with
-// 'wasm-unsafe-eval' added to script-src and nothing else changed, sent for
-// the one exact path /lab/terminals and nowhere else. ghostty-web and wterm
-// compile WebAssembly, which the app's policy refuses.
-func TestUILabCSP(t *testing.T) {
-	re := regexp.MustCompile(`(?m)^add_header Content-Security-Policy "([^"]*)" always;$`)
-	app := re.FindStringSubmatch(readFile(t, "deploy/ui-security-headers.conf"))
-	lab := re.FindStringSubmatch(readFile(t, "deploy/ui-lab-headers.conf"))
-	if app == nil || lab == nil {
-		t.Fatal("a header file has no `add_header Content-Security-Policy \"...\" always;` line")
-	}
-	want := slices.Clone(wantCSP)
-	want[slices.Index(want, "script-src 'self' @SCRIPT_HASHES@")] = "script-src 'self' 'wasm-unsafe-eval' @SCRIPT_HASHES@"
-	if got := lab[1]; got != strings.Join(want, "; ") {
-		t.Errorf("lab CSP = %q\nwant      %q", got, strings.Join(want, "; "))
-	}
-	if strings.Replace(lab[1], " 'wasm-unsafe-eval'", "", 1) != app[1] {
-		t.Error("the lab policy must be the app's with 'wasm-unsafe-eval' added and nothing else")
-	}
-	for _, bad := range []string{"unsafe-inline", "'unsafe-eval'", "*", "http:"} {
-		if strings.Contains(lab[1], bad) {
-			t.Errorf("lab CSP contains %q", bad)
-		}
-	}
-	conf := readFile(t, "deploy/ui-nginx.conf")
-	if got := strings.Count(conf, "include /etc/nginx/ui-lab-headers.conf;"); got != 1 {
-		t.Fatalf("ui-lab-headers.conf is included %d times, want once", got)
-	}
-	for _, block := range strings.Split(conf, "    location ")[1:] {
-		body, _, _ := strings.Cut(block, "\n    }")
-		if strings.Contains(body, "ui-lab-headers.conf") && !strings.HasPrefix(body, "= /lab/terminals {") {
-			t.Errorf("ui-lab-headers.conf is included by %q, want only the exact match `location = /lab/terminals`", strings.SplitN(body, "\n", 2)[0])
-		}
 	}
 }

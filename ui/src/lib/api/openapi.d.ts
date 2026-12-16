@@ -5714,6 +5714,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{projectID}/sessions/{sessionID}/shell": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Open a terminal in a session's shell pod (WebSocket)
+         * @description IMM-3407, docs/design/session-shell.md. A WebSocket upgrade that relays the browser to the session's shell pod (a separate pod with the agent's working directory, volumes, project secrets, Kubernetes identity and egress). Binary frames are terminal bytes in both directions; text frames are JSON control: from the browser resize {cols,rows}, pause, resume and ping, from the server status (starting, ready, closed with a reason) and pong. Needs SessionShell: Open in the project (a Shell User or a Project Manager and above), AgentConversations: Read, and to be the session's starter, a joined participant or a Project Manager; every token (project, organization, install and personal) is refused, and so is a request whose Origin is not this server's own (403, also without one). 404 where the feature is off or for a session of another project. 429 at 2 open shells per person or 4 in all; a second connection to the same shell displaces the first. The permission is checked again every 60 seconds and a failure ends the shell with reason revoked; a shell ends after 8 hours. Opens and closes are audited (project audit kind session_shell, action open or close); terminal input and output are never logged or stored.
+         */
+        get: operations["open-session-shell"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{projectID}/sessions/{sessionID}/stop": {
         parameters: {
             query?: never;
@@ -25501,6 +25521,44 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["SessionsRouteConversationOutputBody"];
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "open-session-shell": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The organization a project slug in the path is resolved in, by id or slug. Without it, a project token's own organization, else the signed-in caller's only one (400 when there is more than one). A project id works without it; an id outside the named organization is not found. A project token should not send it. */
+                "Huddle-Organization"?: string;
+                /** @description The page's origin; it must be this server's own or an allowed one (403 otherwise, and 403 without one). */
+                Origin?: string;
+                "User-Agent"?: string;
+            };
+            path: {
+                /** @description The project's id or its slug. */
+                projectID: string;
+                /** @description Session id. */
+                sessionID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {

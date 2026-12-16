@@ -154,6 +154,13 @@
 		"Organization Owner",
 		"Project Manager"
 	],
+	"SessionShell: Open": [
+		"Organization Admin",
+		"Organization Manager",
+		"Organization Owner",
+		"Project Manager",
+		"Shell User"
+	],
 	"WorkflowRuns: Read": [
 		"Contributor",
 		"Organization Admin",
