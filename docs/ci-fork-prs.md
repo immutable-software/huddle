@@ -38,6 +38,16 @@ The `cline-scripts` and `check-coding-image` checks left with the catalog images
 
 Differences from Woodpecker, all deliberate:
 
+- The Woodpecker main pipeline has a `warm-go` step (IMM-3473, no Actions
+  job: `cache-warm.yml` below does the same job there). It runs
+  `scripts/ci-go-warm.sh`, which compiles the db, server and `-race` db test
+  binaries once into the shared `ci-cache` Go cache, and test-db-1/2,
+  test-server-1/2 and test-race wait for it, so they only link and run instead
+  of each compiling the same packages at the same time. `test` and `lint` do
+  not wait, and publish-charts' `depends_on` is unchanged. Before it, the
+  last ten green main pipelines (392-425) spent 92-148s compiling before the
+  first test line in those steps; the saving is unmeasured until new main
+  pipelines run.
 - No `ci-cache` volume and no `ci-cache-guard.sh`. The Go module and build
   caches are warmed from main (IMM-3426): `.github/workflows/cache-warm.yml`
   runs on push to main (and `workflow_dispatch`), builds, compiles every test
