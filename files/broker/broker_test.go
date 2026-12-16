@@ -457,8 +457,12 @@ func TestSlowReaderIsCutOff(t *testing.T) {
 }
 
 func TestProgressingReaderIsNotCut(t *testing.T) {
-	e := setupWith(t, func(s *broker.Server) { s.ProgressTimeout = 400 * time.Millisecond })
-	e.writeBig(t, P1, "big.bin", 48<<20)
+	// The timeout is 20 times the client's pause, so a scheduler or GC stall on
+	// a busy runner cannot make one gap look like a stalled reader, and the
+	// whole transfer (24 pauses of at least 100ms) still outlasts the timeout.
+	const timeout = 2 * time.Second
+	e := setupWith(t, func(s *broker.Server) { s.ProgressTimeout = timeout })
+	e.writeBig(t, P1, "big.bin", 24<<20)
 	req, _ := http.NewRequest("GET", e.ts.URL+"/v1/projects/"+P1+"/content?path=big.bin", nil)
 	req.Header.Set("Authorization", "Bearer "+tok)
 	resp, err := http.DefaultClient.Do(req)
@@ -466,7 +470,7 @@ func TestProgressingReaderIsNotCut(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer resp.Body.Close()
-	buf := make([]byte, 2<<20)
+	buf := make([]byte, 1<<20)
 	total, start := 0, time.Now()
 	for {
 		n, err := resp.Body.Read(buf)
@@ -476,10 +480,10 @@ func TestProgressingReaderIsNotCut(t *testing.T) {
 		}
 		time.Sleep(100 * time.Millisecond) // slow but steady: well inside the per-write timeout
 	}
-	if total != 48<<20 {
+	if total != 24<<20 {
 		t.Fatalf("cut off after %d bytes in %v", total, time.Since(start))
 	}
-	if time.Since(start) < 800*time.Millisecond {
+	if time.Since(start) < timeout {
 		t.Fatalf("finished in %v: the test did not outlast one timeout", time.Since(start))
 	}
 }

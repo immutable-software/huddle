@@ -83,11 +83,49 @@ func Migrate(ctx context.Context, dsn string) error {
 // baseline replaced, with no app ledger, is refused before anything runs: the cutover recreates
 // dev and prod from empty (ADR D2), and applying the baseline over the old
 // tables would fail halfway on the first CREATE TABLE.
+//
+// Core's migrator takes no lock (goose's locking is off unless a caller
+// passes WithSessionLocker, and core does not), so two replicas starting
+// together could both apply the same migration. The run is therefore
+// wrapped in migrateLockKey (see lockMigrations).
 func MigrateWithConfig(ctx context.Context, cfg *pgx.ConnConfig) error {
+	unlock, err := lockMigrations(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	if err := refuseOldLedger(ctx, cfg); err != nil {
 		return err
 	}
 	return coredb.MigrateWithConfig(ctx, cfg, AppMigration())
+}
+
+// migrateLockKey is the advisory lock that serialises migrations of one
+// database across API replicas. The value is ASCII "huMIGRAT" read as a
+// big-endian int64. It is fixed and must never change, or two replicas on
+// different builds would migrate at once.
+const migrateLockKey int64 = 0x68754d4947524154
+
+// lockMigrations takes migrateLockKey as a session lock on a connection of
+// its own and returns the func that releases it. The lock is held while the
+// migration runs, so a second replica waits here and then finds nothing left
+// to apply. It is released explicitly, and by the connection closing if the
+// process dies, so a crashed replica never leaves the lock held. The lock is
+// per database, not per schema, which only means tests on one database take
+// turns.
+func lockMigrations(ctx context.Context, cfg *pgx.ConnConfig) (func(), error) {
+	conn, err := pgx.ConnectConfig(ctx, cfg.Copy())
+	if err != nil {
+		return nil, fmt.Errorf("connect for the migration lock: %w", err)
+	}
+	if _, err := conn.Exec(ctx, "SELECT pg_advisory_lock($1)", migrateLockKey); err != nil {
+		_ = conn.Close(context.Background())
+		return nil, fmt.Errorf("take the migration lock: %w", err)
+	}
+	return func() {
+		_, _ = conn.Exec(context.Background(), "SELECT pg_advisory_unlock($1)", migrateLockKey)
+		_ = conn.Close(context.Background())
+	}, nil
 }
 
 // RefuseOldLedger is the guard MigrateWithConfig runs, for the dsn at hand.
