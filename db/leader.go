@@ -93,3 +93,23 @@ func lead(ctx context.Context, raw *pgx.Conn, fn func(ctx context.Context) error
 		}
 	}
 }
+
+// WithAdvisoryXactLock runs fn in a transaction that holds the advisory
+// lock key (pg_advisory_xact_lock, waiting for it), so work that must be
+// exact across replicas (a count and the create it guards) is serialised.
+// The lock is released when fn returns; fn's own error is returned wrapped,
+// so errors.As and errors.Is still see it.
+func WithAdvisoryXactLock(ctx context.Context, pool *pgxpool.Pool, key int64, fn func(ctx context.Context) error) error {
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin: %w", err)
+	}
+	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1)`, key); err != nil {
+		return fmt.Errorf("take advisory lock: %w", err)
+	}
+	if err := fn(ctx); err != nil {
+		return fmt.Errorf("under advisory lock: %w", err)
+	}
+	return tx.Commit(ctx)
+}

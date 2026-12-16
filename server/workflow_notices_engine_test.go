@@ -51,7 +51,7 @@ func isOpen(status string) bool {
 	return status == RunPending || status == RunRunning || status == RunWaiting
 }
 
-func (m *memEngineStore) ListOpenWorkflowRuns(context.Context) ([]sqlc.WorkflowRun, error) {
+func (m *memEngineStore) ListOrphanedWorkflowRuns(context.Context) ([]sqlc.WorkflowRun, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var out []sqlc.WorkflowRun
@@ -122,7 +122,7 @@ func (m *memEngineStore) MarkWorkflowRunRunning(_ context.Context, id pgtype.UUI
 	return 0, nil
 }
 
-func (m *memEngineStore) SetWorkflowRunOwner(_ context.Context, a sqlc.SetWorkflowRunOwnerParams) (int64, error) {
+func (m *memEngineStore) ClaimWorkflowRun(_ context.Context, a sqlc.ClaimWorkflowRunParams) (int64, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if r := m.runs[a.ID]; r != nil && isOpen(r.Status) {

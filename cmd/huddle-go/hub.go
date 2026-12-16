@@ -44,7 +44,7 @@ func runBackground(ctx context.Context, d deps, cfg settings.Config, log *zap.Lo
 		// closes.
 		var wg sync.WaitGroup
 		watchCtx, stopWatch := context.WithCancel(ctx)
-		wg.Add(2)
+		wg.Add(3)
 		go func() {
 			defer wg.Done()
 			_ = d.listener.Run(watchCtx, func(msg string, err error) {
@@ -57,6 +57,12 @@ func runBackground(ctx context.Context, d deps, cfg settings.Config, log *zap.Lo
 			defer wg.Done()
 			if d.publishListings != nil {
 				d.publishListings(watchCtx)
+			}
+		}()
+		go func() {
+			defer wg.Done()
+			if d.runSlots != nil {
+				d.runSlots(watchCtx)
 			}
 		}()
 		defer func() { stopWatch(); wg.Wait() }()
@@ -97,15 +103,15 @@ func runBackground(ctx context.Context, d deps, cfg settings.Config, log *zap.Lo
 		defer func() { stopPods(); wg.Wait() }()
 	}
 	if d.shellPods != nil {
-		// Idle and old session shell pods are deleted, and those a previous
-		// process left are adopted (IMM-3405).
-		adoptShells(ctx, d.shellPods, log)
+		// Idle and old session shell pods are deleted by the leader alone,
+		// from the pods' last-attached annotation; there is nothing to adopt,
+		// the pod list is the state (IMM-3405, IMM-3459).
 		var wg sync.WaitGroup
 		shellCtx, stopShells := context.WithCancel(ctx)
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			d.shellPods.Run(shellCtx, func(err error) { log.Warn("session shell sweep failed", zap.Error(err)) })
+			runShellSweep(shellCtx, d.shellPods, d.pool, log)
 		}()
 		defer func() { stopShells(); wg.Wait() }()
 	}

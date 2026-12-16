@@ -11,6 +11,7 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/andrewmyhre/go-web-base/core/logging"
+	"github.com/andrewmyhre/huddle/db/sqlc"
 	"github.com/andrewmyhre/huddle/settings"
 	"github.com/andrewmyhre/huddle/volumes"
 )
@@ -65,7 +66,7 @@ func (a *SessionAPI) WithReposRetention(d time.Duration, l volumes.SessionRepoLi
 // sweepRepoWorkspaces runs the sweep now and every reposSweepEvery until ctx
 // ends.
 func (a *SessionAPI) sweepRepoWorkspaces(ctx context.Context) {
-	// replica-unsafe: IMM-3462 a replica can release the repository workspace of a session running on another replica
+	// replica-safe: every replica sweeps; a claim is kept while its session is in flight or its row names another live replica as owner
 	t := time.NewTicker(reposSweepEvery)
 	defer t.Stop()
 	for {
@@ -187,6 +188,10 @@ func (a *SessionAPI) sweepRepoClaim(ctx context.Context, c volumes.SessionRepoCl
 		return reposFailed
 	case sessionInFlightStatus(row.Status), !row.UpdatedAt.Valid:
 		return reposKept
+	case a.ownedByLiveReplica(rctx, row):
+		// Its run is driven by another replica, which holds the workspace
+		// open whatever the row says here (IMM-3462).
+		return reposKept
 	case now.Sub(row.UpdatedAt.Time) < a.reposReleaseAfter(row.Status):
 		return reposKept
 	}
@@ -236,4 +241,37 @@ func (a *SessionAPI) quotaFullText() string {
 		return fmt.Sprintf("The agents storage quota (harness, requests.storage) is full, so this session has no /repos: repositories could not be cloned. Ended sessions' workspaces are released after %s; %s or lower HUDDLE_SESSIONS_REPOS_RETENTION.", a.reposRetention, free)
 	}
 	return "The agents storage quota (harness, requests.storage) is full, so this session has no /repos: repositories could not be cloned. Workspaces of ended sessions are not released automatically (HUDDLE_SESSIONS_REPOS_RETENTION is 0); " + free + " or set a retention."
+}
+
+// replicaLiveness is the part of the replica registry the sweep reads.
+type replicaLiveness interface {
+	Alive(ctx context.Context, bootID string) (bool, error)
+}
+
+// WithReplicas gives the repository workspace sweep the registry that says
+// which replicas are alive (IMM-3462).
+func (a *SessionAPI) WithReplicas(r replicaLiveness) *SessionAPI {
+	a.replicas = r
+	return a
+}
+
+// ownedByLiveReplica reports whether the session's run may be live on another
+// replica: its row names an owner other than this process, that replica has a
+// heartbeat, and the session has not ended for good (a stopped, failed or
+// interrupted session keeps its last owner's stamp but has no run). An
+// answer that cannot be had counts as owned, so the claim is kept this pass.
+func (a *SessionAPI) ownedByLiveReplica(ctx context.Context, row sqlc.Session) bool {
+	if a.replicas == nil || !row.OwnerBootID.Valid || row.OwnerBootID.String == BootID() {
+		return false
+	}
+	switch row.Status {
+	case SessionStopped, SessionFailed, SessionInterrupted:
+		return false
+	}
+	alive, err := a.replicas.Alive(ctx, row.OwnerBootID.String)
+	if err != nil {
+		a.log.Warn("sessions: read a replica's liveness for the repository workspace sweep failed", zap.String("scope", logging.ScopeAPI), zap.String("session_id", uuidString(row.ID)), zap.Error(err))
+		return true
+	}
+	return alive
 }

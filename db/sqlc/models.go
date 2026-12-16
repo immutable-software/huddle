@@ -397,6 +397,7 @@ type Project struct {
 	DefaultModel           pgtype.Text
 	OrganizationID         pgtype.UUID
 	ProviderOrganizationID pgtype.UUID
+	DeletingAt             pgtype.Timestamptz
 }
 
 type ProjectAuditEvent struct {
@@ -628,6 +629,21 @@ type ProviderModelCapability struct {
 	Pdfs       string
 	Source     string
 	DetectedAt pgtype.Timestamptz
+}
+
+type ProviderSlotHold struct {
+	ID          pgtype.UUID
+	ProviderKey string
+	BootID      string
+	RequestedAt pgtype.Timestamptz
+	LaunchAt    pgtype.Timestamptz
+	GrantedAt   pgtype.Timestamptz
+}
+
+type ProviderSlotLine struct {
+	ProviderKey string
+	LimitN      int32
+	Skips       int32
 }
 
 type Session struct {

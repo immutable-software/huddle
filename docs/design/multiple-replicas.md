@@ -1,6 +1,6 @@
 # Multiple API replicas (IMM-3448)
 
-Design, 2026-12-16. Epic IMM-3447. **Status: proposed, owner reviews before build.** Nothing here is built, no issue except IMM-3449 is filed, and no code changes with this document.
+Design, 2026-12-16. Epic IMM-3447. **Status (2026-12-16): in build under epic IMM-3447.** On `main`: P1 (IMM-3450), P2 (IMM-3451), the listing broker over `LISTEN/NOTIFY` (IMM-3449), P4 (IMM-3453), P5 (IMM-3454), P6 (IMM-3455), P7a for send message only (IMM-3456), P8 (IMM-3458), P10 (IMM-3460), P15 (IMM-3465), P16 (IMM-3466) and P19 (IMM-3469). Not on `main` yet: P3 (IMM-3452, the session event stream), P7b (IMM-3457), P9 (IMM-3459), P11 (IMM-3461), P12 (IMM-3462, on a branch), P13 (IMM-3463), P14 (IMM-3464), P17 (IMM-3467) and P20 (IMM-3470). P18 (IMM-3468) is the docs sweep, and it is what the sections below now describe. The original audit is unchanged.
 
 Fixed by the owner (IMM-3447, 2026-12-16): **Huddle will run more than one API replica.** Everything else below is a recommendation.
 
@@ -138,3 +138,27 @@ Dependencies: P3, P4 and IMM-3449 need P2. P6 and P7 need P1. P9 and P10 need P8
 4. **Is an interrupted session on replica loss acceptable?** Recommend **yes**: it matches a crash today and a rollout, and the session resumes on the next message.
 5. **Prod after dev soak.** Recommend a separate owner decision after P20; this plan stops at dev.
 6. **Per-process limits (A24).** Recommend accepting "per replica" for the image proxy and stream caps and saying so in the docs.
+
+## 8. Dev soak (P20, IMM-3470)
+
+`scripts/soak-replicas.sh` is the P20 soak. Run it against **dev only**, once dev has two API replicas (after P17). It refuses a namespace, URL, project or kube context that looks like prod, and it never prints the token.
+
+```sh
+export SOAK_TOKEN=...   # a Huddle API token that can start sessions in the project
+scripts/soak-replicas.sh --url https://<dev api> --token-env SOAK_TOKEN \
+    --namespace <dev namespace> --project <project id or slug> \
+    [--agents-namespace <dev>-agents] [--db-pod <postgres pod>] [--pool-size 10] \
+    [--provider NAME --model MODEL]   # SOAK_PROVIDER_SLOT_LIMIT=N also runs the slots check
+```
+
+It needs `kubectl` access to the namespace (pods, port-forward, exec, delete pod), `curl` and `python3`. Each check prints PASS, FAIL or SKIP with evidence; it exits 1 on any FAIL. It deletes one API pod (not `rollout restart`), so run it when dev can lose a replica for a minute.
+
+Checks: both replicas in `api_replicas`; a session owned by each replica; a message sent to the wrong replica is forwarded (2xx, owner unchanged); a shell on each replica and the per-user shell cap held across replicas (SKIP when the shell is off); provider slots across replicas (SKIP until `SOAK_PROVIDER_SLOT_LIMIT` is set, and per replica until IMM-3461); delete one pod: the other replica's session is untouched, the deleted one's is `interrupted` within 50 seconds and resumes on the next message; Postgres connections stay within budget.
+
+**Connection budget:** `replicas x (pool size + 2) + 5`, never above 80 percent of `max_connections` (the `+ 2` is the LISTEN connection and the leader lock connection of risk 5; `+ 5` is operator headroom). `--pool-size` is the API's pool maximum, 10 by default: set it to the real value from the chart.
+
+Results (fill in per run):
+
+| Date | Commit | Replicas | Registered | Per-replica sessions | Wrong-replica forward | Shells | Slots | Pod loss: survivor | Pod loss: interrupted (s) | Resume | Connections (now / budget / max) | Notes |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| | | | | | | | | | | | | |

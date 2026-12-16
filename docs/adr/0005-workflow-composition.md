@@ -235,7 +235,7 @@ The same expressions work in a prompt step's prompt (D13: placeholders are picke
 | items in one for-each | 50 | the step fails before any child starts |
 | child runs of one for-each running at once | the step's `concurrency`, 1 to 4, default 1 (D10) | the rest wait; children are created in item order as slots free, so 1 is a strict burn-down in list order |
 | child runs in one run tree (all depths) | 200 | the step that would create the 201st fails its branch ("this run has started 200 workflows, the most one run may") |
-| prompt sessions running at once in one run tree | 8 | further steps wait for a slot (an in-memory semaphore keyed by `root_run_id`; one replica, as today) |
+| prompt sessions running at once in one run tree | 8 | further steps wait for a slot (counted from the database: the running prompt executions of the tree, checked and inserted under a per-tree advisory lock, so the cap holds across replicas) |
 | depth | 5 | a sub-workflow or for-each step in a run at depth 5 fails its branch ("workflow X would run 6 levels deep; runs nest at most 5 deep") |
 | links on one output | 10 | 422 at write |
 

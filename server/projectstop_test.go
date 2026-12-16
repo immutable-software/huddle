@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
+	"go.uber.org/zap"
 
 	"github.com/andrewmyhre/huddle/files/brokerclient"
 )
@@ -42,7 +43,7 @@ func stopped(r *sessionRun) bool {
 // TestStopProjectStopsOnlyThatProjectAndWaits (IMM-2425).
 func TestStopProjectStopsOnlyThatProjectAndWaits(t *testing.T) {
 	t.Parallel()
-	c := &sessionRunner{active: map[string]*sessionRun{}, now: time.Now}
+	c := &sessionRunner{active: map[string]*sessionRun{}, now: time.Now, cluster: &processClusterState{}}
 	a1, a2, b := newStopRun(c, "a1", "pa"), newStopRun(c, "a2", "pa"), newStopRun(c, "b", "pb")
 	finishOnStop(c, a1)
 	finishOnStop(c, a2)
@@ -70,7 +71,7 @@ func TestStopProjectStopsOnlyThatProjectAndWaits(t *testing.T) {
 // so delete keeps the project instead of removing storage under a live pod.
 func TestStopProjectGivesUpWhenARunNeverFinishes(t *testing.T) {
 	t.Parallel()
-	c := &sessionRunner{active: map[string]*sessionRun{}, now: time.Now}
+	c := &sessionRunner{active: map[string]*sessionRun{}, now: time.Now, cluster: &processClusterState{}}
 	newStopRun(c, "a1", "pa")
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
@@ -84,21 +85,22 @@ func TestStopProjectGivesUpWhenARunNeverFinishes(t *testing.T) {
 // hold it until both end.
 func TestStopProjectMarksTheProjectUntilTheDeleteEnds(t *testing.T) {
 	t.Parallel()
-	c := &sessionRunner{active: map[string]*sessionRun{}, now: time.Now}
-	if c.projectDeleting("pa") {
+	c := &sessionRunner{active: map[string]*sessionRun{}, now: time.Now, cluster: &processClusterState{}, log: zap.NewNop()}
+	ctx := context.Background()
+	if c.projectDeleting(ctx, "pa") {
 		t.Fatal("marked before any delete")
 	}
 	_ = c.StopProject(context.Background(), "pa")
 	_ = c.StopProject(context.Background(), "pa")
-	if !c.projectDeleting("pa") || c.projectDeleting("pb") {
-		t.Errorf("pa=%v pb=%v, want true false", c.projectDeleting("pa"), c.projectDeleting("pb"))
+	if !c.projectDeleting(ctx, "pa") || c.projectDeleting(ctx, "pb") {
+		t.Errorf("pa=%v pb=%v, want true false", c.projectDeleting(ctx, "pa"), c.projectDeleting(ctx, "pb"))
 	}
 	c.EndProjectDelete("pa", false)
-	if !c.projectDeleting("pa") {
+	if !c.projectDeleting(ctx, "pa") {
 		t.Error("the first end cleared a mark the second delete still holds")
 	}
 	c.EndProjectDelete("pa", false)
-	if c.projectDeleting("pa") {
+	if c.projectDeleting(ctx, "pa") {
 		t.Error("the mark outlived both deletes")
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -198,7 +199,7 @@ func TestMatchSessionPath(t *testing.T) {
 	} {
 		f := NewForwarder(nil, nil, nil, nil)
 		r := httptest.NewRequest(http.MethodPost, path, nil)
-		if id, ok := f.match(r); !ok || id != want {
+		if id, _, ok := f.match(r); !ok || id != want {
 			t.Errorf("%s: %q %v", path, id, ok)
 		}
 	}
@@ -220,5 +221,135 @@ func TestReplicaIdentityRegistersTheAPIAddress(t *testing.T) {
 	}
 	if got := replicaIdentity("api-0", "", ":8080").Address; got != "" {
 		t.Errorf("no pod ip: %q", got)
+	}
+}
+
+// fwdPathFor fills a route template with the session id and sample segments.
+func fwdPathFor(tmpl string) string {
+	r := strings.NewReplacer("{projectID}", "p", "{project}", "p", "{conversationID}", fwdSession, "{sessionID}", fwdSession, "{requestID}", "r1", "{agentID}", "a1", "{n}", "3")
+	p := r.Replace(tmpl)
+	for strings.Contains(p, "{") {
+		i := strings.Index(p, "{")
+		j := strings.Index(p[i:], "}")
+		p = p[:i] + "x" + p[i+j+1:]
+	}
+	return p
+}
+
+// TestForwardEveryConvertedRoute: each route in ForwardRoutes, sent to the
+// replica that does not own the run, is answered by the owner (IMM-3457).
+func TestForwardEveryConvertedRoute(t *testing.T) {
+	t.Parallel()
+	store := &fwdStore{rows: map[string]sqlc.Session{fwdSession: fwdRow("boot-a")}}
+	dir := &fwdDir{}
+	var aHits, bHits atomic.Int32
+	a, _ := fwdReplica("boot-a", store, dir, &aHits, nil, nil)
+	defer a.Close()
+	b, _ := fwdReplica("boot-b", store, dir, &bHits, nil, nil)
+	defer b.Close()
+	dir.live = []Replica{{BootID: "boot-a", Address: strings.TrimPrefix(a.URL, "http://")}, {BootID: "boot-b", Address: strings.TrimPrefix(b.URL, "http://")}}
+	if len(ForwardRoutes) < 40 {
+		t.Fatalf("ForwardRoutes has %d entries, expected every converted route under both prefixes", len(ForwardRoutes))
+	}
+	for _, rt := range ForwardRoutes {
+		if rt.Run {
+			// Resolved from the run row's owner, not a session's: covered over
+			// Postgres by TestWorkflowForwardRunOverPostgres.
+			continue
+		}
+		before := aHits.Load()
+		req, _ := http.NewRequest(rt.Method, b.URL+fwdPathFor(rt.Path), strings.NewReader("{}"))
+		req.Header.Set("Cookie", "huddle_session=abc")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusAccepted || string(body) != "served-by-boot-a" || aHits.Load() != before+1 {
+			t.Errorf("%s %s: %d %q, want 202 from the owner", rt.Method, rt.Path, resp.StatusCode, body)
+		}
+	}
+	if bHits.Load() != 0 {
+		t.Errorf("replica B served %d requests itself", bHits.Load())
+	}
+}
+
+// TestForwardKeepsTheClientIP: through a hop the owner sees the client's
+// forwarding headers and the same RemoteAddr a direct request would have had.
+func TestForwardKeepsTheClientIP(t *testing.T) {
+	t.Parallel()
+	store := &fwdStore{rows: map[string]sqlc.Session{fwdSession: fwdRow("boot-a")}}
+	dir := &fwdDir{}
+	var mu sync.Mutex
+	var peerAtB, peerAtA string
+	var aHdr http.Header
+	var bHits atomic.Int32
+	fa := NewForwarder(store, dir, func(string) bool { return false }, nil)
+	fa.self = "boot-a"
+	a := httptest.NewServer(fa.Middleware()(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		peerAtA, aHdr = r.RemoteAddr, r.Header.Clone()
+		mu.Unlock()
+		w.WriteHeader(http.StatusAccepted)
+	})))
+	defer a.Close()
+	fb := NewForwarder(store, dir, func(string) bool { return false }, nil)
+	fb.self = "boot-b"
+	inner := fb.Middleware()(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { bHits.Add(1) }))
+	b := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		peerAtB = r.RemoteAddr
+		mu.Unlock()
+		inner.ServeHTTP(w, r)
+	}))
+	defer b.Close()
+	dir.live = []Replica{{BootID: "boot-a", Address: strings.TrimPrefix(a.URL, "http://")}, {BootID: "boot-b", Address: strings.TrimPrefix(b.URL, "http://")}}
+
+	code, _ := fwdPost(t, b.URL, map[string]string{"X-Forwarded-For": "203.0.113.9", "X-Forwarded-Proto": "https", "X-Forwarded-Host": "huddle.example.com", "X-Huddle-Peer": "6.6.6.6:1"})
+	if code != http.StatusAccepted {
+		t.Fatalf("status %d", code)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if peerAtA != peerAtB || peerAtA == "" {
+		t.Errorf("RemoteAddr at the owner = %q, at the forwarding replica = %q: want equal", peerAtA, peerAtB)
+	}
+	if got := aHdr.Get("X-Forwarded-For"); !strings.HasPrefix(got, "203.0.113.9, ") {
+		t.Errorf("X-Forwarded-For at the owner = %q, want the client's value first", got)
+	}
+	if aHdr.Get("X-Forwarded-Proto") != "https" || aHdr.Get("X-Forwarded-Host") != "huddle.example.com" {
+		t.Errorf("proto %q host %q, want the client's", aHdr.Get("X-Forwarded-Proto"), aHdr.Get("X-Forwarded-Host"))
+	}
+	if bHits.Load() != 0 {
+		t.Errorf("B served the request itself")
+	}
+}
+
+// TestForwardIgnoresAForgedPeerHeader: a client that sets the peer header
+// without a hop (or from a non-replica address) keeps its real address.
+func TestForwardIgnoresAForgedPeerHeader(t *testing.T) {
+	t.Parallel()
+	f := NewForwarder(&fwdStore{}, &fwdDir{live: []Replica{{BootID: "x", PodIP: "10.0.0.7", Address: "10.0.0.7:8080"}}}, nil, nil)
+	for name, tc := range map[string]struct{ hop, remote string }{
+		"no hop":           {"", "10.0.0.7:5"},
+		"hop, not replica": {"1", "198.51.100.4:5"},
+	} {
+		r := httptest.NewRequest(http.MethodGet, "/", nil)
+		r.RemoteAddr = tc.remote
+		r.Header.Set(PeerHeader, "6.6.6.6:1")
+		if tc.hop != "" {
+			r.Header.Set(HopHeader, tc.hop)
+		}
+		if got := f.restorePeer(r).RemoteAddr; got != tc.remote {
+			t.Errorf("%s: RemoteAddr = %q, want unchanged %q", name, got, tc.remote)
+		}
+	}
+	r := httptest.NewRequest(http.MethodGet, "/", nil)
+	r.RemoteAddr = "10.0.0.7:5"
+	r.Header.Set(HopHeader, "1")
+	r.Header.Set(PeerHeader, "198.51.100.4:77")
+	if got := f.restorePeer(r).RemoteAddr; got != "198.51.100.4:77" {
+		t.Errorf("hop from a live replica: RemoteAddr = %q, want the carried peer", got)
 	}
 }

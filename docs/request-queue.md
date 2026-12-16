@@ -48,7 +48,7 @@ The queue itself is in memory, per server (`sessionRun`, `providerSlots`). The l
 - `waiting` is true for a queued message this server has not yet handed to the harness (it waits for the provider's free slot or for an earlier message);
 - a session in flight on another server, or not in flight, shows the stored state and `waiting` false.
 
-There is one API replica in dev and prod, so the overlay covers every live session there.
+Dev and prod run one API replica, so the overlay covers every live session there. With more replicas each one overlays only the sessions it runs, and a session on another replica shows its stored state, as a session on another server does today.
 
 ## The UI
 

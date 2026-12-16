@@ -18,7 +18,7 @@ Session invitations were the only notification, and they lived in one place: a `
 - **The Invitations group, the toast and the tab title stay** (decision 4), de-duplicated against the panel by session id.
 - **Email digest and browser push are deferred** (decision 6). The invitation emails of IMM-3321 stay as the instant channel.
 - **Retention**: 30 days after a row is dismissed or resolved, 90 days after an unresolved row is read, 180 days after creation whatever its state, and at most 200 rows per person (decision 7).
-- **One API replica is accepted for now** (decision 8). The owner will run more than one replica (epic IMM-3447, `docs/design/multiple-replicas.md`). The listing broker is in memory, so until IMM-3449 moves its wake-ups to Postgres `LISTEN/NOTIFY`, a person on a second replica is woken only by changes that replica makes. Notifications inherit that limit exactly as the other lists do.
+- **One API replica is accepted for now** (decision 8). The owner will run more than one replica (epic IMM-3447, `docs/design/multiple-replicas.md`). IMM-3449 (built) moved the listing broker's wake-ups to Postgres `LISTEN/NOTIFY`, so a person on any replica is woken by any change. Notifications ride that stream and need nothing more. Dev and prod still run one replica until the chart guards lift (IMM-3467).
 
 ## 3. Decision
 
