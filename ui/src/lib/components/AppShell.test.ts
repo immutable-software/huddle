@@ -141,11 +141,12 @@ describe('the two panes (IMM-2938)', () => {
 });
 
 describe('the footer', () => {
-	it('has the avatar on the left, which opens the popout (IMM-2940), then the gear and the go-to compass on the right', async () => {
+	it('has the avatar on the left, which opens the popout (IMM-2940), then the notifications bell (IMM-3442), then the gear and the go-to compass on the right', async () => {
 		render(Shell);
 		const footer = (await screen.findByTestId('shell-footer')) as HTMLElement;
 		const kids = Array.from(footer.children).map((c) => c.getAttribute('aria-label') ?? c.tagName);
-		expect(kids).toEqual(['DIV', 'SPAN', 'Settings', 'Go to...']);
+		expect(kids).toEqual(['DIV', 'SPAN', 'SPAN', 'Settings', 'Go to...']);
+		expect(within(footer).getByRole('button', { name: /^Notifications/ })).toBeTruthy();
 		const avatar = within(footer).getByRole('button', { name: 'Account menu' });
 		expect(avatar.getAttribute('aria-expanded')).toBe('false');
 		// The avatar shows the initials of the signed-in user.
