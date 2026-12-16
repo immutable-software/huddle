@@ -40,6 +40,7 @@
 	import { orgSelection } from '$lib/orgSelection.svelte';
 	import { takeSignInReturn } from '$lib/signInReturn';
 	import { isOwnPersonal } from '$lib/orgLabel';
+	import HomeInvitations from '$lib/components/HomeInvitations.svelte';
 	import NewSessionPane from '$lib/components/NewSessionPane.svelte';
 	import LeftPane from '$lib/components/LeftPane.svelte';
 	import SessionsList from '$lib/components/SessionsList.svelte';
@@ -269,6 +270,7 @@
 	const tab = $derived(selectedTab(page.url.searchParams));
 	// A bare `/`: no session and no ask for the New session form. It only redirects (below), so it shows no form.
 	// Only at `/` itself: this component outlives a navigation by a moment, and must not redirect from the page it is leaving.
+	const homeInvites = $derived(invitationsIn(sessions.invitations, orgSelection.selectedID));
 	const bareHome = $derived(selectedID === '' && !openRun && page.url.pathname === '/' && !page.url.searchParams.has(NEW_PARAM));
 	// A session just started: its row is not in the list until the next poll, so its project is kept here.
 	let started: { id: string; project: Project } | null = $state(null);
@@ -650,6 +652,9 @@
 				<p role="status">Loading…</p>
 			{:else if bareHome && allListed.length > 0}
 				<p class="hint">Choose a session from the list.</p>
+			{:else if bareHome && allListed.length === 0 && homeInvites.length > 0}
+				<!-- IMM-3432: in no session yet, with invitations waiting: they are the page, in place of the empty form. No heading (Home has no chrome). -->
+				<HomeInvitations controller={sessions} invites={homeInvites} onjoined={(id) => void goto(hrefOf(id), { noScroll: true })} />
 			{:else}
 				<!-- No session selected (IMM-2594): the New session form, inline, in place of the empty state. -->
 				<section class="new-inline" aria-label="New session">
