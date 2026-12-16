@@ -777,68 +777,19 @@ func TestBuildStepsDoNotWaitForTests(t *testing.T) {
 	}
 }
 
-// TestCheckStepsRunInParallel pins that warm-go, test, lint, ui-test-1,
-// ui-test-2, ui-check and harness-claude carry an explicit `depends_on: []`
-// (test-db, test-server and test-race wait for warm-go, IMM-3473). Woodpecker runs a workflow's steps one
+// TestCheckStepsRunInParallel pins that test-db, test-server, test, test-race,
+// lint, ui-test-1, ui-test-2, ui-check and harness-claude
+// carry an explicit `depends_on: []`. Woodpecker runs a workflow's steps one
 // after another unless a step has depends_on; on a pull request the build
 // and deploy steps that have one are filtered out, so without this the
 // checks ran in sequence there.
 func TestCheckStepsRunInParallel(t *testing.T) {
 	t.Parallel()
-	for _, name := range []string{"warm-go", "test", "test-root-1", "test-root-2", "test-root-3", "lint", "ui-test-1", "ui-test-2", "ui-check", "harness-claude"} {
+	for _, name := range []string{"test-db-1", "test-db-2", "test-server-1", "test-server-2", "test", "test-root-1", "test-root-2", "test-root-3", "test-race", "lint", "ui-test-1", "ui-test-2", "ui-check", "harness-claude"} {
 		s := pipelineStepNamed(t, name)
 		if !s.HasDependsOn || len(s.DependsOn) != 0 {
 			t.Errorf("step %s depends_on = %v (key present %v), want an explicit []", name, s.DependsOn, s.HasDependsOn)
 		}
-	}
-	// IMM-3473: the steps that compile the db or server test binary wait for
-	// the warm-go step, which compiles them once into the shared cache.
-	for _, name := range []string{"test-db-1", "test-db-2", "test-server-1", "test-server-2", "test-race"} {
-		if got := pipelineStepNamed(t, name).DependsOn; !reflect.DeepEqual(got, []string{"warm-go"}) {
-			t.Errorf("step %s depends_on = %v, want [warm-go]", name, got)
-		}
-	}
-}
-
-// TestWarmGoStep pins IMM-3473: warm-go compiles the db and server test
-// binaries and the -race db one into the cache the test steps share, with the
-// same GOCACHE and GOMODCACHE and no flag that would key the entries apart. It
-// is not in publish-charts' depends_on (the owner decision): publish-charts
-// waits for the steps behind it, so it waits for warm-go through them.
-func TestWarmGoStep(t *testing.T) {
-	t.Parallel()
-	s := pipelineStepNamed(t, "warm-go")
-	if s.Environment["GOCACHE"] != "/ci-cache/go-build" || s.Environment["GOMODCACHE"] != "/ci-cache/go-mod" {
-		t.Errorf("warm-go cache env = %v, want the shared GOCACHE and GOMODCACHE", s.Environment)
-	}
-	for _, k := range []string{"GOFLAGS", "GOCACHEPROG"} {
-		if _, ok := s.Environment[k]; ok {
-			t.Errorf("warm-go sets %s, which would key its cache entries apart from the test steps", k)
-		}
-	}
-	if want := []string{"sh scripts/ci-cache-guard.sh", "sh scripts/ci-go-warm.sh"}; !reflect.DeepEqual(s.Commands, want) {
-		t.Errorf("warm-go commands = %v, want %v", s.Commands, want)
-	}
-	if slices.Contains(pipelineStepNamed(t, "publish-charts").DependsOn, "warm-go") {
-		t.Error("publish-charts must not list warm-go in depends_on")
-	}
-	data, err := os.ReadFile("scripts/ci-go-warm.sh")
-	if err != nil {
-		t.Fatal(err)
-	}
-	script := string(data)
-	for _, want := range []string{"go test -c -o /dev/null \"$pkg\"", "go test -race -c -o /dev/null ./db", "./server ./db"} {
-		if !strings.Contains(script, want) {
-			t.Errorf("ci-go-warm.sh lacks %q", want)
-		}
-	}
-	for _, bad := range []string{"-trimpath", "GOFLAGS", "-tags"} {
-		if strings.Contains(script, bad) {
-			t.Errorf("ci-go-warm.sh uses %q, which would not share cache entries with the test steps", bad)
-		}
-	}
-	if !strings.Contains(script, "set -eu") {
-		t.Error("ci-go-warm.sh must stop on a compile error")
 	}
 }
 
