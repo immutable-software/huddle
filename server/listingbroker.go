@@ -32,10 +32,9 @@ import (
 // sweep deletes listed rows and calls notify for each batch's owners (notificationretention.go, IMM-3440); a retention
 // job added later must do the same.
 //
-// Like eventBroker it is in memory and serves one API replica. A second
-// replica would wake only the streams it holds for changes it makes itself;
-// making the rest prompt needs a shared signal (Redis pub/sub or Postgres
-// LISTEN/NOTIFY) calling notify, and until then those changes reach a client on its next event.
+// Across replicas (IMM-3449, listingnotify.go): a write wakes this replica's streams at once and publishes a
+// contentless wake-up on Postgres LISTEN/NOTIFY; every other replica wakes its own streams from it, and after a
+// listener reconnect wakes them all. Without attach (tests, one replica without a listener) it is local only.
 
 // listingScope is what one stream may be woken for.
 type listingScope struct {
@@ -191,13 +190,16 @@ type listingBroker struct {
 	// per change; organization readers miss its wake-ups meanwhile until their next event.
 	misses map[string]time.Time
 	now    func() time.Time
+	// origin identifies this broker in the payloads it publishes, so its own copy is skipped; pub is nil until attach.
+	origin string
+	pub    *listingPublisher
 }
 
 // listingMissTTL is how long a failed organization lookup is remembered.
 const listingMissTTL = 30 * time.Second
 
 func newListingBroker() *listingBroker {
-	return &listingBroker{subs: map[*listingSub]struct{}{}, orgs: map[string]string{}, misses: map[string]time.Time{}, now: time.Now}
+	return &listingBroker{subs: map[*listingSub]struct{}{}, orgs: map[string]string{}, misses: map[string]time.Time{}, now: time.Now, origin: newListingOrigin()}
 }
 
 // subscribe registers a wake-up channel for user's stream, holding scope.
@@ -247,12 +249,14 @@ func (b *listingBroker) organizationOf(project string) string {
 // users. It never blocks and is safe on a nil broker.
 func (b *listingBroker) notify(project string, users ...string) {
 	b.wake(listingStructure, project, users)
+	b.publish(listingKindStructure, project, users)
 }
 
 // notifyEvents wakes every stream that reads project because a run stored
 // events and nothing else.
 func (b *listingBroker) notifyEvents(project string) {
 	b.wake(listingEvents, project, nil)
+	b.publish(listingKindEvents, project, nil)
 }
 
 // notifyAll wakes every stream for a change of structure whoever it concerns: a project or organization renamed or
@@ -262,11 +266,8 @@ func (b *listingBroker) notifyAll() {
 	if b == nil {
 		return
 	}
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	for s := range b.subs {
-		s.wakeStructure()
-	}
+	b.wakeAllLocal()
+	b.publish(listingKindAll, "", nil)
 }
 
 func (b *listingBroker) wake(reason, project string, users []string) {

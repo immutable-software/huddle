@@ -652,6 +652,16 @@ func (a *SessionAPI) WakeListings() {
 	a.runner.listing.notifyAll()
 }
 
+// AttachListings shares l (one LISTEN connection per process, which the caller runs) with the listing broker, so a
+// write on any replica wakes the streams of every replica (IMM-3449). It returns the publisher of this replica's
+// wake-ups, to run until the context ends. Call it once, before l runs.
+func (a *SessionAPI) AttachListings(l *db.Listener) (run func(ctx context.Context)) {
+	if a == nil || a.runner == nil || l == nil {
+		return func(context.Context) {}
+	}
+	return a.runner.listing.attach(l, a.log)
+}
+
 // NotifyListingUsers wakes the listing streams of the given users for a change
 // of structure that concerns only them (IMM-3440: the notification retention
 // sweep deleted their rows). The users are the recipients' subjects.
