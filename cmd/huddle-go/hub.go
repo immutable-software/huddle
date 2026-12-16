@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net"
-	"strconv"
 	"sync"
 	"time"
 
@@ -234,10 +233,7 @@ func startHub(ctx context.Context, rt runtime.RuntimeDriver, cfg settings.Config
 	if err != nil {
 		return nil, fmt.Errorf("HUDDLE_HUB_LISTEN_ADDR %s: %w", cfg.HubListenAddr, err)
 	}
-	adv := cfg.HubAdvertiseAddr
-	if adv == "" {
-		adv = net.JoinHostPort("127.0.0.1", strconv.Itoa(lis.Addr().(*net.TCPAddr).Port))
-	}
+	adv := settings.HubAdvertiseAddr(cfg, lis.Addr().(*net.TCPAddr).Port)
 	h := hub.New(hub.Options{Driver: rt, Addr: adv, Logger: log})
 	cctx, cancel := context.WithTimeout(ctx, hubCleanupTimeout)
 	if err := h.Cleanup(cctx); err != nil {
