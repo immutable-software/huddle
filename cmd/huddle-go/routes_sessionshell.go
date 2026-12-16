@@ -3,6 +3,7 @@ package main
 import (
 	"net/http"
 
+	"github.com/andrewmyhre/huddle/db"
 	"github.com/andrewmyhre/huddle/harness/shellpod"
 	"github.com/andrewmyhre/huddle/server"
 )
@@ -10,12 +11,17 @@ import (
 // registerSessionShell registers the session shell route (IMM-3407). With no
 // pod manager (the feature is off) the route is still registered and answers
 // 404, so the API's shape does not depend on the flag.
-func registerSessionShell(router *server.Router, api *server.SessionAPI, sessions server.SessionStore, mgr shellpod.Manager, publicURL string) error {
+func registerSessionShell(router *server.Router, api *server.SessionAPI, sessions server.SessionStore, mgr shellpod.Manager, publicURL string, listener *db.Listener) error {
 	var origins []string
 	if publicURL != "" {
 		origins = []string{publicURL}
 	}
 	shell := server.NewSessionShell(api, mgr, server.SessionShellOptions{AllowedOrigins: origins})
+	if listener != nil {
+		// A socket for a shell another replica holds displaces it over the
+		// process's shared LISTEN connection (IMM-3459).
+		shell.WithListener(listener)
+	}
 	if err := server.NewShellReauth(router.Access, sessions, shell); err != nil {
 		return err
 	}

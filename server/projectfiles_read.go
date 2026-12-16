@@ -87,6 +87,15 @@ func (a *ProjectFilesAPI) WithVolumes(v FilesVolumeResolver) *ProjectFilesAPI {
 	return a
 }
 
+// AttachNotify makes the file streams' wake-up cross-replica (IMM-3452): a
+// write through any replica's write routes wakes the streams of that folder
+// on all of them, over the project_files channel. The 2 second listing poll
+// stays, and is the only signal for what an agent writes in its volume.
+func (a *ProjectFilesAPI) AttachNotify(bus NotifyBus) *ProjectFilesAPI {
+	a.streams.attach(bus, ChannelProjectFiles, a.log)
+	return a
+}
+
 // target is the broker's project key for a route's project and volume.
 func (a *ProjectFilesAPI) target(ctx context.Context, project, volume string) (string, error) {
 	return resolveFilesVolume(ctx, a.volumes, project, volume, false)
