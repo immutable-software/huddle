@@ -296,6 +296,11 @@ type SessionAPI struct {
 	reposRetention time.Duration
 	repoLister     volumes.SessionRepoLister
 	reposQ         reposReleasedQueries
+	// replicas says whether another API replica is alive (ReplicaRegistry,
+	// IMM-3462): the repository workspace sweep spares a session such a
+	// replica owns. Nil: no replica is asked about, the sweep trusts the
+	// session's status alone.
+	replicas replicaLiveness
 	// childRetention is how long an ended sub-agent session is kept before
 	// the child sweep deletes it (IMM-3115, WithChildRetention); 0 keeps them.
 	childRetention time.Duration
@@ -394,6 +399,7 @@ func NewSessionAPI(pool *pgxpool.Pool, planner *HarnessPlanner, log *zap.Logger)
 	a := &SessionAPI{q: q, runner: newSessionRunner(q, log), log: log}
 	a.reposQ = q
 	a.runner.repoQuotaText = a.quotaFullText
+	a.runner.cluster = newPGClusterState(pool)
 	// One set of provider slots for the planner and sessions (IMM-2017),
 	// so a provider's limit counts both.
 	if planner != nil && planner.slots != nil {

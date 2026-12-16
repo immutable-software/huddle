@@ -14,6 +14,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 
+	"github.com/andrewmyhre/huddle/db/sqlc"
 	"github.com/andrewmyhre/huddle/volumes"
 )
 
@@ -301,6 +302,57 @@ func TestRepoWorkspaceQuotaNotice(t *testing.T) {
 	for _, want := range []string{NoticeRepoWorkspaceQuota, "harness, requests.storage", "24h0m0s", "ask an admin"} {
 		if !strings.Contains(notices[0], want) {
 			t.Errorf("notice %s lacks %q", notices[0], want)
+		}
+	}
+}
+
+// IMM-3462: a session whose row names another replica that is alive keeps its
+// claim; one owned by a dead replica, by this process, or ended for good does
+// not.
+// Kills: dropping ownedByLiveReplica (the live owner's claim is released),
+// treating every owner as live (the dead and the ended are kept).
+func TestReposSweepSparesASessionOwnedByALiveReplica(t *testing.T) {
+	t.Parallel()
+	r := newSweepRig(t, 24*time.Hour)
+	store := newMemReplicaStore()
+	reg := NewReplicaRegistry(store, ReplicaIdentity{PodName: "me"}, nil)
+	r.api.WithReplicas(reg)
+	other := newBootID()
+	dead := newBootID()
+	ctx := context.Background()
+	for _, id := range []string{other, dead} {
+		if err := store.UpsertReplica(ctx, sqlc.UpsertReplicaParams{BootID: id}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	store.mu.Lock()
+	row := store.rows[dead]
+	row.HeartbeatAt = pgtype.Timestamptz{Time: time.Now().Add(-time.Minute), Valid: true}
+	store.rows[dead] = row
+	store.mu.Unlock()
+	own := func(id, boot string) {
+		u, _ := parseUUID(id)
+		r.db.mu.Lock()
+		c := r.db.convs[u]
+		c.OwnerBootID = pgtype.Text{String: boot, Valid: boot != ""}
+		r.db.convs[u] = c
+		r.db.mu.Unlock()
+	}
+	live := r.session(t, SessionIdle, 48*time.Hour, false)
+	own(live, other)
+	deadOwner := r.session(t, SessionIdle, 48*time.Hour, false)
+	own(deadOwner, dead)
+	self := r.session(t, SessionIdle, 48*time.Hour, false)
+	own(self, BootID())
+	ended := r.session(t, SessionStopped, 48*time.Hour, false)
+	own(ended, other)
+	r.api.sweepRepoWorkspacesOnce(ctx)
+	if r.removed(live) {
+		t.Error("the claim of a session a live replica owns was released")
+	}
+	for name, id := range map[string]string{"a dead owner": deadOwner, "this process": self, "an ended session": ended} {
+		if !r.removed(id) {
+			t.Errorf("the claim of a session with %s was kept", name)
 		}
 	}
 }
