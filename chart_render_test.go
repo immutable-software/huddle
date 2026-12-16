@@ -235,7 +235,7 @@ var chartFiles = map[string][]chartItem{
 		{"Deployment", "huddle-go-api", "{ns}"}, {"Service", "huddle-go-api", "{ns}"},
 		{"Service", "huddle-go-api-replicas", "{ns}"}, {"NetworkPolicy", "huddle-go-api-replicas", "{ns}"},
 	},
-	"ui.yaml":      {{"Deployment", "huddle-go-ui", "{ns}"}, {"Service", "huddle-go-ui", "{ns}"}},
+	"ui.yaml": {{"Deployment", "huddle-go-ui", "{ns}"}, {"Service", "huddle-go-ui", "{ns}"}},
 	"postgres.yaml": {
 		{"PersistentVolumeClaim", "postgres-data", "{ns}"}, {"Deployment", "postgres", "{ns}"}, {"Service", "postgres", "{ns}"},
 	},

@@ -257,6 +257,17 @@ func TestProdMirrorsDev(t *testing.T) {
 				t.Errorf("dev %s: prod env override %s matched %d env entries, want exactly 1", f, name, n)
 			}
 		}
+		if f == "api.yaml" {
+			// IMM-3467: dev runs two API replicas, prod one (owner decision).
+			docs, _ := want.([]any)
+			for _, doc := range docs {
+				if d, ok := doc.(map[string]any); ok && d["kind"] == "Deployment" {
+					if spec, ok := d["spec"].(map[string]any); ok {
+						spec["replicas"] = 1
+					}
+				}
+			}
+		}
 		got := decodeAll(t, filepath.Join(prodEnv.dir, f))
 		if !reflect.DeepEqual(got, want) {
 			gb, _ := yaml.Marshal(got)
