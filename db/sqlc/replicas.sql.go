@@ -9,6 +9,22 @@ import (
 	"context"
 )
 
+const deleteDeadReplicas = `-- name: DeleteDeadReplicas :execrows
+DELETE FROM api_replicas WHERE heartbeat_at < now() - interval '10 minutes'
+`
+
+// IMM-3455: prunes the rows of replicas that died without a clean stop. A
+// row is kept for ten minutes past its last heartbeat (an operator can see
+// what died); a missing row reads as dead anyway, so pruning changes no
+// liveness answer.
+func (q *Queries) DeleteDeadReplicas(ctx context.Context) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteDeadReplicas)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const deleteReplica = `-- name: DeleteReplica :execrows
 DELETE FROM api_replicas WHERE boot_id = $1
 `

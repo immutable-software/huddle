@@ -37,7 +37,7 @@ type cleanupDriver struct {
 	addr       string
 }
 
-func (d *cleanupDriver) Cleanup(ctx context.Context) error {
+func (d *cleanupDriver) Cleanup(ctx context.Context, _ runtime.OwnerAlive) error {
 	d.cleanups.Add(1)
 	// Whether the hub already answered an Attach when Cleanup ran. The
 	// port is bound by then, so a TCP connect would succeed either way; an
@@ -100,7 +100,7 @@ func TestServeHubEndToEnd(t *testing.T) {
 	d := &cleanupDriver{Driver: local.New(zap.NewNop()), addr: cfg.HubListenAddr}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	sh, err := startHub(ctx, d, cfg, zap.NewNop(), nil)
+	sh, err := startHub(ctx, d, cfg, zap.NewNop(), nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -272,7 +272,7 @@ func TestStartHubRefusesABusyAddress(t *testing.T) {
 	defer func() { _ = l.Close() }()
 	cfg := settings.Default()
 	cfg.HubListenAddr = l.Addr().String()
-	if _, err := startHub(t.Context(), local.New(zap.NewNop()), cfg, zap.NewNop(), nil); err == nil {
+	if _, err := startHub(t.Context(), local.New(zap.NewNop()), cfg, zap.NewNop(), nil, nil); err == nil {
 		t.Fatal("startHub on a busy address succeeded")
 	} else if want := "HUDDLE_HUB_LISTEN_ADDR"; !strings.Contains(err.Error(), want) {
 		t.Errorf("err = %v, want one naming %s", err, want)
@@ -298,7 +298,7 @@ func TestStartHubAdvertisesTheConfiguredAddress(t *testing.T) {
 	cfg.HubListenAddr = "127.0.0.1:0"
 	cfg.HubAdvertiseAddr = "huddle-go-api.huddle-go-dev.svc.cluster.local:9090"
 	d := &dialRecorder{Driver: local.New(zap.NewNop()), got: make(chan runtime.DialInfo, 1)}
-	sh, err := startHub(t.Context(), d, cfg, zap.NewNop(), nil)
+	sh, err := startHub(t.Context(), d, cfg, zap.NewNop(), nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -323,7 +323,7 @@ func TestStartHubSweepsBeforeCleanup(t *testing.T) {
 	sh, err := startHub(t.Context(), d, cfg, zap.NewNop(), func(context.Context) error {
 		cleanupsAtSweep = d.cleanups.Load()
 		return nil
-	})
+	}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -334,7 +334,7 @@ func TestStartHubSweepsBeforeCleanup(t *testing.T) {
 
 	d2 := &cleanupDriver{Driver: local.New(zap.NewNop())}
 	sweepErr := errors.New("database down")
-	if _, err := startHub(t.Context(), d2, cfg, zap.NewNop(), func(context.Context) error { return sweepErr }); !errors.Is(err, sweepErr) {
+	if _, err := startHub(t.Context(), d2, cfg, zap.NewNop(), func(context.Context) error { return sweepErr }, nil); !errors.Is(err, sweepErr) {
 		t.Errorf("startHub with a failing sweep = %v, want its error", err)
 	}
 	if n := d2.cleanups.Load(); n != 0 {

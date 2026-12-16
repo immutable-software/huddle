@@ -83,6 +83,10 @@ const (
 	// EnvLabel is the install (dev, prod) that launched the pod, from
 	// Options.Env; absent when that is empty.
 	EnvLabel = "huddle-go/env"
+	// OwnerLabel is the boot id of the API process that launched the pod
+	// (IMM-3455). Cleanup deletes a pod only when that process is dead; a pod
+	// without it was launched before the label existed and counts as dead.
+	OwnerLabel = "huddle-go/owner"
 	// LaunchIDAnnotation is the launch id itself.
 	LaunchIDAnnotation = "huddle-go/launch-id"
 )
@@ -225,6 +229,11 @@ type Options struct {
 	// for example dev or prod. It must be a valid label value. Empty leaves
 	// the label off.
 	Env string
+	// OwnerBootID is this API process's boot id (server.BootID), stamped on
+	// every object the driver makes as OwnerLabel so another replica's
+	// Cleanup spares it while this process lives (IMM-3455). It must be a
+	// valid label value. Empty adds no label.
+	OwnerBootID string
 	// Resources are the container's requests and limits; a zero value
 	// takes the Default* sizes.
 	Resources corev1.ResourceRequirements
@@ -271,6 +280,7 @@ type Driver struct {
 	apiserver Endpoint
 	floor     egress.CIDRFloor
 	env       string
+	owner     string
 	resources corev1.ResourceRequirements
 	// memFloor is Options.MemoryRequest, zero when unset.
 	memFloor resource.Quantity
@@ -410,7 +420,7 @@ func New(opts Options) (*Driver, error) {
 	return &Driver{
 		memFloor: memFloor, affinity: affinity,
 		client: opts.Client, ns: opts.Namespace, repo: repo, prefix: prefix, vols: opts.Volumes,
-		hub: opts.Hub, proxy: opts.EgressProxy, providers: opts.Providers, priv: opts.PrivateProviders, apiserver: opts.APIServer, floor: floor, env: env, resources: res, poll: poll,
+		hub: opts.Hub, proxy: opts.EgressProxy, providers: opts.Providers, priv: opts.PrivateProviders, apiserver: opts.APIServer, floor: floor, env: env, owner: opts.OwnerBootID, resources: res, poll: poll,
 		deadline: deadline, timeout: timeout, log: log,
 	}, nil
 }
@@ -1114,12 +1124,16 @@ func ownerRef(pod *corev1.Pod) metav1.OwnerReference {
 }
 
 func (d *Driver) labels(launchID, projectID string) map[string]string {
-	return map[string]string{
+	l := map[string]string{
 		PartOfLabel:    PartOfValue,
 		ComponentLabel: ComponentValue,
 		LaunchLabel:    strings.TrimPrefix(ObjectName(launchID), "harness-"),
 		ProjectLabel:   projectID,
 	}
+	if d.owner != "" {
+		l[OwnerLabel] = d.owner
+	}
+	return l
 }
 
 // podMeta is meta for a pod: it adds the type and env labels (IMM-3203).
@@ -1532,25 +1546,49 @@ func (d *Driver) deleteAll(ctx context.Context, name string) error {
 	return errors.Join(errs...)
 }
 
-// Cleanup implements runtime.Cleaner: it deletes every harness pod in the
-// namespace, by label, with the Secret and NetworkPolicy of the same name.
+// Cleanup implements runtime.Cleaner: it deletes the harness pods in the
+// namespace whose owner is dead, by label, with the Secret and NetworkPolicy
+// of the same name. A pod is spared only when it carries OwnerLabel and
+// alive reports that owner alive: a pod without the label was launched
+// before it existed (an old API during a rollout) and counts as dead, so
+// does one whose owner is not alive. A nil alive deletes every harness pod.
+// An error from alive spares that pod this time (the next sweep tries again).
 // It lists pods only: a Secret or NetworkPolicy whose pod is already gone
 // is removed by the garbage collector through its owner reference, so the
-// driver needs no list rights on Secrets. The hub calls it at startup, when
-// no launch of this process exists yet.
-func (d *Driver) Cleanup(ctx context.Context) error {
+// driver needs no list rights on Secrets. The hub calls it at startup and
+// then periodically (IMM-3455).
+func (d *Driver) Cleanup(ctx context.Context, alive runtime.OwnerAlive) error {
 	pods, err := d.client.CoreV1().Pods(d.ns).List(ctx, metav1.ListOptions{LabelSelector: selector})
 	if err != nil {
 		return fmt.Errorf("kube: list pods: %w", err)
 	}
 	var errs []error
+	verdict := map[string]bool{}
+	removed := 0
 	for _, p := range pods.Items {
+		if owner := p.Labels[OwnerLabel]; owner != "" && alive != nil {
+			live, seen := verdict[owner]
+			if !seen {
+				var aerr error
+				live, aerr = alive(ctx, owner)
+				if aerr != nil {
+					errs = append(errs, fmt.Errorf("kube: is owner %s alive: %w", owner, aerr))
+					continue
+				}
+				verdict[owner] = live
+			}
+			if live {
+				continue
+			}
+		}
 		if err := d.deleteAll(ctx, p.Name); err != nil {
 			errs = append(errs, err)
+			continue
 		}
+		removed++
 	}
-	if len(pods.Items) > 0 {
-		d.log.Info("kube: removed leftover harnesses", zap.Int("pods", len(pods.Items)))
+	if removed > 0 {
+		d.log.Info("kube: removed leftover harnesses", zap.Int("pods", removed))
 	}
 	return errors.Join(errs...)
 }

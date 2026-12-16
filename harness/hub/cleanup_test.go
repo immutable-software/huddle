@@ -8,6 +8,8 @@ import (
 	"errors"
 	"strings"
 	"testing"
+
+	"github.com/andrewmyhre/huddle/harness/runtime"
 )
 
 // cleaningDriver is a fakeDriver that also implements runtime.Cleaner.
@@ -17,20 +19,23 @@ type cleaningDriver struct {
 	err   error
 }
 
-func (d *cleaningDriver) Cleanup(context.Context) error { d.calls++; return d.err }
+func (d *cleaningDriver) Cleanup(_ context.Context, _ runtime.OwnerAlive) error {
+	d.calls++
+	return d.err
+}
 
 func TestCleanupCallsTheDriversCleaner(t *testing.T) {
 	d := &cleaningDriver{}
 	h := New(Options{Driver: d})
-	if err := h.Cleanup(context.Background()); err != nil || d.calls != 1 {
+	if err := h.Cleanup(context.Background(), nil); err != nil || d.calls != 1 {
 		t.Fatalf("Cleanup = %v after %d calls, want nil after 1", err, d.calls)
 	}
 	d.err = errors.New("forbidden")
-	if err := h.Cleanup(context.Background()); err == nil || !errors.Is(err, d.err) {
+	if err := h.Cleanup(context.Background(), nil); err == nil || !errors.Is(err, d.err) {
 		t.Errorf("Cleanup = %v, want the driver's error wrapped", err)
 	}
 	// A driver without Cleanup makes it a no-op.
-	if err := New(Options{Driver: &fakeDriver{}}).Cleanup(context.Background()); err != nil {
+	if err := New(Options{Driver: &fakeDriver{}}).Cleanup(context.Background(), nil); err != nil {
 		t.Errorf("Cleanup without a Cleaner = %v", err)
 	}
 }
