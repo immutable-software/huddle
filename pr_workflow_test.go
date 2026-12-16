@@ -315,3 +315,17 @@ func TestPRWorkflowChanges(t *testing.T) {
 		t.Errorf("%s: the test job must run only the root package when the rest group is false", prWorkflowPath)
 	}
 }
+
+// TestPRWorkflowScrubsUnaffectedTest: with nothing selecting the test group
+// (a docs-only change), the test job still runs the scrub test, which scans
+// the whole tree.
+func TestPRWorkflowScrubsUnaffectedTest(t *testing.T) {
+	t.Parallel()
+	raw, err := os.ReadFile(prWorkflowPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), "if: steps.changes.outputs.test == 'false'\n        run: go test -run '^TestScrub' .\n") {
+		t.Errorf("%s: the test job's Unaffected step must run the scrub test", prWorkflowPath)
+	}
+}

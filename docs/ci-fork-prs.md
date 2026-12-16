@@ -92,8 +92,9 @@ Differences from Woodpecker, all deliberate:
   `docs/roles.md`). A chart or `deploy/` change selects `test` but not
   `rest`, so the job runs only `go test .` (the root package's chart render
   and pipeline tests); `rest` is selected only by the few chart and deploy
-  files other packages read. Known trade-off: a root test that scans the
-  whole tree (the scrub test) no longer runs on a docs-only PR.
+  files other packages read. When nothing selects `test`, the job still
+  runs the scrub test (`go test -run '^TestScrub' .`), which scans the whole
+  tree, so a docs-only PR cannot bring a scrubbed value back.
   `TestCIChangesCoversTestReads` (`ci_changes_test.go`) fails when a Go test
   reads a non-Go path that would not select its job: add the path to the
   group's list in the script. `TestCIChangesSelection` pins the selection
