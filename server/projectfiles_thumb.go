@@ -382,9 +382,11 @@ func (a *ProjectFilesAPI) makeThumb(ctx context.Context, data []byte, w int, rel
 	}
 	done := make(chan result, 1)
 	go func() {
-		defer release()
+		// The slot goes back before the result is sent: a caller that has its
+		// answer must never still see the slot held.
 		defer func() {
 			if p := recover(); p != nil {
+				release()
 				done <- result{err: fmt.Errorf("thumbnail panic: %v", p)}
 			}
 		}()
@@ -393,6 +395,7 @@ func (a *ProjectFilesAPI) makeThumb(ctx context.Context, data []byte, w int, rel
 			encode = a.thumbEncode
 		}
 		body, ct, err := encode(data, w)
+		release()
 		done <- result{body, ct, err}
 	}()
 	select {
