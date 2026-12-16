@@ -5,9 +5,12 @@ import (
 	"io/fs"
 	"os"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	coredb "github.com/andrewmyhre/go-web-base/core/db"
+	"github.com/jackc/pgx/v5"
 )
 
 const (
@@ -176,4 +179,102 @@ func sqlBody(s string) string {
 		}
 	}
 	return strings.Join(out, "\n")
+}
+
+// TestMigrateTwoReplicasOneDatabase starts two migrations of one fresh schema
+// at once, as two API replicas do. Both must succeed, and the ledgers must
+// hold each migration exactly once with the schema in place.
+func TestMigrateTwoReplicasOneDatabase(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	cfg := testSchema(t)
+	pool := testPool(t, cfg)
+
+	const replicas = 2
+	start := make(chan struct{})
+	errs := make(chan error, replicas)
+	var wg sync.WaitGroup
+	for range replicas {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			errs <- MigrateWithConfig(ctx, cfg.ConnConfig.Copy())
+		}()
+	}
+	close(start)
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Errorf("concurrent migrate: %v", err)
+		}
+	}
+
+	matches, err := fs.Glob(AppMigration().FS, "*.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantApp := len(matches)
+	var total, distinct int
+	if err := pool.QueryRow(ctx,
+		`SELECT count(*), count(DISTINCT version_id) FROM goose_app_version WHERE version_id > 0 AND is_applied`).Scan(&total, &distinct); err != nil {
+		t.Fatalf("read goose_app_version: %v", err)
+	}
+	if total != wantApp || distinct != wantApp {
+		t.Errorf("goose_app_version holds %d applied rows (%d distinct), want %d each", total, distinct, wantApp)
+	}
+	var coreRows int
+	if err := pool.QueryRow(ctx,
+		`SELECT count(*) FROM goose_db_version WHERE version_id = 1 AND is_applied`).Scan(&coreRows); err != nil {
+		t.Fatalf("read goose_db_version: %v", err)
+	}
+	if coreRows != 1 {
+		t.Errorf("goose_db_version holds core's migration %d times, want 1", coreRows)
+	}
+	for _, table := range []string{"providers", "casbin_rule"} {
+		if !tableExists(t, pool, schemaName(cfg), table) {
+			t.Errorf("%s missing after two concurrent migrations", table)
+		}
+	}
+}
+
+// TestMigrateWaitsForMigrationLock holds migrateLockKey on another connection
+// and checks that a migration blocks until the lock is released, then runs.
+func TestMigrateWaitsForMigrationLock(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	cfg := testSchema(t)
+	pool := testPool(t, cfg)
+
+	holder, err := pgx.ConnectConfig(ctx, cfg.ConnConfig.Copy())
+	if err != nil {
+		t.Fatalf("connect holder: %v", err)
+	}
+	t.Cleanup(func() { _ = holder.Close(context.Background()) })
+	if _, err := holder.Exec(ctx, "SELECT pg_advisory_lock($1)", migrateLockKey); err != nil {
+		t.Fatalf("hold migration lock: %v", err)
+	}
+
+	done := make(chan error, 1)
+	go func() { done <- MigrateWithConfig(ctx, cfg.ConnConfig.Copy()) }()
+	select {
+	case err := <-done:
+		t.Fatalf("migrate ran while the lock was held (err %v)", err)
+	case <-time.After(300 * time.Millisecond):
+	}
+	if tableExists(t, pool, schemaName(cfg), "goose_app_version") {
+		t.Fatal("migration touched the database while the lock was held")
+	}
+	if _, err := holder.Exec(ctx, "SELECT pg_advisory_unlock($1)", migrateLockKey); err != nil {
+		t.Fatalf("release migration lock: %v", err)
+	}
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("migrate after release: %v", err)
+		}
+	case <-time.After(60 * time.Second):
+		t.Fatal("migrate did not finish after the lock was released")
+	}
 }
