@@ -837,6 +837,9 @@ func (w *wiring) buildStores(d *deps, cd app.Deps, cfg settings.Config, box *sec
 	var fileClient server.ProjectFolders
 	d.volumePods, fileClient = newVolumePods(cfg, folders, log)
 	d.projectFiles, d.filesWrite = filesAPIs(fileClient, log)
+	// Session shell pods (IMM-3405), behind sessionShell.enabled. The route
+	// that opens them supplies the planner (see shellPlannerPending).
+	d.shellPods = newShellPods(cfg, d.runtime, nil, log)
 	if kd, ok := d.runtime.(*kube.Driver); ok && d.volumePods != nil {
 		kd.SetClaimReleaser(d.volumePods)
 	}
