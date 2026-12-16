@@ -57,7 +57,7 @@ A notification is a person's own list of things that want their attention. There
 
 **On deploy.** The migration writes one unread row for each invitation that is open on the day it lands, so the bell is not empty at first.
 
-**Live updates and replicas.** The bell and panel follow the per-person listing stream, as the other lists do. The listing broker is in memory, so with more than one API replica a person is woken only by changes made on their own replica until IMM-3449 moves the wake-ups to Postgres `LISTEN/NOTIFY`. Huddle will run more than one replica (epic IMM-3447, `docs/design/multiple-replicas.md`); until then the API runs one replica.
+**Live updates and replicas.** The bell and panel follow the per-person listing stream, as the other lists do. The listing broker publishes each wake-up over Postgres `LISTEN/NOTIFY` (IMM-3449, `docs/activity.md`), so a person is woken by a change made on any API replica (epic IMM-3447, `docs/design/multiple-replicas.md`).
 
 ## Who sees what
 

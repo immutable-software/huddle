@@ -67,6 +67,7 @@ func NewNotificationRetention(store notificationRetentionStore, wake func(users 
 
 // Run sweeps now and every notificationRetentionEvery until ctx ends.
 func (r *NotificationRetention) Run(ctx context.Context) {
+	// replica-safe: each statement deletes by id and batches, so several replicas may run the sweep at once
 	t := time.NewTicker(notificationRetentionEvery)
 	defer t.Stop()
 	for {

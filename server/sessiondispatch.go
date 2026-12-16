@@ -1226,7 +1226,7 @@ func (a *SessionAPI) dispatchChild(ctx context.Context, parent *sessionRun, req 
 		ID: id, ProjectID: prow.ProjectID, CreatedBy: prow.CreatedBy, Title: dispatchTitle(req),
 		HarnessKind: p.cfg.Harness, ProviderID: p.provider.ID, ProviderName: p.provider.Name, SubscriptionID: subscriptionUUID(p),
 		Model: p.cfg.Model, Status: SessionRunning, SingleReply: true, Unattended: prow.Unattended,
-		ImageID: imageID, ImageReference: launched.Reference,
+		ImageID: imageID, ImageReference: launched.Reference, OwnerBootID: ownerBootID(),
 		ParentToolCallID: pgtype.Text{String: req.GetToolCallId(), Valid: req.GetToolCallId() != ""},
 		ParentID:         prow.ID,
 		// Stored in the same statement as the row (IMM-2883): a crash between

@@ -530,7 +530,7 @@ func (a *SessionAPI) createKeyed(ctx context.Context, p sqlc.CreateSessionParams
 		ID: p.ID, ProjectID: p.ProjectID, CreatedBy: p.CreatedBy, Title: p.Title, HarnessKind: p.HarnessKind,
 		ProviderID: p.ProviderID, ProviderName: p.ProviderName, Model: p.Model, Status: p.Status,
 		SingleReply: p.SingleReply, Unattended: p.Unattended, IdempotencyKey: k, RequestHash: digest,
-		ImageID: p.ImageID, ImageReference: p.ImageReference, SubscriptionID: p.SubscriptionID,
+		ImageID: p.ImageID, ImageReference: p.ImageReference, SubscriptionID: p.SubscriptionID, OwnerBootID: p.OwnerBootID,
 	})
 }
 
@@ -539,6 +539,7 @@ func (a *SessionAPI) createKeyed(ctx context.Context, p sqlc.CreateSessionParams
 // stops old keys from being stored for ever. Each half is one UPDATE by
 // age, so any number of API replicas may run it at once.
 func (a *SessionAPI) sweepIdempotencyKeys(ctx context.Context) {
+	// replica-safe: each half is one UPDATE by age, so any number of replicas may run it at once
 	t := time.NewTicker(idempotencySweepEvery)
 	defer t.Stop()
 	for {

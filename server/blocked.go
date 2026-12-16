@@ -155,6 +155,7 @@ func (b *BlockedUsers) AttachNotify(bus NotifyBus) {
 // Run refreshes the set every interval until ctx ends. A failed refresh is
 // logged and the old set kept.
 func (b *BlockedUsers) Run(ctx context.Context, interval time.Duration) {
+	// replica-safe: each replica refreshes its own copy; a block made on another replica lands within 15 seconds (accepted)
 	t := time.NewTicker(interval)
 	defer t.Stop()
 	for {

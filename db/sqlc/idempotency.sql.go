@@ -30,12 +30,12 @@ func (q *Queries) ClearSessionKey(ctx context.Context, id pgtype.UUID) (int64, e
 const createSessionWithIdempotencyKey = `-- name: CreateSessionWithIdempotencyKey :one
 
 INSERT INTO sessions (id, project_id, created_by, title, harness_kind, provider_id, provider_name, model, status, single_reply, unattended,
-                           idempotency_key, request_hash, image_id, image_reference, subscription_id)
+                           idempotency_key, request_hash, image_id, image_reference, subscription_id, owner_boot_id)
 VALUES ($1, $2, $3, $4, $5, $6,
         $7, $8, $9, $10, $11,
-        $12, $13, $14, $15, $16)
+        $12, $13, $14, $15, $16, $17)
 ON CONFLICT (project_id, created_by, idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING
-RETURNING id, project_id, created_by, title, harness_kind, provider_id, provider_name, model, status, summary, created_at, updated_at, generation, single_reply, unattended, idempotency_key, request_hash, image_id, image_reference, parent_session_id, parent_tool_call_id, depth, subscription_id
+RETURNING id, project_id, created_by, title, harness_kind, provider_id, provider_name, model, status, summary, created_at, updated_at, generation, single_reply, unattended, idempotency_key, request_hash, image_id, image_reference, parent_session_id, parent_tool_call_id, depth, subscription_id, owner_boot_id
 `
 
 type CreateSessionWithIdempotencyKeyParams struct {
@@ -55,6 +55,7 @@ type CreateSessionWithIdempotencyKeyParams struct {
 	ImageID        pgtype.UUID
 	ImageReference string
 	SubscriptionID pgtype.UUID
+	OwnerBootID    pgtype.Text
 }
 
 // Idempotency keys (IMM-2218): see migration 000027. A key older than
@@ -83,6 +84,7 @@ func (q *Queries) CreateSessionWithIdempotencyKey(ctx context.Context, arg Creat
 		arg.ImageID,
 		arg.ImageReference,
 		arg.SubscriptionID,
+		arg.OwnerBootID,
 	)
 	var i Session
 	err := row.Scan(
@@ -109,6 +111,7 @@ func (q *Queries) CreateSessionWithIdempotencyKey(ctx context.Context, arg Creat
 		&i.ParentToolCallID,
 		&i.Depth,
 		&i.SubscriptionID,
+		&i.OwnerBootID,
 	)
 	return i, err
 }
@@ -200,7 +203,7 @@ func (q *Queries) ExpireSessionKeys(ctx context.Context, retentionSeconds float6
 }
 
 const getSessionByIdempotencyKey = `-- name: GetSessionByIdempotencyKey :one
-SELECT id, project_id, created_by, title, harness_kind, provider_id, provider_name, model, status, summary, created_at, updated_at, generation, single_reply, unattended, idempotency_key, request_hash, image_id, image_reference, parent_session_id, parent_tool_call_id, depth, subscription_id
+SELECT id, project_id, created_by, title, harness_kind, provider_id, provider_name, model, status, summary, created_at, updated_at, generation, single_reply, unattended, idempotency_key, request_hash, image_id, image_reference, parent_session_id, parent_tool_call_id, depth, subscription_id, owner_boot_id
 FROM sessions
 WHERE project_id = $1
   AND created_by = $2
@@ -248,6 +251,7 @@ func (q *Queries) GetSessionByIdempotencyKey(ctx context.Context, arg GetSession
 		&i.ParentToolCallID,
 		&i.Depth,
 		&i.SubscriptionID,
+		&i.OwnerBootID,
 	)
 	return i, err
 }

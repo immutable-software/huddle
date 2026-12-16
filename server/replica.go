@@ -1,0 +1,191 @@
+package server
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"os"
+	"sync"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgtype"
+	"go.uber.org/zap"
+
+	"github.com/andrewmyhre/huddle/db/sqlc"
+)
+
+// The replica registry (IMM-3450, epic IMM-3447, docs/design/multiple-replicas.md
+// part 1a, plan row P1). Each API process draws a boot id at start, registers it
+// in api_replicas, refreshes the row every replicaHeartbeatEvery and deletes it
+// on a clean stop. A replica is dead once its heartbeat is older than
+// replicaDeadAfter, judged on the database clock (the SQL holds the same 30
+// seconds: db/query/replicas.sql). Later work uses it: owner-scoped sweeps (P6),
+// forwarding to the owner (P5), workflow leases (P13). This file only keeps the
+// table and answers who is alive; it forwards nothing and sweeps nothing.
+const (
+	// replicaHeartbeatEvery is how often a process refreshes its row.
+	replicaHeartbeatEvery = 10 * time.Second
+	// replicaDeadAfter is the heartbeat age past which a replica is dead:
+	// three missed beats. Keep it equal to the interval in replicas.sql.
+	replicaDeadAfter = 30 * time.Second
+	// replicaDeleteTimeout bounds the delete a clean stop makes once its
+	// context is gone.
+	replicaDeleteTimeout = 5 * time.Second
+)
+
+// processBootID is this process's boot id: random, drawn once at start, never
+// reused. It stamps the sessions and workflow runs the process claims
+// (owner_boot_id).
+var processBootID = newBootID()
+
+func newBootID() string {
+	b := make([]byte, 16)
+	if _, err := rand.Read(b); err != nil {
+		// No entropy is a broken host: a boot id shared between processes
+		// would make two replicas look like one.
+		panic(fmt.Sprintf("replica: draw a boot id: %v", err))
+	}
+	return hex.EncodeToString(b)
+}
+
+// BootID is this process's boot id.
+func BootID() string { return processBootID }
+
+// ownerBootID is BootID as the nullable column the claim queries take.
+func ownerBootID() pgtype.Text { return pgtype.Text{String: processBootID, Valid: true} }
+
+// Replica is one live API process, as ListLive reports it.
+type Replica struct {
+	BootID  string
+	PodName string
+	PodIP   string
+	// Address is where another replica reaches this one. Empty until the
+	// forwarding work (P5) fills it.
+	Address     string
+	StartedAt   time.Time
+	HeartbeatAt time.Time
+}
+
+// replicaStore is the part of the database the registry uses; *sqlc.Queries
+// is the real one.
+type replicaStore interface {
+	UpsertReplica(ctx context.Context, arg sqlc.UpsertReplicaParams) error
+	DeleteReplica(ctx context.Context, bootID string) (int64, error)
+	ReplicaAlive(ctx context.Context, bootID string) (bool, error)
+	ListLiveReplicas(ctx context.Context) ([]sqlc.ApiReplica, error)
+}
+
+// ReplicaIdentity says how others find this process.
+type ReplicaIdentity struct {
+	PodName string
+	PodIP   string
+	// Address is left empty until P5 (forwarding) knows what to put here.
+	Address string
+}
+
+// ReplicaIdentityFromEnv reads the pod's name (HOSTNAME) and IP (POD_IP, set
+// by the chart when forwarding needs it).
+func ReplicaIdentityFromEnv() ReplicaIdentity {
+	name := os.Getenv("HOSTNAME")
+	if name == "" {
+		name, _ = os.Hostname()
+	}
+	return ReplicaIdentity{PodName: name, PodIP: os.Getenv("POD_IP")}
+}
+
+// ReplicaRegistry registers this process and answers who is alive.
+type ReplicaRegistry struct {
+	store    replicaStore
+	id       ReplicaIdentity
+	log      *zap.Logger
+	interval time.Duration
+}
+
+// NewReplicaRegistry builds the registry. Start it with Start.
+func NewReplicaRegistry(store replicaStore, id ReplicaIdentity, log *zap.Logger) *ReplicaRegistry {
+	if log == nil {
+		log = zap.NewNop()
+	}
+	return &ReplicaRegistry{store: store, id: id, log: log, interval: replicaHeartbeatEvery}
+}
+
+// BootID is this process's boot id.
+func (r *ReplicaRegistry) BootID() string { return processBootID }
+
+// Alive reports whether the replica with this boot id has a heartbeat younger
+// than 30 seconds. An empty id (a row never claimed) is not alive.
+func (r *ReplicaRegistry) Alive(ctx context.Context, bootID string) (bool, error) {
+	if bootID == "" {
+		return false, nil
+	}
+	return r.store.ReplicaAlive(ctx, bootID)
+}
+
+// Live lists the replicas with a heartbeat younger than 30 seconds, oldest
+// first. This process is in it once Start has registered it.
+func (r *ReplicaRegistry) Live(ctx context.Context) ([]Replica, error) {
+	rows, err := r.store.ListLiveReplicas(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Replica, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, Replica{
+			BootID: row.BootID, PodName: row.PodName, PodIP: row.PodIp, Address: row.Address,
+			StartedAt: row.StartedAt.Time, HeartbeatAt: row.HeartbeatAt.Time,
+		})
+	}
+	return out, nil
+}
+
+func (r *ReplicaRegistry) beat(ctx context.Context) error {
+	return r.store.UpsertReplica(ctx, sqlc.UpsertReplicaParams{
+		BootID: processBootID, PodName: r.id.PodName, PodIp: r.id.PodIP, Address: r.id.Address,
+	})
+}
+
+// Start registers this process (an error when it cannot, so a replica that
+// cannot be seen does not serve), then refreshes the row every 10 seconds
+// until ctx ends. The returned stop ends the loop and deletes the row, so a
+// clean stop leaves nothing for the others to wait out.
+func (r *ReplicaRegistry) Start(ctx context.Context) (stop func(), err error) {
+	if err := r.beat(ctx); err != nil {
+		return nil, fmt.Errorf("register the replica: %w", err)
+	}
+	r.log.Info("replica registered", zap.String("boot_id", processBootID), zap.String("pod", r.id.PodName))
+	loopCtx, cancel := context.WithCancel(ctx)
+	var wg sync.WaitGroup
+	wg.Add(1)
+	// replica-safe: every replica heartbeats its own row.
+	go func() {
+		defer wg.Done()
+		t := time.NewTicker(r.interval)
+		defer t.Stop()
+		for {
+			select {
+			case <-loopCtx.Done():
+				return
+			case <-t.C:
+				// A missed beat is logged, not fatal: the next one
+				// re-creates the row and the lease allows three misses.
+				if err := r.beat(loopCtx); err != nil && !errors.Is(err, context.Canceled) {
+					r.log.Warn("replica heartbeat failed", zap.Error(err))
+				}
+			}
+		}
+	}()
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			cancel()
+			wg.Wait()
+			dctx, dcancel := context.WithTimeout(context.WithoutCancel(ctx), replicaDeleteTimeout)
+			defer dcancel()
+			if _, err := r.store.DeleteReplica(dctx, processBootID); err != nil {
+				r.log.Warn("replica deregister failed; the lease will expire", zap.Error(err))
+			}
+		})
+	}, nil
+}

@@ -461,13 +461,14 @@ The admin's class list (`GET /api/v1/admin/integrations/volumes/storage-classes`
 | `api.image.digest` | `sha256:set-by-pipeline` | Image digest. A placeholder in the source tree; real in a published chart version. |
 | `api.commit` | empty | If set, stamped as the Deployment annotation `huddle-go/commit`. |
 | `api.replicas` | `1` | Api replica count. |
+| `api.terminationGracePeriodSeconds` | `90` | IMM-3469: seconds the kubelet waits after SIGTERM before killing the api, so each run stops and its final row is written (a harness stop bound of 15s, up to 2 x 15s per child, a 10s write bound). |
 | `api.serviceAccountName` | `huddle-go-api` | The api's ServiceAccount, rendered by the platform chart. |
 | `api.logLevel` | `info` | Api log level. |
 | `api.database.host` | empty | Overrides the in-cluster Postgres host. Ignored when `postgres.enabled` is false. |
 | `api.database.user` | `huddle` | Database user. Ignored when `postgres.enabled` is false. |
 | `api.database.name` | `huddle` | Database name. Ignored when `postgres.enabled` is false. |
 | `api.redis.addr` | empty | Overrides the in-cluster Redis `host:port`. Ignored when `redis.enabled` is false. |
-| `api.hubPort` | `9090` | Port harness pods use to reach the api. |
+| `api.hubPort` | `9090` | Port harness pods use to reach the api. Each api pod advertises its own pod IP (`POD_IP`, downward API) on this port in `HUDDLE_HUB_ADVERTISE_ADDR`, so a harness connects back to the replica that launched it; the NetworkPolicy already selects api pods by label. The local driver has no pod IP and uses 127.0.0.1. |
 | `api.googleRedirectPath` | `/auth/google/callback` | Path of the Google redirect URI, on `host`. |
 | `api.mcpOAuthCallbackPath` | `/api/v1/mcp/oauth/callback` | Path of the MCP OAuth callback. |
 | `api.filesBrokerURL` | empty | Overrides the in-cluster broker URL. Ignored when `filesBroker.enabled` is false. |

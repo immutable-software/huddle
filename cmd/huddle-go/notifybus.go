@@ -1,51 +1,35 @@
 package main
 
 import (
-	"context"
-	"sync"
-
-	"github.com/jackc/pgx/v5/pgxpool"
-	"go.uber.org/zap"
-
 	"github.com/andrewmyhre/huddle/db"
+	"github.com/andrewmyhre/huddle/server"
 )
 
 // attachNotify makes the in-memory brokers cross-replica (IMM-3452): the
 // session event streams, the project file streams and the blocked set publish
-// and listen over one Listener (db/notify.go) on pool's database. runBackground
-// runs it (runNotify). A part that is nil is skipped.
-func (d *deps) attachNotify(pool *pgxpool.Pool) {
-	if pool == nil {
+// and listen over the process's one Listener (d.listener, db/notify.go, run by
+// runBackground), alongside the policy sync and the listing broker (IMM-3449).
+// It opens no connection of its own. A part that is nil is skipped.
+func (d *deps) attachNotify() {
+	l := d.listener
+	if l == nil {
 		return
 	}
-	l := db.NewListener(pool, db.ListenerOptions{})
-	d.notifier = l
-	d.sessionAPI.WithNotifyBus(l)
+	d.attachNotifyBus(l)
+}
+
+// attachNotifyBus subscribes the brokers on bus.
+func (d *deps) attachNotifyBus(bus interface {
+	server.NotifyBus
+}) {
+	d.sessionAPI.WithNotifyBus(bus)
 	if d.projectFiles != nil {
-		d.projectFiles.AttachNotify(l)
+		d.projectFiles.AttachNotify(bus)
 		if d.filesWrite != nil {
 			d.filesWrite.WithChangeSignal(d.projectFiles)
 		}
 	}
-	d.blocked.AttachNotify(l)
+	d.blocked.AttachNotify(bus)
 }
 
-// runNotify runs the shared Listener until ctx ends, in the background, and
-// returns the function that stops it and waits.
-func (d *deps) runNotify(ctx context.Context, log *zap.Logger) (stop func()) {
-	if d.notifier == nil {
-		return func() {}
-	}
-	var wg sync.WaitGroup
-	lctx, cancel := context.WithCancel(ctx)
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		_ = d.notifier.Run(lctx, func(msg string, err error) {
-			if log != nil {
-				log.Warn(msg, zap.Error(err))
-			}
-		})
-	}()
-	return func() { cancel(); wg.Wait() }
-}
+var _ server.NotifyBus = (*db.Listener)(nil)

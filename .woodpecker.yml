@@ -22,6 +22,8 @@
 # build-shell is the same for <registry>/huddle-go-shell:<full commit sha>,
 # from deploy/shell.Dockerfile (the cmd/huddle-shell session shell PTY server).
 #
+# IMM-3474: the root package runs as test-root-1..3 the same way.
+#
 # IMM-2543: db and server each run as two shard steps (scripts/ci-go-shard.sh),
 # split by the per-test seconds in scripts/ci-go-shard-costs.txt.
 #
@@ -240,8 +242,85 @@ steps:
       - sh scripts/ci-go-shard.sh ./server 2 2 -timeout 20m -parallel 4
       - sh "$${CI_WORKSPACE}/scripts/ci-pass.sh"
 
-  # Every package but db and server. A new package is covered here without
-  # a change to this file; pipeline_test.go pins that the three steps
+  # IMM-3474: the root package (the chart, pipeline and CI-script tests, about
+  # 330s of the test step) runs as three shards of scripts/ci-go-shard.sh,
+  # split by the root costs in scripts/ci-go-shard-costs.txt, so the test step
+  # holds only the other packages. Same group (test), same early exit and same
+  # helm as test; no CPU limit was raised.
+  - name: test-root-1
+    image: registry.registry.svc.cluster.local:5000/ci-mirror/golang:1.26@sha256:5f240956f965ebed294243ca174e775f8357e25d3a7bce8923d69c0909b08f7f
+    depends_on: []
+    when:
+      - event: push
+    backend_options:
+      kubernetes:
+        resources:
+          requests:
+            cpu: "100m"
+            memory: 1Gi
+          limits:
+            cpu: "2"
+            memory: 4Gi
+    environment: *go-test-environment
+    volumes: *go-test-volumes
+    commands:
+      - sh scripts/ci-cache-guard.sh
+      - if sh scripts/ci-unchanged.sh test; then exit 0; fi
+      - for v in HUDDLE_TEST_DATABASE_URL HUDDLE_TEST_REDIS_ADDR HUDDLE_TEST_REDIS_PASSWORD; do eval "test -n \"\$$v\"" || { echo "$v is not set; add it as a Woodpecker repo secret" >&2; exit 1; }; done
+      - export GOBIN=/ci-cache/tools/helm-v3.20.0 && export PATH="$GOBIN:$PATH" && { [ -x "$GOBIN/helm" ] || go install helm.sh/helm/v3/cmd/helm@v3.20.0; } && helm version --short
+      - sh scripts/ci-go-shard.sh . 1 3 -timeout 20m
+      - sh "$${CI_WORKSPACE}/scripts/ci-pass.sh"
+
+  - name: test-root-2
+    image: registry.registry.svc.cluster.local:5000/ci-mirror/golang:1.26@sha256:5f240956f965ebed294243ca174e775f8357e25d3a7bce8923d69c0909b08f7f
+    depends_on: []
+    when:
+      - event: push
+    backend_options:
+      kubernetes:
+        resources:
+          requests:
+            cpu: "100m"
+            memory: 1Gi
+          limits:
+            cpu: "2"
+            memory: 4Gi
+    environment: *go-test-environment
+    volumes: *go-test-volumes
+    commands:
+      - sh scripts/ci-cache-guard.sh
+      - if sh scripts/ci-unchanged.sh test; then exit 0; fi
+      - for v in HUDDLE_TEST_DATABASE_URL HUDDLE_TEST_REDIS_ADDR HUDDLE_TEST_REDIS_PASSWORD; do eval "test -n \"\$$v\"" || { echo "$v is not set; add it as a Woodpecker repo secret" >&2; exit 1; }; done
+      - export GOBIN=/ci-cache/tools/helm-v3.20.0 && export PATH="$GOBIN:$PATH" && { [ -x "$GOBIN/helm" ] || go install helm.sh/helm/v3/cmd/helm@v3.20.0; } && helm version --short
+      - sh scripts/ci-go-shard.sh . 2 3 -timeout 20m
+      - sh "$${CI_WORKSPACE}/scripts/ci-pass.sh"
+
+  - name: test-root-3
+    image: registry.registry.svc.cluster.local:5000/ci-mirror/golang:1.26@sha256:5f240956f965ebed294243ca174e775f8357e25d3a7bce8923d69c0909b08f7f
+    depends_on: []
+    when:
+      - event: push
+    backend_options:
+      kubernetes:
+        resources:
+          requests:
+            cpu: "100m"
+            memory: 1Gi
+          limits:
+            cpu: "2"
+            memory: 4Gi
+    environment: *go-test-environment
+    volumes: *go-test-volumes
+    commands:
+      - sh scripts/ci-cache-guard.sh
+      - if sh scripts/ci-unchanged.sh test; then exit 0; fi
+      - for v in HUDDLE_TEST_DATABASE_URL HUDDLE_TEST_REDIS_ADDR HUDDLE_TEST_REDIS_PASSWORD; do eval "test -n \"\$$v\"" || { echo "$v is not set; add it as a Woodpecker repo secret" >&2; exit 1; }; done
+      - export GOBIN=/ci-cache/tools/helm-v3.20.0 && export PATH="$GOBIN:$PATH" && { [ -x "$GOBIN/helm" ] || go install helm.sh/helm/v3/cmd/helm@v3.20.0; } && helm version --short
+      - sh scripts/ci-go-shard.sh . 3 3 -timeout 20m
+      - sh "$${CI_WORKSPACE}/scripts/ci-pass.sh"
+
+  # Every package but db, server and the root one. A new package is covered
+  # here without a change to this file; pipeline_test.go pins that the steps
   # between them name every package once.
   - name: test
     image: registry.registry.svc.cluster.local:5000/ci-mirror/golang:1.26@sha256:5f240956f965ebed294243ca174e775f8357e25d3a7bce8923d69c0909b08f7f
@@ -266,7 +345,7 @@ steps:
       # The chart tests (chart_*_test.go) run `helm template`; helm is a Go
       # program, so build the pinned version beside the go cache (IMM-3118).
       - export GOBIN=/ci-cache/tools/helm-v3.20.0 && export PATH="$GOBIN:$PATH" && { [ -x "$GOBIN/helm" ] || go install helm.sh/helm/v3/cmd/helm@v3.20.0; } && helm version --short
-      - go test -timeout 20m $(go list ./... | grep -v -e '/db$' -e '/server$')
+      - go test -timeout 20m $(go list ./... | grep -v -e '/db$' -e '/server$' -e '^github.com/andrewmyhre/huddle$')
       - sh "$${CI_WORKSPACE}/scripts/ci-pass.sh"
 
   # The -race build of package db and its dependencies is compiled from cold
@@ -946,7 +1025,7 @@ steps:
   # pipeline_test.go pins this step.
   - name: publish-charts
     image: registry.registry.svc.cluster.local:5000/ci-mirror/golang:1.26@sha256:5f240956f965ebed294243ca174e775f8357e25d3a7bce8923d69c0909b08f7f
-    depends_on: [test, test-db-1, test-db-2, test-server-1, test-server-2, test-race, lint, sqlc-drift, ui-test-1, ui-test-2, ui-check, harness-claude, build-api, build-ui, build-harness-claude, build-harness-cli, build-files, build-egress-proxy, build-shell]
+    depends_on: [test, test-root-1, test-root-2, test-root-3, test-db-1, test-db-2, test-server-1, test-server-2, test-race, lint, sqlc-drift, ui-test-1, ui-test-2, ui-check, harness-claude, build-api, build-ui, build-harness-claude, build-harness-cli, build-files, build-egress-proxy, build-shell]
     when:
       - event: push
         branch: main

@@ -1026,6 +1026,20 @@ func (m *memConvDB) ResumeSession(_ context.Context, id pgtype.UUID) (sqlc.Sessi
 	return c, nil
 }
 
+// SetSessionOwner mirrors the query: the stamp lands only on the generation
+// the claim took.
+func (m *memConvDB) SetSessionOwner(_ context.Context, a sqlc.SetSessionOwnerParams) (int64, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	c, ok := m.convs[a.ID]
+	if !ok || c.Generation != a.Generation {
+		return 0, nil
+	}
+	c.OwnerBootID = a.OwnerBootID
+	m.convs[a.ID] = c
+	return 1, nil
+}
+
 func (m *memConvDB) UnclaimSession(_ context.Context, a sqlc.UnclaimSessionParams) (int64, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
