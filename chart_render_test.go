@@ -143,6 +143,12 @@ func envObjects(env string) (chartObjs, error) {
 	if env == "devvol" {
 		valuesEnv, extra = "dev", []string{"--set", "filesBroker.perVolumePods=true"}
 	}
+	// "devshell" is dev rendered with the session shell on (IMM-3406), the
+	// shape the shell tests and the inventory read; no environment turns it
+	// on yet.
+	if env == "devshell" {
+		valuesEnv, extra = "dev", []string{"--set", "sessionShell.enabled=true"}
+	}
 	plat, err := chartHelm("huddle-platform", valuesEnv, "", extra...)
 	if err != nil {
 		return nil, err
@@ -224,7 +230,17 @@ var chartEnvFiles = map[string]map[string][]chartItem{
 		"files-volume-brokers.yaml": volumeBrokerItems,
 		"agents-observer-rbac.yaml": {{"Role", "huddle-agents-observer", "{agents}"}, {"RoleBinding", "huddle-agents-observer", "{agents}"}},
 		"app-observer-rbac.yaml":    {{"Role", "huddle-app-observer", "{ns}"}, {"RoleBinding", "huddle-app-observer", "{ns}"}},
+		// IMM-3391: only prod lists a LAN service (the samba share).
+		"lan-services.yaml": lanServiceItems,
 	},
+}
+
+// lanServiceItems are the objects prod's lanServices (one entry, samba)
+// renders in the lan-services namespace (IMM-3391, docs/lan-services.md).
+var lanServiceItems = []chartItem{
+	{"Namespace", "lan-services", ""}, {"NetworkPolicy", "default-deny", "lan-services"},
+	{"Deployment", "lan-relay-samba", "lan-services"}, {"Service", "samba", "lan-services"},
+	{"NetworkPolicy", "lan-relay-samba", "lan-services"}, {"CiliumNetworkPolicy", "lan-relay-samba", "lan-services"},
 }
 
 // volumeBrokerItems are the objects only a render with filesBroker.perVolumePods
@@ -235,6 +251,17 @@ var chartEnvFiles = map[string]map[string][]chartItem{
 var volumeBrokerItems = []chartItem{
 	{"ValidatingAdmissionPolicy", "{p}api-volume-broker-pods", ""}, {"ValidatingAdmissionPolicyBinding", "{p}api-volume-broker-pods", ""},
 	{"NetworkPolicy", "huddle-files-volume", "{agents}"},
+}
+
+// sessionShellItems are the objects only a render with sessionShell.enabled
+// holds (IMM-3406): the session-shell admission policy and its binding. The
+// flag also changes objects every render holds (the harness-pods and
+// harness-netpols policies, the apiserver CiliumNetworkPolicy, the agents
+// quota and the API's env), which deploy_session_shell_test.go pins. Off in
+// both environments, so no environment has this file; "devshell" is dev
+// rendered with the flag.
+var sessionShellItems = []chartItem{
+	{"ValidatingAdmissionPolicy", "{p}api-session-shell-pods", ""}, {"ValidatingAdmissionPolicyBinding", "{p}api-session-shell-pods", ""},
 }
 
 // chartFileNames lists the logical files an environment has, sorted.
@@ -258,6 +285,9 @@ func chartSelect(env, file string) ([]map[string]any, error) {
 	}
 	if !ok && env == "devvol" && file == "files-volume-brokers.yaml" {
 		items, ok = volumeBrokerItems, true
+	}
+	if !ok && env == "devshell" && file == "session-shell.yaml" {
+		items, ok = sessionShellItems, true
 	}
 	if !ok {
 		return nil, fmt.Errorf("%s/%s: the charts render no such file's objects (sealed secrets and the deployer token are in neither chart)", env, file)

@@ -21,9 +21,9 @@ import (
 
 // The GitHub webhook (IMM-2982, ADR 0004 sections 4.1 and 8). The shared route
 // (server.IntegrationEventsAPI) reads at most 1 MiB, calls Verify with no
-// organization, routes the verified delivery to the organization whose
-// server-set installation_id matches, claims X-GitHub-Delivery once, and calls
-// Handle. This file is GitHub's half: the signature, the event types, and what
+// organization, routes the verified delivery to every organization holding
+// the installation (IMM-3416), and for each claims X-GitHub-Delivery once and
+// calls Handle with that organization. This file is GitHub's half: the signature, the event types, and what
 // each does.
 
 // Seams of work that is not built yet. Each has a stub that does nothing, so
@@ -52,13 +52,15 @@ type EventSink interface {
 	RecordRepoEvent(ctx context.Context, ev RepoEvent) error
 }
 
-// InstallationStore changes the organization's installation through the
-// server-set path (a request can never write it). It audits each change in the
-// same transaction and reports whether anything changed. Both methods match
-// on the installation id as well as the organization, so a late event about an
-// installation the organization no longer holds does nothing.
+// InstallationStore changes an organization's binding to an installation
+// through the server-set path (a request can never write it). It audits each
+// change in the same transaction and reports whether anything changed. Both
+// methods match on the installation id as well as the organization, so a late
+// event about an installation the organization no longer holds does nothing.
+// The route calls Handle once per organization holding the installation, so
+// each call changes one organization's binding.
 type InstallationStore interface {
-	// ClearInstallation unbinds the installation (deleted on GitHub).
+	// ClearInstallation removes the organization's binding (deleted on GitHub).
 	ClearInstallation(ctx context.Context, organizationID, installationID string) (bool, error)
 	// SetSuspended flags or unflags the installation as suspended.
 	SetSuspended(ctx context.Context, organizationID, installationID string, suspended bool) (bool, error)

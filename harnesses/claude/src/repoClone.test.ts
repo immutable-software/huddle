@@ -1,9 +1,9 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync, symlinkSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { cloneRepos, parseRepoClones, scrubReason, sendRepoCloneReport, repoGit, type RepoGit } from './repoClone.js';
+import { CREDENTIAL_FILE, cloneRepos, envCredentialArgs, parseRepoClones, scrubReason, sendRepoCloneReport, repoGit, type RepoGit } from './repoClone.js';
 
 const TOKEN = 'ghs_SECRETtoken0123456789abcdef';
 
@@ -156,6 +156,96 @@ describe('cloneRepos', () => {
     expect(got.map((r) => r.status)).toEqual(['failed', 'cloned']);
     expect(got[0].reason).toContain('boom');
     expect(got[0].reason).not.toContain('hunter2');
+  });
+});
+
+// IMM-3420: each repository's own installation token, stored in its own git config.
+describe('per-repository credentials', () => {
+  const TOKEN2 = 'ghs_OTHERtoken9876543210fedcba';
+  /** What `git credential fill` (as gh's wrapper will ask, IMM-3421) answers in dir, with a host helper that must lose. */
+  const fill = (dir: string, extra: string[] = [], env: NodeJS.ProcessEnv = {}) => {
+    const global = join(root, 'host-gitconfig');
+    writeFileSync(global, '[credential]\n\thelper = "!f() { cat >/dev/null; echo username=host; echo password=host-secret; }; f"\n');
+    return execFileSync('git', [...extra, 'credential', 'fill'], {
+      cwd: dir,
+      encoding: 'utf8',
+      input: 'protocol=https\nhost=github.com\npath=acme/api.git\n\n',
+      env: { ...process.env, ...env, GIT_CONFIG_GLOBAL: global, GIT_TERMINAL_PROMPT: '0' },
+    });
+  };
+  const withCred = (name: string, credential?: string) => ({ ...clone(name), ...(credential ? { credential } : {}) });
+
+  it('parses a credential name of its own and drops any other', () => {
+    const raw = JSON.stringify([
+      { repository: 'acme/api', path: '/repos/api', credential: 'HUDDLE_GITHUB_TOKEN_1' },
+      { repository: 'acme/web', path: '/repos/web', credential: 'PATH' },
+      { repository: 'acme/x', path: '/repos/x', credential: 'HUDDLE_GITHUB_TOKEN_1; rm -rf /' },
+    ]);
+    expect(parseRepoClones(raw).clones).toEqual([
+      { repository: 'acme/api', path: '/repos/api', credential: 'HUDDLE_GITHUB_TOKEN_1' },
+      { repository: 'acme/web', path: '/repos/web' },
+      { repository: 'acme/x', path: '/repos/x' },
+    ]);
+  });
+
+  it('stores each clone its own token, which git credential fill returns, and puts it in no argument, config or report', async () => {
+    const args: string[] = [];
+    const g: RepoGit = (cwd, a) => {
+      args.push(a.join(' '));
+      return repoGit(cwd, a);
+    };
+    const env = { HUDDLE_GITHUB_TOKEN_1: TOKEN, HUDDLE_GITHUB_TOKEN_2: TOKEN2 };
+    const got = await cloneRepos([withCred('api', 'HUDDLE_GITHUB_TOKEN_1'), withCred('web', 'HUDDLE_GITHUB_TOKEN_2')], { base: remote, git: g, env });
+    expect(got.map((r) => [r.status, r.reason])).toEqual([
+      ['cloned', ''],
+      ['cloned', ''],
+    ]);
+    expect(fill(join(repos, 'api'))).toContain(`username=x-access-token\npassword=${TOKEN}\n`);
+    expect(fill(join(repos, 'web'))).toContain(`password=${TOKEN2}\n`);
+    const file = join(repos, 'api', '.git', CREDENTIAL_FILE);
+    expect(statSync(file).mode & 0o777).toBe(0o600);
+    // The clone authenticated by env name, never by value.
+    expect(args.find((a) => a.includes(' clone '))).toContain('$HUDDLE_GITHUB_TOKEN_1');
+    const all = [args.join('\n'), readFileSync(join(repos, 'api', '.git', 'config'), 'utf8'), git(join(repos, 'api'), 'remote', '-v'), JSON.stringify(got)].join('\n');
+    for (const secret of [TOKEN, TOKEN2]) expect(all).not.toContain(secret);
+  });
+
+  it('sweeps the credential of a folder the launch no longer lists, and only that', async () => {
+    await cloneRepos([withCred('api', 'HUDDLE_GITHUB_TOKEN_1'), withCred('web', 'HUDDLE_GITHUB_TOKEN_1')], { base: remote, root: repos, env: { HUDDLE_GITHUB_TOKEN_1: TOKEN } });
+    // A folder that is not ours keeps its files.
+    mkdirSync(join(repos, 'other', '.git'), { recursive: true });
+    writeFileSync(join(repos, 'other', '.git', 'config'), '[core]\n');
+    const log: string[] = [];
+    // acme/web is unlinked: only api is listed now.
+    await cloneRepos([withCred('api', 'HUDDLE_GITHUB_TOKEN_1')], { base: remote, root: repos, env: { HUDDLE_GITHUB_TOKEN_1: TOKEN2 }, log: (l) => log.push(l) });
+    const web = join(repos, 'web');
+    expect(existsSync(join(web, '.git', CREDENTIAL_FILE))).toBe(false);
+    expect(() => git(web, 'config', '--local', '--get-all', 'credential.https://github.com.helper')).toThrow();
+    expect(existsSync(join(web, 'a.txt'))).toBe(true);
+    expect(fill(join(repos, 'api'))).toContain(`password=${TOKEN2}\n`);
+    expect(readFileSync(join(repos, 'other', '.git', 'config'), 'utf8')).toBe('[core]\n');
+    expect(log.join('\n')).toContain('folder web: removed the git credential');
+    expect(log.join('\n')).not.toContain(TOKEN);
+  });
+
+  it('the clone helper hands git the named env value', () => {
+    const out = fill(root, envCredentialArgs('HUDDLE_GITHUB_TOKEN_3'), { HUDDLE_GITHUB_TOKEN_3: TOKEN2 });
+    expect(out).toContain(`password=${TOKEN2}\n`);
+    expect(envCredentialArgs('PATH')).toEqual([]);
+  });
+
+  it('a later launch rewrites the credential, and one without a token removes it', async () => {
+    await cloneRepos([withCred('api', 'HUDDLE_GITHUB_TOKEN_1')], { base: remote, env: { HUDDLE_GITHUB_TOKEN_1: TOKEN } });
+    const dir = join(repos, 'api');
+    const got = await cloneRepos([withCred('api', 'HUDDLE_GITHUB_TOKEN_1')], { base: remote, env: { HUDDLE_GITHUB_TOKEN_1: TOKEN2 } });
+    expect(got.map((r) => [r.status, r.reason])).toEqual([['updated', '']]);
+    expect(fill(dir)).toContain(`password=${TOKEN2}\n`);
+    // One helper after the reset, however many launches.
+    expect(git(dir, 'config', '--local', '--get-all', 'credential.https://github.com.helper').split('\n').filter((l) => l !== '')).toHaveLength(1);
+    await cloneRepos([withCred('api')], { base: remote, env: {} });
+    expect(existsSync(join(dir, '.git', CREDENTIAL_FILE))).toBe(false);
+    expect(() => git(dir, 'config', '--local', '--get-all', 'credential.https://github.com.helper')).toThrow();
+    expect(fill(dir)).toContain('password=host-secret');
   });
 });
 

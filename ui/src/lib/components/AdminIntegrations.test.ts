@@ -77,11 +77,11 @@ describe('install integrations (IMM-3040)', () => {
 		expect(screen.getByTestId('state-google').textContent?.trim()).toBe('Configured');
 		expect(screen.getByTestId('state-email').textContent?.trim()).toBe('Invalid');
 		expect(screen.getByTestId('reason-email').textContent).toContain('/app_id: pattern');
-		const slack = document.querySelector('[data-kind="slack"]') as HTMLElement;
+		const slack = document.querySelector('[data-kind="slack"]')!.closest('li') as HTMLElement;
 		expect(within(slack).getByTestId('seed-slack').textContent).toContain('at first start');
 		expect(within(slack).queryByTestId('env-ignored-slack')).toBeNull();
 		expect(within(slack).getByRole('button', { name: /Edit/ })).toBeTruthy();
-		const google = document.querySelector('[data-kind="google"]') as HTMLElement;
+		const google = document.querySelector('[data-kind="google"]')!.closest('li') as HTMLElement;
 		expect(within(google).getByTestId('env-ignored-google').textContent).toContain('it is not used');
 		expect(within(google).getByText('Set')).toBeTruthy();
 	});

@@ -30,10 +30,12 @@
 		cell,
 		actions,
 		actionsLabel = 'Actions',
+		detail,
+		detailOpen,
+		detailId,
 		empty,
 		error = null,
 		actionError = null,
-		rowTestId,
 		sortKey = $bindable(null),
 		sortDir = $bindable('ascending'),
 		onsort
@@ -51,14 +53,17 @@
 		actions?: Snippet<[T]>;
 		/** Table mode: the visually hidden header of the actions column. */
 		actionsLabel?: string;
+		/** Table mode: an expanded row's content, a full-width row under its item when `detailOpen` says so. */
+		detail?: Snippet<[T]>;
+		detailOpen?: (item: T) => boolean;
+		/** The id of the detail row, for the expander's `aria-controls`. */
+		detailId?: (item: T) => string;
 		/** What an empty list shows: a line of text, or a snippet. */
 		empty: string | Snippet;
 		/** A failed load: shown in place of the rows. */
 		error?: string | null;
 		/** A failed row action: shown above the rows and focused. */
 		actionError?: string | null;
-		/** A `data-testid` for each row. */
-		rowTestId?: string;
 		sortKey?: string | null;
 		sortDir?: SortDir;
 		onsort?: (key: string, dir: SortDir) => void;
@@ -122,12 +127,17 @@
 				</thead>
 				<tbody>
 					{#each sorted as item (key(item))}
-						<tr data-testid={rowTestId}>
+						<tr>
 							{#each columns as c (c.key)}
 								<td>{@render cell?.(item, c)}</td>
 							{/each}
 							{#if actions}<td class="settings-actions-cell"><div class="settings-row-actions">{@render actions(item)}</div></td>{/if}
 						</tr>
+						{#if detail && detailOpen?.(item)}
+							<tr class="settings-detail" id={detailId?.(item)}>
+								<td colspan={columns.length + (actions ? 1 : 0)}>{@render detail(item)}</td>
+							</tr>
+						{/if}
 					{/each}
 				</tbody>
 			</table>
@@ -135,7 +145,7 @@
 	{:else}
 		<ul class="settings-rows" aria-label={label}>
 			{#each items as item (key(item))}
-				<li class="settings-row" data-testid={rowTestId}>
+				<li class="settings-row">
 					<div class="settings-row-main">{@render row?.(item)}</div>
 					{#if actions}<div class="settings-row-actions">{@render actions(item)}</div>{/if}
 				</li>
@@ -257,6 +267,16 @@
 
 	tbody tr {
 		border-top: 1px solid var(--divider);
+	}
+
+	/* An expanded row sits with its item: no divider between them, and the height follows its content. */
+	tbody tr.settings-detail {
+		border-top: 0;
+	}
+
+	.settings-detail td {
+		height: auto;
+		padding-top: 0;
 	}
 
 	.settings-actions-cell {

@@ -11,62 +11,240 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const clearGitHubInstallation = `-- name: ClearGitHubInstallation :execrows
-
-UPDATE organization_integrations
-SET config = config - 'installation_id' - 'account_login' - 'suspended',
-    updated_by = $1, updated_at = now()
-WHERE organization_id = $2 AND kind = 'github'
-  AND config->>'installation_id' = $3::text
+const countGitHubInstallationLinks = `-- name: CountGitHubInstallationLinks :one
+SELECT count(*) FROM project_integration_links WHERE github_installation = $1
 `
 
-type ClearGitHubInstallationParams struct {
-	UpdatedBy      string
-	OrganizationID pgtype.UUID
-	InstallationID string
+// The project links made through the installation row (IMM-3418): removing it
+// is refused while any remain.
+func (q *Queries) CountGitHubInstallationLinks(ctx context.Context, githubInstallation pgtype.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countGitHubInstallationLinks, githubInstallation)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
 }
 
-// The GitHub App installation an organization holds, changed by GitHub's own
-// `installation` webhook (IMM-2982). Both statements match the installation id
-// as well as the organization, so a late event about an installation the
-// organization no longer holds changes nothing.
-// Unbinds the installation: the id, account and suspended flag leave the
-// config, so inbound routing for that installation stops.
-func (q *Queries) ClearGitHubInstallation(ctx context.Context, arg ClearGitHubInstallationParams) (int64, error) {
-	result, err := q.db.Exec(ctx, clearGitHubInstallation, arg.UpdatedBy, arg.OrganizationID, arg.InstallationID)
+const deleteGitHubInstallation = `-- name: DeleteGitHubInstallation :execrows
+DELETE FROM organization_github_installations
+WHERE organization_id = $1 AND installation_id = $2
+`
+
+type DeleteGitHubInstallationParams struct {
+	OrganizationID pgtype.UUID
+	InstallationID int64
+}
+
+// The installation was deleted on GitHub: the organization's binding goes,
+// and with it the repository links made through it (ON DELETE CASCADE).
+func (q *Queries) DeleteGitHubInstallation(ctx context.Context, arg DeleteGitHubInstallationParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteGitHubInstallation, arg.OrganizationID, arg.InstallationID)
 	if err != nil {
 		return 0, err
 	}
 	return result.RowsAffected(), nil
 }
 
+const deleteOrganizationGitHubInstallation = `-- name: DeleteOrganizationGitHubInstallation :execrows
+DELETE FROM organization_github_installations
+WHERE organization_id = $1 AND id = $2
+`
+
+type DeleteOrganizationGitHubInstallationParams struct {
+	OrganizationID pgtype.UUID
+	ID             pgtype.UUID
+}
+
+// The organization removes one of its installations in Huddle (IMM-3418). The
+// installation stays on GitHub and in any other organization holding it.
+func (q *Queries) DeleteOrganizationGitHubInstallation(ctx context.Context, arg DeleteOrganizationGitHubInstallationParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteOrganizationGitHubInstallation, arg.OrganizationID, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteOrganizationGitHubInstallations = `-- name: DeleteOrganizationGitHubInstallations :exec
+DELETE FROM organization_github_installations WHERE organization_id = $1
+`
+
+// The organization removed its GitHub integration: every installation it
+// held goes with the row, as the installation in the row's config once did.
+func (q *Queries) DeleteOrganizationGitHubInstallations(ctx context.Context, organizationID pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, deleteOrganizationGitHubInstallations, organizationID)
+	return err
+}
+
+const firstOrganizationGitHubInstallation = `-- name: FirstOrganizationGitHubInstallation :one
+SELECT id, organization_id, installation_id, account_login, account_type, suspended, created_by, created_at
+FROM organization_github_installations
+WHERE organization_id = $1
+ORDER BY suspended, created_at, id
+LIMIT 1
+`
+
+// The organization's oldest installation that is not suspended, or its
+// oldest when every one is suspended. Temporary (IMM-3416): the readers
+// that still act on one installation per organization (session tokens, the
+// huddle_github tools, the Integrations page) use it until the tokens child
+// (IMM-3420) resolves the installation per link; repository links use every
+// installation since IMM-3419. No rows:
+// the organization holds none.
+func (q *Queries) FirstOrganizationGitHubInstallation(ctx context.Context, organizationID pgtype.UUID) (OrganizationGithubInstallation, error) {
+	row := q.db.QueryRow(ctx, firstOrganizationGitHubInstallation, organizationID)
+	var i OrganizationGithubInstallation
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.InstallationID,
+		&i.AccountLogin,
+		&i.AccountType,
+		&i.Suspended,
+		&i.CreatedBy,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const listOrganizationGitHubInstallations = `-- name: ListOrganizationGitHubInstallations :many
+SELECT id, organization_id, installation_id, account_login, account_type, suspended, created_by, created_at
+FROM organization_github_installations
+WHERE organization_id = $1
+ORDER BY created_at, id
+`
+
+// The organization's installations, oldest first.
+func (q *Queries) ListOrganizationGitHubInstallations(ctx context.Context, organizationID pgtype.UUID) ([]OrganizationGithubInstallation, error) {
+	rows, err := q.db.Query(ctx, listOrganizationGitHubInstallations, organizationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []OrganizationGithubInstallation
+	for rows.Next() {
+		var i OrganizationGithubInstallation
+		if err := rows.Scan(
+			&i.ID,
+			&i.OrganizationID,
+			&i.InstallationID,
+			&i.AccountLogin,
+			&i.AccountType,
+			&i.Suspended,
+			&i.CreatedBy,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockOrganizationGitHubInstallation = `-- name: LockOrganizationGitHubInstallation :one
+SELECT id, organization_id, installation_id, account_login, account_type, suspended, created_by, created_at
+FROM organization_github_installations
+WHERE organization_id = $1 AND id = $2
+FOR UPDATE
+`
+
+type LockOrganizationGitHubInstallationParams struct {
+	OrganizationID pgtype.UUID
+	ID             pgtype.UUID
+}
+
+// One of the organization's installations, by its row id, locked against a
+// concurrent link (a link insert takes a key-share lock on the row through
+// project_integration_links.github_installation) until the transaction ends,
+// so the count of links that use it holds while it is removed (IMM-3418).
+func (q *Queries) LockOrganizationGitHubInstallation(ctx context.Context, arg LockOrganizationGitHubInstallationParams) (OrganizationGithubInstallation, error) {
+	row := q.db.QueryRow(ctx, lockOrganizationGitHubInstallation, arg.OrganizationID, arg.ID)
+	var i OrganizationGithubInstallation
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.InstallationID,
+		&i.AccountLogin,
+		&i.AccountType,
+		&i.Suspended,
+		&i.CreatedBy,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const setGitHubInstallationSuspended = `-- name: SetGitHubInstallationSuspended :execrows
-UPDATE organization_integrations
-SET config = CASE WHEN $1::boolean THEN jsonb_set(config, '{suspended}', 'true'::jsonb) ELSE config - 'suspended' END,
-    updated_by = $2, updated_at = now()
-WHERE organization_id = $3 AND kind = 'github'
-  AND config->>'installation_id' = $4::text
-  AND COALESCE((config->>'suspended')::boolean, false) IS DISTINCT FROM $1::boolean
+UPDATE organization_github_installations
+SET suspended = $1
+WHERE organization_id = $2 AND installation_id = $3
+  AND suspended IS DISTINCT FROM $1::boolean
 `
 
 type SetGitHubInstallationSuspendedParams struct {
 	Suspended      bool
-	UpdatedBy      string
 	OrganizationID pgtype.UUID
-	InstallationID string
+	InstallationID int64
 }
 
 // Flags (or unflags) the installation as suspended on GitHub. A row already in
 // the requested state is not matched, so a repeat changes and audits nothing.
 func (q *Queries) SetGitHubInstallationSuspended(ctx context.Context, arg SetGitHubInstallationSuspendedParams) (int64, error) {
-	result, err := q.db.Exec(ctx, setGitHubInstallationSuspended,
-		arg.Suspended,
-		arg.UpdatedBy,
-		arg.OrganizationID,
-		arg.InstallationID,
-	)
+	result, err := q.db.Exec(ctx, setGitHubInstallationSuspended, arg.Suspended, arg.OrganizationID, arg.InstallationID)
 	if err != nil {
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const upsertOrganizationGitHubInstallation = `-- name: UpsertOrganizationGitHubInstallation :one
+
+INSERT INTO organization_github_installations (id, organization_id, installation_id, account_login, account_type, suspended, created_by)
+VALUES ($1, $2, $3, $4, $5, false, $6)
+ON CONFLICT (organization_id, installation_id) DO UPDATE
+SET account_login = excluded.account_login, account_type = excluded.account_type, suspended = false
+RETURNING id, organization_id, installation_id, account_login, account_type, suspended, created_by, created_at
+`
+
+type UpsertOrganizationGitHubInstallationParams struct {
+	ID             pgtype.UUID
+	OrganizationID pgtype.UUID
+	InstallationID int64
+	AccountLogin   string
+	AccountType    string
+	CreatedBy      string
+}
+
+// The GitHub App installations an organization holds (IMM-2982, IMM-3416). An
+// organization may hold several, and several organizations may hold one. Only
+// the setup callback adds or refreshes a row; GitHub's own `installation`
+// webhook deletes or flags it. Every statement names the organization as well
+// as the installation, so a late event about an installation the organization
+// no longer holds changes nothing.
+// Binds the installation to the organization, or refreshes the account of a
+// binding it already has. GitHub just reported the installation not
+// suspended, so a flag a webhook left behind is cleared. The id argument only
+// counts for a first insert; created_by and created_at stay.
+func (q *Queries) UpsertOrganizationGitHubInstallation(ctx context.Context, arg UpsertOrganizationGitHubInstallationParams) (OrganizationGithubInstallation, error) {
+	row := q.db.QueryRow(ctx, upsertOrganizationGitHubInstallation,
+		arg.ID,
+		arg.OrganizationID,
+		arg.InstallationID,
+		arg.AccountLogin,
+		arg.AccountType,
+		arg.CreatedBy,
+	)
+	var i OrganizationGithubInstallation
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.InstallationID,
+		&i.AccountLogin,
+		&i.AccountType,
+		&i.Suspended,
+		&i.CreatedBy,
+		&i.CreatedAt,
+	)
+	return i, err
 }

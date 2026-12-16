@@ -112,11 +112,20 @@ Everywhere: destructive buttons are `.button.danger`, a few behind `ConfirmDialo
   block under a divider, apart from Save and Cancel. Deleting something that cannot be recovered asks first
   (`ConfirmDialog`).
 - **Glyphs.** Every action button has its glyph left of the label (`settingsGlyphs.ts`): `+` add, `✓` save, `✕`
-  cancel, `✎` edit, `−` remove, revoke or delete, `↻` resend or retry, `✉` send, `←` back, `▶` run, `→` open or next, `◉` show. `SettingsAction` takes an `href` for a link that looks like a button, and `pressed` for a toggle. The label stays the accessible name.
+  cancel, `✎` edit, `−` remove, revoke or delete, `↻` resend or retry, `✉` send, `↓` download, `⇄` replace a file, `⊕` connect, `⊖` disconnect, `⎘` paste, `↗` open. The label stays the accessible name.
 
 ### Where they are used
 
-Moved so far (IMM-3392): the project's General and Providers forms (`ProjectForm`, `SchemaForm`), Network, Secrets, Integrations (with the Linear panels), Images and volumes (`VolumesSettings`, `StorageTable`), Sessions and Workflows (`WorkflowRunHistory`). The organization's Roles and Access, Invitations, Email, Providers (the lists, Add, Back, and the
-organization default's form, `OrgProviderDefault`) and Projects pages. The remaining pages, mostly the shared
-`Project*`, `Org*` and `Admin*` components, move in follow-up issues listed on IMM-3390. `orgSection.css` keeps its
-`.rows`/`.row` card rules until those components have moved, because they still render inside `.org-section`.
+Moved so far: the organization's Roles and Access, Invitations, Email, Providers (the lists, Add, Back, and the
+organization default's form, `OrgProviderDefault`) and Projects pages (IMM-3390); the shared Permissions
+(`ProjectPermissionRules`, `DefaultPermissionMode`), Tokens (`ProjectTokens`, `TokenRotateAction`), Instructions
+(`InstructionsEditor`), organization Integrations (`OrgIntegrations`, with the Linear and Volumes panels restyled but
+behaving as before), organization Workflows (`OrgWorkflows`) and provider form (`ProviderForm`) components
+(IMM-3394); and the Settings and Admin pages (IMM-3395): Organizations and Users, Images (list, add and edit forms, the
+resource ceiling, the audit), Directory (a sortable `SettingsTable`; its expanded members are the table's `detail`
+row), Install providers (default form and list), Provider networks, Integrations (with `SchemaForm` and the Volumes
+panel), Protected namespaces and Activity; and the MCP servers, Skills and Profiles components (`ProjectMcpServers`,
+`ProjectSkills`, `ProjectProfiles`) at every tier (IMM-3393), whose `DisclosureForm` takes a `glyph` (`add` by default). Options that came with them: `SettingsField` takes `raw` (the API's key, dim
+after the label), `announce={false}` (the page's banner already announces the same refusal) and `errorTestId`, and
+`SettingsAction` takes `pressed` for a toggle. The remaining pages, mostly the shared `Project*` components, move in the
+follow-up issues listed on IMM-3390. `orgSection.css` no longer has the `.rows`/`.row`/`.main` card rules.

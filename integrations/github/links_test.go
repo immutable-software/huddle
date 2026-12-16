@@ -10,6 +10,10 @@ import (
 	"sync"
 	"testing"
 
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
+
 	"github.com/andrewmyhre/huddle/integrations"
 )
 
@@ -26,9 +30,11 @@ type linkGitHub struct {
 	classic     string
 	rules       int
 	adminDenied bool
-	calls       []string
-	mintBodies  []string
-	auth        []string
+	// failList is an installation whose repository listing answers 500.
+	failList   string
+	calls      []string
+	mintBodies []string
+	auth       []string
 }
 
 func newLinkGitHub(t *testing.T) *linkGitHub {
@@ -79,6 +85,9 @@ func newLinkGitHub(t *testing.T) *linkGitHub {
 			}
 			w.WriteHeader(http.StatusCreated)
 			fmt.Fprintf(w, `{"token":"tok-%s","expires_at":"2030-01-01T00:00:00Z"}`, id)
+		case r.URL.Path == "/installation/repositories" && f.failList != "" && inst == f.failList:
+			w.WriteHeader(http.StatusInternalServerError)
+			fmt.Fprint(w, `{"message":"boom"}`)
 		case r.URL.Path == "/installation/repositories":
 			all := append([]string{}, repos[inst]...)
 			if inst == "777" {
@@ -102,6 +111,8 @@ func newLinkGitHub(t *testing.T) *linkGitHub {
 			fmt.Fprint(w, repos["777"][0])
 		case r.URL.Path == "/repos/acme/web" && inst == "777":
 			fmt.Fprint(w, repos["777"][1])
+		case r.URL.Path == "/repos/other/x" && inst == "888":
+			fmt.Fprint(w, repos["888"][0])
 		case strings.HasSuffix(r.URL.Path, "/protection"):
 			switch f.classic {
 			case "protected":
@@ -130,8 +141,22 @@ func linker(t *testing.T, f *linkGitHub) (*GitHub, integrations.Host) {
 	return g, host{f.srv.Client()}
 }
 
+// orgCfg is an organization holding one installation, whose ref is
+// "ref-<inst>". It also carries the single-installation keys the session
+// token still reads (until IMM-3420).
 func orgCfg(inst int, login string, suspended bool) integrations.Config {
-	return integrations.Config{Public: map[string]any{"installation_id": float64(inst), "account_login": login, "suspended": suspended}}
+	cfg := orgCfgOf(OrgInstallation{Ref: fmt.Sprintf("ref-%d", inst), ID: int64(inst), AccountLogin: login, Suspended: suspended})
+	cfg.Public["installation_id"], cfg.Public["account_login"], cfg.Public["suspended"] = float64(inst), login, suspended
+	return cfg
+}
+
+func orgCfgOf(ins ...OrgInstallation) integrations.Config {
+	return integrations.Config{Public: map[string]any{ConfigInstallations: ins}}
+}
+
+// repo is a repository resource listed through the installation ref.
+func repo(id, ext, ref string) integrations.Resource {
+	return integrations.Resource{Kind: "repository", ID: id, ExternalID: ext, Attrs: map[string]string{AttrInstallation: ref, "default_branch": "main"}}
 }
 
 func TestCandidatesAreTheInstallationsRepositories(t *testing.T) {
@@ -147,7 +172,8 @@ func TestCandidatesAreTheInstallationsRepositories(t *testing.T) {
 	}
 	api := rs[0]
 	if api.Kind != "repository" || api.ID != "acme/api" || api.Label != "Acme/API" || api.ExternalID != "11" ||
-		api.Attrs["visibility"] != "public" || api.Attrs["default_branch"] != "main" {
+		api.Attrs["visibility"] != "public" || api.Attrs["default_branch"] != "main" ||
+		api.Attrs[AttrInstallation] != "ref-777" || api.Attrs[AttrAccount] != "acme" {
 		t.Errorf("first candidate = %+v", api)
 	}
 	if web := rs[1]; web.Attrs["visibility"] != "private" || web.Attrs["default_branch"] != "trunk" {
@@ -171,6 +197,84 @@ func TestCandidatesAreTheInstallationsRepositories(t *testing.T) {
 	}
 }
 
+// IMM-3419: an organization holding two installations is offered the
+// repositories of both, each labelled with its installation and account; a
+// suspended one is left out.
+func TestCandidatesSpanEveryInstallation(t *testing.T) {
+	f := newLinkGitHub(t)
+	g, h := linker(t, f)
+	ctx := context.Background()
+	acme := OrgInstallation{Ref: "ref-777", ID: 777, AccountLogin: "acme", AccountType: "Organization"}
+	other := OrgInstallation{Ref: "ref-888", ID: 888, AccountLogin: "other", AccountType: "User"}
+	rs, err := g.Candidates(ctx, h, orgCfgOf(acme, other), "u")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, r := range rs {
+		got[r.ID] = r.Attrs[AttrInstallation] + " " + r.Attrs[AttrAccount] + " " + r.Attrs[AttrAccountType]
+	}
+	want := map[string]string{"acme/api": "ref-777 acme Organization", "acme/web": "ref-777 acme Organization", "other/x": "ref-888 other User"}
+	if len(got) != len(want) {
+		t.Fatalf("candidates = %v, want %v", got, want)
+	}
+	for id, w := range want {
+		if got[id] != w {
+			t.Errorf("%s labelled %q, want %q", id, got[id], w)
+		}
+	}
+	// Through JSON, as a stored config would be.
+	b, _ := json.Marshal(map[string]any{ConfigInstallations: []OrgInstallation{acme, other}})
+	var pub map[string]any
+	_ = json.Unmarshal(b, &pub)
+	if in, ok := InstallationByRef(integrations.Config{Public: pub}, "ref-888"); !ok || in.ID != 888 || in.AccountLogin != "other" {
+		t.Errorf("InstallationByRef through JSON = %+v, %v", in, ok)
+	}
+	// A suspended installation is left out; the other still lists.
+	other.Suspended = true
+	rs, err = g.Candidates(ctx, h, orgCfgOf(acme, other), "u")
+	if err != nil || len(rs) != 2 {
+		t.Fatalf("with 888 suspended: %d candidates, %v; want acme's 2", len(rs), err)
+	}
+	for _, r := range rs {
+		if r.Attrs[AttrInstallation] != "ref-777" {
+			t.Errorf("a suspended installation's repository offered: %+v", r)
+		}
+	}
+}
+
+// IMM-3419: one installation that cannot be listed (here GitHub no longer has
+// 999) leaves the others listed, logged and the answer marked partial; when
+// none can be listed the error stands.
+func TestCandidatesSkipAnInstallationThatFails(t *testing.T) {
+	f := newLinkGitHub(t)
+	g, h := linker(t, f)
+	core, logs := observer.New(zapcore.DebugLevel)
+	g.WithLogger(zap.New(core))
+	ctx := context.Background()
+	acme := OrgInstallation{Ref: "ref-777", ID: 777, AccountLogin: "acme"}
+	gone := OrgInstallation{Ref: "ref-999", ID: 999, AccountLogin: "gone"}
+	f.failList = "999"
+	rs, cut, err := g.CandidatesTruncated(ctx, h, orgCfgOf(gone, acme), "u")
+	if err != nil || len(rs) != 2 || !cut {
+		t.Fatalf("%d candidates, truncated=%v, err=%v; want acme's 2, partial", len(rs), cut, err)
+	}
+	warned := logs.FilterMessageSnippet("could not be listed").All()
+	if len(warned) != 1 || warned[0].ContextMap()["installation_id"] != int64(999) || warned[0].ContextMap()["account"] != "gone" {
+		t.Errorf("log = %+v", warned)
+	}
+	for _, e := range logs.All() {
+		for _, v := range e.ContextMap() {
+			if strings.Contains(fmt.Sprint(v), "tok-") {
+				t.Errorf("a token reached the log: %v", e.ContextMap())
+			}
+		}
+	}
+	if _, _, err := g.CandidatesTruncated(ctx, h, orgCfgOf(gone), "u"); err == nil {
+		t.Error("no installation listed, and no error")
+	}
+}
+
 func TestCandidatesRefuseNoInstallationAndSuspended(t *testing.T) {
 	f := newLinkGitHub(t)
 	g, h := linker(t, f)
@@ -183,7 +287,7 @@ func TestCandidatesRefuseNoInstallationAndSuspended(t *testing.T) {
 		if !asRefusal(err, &ref) {
 			t.Errorf("%s: err = %v, want a Refusal", name, err)
 		}
-		if err2 := g.Allowed(context.Background(), h, cfg, integrations.Resource{Kind: "repository", ID: "acme/api", ExternalID: "11"}); err2 == nil {
+		if err2 := g.Allowed(context.Background(), h, cfg, repo("acme/api", "11", "ref-777")); err2 == nil {
 			t.Errorf("%s: Allowed accepted", name)
 		}
 	}
@@ -206,7 +310,7 @@ func TestAllowedReverifiesAgainstGitHub(t *testing.T) {
 	f := newLinkGitHub(t)
 	g, h := linker(t, f)
 	ctx := context.Background()
-	good := integrations.Resource{Kind: "repository", ID: "acme/api", ExternalID: "11"}
+	good := repo("acme/api", "11", "ref-777")
 	if err := g.Allowed(ctx, h, orgCfg(777, "acme", false), good); err != nil {
 		t.Fatalf("a visible repository was refused: %v", err)
 	}
@@ -215,13 +319,15 @@ func TestAllowedReverifiesAgainstGitHub(t *testing.T) {
 		t.Errorf("link token request = %s", m)
 	}
 	for name, r := range map[string]integrations.Resource{
-		"not in the installation": {Kind: "repository", ID: "acme/secret", ExternalID: "99"},
-		"recreated, new id":       {Kind: "repository", ID: "acme/api", ExternalID: "999"},
-		"no external id":          {Kind: "repository", ID: "acme/api"},
-		"not lowercased":          {Kind: "repository", ID: "Acme/API", ExternalID: "11"},
-		"not a repository":        {Kind: "channel", ID: "acme/api", ExternalID: "11"},
-		"not owner/name":          {Kind: "repository", ID: "api", ExternalID: "11"},
-		"another account":         {Kind: "repository", ID: "other/x", ExternalID: "21"},
+		"not in the installation": repo("acme/secret", "99", "ref-777"),
+		"recreated, new id":       repo("acme/api", "999", "ref-777"),
+		"no external id":          repo("acme/api", "", "ref-777"),
+		"not lowercased":          repo("Acme/API", "11", "ref-777"),
+		"not a repository":        {Kind: "channel", ID: "acme/api", ExternalID: "11", Attrs: map[string]string{AttrInstallation: "ref-777"}},
+		"not owner/name":          repo("api", "11", "ref-777"),
+		"another account":         repo("other/x", "21", "ref-777"),
+		"no installation":         {Kind: "repository", ID: "acme/api", ExternalID: "11"},
+		"unknown installation":    repo("acme/api", "11", "ref-999"),
 	} {
 		if err := g.Allowed(ctx, h, orgCfg(777, "acme", false), r); err == nil {
 			t.Errorf("%s: accepted", name)
@@ -234,8 +340,30 @@ func TestAllowedReverifiesAgainstGitHub(t *testing.T) {
 	}
 	// Even naming org B's own account for org A's repository fails: GitHub
 	// refuses the narrowed token.
-	if err := g.Allowed(ctx, h, orgCfg(888, "acme", false), good); err == nil {
+	if err := g.Allowed(ctx, h, orgCfg(888, "acme", false), repo("acme/api", "11", "ref-888")); err == nil {
 		t.Error("org B's installation, claiming account acme, linked org A's repository")
+	}
+	// IMM-3419: with two installations held, a repository is allowed only
+	// through the installation of its own account.
+	both := orgCfgOf(OrgInstallation{Ref: "ref-777", ID: 777, AccountLogin: "acme"}, OrgInstallation{Ref: "ref-888", ID: 888, AccountLogin: "other"})
+	core, logs := observer.New(zapcore.DebugLevel)
+	g.WithLogger(zap.New(core))
+	if err := g.Allowed(ctx, h, both, repo("acme/api", "11", "ref-888")); err == nil {
+		t.Error("acme/api was allowed through other's installation")
+	}
+	if l := logs.FilterMessageSnippet("not the installation's account").All(); len(l) != 1 || l[0].ContextMap()["owner"] != "acme" || l[0].ContextMap()["account"] != "other" {
+		t.Errorf("owner mismatch log = %+v", l)
+	}
+	if err := g.Allowed(ctx, h, both, good); err != nil {
+		t.Errorf("acme/api through acme's installation: %v", err)
+	}
+	if err := g.Allowed(ctx, h, both, repo("other/x", "21", "ref-888")); err != nil {
+		t.Errorf("other/x through other's installation: %v", err)
+	}
+	// A suspended chosen installation refuses, even when another is fine.
+	susp := orgCfgOf(OrgInstallation{Ref: "ref-777", ID: 777, AccountLogin: "acme", Suspended: true}, OrgInstallation{Ref: "ref-888", ID: 888, AccountLogin: "other"})
+	if err := g.Allowed(ctx, h, susp, good); err == nil {
+		t.Error("a repository was allowed through a suspended installation")
 	}
 }
 
@@ -252,7 +380,7 @@ func TestHostWithoutAClientFailsClosed(t *testing.T) {
 
 func TestCheckLinkReportsBranchProtection(t *testing.T) {
 	ctx := context.Background()
-	r := integrations.Resource{Kind: "repository", ID: "acme/api", ExternalID: "11", Attrs: map[string]string{"default_branch": "main"}}
+	r := repo("acme/api", "11", "ref-777")
 	for _, c := range []struct {
 		name        string
 		classic     string
@@ -279,6 +407,30 @@ func TestCheckLinkReportsBranchProtection(t *testing.T) {
 			if !strings.HasPrefix(call, "GET ") && !strings.HasPrefix(call, "POST /app/installations/") {
 				t.Errorf("%s: the check wrote: %s", c.name, call)
 			}
+		}
+	}
+	// IMM-3419: the check reads through the link's own installation.
+	{
+		f := newLinkGitHub(t)
+		g, h := linker(t, f)
+		both := orgCfgOf(OrgInstallation{Ref: "ref-777", ID: 777, AccountLogin: "acme"}, OrgInstallation{Ref: "ref-888", ID: 888, AccountLogin: "other"})
+		if got, err := g.CheckLink(ctx, h, both, repo("other/x", "21", "ref-888")); err != nil || got.Status != CheckNotProtected {
+			t.Errorf("other/x: %+v, %v", got, err)
+		}
+		minted := 0
+		for _, call := range f.calls {
+			if strings.HasPrefix(call, "POST /app/installations/") {
+				minted++
+				if !strings.HasPrefix(call, "POST /app/installations/888/") {
+					t.Errorf("the check minted on another installation: %s", call)
+				}
+			}
+		}
+		if minted == 0 {
+			t.Error("the check minted no token")
+		}
+		if _, err := g.CheckLink(ctx, h, both, repo("other/x", "21", "ref-999")); err == nil {
+			t.Error("a check through an installation the organization does not hold ran")
 		}
 	}
 	// No default branch: unknown, with no call.

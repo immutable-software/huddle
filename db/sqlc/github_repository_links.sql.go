@@ -30,7 +30,8 @@ type CountGitHubRepositoryLinksNotNamedParams struct {
 
 // Links of the organization that hold this repository id under another name
 // than new_name: after a rename these are the ones that were skipped (the new
-// name was taken in the project, or the owner is not the installation's).
+// name was taken in the project, or the owner is none of the organization's
+// installations' accounts).
 func (q *Queries) CountGitHubRepositoryLinksNotNamed(ctx context.Context, arg CountGitHubRepositoryLinksNotNamedParams) (int64, error) {
 	row := q.db.QueryRow(ctx, countGitHubRepositoryLinksNotNamed, arg.OrganizationID, arg.ExternalID, arg.NewName)
 	var count int64
@@ -86,7 +87,7 @@ func (q *Queries) ListGitHubRepositoryLinkProjects(ctx context.Context, arg List
 }
 
 const listProjectGitHubRepositoryLinks = `-- name: ListProjectGitHubRepositoryLinks :many
-SELECT l.resource_id, l.resource_external_id
+SELECT l.resource_id, l.resource_external_id, l.github_installation
 FROM project_integration_links l
 JOIN organization_integrations i ON i.id = l.integration_id
 JOIN projects p ON p.id = l.project_id AND p.organization_id = i.organization_id
@@ -99,6 +100,7 @@ ORDER BY l.resource_id
 type ListProjectGitHubRepositoryLinksRow struct {
 	ResourceID         string
 	ResourceExternalID string
+	GithubInstallation pgtype.UUID
 }
 
 // The repositories a project has linked through its organization's GitHub
@@ -107,6 +109,8 @@ type ListProjectGitHubRepositoryLinksRow struct {
 // text. Resolved server-side from the session's project on every call, never
 // from tool input. Only links of the organization's own GitHub row count: the
 // join to projects drops a link whose integration is in another organization.
+// github_installation is the installation the link was made through (null
+// for a link made before IMM-3419); a call mints on it (IMM-3420).
 func (q *Queries) ListProjectGitHubRepositoryLinks(ctx context.Context, projectID pgtype.UUID) ([]ListProjectGitHubRepositoryLinksRow, error) {
 	rows, err := q.db.Query(ctx, listProjectGitHubRepositoryLinks, projectID)
 	if err != nil {
@@ -116,7 +120,7 @@ func (q *Queries) ListProjectGitHubRepositoryLinks(ctx context.Context, projectI
 	var items []ListProjectGitHubRepositoryLinksRow
 	for rows.Next() {
 		var i ListProjectGitHubRepositoryLinksRow
-		if err := rows.Scan(&i.ResourceID, &i.ResourceExternalID); err != nil {
+		if err := rows.Scan(&i.ResourceID, &i.ResourceExternalID, &i.GithubInstallation); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -129,7 +133,13 @@ func (q *Queries) ListProjectGitHubRepositoryLinks(ctx context.Context, projectI
 
 const renameGitHubRepositoryLinks = `-- name: RenameGitHubRepositoryLinks :execrows
 UPDATE project_integration_links l
-SET resource_id = $1, resource_label = $2
+SET resource_id = $1, resource_label = $2,
+    github_installation = coalesce((
+        SELECT g.id FROM organization_github_installations g
+        WHERE g.organization_id = i.organization_id
+          AND lower(g.account_login) = lower(split_part($1::text, '/', 1))
+        ORDER BY g.created_at, g.id
+        LIMIT 1), l.github_installation)
 FROM organization_integrations i
 WHERE i.id = l.integration_id
   AND i.organization_id = $3
@@ -137,7 +147,10 @@ WHERE i.id = l.integration_id
   AND l.resource_kind = 'repository'
   AND l.resource_external_id = $4
   AND l.resource_id <> $1
-  AND (i.config->>'account_login' IS NULL OR lower(i.config->>'account_login') = lower(split_part($1::text, '/', 1)))
+  AND (NOT EXISTS (SELECT 1 FROM organization_github_installations g WHERE g.organization_id = i.organization_id)
+       OR EXISTS (SELECT 1 FROM organization_github_installations g
+                  WHERE g.organization_id = i.organization_id
+                    AND lower(g.account_login) = lower(split_part($1::text, '/', 1))))
   AND NOT EXISTS (
       SELECT 1 FROM project_integration_links o
       WHERE o.project_id = l.project_id AND o.integration_id = l.integration_id
@@ -156,8 +169,12 @@ type RenameGitHubRepositoryLinksParams struct {
 // id. It applies whether or not the integration is enabled, so a link is
 // correct when it is turned back on. A project that already has a link under
 // the new name is left alone, so the unique key is never broken. A name whose
-// owner is not the installation's account (a transfer out) renames nothing: the
-// link keeps the old name, which no longer matches the repository's events.
+// owner is the account of none of the organization's installations (a
+// transfer out) renames nothing: the link keeps the old name, which no longer
+// matches the repository's events. A transfer between two accounts the
+// organization holds moves the link to the new account's installation
+// (IMM-3419), so it keeps acting through the installation that holds the
+// repository; with no such installation the link's installation stays.
 func (q *Queries) RenameGitHubRepositoryLinks(ctx context.Context, arg RenameGitHubRepositoryLinksParams) (int64, error) {
 	result, err := q.db.Exec(ctx, renameGitHubRepositoryLinks,
 		arg.NewName,

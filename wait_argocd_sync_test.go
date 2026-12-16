@@ -45,6 +45,7 @@ type fakeArgo struct {
 	syncCode int
 	syncMsg  string
 	syncBody map[string]string
+	autoSync bool // refuse a sync pinned to a revision, as Argo does with auto-sync on
 }
 
 func newFakeArgo(t *testing.T, polls map[string][]map[string]any) (*fakeArgo, string) {
@@ -64,6 +65,12 @@ func newFakeArgo(t *testing.T, polls map[string][]map[string]any) (*fakeArgo, st
 			var b map[string]string
 			_ = json.NewDecoder(r.Body).Decode(&b)
 			f.syncBody[app] = b["revision"]
+			if f.autoSync && b["revision"] != "" {
+				w.WriteHeader(http.StatusBadRequest)
+				m := "Cannot sync to " + b["revision"] + ": auto-sync currently set to deploy"
+				fmt.Fprintf(w, `{"error":%q,"message":%q,"code":9}`, m, m)
+				return
+			}
 			if f.syncCode != 0 {
 				w.WriteHeader(f.syncCode)
 				fmt.Fprintf(w, `{"error":%q,"message":%q,"code":9}`, f.syncMsg, f.syncMsg)
@@ -92,6 +99,51 @@ func newFakeArgo(t *testing.T, polls map[string][]map[string]any) (*fakeArgo, st
 	return f, srv.URL
 }
 
+// jqDir is a directory holding a jq for the script (IMM-3380). The CI golang
+// image has no jq, so when none is on PATH the tests build gojq, as the
+// wait-prod-sync step does, once per test binary.
+var (
+	jqOnce sync.Once
+	jqDir  string
+	jqErr  error
+)
+
+// withJQ returns env with a jq on PATH, building gojq when the host has none.
+func withJQ(t *testing.T, env []string) []string {
+	t.Helper()
+	if _, err := exec.LookPath("jq"); err == nil {
+		return env
+	}
+	jqOnce.Do(func() {
+		dir, err := os.MkdirTemp("", "gojq-")
+		if err != nil {
+			jqErr = err
+			return
+		}
+		build := exec.Command("go", "install", "github.com/itchyny/gojq/cmd/gojq@v0.12.17")
+		build.Env = append(os.Environ(), "GOBIN="+dir)
+		if out, err := build.CombinedOutput(); err != nil {
+			jqErr = fmt.Errorf("go install gojq: %v: %s", err, out)
+			return
+		}
+		if err := os.Symlink(filepath.Join(dir, "gojq"), filepath.Join(dir, "jq")); err != nil {
+			jqErr = err
+			return
+		}
+		jqDir = dir
+	})
+	if jqErr != nil {
+		t.Fatalf("no jq on PATH and gojq could not be built: %v", jqErr)
+	}
+	out := make([]string, 0, len(env)+1)
+	for _, kv := range env {
+		if !strings.HasPrefix(kv, "PATH=") {
+			out = append(out, kv)
+		}
+	}
+	return append(out, "PATH="+jqDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+}
+
 func runWaitSync(t *testing.T, url, token, rev string, extra ...string) (string, error, time.Duration) {
 	t.Helper()
 	dir := t.TempDir()
@@ -103,7 +155,7 @@ func runWaitSync(t *testing.T, url, token, rev string, extra ...string) (string,
 	}
 	script, _ := filepath.Abs("scripts/wait-argocd-sync.sh")
 	cmd := exec.Command("sh", script, revFile)
-	cmd.Env = append(os.Environ(), "ARGOCD_SERVER="+url, "ARGOCD_PROD_SYNC_TOKEN="+token, "POLL_INTERVAL=0", "WAIT_TIMEOUT=60")
+	cmd.Env = append(withJQ(t, os.Environ()), "ARGOCD_SERVER="+url, "ARGOCD_PROD_SYNC_TOKEN="+token, "POLL_INTERVAL=0", "WAIT_TIMEOUT=60")
 	cmd.Env = append(cmd.Env, extra...)
 	start := time.Now()
 	o, err := cmd.CombinedOutput()
@@ -121,6 +173,10 @@ func TestWaitArgoSyncSkips(t *testing.T) {
 	o, err, _ := runWaitSync(t, url, "", syncRev)
 	if err != nil || !strings.Contains(o, "skipped: argocd_prod_sync_token is not set") || strings.Count(strings.TrimSpace(o), "\n") != 0 {
 		t.Errorf("no token: err=%v, want one skip line:\n%s", err, o)
+	}
+	o, err, _ = runWaitSync(t, url, "disabled", syncRev)
+	if err != nil || !strings.Contains(o, `skipped: argocd_prod_sync_token is "disabled"`) {
+		t.Errorf("disabled token: err=%v, want the disabled skip:\n%s", err, o)
 	}
 	o, err, _ = runWaitSync(t, url, syncToken, "")
 	if err != nil || !strings.Contains(o, "pushed nothing") {
@@ -244,5 +300,33 @@ func TestWaitArgoSyncAPIErrorsNeverLeakToken(t *testing.T) {
 	o, err, _ = runWaitSync(t, url, "wrong-"+syncToken, syncRev)
 	if err == nil || strings.Contains(o, syncToken) {
 		t.Errorf("bad token: err=%v:\n%s", err, o)
+	}
+}
+
+func TestWaitArgoSyncAutoSyncRefusesRevision(t *testing.T) {
+	f, url := newFakeArgo(t, both(
+		argoApp("OutOfSync", "old", "Healthy", "Running", ""),
+		healthyApp()))
+	f.autoSync = true
+	o, err, _ := runWaitSync(t, url, syncToken, syncRev)
+	if err != nil {
+		t.Fatalf("failed: %v\n%s", err, o)
+	}
+	if !strings.Contains(o, "auto-sync is on, syncing to its target branch") {
+		t.Errorf("no auto-sync fallback line:\n%s", o)
+	}
+	for _, app := range []string{"huddle-platform-prod", "huddle-prod"} {
+		if f.syncBody[app] != "" {
+			t.Errorf("%s: last sync pinned %q, want an unpinned retry", app, f.syncBody[app])
+		}
+	}
+	n := 0
+	for _, c := range f.calls {
+		if strings.HasSuffix(c, "/huddle-platform-prod/sync") {
+			n++
+		}
+	}
+	if n != 2 {
+		t.Errorf("platform sync calls = %d, want 2 (pinned, then unpinned): %v", n, f.calls)
 	}
 }

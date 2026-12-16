@@ -10,6 +10,10 @@ import type { components, paths } from './openapi';
  *   GET    /api/v1/orgs/{orgID}/integrations           what is installed
  *   PUT    /api/v1/orgs/{orgID}/integrations/{kind}    install or replace
  *   DELETE /api/v1/orgs/{orgID}/integrations/{kind}    remove
+ *   GET    /api/v1/orgs/{orgID}/integrations/github/installations                   the GitHub installations held (IMM-3418)
+ *   DELETE /api/v1/orgs/{orgID}/integrations/github/installations/{installationID}  remove one; 409 while links use it
+ *   POST   /api/v1/orgs/{orgID}/integrations/github/link    start linking an existing installation, or bind a chosen candidate (IMM-3417)
+ *   GET    /api/v1/orgs/{orgID}/integrations/github/link    the caller's stored candidates after ?github=choose
  *   GET    /api/v1/projects/{projectID}/integrations                  links, and what can be linked to
  *   GET    /api/v1/projects/{projectID}/integrations/candidates/{kind} what a kind offers
  *   POST   /api/v1/projects/{projectID}/integrations                  link
@@ -28,6 +32,8 @@ export type ProjectIntegrationConfig = components['schemas']['ProjectIntegration
 export type ProjectConfigurableIntegration = components['schemas']['ProjectConfigurableIntegration'];
 export type SetProjectConfigInput = Omit<components['schemas']['SetProjectIntegrationConfigInputBody'], '$schema'>;
 export type OrgIntegration = components['schemas']['OrganizationIntegration'];
+export type OrgGitHubInstallation = components['schemas']['OrgGitHubInstallation'];
+export type GitHubLinkCandidate = components['schemas']['GitHubLinkCandidate'];
 export type SetIntegrationInput = Omit<components['schemas']['SetOrganizationIntegrationInputBody'], '$schema'>;
 export type ProjectIntegrationLink = components['schemas']['ProjectIntegrationLink'];
 export type ProjectLinkableIntegration = components['schemas']['ProjectLinkableIntegration'];
@@ -50,6 +56,9 @@ export const ORG_INTEGRATION_KINDS_PATH = '/api/v1/orgs/{orgID}/integrations/kin
 export const ORG_INTEGRATIONS_PATH = '/api/v1/orgs/{orgID}/integrations' satisfies keyof paths;
 export const ORG_INTEGRATION_PATH = '/api/v1/orgs/{orgID}/integrations/{kind}' satisfies keyof paths;
 export const GITHUB_INSTALL_PATH = '/api/v1/orgs/{orgID}/integrations/github/install' satisfies keyof paths;
+export const GITHUB_INSTALLATIONS_PATH = '/api/v1/orgs/{orgID}/integrations/github/installations' satisfies keyof paths;
+export const GITHUB_INSTALLATION_PATH = '/api/v1/orgs/{orgID}/integrations/github/installations/{installationID}' satisfies keyof paths;
+export const GITHUB_LINK_PATH = '/api/v1/orgs/{orgID}/integrations/github/link' satisfies keyof paths;
 export const LINEAR_INSTALL_PATH = '/api/v1/orgs/{orgID}/integrations/linear/install' satisfies keyof paths;
 export const LINEAR_TEAMS_PATH = '/api/v1/orgs/{orgID}/integrations/linear/teams' satisfies keyof paths;
 export const LINEAR_PROJECTS_PATH = '/api/v1/orgs/{orgID}/integrations/linear/projects' satisfies keyof paths;
@@ -99,6 +108,51 @@ export async function startGitHubInstall(client: ApiClient = createApiClient(), 
 	const { data, error, response } = await client.POST(GITHUB_INSTALL_PATH, { params: { path: { orgID } } });
 	if (!response.ok || !data) throw fail(`POST ${org(orgID)}/github/install`, response, error);
 	return data.url;
+}
+
+/** GET .../integrations/github/installations (OrganizationIntegrations: Read): the GitHub installations the organization holds, oldest first. */
+export async function listGitHubInstallations(client: ApiClient = createApiClient(), orgID: string): Promise<OrgGitHubInstallation[]> {
+	const { data, error, response } = await client.GET(GITHUB_INSTALLATIONS_PATH, { params: { path: { orgID } } });
+	if (!response.ok || !data) throw fail(`GET ${org(orgID)}/github/installations`, response, error);
+	return data.installations ?? [];
+}
+
+/**
+ * DELETE .../integrations/github/installations/{installationID} (OrganizationIntegrations: Patch): unbinds one installation from
+ * this organization (it stays on GitHub and in any other organization). 409 names how many project links still use it.
+ */
+export async function removeGitHubInstallation(client: ApiClient = createApiClient(), orgID: string, installationID: string): Promise<void> {
+	const { error, response } = await client.DELETE(GITHUB_INSTALLATION_PATH, { params: { path: { orgID, installationID } } });
+	if (!response.ok) throw fail(`DELETE ${org(orgID)}/github/installations/${installationID}`, response, error);
+}
+
+/**
+ * POST .../integrations/github/link with no body (OrganizationIntegrations: Patch): GitHub's OAuth authorize page for the Huddle App,
+ * carrying a one-time state. Send the browser there; the server's Setup URL lists the caller's own installations of the App and comes
+ * back with ?github=linked (one bound), ?github=choose (several: list them with listGitHubLinkCandidates), ?github=no_installations or
+ * ?github=link_declined. 409 while the operator has not configured the App or its OAuth client.
+ */
+export async function startGitHubLink(client: ApiClient = createApiClient(), orgID: string): Promise<string> {
+	const { data, error, response } = await client.POST(GITHUB_LINK_PATH, { params: { path: { orgID } } });
+	if (!response.ok || !data?.url) throw fail(`POST ${org(orgID)}/github/link`, response, error);
+	return data.url;
+}
+
+/** GET .../integrations/github/link (OrganizationIntegrations: Patch): the caller's stored candidates, for 10 minutes after ?github=choose; empty when none. */
+export async function listGitHubLinkCandidates(client: ApiClient = createApiClient(), orgID: string): Promise<GitHubLinkCandidate[]> {
+	const { data, error, response } = await client.GET(GITHUB_LINK_PATH, { params: { path: { orgID } } });
+	if (!response.ok || !data) throw fail(`GET ${org(orgID)}/github/link`, response, error);
+	return data.candidates ?? [];
+}
+
+/**
+ * POST .../integrations/github/link {installation_id} (OrganizationIntegrations: Patch): binds one of the caller's stored candidates.
+ * 403 for an id that is not one (or an expired list), 409 when GitHub no longer reports it or it is suspended, 502 when GitHub is down.
+ */
+export async function chooseGitHubLink(client: ApiClient = createApiClient(), orgID: string, installationID: number): Promise<GitHubLinkCandidate | undefined> {
+	const { data, error, response } = await client.POST(GITHUB_LINK_PATH, { params: { path: { orgID } }, body: { installation_id: installationID } });
+	if (!response.ok || !data) throw fail(`POST ${org(orgID)}/github/link`, response, error);
+	return data.installation;
 }
 
 /** POST .../integrations/linear/install (OrganizationIntegrations: Patch): Linear's authorize URL, carrying a one-time state. 409 while the operator has not configured the Linear OAuth app. */
@@ -169,10 +223,17 @@ export const GITHUB_INSTALL_MESSAGES: Record<string, { ok: boolean; text: string
 	},
 	installation_not_found: { ok: false, text: 'GitHub did not confirm that installation for the Huddle App. Start again from here.' },
 	installation_suspended: { ok: false, text: 'That installation is suspended on GitHub. Unsuspend it there, then start again.' },
-	installation_claimed: { ok: false, text: 'That GitHub installation is already connected to another organization.' },
 	installation_not_yours: { ok: false, text: "GitHub does not list that installation among the ones your own GitHub account can access, so it was not connected. Install the App from your own account, or ask the account's owner." },
 	installation_invalid: { ok: false, text: 'GitHub did not send a usable installation. Start again from here.' },
-	github_unavailable: { ok: false, text: 'GitHub could not be reached to confirm the installation. Try again in a moment.' }
+	github_unavailable: { ok: false, text: 'GitHub could not be reached to confirm the installation. Try again in a moment.' },
+	// Linking an existing installation (IMM-3417).
+	linked: { ok: true, text: 'The existing GitHub installation is linked.' },
+	choose: { ok: true, text: 'Your GitHub account can use several installations of the App. Choose the one to link.' },
+	no_installations: {
+		ok: false,
+		text: "Your GitHub account cannot use any installation of the Huddle App, so there is nothing to link. Press 'Install on GitHub' to install it on an account, or ask the account's owner to install it."
+	},
+	link_declined: { ok: false, text: "GitHub was not authorized, so nothing was linked. Press 'Link an existing installation' to try again." }
 };
 
 /** DELETE .../integrations/{kind} (OrganizationIntegrations: Delete): removes the integration, its secrets and every project link to it. */

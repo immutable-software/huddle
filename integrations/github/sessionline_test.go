@@ -19,10 +19,22 @@ func TestSessionLine(t *testing.T) {
 	if !ok {
 		t.Fatal("no line")
 	}
-	for _, want := range []string{"`acme/api` (`/repos/api`)", "`acme/web` (`/repos/web`)", "The harness clones them before your first turn; the Repositories section below says what happened.", "`GH_TOKEN` is set", "git and gh", "`mcp__huddle_github__*` tools (pull requests, issues, checks) are attached"} {
+	for _, want := range []string{"`acme/api` (`/repos/api`)", "`acme/web` (`/repos/web`)", "The harness clones them before your first turn; the Repositories section below says what happened.", "`GH_TOKEN` is set", "`git push` work in it", "`mcp__huddle_github__*` tools (pull requests, issues, checks) are attached"} {
 		if !strings.Contains(line, want) {
 			t.Errorf("line lacks %q: %s", want, line)
 		}
+	}
+
+	// IMM-3421: the default account gh falls back to is named.
+	line, _ = g.SessionLine(integrations.SessionLaunch{Repositories: repos, GitHubToken: true, GitHubDefaultAccount: "acme"})
+	for _, want := range []string{"`GH_TOKEN` is set to the `acme` installation's token", "commands that name no repository", "`-R owner/repo`"} {
+		if !strings.Contains(line, want) {
+			t.Errorf("line lacks %q: %s", want, line)
+		}
+	}
+	line, _ = g.SessionLine(integrations.SessionLaunch{Repositories: repos, GitHubToken: true})
+	if !strings.Contains(line, "`GH_TOKEN` is set to the first installation's token") {
+		t.Errorf("no account: %s", line)
 	}
 
 	line, _ = g.SessionLine(integrations.SessionLaunch{Repositories: repos})

@@ -11,7 +11,7 @@
 # Roles
 Roles are cumulative where they inherit: a role has every permission of the roles it inherits, plus the ones listed under it. In Casbin each role inherits from those below it, so a permission is defined once.
 
-Verbs are `Read`, `Create`, `Patch` and `Delete`, with exceptions that each apply to named resources only: `PermissionPrompts: Answer`; `Run`, which applies only to `Workflows: Run` and `HarnessLab: Run`; and `ReadOwn`, `CreateOwn` and `PatchOwn`, the own-object verbs (see Agent Client below).
+Verbs are `Read`, `Create`, `Patch` and `Delete`, with exceptions that each apply to named resources only: `PermissionPrompts: Answer`; `Open`, which applies only to `SessionShell: Open`; `Run`, which applies only to `Workflows: Run` and `HarnessLab: Run`; and `ReadOwn`, `CreateOwn` and `PatchOwn`, the own-object verbs (see Agent Client below).
 
 `PermissionRules` (IMM-2417) are a project's always-allow rules. A Contributor reads and adds them (adding from project settings, `POST ./permission-rules`, needs `PermissionRules: Create` only; Always allow on a prompt also needs `PermissionPrompts: Answer`, because it answers the prompt, and a Contributor holds both), and a Project Manager deletes them, so a standing rule that applies to the whole project is removed by someone who manages it. A rule may name a whole tool with no pattern, for any tool except personal and Huddle Mail MCP tools (owner decision, 2026-11-30, IMM-2904), so adding one is the power to let every call to, say, `Bash` run unasked: that is why it is `PermissionRules: Create`, not a lighter right. Owner decision, 2026-11-18. Neither project token role holds any of it. A session's permission mode and a project's default mode (Ask, Auto-accept edits or Auto, IMM-2581, IMM-2579) are set with `PermissionPrompts: Answer`, which is all that going back to Ask (or making Ask the default) takes; turning Auto or Auto-accept edits **on**, or making either the default, also needs `PermissionRules: Create`, since both answer prompts for you. The default mode of a tier above the project (IMM-2928) is set with the tier's always-allow rule right, because turning Auto on for every project is that decision: `OrganizationPermissionRules: Create` for an organization's (an Organization Admin or Owner) and `InstallPermissionRules: Create` for the install's (the global Admin), every write including going back to inherit; a token holds neither. A Contributor holds both and may turn Auto on in a session they started (owner decision, 2026-11-22: no Project Manager gate on the role); in a collaborative session (IMM-2606, `docs/participants.md`) only the person who started it or a Project Manager may, so a participant who did not start it cannot; a project token holds neither, and a session a project token creates does not inherit the project's Auto default (IMM-2591). Auto has no deny list (IMM-2622) and resets to Ask when a session relaunches; see `docs/sessions.md`. Every change is audited (`project_audit_events`, kind `permission_mode`). See `docs/sessions.md`. Starting a workflow run in Auto or Auto-accept edits (IMM-3235) takes the same `PermissionRules: Create` in the project, on top of `Workflows: Run`, and is re-checked as each step session starts (a starter who lost it gets Ask for that step); a personal token may start a run in Ask only, and one that names no mode starts in Ask rather than inheriting the project's default, for its child runs too (IMM-3242), as a session a project token creates does. Allow all (IMM-2582) allows a session's pending prompts one by one through the plain answer route, so it needs `PermissionPrompts: Answer` and nothing more.
 
@@ -25,7 +25,7 @@ Labels (IMM-3301, epic IMM-3131) are a project's own names and colours for its s
 
 Collaborative sessions (IMM-2606, `docs/participants.md`) add no role and no permission. Who may act in a session a person started is narrowed to its participants: the starter, a joined participant, or a caller who holds `AgentConversations: Delete` (a Project Manager and above, the "Project Manager" of the owner's rule) may send, answer, stop and invite; only the starter or such a caller turns Auto on or removes a participant. A session a project token started has no participants, and a project token is never one, so the role checks above apply to those alone.
 
-No role can read secret values - this is intentional. Secrets can be written and deleted, but their values only ever reach agents. A project's secret names (not values), and the audit of who changed them, are readable with `Projects: Read`, so every member, a Contributor included, can tell the agent which variables exist (IMM-2461, ADR 0002 D6). Setting a new name needs `Secrets: Create`, replacing an existing one's value `Secrets: Patch` as well, and deleting `Secrets: Delete`. A Secrets Manager who is not also a member with `Projects: Read` can set and delete but not list. Neither project token role holds any of it.
+No API route returns a secret value. Values reach the project's agents, and the session shell (IMM-3396): `SessionShell: Open`, a Shell User's and so a Project Manager's and every role above one, starts a shell whose environment holds every project secret. Grant Shell User only to people trusted with the project's secrets and its Kubernetes and egress access. Anyone holding `SessionShell: Open` in a project may grant and remove Shell User there (`db.CanGrant`, through the ordinary bindings routes, without `RoleBindings: Create` or `Delete`); no token holds it, and the global Admin holds it only if bound in the organization. Secrets can be written and deleted, but never read back through the API. A project's secret names (not values), and the audit of who changed them, are readable with `Projects: Read`, so every member, a Contributor included, can tell the agent which variables exist (IMM-2461, ADR 0002 D6). Setting a new name needs `Secrets: Create`, replacing an existing one's value `Secrets: Patch` as well, and deleting `Secrets: Delete`. A Secrets Manager who is not also a member with `Projects: Read` can set and delete but not list. Neither project token role holds any of it.
 
 A project's agent instructions (IMM-2566, see `docs/agent-instructions.md`) have no resource of their own: they are read with `Projects: Read` and replaced with `Projects: Patch`, the permission of every other project setting, so an Organization Manager and above edits them and every member reads them. A Project Manager does not hold `Projects: Patch`, so it cannot: the instructions steer an agent that holds the project's secrets and files, so they are changed by those who can change the project. Neither project token role holds either permission, so a token cannot change them (a test pins both).
 
@@ -66,9 +66,9 @@ For owned vs project: project scope is Casbin domains, and "owned" is a matcher 
 Roles form a graph, not a ladder. Some roles are narrow on purpose, so one responsibility can be delegated without granting everything above it. A user's permissions are the union of all their role bindings, so a Contributor who is also bound to Secrets Manager in the same project can manage that project's secrets. Inheritance:
 
 ```
-Contributor  Secrets Manager
-     \        /
-   Project Manager
+Contributor  Secrets Manager  Shell User
+     \            |          /
+        Project Manager
           |
  Organization Manager         Workflow Manager
           |
@@ -121,8 +121,12 @@ A narrow role. Bind it on its own to delegate secret management for one project.
 - Secrets: Patch
 - Secrets: Delete
 
+## Shell User (project scope)
+A narrow role (IMM-3402). Bind it on its own to let someone open a shell in the project's sessions. The shell's environment holds every project secret, so it goes only to people trusted with them. Any holder of this permission in a project may grant the role there, and remove a Shell User binding there, through the ordinary bindings routes. The route check is `RoleBindings: Create` (or `Delete`), or, for exactly this case, all of: the role is Shell User, the binding is in a project (not the organization), and the caller holds `SessionShell: Open` in it. The guard lets such a caller through to the handler, which applies that rule and logs its own decision; `db.CanGrant` still runs. Removal is safe because only a binding goes: a Project Manager's `SessionShell: Open` is inherited, not a binding, so this cannot take it away. Any other role, an organization-level binding, or a project token is refused as before. No project token holds it.
+- SessionShell: Open
+
 ## Project Manager (project scope)
-Everything a Contributor and a Secrets Manager have, plus:
+Everything a Contributor, a Secrets Manager and a Shell User have, plus:
 - UserInvitation: Create
 - UserInvitation: Patch
 - UserInvitation: Delete

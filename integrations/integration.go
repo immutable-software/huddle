@@ -280,6 +280,10 @@ type SessionLaunch struct {
 	Repositories []SessionRepository
 	// GitHubToken: the launch holds a scoped GitHub token (GH_TOKEN).
 	GitHubToken bool
+	// GitHubDefaultAccount is the GitHub account whose installation token is
+	// GH_TOKEN (the first one), which the gh wrapper (IMM-3421) uses for a
+	// command that names no repository; empty when unknown.
+	GitHubDefaultAccount string
 	// MCPServers are the MCP server names attached to the session.
 	MCPServers []string
 }

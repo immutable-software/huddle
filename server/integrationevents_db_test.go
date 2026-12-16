@@ -9,7 +9,8 @@ import (
 )
 
 // The route over the real queries (IMM-2997): routing through the partial
-// unique indexes, the replay table and its sweep. Runs only where
+// unique index (Slack) and the installations table (GitHub), the replay table
+// and its sweep. Runs only where
 // HUDDLE_TEST_DATABASE_URL is set (CI).
 func TestIntegrationEventsOverPostgres(t *testing.T) {
 	t.Parallel()
@@ -17,7 +18,7 @@ func TestIntegrationEventsOverPostgres(t *testing.T) {
 	ctx := context.Background()
 	q := sqlc.New(pool)
 	for _, r := range []struct{ id, kind, cfg string }{
-		{"22222222-2222-2222-2222-222222222222", "github", `{"installation_id":"42"}`},
+		{"22222222-2222-2222-2222-222222222222", "github", `{}`},
 		{"33333333-3333-3333-3333-333333333333", "slack", `{"team_id":"T1"}`},
 	} {
 		if _, err := pool.Exec(ctx, `INSERT INTO organizations (id, slug, name, created_by) VALUES ($1, $2, $2, 'system')`, r.id, "org-"+r.kind); err != nil {
@@ -27,17 +28,20 @@ func TestIntegrationEventsOverPostgres(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	if _, err := pool.Exec(ctx, `INSERT INTO organization_github_installations (id, organization_id, installation_id, account_login, created_by) VALUES (gen_random_uuid(), '22222222-2222-2222-2222-222222222222', 42, 'acme', 'x')`); err != nil {
+		t.Fatal(err)
+	}
 	// A disabled binding routes nowhere.
 	if _, err := pool.Exec(ctx, `UPDATE organization_integrations SET enabled = false WHERE kind = 'slack'`); err != nil {
 		t.Fatal(err)
 	}
 
-	gh, err := q.GetGitHubIntegrationByInstallation(ctx, "42")
-	if err != nil || uuidString(gh.OrganizationID) != "22222222-2222-2222-2222-222222222222" {
+	gh, err := q.ListGitHubIntegrationsByInstallation(ctx, 42)
+	if err != nil || len(gh) != 1 || uuidString(gh[0].OrganizationID) != "22222222-2222-2222-2222-222222222222" {
 		t.Fatalf("github lookup = %v, %v", gh, err)
 	}
-	if _, err := q.GetGitHubIntegrationByInstallation(ctx, "43"); err == nil {
-		t.Error("an unbound installation id routed")
+	if rows, err := q.ListGitHubIntegrationsByInstallation(ctx, 43); err != nil || len(rows) != 0 {
+		t.Errorf("an unbound installation id routed: %v, %v", rows, err)
 	}
 	if _, err := q.GetSlackIntegrationByTeam(ctx, "T1"); err == nil {
 		t.Error("a disabled slack integration routed")

@@ -40,6 +40,10 @@ RUN apt-get update \
 COPY --from=build /src/harnesses/claude/dist /app/dist
 COPY --from=build /src/harnesses/claude/node_modules /app/node_modules
 COPY --from=build /src/harnesses/claude/package.json /app/package.json
+# The agent's gh wrapper (IMM-3421): the harness puts /app/shims first on the
+# CLI's PATH (src/ghWrapper.ts). This image has no gh of its own, so the
+# wrapper says gh is missing; a catalog image gets /harness/shims instead.
+COPY --from=build /src/harnesses/claude/shims /app/shims
 # The agent docs (agentdocs/pages, IMM-2766), read by the agent's Read tool
 # from the system prompt's block.
 COPY agentdocs/pages/ /usr/share/huddle/agent-docs/

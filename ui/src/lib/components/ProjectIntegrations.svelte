@@ -75,6 +75,28 @@
 	// An option's value is its index in `available`, so no id needs escaping.
 	const available = $derived((candidates ?? []).filter((c) => !c.linked));
 	const nameOf = (k: string) => linkable.find((l) => l.kind === k)?.name ?? k;
+	/**
+	 * The candidates grouped by the GitHub account (installation) each is offered through, in the order the server listed them
+	 * (IMM-3422), each keeping its index in `available`. Candidates without an installation (other kinds) form one unlabelled group.
+	 */
+	const groups = $derived.by(() => {
+		const out: { key: string; label: string | null; items: { c: ProjectIntegrationResource; i: number }[] }[] = [];
+		const byKey = new Map<string, (typeof out)[number]>();
+		available.forEach((c, i) => {
+			const key = c.installation?.id ?? '';
+			let g = byKey.get(key);
+			if (!g) {
+				g = { key, label: c.installation ? accountLabel(c.installation.account_login, c.installation.account_type) : null, items: [] };
+				byKey.set(key, g);
+				out.push(g);
+			}
+			g.items.push({ c, i });
+		});
+		return out;
+	});
+	function accountLabel(login: string, type: string | undefined) {
+		return type === 'Organization' ? `${login} (organization)` : type === 'User' ? `${login} (personal account)` : login;
+	}
 
 	async function load() {
 		loading = true;
@@ -289,8 +311,18 @@
 										{#snippet children(described)}
 											<select id="pint-resource" value={pick} aria-describedby={described} onchange={(e) => (pick = e.currentTarget.value)} required>
 												<option value="">Choose one</option>
-												{#each available as c, i (c.resource_kind + '/' + c.resource_id)}
-													<option value={String(i)}>{c.resource_label} ({c.resource_kind})</option>
+												{#each groups as g (g.key)}
+													{#if g.label === null}
+														{#each g.items as { c, i } (c.resource_kind + '/' + c.resource_id)}
+															<option value={String(i)}>{c.resource_label} ({c.resource_kind})</option>
+														{/each}
+													{:else}
+														<optgroup label={g.label}>
+															{#each g.items as { c, i } (c.resource_kind + '/' + c.resource_id)}
+																<option value={String(i)}>{c.resource_label} ({c.resource_kind})</option>
+															{/each}
+														</optgroup>
+													{/if}
 												{/each}
 											</select>
 										{/snippet}
@@ -314,7 +346,7 @@
 				{#snippet row(l)}
 					<span class="chip">{nameOf(l.kind)}</span>
 					<span class="name">{l.resource_label}</span>
-					<span class="meta">{l.resource_kind}</span>
+					<span class="meta">{l.resource_kind}{#if l.installation}, through {accountLabel(l.installation.account_login, l.installation.account_type)}{/if}</span>
 				{/snippet}
 				{#snippet actions(l)}
 					{#if canManage}

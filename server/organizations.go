@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"go.uber.org/zap"
 
+	"github.com/andrewmyhre/go-web-base/core/logging"
 	"github.com/andrewmyhre/huddle/db"
 	"github.com/andrewmyhre/huddle/db/sqlc"
 )
@@ -605,6 +606,9 @@ func (o *OrganizationAPI) Bind(ctx context.Context, in *BindInput) (*RoleBinding
 	}
 	scope, org, err := o.bindingScope(ctx, in.OrgID, in.Body.Project)
 	if err != nil {
+		return nil, o.deferredRefusal(ctx, err)
+	}
+	if err := o.shellUserDelegation(ctx, s.UserID, scope, in.Body.Role, in.Body.Project, "Create"); err != nil {
 		return nil, err
 	}
 	if err := refusePersonalOrgLevelBinding(org, scope); err != nil {
@@ -645,6 +649,9 @@ func (o *OrganizationAPI) Unbind(ctx context.Context, in *UnbindInput) (*struct{
 	}
 	scope, org, err := o.bindingScope(ctx, in.OrgID, in.Project)
 	if err != nil {
+		return nil, o.deferredRefusal(ctx, err)
+	}
+	if err := o.shellUserDelegation(ctx, s.UserID, scope, in.Role, in.Project, "Delete"); err != nil {
 		return nil, err
 	}
 	if err := refusePersonalOwnerUnbind(org, scope, in.Subject, in.Role); err != nil {
@@ -658,6 +665,52 @@ func (o *OrganizationAPI) Unbind(ctx context.Context, in *UnbindInput) (*struct{
 		return nil, huma.Error404NotFound("no such binding")
 	}
 	return nil, nil
+}
+
+// shellUserDelegation applies the narrow rule of IMM-3402 to a request the
+// guard let through although the caller lacks RoleBindings: Create / Delete
+// (DeniedAtGuard). It passes only when the role is Shell User, the binding
+// is in a project, and the caller holds SessionShell: Open there; anything
+// else is the 403 the guard would have given. For a request the guard passed
+// normally it does nothing. db.Bind and db.Unbind still ask CanGrant.
+//
+// Removal is safe: only a binding is removed. A Project Manager's
+// SessionShell: Open is inherited, not a binding, so it cannot be removed
+// this way, and the remover must still hold the permission being revoked.
+// The decision is logged as the guard logs one.
+func (o *OrganizationAPI) shellUserDelegation(ctx context.Context, sub string, scope db.Scope, role, project, verb string) error {
+	if !DeniedAtGuard(ctx) {
+		return nil
+	}
+	decision := logging.RBACDecision{
+		Subject:   sub,
+		Domain:    db.GrantDomain(scope),
+		Object:    string(SessionShell),
+		Action:    string(Open),
+		Decision:  logging.Deny,
+		RequestID: RequestIDFromContext(ctx),
+	}
+	rbac := logging.New(o.log)
+	if role != db.ShellUserRole || project == "" || scope.Project == "" || !o.can(ctx, sub, scope, SessionShell, Open) {
+		rbac.Check(decision)
+		return huma.Error403Forbidden("you do not have RoleBindings: " + verb)
+	}
+	decision.Decision = logging.Allow
+	rbac.Check(decision)
+	return nil
+}
+
+// deferredRefusal turns a project lookup failure into the guard's 403 when
+// the guard deferred a denial, so a caller without the permission cannot
+// tell whether a project exists.
+func (o *OrganizationAPI) deferredRefusal(ctx context.Context, err error) error {
+	if DeniedAtGuard(ctx) {
+		var he huma.StatusError
+		if errors.As(err, &he) && he.GetStatus() == http.StatusNotFound {
+			return huma.Error403Forbidden("you do not have RoleBindings: Create")
+		}
+	}
+	return err
 }
 
 // bindingScope is the Scope a binding change in organization ref (the

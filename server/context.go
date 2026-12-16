@@ -13,6 +13,7 @@ const (
 	resolvedProjectKey ctxKey = iota
 	authScopeKey
 	resolvedOrganizationKey
+	deferredDenialKey
 )
 
 // noteAuthScope records the db.Scope the guard authorized a signed-in
@@ -99,5 +100,18 @@ func noteOwnOnly(ctx context.Context) context.Context {
 // created (see guard.check).
 func OwnOnly(ctx context.Context) bool {
 	v, _ := ctx.Value(ownOnlyKey{}).(bool)
+	return v
+}
+
+// noteDeferredDenial marks a request the guard let through although the
+// caller lacks the route's permission (tokenRoute.deferDenied): the handler
+// must then apply the narrow rule itself.
+func noteDeferredDenial(ctx context.Context) context.Context {
+	return context.WithValue(ctx, deferredDenialKey, true)
+}
+
+// DeniedAtGuard reports whether the guard deferred a denial to the handler.
+func DeniedAtGuard(ctx context.Context) bool {
+	v, _ := ctx.Value(deferredDenialKey).(bool)
 	return v
 }

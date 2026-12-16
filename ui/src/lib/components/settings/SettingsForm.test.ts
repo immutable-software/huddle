@@ -49,6 +49,11 @@ describe('SettingsForm (IMM-3390)', () => {
 		expect(alert.compareDocumentPosition(save) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 	});
 
+	it('ties the form to its error with aria-describedby (IMM-3393)', () => {
+		render(SettingsForm, { label: 'Thing', onsubmit: () => {}, children, error: 'Refused.' });
+		expect(screen.getByRole('form', { name: 'Thing' }).getAttribute('aria-describedby')).toBe(screen.getByRole('alert').id);
+	});
+
 	it('sets destructive actions apart, after the button row', () => {
 		const danger = createRawSnippet(() => ({ render: () => '<button type="button" class="button danger">Delete</button>' }));
 		const extra = createRawSnippet(() => ({ render: () => '<button type="button" class="button">Test</button>' }));

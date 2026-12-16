@@ -183,8 +183,8 @@ func loadBefore(t *testing.T) before {
 func TestPermissionSetsUnchanged(t *testing.T) {
 	want := loadBefore(t).Permissions
 	got := coredb.RolePermissions(Roles())
-	if len(want) != 12 {
-		t.Fatalf("golden has %d roles, want 12; the control is broken", len(want))
+	if len(want) != 13 {
+		t.Fatalf("golden has %d roles, want 13; the control is broken", len(want))
 	}
 	for name, w := range want {
 		if g, ok := got[name]; !ok {
@@ -222,19 +222,20 @@ func TestResourceExtraVerbs(t *testing.T) {
 		"Requests":           "PatchOwn,ReadOwn",
 		"Workflows":          "Run",
 		"HarnessLab":         "Run",
+		"SessionShell":       "Open",
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("extra verbs = %v, want %v", got, want)
 	}
-	if n := len(Resources()); n != 42 {
-		t.Errorf("%d resources, want 42", n)
+	if n := len(Resources()); n != 43 {
+		t.Errorf("%d resources, want 43", n)
 	}
 }
 
 // TestScopeTags pins the tag of every role: CanGrant refuses on them.
 func TestScopeTags(t *testing.T) {
 	want := map[string]Scope{
-		"Contributor": ProjectScope, "Secrets Manager": ProjectScope, "Project Manager": ProjectScope,
+		"Contributor": ProjectScope, "Secrets Manager": ProjectScope, "Shell User": ProjectScope, "Project Manager": ProjectScope,
 		"Workflow Manager": OrganizationScope, "Organization Manager": OrganizationScope,
 		"Organization Admin": OrganizationScope, "Provider Manager": OrganizationScope,
 		"Organization Owner": OrganizationScope, "Admin": GlobalScope,

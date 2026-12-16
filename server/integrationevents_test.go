@@ -38,6 +38,8 @@ type evReceiver struct {
 	parsed  int
 	handled []integrations.Event
 	failure error
+	// failOrg fails only the deliveries to this organization.
+	failOrg string
 }
 
 func (e *evReceiver) Kind() string                              { return integrations.KindGitHub }
@@ -81,6 +83,9 @@ func (e *evReceiver) Handle(_ context.Context, _ integrations.Host, ev integrati
 	if e.failure != nil {
 		return e.failure
 	}
+	if e.failOrg != "" && ev.Org == e.failOrg {
+		return errors.New("boom in " + ev.Org)
+	}
 	e.handled = append(e.handled, ev)
 	return nil
 }
@@ -89,7 +94,7 @@ func (e *evReceiver) Handle(_ context.Context, _ integrations.Host, ev integrati
 type evClaim struct{ done, stale bool }
 
 // evStore is an in-memory IntegrationEventStore: installation "42" is bound
-// to evOrg and "43" to evOrg2.
+// to evOrg, "43" to evOrg2, and "45" to both.
 type evStore struct {
 	mu       sync.Mutex
 	seen     map[string]*evClaim
@@ -105,18 +110,35 @@ func evKey(kind string, org pgtype.UUID, key string) string {
 	return kind + "/" + uuidString(org) + "/" + key
 }
 
-func (s *evStore) GetGitHubIntegrationByInstallation(_ context.Context, id string) (sqlc.GetGitHubIntegrationByInstallationRow, error) {
+func (s *evStore) ListGitHubIntegrationsByInstallation(_ context.Context, id int64) ([]sqlc.ListGitHubIntegrationsByInstallationRow, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.lookups++
-	org := map[string]string{"42": evOrg, "43": evOrg2}[id]
-	if org == "" {
-		return sqlc.GetGitHubIntegrationByInstallationRow{}, pgx.ErrNoRows
+	var rows []sqlc.ListGitHubIntegrationsByInstallationRow
+	for _, org := range map[int64][]string{42: {evOrg}, 43: {evOrg2}, 45: {evOrg, evOrg2}}[id] {
+		var u pgtype.UUID
+		_ = u.Scan(org)
+		rows = append(rows, sqlc.ListGitHubIntegrationsByInstallationRow{OrganizationID: u})
 	}
-	var u pgtype.UUID
-	_ = u.Scan(org)
-	return sqlc.GetGitHubIntegrationByInstallationRow{OrganizationID: u}, nil
+	return rows, nil
 }
+
+// ListGitHubInstallationHolders adds evOrgOff, which holds "45" with GitHub
+// turned off, to the enabled holders.
+func (s *evStore) ListGitHubInstallationHolders(ctx context.Context, id int64) ([]sqlc.ListGitHubInstallationHoldersRow, error) {
+	rows, _ := s.ListGitHubIntegrationsByInstallation(ctx, id)
+	var out []sqlc.ListGitHubInstallationHoldersRow
+	for _, r := range rows {
+		out = append(out, sqlc.ListGitHubInstallationHoldersRow(r))
+	}
+	if id == 45 {
+		out = append(out, sqlc.ListGitHubInstallationHoldersRow{OrganizationID: evUUID(evOrgOff)})
+	}
+	return out, nil
+}
+
+const evOrgOff = "55555555-5555-5555-5555-5555555555ff"
+
 func (s *evStore) GetSlackIntegrationByTeam(context.Context, string) (sqlc.GetSlackIntegrationByTeamRow, error) {
 	return sqlc.GetSlackIntegrationByTeamRow{}, pgx.ErrNoRows
 }
@@ -207,7 +229,7 @@ func sign(body []byte) string {
 }
 
 func (g *evRig) post(kind string, body []byte, sig, delivery string) *httptest.ResponseRecorder {
-	req := httptest.NewRequest(http.MethodPost, "/integrations/"+kind+"/events", bytes.NewReader(body))
+	req := httptest.NewRequest(http.MethodPost, strings.Replace(IntegrationEventsPath, "{kind}", kind, 1), bytes.NewReader(body))
 	if sig != "" {
 		req.Header.Set("X-Hub-Signature-256", sig)
 	}
@@ -275,7 +297,7 @@ func TestIntegrationEventsRefusesAnOversizedBody(t *testing.T) {
 		t.Errorf("declared length: status = %d, want 413", rec.Code)
 	}
 	// Undeclared length (chunked): the reader's own bound must stop it.
-	req := httptest.NewRequest(http.MethodPost, "/integrations/github/events", noLen(big))
+	req := httptest.NewRequest(http.MethodPost, strings.Replace(IntegrationEventsPath, "{kind}", "github", 1), noLen(big))
 	req.ContentLength = -1
 	req.Header.Set("X-Hub-Signature-256", sign(big))
 	rec2 := httptest.NewRecorder()
@@ -406,6 +428,60 @@ func TestIntegrationEventsSameDeliveryIDInTwoOrganizations(t *testing.T) {
 	}
 	if len(g.recv.handled) != 2 || g.recv.handled[0].Org == g.recv.handled[1].Org {
 		t.Fatalf("handled = %+v, want one event per organization", g.recv.handled)
+	}
+}
+
+// One installation held by two organizations: a delivery is handled once for
+// each, and each claim is marked done (IMM-3416).
+func TestIntegrationEventsSharedInstallationReachesEveryOrganization(t *testing.T) {
+	t.Parallel()
+	st := &evStore{}
+	g := newEvRig(t, st)
+	b := evBody("45")
+	if rec := g.post("github", b, sign(b), "d-fan"); rec.Code != http.StatusOK {
+		t.Fatalf("status = %d: %s", rec.Code, rec.Body)
+	}
+	got := map[string]int{}
+	for _, ev := range g.recv.handled {
+		got[ev.Org]++
+	}
+	if len(g.recv.handled) != 2 || got[evOrg] != 1 || got[evOrg2] != 1 {
+		t.Fatalf("handled = %+v, want one event for each of %s and %s", g.recv.handled, evOrg, evOrg2)
+	}
+	for _, org := range []string{evOrg, evOrg2} {
+		if c := st.seen[evKey("github", evUUID(org), "d-fan")]; c == nil || !c.done {
+			t.Errorf("claim of %s = %+v, want done", org, c)
+		}
+	}
+	// A replay of the whole delivery is handled by nobody.
+	if rec := g.post("github", b, sign(b), "d-fan"); rec.Code != http.StatusOK || len(g.recv.handled) != 2 {
+		t.Errorf("replay: status %d, handled %d, want 200 and still 2", rec.Code, len(g.recv.handled))
+	}
+}
+
+// One organization's handler fails: the others are still handled, the answer
+// is a 500, and GitHub's redelivery reaches only the organization that failed.
+func TestIntegrationEventsRedeliveryReachesOnlyTheFailedOrganization(t *testing.T) {
+	t.Parallel()
+	st := &evStore{}
+	g := newEvRig(t, st)
+	b := evBody("45")
+	g.recv.failOrg = evOrg2
+	if rec := g.post("github", b, sign(b), "d-part"); rec.Code != http.StatusInternalServerError {
+		t.Fatalf("one organization failing: status = %d, want 500", rec.Code)
+	}
+	if len(g.recv.handled) != 1 || g.recv.handled[0].Org != evOrg {
+		t.Fatalf("handled = %+v, want only %s", g.recv.handled, evOrg)
+	}
+	if c := st.seen[evKey("github", evUUID(evOrg2), "d-part")]; c != nil {
+		t.Errorf("the failed organization's claim = %+v, want forgotten", c)
+	}
+	g.recv.failOrg = ""
+	if rec := g.post("github", b, sign(b), "d-part"); rec.Code != http.StatusOK {
+		t.Fatalf("redelivery: status = %d, want 200", rec.Code)
+	}
+	if len(g.recv.handled) != 2 || g.recv.handled[1].Org != evOrg2 {
+		t.Errorf("handled = %+v, want the redelivery to reach only %s", g.recv.handled, evOrg2)
 	}
 }
 

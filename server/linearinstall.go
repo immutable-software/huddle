@@ -172,7 +172,7 @@ func (a *LinearInstallAPI) Start(ctx context.Context, in *LinearInstallInput) (*
 		a.log.Warn("expire install states failed", zap.Error(err))
 	}
 	if err := a.q.CreateIntegrationInstallState(ctx, sqlc.CreateIntegrationInstallStateParams{StateHash: hashState(state), OrganizationID: org,
-		UserID: s.UserID, Kind: integrations.KindLinear, ExpiresAt: pgtype.Timestamptz{Time: exp, Valid: true}}); err != nil {
+		UserID: s.UserID, Kind: integrations.KindLinear, ExpiresAt: pgtype.Timestamptz{Time: exp, Valid: true}, Purpose: installPurposeInstall}); err != nil {
 		return nil, a.internal(ctx, "store install state", err)
 	}
 	out := &LinearInstallOutput{}
@@ -211,13 +211,14 @@ func (a *LinearInstallAPI) Callback(ctx context.Context, in *LinearCallbackInput
 	// Consumed first and in one statement: a replay, a forgery, an expired
 	// state and another user's state are all no rows, and another user's is
 	// not burnt.
-	org, err := a.q.ConsumeIntegrationInstallState(ctx, sqlc.ConsumeIntegrationInstallStateParams{StateHash: hashState(in.State),
+	taken, err := a.q.ConsumeIntegrationInstallState(ctx, sqlc.ConsumeIntegrationInstallStateParams{StateHash: hashState(in.State),
 		UserID: s.UserID, Kind: integrations.KindLinear, Now: pgtype.Timestamptz{Time: a.now(), Valid: true}})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, huma.Error400BadRequest(errInstallState)
 	} else if err != nil {
 		return nil, a.internal(ctx, "consume install state", err)
 	}
+	org := taken.OrganizationID
 	if !mayManageIntegrations(a.authz, s.UserID, org) {
 		return nil, huma.Error403Forbidden("you no longer manage this organization's integrations")
 	}

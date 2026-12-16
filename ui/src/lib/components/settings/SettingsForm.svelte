@@ -14,6 +14,7 @@
 		onsubmit,
 		busy = false,
 		submitLabel = 'Save',
+		submitAriaLabel,
 		busyLabel = 'Saving…',
 		submitGlyph = 'save',
 		submitDisabled = false,
@@ -22,7 +23,6 @@
 		error = null,
 		notice = null,
 		novalidate = false,
-		hideSubmit = false,
 		children,
 		extra,
 		after,
@@ -34,6 +34,8 @@
 		onsubmit: (e: SubmitEvent) => void | Promise<void>;
 		busy?: boolean;
 		submitLabel?: string;
+		/** The Save button's accessible name when the label alone is ambiguous (several forms on one page). */
+		submitAriaLabel?: string;
 		busyLabel?: string;
 		submitGlyph?: SettingsGlyph;
 		submitDisabled?: boolean;
@@ -45,8 +47,6 @@
 		/** A success line (role=status), such as "Saved.". */
 		notice?: string | null;
 		novalidate?: boolean;
-		/** No Save row: a pane of a shared form that has nothing to save. */
-		hideSubmit?: boolean;
 		children: Snippet;
 		/** Other buttons, after Save and Cancel in the same row. */
 		extra?: Snippet;
@@ -56,6 +56,8 @@
 		danger?: Snippet;
 	} = $props();
 
+	const uid = $props.id();
+	const errorId = `${uid}-error`;
 	let errorEl: HTMLElement | undefined = $state();
 
 	$effect(() => {
@@ -68,23 +70,21 @@
 	}
 </script>
 
-<form class="settings-form" aria-label={label} onsubmit={submit} {novalidate}>
+<form class="settings-form" aria-label={label} aria-describedby={error ? errorId : undefined} onsubmit={submit} {novalidate}>
 	{@render children()}
 	{#if error}
-		<p class="settings-form-error" role="alert" tabindex="-1" bind:this={errorEl}>{error}</p>
+		<p class="settings-form-error" id={errorId} role="alert" tabindex="-1" bind:this={errorEl}>{error}</p>
 	{/if}
 	{#if notice}
 		<p class="settings-form-notice" role="status">{notice}</p>
 	{/if}
-	{#if !hideSubmit || extra}
 	<div class="settings-form-actions">
-		{#if !hideSubmit}<SettingsAction type="submit" variant="primary" glyph={submitGlyph} label={busy ? busyLabel : submitLabel} disabled={busy || submitDisabled} />{/if}
+		<SettingsAction type="submit" variant="primary" glyph={submitGlyph} label={busy ? busyLabel : submitLabel} ariaLabel={submitAriaLabel} disabled={busy || submitDisabled} />
 		{#if oncancel}
 			<SettingsAction glyph="cancel" label={cancelLabel} disabled={busy} onclick={() => oncancel?.()} />
 		{/if}
 		{@render extra?.()}
 	</div>
-	{/if}
 	{@render after?.()}
 	{#if danger}
 		<div class="settings-form-danger">{@render danger()}</div>

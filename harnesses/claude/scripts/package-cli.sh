@@ -6,7 +6,8 @@
 # Run from harnesses/claude after `pnpm install --frozen-lockfile`. Writes
 # <outdir>/huddle-harness and <outdir>/claude (the SDK's linux-x64 glibc
 # native binary, which the harness finds beside itself, src/cliPath.ts); the
-# tarball variant also writes bin/node and lib/main.mjs.
+# tarball variant also writes bin/node and lib/main.mjs. All write shims/gh,
+# the agent's gh wrapper (IMM-3421).
 #
 # Needs: bun (bundler for all three; compiler for "bun"), node 22 (for "sea" and
 # "tarball", whose runtime it is), npx with network for postject ("sea").
@@ -54,4 +55,7 @@ LAUNCH
   *) echo "package-cli: unknown variant $variant" >&2; exit 2 ;;
 esac
 cp "$cli" "$out/claude"
+# The agent's gh wrapper (IMM-3421), found by the harness at ../shims from lib/.
+rm -rf "$out/shims"
+cp -R "$here/shims" "$out/shims"
 "$out/huddle-harness" --version

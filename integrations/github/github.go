@@ -1,9 +1,13 @@
 // Package github is the GitHub integration (IMM-2980, ADR 0004 section 8): the
 // Huddle GitHub App. The deployment holds the App itself (global level: its
-// id, slug, private key and webhook secret); an organization holds only the
-// installation that binds the App to a GitHub account (org level). The
-// installation id and account login are server-set: only the install callback
-// (IMM-2981) writes them, never a request.
+// id, slug, private key and webhook secret); an organization holds the
+// installations that bind the App to GitHub accounts, several if it likes,
+// and several organizations may hold one (IMM-3416). The installations are
+// server-set rows of their own (organization_github_installations): only the
+// install callback (IMM-2981) adds one, and GitHub's installation webhook
+// flags or removes it, never a request. The org config's installation fields
+// are readOnly and show the organization's first installation until each
+// link resolves its own (IMM-3419, IMM-3420).
 package github
 
 import (
@@ -44,12 +48,15 @@ const globalSchema = `{
  }
 }`
 
+// orgSchema's properties are all readOnly: the server fills them from the
+// organization's first installation when it reads the row (none is stored in
+// the row since IMM-3416).
 const orgSchema = `{
  "type": "object",
  "additionalProperties": false,
  "properties": {
-  "installation_id": {"type": "integer", "title": "Installation ID", "minimum": 1, "readOnly": true},
-  "account_login": {"type": "string", "title": "GitHub account", "maxLength": 100, "readOnly": true},
+  "installation_id": {"type": "integer", "title": "Installation ID (first installation)", "minimum": 1, "readOnly": true},
+  "account_login": {"type": "string", "title": "GitHub account (first installation)", "maxLength": 100, "readOnly": true},
   "account_type": {"type": "string", "title": "Account type", "enum": ["User", "Organization"], "readOnly": true},
   "suspended": {"type": "boolean", "title": "Installation suspended on GitHub", "readOnly": true}
  }
@@ -244,31 +251,53 @@ func (a AppConfig) InstallURL() string {
 	return "https://github.com/apps/" + url.PathEscape(a.Slug) + "/installations/new"
 }
 
-// Test reports whether the deployment's App is configured and, when the
-// organization has an installation, whether GitHub still answers for it. The
+// Test reports whether the deployment's App is configured and, for each
+// installation the organization holds (ConfigInstallations, or the one
+// installation_id of a config built before IMM-3416), whether GitHub still
+// answers for it (IMM-3420). It is OK only when every installation is. The
 // message names no secret.
 func (g *GitHub) Test(ctx context.Context, h integrations.Host, cfg integrations.Config) (integrations.TestResult, error) {
 	app, ok := g.App()
 	if !ok {
 		return integrations.TestResult{Message: "GitHub needs operator configuration: the App id, slug, private key and webhook secret are not set (or are invalid)."}, nil
 	}
-	id, ok := InstallationID(cfg.Public)
-	if !ok {
+	var ids []int64
+	for _, in := range Installations(cfg) {
+		ids = append(ids, in.ID)
+	}
+	if len(ids) == 0 {
+		if id, ok := InstallationID(cfg.Public); ok {
+			ids = append(ids, id)
+		}
+	}
+	if len(ids) == 0 {
 		return integrations.TestResult{OK: true, Message: "The GitHub App is configured. Not installed yet."}, nil
 	}
-	var hc = h.HTTP()
-	inst, err := NewClient(app, hc).Installation(ctx, id)
+	c := NewClient(app, h.HTTP())
+	allOK := true
+	msgs := make([]string, 0, len(ids))
+	for _, id := range ids {
+		ok, msg := testInstallation(ctx, c, id)
+		allOK = allOK && ok
+		msgs = append(msgs, msg)
+	}
+	return integrations.TestResult{OK: allOK, Message: strings.Join(msgs, " ")}, nil
+}
+
+// testInstallation is Test for one installation.
+func testInstallation(ctx context.Context, c *Client, id int64) (bool, string) {
+	inst, err := c.Installation(ctx, id)
 	var apiErr *APIError
 	if errors.As(err, &apiErr) && apiErr.Status == http.StatusNotFound {
-		return integrations.TestResult{Message: "GitHub no longer has this installation: the App was uninstalled. Install it again."}, nil
+		return false, fmt.Sprintf("GitHub no longer has installation %d: the App was uninstalled. Install it again.", id)
 	}
 	if err != nil {
-		return integrations.TestResult{Message: "GitHub did not confirm the installation: " + err.Error()}, nil
+		return false, fmt.Sprintf("GitHub did not confirm installation %d: %s", id, err.Error())
 	}
 	if inst.Suspended {
-		return integrations.TestResult{Message: fmt.Sprintf("The installation on %s is suspended on GitHub. Unsuspend it there to use it.", inst.AccountLogin)}, nil
+		return false, fmt.Sprintf("The installation on %s is suspended on GitHub. Unsuspend it there to use it.", inst.AccountLogin)
 	}
-	return integrations.TestResult{OK: true, Message: fmt.Sprintf("Installed on %s.", inst.AccountLogin)}, nil
+	return true, fmt.Sprintf("Installed on %s.", inst.AccountLogin)
 }
 
 // InstallationID reads the server-set installation id from an org config.

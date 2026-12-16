@@ -683,7 +683,16 @@ export const ORGANIZATION_ROLES = [
 ] as const;
 
 /** The roles bindable in a project, also bindable in its organization (db/rbac.go projectScope user roles). */
-export const PROJECT_ROLES = ['Contributor', 'Secrets Manager', 'Project Manager'] as const;
+export const PROJECT_ROLES = ['Contributor', 'Secrets Manager', 'Shell User', 'Project Manager'] as const;
+
+/**
+ * One line for a role the bindings form must explain before it is granted (IMM-3402). Shell User opens a shell
+ * whose environment holds every project secret, so whoever grants it is told what it is. The form is shown only to
+ * callers who may grant (RoleBindings), and a holder of SessionShell: Open may grant it too (db.CanGrant).
+ */
+export const ROLE_DESCRIPTIONS: Readonly<Record<string, string>> = {
+	'Shell User': "Can open a shell in this project's sessions, with the agent's credentials."
+};
 
 export const ORGS_PATH = '/api/v1/orgs' satisfies keyof paths;
 

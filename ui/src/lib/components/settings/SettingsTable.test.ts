@@ -91,11 +91,24 @@ describe('SettingsTable (IMM-3390)', () => {
 		expect(names).toEqual(['Beta', 'Alpha', 'Gamma']);
 	});
 
-	it('puts rowTestId on every row, in list and table mode', () => {
-		const a = render(SettingsTable<Item>, { label: 'Things', items, key, row, empty: 'None', rowTestId: 'r' });
-		expect(screen.getAllByTestId('r')).toHaveLength(3);
-		a.unmount();
-		render(SettingsTable<Item>, { label: 'Things', items, key, columns, cell, empty: 'None', rowTestId: 'r' });
-		expect(screen.getAllByTestId('r')).toHaveLength(3);
+	it('shows a detail row under an open item, in table mode', () => {
+		const detail = createRawSnippet((i: () => Item) => ({ render: () => `<p>Details of ${i().name}</p>` }));
+		render(SettingsTable<Item>, {
+			label: 'Things',
+			items,
+			key,
+			columns,
+			cell,
+			actions,
+			empty: 'None',
+			detail,
+			detailOpen: (i: Item) => i.id === 'b',
+			detailId: (i: Item) => `detail-${i.id}`
+		});
+		const table = screen.getByRole('table', { name: 'Things' });
+		expect(within(table).getAllByText(/^Details of/)).toHaveLength(1);
+		const row = document.getElementById('detail-b') as HTMLElement;
+		expect(row.previousElementSibling?.textContent).toContain('Alpha');
+		expect(row.querySelector('td')?.getAttribute('colspan')).toBe('3');
 	});
 });

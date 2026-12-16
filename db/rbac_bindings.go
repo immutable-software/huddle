@@ -111,7 +111,8 @@ func Bind(e *Enforcer, granter string, scope Scope, grantee, role string) (bool,
 
 // Unbind removes grantee's binding to role in scope's most specific domain
 // (GrantDomain) for remover, and reports whether there was one. remover
-// must hold RoleBindings: Delete in scope and CanGrant on role there
+// must hold RoleBindings: Delete in scope (not needed for a Shell User
+// binding in a project, IMM-3402) and CanGrant on role there
 // (ErrNotPermitted otherwise): nobody removes a role they could not grant,
 // so an Organization Admin cannot remove an Organization Owner, or a
 // Provider Manager unless it is also one. A binding CanGrant calls
@@ -147,12 +148,19 @@ func Unbind(e *Enforcer, remover string, scope Scope, grantee, role string) (boo
 
 // unbind is Unbind with the binding lock held.
 func unbind(e *Enforcer, remover string, scope Scope, grantee, role string) (bool, error) {
-	ok, err := AuthorizeIn(e, remover, scope, "RoleBindings", "Delete")
-	if err != nil {
-		return false, err
-	}
-	if !ok {
-		return false, ErrNotPermitted
+	// The one exception (IMM-3402): a Shell User binding in a project may be
+	// removed by any holder of SessionShell: Open there, which CanGrant
+	// checks below, with no RoleBindings: Delete. It is safe because only a
+	// binding is removed: a Project Manager's inherited SessionShell: Open is
+	// not a binding and is untouched.
+	if !(role == ShellUserRole && scope.Project != "") {
+		ok, err := AuthorizeIn(e, remover, scope, "RoleBindings", "Delete")
+		if err != nil {
+			return false, err
+		}
+		if !ok {
+			return false, ErrNotPermitted
+		}
 	}
 	// With an organization in scope this is the project's domain or the
 	// organization's, never Global (Scope.domains).
@@ -164,7 +172,7 @@ func unbind(e *Enforcer, remover string, scope Scope, grantee, role string) (boo
 	if !has {
 		return false, nil
 	}
-	ok, err = CanGrant(e, remover, scope, role)
+	ok, err := CanGrant(e, remover, scope, role)
 	if errors.Is(err, ErrScopeTooNarrow) {
 		// A stray organization role in a project: skip only the scope-width
 		// check, and still require every permission of the role.

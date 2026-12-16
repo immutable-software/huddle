@@ -1,23 +1,33 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, tick } from 'svelte';
 	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
 	import LinearAppSetup from '$lib/components/LinearAppSetup.svelte';
 	import LinearIntegration from '$lib/components/LinearIntegration.svelte';
 	import LinearProjectLinks from '$lib/components/LinearProjectLinks.svelte';
 	import SchemaForm from '$lib/components/SchemaForm.svelte';
+	import SettingsTable from '$lib/components/settings/SettingsTable.svelte';
+	import SettingsAction from '$lib/components/settings/SettingsAction.svelte';
 	import { fieldsOf, keepConfig, levelSchema } from '$lib/integrationSchema';
+	import { ApiError, problemText } from '$lib/api';
 	import {
 		integrationErrorText,
 		listIntegrationKinds,
 		listOrgIntegrations,
+		listGitHubInstallations,
+		removeGitHubInstallation,
 		removeOrgIntegration,
 		setOrgIntegration,
 		startGitHubInstall,
+		startGitHubLink,
+		listGitHubLinkCandidates,
+		chooseGitHubLink,
 		startLinearInstall,
 		LINEAR_INSTALL_MESSAGES,
 		githubManageUrl,
 		GITHUB_INSTALL_MESSAGES,
 		type IntegrationKind,
+		type GitHubLinkCandidate,
+		type OrgGitHubInstallation,
 		type OrgIntegration,
 		type SetIntegrationInput,
 		optionLoader
@@ -48,6 +58,15 @@
 	let loadError: string | null = $state(null);
 	let kinds = $state<IntegrationKind[]>([]);
 	let installed = $state<OrgIntegration[]>([]);
+	/** The GitHub installations the organization holds (IMM-3418); GitHub is connected while there is at least one. */
+	let installations = $state<OrgGitHubInstallation[]>([]);
+	let installationsError: string | null = $state(null);
+	let confirmInstallation = $state<OrgGitHubInstallation | null>(null);
+	/** After ?github=choose: the installations the caller's own GitHub account can use, to pick the one to link (IMM-3422). */
+	let linkCandidates = $state<GitHubLinkCandidate[] | null>(null);
+	let linkChoice = $state<number | null>(null);
+	let linkLegend = $state<HTMLLegendElement | null>(null);
+	const LINK_EXPIRED = "The list of installations to choose from has expired or was already used. Press 'Link an existing installation' to start again.";
 
 	/** The kind being added or edited; one at a time. */
 	let editing = $state<string | null>(null);
@@ -68,7 +87,16 @@
 		loading = true;
 		loadError = null;
 		try {
-			[kinds, installed] = await Promise.all([listIntegrationKinds(undefined, orgID), listOrgIntegrations(undefined, orgID)]);
+			installationsError = null;
+			[kinds, installed, installations] = await Promise.all([
+				listIntegrationKinds(undefined, orgID),
+				listOrgIntegrations(undefined, orgID),
+				// A failed installation list is shown on the GitHub row only; the other integrations still load.
+				listGitHubInstallations(undefined, orgID).catch((e) => {
+					installationsError = integrationErrorText(e, 'see');
+					return [] as OrgGitHubInstallation[];
+				})
+			]);
 		} catch (e) {
 			loadError = integrationErrorText(e, 'see');
 		} finally {
@@ -84,6 +112,7 @@
 			const m = GITHUB_INSTALL_MESSAGES[code] ?? { ok: false, text: 'GitHub could not be connected. Start again from here.' };
 			if (m.ok) notice = m.text;
 			else actionError = m.text;
+			if (code === 'choose') void loadLinkCandidates();
 			url.searchParams.delete('github');
 			window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
 		}
@@ -122,13 +151,92 @@
 		}
 	}
 
-	/** The github.com page that uninstalls the App, once an installation is bound. */
-	function manageUrl(cur: OrgIntegration | undefined): string | null {
-		const id = cur?.config?.installation_id;
-		if (typeof id !== 'number') return null;
-		const login = typeof cur?.config?.account_login === 'string' ? cur.config.account_login : '';
-		const type = typeof cur?.config?.account_type === 'string' ? cur.config.account_type : undefined;
-		return githubManageUrl(id, login, type);
+	/** Sends the browser to GitHub's authorize page; the server's Setup URL lists the person's installations and comes back with ?github=<code>. */
+	async function linkExistingInstallation() {
+		busy = true;
+		actionError = notice = null;
+		try {
+			window.location.assign(await startGitHubLink(undefined, orgID));
+		} catch (err) {
+			actionError = integrationErrorText(err, 'link');
+			busy = false;
+		}
+	}
+
+	/** The candidates the Setup URL stored for this person (10 minutes); none means they expired or were already used. */
+	async function loadLinkCandidates() {
+		try {
+			const cs = await listGitHubLinkCandidates(undefined, orgID);
+			if (cs.length === 0) {
+				notice = null;
+				actionError = LINK_EXPIRED;
+				return;
+			}
+			linkCandidates = cs;
+			linkChoice = null;
+			// Take the keyboard and screen reader to the choice the page is now asking for.
+			await tick();
+			linkLegend?.focus();
+		} catch (err) {
+			notice = null;
+			actionError = integrationErrorText(err, 'link');
+		}
+	}
+
+	/** Binds the chosen candidate, then reloads so the installation list shows it. */
+	async function chooseLink(e: Event) {
+		e.preventDefault();
+		if (busy) return;
+		const chosen = linkCandidates?.find((c) => c.installation_id === linkChoice);
+		if (!chosen) return;
+		busy = true;
+		actionError = notice = null;
+		try {
+			const bound = await chooseGitHubLink(undefined, orgID, chosen.installation_id);
+			linkCandidates = null;
+			linkChoice = null;
+			await load();
+			notice = `The GitHub installation on ${bound?.account_login ?? chosen.account_login} is linked to ${orgName}.`;
+		} catch (err) {
+			if (err instanceof ApiError && err.status === 403) {
+				// The server claims nothing for an id that is not a stored candidate: the list expired or was already used, so it is gone.
+				linkCandidates = null;
+				linkChoice = null;
+				actionError = problemText(err.problem) || LINK_EXPIRED;
+			} else {
+				// 409 and 502 put the candidates back on the server, so the list stays to choose again.
+				actionError = integrationErrorText(err, 'link');
+			}
+		} finally {
+			busy = false;
+		}
+	}
+
+	const accountTypeText = (t: string | undefined) => (t === 'Organization' ? 'Organization' : t === 'User' ? 'Personal account' : 'GitHub account');
+
+	/** The github.com page that uninstalls the App from one installation's account. */
+	const manageUrl = (i: OrgGitHubInstallation) => githubManageUrl(i.installation_id, i.account_login, i.account_type || undefined);
+
+	/** Unbinds one installation from this organization; a 409 (project links still use it) is shown as the server words it. */
+	async function removeInstallation(i: OrgGitHubInstallation) {
+		busy = true;
+		actionError = notice = null;
+		try {
+			await removeGitHubInstallation(undefined, orgID, i.id);
+			installations = installations.filter((x) => x.id !== i.id);
+			notice = `The GitHub installation on ${i.account_login} was removed from ${orgName}.`;
+		} catch (err) {
+			if (err instanceof ApiError && err.status === 404) {
+				// Already gone (GitHub's uninstall webhook, another tab): drop the row rather than keep a dead one.
+				installations = installations.filter((x) => x.id !== i.id);
+				notice = `The GitHub installation on ${i.account_login} is no longer bound to ${orgName}.`;
+			} else {
+				actionError = integrationErrorText(err, 'remove');
+			}
+		} finally {
+			confirmInstallation = null;
+			busy = false;
+		}
 	}
 
 	function open(kind: IntegrationKind) {
@@ -180,6 +288,8 @@
 		try {
 			await removeOrgIntegration(undefined, orgID, kind);
 			installed = installed.filter((i) => i.kind !== kind);
+			// Removing GitHub removes every installation the organization held.
+			if (kind === 'github') installations = [];
 			if (editing === kind) close();
 			notice = `${label} removed.`;
 			confirmRemove = null;
@@ -195,12 +305,21 @@
 	const orgFields = (k: IntegrationKind) => fieldsOf(orgSchema(k));
 	/** An App-install kind (GitHub) is bound only by the provider's own callback, so it is "installed on the provider" once a server-set field has a value. */
 	const needsOperator = (k: IntegrationKind) => !!k.global && !k.global.valid;
+	/** GitHub's connection is unknown while its installation list failed to load: say so instead of "Not connected". */
+	const statusUnknown = (k: IntegrationKind) => k.kind === 'github' && installationsError !== null;
 	const notBound = (k: IntegrationKind, cur: OrgIntegration | undefined) =>
+		// GitHub is connected while the organization holds at least one installation (IMM-3418), whatever its row's config says.
+		k.kind === 'github' ? installations.length === 0 :
 		// An app installed on the provider (GitHub) or one OAuth grant for the organization (Linear, `org_oauth`):
 		// both are connected on the provider's own site, so both show the Connect button until a server-set field is filled.
 		(k.auth_model === 'app_install' || k.auth_model === 'org_oauth') &&
 		!orgFields(k).some((f) => f.serverSet && cur?.config?.[f.name] !== undefined && cur?.config?.[f.name] !== null && cur?.config?.[f.name] !== '');
 	const labelOf = (kind: string) => kinds.find((k) => k.kind === kind)?.name ?? kind;
+	/** One row per kind this server offers, then one per installed integration the server no longer includes. */
+	const entries = $derived([
+		...kinds.map((k) => ({ id: k.kind, kind: k, orphan: null })),
+		...orphans.map((o) => ({ id: `orphan:${o.kind}`, kind: null, orphan: o }))
+	]);
 </script>
 
 <section class="integrations" aria-labelledby="integrations-heading">
@@ -211,29 +330,69 @@
 		again, and leaving one empty keeps the stored one.
 	</p>
 
-	{#if actionError}<p class="error" role="alert">{actionError}</p>{/if}
 	{#if notice}<p class="notice" role="status">{notice}</p>{/if}
+
+	{#snippet githubAdd()}
+		<div class="github-add">
+			<SettingsAction variant="primary" glyph="add" label="Install on GitHub" disabled={busy} onclick={installOnGitHub} />
+			<SettingsAction glyph="connect" label="Link an existing installation" disabled={busy} onclick={linkExistingInstallation} />
+		</div>
+		<p class="meta">
+			Install puts the App on a GitHub account that does not have it yet. Link uses an installation that already exists (for example one
+			another Huddle organization installed) that your own GitHub account can use.
+		</p>
+	{/snippet}
+
+	{#if linkCandidates}
+		{@const installedIDs = new Set(installations.map((i) => i.installation_id))}
+		<form class="link-choose" aria-label="Choose a GitHub installation" onsubmit={chooseLink}>
+			<fieldset>
+				<legend tabindex="-1" bind:this={linkLegend}>Choose the GitHub installation to link to {orgName}</legend>
+				{#each linkCandidates as c (c.installation_id)}
+					<label class="check">
+						<input type="radio" name="github-link-choice" value={c.installation_id} checked={linkChoice === c.installation_id} disabled={busy || installedIDs.has(c.installation_id)} onchange={() => (linkChoice = c.installation_id)} />
+						<span><strong>{c.account_login}</strong> <span class="meta">{accountTypeText(c.account_type)}{installedIDs.has(c.installation_id) ? `, already linked to ${orgName}` : ''}</span></span>
+					</label>
+				{/each}
+			</fieldset>
+			<div class="github-add">
+				<SettingsAction type="submit" variant="primary" glyph="connect" label="Link" disabled={busy || linkChoice === null} />
+				<SettingsAction glyph="cancel" label="Cancel" disabled={busy} onclick={() => ((linkCandidates = null), (linkChoice = null), (notice = null))} />
+			</div>
+		</form>
+	{/if}
 
 	{#if loading}
 		<p role="status">Loading integrations…</p>
-	{:else if loadError}
-		<p class="error" role="alert">{loadError}</p>
 	{:else}
-		{#if kinds.length === 0 && orphans.length === 0}
-			<p class="empty">
-				No integrations are available on this server yet. When one is added to Huddle it will be listed here for you to
-				install; nothing is installed in {orgName} now.
-			</p>
-		{/if}
-
-		<ul class="list" aria-label="Integrations">
-			{#each kinds as kind (kind.kind)}
-				{@const cur = byKind.get(kind.kind)}
-				<li class="row" data-kind={kind.kind}>
-					<div class="row-head">
+		<SettingsTable
+			label="Integrations"
+			items={entries}
+			key={(e) => e.id}
+			empty="No integrations are available on this server yet. When one is added to Huddle it will be listed here for you to install; nothing is installed in {orgName} now."
+			error={loadError}
+			{actionError}
+		>
+			{#snippet row(e)}
+				{#if e.orphan}
+					<div class="int" data-kind={e.orphan.kind}>
+						<div class="row-head"><strong class="name">{e.orphan.kind}</strong><span class="chip chip-off">Not available on this server</span></div>
+						<p class="meta">This integration is installed but this server no longer includes it. It can only be removed.</p>
+					</div>
+				{:else if e.kind}
+					{@const kind = e.kind}
+					{@const cur = byKind.get(kind.kind)}
+					<div class="int" data-kind={kind.kind}>
+						<div class="row-head">
 						<strong class="name">{kind.name}</strong>
-						{#if cur}
-							<span class="chip" class:chip-off={!cur.enabled}>{cur.enabled ? 'Installed' : 'Installed, turned off'}</span>
+						{#if cur && statusUnknown(kind)}
+							<span class="chip chip-off">Status unknown</span>
+						{:else if cur}
+							{#if notBound(kind, cur)}
+								<span class="chip chip-off">Not connected</span>
+							{:else}
+								<span class="chip" class:chip-off={!cur.enabled}>{cur.enabled ? 'Installed' : 'Installed, turned off'}</span>
+							{/if}
 						{:else}
 							<span class="chip chip-off">Not installed</span>
 						{/if}
@@ -245,12 +404,14 @@
 						<p class="meta" data-testid="needs-operator">
 							Needs operator configuration: the server administrator must set up {kind.name} before it can be installed. See the documentation.
 						</p>
+					{:else if statusUnknown(kind)}
+						<p class="meta" role="alert" data-testid="github-installations-error">{installationsError}</p>
 					{:else if notBound(kind, cur)}
 						<p class="meta" data-testid="not-installed-yet">
 							Not installed yet. Installing {kind.name} on your account happens on {kind.name}'s own site: you are sent there and brought back here.
 						</p>
 						{#if kind.kind === 'github'}
-							<button type="button" class="button primary" disabled={busy} onclick={installOnGitHub}>Install on {kind.name}</button>
+							{@render githubAdd()}
 						{:else if kind.kind === 'linear'}
 							<button type="button" class="button primary" disabled={busy} onclick={connectLinear}>
 								<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false"><path d="M10 14l-2 2a3 3 0 01-4-4l3-3a3 3 0 014 0M14 10l2-2a3 3 0 014 4l-3 3a3 3 0 01-4 0" fill="none" stroke="currentColor" stroke-width="2" /></svg>
@@ -270,16 +431,42 @@
 						{/if}
 						{#if cur.enabled && !cur.config?.needs_reconnect}<LinearProjectLinks {orgID} {busy} />{/if}
 						<LinearIntegration {orgID} {cur} {busy} onsaved={replace} />
-					{:else if kind.kind === 'github' && manageUrl(cur)}
-						<p class="meta" data-testid="github-installed">
-							Installed on <strong>{cur?.config?.account_login}</strong>.
-							<a href={manageUrl(cur)} rel="noreferrer noopener" target="_blank">Uninstall on GitHub</a>
+					{:else if kind.kind === 'github'}
+						<ul class="installations" aria-label="GitHub installations" data-testid="github-installed">
+							{#each installations as inst (inst.id)}
+								<li>
+									<strong>{inst.account_login}</strong>
+									<span class="meta">{accountTypeText(inst.account_type)}</span>
+									{#if inst.suspended}<span class="chip chip-off">Suspended on GitHub</span>{/if}
+									<a
+										class="meta"
+										href={manageUrl(inst)}
+										rel="noreferrer noopener"
+										target="_blank"
+										title="Affects every Huddle organization that uses this installation">Uninstall on GitHub</a
+									>
+									<SettingsAction
+										variant="danger"
+										glyph="remove"
+										label="Remove"
+										ariaLabel="Remove the installation on {inst.account_login}"
+										disabled={busy}
+										onclick={() => ((confirmInstallation = inst), (actionError = notice = null))}
+									/>
+								</li>
+							{/each}
+						</ul>
+						<p class="meta" data-testid="github-uninstall-warning">
+							Remove unbinds an installation from {orgName} only. Uninstalling on GitHub removes the App from that account for every
+							Huddle organization that uses it.
 						</p>
+						{@render githubAdd()}
 					{/if}
 					{#if kind.docs_url}<p class="meta"><a href={kind.docs_url} rel="noreferrer noopener" target="_blank">Documentation</a></p>{/if}
 					{#if cur}
 						<ul class="meta fields" aria-label="{kind.name} settings">
-							{#each orgFields(kind) as f (f.name)}
+							<!-- GitHub's server-set fields describe one installation; the list above shows every one (IMM-3418). -->
+							{#each orgFields(kind).filter((f) => !(kind.kind === 'github' && f.serverSet)) as f (f.name)}
 								<li>
 									{f.label}:
 									{#if f.secret}
@@ -300,31 +487,6 @@
 						<p class="meta" data-testid="managed-elsewhere">
 							{kind.name} is set up on the {kind.name} tab of {orgName}, not here. This list shows whether it is configured and turned on.
 						</p>
-					{:else}
-					<div class="row-actions">
-						{#if cur && kind.kind === 'linear'}
-							<label class="check">
-								<input type="checkbox" checked={cur.enabled} disabled={busy} onchange={(e) => toggle(kind, cur, e.currentTarget.checked)} />
-								<span>Enabled<span class="sr-only"> {kind.name}</span></span>
-							</label>
-							<button type="button" class="button danger" disabled={busy} onclick={() => ((confirmRemove = kind.kind), (actionError = notice = null))}>
-								Remove<span class="sr-only"> {kind.name}</span>
-							</button>
-						{:else if kind.kind === 'linear'}
-							<!-- Connect is shown above once the operator has configured the app -->
-						{:else if cur}
-							<label class="check">
-								<input type="checkbox" checked={cur.enabled} disabled={busy} onchange={(e) => toggle(kind, cur, e.currentTarget.checked)} />
-								<span>Enabled<span class="sr-only"> {kind.name}</span></span>
-							</label>
-							<button type="button" class="button" disabled={busy} onclick={() => open(kind)}>Edit<span class="sr-only"> {kind.name}</span></button>
-							<button type="button" class="button danger" disabled={busy} onclick={() => ((confirmRemove = kind.kind), (actionError = notice = null))}>
-								Remove<span class="sr-only"> {kind.name}</span>
-							</button>
-						{:else}
-							<button type="button" class="button primary" disabled={busy} onclick={() => open(kind)}>Add<span class="sr-only"> {kind.name}</span></button>
-						{/if}
-					</div>
 					{/if}
 
 					{#if editing === kind.kind}
@@ -343,18 +505,54 @@
 							<label class="check"><input type="checkbox" bind:checked={enabled} /> <span>Agents and projects may use this integration</span></label>
 						</SchemaForm>
 					{/if}
-				</li>
-			{/each}
-			{#each orphans as o (o.kind)}
-				<li class="row" data-kind={o.kind}>
-					<div class="row-head"><strong class="name">{o.kind}</strong><span class="chip chip-off">Not available on this server</span></div>
-					<p class="meta">This integration is installed but this server no longer includes it. It can only be removed.</p>
-					<div class="row-actions">
-						<button type="button" class="button danger" disabled={busy} onclick={() => (confirmRemove = o.kind)}>Remove<span class="sr-only"> {o.kind}</span></button>
 					</div>
-				</li>
-			{/each}
-		</ul>
+				{/if}
+			{/snippet}
+			{#snippet actions(e)}
+				{#if e.orphan}
+					{@const o = e.orphan}
+					<SettingsAction variant="danger" glyph="remove" label="Remove" ariaLabel="Remove {o.kind}" disabled={busy} onclick={() => (confirmRemove = o.kind)} />
+				{:else if e.kind && !e.kind.managed_elsewhere}
+					{@const kind = e.kind}
+					{@const cur = byKind.get(kind.kind)}
+					{#if cur && kind.kind === 'linear'}
+						<label class="check">
+							<input type="checkbox" checked={cur.enabled} disabled={busy} onchange={(ev) => toggle(kind, cur, ev.currentTarget.checked)} />
+							<span>Enabled<span class="sr-only"> {kind.name}</span></span>
+						</label>
+						<SettingsAction variant="danger" glyph="remove" label="Remove" ariaLabel="Remove {kind.name}" disabled={busy} onclick={() => ((confirmRemove = kind.kind), (actionError = notice = null))} />
+					{:else if kind.kind === 'linear'}
+						<!-- Connect is shown in the row once the operator has configured the app -->
+					{:else if cur}
+						<label class="check">
+							<input type="checkbox" checked={cur.enabled} disabled={busy} onchange={(ev) => toggle(kind, cur, ev.currentTarget.checked)} />
+							<span>Enabled<span class="sr-only"> {kind.name}</span></span>
+						</label>
+						<SettingsAction glyph="edit" label="Edit" ariaLabel="Edit {kind.name}" disabled={busy} onclick={() => open(kind)} />
+						<SettingsAction variant="danger" glyph="remove" label="Remove" ariaLabel="Remove {kind.name}" disabled={busy} onclick={() => ((confirmRemove = kind.kind), (actionError = notice = null))} />
+					{:else}
+						<SettingsAction variant="primary" glyph="add" label="Add" ariaLabel="Add {kind.name}" disabled={busy} onclick={() => open(kind)} />
+					{/if}
+				{/if}
+			{/snippet}
+		</SettingsTable>
+	{/if}
+
+	{#if confirmInstallation}
+		{@const inst = confirmInstallation}
+		<ConfirmDialog
+			title="Remove the GitHub installation on {inst.account_login}?"
+			confirmLabel="Remove"
+			busyLabel="Removing…"
+			{busy}
+			oncancel={() => (confirmInstallation = null)}
+			onconfirm={() => removeInstallation(inst)}
+		>
+			<p>
+				{orgName} stops using this installation. It stays installed on GitHub and in any other organization that uses it. It
+				cannot be removed while a project links a repository through it.
+			</p>
+		</ConfirmDialog>
 	{/if}
 
 	{#if confirmRemove}
@@ -378,19 +576,13 @@
 <style>
 	.integrations {
 		display: grid;
-		gap: var(--space-s, 0.5rem);
+		gap: var(--space-s);
 		min-width: 0;
 	}
 
-	.lede,
-	.empty {
+	.lede {
 		margin: 0;
 		color: var(--ink-dim);
-	}
-
-	.error {
-		margin: 0;
-		color: var(--tone-red);
 	}
 
 	.notice {
@@ -398,35 +590,65 @@
 		color: var(--tone-green, inherit);
 	}
 
-	.list,
+	/* The row's text and its kind-specific panels take the row's full width. */
+	.int {
+		display: grid;
+		gap: var(--space-xs);
+		flex: 1 1 100%;
+		min-width: 0;
+	}
+
 	.fields {
 		list-style: none;
 		margin: 0;
 		padding: 0;
 		display: grid;
-		gap: var(--space-s, 0.5rem);
-	}
-
-	.fields {
 		gap: 0;
 	}
 
-	.row {
-		display: grid;
-		gap: var(--space-xs, 0.25rem);
-		min-width: 0;
-		padding: var(--space-s, 0.5rem);
-		border: var(--edge-width) solid var(--border);
-		box-shadow: var(--shadow-card);
-		border-radius: var(--radius-xs);
+	.github-add {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--space-s);
 	}
 
-	.row-head,
-	.row-actions {
+	.link-choose {
+		display: grid;
+		gap: var(--space-s);
+	}
+
+	.link-choose fieldset {
+		display: grid;
+		gap: var(--space-xs);
+		margin: 0;
+		padding: var(--space-s);
+		border: 1px solid var(--border);
+		border-radius: var(--radius-s);
+		min-width: 0;
+	}
+
+	.installations {
+		list-style: none;
+		margin: 0;
+		padding: 0;
+		display: grid;
+		gap: var(--space-xs);
+	}
+
+	.installations li {
 		display: flex;
 		align-items: center;
 		flex-wrap: wrap;
-		gap: var(--space-s, 0.5rem);
+		gap: var(--space-s);
+		min-width: 0;
+		overflow-wrap: anywhere;
+	}
+
+	.row-head {
+		display: flex;
+		align-items: center;
+		flex-wrap: wrap;
+		gap: var(--space-s);
 		min-width: 0;
 	}
 
@@ -442,7 +664,7 @@
 		padding: 0.1rem 0.5rem;
 		border: 1px solid currentColor;
 		border-radius: 999px;
-		font-size: 0.85rem;
+		font-size: var(--text-s);
 		white-space: nowrap;
 	}
 
@@ -454,21 +676,15 @@
 	.meta {
 		margin: 0;
 		color: var(--ink-dim);
-		font-size: 0.85rem;
+		font-size: var(--text-s);
 		overflow-wrap: anywhere;
 	}
 
 	.check {
 		display: flex;
 		align-items: center;
-		gap: var(--space-s, 0.5rem);
-		min-height: 44px;
-	}
-
-	.check input {
-		width: 1.25rem;
-		height: 1.25rem;
-		flex: none;
+		gap: var(--space-s);
+		min-height: var(--control-h);
 	}
 
 	.integrations :global(.button) {

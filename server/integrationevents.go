@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -26,17 +27,24 @@ import (
 //  2. the kind's EventReceiver.Verify checks the signature, with no
 //     organization looked up yet (an install-level secret, held by the
 //     receiver);
-//  3. only a verified event is routed to an organization, by the installation
-//     or team id (Linear: workspace id) it carries, through the unique indexes of migration 000086;
-//  4. the delivery id is recorded; a replay is a 200 and no work.
+//  3. only a verified event is routed, by the installation or team id
+//     (Linear: workspace id) it carries: a Slack team or Linear workspace
+//     belongs to at most one organization (the unique indexes of migrations
+//     000086 and 000139), and a GitHub installation to every organization
+//     holding it (organization_github_installations, migration 000141);
+//  4. for each organization the delivery is claimed, handled and marked done
+//     (IMM-3416): a replay for an organization already done is skipped, and a
+//     failure in any organization is a 500, so GitHub's redelivery reaches only
+//     the organizations that did not finish.
 //
 // A bad or missing signature, a signature that fails for any reason, and a
 // verified event for an installation nobody has bound all answer the same 401
 // with the same body, so the route is not an oracle for which installations
 // exist.
 const (
-	// IntegrationEventsPath is the route, relative to the API prefix.
-	IntegrationEventsPath = "/integrations/{kind}/events"
+	// IntegrationEventsPath is the full route, API prefix included, like every
+	// other path constant.
+	IntegrationEventsPath = APIPrefix + "/integrations/{kind}/events"
 	// IntegrationEventMaxBytes is the body bound (ADR 0004 section 4.1).
 	IntegrationEventMaxBytes = 1 << 20
 	// IntegrationEventRetention is how long a delivery id is remembered.
@@ -53,7 +61,8 @@ const (
 // IntegrationEventStore is what the route reads and writes (*sqlc.Queries in
 // production).
 type IntegrationEventStore interface {
-	GetGitHubIntegrationByInstallation(ctx context.Context, installationID string) (sqlc.GetGitHubIntegrationByInstallationRow, error)
+	ListGitHubIntegrationsByInstallation(ctx context.Context, installationID int64) ([]sqlc.ListGitHubIntegrationsByInstallationRow, error)
+	ListGitHubInstallationHolders(ctx context.Context, installationID int64) ([]sqlc.ListGitHubInstallationHoldersRow, error)
 	GetSlackIntegrationByTeam(ctx context.Context, teamID string) (sqlc.GetSlackIntegrationByTeamRow, error)
 	GetLinearIntegrationByWorkspace(ctx context.Context, workspaceID string) (sqlc.GetLinearIntegrationByWorkspaceRow, error)
 	ClaimIntegrationEvent(ctx context.Context, arg sqlc.ClaimIntegrationEventParams) (int64, error)
@@ -82,7 +91,7 @@ func NewIntegrationEventsAPI(reg *integrations.Registry, store IntegrationEventS
 	return &IntegrationEventsAPI{reg: reg, store: store, host: host, log: log}
 }
 
-// Handler serves POST /integrations/{kind}/events.
+// Handler serves POST /api/v1/integrations/{kind}/events.
 func (a *IntegrationEventsAPI) Handler() http.Handler {
 	return http.HandlerFunc(a.serve)
 }
@@ -125,7 +134,7 @@ func (a *IntegrationEventsAPI) serve(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		return
 	}
-	org, ok := a.route(ctx, kind, ev.ExternalID)
+	orgs, ok := a.route(ctx, kind, ev.Type, ev.ExternalID)
 	if !ok {
 		// Same answer as a bad signature: an unbound installation is not
 		// told apart from a forged delivery.
@@ -137,6 +146,27 @@ func (a *IntegrationEventsAPI) serve(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, http.StatusBadRequest, "the delivery has no usable id")
 		return
 	}
+	// Each organization is claimed, handled and completed on its own (claims
+	// are keyed by organization). One that fails does not stop the others;
+	// the answer is then a 500, and the provider's redelivery skips the
+	// organizations already done.
+	status, problem := http.StatusOK, ""
+	for _, org := range orgs {
+		if st, msg := a.deliver(ctx, recv, kind, org, ev); st != http.StatusOK && status == http.StatusOK {
+			status, problem = st, msg
+		}
+	}
+	if status != http.StatusOK {
+		writeProblem(w, status, problem)
+		return
+	}
+	w.WriteHeader(http.StatusOK)
+}
+
+// deliver claims the delivery for one organization, runs the handler and
+// marks it done. It answers 200 for a delivery handled now or before, and the
+// status and problem to answer otherwise.
+func (a *IntegrationEventsAPI) deliver(ctx context.Context, recv integrations.EventReceiver, kind string, org pgtype.UUID, ev integrations.Event) (int, string) {
 	orgID := uuidString(org)
 	claim := sqlc.ClaimIntegrationEventParams{Kind: kind, OrganizationID: org, DeliveryKey: ev.ReplayKey}
 	n, err := a.store.ClaimIntegrationEvent(ctx, claim)
@@ -149,13 +179,12 @@ func (a *IntegrationEventsAPI) serve(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	if err != nil {
-		a.log.Warn("integrations: record delivery failed", zap.String("scope", logging.ScopeAPI), zap.String("kind", kind), zap.Error(err))
-		writeProblem(w, http.StatusInternalServerError, "the delivery could not be recorded")
-		return
+		a.log.Warn("integrations: record delivery failed", zap.String("scope", logging.ScopeAPI), zap.String("kind", kind),
+			zap.String("organization", orgID), zap.Error(err))
+		return http.StatusInternalServerError, "the delivery could not be recorded"
 	}
 	if n == 0 {
-		w.WriteHeader(http.StatusOK)
-		return
+		return http.StatusOK, ""
 	}
 	ev.Kind, ev.Org = kind, orgID
 	var h integrations.Host
@@ -167,16 +196,16 @@ func (a *IntegrationEventsAPI) serve(w http.ResponseWriter, r *http.Request) {
 		if ferr := a.store.ForgetIntegrationEvent(context.WithoutCancel(ctx), sqlc.ForgetIntegrationEventParams(claim)); ferr != nil {
 			a.log.Warn("integrations: forget delivery failed", zap.String("scope", logging.ScopeAPI), zap.String("kind", kind), zap.Error(ferr))
 		}
-		a.log.Warn("integrations: inbound event failed", zap.String("scope", logging.ScopeAPI), zap.String("kind", kind), zap.Error(err))
-		writeProblem(w, http.StatusInternalServerError, "the event could not be handled")
-		return
+		a.log.Warn("integrations: inbound event failed", zap.String("scope", logging.ScopeAPI), zap.String("kind", kind),
+			zap.String("organization", orgID), zap.Error(err))
+		return http.StatusInternalServerError, "the event could not be handled"
 	}
 	if err := a.store.CompleteIntegrationEvent(context.WithoutCancel(ctx), sqlc.CompleteIntegrationEventParams(claim)); err != nil {
 		// Handled, but not marked: a redelivery after the stale window runs
 		// Handle again, which is why Handle must be idempotent.
 		a.log.Warn("integrations: mark delivery done failed", zap.String("scope", logging.ScopeAPI), zap.String("kind", kind), zap.Error(err))
 	}
-	w.WriteHeader(http.StatusOK)
+	return http.StatusOK, ""
 }
 
 // receiver is the EventReceiver registered for kind, or nil.
@@ -189,38 +218,66 @@ func (a *IntegrationEventsAPI) receiver(kind string) integrations.EventReceiver 
 	return recv
 }
 
-// route finds the organization bound to the verified external id.
-func (a *IntegrationEventsAPI) route(ctx context.Context, kind, externalID string) (pgtype.UUID, bool) {
+// githubInstallationEvent is GitHub's event type for an installation being
+// deleted, suspended or unsuspended.
+const githubInstallationEvent = "installation"
+
+// route finds the organizations bound to the verified external id: at most
+// one for Slack and Linear, every organization holding the installation for
+// GitHub. A GitHub `installation` event reaches every holder, enabled or not,
+// so a turned-off organization's binding is removed or flagged too; every
+// other event reaches only the holders with GitHub enabled. ok is false when
+// there is none.
+func (a *IntegrationEventsAPI) route(ctx context.Context, kind, eventType, externalID string) ([]pgtype.UUID, bool) {
 	if externalID == "" {
-		return pgtype.UUID{}, false
+		return nil, false
 	}
 	var org pgtype.UUID
 	switch kind {
 	case integrations.KindGitHub:
-		row, err := a.store.GetGitHubIntegrationByInstallation(ctx, externalID)
-		if err != nil {
-			a.logLookup(kind, err)
-			return pgtype.UUID{}, false
+		id, err := strconv.ParseInt(externalID, 10, 64)
+		if err != nil || id < 1 {
+			return nil, false
 		}
-		org = row.OrganizationID
+		var orgs []pgtype.UUID
+		if eventType == githubInstallationEvent {
+			rows, err := a.store.ListGitHubInstallationHolders(ctx, id)
+			if err != nil {
+				a.logLookup(kind, err)
+				return nil, false
+			}
+			for _, r := range rows {
+				orgs = append(orgs, r.OrganizationID)
+			}
+		} else {
+			rows, err := a.store.ListGitHubIntegrationsByInstallation(ctx, id)
+			if err != nil {
+				a.logLookup(kind, err)
+				return nil, false
+			}
+			for _, r := range rows {
+				orgs = append(orgs, r.OrganizationID)
+			}
+		}
+		return orgs, len(orgs) > 0
 	case integrations.KindSlack:
 		row, err := a.store.GetSlackIntegrationByTeam(ctx, externalID)
 		if err != nil {
 			a.logLookup(kind, err)
-			return pgtype.UUID{}, false
+			return nil, false
 		}
 		org = row.OrganizationID
 	case integrations.KindLinear:
 		row, err := a.store.GetLinearIntegrationByWorkspace(ctx, externalID)
 		if err != nil {
 			a.logLookup(kind, err)
-			return pgtype.UUID{}, false
+			return nil, false
 		}
 		org = row.OrganizationID
 	default:
-		return pgtype.UUID{}, false
+		return nil, false
 	}
-	return org, true
+	return []pgtype.UUID{org}, true
 }
 
 func (a *IntegrationEventsAPI) logLookup(kind string, err error) {

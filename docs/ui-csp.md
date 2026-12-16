@@ -39,6 +39,16 @@ The user's palette (`ui/src/lib/palette.ts`, `docs/theme.md`) names Google Fonts
 
 `/docs/` (IMM-2806) is static pages with no script, so it gets a stricter policy from `deploy/ui-docs-headers.conf`, not the one above. See `docs/public-docs.md`.
 
+## The terminal lab has its own policy (IMM-3398)
+
+`/lab/terminals`, the hidden global-Admin page comparing web terminal libraries (`docs/design/web-terminals.md`), gets
+`deploy/ui-lab-headers.conf`: this policy with `'wasm-unsafe-eval'` added to `script-src` and nothing else, because
+ghostty-web and wterm compile WebAssembly. `'wasm-unsafe-eval'` allows WebAssembly compilation only, not `eval()` or
+`new Function()`. nginx sends it from one exact-match location, `location = /lab/terminals`; the image build fills its
+script hashes like this file's. A document keeps the policy it was loaded with, so the page turns every in-app
+navigation away into a full load, and the rest of the app always runs under the policy above. `TestUILabCSP` pins all
+of this.
+
 ## The file view is not covered by this policy
 
 Project files are shown at `/view/{token}/...`, which the ingress sends to the API, not to this nginx (IMM-2685). Those responses carry their own policy, and the UI frames them in an iframe: this policy has no `frame-src`, so framing falls back to `default-src 'self'`, which allows the same-host `/view/` URL. Do not add `allow-same-origin` to that sandbox, in the header or in the iframe's attribute (`FRAME_SANDBOX` in `ui/src/lib/files.ts`).
@@ -58,6 +68,6 @@ A new inline script, an external image or a cross-origin API call fails the brow
 
 ## Tests
 
-- `ui_csp_test.go`: `TestUICSP` pins every directive exactly and the two other headers; `TestUINginxIncludesTheSecurityHeadersInEveryLocation` pins the include in each location; `TestUIDockerfileFillsTheScriptHash` pins the image step.
+- `ui_csp_test.go`: `TestUICSP` pins every directive exactly and the two other headers; `TestUILabCSP` pins the terminal lab's policy and its one location; `TestUINginxIncludesTheSecurityHeadersInEveryLocation` pins the include in each location; `TestUIDockerfileFillsTheScriptHash` pins the image step.
 - `server/projectfiles_view_headers_test.go`: the `/view/` headers above, as literal text, on every kind of answer the route gives.
 - `ui/src/lib/cspHashes.test.ts`: the hash script hashes exact bytes, skips `src` scripts, de-duplicates, and finds exactly two inline scripts (the bootstrap and the theme script) in `build/` when it exists.

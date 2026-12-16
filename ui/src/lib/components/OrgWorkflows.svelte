@@ -1,4 +1,8 @@
 <script lang="ts">
+	import SettingsTable from '$lib/components/settings/SettingsTable.svelte';
+	import SettingsForm from '$lib/components/settings/SettingsForm.svelte';
+	import SettingsField from '$lib/components/settings/SettingsField.svelte';
+	import SettingsAction from '$lib/components/settings/SettingsAction.svelte';
 	import { onMount, tick } from 'svelte';
 	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
 	import { workflowsRegistry, workflowErrorText, WORKFLOW_YAML_MAX_BYTES, type Workflow } from '$lib/api/workflows';
@@ -52,7 +56,7 @@
 	let name = $state('');
 	let description = $state('');
 	let formError: string | null = $state(null);
-	let formEl: HTMLFormElement | undefined = $state();
+	let formEl: HTMLDivElement | undefined = $state();
 
 	async function load() {
 		loading = true;
@@ -184,40 +188,25 @@
 		projects run them. Open a workflow to build its steps.
 	</p>
 
-	{#if actionError}
-		<p class="error" role="alert">{actionError}</p>
-	{/if}
 	{#if notice}
 		<p class="notice" role="status">{notice}</p>
 	{/if}
 
 	{#if loading}
 		<p role="status">Loading workflows…</p>
-	{:else if listError}
-		<p class="error" role="alert">{listError}</p>
-	{:else if workflows.length === 0}
-		<p class="empty">No workflows yet.</p>
 	{:else}
-		<ul class="list" aria-label="Workflows">
-			{#each workflows as w (w.id)}
-				<li class="row">
-					<div class="row-head">
-						<a class="name" href={hrefFor(w.id)}>{w.name}</a>
-					</div>
-					{#if w.description}<p class="description">{w.description}</p>{/if}
-					{#if canManage}
-						<div class="row-actions">
-							<button type="button" class="button" disabled={busy} onclick={() => open(w)}>
-								Edit<span class="sr-only"> {w.name}</span>
-							</button>
-							<button type="button" class="button danger" disabled={busy} onclick={() => ((confirm = w), clearMessages())}>
-								Delete<span class="sr-only"> {w.name}</span>
-							</button>
-						</div>
-					{/if}
-				</li>
-			{/each}
-		</ul>
+		<SettingsTable label="Workflows" items={workflows} key={(w) => w.id} empty="No workflows yet." error={listError} {actionError}>
+			{#snippet row(w)}
+				<a class="name" href={hrefFor(w.id)}>{w.name}</a>
+				{#if w.description}<span class="meta">{w.description}</span>{/if}
+			{/snippet}
+			{#snippet actions(w)}
+				{#if canManage}
+					<SettingsAction glyph="edit" label="Edit" ariaLabel="Edit {w.name}" disabled={busy} onclick={() => open(w)} />
+					<SettingsAction variant="danger" glyph="remove" label="Delete" ariaLabel="Delete {w.name}" disabled={busy} onclick={() => ((confirm = w), clearMessages())} />
+				{/if}
+			{/snippet}
+		</SettingsTable>
 	{/if}
 
 	{#if confirm}
@@ -237,10 +226,8 @@
 	{#if canManage}
 		{#if form === null}
 			<div class="form-actions">
-				<button type="button" class="button primary" disabled={busy || importing} onclick={() => open(null)}>Add a workflow</button>
-				<button type="button" class="button" disabled={busy || importing} onclick={() => fileEl?.click()}>
-					{importing ? 'Importing…' : 'Import a workflow'}
-				</button>
+				<SettingsAction variant="primary" glyph="add" label="Add a workflow" disabled={busy || importing} onclick={() => open(null)} />
+				<SettingsAction glyph="import" label={importing ? 'Importing…' : 'Import a workflow'} disabled={busy || importing} onclick={() => fileEl?.click()} />
 				<input
 					bind:this={fileEl}
 					type="file"
@@ -261,26 +248,30 @@
 				</ul>
 			{/if}
 		{:else}
-			<form class="set" bind:this={formEl} onsubmit={save} aria-label={form.id === null ? 'Add a workflow' : 'Edit a workflow'} novalidate>
+			<div class="set" bind:this={formEl}>
 				<h3>{form.id === null ? 'Add a workflow' : `Edit ${name}`}</h3>
-
-				<div class="field">
-					<label for="workflow-name">Name</label>
-					<input id="workflow-name" type="text" bind:value={name} disabled={busy} maxlength="100" autocomplete="off" aria-describedby="workflow-name-note" />
-					<p class="field-note" id="workflow-name-note">Up to 100 characters. Unique in the organization, ignoring case.</p>
-				</div>
-
-				<div class="field">
-					<label for="workflow-description">Description</label>
-					<textarea id="workflow-description" rows="3" bind:value={description} disabled={busy} maxlength="2000"></textarea>
-				</div>
-
-				{#if formError}<p class="field-error" role="alert">{formError}</p>{/if}
-				<div class="form-actions">
-					<button type="submit" class="button primary" disabled={busy}>{busy ? 'Saving…' : form.id === null ? 'Add workflow' : 'Save workflow'}</button>
-					<button type="button" class="button" disabled={busy} onclick={() => ((form = null), (formError = null))}>Cancel</button>
-				</div>
-			</form>
+				<SettingsForm
+					label={form.id === null ? 'Add a workflow' : 'Edit a workflow'}
+					onsubmit={save}
+					{busy}
+					submitLabel={form.id === null ? 'Add workflow' : 'Save workflow'}
+					submitGlyph={form.id === null ? 'add' : 'save'}
+					error={formError}
+					oncancel={() => ((form = null), (formError = null))}
+					novalidate
+				>
+					<SettingsField id="workflow-name" label="Name" help="Up to 100 characters. Unique in the organization, ignoring case.">
+						{#snippet children(described)}
+							<input id="workflow-name" type="text" bind:value={name} disabled={busy} maxlength="100" autocomplete="off" aria-describedby={described} />
+						{/snippet}
+					</SettingsField>
+					<SettingsField id="workflow-description" label="Description">
+						{#snippet children(described)}
+							<textarea id="workflow-description" rows="3" bind:value={description} disabled={busy} maxlength="2000" aria-describedby={described}></textarea>
+						{/snippet}
+					</SettingsField>
+				</SettingsForm>
+			</div>
 		{/if}
 	{/if}
 </section>
@@ -288,32 +279,26 @@
 <style>
 	.workflows {
 		display: grid;
-		gap: var(--space-s, 0.5rem);
-		margin-top: var(--space-l, 1.5rem);
+		gap: var(--space-s);
+		margin-top: var(--space-l);
 		min-width: 0;
 	}
 
-	.lede,
-	.empty {
+	.lede {
 		margin: 0;
 		color: var(--ink-dim);
 	}
 
-	.error,
-	.field-error {
+	.error {
 		margin: 0;
-		color: var(--tone-red);
-	}
-
-	.field-error {
-		font-size: 0.85rem;
+		color: var(--red);
 	}
 
 	.problems {
 		margin: 0;
 		padding-left: 1.25rem;
 		display: grid;
-		gap: var(--space-xs, 0.25rem);
+		gap: var(--space-xs);
 		overflow-wrap: anywhere;
 	}
 
@@ -321,63 +306,16 @@
 		margin: 0;
 	}
 
-	.list {
-		list-style: none;
-		margin: 0;
-		padding: 0;
-		display: grid;
-		gap: var(--space-s, 0.5rem);
-	}
-
-	.row {
-		display: grid;
-		gap: var(--space-xs, 0.25rem);
-		min-width: 0;
-		padding: var(--space-s, 0.5rem);
-		border: var(--edge-width) solid var(--border);
-		box-shadow: var(--shadow-card);
-		border-radius: var(--radius-xs);
-	}
-
-	.row-head {
-		display: flex;
-		align-items: center;
-		flex-wrap: wrap;
-		gap: var(--space-s, 0.5rem);
-		min-width: 0;
-	}
-
-	.row-actions,
 	.form-actions {
 		display: flex;
 		align-items: center;
-		gap: var(--space-s, 0.5rem);
+		gap: var(--space-s);
 		flex-wrap: wrap;
-	}
-
-	.name {
-		overflow-wrap: anywhere;
-		display: inline-flex;
-		align-items: center;
-		min-height: 44px;
-		font-weight: var(--font-semibold);
-	}
-
-	.description {
-		margin: 0;
-		overflow-wrap: anywhere;
-	}
-
-	.field-note {
-		margin: 0;
-		color: var(--ink-dim);
-		font-size: 0.85rem;
-		overflow-wrap: anywhere;
 	}
 
 	.set {
 		display: grid;
-		gap: var(--space-s, 0.5rem);
+		gap: var(--space-s);
 		min-width: 0;
 	}
 
@@ -385,45 +323,8 @@
 		margin: 0;
 	}
 
-	.field {
-		display: grid;
-		gap: var(--space-xs, 0.25rem);
-		min-width: 0;
-		margin: 0;
-		padding: 0;
-		border: 0;
-	}
-
-	.field label {
-		font-weight: var(--font-semibold);
-	}
-
-	.field input[type='text'],
-	.field textarea {
+	textarea {
 		font: inherit;
-		min-height: 44px;
-		max-width: 40rem;
-		width: 100%;
-		box-sizing: border-box;
-	}
-
-	.field textarea {
 		resize: vertical;
-	}
-
-	.workflows :global(.button) {
-		min-height: var(--control-h);
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-	}
-
-	.sr-only {
-		position: absolute;
-		width: 1px;
-		height: 1px;
-		overflow: hidden;
-		clip-path: inset(50%);
-		white-space: nowrap;
 	}
 </style>

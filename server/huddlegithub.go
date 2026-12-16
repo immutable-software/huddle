@@ -58,6 +58,7 @@ type huddleGitHubStore interface {
 	GetProject(ctx context.Context, id pgtype.UUID) (sqlc.Project, error)
 	GetOrganizationIntegration(ctx context.Context, arg sqlc.GetOrganizationIntegrationParams) (sqlc.OrganizationIntegration, error)
 	ListProjectGitHubRepositoryLinks(ctx context.Context, projectID pgtype.UUID) ([]sqlc.ListProjectGitHubRepositoryLinksRow, error)
+	githubInstallationLister
 }
 
 // HuddleGitHub is the built-in server.
@@ -81,16 +82,19 @@ func NewHuddleGitHub(store huddleGitHubStore, gh *github.GitHub, log *zap.Logger
 // WithHTTP sets the client used for GitHub, for a test server.
 func (h *HuddleGitHub) WithHTTP(hc *http.Client) *HuddleGitHub { h.hc = hc; return h }
 
-// huddleGitHubState is what a call stands on: the organization's installation
-// config and the project's linked repositories.
+// huddleGitHubState is what a call stands on: the organization's stored
+// GitHub config, its installations and the project's linked repositories.
 type huddleGitHubState struct {
 	cfg   map[string]any
+	ins   []sqlc.OrganizationGithubInstallation
 	links []sqlc.ListProjectGitHubRepositoryLinksRow
 }
 
 // state reads the state, or ok false (with no error) when the project has no
-// usable GitHub: no installation, turned off, suspended, App not configured,
-// or no linked repository.
+// usable GitHub: no installation, every one suspended, turned off, App not
+// configured, or no linked repository. A call then acts through its
+// repository's own installation (linkInstallation, IMM-3420), and one on a
+// suspended installation is refused by NewAgentClient.
 func (h *HuddleGitHub) state(ctx context.Context, project pgtype.UUID) (huddleGitHubState, bool, error) {
 	p, err := h.store.GetProject(ctx, project)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -111,10 +115,15 @@ func (h *HuddleGitHub) state(ctx context.Context, project pgtype.UUID) (huddleGi
 	if len(row.Config) > 0 && json.Unmarshal(row.Config, &cfg) != nil {
 		return huddleGitHubState{}, false, errors.New("the stored GitHub config is unreadable")
 	}
-	if _, ok := github.InstallationID(cfg); !ok {
-		return huddleGitHubState{}, false, nil
+	ins, err := h.store.ListOrganizationGitHubInstallations(ctx, p.OrganizationID)
+	if err != nil {
+		return huddleGitHubState{}, false, err
 	}
-	if s, _ := cfg["suspended"].(bool); s {
+	usable := false
+	for _, in := range ins {
+		usable = usable || !in.Suspended
+	}
+	if !usable {
 		return huddleGitHubState{}, false, nil
 	}
 	if _, ok := h.gh.App(); !ok {
@@ -124,7 +133,7 @@ func (h *HuddleGitHub) state(ctx context.Context, project pgtype.UUID) (huddleGi
 	if err != nil {
 		return huddleGitHubState{}, false, err
 	}
-	return huddleGitHubState{cfg: cfg, links: links}, len(links) > 0, nil
+	return huddleGitHubState{cfg: cfg, ins: ins, links: links}, len(links) > 0, nil
 }
 
 // Enabled reports whether the project has the server on.
@@ -160,20 +169,21 @@ func huddleGitHubRefusal(text string) BuiltinMCPResult {
 }
 
 // linkedRepo finds the link for repo (lowercased owner/name) among the
-// project's links. A link with no stored repository id is not honoured: a
-// call confirms the id, so it could never pass.
-func linkedRepo(links []sqlc.ListProjectGitHubRepositoryLinksRow, repo string) (github.RepoRef, bool) {
+// project's links, and the installation the link was made through (invalid
+// when it stored none). A link with no stored repository id is not honoured:
+// a call confirms the id, so it could never pass.
+func linkedRepo(links []sqlc.ListProjectGitHubRepositoryLinksRow, repo string) (github.RepoRef, pgtype.UUID, bool) {
 	for _, l := range links {
 		if l.ResourceID != repo {
 			continue
 		}
 		id, err := strconv.ParseInt(l.ResourceExternalID, 10, 64)
 		if err != nil || id < 1 {
-			return github.RepoRef{}, false
+			return github.RepoRef{}, pgtype.UUID{}, false
 		}
-		return github.RepoRef{FullName: l.ResourceID, ID: id}, true
+		return github.RepoRef{FullName: l.ResourceID, ID: id}, l.GithubInstallation, true
 	}
-	return github.RepoRef{}, false
+	return github.RepoRef{}, pgtype.UUID{}, false
 }
 
 // Call runs one tool.
@@ -201,11 +211,16 @@ func (h *HuddleGitHub) Call(ctx context.Context, c BuiltinMCPCall) BuiltinMCPRes
 	// The repository is matched against the project's own links, read just
 	// now. Its name is the only thing taken from the input.
 	name := github.ParseRepoArg([]byte(c.Args))
-	ref, found := linkedRepo(st.links, name)
+	ref, linked, found := linkedRepo(st.links, name)
 	if name == "" || !found {
 		return huddleGitHubRefusal(huddleGitHubNotLinked)
 	}
-	client, err := h.gh.NewAgentClient(h.hc, st.cfg)
+	// The token is minted on the installation the link was made through.
+	in, ok := linkInstallation(st.ins, linked, ref.FullName)
+	if !ok {
+		return huddleGitHubRefusal("GitHub is not installed for this repository's account")
+	}
+	client, err := h.gh.NewAgentClient(h.hc, installationConfig(st.cfg, in))
 	if err != nil {
 		return huddleGitHubRefusal(github.ToolText(err))
 	}

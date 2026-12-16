@@ -1,4 +1,6 @@
 <script lang="ts">
+	import SettingsTable from '$lib/components/settings/SettingsTable.svelte';
+	import SettingsAction from '$lib/components/settings/SettingsAction.svelte';
 	import {
 		integrationErrorText,
 		linkLinearProjects,
@@ -10,9 +12,6 @@
 		type LinearTeam
 	} from '$lib/api/integrations';
 	import { onMount } from 'svelte';
-	import SettingsTable from '$lib/components/settings/SettingsTable.svelte';
-	import SettingsForm from '$lib/components/settings/SettingsForm.svelte';
-	import SettingsAction from '$lib/components/settings/SettingsAction.svelte';
 
 	/**
 	 * The organization's projects and their Linear team links (IMM-3383, epic IMM-3381): one picker per project the caller can
@@ -31,8 +30,7 @@
 	let picks = $state<Record<string, string>>({});
 	let allTeam = $state('');
 	let saving = $state(false);
-	let saveError: string | null = $state(null);
-	let unlinkError: string | null = $state(null);
+	let actionError: string | null = $state(null);
 	let results = $state<LinearBulkLinkResult[] | null>(null);
 
 	const linkable = $derived(projects.filter((p) => p.can_link));
@@ -77,8 +75,7 @@
 
 	async function save() {
 		saving = true;
-		saveError = null;
-		unlinkError = null;
+		actionError = null;
 		results = null;
 		try {
 			const body: Record<string, string[]> = {};
@@ -88,7 +85,7 @@
 			projects = await listLinearProjects(undefined, orgID);
 			picks = suggestions(projects);
 		} catch (e) {
-			saveError = integrationErrorText(e);
+			actionError = integrationErrorText(e);
 		} finally {
 			saving = false;
 		}
@@ -96,12 +93,12 @@
 
 	async function unlink(p: LinearOrgProject, linkID: string) {
 		saving = true;
-		unlinkError = null;
+		actionError = null;
 		try {
 			await unlinkIntegrationResource(undefined, p.project_id, linkID);
 			projects = projects.map((x) => (x.project_id === p.project_id ? { ...x, links: (x.links ?? []).filter((l) => l.link_id !== linkID) } : x));
 		} catch (e) {
-			unlinkError = integrationErrorText(e, 'remove');
+			actionError = integrationErrorText(e, 'remove');
 		} finally {
 			saving = false;
 		}
@@ -134,30 +131,20 @@
 			</select>
 			<SettingsAction glyph="add" label="Link all projects to {allTeam ? teamLabel(allTeam) : 'team'}" disabled={busy || saving || !allTeam} onclick={linkAll} />
 		</div>
-		<SettingsForm
-			label="Team links"
-			onsubmit={save}
-			busy={saving}
-			busyLabel="Saving…"
-			submitLabel="Save team links"
-			submitDisabled={busy || changed.length === 0}
-			error={saveError}
-		>
-			<SettingsTable label="Projects" items={projects} key={(p) => p.project_id} actionError={unlinkError} empty="No projects.">
-				{#snippet row(p)}
-					<strong class="name" data-project={p.project_id}>{p.name}</strong>
+		<SettingsTable label="Projects" items={projects} key={(p) => p.project_id} empty="No projects." {actionError}>
+			{#snippet row(p)}
+				<div class="prow" data-project={p.project_id}>
+					<strong class="pname">{p.name}</strong>
 					<ul class="links" aria-label="{p.name} links">
 						{#each p.links ?? [] as l (l.link_id)}
 							<li class="link">
 								<span class="chip" data-testid="link-chip">{l.label || l.key}</span>
 								{#if p.can_link}
-									<SettingsAction glyph="remove" label="Remove" variant="danger" ariaLabel="Remove {l.label || l.key} from {p.name}" disabled={busy || saving} onclick={() => unlink(p, l.link_id)} />
+									<SettingsAction variant="danger" glyph="remove" label="" ariaLabel="Remove {l.label || l.key} from {p.name}" disabled={busy || saving} onclick={() => unlink(p, l.link_id)} />
 								{/if}
 							</li>
 						{/each}
 					</ul>
-				{/snippet}
-				{#snippet actions(p)}
 					{#if p.can_link}
 						<select aria-label="Team for {p.name}" onchange={(e) => ((picks[p.project_id] = e.currentTarget.value), (results = null))}>
 							<option value="" selected={!picks[p.project_id]}>{(p.links ?? []).length > 0 ? 'Add a team' : 'No team'}</option>
@@ -168,9 +155,9 @@
 					{:else}
 						<span class="meta" data-testid="read-only">Read-only: you cannot manage integrations in this project.</span>
 					{/if}
-				{/snippet}
-			</SettingsTable>
-		</SettingsForm>
+				</div>
+			{/snippet}
+		</SettingsTable>
 		{#if results}
 			<ul class="results" aria-label="Save results">
 				{#each results as r (r.project_id)}
@@ -178,23 +165,26 @@
 				{/each}
 			</ul>
 		{/if}
+		<div class="actions">
+			<SettingsAction variant="primary" glyph="save" label={saving ? 'Saving…' : 'Save team links'} disabled={busy || saving || changed.length === 0} onclick={save} />
+		</div>
 	{/if}
 </div>
 
 <style>
-	.plinks {
-		display: grid;
-		gap: var(--space-xs);
-		justify-items: start;
-		min-width: 0;
-	}
+	.plinks,
 	.all,
+	.actions,
 	.links,
 	.link {
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
 		gap: var(--space-xs);
+	}
+	.plinks {
+		display: grid;
+		justify-items: start;
 	}
 	.title {
 		margin: 0;
@@ -210,6 +200,17 @@
 		display: grid;
 		gap: var(--space-xs);
 		width: 100%;
+	}
+	.prow {
+		flex: 1 1 100%;
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: var(--space-s);
+		min-width: 0;
+	}
+	.pname {
+		overflow-wrap: anywhere;
 	}
 	.chip {
 		display: inline-flex;
@@ -229,9 +230,5 @@
 	}
 	select {
 		min-height: var(--control-h);
-	}
-	.plinks :global(.settings-form) {
-		max-width: none;
-		width: 100%;
 	}
 </style>

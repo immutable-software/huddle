@@ -24,13 +24,13 @@ func TestRepoClonesFoldersAreStableAndUnique(t *testing.T) {
 	t.Parallel()
 	got := repoClones([]string{"acme/api", "Other/API", "acme/web", "evil/.git", "acme/a b", "other/web", "x/web"})
 	want := []RepoClone{
-		{"acme/api", "/repos/api"},
-		{"Other/API", "/repos/other-api"},
-		{"acme/web", "/repos/web"},
-		{"evil/.git", "/repos/evil-.git"},
-		{"acme/a b", "/repos/acme-a b"},
-		{"other/web", "/repos/other-web"},
-		{"x/web", "/repos/x-web"},
+		{"acme/api", "/repos/api", ""},
+		{"Other/API", "/repos/other-api", ""},
+		{"acme/web", "/repos/web", ""},
+		{"evil/.git", "/repos/evil-.git", ""},
+		{"acme/a b", "/repos/acme-a b", ""},
+		{"other/web", "/repos/other-web", ""},
+		{"x/web", "/repos/x-web", ""},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("repoClones =\n %+v\nwant\n %+v", got, want)
@@ -51,7 +51,7 @@ func TestRepoClonesFoldersAreStableAndUnique(t *testing.T) {
 }
 
 // Create and resume both carry the same clone list and the install setting's
-// workspace, and the clone list names no credential.
+// workspace, and the clone list names each credential by its env name, never its value.
 // Kills: dropping the spec field (RepoWorkspace nil), dropping the env, and
 // the token appearing in the clone list.
 func TestLaunchCarriesTheRepoWorkspaceAndCloneList(t *testing.T) {
@@ -70,7 +70,7 @@ func TestLaunchCarriesTheRepoWorkspaceAndCloneList(t *testing.T) {
 	if len(s) != 2 {
 		t.Fatalf("launched %d harnesses, want 2", len(s))
 	}
-	want := `[{"repository":"acme/api","path":"/repos/api"},{"repository":"acme/web","path":"/repos/web"}]`
+	want := `[{"repository":"acme/api","path":"/repos/api","credential":"HUDDLE_GITHUB_TOKEN_1"},{"repository":"acme/web","path":"/repos/web","credential":"HUDDLE_GITHUB_TOKEN_1"}]`
 	for i, sp := range s {
 		if got := sp.spec.Env[RepoClonesEnv]; got != want {
 			t.Errorf("launch %d clone list = %s, want %s", i, got, want)

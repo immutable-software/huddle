@@ -171,6 +171,18 @@ filesBroker:
   external:
     url: ""
 
+# ---- session shell (IMM-3396, docs/design/session-shell.md) ----
+# The API starts one shell pod per person per session (the pod manager is
+# IMM-3405). Needs the same flag on the huddle-platform chart first (it renders
+# the admission policy, the NetworkPolicy shape, the apiserver selector and
+# the quota). Needs api.replicas 1: the chart refuses to render with more,
+# because the idle times and caps live in one API process.
+sessionShell:
+  enabled: false
+  # At most this many live shells (HUDDLE_SHELL_MAX). Set it equal to the
+  # huddle-platform chart's sessionShell.maxShells, which sizes the quota.
+  maxShells: 4
+
 # ---- provider egress proxy (IMM-3317, rendered into the release namespace) ----
 # Stateless: it verifies a signed token from the API and holds no database or
 # Kubernetes access. Nothing sends traffic through it until IMM-3318, so it is

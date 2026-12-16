@@ -17,6 +17,10 @@
 		type PatchProviderInput,
 		type Provider
 	} from '$lib/api';
+	import SettingsTable from './settings/SettingsTable.svelte';
+	import SettingsForm from './settings/SettingsForm.svelte';
+	import SettingsField from './settings/SettingsField.svelte';
+	import SettingsAction from './settings/SettingsAction.svelte';
 	import ProviderForm from '$lib/components/ProviderForm.svelte';
 
 	/**
@@ -35,6 +39,8 @@
 	let listError = $state<string | null>(null);
 	let defaultError = $state<string | null>(null);
 	let actionError = $state<string | null>(null);
+	/** A refused default save: shown in the default's form, not above the providers. */
+	let saveDefaultError = $state<string | null>(null);
 	let notice = $state<string | null>(null);
 	let busy = $state(false);
 
@@ -137,6 +143,7 @@
 		if (!pickValid || busy) return;
 		busy = true;
 		actionError = null;
+		saveDefaultError = null;
 		notice = null;
 		try {
 			current = await setInstallDefault(undefined, {
@@ -146,7 +153,7 @@
 			syncPicker();
 			notice = current.provider_id ? `The install default is now ${nameOf(current.provider_id)} with ${current.model}.` : 'The install default is cleared.';
 		} catch (err) {
-			await fail(err, 'The default was not saved.');
+			saveDefaultError = reason(err, 'The default was not saved.');
 		} finally {
 			busy = false;
 		}
@@ -246,7 +253,7 @@
 		<p role="status">Loading install providers…</p>
 	{:else}
 		{#if notice}<p role="status" class="notice">{notice}</p>{/if}
-		{#if actionError}<p class="error" role="alert" tabindex="-1" bind:this={alertBox}>{actionError}</p>{/if}
+		{#if actionError && view !== 'list'}<p class="error" role="alert" tabindex="-1" bind:this={alertBox}>{actionError}</p>{/if}
 
 		{#if view === 'list'}
 			<section aria-labelledby="install-default-title" class="box">
@@ -265,78 +272,80 @@
 					{:else}
 						<p role="status" class="meta">Now: {nameOf(current.provider_id)} with {current.model}.</p>
 					{/if}
-					<form onsubmit={saveDefault} class="default-form">
-						<label>
-							<span>Default provider</span>
-							<select value={pickProvider} onchange={onPickProvider} disabled={busy}>
-								<option value="">No default</option>
-								{#each providers as p (p.id)}
-									<option value={p.id}>{p.name}</option>
-								{/each}
-							</select>
-						</label>
-						<label>
-							<span>Default model</span>
-							<input
-								type="text"
-								bind:value={pickModel}
-								list="install-default-models"
-								disabled={busy || pickProvider === ''}
-								autocomplete="off"
-								autocapitalize="off"
-								spellcheck="false"
-							/>
-							<datalist id="install-default-models">
-								{#each modelSuggestions as m (m)}<option value={m}></option>{/each}
-							</datalist>
-						</label>
-						{#if !pickValid}
-							<p class="hint">A provider needs a model, and a model needs a provider.</p>
-						{/if}
-						<div>
-							<button type="submit" class="button primary" disabled={busy || !pickValid || !pickChanged}>
-								{busy ? 'Saving…' : pickProvider === '' ? 'Clear default' : 'Save default'}
-							</button>
-						</div>
-					</form>
+					<SettingsForm
+						label="Install default"
+						onsubmit={saveDefault}
+						{busy}
+						submitLabel={pickProvider === '' ? 'Clear default' : 'Save default'}
+						submitDisabled={!pickValid || !pickChanged}
+						error={saveDefaultError}
+					>
+						<SettingsField id="install-default-provider" label="Default provider">
+							{#snippet children(describedby)}
+								<select id="install-default-provider" value={pickProvider} onchange={onPickProvider} disabled={busy} aria-describedby={describedby}>
+									<option value="">No default</option>
+									{#each providers as p (p.id)}
+										<option value={p.id}>{p.name}</option>
+									{/each}
+								</select>
+							{/snippet}
+						</SettingsField>
+						<SettingsField
+							id="install-default-model"
+							label="Default model"
+							error={pickValid ? null : 'A provider needs a model, and a model needs a provider.'}
+						>
+							{#snippet children(describedby)}
+								<input
+									id="install-default-model"
+									type="text"
+									bind:value={pickModel}
+									list="install-default-models"
+									disabled={busy || pickProvider === ''}
+									autocomplete="off"
+									autocapitalize="off"
+									spellcheck="false"
+									aria-describedby={describedby}
+								/>
+								<datalist id="install-default-models">
+									{#each modelSuggestions as m (m)}<option value={m}></option>{/each}
+								</datalist>
+							{/snippet}
+						</SettingsField>
+					</SettingsForm>
 				{/if}
 			</section>
 
 			<section aria-labelledby="install-list-title" class="box">
-				<div class="list-head">
-					<h3 id="install-list-title">Providers</h3>
-					<button type="button" class="button primary" onclick={startAdd}>Add provider</button>
-				</div>
-				{#if listError}
-					<p class="error" role="alert">{listError}</p>
-				{:else if providers.length === 0}
-					<p class="empty">No install providers yet. Add one to give every user a model to start with.</p>
-				{:else}
-					<ul class="rows" aria-label="Install providers">
-						{#each providers as p (p.id)}
-							<li class="row">
-								<div class="main">
-									<span class="name">{p.name}</span>
-									<span class="meta">{PROVIDER_KIND_LABELS[p.kind]}</span>
-									{#if p.id === current.provider_id}<span class="badge">Default</span>{/if}
-									<span class="meta wide">{p.base_url}</span>
-									<span class="meta wide">{p.credential_set ? 'Credential set' : 'No credential'}</span>
-									<span class="meta wide" class:flag={p.concurrency_limit == null}>
-										{p.concurrency_limit != null ? `Limit ${p.concurrency_limit}` : 'No concurrency limit'}
-									</span>
-									<span class="meta wide" class:flag={p.allowed_models.length === 0}>
-										{p.allowed_models.length > 0 ? `Models: ${p.allowed_models.join(', ')}` : 'Every model allowed'}
-									</span>
-									{#if p.run_cap_seconds != null}<span class="meta wide">Run cap {Math.round(p.run_cap_seconds / 60)} min</span>{/if}
-								</div>
-								<div class="actions">
-									<button type="button" class="button" onclick={() => startEdit(p)} aria-label="Edit {p.name}">Edit</button>
-									<button type="button" class="button danger" onclick={() => askDelete(p)} aria-label="Delete {p.name}">Delete</button>
-								</div>
-							</li>
-						{/each}
-					</ul>
-				{/if}
+				<h3 id="install-list-title">Providers</h3>
+				<div><SettingsAction variant="primary" glyph="add" label="Add provider" onclick={startAdd} /></div>
+				<SettingsTable
+					label="Install providers"
+					items={providers}
+					key={(p) => p.id}
+					error={listError}
+					{actionError}
+					empty="No install providers yet. Add one to give every user a model to start with."
+				>
+					{#snippet row(p)}
+						<span class="name">{p.name}</span>
+						<span class="kind">{PROVIDER_KIND_LABELS[p.kind]}</span>
+						{#if p.id === current.provider_id}<span class="badge">Default</span>{/if}
+						<span class="meta">{p.base_url}</span>
+						<span class="meta">{p.credential_set ? 'Credential set' : 'No credential'}</span>
+						<span class="meta" class:flag={p.concurrency_limit == null}>
+							{p.concurrency_limit != null ? `Limit ${p.concurrency_limit}` : 'No concurrency limit'}
+						</span>
+						<span class="meta" class:flag={p.allowed_models.length === 0}>
+							{p.allowed_models.length > 0 ? `Models: ${p.allowed_models.join(', ')}` : 'Every model allowed'}
+						</span>
+						{#if p.run_cap_seconds != null}<span class="meta">Run cap {Math.round(p.run_cap_seconds / 60)} min</span>{/if}
+					{/snippet}
+					{#snippet actions(p)}
+						<SettingsAction glyph="edit" label="Edit" ariaLabel="Edit {p.name}" onclick={() => startEdit(p)} />
+						<SettingsAction variant="danger" glyph="remove" label="Delete" ariaLabel="Delete {p.name}" onclick={() => askDelete(p)} />
+					{/snippet}
+				</SettingsTable>
 			</section>
 		{:else}
 			<h3>{view === 'add' ? 'Add an install provider' : `Edit ${editing?.name ?? 'provider'}`}</h3>
@@ -350,7 +359,7 @@
 					onSubmit={submit}
 				/>
 			{/key}
-			<div><button type="button" class="button" onclick={backToList} disabled={busy}>Back to install providers</button></div>
+			<div><SettingsAction glyph="back" label="Back to install providers" disabled={busy} onclick={backToList} /></div>
 		{/if}
 
 		{#if toDelete}
@@ -384,11 +393,13 @@
 	}
 
 	.lede,
-	.empty,
-	.meta,
-	.hint {
+	.meta {
 		color: var(--ink-dim);
 		margin: 0;
+	}
+
+	.kind {
+		color: var(--ink-dim);
 	}
 
 	.error {
@@ -412,92 +423,14 @@
 		overflow-wrap: anywhere;
 	}
 
-	.box,
-	.row {
-		padding: var(--space-s) var(--space-m);
-		border: var(--edge-width) solid var(--border);
-		box-shadow: var(--shadow-card);
-		border-radius: var(--radius-m);
-		background: var(--surface);
-		min-width: 0;
-	}
-
 	.box {
 		display: grid;
 		gap: var(--space-s);
-	}
-
-	.list-head {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		justify-content: space-between;
-		gap: var(--space-s);
-	}
-
-	.default-form {
-		display: grid;
-		gap: var(--space-s);
-		max-width: 28rem;
-	}
-
-	.default-form label {
-		display: grid;
-		gap: var(--space-xs);
-	}
-
-	.default-form select,
-	.default-form input {
-		min-height: 44px;
 		min-width: 0;
-		width: 100%;
-		box-sizing: border-box;
-		font: inherit;
-	}
-
-	.rows {
-		list-style: none;
-		margin: 0;
-		padding: 0;
-		display: grid;
-		gap: var(--space-xs);
-		min-width: 0;
-	}
-
-	.row {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		justify-content: space-between;
-		gap: var(--space-s);
-	}
-
-	.main {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: baseline;
-		gap: var(--space-xs) var(--space-s);
-		flex: 1 1 14rem;
-		min-width: 0;
-	}
-
-	.main > * {
-		min-width: 0;
-		max-width: 100%;
-		overflow-wrap: anywhere;
-	}
-
-	.wide {
-		flex-basis: 100%;
-		font-size: var(--text-s);
 	}
 
 	.flag {
 		color: var(--red);
-	}
-
-	.name {
-		font-weight: var(--font-semibold);
 	}
 
 	.badge {
@@ -505,17 +438,5 @@
 		border: var(--edge-control) solid var(--border);
 		border-radius: var(--radius-m);
 		padding: 0 var(--space-xs);
-	}
-
-	.actions {
-		display: inline-flex;
-		flex-wrap: wrap;
-		gap: var(--space-xs);
-	}
-
-	.actions :global(.button),
-	.list-head :global(.button),
-	.default-form :global(.button) {
-		min-height: var(--control-h);
 	}
 </style>

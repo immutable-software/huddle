@@ -10,7 +10,7 @@
 // project token's role are app data kept beside the graph (ScopeOf,
 // IsTokenRole); db.CanGrant reads them.
 //
-// Eleven roles, none of them a global Manager (IMM-2254): Contributor,
+// Twelve roles, none of them a global Manager (IMM-2254): Contributor,
 // Secrets Manager, Project Manager, Workflow Manager, Organization Manager,
 // Organization Admin, Provider Manager, Organization Owner, Admin (inherits
 // nothing), and the token roles Agent Client and Project Agent Client.
@@ -23,8 +23,12 @@ import (
 
 // The role names.
 const (
-	Contributor     = "Contributor"
-	SecretsManager  = "Secrets Manager"
+	Contributor    = "Contributor"
+	SecretsManager = "Secrets Manager"
+	// ShellUser opens a shell in a session (IMM-3402, epic IMM-3396). The
+	// shell's environment holds every project secret, so it is a narrow role
+	// bound only to people trusted with them. Project Manager inherits it.
+	ShellUser       = "Shell User"
 	ProjectManager  = "Project Manager"
 	WorkflowManager = "Workflow Manager"
 	// Admin operates the instance and reads no content: it inherits nothing
@@ -72,6 +76,7 @@ func (s Scope) String() string {
 var scopes = map[string]Scope{
 	Contributor:         ProjectScope,
 	SecretsManager:      ProjectScope,
+	ShellUser:           ProjectScope,
 	ProjectManager:      ProjectScope,
 	WorkflowManager:     OrganizationScope, // re-scoped from global (IMM-2254)
 	OrganizationManager: OrganizationScope,
@@ -117,6 +122,9 @@ func Resources() []server.ResourceDef {
 		// Workflow Manager. Starting and cancelling a run is Workflows: Run.
 		{Name: "WorkflowRuns"},
 		{Name: "Secrets"},
+		// The session shell (IMM-3402, epic IMM-3396, docs/design/session-shell.md):
+		// Open starts a shell whose environment holds every project secret.
+		{Name: "SessionShell", Verbs: []server.Verb{"Open"}},
 		// A project's egress allow-list and the discovered targets its
 		// picker offers (ADR 0002 D6, IMM-2462).
 		{Name: "ProjectEgress"},
@@ -187,8 +195,8 @@ func Resources() []server.ResourceDef {
 // permissions are the union of its own and everything it inherits. It is
 // app.Options.Roles; each call returns a fresh copy.
 //
-// Inheritance is a graph, not a ladder: Project Manager inherits Contributor
-// and Secrets Manager, Organization Manager inherits Project Manager,
+// Inheritance is a graph, not a ladder: Project Manager inherits Contributor,
+// Secrets Manager and Shell User, Organization Manager inherits Project Manager,
 // Organization Admin inherits Organization Manager, and Organization Owner
 // inherits Organization Admin, Provider Manager and Workflow Manager. Admin
 // inherits nothing (IMM-2254).
@@ -233,8 +241,15 @@ func Roles() []coredb.RoleDef {
 			Permissions: []string{"Secrets: Create", "Secrets: Patch", "Secrets: Delete"},
 		},
 		{
+			// Opens a shell in a session, with every project secret in its
+			// environment (IMM-3402). No token role holds it, and db.CanGrant
+			// lets any holder of it grant this role in the same project.
+			Name:        ShellUser,
+			Permissions: []string{"SessionShell: Open"},
+		},
+		{
 			Name:     ProjectManager,
-			Inherits: []string{Contributor, SecretsManager},
+			Inherits: []string{Contributor, SecretsManager, ShellUser},
 			Permissions: []string{
 				"UserInvitation: Create", "UserInvitation: Patch", "UserInvitation: Delete",
 				// Contributors add always-allow rules; deleting one is a

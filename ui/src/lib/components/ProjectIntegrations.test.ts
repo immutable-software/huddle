@@ -104,6 +104,51 @@ describe('project integrations tab (IMM-2999)', () => {
 		expect(labels).toEqual(['Choose one', '#ops (channel)']);
 	});
 
+	it('groups GitHub repositories by the account they are offered through, and links the chosen one (IMM-3422)', async () => {
+		const github = { kind: 'github', name: 'GitHub', description: '' };
+		const me = { id: 'i-me', account_login: 'andrew', account_type: 'User' };
+		const org = { id: 'i-org', account_login: 'acme-inc', account_type: 'Organization' };
+		listMock.mockResolvedValue({ links: [], linkable: [github], configurable: [] });
+		candMock.mockResolvedValue([
+			{ resource_kind: 'repository', resource_id: 'andrew/dots', resource_label: 'andrew/dots', linked: false, installation: me },
+			{ resource_kind: 'repository', resource_id: 'acme-inc/api', resource_label: 'acme-inc/api', linked: false, installation: org },
+			{ resource_kind: 'repository', resource_id: 'andrew/notes', resource_label: 'andrew/notes', linked: false, installation: me },
+			{ resource_kind: 'repository', resource_id: 'acme-inc/web', resource_label: 'acme-inc/web', linked: true, installation: org }
+		]);
+		linkMock.mockResolvedValue(link({ kind: 'github', resource_kind: 'repository', resource_id: 'acme-inc/api', resource_label: 'acme-inc/api', installation: org }));
+		mount(true);
+		await fireEvent.click(await screen.findByRole('button', { name: 'Link a resource...' }));
+		await screen.findByRole('form', { name: 'Link a resource' });
+		await fireEvent.change(screen.getByLabelText('Integration'), { target: { value: 'github' } });
+		const resource = (await screen.findByLabelText('Resource')) as HTMLSelectElement;
+		const groups = Array.from(resource.querySelectorAll('optgroup')).map((g) => [g.label, Array.from(g.querySelectorAll('option')).map((o) => o.textContent)]);
+		expect(groups).toEqual([
+			['andrew (personal account)', ['andrew/dots (repository)', 'andrew/notes (repository)']],
+			['acme-inc (organization)', ['acme-inc/api (repository)']]
+		]);
+		const api = Array.from(resource.options).find((o) => o.textContent === 'acme-inc/api (repository)')!;
+		await fireEvent.change(resource, { target: { value: api.value } });
+		await fireEvent.click(screen.getByRole('button', { name: 'Link' }));
+		await waitFor(() => expect(linkMock).toHaveBeenCalledWith(undefined, PROJECT, { kind: 'github', resource_kind: 'repository', resource_id: 'acme-inc/api' }));
+		const item = within(await screen.findByRole('list', { name: 'Linked resources' })).getByText('acme-inc/api', { selector: '.label' }).closest('li')!;
+		expect(item.textContent).toContain('through acme-inc (organization)');
+	});
+
+	it('shows the account each existing GitHub link was made through, and nothing extra for other kinds (IMM-3422)', async () => {
+		listMock.mockResolvedValue({
+			links: [
+				link(),
+				link({ id: '33333333-3333-4333-8333-333333333333', kind: 'github', resource_kind: 'repository', resource_id: 'andrew/dots', resource_label: 'andrew/dots', installation: { id: 'i-me', account_login: 'andrew', account_type: 'User' } })
+			],
+			linkable: [slack],
+			configurable: []
+		});
+		mount(false);
+		const list = await screen.findByRole('list', { name: 'Linked resources' });
+		expect(within(list).getByText('andrew/dots', { selector: '.label' }).closest('li')!.textContent).toContain('repository, through andrew (personal account)');
+		expect(within(list).getByText('#general', { selector: '.label' }).closest('li')!.textContent).not.toContain('through');
+	});
+
 	it('unlinks a resource and shows it gone', async () => {
 		listMock.mockResolvedValue({ links: [link()], linkable: [slack], configurable: [] });
 		unlinkMock.mockResolvedValue(undefined);

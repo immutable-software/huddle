@@ -282,7 +282,7 @@ func TestSharedCICache(t *testing.T) {
 			t.Errorf("step %s GOMODCACHE = %v, want /ci-cache/go-mod", name, got)
 		}
 	}
-	for _, name := range []string{"build-api", "build-ui", "build-harness-claude", "build-harness-cli", "build-files", "build-egress-proxy"} {
+	for _, name := range []string{"build-api", "build-ui", "build-harness-claude", "build-harness-cli", "build-files", "build-egress-proxy", "build-shell"} {
 		s := pipelineStepNamed(t, name)
 		if slices.Contains(s.Volumes, volume) {
 			t.Errorf("step %s volumes = %v, want no %q (buildctl client only)", name, s.Volumes, volume)
@@ -385,6 +385,11 @@ func TestHarnessCLIDockerfile(t *testing.T) {
 	if strings.Contains(s, "USER ") {
 		t.Error("the image must stay root-owned and run nothing: no USER line")
 	}
+	// IMM-3421: the tree carries the gh wrapper at /harness/shims, beside
+	// lib/, where src/ghWrapper.ts looks.
+	if !strings.Contains(mustRead(t, "harnesses/claude/scripts/package-cli.sh"), `cp -R "$here/shims" "$out/shims"`) {
+		t.Error("package-cli.sh does not copy shims/ (the gh wrapper) into the tree")
+	}
 }
 
 // TestHarnessClaudeDockerfile pins deploy/harness-claude.Dockerfile: the
@@ -408,6 +413,8 @@ func TestHarnessClaudeDockerfile(t *testing.T) {
 		"USER 10001:10001",
 		"CLAUDE_CONFIG_DIR=/sessions",
 		`ENTRYPOINT ["node", "/app/dist/main.js"]`,
+		// IMM-3421: the gh wrapper beside dist/, where src/ghWrapper.ts looks.
+		"COPY --from=build /src/harnesses/claude/shims /app/shims",
 	} {
 		if !strings.Contains(s, want) {
 			t.Errorf("dockerfile is missing %q", want)
@@ -564,6 +571,80 @@ func TestEgressProxyDockerfile(t *testing.T) {
 	}
 }
 
+// TestBuildShellStep pins the session shell image build (IMM-3403) the way
+// TestBuildEgressProxyStep pins the proxy's: main only, pushed as
+// huddle-go-shell with the commit's tag from deploy/shell.Dockerfile, built to
+// the runtime stage, its digest recorded for publish-charts.
+func TestBuildShellStep(t *testing.T) {
+	step := pipelineStepNamed(t, "build-shell")
+
+	want := []map[string]any{{"event": "push", "branch": "main"}}
+	if !reflect.DeepEqual(step.When, want) {
+		t.Errorf("build-shell when = %v, want exactly %v (push to main only)", step.When, want)
+	}
+	wantDeploySecret(t, "build-shell", step, "REGISTRY", "huddle_go_registry")
+	cmds := strings.Join(step.Commands, "\n")
+	for _, w := range []string{
+		`IMAGE="$${REGISTRY}/huddle-go-shell:$${CI_COMMIT_SHA}"`,
+		"--opt filename=shell.Dockerfile",
+		"--opt target=runtime",
+		"push=true",
+		"> .shell-image-digest",
+	} {
+		if !strings.Contains(cmds, w) {
+			t.Errorf("build-shell commands are missing %q", w)
+		}
+	}
+	// Neither the buildkit image nor the golang CI image has jq.
+	if strings.Contains(cmds, "jq ") {
+		t.Error("build-shell must not use jq: read the digest with sed, as the other build steps do")
+	}
+}
+
+// TestShellDockerfile pins deploy/shell.Dockerfile: a static build of
+// ./cmd/huddle-shell (CGO_ENABLED=0, checked in the build stage, since the
+// binary is copied into catalog images of any libc), a distroless runtime
+// stage named runtime whose default command is the init container's install
+// into /shell, the numeric non-root user 10001:10001, no shell in the runtime
+// stage, and no credential-shaped line.
+func TestShellDockerfile(t *testing.T) {
+	data, err := os.ReadFile("deploy/shell.Dockerfile")
+	if err != nil {
+		t.Fatalf("read deploy/shell.Dockerfile: %v", err)
+	}
+	s := string(data)
+	cred := regexp.MustCompile(`(?i)(api_key|token|secret)=`)
+	for i, line := range strings.Split(s, "\n") {
+		if cred.MatchString(line) {
+			t.Errorf("dockerfile line %d looks like a baked-in credential: %q", i+1, line)
+		}
+	}
+	for _, want := range []string{
+		"FROM golang:1.26 AS build",
+		"CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags=\"-s -w\" -o /out/huddle-shell ./cmd/huddle-shell",
+		"go version -m /out/huddle-shell | grep -q 'CGO_ENABLED=0'",
+		"FROM gcr.io/distroless/static-debian12:nonroot AS runtime",
+		"COPY --from=build /out/huddle-shell /usr/local/bin/huddle-shell",
+		`ENTRYPOINT ["/usr/local/bin/huddle-shell"]`,
+		`CMD ["install", "/shell"]`,
+	} {
+		if !strings.Contains(s, want) {
+			t.Errorf("shell.Dockerfile is missing %q", want)
+		}
+	}
+	if !regexp.MustCompile(`(?m)^USER 10001:10001$`).MatchString(s) {
+		t.Errorf("shell.Dockerfile must set the line `USER 10001:10001`")
+	}
+	if _, after, ok := strings.Cut(s, "AS runtime"); !ok {
+		t.Errorf("shell.Dockerfile has no runtime stage")
+	} else if strings.Contains(after, "RUN ") {
+		t.Errorf("shell.Dockerfile runtime stage runs a RUN step; distroless has no shell")
+	}
+	if _, err := os.Stat("cmd/huddle-shell/main.go"); err != nil {
+		t.Errorf("shell.Dockerfile builds ./cmd/huddle-shell, which has no main.go: %v", err)
+	}
+}
+
 // TestDockerignoreHarnessClaude pins the harness's build outputs out of the
 // image build context. The harness-claude step leaves node_modules and dist
 // in the shared CI workspace before build-harness-claude runs, and
@@ -658,7 +739,7 @@ func (p *pipelineStep) UnmarshalYAML(n *yaml.Node) error {
 // build may depend on test, lint or any other check; deploy-dev (see
 // TestDeployDevStep) is the only step that waits for them.
 func TestBuildStepsDoNotWaitForTests(t *testing.T) {
-	for _, name := range []string{"build-api", "build-ui", "build-harness-claude", "build-files", "build-egress-proxy"} {
+	for _, name := range []string{"build-api", "build-ui", "build-harness-claude", "build-files", "build-egress-proxy", "build-shell"} {
 		s := pipelineStepNamed(t, name)
 		if !s.HasDependsOn || len(s.DependsOn) != 0 {
 			t.Errorf("%s depends_on = %v (key present %v), want an explicit []", name, s.DependsOn, s.HasDependsOn)
@@ -1140,6 +1221,15 @@ func TestGoTestStepsSplitThePackages(t *testing.T) {
 				parallel = 4
 			}
 			pkgCommand(fmt.Sprintf("test-%s-%d", pkg, i), fmt.Sprintf("sh scripts/ci-go-shard.sh ./%s %d 2 -timeout 20m -parallel %d", pkg, i, parallel))
+			// IMM-3413: compiling the server package with its tests peaks
+			// above 4 GiB; the shards cap the compiler's heap and have room.
+			if pkg == "server" {
+				step := fmt.Sprintf("test-server-%d", i)
+				pkgCommand(step, "export GOMEMLIMIT=3GiB")
+				if got := pipelineStepNamed(t, step).Backend.Kubernetes.Resources.Limits["memory"]; got != "6Gi" {
+					t.Errorf("step %s memory limit = %q, want 6Gi", step, got)
+				}
+			}
 		}
 	}
 	rest := "go test -timeout 20m $(go list ./... | grep -v -e '/db$' -e '/server$')"

@@ -10,10 +10,16 @@ export const settingsGlyphs = {
 	remove: '−',
 	resend: '↻',
 	send: '✉',
+	copy: '⧉',
+	import: '⤓',
 	back: '←',
-	run: '▶',
+	json: '{}',
 	open: '→',
-	show: '◉'
+	download: '↓',
+	replace: '⇄',
+	connect: '⊕',
+	disconnect: '⊖',
+	paste: '⎘'
 } as const;
 
 export type SettingsGlyph = keyof typeof settingsGlyphs;

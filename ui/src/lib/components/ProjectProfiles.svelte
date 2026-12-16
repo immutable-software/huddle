@@ -1,5 +1,9 @@
 <script lang="ts">
 	import { onMount, tick } from 'svelte';
+	import SettingsTable from '$lib/components/settings/SettingsTable.svelte';
+	import SettingsForm from '$lib/components/settings/SettingsForm.svelte';
+	import SettingsField from '$lib/components/settings/SettingsField.svelte';
+	import SettingsAction from '$lib/components/settings/SettingsAction.svelte';
 	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
 	import DisclosureForm from '$lib/components/DisclosureForm.svelte';
 	import ResourceLimitsFields from './ResourceLimitsFields.svelte';
@@ -86,7 +90,7 @@
 	// The install's ceiling, read by the fields when this person may (IMM-3094).
 	let limitsCeiling: ResourceLimits | null = $state(null);
 	let formError: string | null = $state(null);
-	let formEl: HTMLFormElement | undefined = $state();
+	let formEl: HTMLElement | undefined = $state();
 
 	async function load() {
 		loading = true;
@@ -305,81 +309,92 @@
 		</p>
 	{/if}
 
-	{#if actionError}
-		<p class="error" role="alert">{actionError}</p>
-	{/if}
 	{#if notice}
 		<p class="notice" role="status">{notice}</p>
 	{/if}
 
 	{#if canManage}
-		<DisclosureForm id="profile-add" label="Add profile..." open={form !== null} onopen={() => open(null)} onclose={closeForm} disabled={busy}>
+		<DisclosureForm id="profile-add" label="Add profile..." glyph="add" open={form !== null} onopen={() => open(null)} onclose={closeForm} disabled={busy}>
 			{#snippet children(close)}
 			{#if form}
-			<form class="set" bind:this={formEl} onsubmit={save} aria-label={form.id === null ? 'Add a profile' : 'Edit a profile'} novalidate>
-				<h3>{form.id === null ? 'Add a profile' : `Edit ${name}`}</h3>
+			<div class="form-wrap" bind:this={formEl}>
+			<h3>{form.id === null ? 'Add a profile' : `Edit ${name}`}</h3>
+			<SettingsForm
+				label={form.id === null ? 'Add a profile' : 'Edit a profile'}
+				onsubmit={save}
+				{busy}
+				submitLabel={form.id === null ? 'Add profile' : 'Save profile'}
+				submitGlyph={form.id === null ? 'add' : 'save'}
+				oncancel={close}
+				error={formError}
+				novalidate
+			>
+				<SettingsField id="profile-name" label="Name" help="1 to 64 lowercase letters, digits and single hyphens. A skill asks for the sub-agent by this name.">
+					{#snippet children(describedby)}
+						<input id="profile-name" type="text" bind:value={name} disabled={busy} maxlength="64" autocomplete="off" spellcheck="false" aria-describedby={describedby} />
+					{/snippet}
+				</SettingsField>
 
-				<div class="field">
-					<label for="profile-name">Name</label>
-					<input id="profile-name" type="text" bind:value={name} disabled={busy} maxlength="64" autocomplete="off" spellcheck="false" aria-describedby="profile-name-note" />
-					<p class="field-note" id="profile-name-note">1 to 64 lowercase letters, digits and single hyphens. A skill asks for the sub-agent by this name.</p>
-				</div>
+				<SettingsField id="profile-description" label="Description">
+					{#snippet children()}
+						<input id="profile-description" type="text" bind:value={description} disabled={busy} maxlength="1024" />
+					{/snippet}
+				</SettingsField>
 
-				<div class="field">
-					<label for="profile-description">Description</label>
-					<input id="profile-description" type="text" bind:value={description} disabled={busy} maxlength="1024" />
-				</div>
-
-				<div class="field">
-					<label for="profile-provider">Provider</label>
-					<select id="profile-provider" value={providerID} disabled={busy} onchange={(e) => pickProvider(e.currentTarget.value)}>
-						<option value="">The dispatching session’s own</option>
-						{#each options as c (c.id)}
-							<option value={c.id}>{c.name}{c.tier ? ` (${c.tier})` : ''}</option>
-						{/each}
-					</select>
-					{#if choicesError}<p class="field-error" role="alert">{choicesError}</p>{/if}
-					{#if form.deletedProvider}
-						<p class="field-note">This profile’s provider was deleted. Choose one, or save to use the session’s own model.</p>
-					{/if}
-				</div>
+				<SettingsField
+					id="profile-provider"
+					label="Provider"
+					help={form.deletedProvider ? 'This profile’s provider was deleted. Choose one, or save to use the session’s own model.' : undefined}
+					error={choicesError}
+				>
+					{#snippet children(describedby)}
+						<select id="profile-provider" value={providerID} disabled={busy} aria-describedby={describedby} onchange={(e) => pickProvider(e.currentTarget.value)}>
+							<option value="">The dispatching session’s own</option>
+							{#each options as c (c.id)}
+								<option value={c.id}>{c.name}{c.tier ? ` (${c.tier})` : ''}</option>
+							{/each}
+						</select>
+					{/snippet}
+				</SettingsField>
 
 				{#if providerID !== ''}
-					<div class="field">
-						<label for="profile-model">Model</label>
-						{#if pickedModels.length > 0}
-							<select id="profile-model" value={model} disabled={busy} onchange={(e) => (model = e.currentTarget.value)}>
-								{#each pickedModels as m (m)}
-									<option value={m}>{m}</option>
-								{/each}
-							</select>
-						{:else}
-							<input id="profile-model" type="text" bind:value={model} disabled={busy} autocomplete="off" spellcheck="false" aria-describedby="profile-model-note" />
-							<p class="field-note" id="profile-model-note">This provider allows any model: type the model id.</p>
-						{/if}
-					</div>
+					<SettingsField id="profile-model" label="Model" help={pickedModels.length > 0 ? undefined : 'This provider allows any model: type the model id.'}>
+						{#snippet children(describedby)}
+							{#if pickedModels.length > 0}
+								<select id="profile-model" value={model} disabled={busy} onchange={(e) => (model = e.currentTarget.value)}>
+									{#each pickedModels as m (m)}
+										<option value={m}>{m}</option>
+									{/each}
+								</select>
+							{:else}
+								<input id="profile-model" type="text" bind:value={model} disabled={busy} autocomplete="off" spellcheck="false" aria-describedby={describedby} />
+							{/if}
+						{/snippet}
+					</SettingsField>
 				{/if}
 
-				<fieldset class="field">
+				<fieldset class="tools">
 					<legend>Allowed tools</legend>
-					<label class="check">
+					<label class="settings-check">
 						<input type="radio" name="profile-tools" value="default" bind:group={toolsMode} disabled={busy} />
 						<span>Launch default</span>
 					</label>
-					<label class="check">
+					<label class="settings-check">
 						<input type="radio" name="profile-tools" value="custom" bind:group={toolsMode} disabled={busy} />
 						<span>Only these tools</span>
 					</label>
-					<label class="check">
+					<label class="settings-check">
 						<input type="radio" name="profile-tools" value="none" bind:group={toolsMode} disabled={busy} />
 						<span>No tools</span>
 					</label>
 					{#if toolsMode === 'custom'}
-						<label class="sub-label" for="profile-tools-list">Tools, one per line</label>
-						<textarea id="profile-tools-list" rows="4" bind:value={toolsText} disabled={busy} spellcheck="false" aria-describedby="profile-tools-note"></textarea>
-						<p class="field-note" id="profile-tools-note">A built-in tool by its own name (Read, Grep) or an exact MCP tool, mcp__server__tool.</p>
+						<SettingsField id="profile-tools-list" label="Tools, one per line" help="A built-in tool by its own name (Read, Grep) or an exact MCP tool, mcp__server__tool.">
+							{#snippet children(describedby)}
+								<textarea id="profile-tools-list" rows="4" bind:value={toolsText} disabled={busy} spellcheck="false" aria-describedby={describedby}></textarea>
+							{/snippet}
+						</SettingsField>
 					{:else}
-						<p class="field-note">
+						<p class="help">
 							{toolsMode === 'default'
 								? 'The sub-agent gets the tools a launch gives it by default.'
 								: 'The sub-agent gets no tools at all: it can only answer.'}
@@ -387,19 +402,15 @@
 					{/if}
 				</fieldset>
 
-				<div class="field">
-					<label for="profile-prompt">System prompt</label>
-					<textarea id="profile-prompt" rows="8" bind:value={systemPrompt} disabled={busy}></textarea>
-				</div>
+				<SettingsField id="profile-prompt" label="System prompt">
+					{#snippet children()}
+						<textarea id="profile-prompt" rows="8" bind:value={systemPrompt} disabled={busy}></textarea>
+					{/snippet}
+				</SettingsField>
 
 				<ResourceLimitsFields idPrefix="profile" bind:value={limits} disabled={busy} inheritsFrom="the image" bind:ceiling={limitsCeiling} />
-
-				{#if formError}<p class="field-error" role="alert">{formError}</p>{/if}
-				<div class="form-actions">
-					<button type="submit" class="button primary" disabled={busy}>{busy ? 'Saving…' : form.id === null ? 'Add profile' : 'Save profile'}</button>
-					<button type="button" class="button" disabled={busy} onclick={close}>Cancel</button>
-				</div>
-			</form>
+			</SettingsForm>
+			</div>
 			{/if}
 			{/snippet}
 		</DisclosureForm>
@@ -407,51 +418,57 @@
 
 	{#if loading}
 		<p role="status">Loading profiles…</p>
-	{:else if listError}
-		<p class="error" role="alert">{listError}</p>
-	{:else if profiles.length === 0}
-		<p class="empty">No profiles yet.</p>
 	{:else}
-		<ul class="list" aria-label="Profiles">
-			{#each profiles as p (p.id)}
+		<SettingsTable
+			label="Profiles"
+			items={profiles}
+			key={(p) => p.id}
+			empty="No profiles yet."
+			error={listError}
+			{actionError}
+		>
+			{#snippet row(p)}
 				{@const inherited = isInherited(p)}
 				{@const off = isOff(p)}
-				<li class="row" class:dim={off} data-tier={p.tier}>
-					<div class="row-head">
-						<code class="name">{p.name}</code>
-						{#if tier === 'project'}
-							<span class="chip chip-tier" data-tier={p.tier}>{TIER_LABEL[p.tier] ?? p.tier}</span>
-						{/if}
-						{#if off}<span class="chip chip-off">Off in this project</span>{/if}
-					</div>
-					{#if p.description}<p class="description">{p.description}</p>{/if}
-					<p class="meta">{modelText(p)}</p>
-					<p class="meta">{toolsSummary(p)}</p>
-					<p class="meta">{p.system_prompt === '' ? 'No system prompt' : 'Has a system prompt'}</p>
-					{#if limitsSummary(p)}<p class="meta">Limits: {limitsSummary(p)}</p>{/if}
-					{#if inherited}
-						<p class="meta">Inherited from the {p.tier}. Manage it in {MANAGED_AT[p.tier] ?? 'its own tier'}.</p>
+				<span class="profile" class:dim={off} data-tier={p.tier}>
+					<code class="name">{p.name}</code>
+					{#if tier === 'project'}
+						<span class="chip chip-tier" data-tier={p.tier}>{TIER_LABEL[p.tier] ?? p.tier}</span>
 					{/if}
-					<div class="row-actions">
-						{#if inherited}
-							{#if canManage}
-								<label class="check">
-									<input type="checkbox" checked={!off} disabled={busy} onchange={(e) => useInProject(p, e.currentTarget.checked)} />
-									<span>Use in this project<span class="sr-only"> {p.name}</span></span>
-								</label>
-							{/if}
-						{:else if canManage}
-							<button type="button" class="button" disabled={busy} onclick={() => open(p)}>
-								Edit<span class="sr-only"> {p.name}</span>
-							</button>
-							<button type="button" class="button danger" disabled={busy} onclick={() => ((confirm = p), clearMessages())}>
-								Delete<span class="sr-only"> {p.name}</span>
-							</button>
-						{/if}
-					</div>
-				</li>
-			{/each}
-		</ul>
+					{#if off}<span class="chip chip-off">Off in this project</span>{/if}
+				</span>
+				{#if p.description}<span class="meta description">{p.description}</span>{/if}
+				<span class="meta">{modelText(p)}</span>
+				<span class="meta">{toolsSummary(p)}</span>
+				<span class="meta">{p.system_prompt === '' ? 'No system prompt' : 'Has a system prompt'}</span>
+				{#if limitsSummary(p)}<span class="meta">Limits: {limitsSummary(p)}</span>{/if}
+				{#if inherited}
+					<span class="meta">Inherited from the {p.tier}. Manage it in {MANAGED_AT[p.tier] ?? 'its own tier'}.</span>
+				{/if}
+			{/snippet}
+			{#snippet actions(p)}
+				{@const inherited = isInherited(p)}
+				{@const off = isOff(p)}
+				{#if inherited}
+					{#if canManage}
+						<label class="check">
+							<input type="checkbox" checked={!off} disabled={busy} onchange={(e) => useInProject(p, e.currentTarget.checked)} />
+							<span>Use in this project<span class="sr-only"> {p.name}</span></span>
+						</label>
+					{/if}
+				{:else if canManage}
+					<SettingsAction glyph="edit" label="Edit" ariaLabel="Edit {p.name}" disabled={busy} onclick={() => open(p)} />
+					<SettingsAction
+						variant="danger"
+						glyph="remove"
+						label="Delete"
+						ariaLabel="Delete {p.name}"
+						disabled={busy}
+						onclick={() => ((confirm = p), clearMessages())}
+					/>
+				{/if}
+			{/snippet}
+		</SettingsTable>
 	{/if}
 
 	{#if confirm}
@@ -473,25 +490,24 @@
 <style>
 	.profiles {
 		display: grid;
-		gap: var(--space-s, 0.5rem);
-		margin-top: var(--space-l, 1.5rem);
+		gap: var(--space-s);
+		margin-top: var(--space-l);
 		min-width: 0;
 	}
 
-	.lede,
-	.empty {
+	.profiles h3 {
+		margin: 0;
+	}
+
+	.form-wrap {
+		display: grid;
+		gap: var(--space-s);
+		min-width: 0;
+	}
+
+	.lede {
 		margin: 0;
 		color: var(--ink-dim);
-	}
-
-	.error,
-	.field-error {
-		margin: 0;
-		color: var(--tone-red);
-	}
-
-	.field-error {
-		font-size: 0.85rem;
 	}
 
 	.notice {
@@ -499,50 +515,19 @@
 		color: var(--tone-green, inherit);
 	}
 
-	.list {
-		list-style: none;
-		margin: 0;
-		padding: 0;
-		display: grid;
-		gap: var(--space-s, 0.5rem);
-	}
-
-	.row {
-		display: grid;
-		gap: var(--space-xs, 0.25rem);
+	.profile {
+		display: inline-flex;
+		align-items: center;
+		flex-wrap: wrap;
+		gap: var(--space-s);
 		min-width: 0;
-		padding: var(--space-s, 0.5rem);
-		border: var(--edge-width) solid var(--border);
-		box-shadow: var(--shadow-card);
-		border-radius: var(--radius-xs);
 	}
 
-	.row.dim .name {
+	.profile.dim .name {
 		opacity: 0.7;
 	}
 
-	.row-head {
-		display: flex;
-		align-items: center;
-		flex-wrap: wrap;
-		gap: var(--space-s, 0.5rem);
-		min-width: 0;
-	}
-
-	.row-actions,
-	.form-actions {
-		display: flex;
-		align-items: center;
-		gap: var(--space-s, 0.5rem);
-		flex-wrap: wrap;
-	}
-
-	.name {
-		overflow-wrap: anywhere;
-	}
-
 	.description {
-		margin: 0;
 		overflow-wrap: anywhere;
 	}
 
@@ -552,7 +537,7 @@
 		padding: 0.1rem 0.5rem;
 		border: 1px solid currentColor;
 		border-radius: 999px;
-		font-size: 0.85rem;
+		font-size: var(--text-s);
 		white-space: nowrap;
 	}
 
@@ -565,62 +550,43 @@
 		color: var(--ink-dim);
 	}
 
-	.meta,
-	.field-note {
-		margin: 0;
-		color: var(--ink-dim);
-		font-size: 0.85rem;
-		overflow-wrap: anywhere;
-	}
-
-	.set {
+	.tools {
 		display: grid;
-		gap: var(--space-s, 0.5rem);
-		min-width: 0;
-	}
-
-	.set h3 {
-		margin: 0;
-	}
-
-	.field {
-		display: grid;
-		gap: var(--space-xs, 0.25rem);
+		gap: var(--space-xxs);
 		min-width: 0;
 		margin: 0;
 		padding: 0;
 		border: 0;
 	}
 
-	.field label:not(.check),
-	.field legend {
+	.tools legend {
 		font-weight: var(--font-semibold);
 		padding: 0;
 	}
 
-	.field .sub-label {
-		font-weight: normal;
+	.help {
+		margin: 0;
+		color: var(--ink-dim);
+		font-size: var(--text-s);
+		overflow-wrap: anywhere;
 	}
 
-	.field input[type='text'],
-	.field select,
-	.field textarea {
+	.profiles :global(textarea) {
 		font: inherit;
-		min-height: 44px;
-		max-width: 40rem;
-		width: 100%;
-		box-sizing: border-box;
+		resize: vertical;
 	}
 
-	.field textarea {
-		resize: vertical;
+	.profiles :global(input[type='text']),
+	.profiles :global(select) {
+		font: inherit;
+		min-height: var(--control-h);
 	}
 
 	.check {
 		display: flex;
 		align-items: center;
-		gap: var(--space-s, 0.5rem);
-		min-height: 44px;
+		gap: var(--space-s);
+		min-height: var(--control-h);
 	}
 
 	.check input {

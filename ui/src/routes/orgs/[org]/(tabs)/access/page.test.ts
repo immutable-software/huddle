@@ -95,12 +95,24 @@ describe('roles and access tab', () => {
 		fireEvent.input(within(form).getByLabelText('User id'), { target: { value: ' u-3 ' } });
 		fireEvent.change(within(form).getByLabelText('Where'), { target: { value: research.id } });
 		const roles = within(within(form).getByLabelText('Role')).getAllByRole('option').map((o) => o.textContent);
-		expect(roles).toEqual(['Contributor', 'Secrets Manager', 'Project Manager']);
+		expect(roles).toEqual(['Contributor', 'Secrets Manager', 'Shell User', 'Project Manager']);
 		fireEvent.change(within(form).getByLabelText('Role'), { target: { value: 'Project Manager' } });
 		fireEvent.submit(form);
 		await waitFor(() =>
 			expect(bindMock).toHaveBeenCalledWith(undefined, acme.id, { subject: 'u-3', role: 'Project Manager', project: research.id })
 		);
+	});
+
+	it('describes Shell User where it is offered, and only there (IMM-3402)', async () => {
+		renderTab(Page);
+		const form = await screen.findByRole('form', { name: 'Add a role binding' });
+		fireEvent.change(within(form).getByLabelText('Where'), { target: { value: research.id } });
+		const line = "Can open a shell in this project's sessions, with the agent's credentials.";
+		expect(within(form).queryByText(line)).toBeNull();
+		fireEvent.change(within(form).getByLabelText('Role'), { target: { value: 'Shell User' } });
+		expect(within(form).getByText(line)).toBeTruthy();
+		fireEvent.change(within(form).getByLabelText('Role'), { target: { value: 'Contributor' } });
+		expect(within(form).queryByText(line)).toBeNull();
 	});
 
 	it('offers Provider Manager and Organization Owner to an Owner, and neither to an Organization Admin (IMM-2243)', async () => {

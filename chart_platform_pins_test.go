@@ -109,8 +109,13 @@ func TestPlatformKeepAnnotationOnlyOnNamespacesAndVolume(t *testing.T) {
 				t.Errorf("%s: %s carries %s but is not a Namespace or PersistentVolume", env, k, platformKeepAnnotation)
 			}
 		}
-		if keepers != 3 {
-			t.Errorf("%s: %d Namespaces and PersistentVolumes, want 3 (app, agents, files volume)", env, keepers)
+		// Prod also renders the lan-services namespace (IMM-3391).
+		want := 3
+		if env == "prod" {
+			want = 4
+		}
+		if keepers != want {
+			t.Errorf("%s: %d Namespaces and PersistentVolumes, want %d (app, agents, files volume, and in prod lan-services)", env, keepers, want)
 		}
 	}
 }

@@ -78,6 +78,19 @@ type tokenRoute struct {
 	// grant (Token.Allows); it is not checked in a domain, because the
 	// scope test already settled where the token applies.
 	needs *Permission
+	// deferDenied lets a signed-in caller who lacks the route's permission
+	// through to the handler, marked (DeniedAtGuard), which then decides on
+	// the request body. Only deferredBindingRoutes set it.
+	deferDenied bool
+}
+
+// deferredBindingRoutes are the bindings routes whose guard permission
+// (RoleBindings: Create / Delete) a delegated Shell User need not hold
+// (IMM-3402): the handler lets a holder of SessionShell: Open bind or unbind
+// Shell User in a project, and nothing else. Keyed "METHOD pattern".
+var deferredBindingRoutes = map[string]bool{
+	"POST " + OrganizationBindingsPath:   true,
+	"DELETE " + OrganizationBindingsPath: true,
 }
 
 // signedInOrTokenRoutes are the Authenticated routes a token may also call
@@ -161,6 +174,9 @@ const (
 	// Run applies only to Workflows and HarnessLab ("Workflows: Run",
 	// "HarnessLab: Run"): Contributor grants the first and Admin the second.
 	Run Verb = "Run"
+	// Open applies only to SessionShell ("SessionShell: Open"): a Shell User's
+	// and so a Project Manager's (IMM-3402).
+	Open Verb = "Open"
 	// ReadOwn and CreateOwn (IMM-2149) are Read and Create limited to the
 	// sessions the caller created. No route declares them: a route
 	// declaring Read or Create falls back to them (ownVariant), and the
@@ -226,6 +242,9 @@ const (
 	AccessReviews        Resource = "AccessReviews" // Admin
 	Providers            Resource = "Providers"     // Admin
 	HarnessLab           Resource = "HarnessLab"    // Admin
+	// SessionShell is the shell in a session (IMM-3402): Open, held by Shell
+	// User and so every role that inherits it. No token can hold it.
+	SessionShell Resource = "SessionShell" // Shell User (Open)
 	// ActivityCounts is the Admin's per-organization Activity counts,
 	// which carry no content (IMM-2252).
 	ActivityCounts Resource = "ActivityCounts" // Admin

@@ -717,13 +717,13 @@ func registerOrganizations(router *server.Router, o *server.OrganizationAPI) err
 		{server.Operation{
 			OperationID: "create-organization-binding", Method: http.MethodPost, Path: server.OrganizationBindingsPath,
 			Summary:     "Bind a user to a role in an organization or one of its projects",
-			Description: "Needs RoleBindings: Create where the binding is made and every permission the role grants there, so nobody grants more than they hold. The subject must be a user id: not a role name, a project token, a domain (global, org: and anything, or a uuid), or padded with whitespace. Answers 201, also when the binding already existed; 404 if the organization was deleted while binding (the binding is revoked).",
+			Description: "Needs RoleBindings: Create where the binding is made and every permission the role grants there, so nobody grants more than they hold. The one exception (IMM-3402): a holder of SessionShell: Open in a project may bind Shell User in that project without RoleBindings: Create. The subject must be a user id: not a role name, a project token, a domain (global, org: and anything, or a uuid), or padded with whitespace. Answers 201, also when the binding already existed; 404 if the organization was deleted while binding (the binding is revoked).",
 			Permission:  bindingsCreate, DefaultStatus: http.StatusCreated,
 		}, func(r *server.Router, op server.Operation) error { return server.Register(r, op, o.Bind) }},
 		{server.Operation{
 			OperationID: "delete-organization-binding", Method: http.MethodDelete, Path: server.OrganizationBindingsPath,
 			Summary:     "Remove a role binding from an organization or one of its projects",
-			Description: "Needs RoleBindings: Delete where the binding is, and CanGrant on the role there (nobody removes a role they could not grant). Removes only a binding in the organization or one of its projects, never a global one. 404 when there is no such binding there. 409 for the organization's last Organization Owner binding, whoever the caller is.",
+			Description: "Needs RoleBindings: Delete where the binding is, and CanGrant on the role there (nobody removes a role they could not grant). The one exception (IMM-3402): a holder of SessionShell: Open in a project may remove a Shell User binding in that project without RoleBindings: Delete. Removes only a binding in the organization or one of its projects, never a global one. 404 when there is no such binding there. 409 for the organization's last Organization Owner binding, whoever the caller is.",
 			Permission:  bindingsDelete,
 		}, func(r *server.Router, op server.Operation) error { return server.Register(r, op, o.Unbind) }},
 	}
@@ -1447,6 +1447,22 @@ func registerOrganizationIntegrations(router *server.Router, a *server.Organizat
 			Description: "Deletes the integration, its stored secrets and every project link to it. 404 while it is not installed. Needs OrganizationIntegrations: Delete in the organization (an Organization Admin or Owner). Writes an audit event (kind integration, action delete). Every token (project, organization and install) is refused.",
 			Permission:  organizationIntegrationsDelete,
 		}, func(r *server.Router, op server.Operation) error { return server.Register(r, op, a.Delete) }},
+		{server.Operation{
+			OperationID: "list-github-installations", Method: http.MethodGet, Path: server.OrganizationGitHubInstallationsPath,
+			Summary:     "List the GitHub installations an organization holds",
+			Description: "Every installation of the Huddle GitHub App bound to the organization, oldest first, with its account and whether it is suspended on GitHub. Empty while it holds none. Needs OrganizationIntegrations: Read in the organization (an Organization Admin or Owner). Every token (project, organization and install) is refused.",
+			Permission:  organizationIntegrationsRead,
+		}, func(r *server.Router, op server.Operation) error {
+			return server.Register(r, op, a.ListGitHubInstallations)
+		}},
+		{server.Operation{
+			OperationID: "remove-github-installation", Method: http.MethodDelete, Path: server.OrganizationGitHubInstallationPath,
+			Summary:     "Remove a GitHub installation from an organization",
+			Description: "Unbinds the installation (by the id the list gives) from this organization only: it stays installed on GitHub and in any other organization holding it. 409 naming the count while project links made through it remain; 404 when the organization does not hold it. Needs OrganizationIntegrations: Patch in the organization (an Organization Admin or Owner). Writes an audit event (kind integration, action delete). Every token (project, organization and install) is refused.",
+			Permission:  organizationIntegrationsPatch,
+		}, func(r *server.Router, op server.Operation) error {
+			return server.Register(r, op, a.RemoveGitHubInstallation)
+		}},
 	} {
 		x.op.Tags = []string{"organization-integrations"}
 		if err := x.h(router, x.op); err != nil {

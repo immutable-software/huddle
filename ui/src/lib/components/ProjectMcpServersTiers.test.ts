@@ -105,8 +105,8 @@ describe('a project’s inherited servers', () => {
 		const docs = await row('docs');
 		expect((within(docs).getByRole('checkbox', { name: /Use in this project/ }) as HTMLInputElement).checked).toBe(false);
 		expect(within(docs).getByText('Off in this project')).toBeTruthy();
-		expect(docs.classList.contains('dim')).toBe(true);
-		expect(wiki.classList.contains('dim')).toBe(false);
+		expect(docs.querySelector('.dim')).not.toBeNull();
+		expect(wiki.querySelector('.dim')).toBeNull();
 	});
 
 	it('turns a server off for this project and back on, through the override route only', async () => {

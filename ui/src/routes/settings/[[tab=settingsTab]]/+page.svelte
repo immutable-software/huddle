@@ -1,6 +1,11 @@
 <script lang="ts">
 	import { onMount, tick, untrack } from 'svelte';
 	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
+	import SettingsTable from '$lib/components/settings/SettingsTable.svelte';
+	import SettingsForm from '$lib/components/settings/SettingsForm.svelte';
+	import SettingsField from '$lib/components/settings/SettingsField.svelte';
+	import SettingsAction from '$lib/components/settings/SettingsAction.svelte';
+	import { settingsGlyphs } from '$lib/components/settings/settingsGlyphs';
 	import AdminImages from '$lib/components/AdminImages.svelte';
 	import ProjectMcpServers from '$lib/components/ProjectMcpServers.svelte';
 	import ProjectSkills from '$lib/components/ProjectSkills.svelte';
@@ -278,55 +283,57 @@
 		{#if tab === 'organizations'}
 			<div id="panel-organizations" role="region" aria-label="Organizations" class="panel">
 				{#if orgNotice}<p role="status" class="notice">{orgNotice}</p>{/if}
-				{#if limitError}<p class="error" role="alert">{limitError}</p>{/if}
-				{#if orgsError}<p class="error" role="alert" tabindex="-1" bind:this={orgAlert}>{orgsError}</p>{/if}
 				{#if orgsLoading && orgs.length === 0}
 					<p role="status">Loading organizations…</p>
-				{:else if orgs.length === 0 && !orgsError}
-					<p class="empty">There are no organizations.</p>
+				{:else if orgsError}
+					<p class="error" role="alert" tabindex="-1" bind:this={orgAlert}>{orgsError}</p>
 				{:else}
-					<ul class="rows" aria-label="Organizations">
-						{#each orgs as o (o.id)}
-							<li class="row">
-								<div class="main">
-									<a class="name" href="/orgs/{o.slug}">{o.name}</a>
-									<span class="slug">{o.slug}</span>
-									<span class="meta">
-										{o.project_count} project{o.project_count === 1 ? '' : 's'}, {o.provider_count} provider{o.provider_count === 1 ? '' : 's'}, {o.member_count} member{o.member_count === 1 ? '' : 's'}
-									</span>
-									<span class="meta">Created by {o.created_by} on {day(o.created_at)}</span>
-									<form
-										class="limit"
-										onsubmit={(e) => {
-											e.preventDefault();
-											const n = parseLimit(draftOf(o));
-											if (n === null) limitError = `The project limit of ${o.name} must be a whole number from 0 to 100000.`;
-											else saveLimit(o, n);
-										}}
-									>
-										<label for="limit-{o.id}">Project limit ({o.project_count} used{o.project_limit_custom ? '' : ', default'})</label>
-										<input
-											id="limit-{o.id}"
-											type="text"
-											inputmode="numeric"
-											autocomplete="off"
-											value={draftOf(o)}
-											oninput={(e) => (limitDraft[o.id] = e.currentTarget.value)}
-											disabled={limitSaving === o.id}
-										/>
-										<button type="submit" class="button" disabled={limitSaving === o.id} aria-label="Save project limit of {o.name}">Save</button>
+					<SettingsTable label="Organizations" items={orgs} key={(o) => o.id} actionError={limitError} empty="There are no organizations.">
+						{#snippet row(o)}
+							<a class="name" href="/orgs/{o.slug}">{o.name}</a>
+							<span class="mono">{o.slug}</span>
+							<span class="meta">
+								{o.project_count} project{o.project_count === 1 ? '' : 's'}, {o.provider_count} provider{o.provider_count === 1 ? '' : 's'}, {o.member_count} member{o.member_count === 1 ? '' : 's'}
+							</span>
+							<span class="meta">Created by {o.created_by} on {day(o.created_at)}</span>
+							<div class="limit">
+								<SettingsForm
+									label="Project limit of {o.name}"
+									busy={limitSaving === o.id}
+									submitAriaLabel="Save project limit of {o.name}"
+									onsubmit={() => {
+										const n = parseLimit(draftOf(o));
+										if (n === null) limitError = `The project limit of ${o.name} must be a whole number from 0 to 100000.`;
+										else saveLimit(o, n);
+									}}
+								>
+									<SettingsField id="limit-{o.id}" label="Project limit ({o.project_count} used{o.project_limit_custom ? '' : ', default'})">
+										{#snippet children(describedby)}
+											<input
+												id="limit-{o.id}"
+												type="text"
+												inputmode="numeric"
+												autocomplete="off"
+												value={draftOf(o)}
+												oninput={(e) => (limitDraft[o.id] = e.currentTarget.value)}
+												disabled={limitSaving === o.id}
+												aria-describedby={describedby}
+											/>
+										{/snippet}
+									</SettingsField>
+									{#snippet extra()}
 										{#if o.project_limit_custom}
-											<button type="button" class="button" disabled={limitSaving === o.id} onclick={() => saveLimit(o, null)} aria-label="Use the default project limit for {o.name}">Use default</button>
+											<SettingsAction glyph="resend" label="Use default" ariaLabel="Use the default project limit for {o.name}" disabled={limitSaving === o.id} onclick={() => saveLimit(o, null)} />
 										{/if}
-									</form>
-								</div>
-								<div class="actions">
-									<a class="button" href="/?organization={encodeURIComponent(o.slug)}&scope=all" aria-label="Sessions of {o.name}">Sessions</a>
-									<button type="button" class="button danger" onclick={() => askDelete(o)} aria-label="Delete organization {o.name}">Delete organization</button>
-								</div>
-							</li>
-						{/each}
-					</ul>
+									{/snippet}
+								</SettingsForm>
+							</div>
+						{/snippet}
+						{#snippet actions(o)}
+							<a class="button" href="/?organization={encodeURIComponent(o.slug)}&scope=all" aria-label="Sessions of {o.name}"><span class="glyph" aria-hidden="true">{settingsGlyphs.open}</span>Sessions</a>
+							<SettingsAction variant="danger" glyph="remove" label="Delete organization" ariaLabel="Delete organization {o.name}" onclick={() => askDelete(o)} />
+						{/snippet}
+					</SettingsTable>
 				{/if}
 
 				{#if toDelete}
@@ -413,38 +420,32 @@
 			</div>
 		{:else}
 			<div id="panel-users" role="region" aria-label="Users" class="panel">
-				{#if userError}<p class="error" role="alert" tabindex="-1" bind:this={userAlert}>{userError}</p>{/if}
-				{#if usersError}<p class="error" role="alert" tabindex="-1" bind:this={userAlert}>{usersError}</p>{/if}
 				{#if usersLoading && users.length === 0}
 					<p role="status">Loading users…</p>
-				{:else if users.length === 0 && !usersError}
-					<p class="empty">There are no users.</p>
+				{:else if usersError}
+					<p class="error" role="alert" tabindex="-1" bind:this={userAlert}>{usersError}</p>
 				{:else}
-					<ul class="rows" aria-label="Users">
-						{#each users as u (u.subject)}
-							<li class="row" class:blocked={u.blocked}>
-								<div class="main">
-									<span class="name">{u.name || u.subject}</span>
-									{#if u.admin}<span class="badge">Admin</span>{/if}
-									{#if u.blocked}<span class="badge bad">Blocked</span>{/if}
-									{#if u.email}<span class="slug">{u.email}</span>{/if}
-									<span class="meta">Last seen {day(u.last_seen)}</span>
-									<span class="meta">
-										{#if u.organizations.length > 0}Organizations: {u.organizations.join(', ')}{:else}In no organization{/if}
-									</span>
-								</div>
-								<div class="actions">
-									{#if u.blocked}
-										<button type="button" class="button" disabled={busySubject === u.subject} onclick={() => act(u, false)} aria-label="Unblock {u.name || u.subject}">Unblock</button>
-									{:else if u.subject !== me?.id && !u.admin}
-										<button type="button" class="button danger" disabled={busySubject === u.subject} onclick={() => askBlock(u)} aria-label="Block {u.name || u.subject}">Block</button>
-									{/if}
-								</div>
-							</li>
-						{/each}
-					</ul>
+					<SettingsTable label="Users" items={users} key={(u) => u.subject} actionError={userError} empty="There are no users.">
+						{#snippet row(u)}
+							<span class="name">{u.name || u.subject}</span>
+							{#if u.admin}<span class="badge">Admin</span>{/if}
+							{#if u.blocked}<span class="badge bad">Blocked</span>{/if}
+							{#if u.email}<span class="mono">{u.email}</span>{/if}
+							<span class="meta">Last seen {day(u.last_seen)}</span>
+							<span class="meta">
+								{#if u.organizations.length > 0}Organizations: {u.organizations.join(', ')}{:else}In no organization{/if}
+							</span>
+						{/snippet}
+						{#snippet actions(u)}
+							{#if u.blocked}
+								<SettingsAction glyph="resend" label="Unblock" ariaLabel="Unblock {u.name || u.subject}" disabled={busySubject === u.subject} onclick={() => act(u, false)} />
+							{:else if u.subject !== me?.id && !u.admin}
+								<SettingsAction variant="danger" glyph="remove" label="Block" ariaLabel="Block {u.name || u.subject}" disabled={busySubject === u.subject} onclick={() => askBlock(u)} />
+							{/if}
+						{/snippet}
+					</SettingsTable>
 					{#if nextAfter}
-						<div><button type="button" class="button" onclick={() => loadUsers(true)} disabled={usersLoading}>{usersLoading ? 'Loading…' : 'Load more users'}</button></div>
+						<div><SettingsAction glyph="add" label={usersLoading ? 'Loading…' : 'Load more users'} disabled={usersLoading} onclick={() => loadUsers(true)} /></div>
 					{/if}
 				{/if}
 
@@ -472,14 +473,8 @@
 		min-width: 0;
 	}
 
-	.lede,
-	.empty,
-	.meta,
-	.slug {
-		color: var(--ink-dim);
-	}
-
 	.lede {
+		color: var(--ink-dim);
 		margin: var(--space-xs) 0 0;
 	}
 
@@ -497,66 +492,11 @@
 		min-width: 0;
 	}
 
-	.rows a:focus-visible,
+	.panel a:focus-visible,
 	input:focus-visible,
 	[tabindex='-1']:focus-visible {
 		outline: 2px solid var(--tone-blue);
 		outline-offset: 2px;
-	}
-
-	.rows {
-		list-style: none;
-		margin: 0;
-		padding: 0;
-		display: grid;
-		gap: var(--space-xs);
-		max-width: 52rem;
-	}
-
-	.row {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		justify-content: space-between;
-		gap: var(--space-m);
-		padding: var(--space-s) var(--space-m);
-		border: var(--edge-width) solid var(--border);
-		box-shadow: var(--shadow-card);
-		border-radius: var(--radius-m);
-		background: var(--surface);
-		min-width: 0;
-	}
-
-	.row.blocked {
-		opacity: 0.8;
-	}
-
-	.main {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: baseline;
-		gap: 0 var(--space-s);
-		flex: 1 1 14rem;
-		min-width: 0;
-	}
-
-	.main > * {
-		min-width: 0;
-		max-width: 100%;
-		overflow-wrap: anywhere;
-	}
-
-	.meta {
-		flex-basis: 100%;
-		font-size: var(--text-s);
-	}
-
-	.name {
-		font-weight: var(--font-semibold);
-	}
-
-	.slug {
-		font-family: var(--font-mono);
 	}
 
 	.badge {
@@ -571,61 +511,23 @@
 		border-color: var(--red);
 	}
 
-	.actions {
-		display: inline-flex;
-		flex-wrap: wrap;
-		gap: var(--space-xs);
-	}
-
-	.actions :global(.button) {
-		min-height: var(--control-h);
-		display: inline-flex;
-		align-items: center;
-	}
-
 	.warn {
 		color: var(--ink);
 	}
 
-	input[type='text'] {
-		font: inherit;
-		color: inherit;
-		box-sizing: border-box;
-		width: 100%;
-		min-height: 44px;
-	}
-
 	.limit {
 		flex-basis: 100%;
-		display: flex;
-		flex-wrap: wrap;
+	}
+
+	.glyph {
+		display: inline-block;
+		min-width: 0.8em;
+		text-align: center;
+		line-height: 1;
+	}
+
+	a.button {
+		display: inline-flex;
 		align-items: center;
-		gap: var(--space-xs);
-	}
-
-	.limit label {
-		flex-basis: 100%;
-		font-size: var(--text-s);
-		color: var(--ink-dim);
-	}
-
-	.limit input {
-		flex: 0 1 8rem;
-		min-width: 0;
-	}
-
-	.limit :global(.button) {
-		min-height: var(--control-h);
-	}
-
-	@media (max-width: 520px) {
-		.row {
-			flex-direction: column;
-			align-items: stretch;
-		}
-
-		.main {
-			flex: 0 0 auto;
-		}
 	}
 </style>

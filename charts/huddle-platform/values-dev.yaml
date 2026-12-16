@@ -15,3 +15,5 @@ filesGuardName: huddle-go-agents-files-guard
 providerEndpointLabel: dev llama-swap
 # No observers: the dev Huddle project id is not known (IMM-3141).
 agentsObservers: []
+# IMM-3391: no LAN services on dev (docs/lan-services.md).
+lanServices: []

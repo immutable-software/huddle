@@ -43,45 +43,6 @@
 	overflow-wrap: anywhere;
 }
 
-.org-section .rows {
-	list-style: none;
-	margin: 0;
-	padding: 0;
-	display: grid;
-	gap: var(--space-xs);
-}
-
-.org-section .row {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	justify-content: space-between;
-	gap: var(--space-m);
-	padding: var(--space-s) var(--space-m);
-	border: var(--edge-width) solid var(--border);
-	box-shadow: var(--shadow-card);
-	border-radius: var(--radius-m);
-	background: var(--surface);
-	min-width: 0;
-}
-
-/* Name, then slug, then meta. Flex rather than a grid of columns: an item
-   that does not fit on the line takes a line of its own at full width, so
-   a long slug wraps at its hyphens instead of becoming a narrow column. */
-.org-section .main {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: baseline;
-	gap: 0 var(--space-s);
-	min-width: 0;
-	flex: 1 1 12rem;
-}
-
-.org-section .main > * {
-	min-width: 0;
-	max-width: 100%;
-}
-
 .org-section .name {
 	font-weight: var(--font-semibold);
 	overflow-wrap: anywhere;
@@ -130,21 +91,4 @@
 	display: grid;
 	gap: var(--space-xxs);
 	min-width: 0;
-}
-
-/* Below about 520px the actions go under the text rather than beside it,
-   so the text has the card's full width. */
-@media (max-width: 520px) {
-	.org-section .row {
-		flex-direction: column;
-		align-items: stretch;
-	}
-
-	.org-section .main {
-		flex: 0 0 auto;
-	}
-
-	.org-section .row > button {
-		align-self: flex-start;
-	}
 }

@@ -24,10 +24,20 @@ ORDER BY l.project_id;
 -- id. It applies whether or not the integration is enabled, so a link is
 -- correct when it is turned back on. A project that already has a link under
 -- the new name is left alone, so the unique key is never broken. A name whose
--- owner is not the installation's account (a transfer out) renames nothing: the
--- link keeps the old name, which no longer matches the repository's events.
+-- owner is the account of none of the organization's installations (a
+-- transfer out) renames nothing: the link keeps the old name, which no longer
+-- matches the repository's events. A transfer between two accounts the
+-- organization holds moves the link to the new account's installation
+-- (IMM-3419), so it keeps acting through the installation that holds the
+-- repository; with no such installation the link's installation stays.
 UPDATE project_integration_links l
-SET resource_id = sqlc.arg(new_name), resource_label = sqlc.arg(new_label)
+SET resource_id = sqlc.arg(new_name), resource_label = sqlc.arg(new_label),
+    github_installation = coalesce((
+        SELECT g.id FROM organization_github_installations g
+        WHERE g.organization_id = i.organization_id
+          AND lower(g.account_login) = lower(split_part(sqlc.arg(new_name)::text, '/', 1))
+        ORDER BY g.created_at, g.id
+        LIMIT 1), l.github_installation)
 FROM organization_integrations i
 WHERE i.id = l.integration_id
   AND i.organization_id = sqlc.arg(organization_id)
@@ -35,7 +45,10 @@ WHERE i.id = l.integration_id
   AND l.resource_kind = 'repository'
   AND l.resource_external_id = sqlc.arg(external_id)
   AND l.resource_id <> sqlc.arg(new_name)
-  AND (i.config->>'account_login' IS NULL OR lower(i.config->>'account_login') = lower(split_part(sqlc.arg(new_name)::text, '/', 1)))
+  AND (NOT EXISTS (SELECT 1 FROM organization_github_installations g WHERE g.organization_id = i.organization_id)
+       OR EXISTS (SELECT 1 FROM organization_github_installations g
+                  WHERE g.organization_id = i.organization_id
+                    AND lower(g.account_login) = lower(split_part(sqlc.arg(new_name)::text, '/', 1))))
   AND NOT EXISTS (
       SELECT 1 FROM project_integration_links o
       WHERE o.project_id = l.project_id AND o.integration_id = l.integration_id
@@ -44,7 +57,8 @@ WHERE i.id = l.integration_id
 -- name: CountGitHubRepositoryLinksNotNamed :one
 -- Links of the organization that hold this repository id under another name
 -- than new_name: after a rename these are the ones that were skipped (the new
--- name was taken in the project, or the owner is not the installation's).
+-- name was taken in the project, or the owner is none of the organization's
+-- installations' accounts).
 SELECT count(*)
 FROM project_integration_links l
 JOIN organization_integrations i ON i.id = l.integration_id
@@ -61,7 +75,9 @@ WHERE i.organization_id = sqlc.arg(organization_id)
 -- text. Resolved server-side from the session's project on every call, never
 -- from tool input. Only links of the organization's own GitHub row count: the
 -- join to projects drops a link whose integration is in another organization.
-SELECT l.resource_id, l.resource_external_id
+-- github_installation is the installation the link was made through (null
+-- for a link made before IMM-3419); a call mints on it (IMM-3420).
+SELECT l.resource_id, l.resource_external_id, l.github_installation
 FROM project_integration_links l
 JOIN organization_integrations i ON i.id = l.integration_id
 JOIN projects p ON p.id = l.project_id AND p.organization_id = i.organization_id

@@ -124,6 +124,13 @@ type Querier interface {
 	// Claims a delivery for an organization. One row inserted means it is new;
 	// zero means it was claimed before (see ReclaimIntegrationEvent).
 	ClaimIntegrationEvent(ctx context.Context, arg ClaimIntegrationEventParams) (int64, error)
+	// Takes the caller's newest unexpired link candidates in this organization
+	// that include installation_id, clearing them in the same statement, so of two
+	// concurrent choices only one gets a row (IMM-3417): the row is locked, and
+	// the second re-checks it after the first commits and finds it cleared. A row
+	// without that id is left alone. No rows: not a candidate, expired or
+	// already chosen. Returns what was cleared, to restore it if the bind fails.
+	ClaimIntegrationInstallCandidate(ctx context.Context, arg ClaimIntegrationInstallCandidateParams) (ClaimIntegrationInstallCandidateRow, error)
 	// One statement claims up to batch due rows: FOR UPDATE SKIP LOCKED skips a
 	// row another worker's claim holds, so two workers (or two pods during a
 	// rollout) never take the same row. The claim stamps a lease and counts the
@@ -136,13 +143,6 @@ type Querier interface {
 	ClaimInvitationResend(ctx context.Context, arg ClaimInvitationResendParams) (pgtype.UUID, error)
 	// Run before SetClaudeSubscriptionDefault, so the partial unique index never sees two.
 	ClearClaudeSubscriptionDefault(ctx context.Context, ownerUserID string) (int64, error)
-	// The GitHub App installation an organization holds, changed by GitHub's own
-	// `installation` webhook (IMM-2982). Both statements match the installation id
-	// as well as the organization, so a late event about an installation the
-	// organization no longer holds changes nothing.
-	// Unbinds the installation: the id, account and suspended flag leave the
-	// config, so inbound routing for that installation stops.
-	ClearGitHubInstallation(ctx context.Context, arg ClearGitHubInstallationParams) (int64, error)
 	ClearProjectDefaultImage(ctx context.Context, projectID pgtype.UUID) error
 	// Disconnect: the tokens go, the registered client stays so Connect works
 	// again without registering or typing a client again.
@@ -173,7 +173,7 @@ type Querier interface {
 	// Takes a state exactly once: not used, not expired, issued to this user for
 	// this kind. No rows means forged, expired, replayed or someone else's, and
 	// the caller cannot tell which. A row of another user is left alone.
-	ConsumeIntegrationInstallState(ctx context.Context, arg ConsumeIntegrationInstallStateParams) (pgtype.UUID, error)
+	ConsumeIntegrationInstallState(ctx context.Context, arg ConsumeIntegrationInstallStateParams) (ConsumeIntegrationInstallStateRow, error)
 	// Takes a state exactly once: not used, not expired, issued to this user for
 	// this kind. No rows means forged, expired, replayed or someone else's, and a
 	// row of another user is left alone.
@@ -211,9 +211,13 @@ type Querier interface {
 	// pins both plans.
 	CountActivityByStatus(ctx context.Context, arg CountActivityByStatusParams) ([]CountActivityByStatusRow, error)
 	CountClaudeSubscriptions(ctx context.Context, ownerUserID string) (int64, error)
+	// The project links made through the installation row (IMM-3418): removing it
+	// is refused while any remain.
+	CountGitHubInstallationLinks(ctx context.Context, githubInstallation pgtype.UUID) (int64, error)
 	// Links of the organization that hold this repository id under another name
 	// than new_name: after a rename these are the ones that were skipped (the new
-	// name was taken in the project, or the owner is not the installation's).
+	// name was taken in the project, or the owner is none of the organization's
+	// installations' accounts).
 	CountGitHubRepositoryLinksNotNamed(ctx context.Context, arg CountGitHubRepositoryLinksNotNamedParams) (int64, error)
 	// How many projects allow the image.
 	CountHarnessImageProjects(ctx context.Context, imageID pgtype.UUID) (int64, error)
@@ -263,7 +267,8 @@ type Querier interface {
 	// system_prompt (IMM-2892) are the profile as resolved at dispatch, so a
 	// resume reapplies them and does not re-resolve the name.
 	CreateChildSession(ctx context.Context, arg CreateChildSessionParams) (CreateChildSessionRow, error)
-	// Stores the hash of a freshly issued install state (IMM-2981).
+	// Stores the hash of a freshly issued install state (IMM-2981). purpose is
+	// install or link (IMM-3417); the callback branches on it.
 	CreateIntegrationInstallState(ctx context.Context, arg CreateIntegrationInstallStateParams) error
 	// Stores the hash of a freshly issued manifest state.
 	CreateIntegrationManifestState(ctx context.Context, arg CreateIntegrationManifestStateParams) error
@@ -324,6 +329,9 @@ type Querier interface {
 	// Clears an expired invitation for the same place, email and role, so the
 	// inviter can invite again without the unique key refusing (IMM-2248).
 	DeleteExpiredInvitation(ctx context.Context, arg DeleteExpiredInvitationParams) (int64, error)
+	// The installation was deleted on GitHub: the organization's binding goes,
+	// and with it the repository links made through it (ON DELETE CASCADE).
+	DeleteGitHubInstallation(ctx context.Context, arg DeleteGitHubInstallationParams) (int64, error)
 	// Never the builtin row.
 	DeleteHarnessImage(ctx context.Context, id pgtype.UUID) (int64, error)
 	// The always-allow rules of the projects that used the server (mcp__<name>__...),
@@ -375,6 +383,12 @@ type Querier interface {
 	// Every role binding made in an organization's domain (org: and its id),
 	// removed in the same transaction as the organization (IMM-2184).
 	DeleteOrganizationBindings(ctx context.Context, domain string) (int64, error)
+	// The organization removes one of its installations in Huddle (IMM-3418). The
+	// installation stays on GitHub and in any other organization holding it.
+	DeleteOrganizationGitHubInstallation(ctx context.Context, arg DeleteOrganizationGitHubInstallationParams) (int64, error)
+	// The organization removed its GitHub integration: every installation it
+	// held goes with the row, as the installation in the row's config once did.
+	DeleteOrganizationGitHubInstallations(ctx context.Context, organizationID pgtype.UUID) error
 	DeleteOrganizationInstructions(ctx context.Context, organizationID pgtype.UUID) (int64, error)
 	DeleteOrganizationIntegration(ctx context.Context, arg DeleteOrganizationIntegrationParams) (int64, error)
 	// Its OAuth row goes with it (the foreign key cascades).
@@ -537,6 +551,14 @@ type Querier interface {
 	FinishWorkflowRun(ctx context.Context, arg FinishWorkflowRunParams) (int64, error)
 	// Ends a running execution. 0 rows: it was cancelled meanwhile.
 	FinishWorkflowRunStep(ctx context.Context, arg FinishWorkflowRunStepParams) (int64, error)
+	// The organization's oldest installation that is not suspended, or its
+	// oldest when every one is suspended. Temporary (IMM-3416): the readers
+	// that still act on one installation per organization (session tokens, the
+	// huddle_github tools, the Integrations page) use it until the tokens child
+	// (IMM-3420) resolves the installation per link; repository links use every
+	// installation since IMM-3419. No rows:
+	// the organization holds none.
+	FirstOrganizationGitHubInstallation(ctx context.Context, organizationID pgtype.UUID) (OrganizationGithubInstallation, error)
 	// ForceProjectMCPServerStatus for any realm, the personal one (owner_user_id)
 	// included: a user-driven change of the status, not compare-and-set.
 	ForceMCPServerStatusInRealm(ctx context.Context, arg ForceMCPServerStatusInRealmParams) (int64, error)
@@ -554,12 +576,6 @@ type Querier interface {
 	GetActiveUserIntegrationConnection(ctx context.Context, arg GetActiveUserIntegrationConnectionParams) (UserIntegrationConnection, error)
 	GetChildWorkflowRun(ctx context.Context, arg GetChildWorkflowRunParams) (WorkflowRun, error)
 	GetClaudeSubscription(ctx context.Context, arg GetClaudeSubscriptionParams) (UserClaudeSubscription, error)
-	// Inbound integration events (IMM-2997, ADR 0004 section 4). The routing
-	// lookups name the kind as a literal so the planner can use the partial
-	// unique indexes of migration 000086.
-	// The enabled GitHub integration bound to an App installation id, compared
-	// as text as the index expression does.
-	GetGitHubIntegrationByInstallation(ctx context.Context, installationID string) (GetGitHubIntegrationByInstallationRow, error)
 	GetHarnessImage(ctx context.Context, id pgtype.UUID) (HarnessImage, error)
 	// Locks the row for the rest of the transaction. No rows: none.
 	GetHarnessImageForUpdate(ctx context.Context, id pgtype.UUID) (HarnessImage, error)
@@ -591,6 +607,9 @@ type Querier interface {
 	// tell a token that is gone (404) from one already revoked (204), and to
 	// name it in the audit row. A token of another scope is never returned.
 	GetInstallToken(ctx context.Context, id pgtype.UUID) (GetInstallTokenRow, error)
+	// The newest unexpired candidates of a link this user started in this
+	// organization (IMM-3417). No rows when there are none.
+	GetIntegrationInstallCandidates(ctx context.Context, arg GetIntegrationInstallCandidatesParams) (GetIntegrationInstallCandidatesRow, error)
 	GetIntegrationOutbox(ctx context.Context, id int64) (IntegrationOutbox, error)
 	GetInvitation(ctx context.Context, arg GetInvitationParams) (OrganizationInvitation, error)
 	// The enabled Linear integration bound to a Linear workspace (organization) id
@@ -861,6 +880,9 @@ type Querier interface {
 	// The text an audit event's change replaced.
 	InsertProjectInstructionRevision(ctx context.Context, arg InsertProjectInstructionRevisionParams) error
 	// A unique violation is a resource the project already has linked.
+	// github_installation is the installation a GitHub repository link is made
+	// through (IMM-3419), null for every other kind; a foreign key violation is
+	// an installation removed while linking.
 	InsertProjectIntegrationLink(ctx context.Context, arg InsertProjectIntegrationLinkParams) (ProjectIntegrationLink, error)
 	InsertProjectMCPServer(ctx context.Context, arg InsertProjectMCPServerParams) (ProjectMcpServer, error)
 	InsertProjectSecret(ctx context.Context, arg InsertProjectSecretParams) error
@@ -1135,6 +1157,19 @@ type Querier interface {
 	// (session_undelivered_results). The status is checked here too, so a row a
 	// resume is clearing in the same moment is not taken.
 	ListExpiredChildSessions(ctx context.Context, arg ListExpiredChildSessionsParams) ([]ListExpiredChildSessionsRow, error)
+	// Every organization that holds the App installation, whether or not its
+	// GitHub integration is enabled. Only GitHub's own `installation` events
+	// (deleted, suspend, unsuspend) route this way, so a turned-off organization
+	// does not keep a dead or wrongly flagged binding (IMM-3416).
+	ListGitHubInstallationHolders(ctx context.Context, installationID int64) ([]ListGitHubInstallationHoldersRow, error)
+	// Inbound integration events (IMM-2997, ADR 0004 section 4). The Slack and
+	// Linear routing lookups name the kind as a literal so the planner can use the
+	// partial unique indexes of migrations 000086 and 000139; GitHub routes through
+	// organization_github_installations (migration 000141).
+	// Every organization that holds the App installation and has GitHub enabled
+	// (IMM-3416): one installation may serve several organizations, and a
+	// delivery is handled once for each.
+	ListGitHubIntegrationsByInstallation(ctx context.Context, installationID int64) ([]ListGitHubIntegrationsByInstallationRow, error)
 	// The projects of an organization that follow one repository (IMM-2983). The
 	// name is lowercased "owner/name". external_id is GitHub's numeric repository
 	// id as text, or '' when the event had none: a link that stored an id routes
@@ -1148,7 +1183,10 @@ type Querier interface {
 	// under the organization's own, enabled GitHub integration. A link whose
 	// integration is in another organization than the project's is dropped, as
 	// everywhere else. resource_external_id is GitHub's numeric repository id as
-	// text ('' for a link that stored none).
+	// text ('' for a link that stored none). github_installation is the
+	// installation the link was made through (null for a link made before
+	// IMM-3419) and github_account_login that installation's account ('' when
+	// null).
 	ListGitHubSessionRepositories(ctx context.Context, projectID pgtype.UUID) ([]ListGitHubSessionRepositoriesRow, error)
 	// harness_images.toolbox is unused since IMM-3112 (every catalog image gets
 	// the harness injected) and is dropped in a later release; pods of the old
@@ -1241,6 +1279,8 @@ type Querier interface {
 	// session content. A binding's domain is 'org:' and the id for the
 	// organization, or the project's id for a project binding (db.OrganizationDomain).
 	ListOrganizationCounts(ctx context.Context) ([]ListOrganizationCountsRow, error)
+	// The organization's installations, oldest first.
+	ListOrganizationGitHubInstallations(ctx context.Context, organizationID pgtype.UUID) ([]OrganizationGithubInstallation, error)
 	ListOrganizationIntegrations(ctx context.Context, organizationID pgtype.UUID) ([]OrganizationIntegration, error)
 	// Every Linear team link of the organization's projects in one read
 	// (IMM-3382). resource_external_id is the team key.
@@ -1318,6 +1358,8 @@ type Querier interface {
 	// text. Resolved server-side from the session's project on every call, never
 	// from tool input. Only links of the organization's own GitHub row count: the
 	// join to projects drops a link whose integration is in another organization.
+	// github_installation is the installation the link was made through (null
+	// for a link made before IMM-3419); a call mints on it (IMM-3420).
 	ListProjectGitHubRepositoryLinks(ctx context.Context, projectID pgtype.UUID) ([]ListProjectGitHubRepositoryLinksRow, error)
 	// The images a project allows, with the catalog's fields, the default
 	// first, then by name.
@@ -1328,7 +1370,9 @@ type Querier interface {
 	ListProjectIntegrationConfigs(ctx context.Context, projectID pgtype.UUID) ([]ListProjectIntegrationConfigsRow, error)
 	// A project's links with the kind of the integration each names, ordered so
 	// the answer is stable. The join also drops a link whose integration is in
-	// another organization than the project's (which no route can create).
+	// another organization than the project's (which no route can create). A
+	// GitHub repository link carries the installation it was made through and
+	// that installation's account (IMM-3419); other links carry none.
 	ListProjectIntegrationLinks(ctx context.Context, projectID pgtype.UUID) ([]ListProjectIntegrationLinksRow, error)
 	// IMM-3301: a project's labels and the labels on its sessions. Every query
 	// names the project, so an id of another project's label is no row.
@@ -1656,6 +1700,11 @@ type Querier interface {
 	// registrations of one name run one after the other. No rows: no such
 	// organization.
 	LockOrganizationForMCPServers(ctx context.Context, id pgtype.UUID) (pgtype.UUID, error)
+	// One of the organization's installations, by its row id, locked against a
+	// concurrent link (a link insert takes a key-share lock on the row through
+	// project_integration_links.github_installation) until the transaction ends,
+	// so the count of links that use it holds while it is removed (IMM-3418).
+	LockOrganizationGitHubInstallation(ctx context.Context, arg LockOrganizationGitHubInstallationParams) (OrganizationGithubInstallation, error)
 	LockPersonalMCPServer(ctx context.Context, arg LockPersonalMCPServerParams) (ProjectMcpServer, error)
 	// Reads the personal organization of owner and locks its row until the
 	// transaction ends, so two callers deciding whether to recreate General
@@ -1866,8 +1915,12 @@ type Querier interface {
 	// id. It applies whether or not the integration is enabled, so a link is
 	// correct when it is turned back on. A project that already has a link under
 	// the new name is left alone, so the unique key is never broken. A name whose
-	// owner is not the installation's account (a transfer out) renames nothing: the
-	// link keeps the old name, which no longer matches the repository's events.
+	// owner is the account of none of the organization's installations (a
+	// transfer out) renames nothing: the link keeps the old name, which no longer
+	// matches the repository's events. A transfer between two accounts the
+	// organization holds moves the link to the new account's installation
+	// (IMM-3419), so it keeps acting through the installation that holds the
+	// repository; with no such installation the link's installation stays.
 	RenameGitHubRepositoryLinks(ctx context.Context, arg RenameGitHubRepositoryLinksParams) (int64, error)
 	// Sets a session's title (IMM-2610) and, when it changed, writes the
 	// project's audit row in the same statement, so the two cannot part. The
@@ -1900,6 +1953,9 @@ type Querier interface {
 	// only while it still holds the marker that call wrote (login_started_at equal
 	// to written_started_at), so a login that really started meanwhile is kept.
 	RestoreClaudeSubscriptionLoginMarker(ctx context.Context, arg RestoreClaudeSubscriptionLoginMarkerParams) (int64, error)
+	// Puts claimed candidates back when the chosen installation could not be
+	// bound (GitHub unreachable, suspended or gone), until their old expiry.
+	RestoreIntegrationInstallCandidates(ctx context.Context, arg RestoreIntegrationInstallCandidatesParams) (int64, error)
 	// Claims an ended session for a resume (IMM-2010): only an idle or
 	// interrupted one moves back to running, so of two requests racing to
 	// resume it exactly one gets the row; the other gets no rows. summary is
@@ -1953,6 +2009,9 @@ type Querier interface {
 	// NULL clears a field's ceiling. Writes only the ceiling columns, so the
 	// install default provider and permission mode (the same row) are kept.
 	SetInstallResourceCeiling(ctx context.Context, arg SetInstallResourceCeilingParams) error
+	// Stores the installations a link may choose from on its consumed state row
+	// (IMM-3417), until candidates_expires_at. Never a token.
+	SetIntegrationInstallCandidates(ctx context.Context, arg SetIntegrationInstallCandidatesParams) (int64, error)
 	// Records the outcome of the email send for an invitation (IMM-2690).
 	SetInvitationEmailStatus(ctx context.Context, arg SetInvitationEmailStatusParams) (int64, error)
 	// Both null clears it. The caller checks the pair and that the provider is
@@ -2168,10 +2227,22 @@ type Querier interface {
 	// proxy; no route returns it.
 	UpsertMCPServerHeaderSecret(ctx context.Context, arg UpsertMCPServerHeaderSecretParams) error
 	UpsertModelCapability(ctx context.Context, arg UpsertModelCapabilityParams) error
+	// The GitHub App installations an organization holds (IMM-2982, IMM-3416). An
+	// organization may hold several, and several organizations may hold one. Only
+	// the setup callback adds or refreshes a row; GitHub's own `installation`
+	// webhook deletes or flags it. Every statement names the organization as well
+	// as the installation, so a late event about an installation the organization
+	// no longer holds changes nothing.
+	// Binds the installation to the organization, or refreshes the account of a
+	// binding it already has. GitHub just reported the installation not
+	// suspended, so a flag a webhook left behind is cleared. The id argument only
+	// counts for a first insert; created_by and created_at stay.
+	UpsertOrganizationGitHubInstallation(ctx context.Context, arg UpsertOrganizationGitHubInstallationParams) (OrganizationGithubInstallation, error)
 	UpsertOrganizationInstructions(ctx context.Context, arg UpsertOrganizationInstructionsParams) (OrganizationInstruction, error)
 	// The row keeps its id when it exists (the sealed secrets are bound to it), so
 	// the id argument only counts for a first insert. A unique violation here is a
-	// GitHub installation or Slack team another organization already holds.
+	// Slack team or Linear workspace another organization already holds (GitHub
+	// installations are in organization_github_installations, IMM-3416).
 	UpsertOrganizationIntegration(ctx context.Context, arg UpsertOrganizationIntegrationParams) (OrganizationIntegration, error)
 	UpsertProjectBuiltinToolSelection(ctx context.Context, arg UpsertProjectBuiltinToolSelectionParams) error
 	UpsertProjectInstructions(ctx context.Context, arg UpsertProjectInstructionsParams) (ProjectInstruction, error)

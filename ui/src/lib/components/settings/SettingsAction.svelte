@@ -12,9 +12,7 @@
 		type = 'button',
 		disabled = false,
 		ariaLabel,
-		href,
 		pressed,
-		el = $bindable(),
 		onclick
 	}: {
 		glyph: SettingsGlyph;
@@ -23,23 +21,13 @@
 		type?: 'button' | 'submit';
 		disabled?: boolean;
 		ariaLabel?: string;
-		/** A link that looks like the button (a navigation, not an action). */
-		href?: string;
-		/** A toggle's state (`aria-pressed`). */
+		/** A toggle: its `aria-pressed`. */
 		pressed?: boolean;
-		/** The rendered element, to return focus to it. */
-		el?: HTMLElement;
 		onclick?: (e: MouseEvent) => void;
 	} = $props();
 </script>
 
-{#if href}
-	<a bind:this={el} class="button" class:primary={variant === 'primary'} {href} aria-label={ariaLabel}
-		><span class="glyph" aria-hidden="true">{settingsGlyphs[glyph]}</span>{label}</a
-	>
-{:else}
 <button
-	bind:this={el}
 	{type}
 	class="button"
 	class:primary={variant === 'primary'}
@@ -49,7 +37,6 @@
 	aria-pressed={pressed}
 	{onclick}
 ><span class="glyph" aria-hidden="true">{settingsGlyphs[glyph]}</span>{label}</button>
-{/if}
 
 <style>
 	.glyph {

@@ -50,6 +50,9 @@ spec:
   {{- if and .Values.filesBroker.perVolumePods (gt (int $a.replicas) 1) }}
   {{- fail (printf "filesBroker.perVolumePods needs a single API replica (api.replicas is %v): the broker pods' in-memory bookkeeping (idle times, the pod cap, release at session launch) is per API process. See docs/files-broker.md, Per-volume broker pods." $a.replicas) }}
   {{- end }}
+  {{- if and .Values.sessionShell.enabled (gt (int $a.replicas) 1) }}
+  {{- fail (printf "sessionShell.enabled needs a single API replica (api.replicas is %v): the shell pods' in-memory bookkeeping (idle times, the caps, adoption at startup) is per API process. See docs/design/session-shell.md, section 1." $a.replicas) }}
+  {{- end }}
   replicas: {{ $a.replicas }}
   selector: { matchLabels: { app.kubernetes.io/name: huddle-go-api } }
   template:
@@ -155,6 +158,10 @@ spec:
             - { name: HUDDLE_FILES_VOLUME_POD_IMAGE, value: {{ include "huddle.image" (dict "root" . "image" .Values.filesBroker.image) | quote }} }
             # The cap on live pods: the same number as the platform chart's filesBroker.maxVolumePods, which sizes the quota.
             - { name: HUDDLE_FILES_VOLUME_POD_MAX, value: {{ .Values.filesBroker.maxVolumePods | default 4 | quote }} }
+            {{- end }}
+            {{- if .Values.sessionShell.enabled }}
+            # Session shells (IMM-3396): the cap on live shell pods, the same number as the platform chart's sessionShell.maxShells, which sizes the quota.
+            - { name: HUDDLE_SHELL_MAX, value: {{ .Values.sessionShell.maxShells | default 4 | quote }} }
             {{- end }}
             - name: HUDDLE_FILES_TOKEN
               valueFrom: { secretKeyRef: { name: {{ $s.filesToken.name }}, key: token, optional: true } }
