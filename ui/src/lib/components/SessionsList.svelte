@@ -7,6 +7,8 @@
 	import { formatSince, sessionLabel } from '$lib/activity';
 	import { PANE_OPEN } from '$lib/sessionsPaneList.svelte';
 	import { userDirectory } from '$lib/userDirectory.svelte';
+	import { shell } from '$lib/shell.svelte';
+	import { narrow } from '$lib/narrow.svelte';
 	import { MenuButton } from '$lib/menuButton.svelte';
 	import type { SessionsController } from '$lib/sessionsController.svelte';
 	import { createApiClient, dismissSession, renameSession, setSessionArchived, setSessionHidden, setSessionPinned, setWorkflowRunArchived, setWorkflowRunHidden, setWorkflowRunPinned, stopSession, problemText, type SessionInvitation } from '$lib/api';
@@ -421,6 +423,14 @@
 			// A row ticks in select mode; it never navigates, and a row the caller cannot act on stays off.
 			e.preventDefault();
 			if (!reasonFor?.(r)) selection!.pick(r.id, !selection!.picked[r.id]);
+			return;
+		}
+		// The session already open: the link would load the same page, so it does not navigate. A phone still collapses
+		// the menu, as a tap on any other session does (IMM-3434).
+		if (r.id === selectedID) {
+			followLink(e, () => {
+				if (narrow.current) shell.showPane('main');
+			}, hrefOf(r.id));
 			return;
 		}
 		followLink(e, goto, hrefOf(r.id));
