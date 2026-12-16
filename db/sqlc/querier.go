@@ -343,6 +343,11 @@ type Querier interface {
 	// simply is not matched.
 	// Rule 1: dismissed or resolved more than closed_retention_seconds ago.
 	DeleteClosedNotifications(ctx context.Context, arg DeleteClosedNotificationsParams) ([]string, error)
+	// IMM-3455: prunes the rows of replicas that died without a clean stop. A
+	// row is kept for ten minutes past its last heartbeat (an operator can see
+	// what died); a missing row reads as dead anyway, so pruning changes no
+	// liveness answer.
+	DeleteDeadReplicas(ctx context.Context) (int64, error)
 	// Drops states that expired before the cutoff, used or not.
 	DeleteExpiredIntegrationInstallStates(ctx context.Context, cutoff pgtype.Timestamptz) (int64, error)
 	DeleteExpiredIntegrationManifestStates(ctx context.Context, cutoff pgtype.Timestamptz) (int64, error)
@@ -1863,7 +1868,11 @@ type Querier interface {
 	// changed. A hidden row is not touched.
 	MarkReadableNotificationsRead(ctx context.Context, arg MarkReadableNotificationsReadParams) (int64, error)
 	// A server that restarts mid-session cannot finish its sessions;
-	// on the next start every session still running is marked interrupted,
+	// every session still running whose owner is dead (IMM-3455: its
+	// owner_boot_id has no api_replicas row with a heartbeat younger than 30
+	// seconds, or none is recorded, a session from before owners existed) is
+	// marked interrupted, at each start and then periodically; a session a
+	// live replica owns is left alone, this process's included,
 	// or failed when it is single-reply (IMM-2222), since nothing can resume
 	// one. Returns how many were. Each takes the next generation (IMM-2129): during a
 	// rollout the old server may still be running them, and its writes must not

@@ -75,6 +75,19 @@ func (m *memReplicaStore) ListLiveReplicas(context.Context) ([]sqlc.ApiReplica, 
 	return out, nil
 }
 
+func (m *memReplicaStore) DeleteDeadReplicas(context.Context) (int64, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var n int64
+	for id, r := range m.rows {
+		if time.Since(r.HeartbeatAt.Time) > 10*time.Minute {
+			delete(m.rows, id)
+			n++
+		}
+	}
+	return n, nil
+}
+
 func (m *memReplicaStore) beatCount() int {
 	m.mu.Lock()
 	defer m.mu.Unlock()

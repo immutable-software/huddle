@@ -54,6 +54,11 @@ api:
   # Optional annotation huddle-go/commit on the Deployment. Empty: no annotation.
   commit: ""
   replicas: 1
+  # IMM-3469 (P19): the seconds the kubelet waits after SIGTERM before killing
+  # the API. The API stops each run on shutdown: a harness stop bound of 15s,
+  # a parent waits up to 2 x 15s for each child, then the final session rows
+  # are written (10s bound). 90s covers one full chain with margin.
+  terminationGracePeriodSeconds: 90
   # The ServiceAccount (and its Role, RoleBindings) is rendered by
   # charts/huddle-platform; this chart only names it.
   serviceAccountName: huddle-go-api

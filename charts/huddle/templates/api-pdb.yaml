@@ -1,0 +1,13 @@
+{{- /* IMM-3469 (P19): with more than one API replica, a drain (node maintenance, eviction) keeps at least one running. One replica has no budget: it would block its own drain. */ -}}
+{{- if gt (int .Values.api.replicas) 1 }}
+# A PodDisruptionBudget for the API: a voluntary eviction never takes the last running replica.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: huddle-go-api
+  namespace: {{ .Release.Namespace }}
+  labels: { app.kubernetes.io/name: huddle-go-api, {{ include "huddle.partOf" . }} }
+spec:
+  minAvailable: 1
+  selector: { matchLabels: { app.kubernetes.io/name: huddle-go-api } }
+{{- end }}

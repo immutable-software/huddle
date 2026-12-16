@@ -872,6 +872,7 @@ func inheritedRuleHoldsFor(ruleTier, serverTier string) bool {
 // server's, IMM-2678); a session whose harness cannot be told is stopped.
 func (a *SessionAPI) RevokeRules(ctx context.Context, project pgtype.UUID) {
 	a.runner.pushProjectRules(ctx, project, true)
+	a.notifyRunPush(ctx, "rules", runPushScopeProject, project, true)
 }
 
 // ProjectRulesChanged gives a project's running sessions their effective
@@ -879,6 +880,7 @@ func (a *SessionAPI) RevokeRules(ctx context.Context, project pgtype.UUID) {
 // whether a rule stopped applying.
 func (a *SessionAPI) ProjectRulesChanged(ctx context.Context, project pgtype.UUID, revoke bool) {
 	a.runner.pushProjectRules(ctx, project, revoke)
+	a.notifyRunPush(ctx, "rules", runPushScopeProject, project, revoke)
 }
 
 // OrganizationRulesChanged is ProjectRulesChanged for every project of an
@@ -886,12 +888,14 @@ func (a *SessionAPI) ProjectRulesChanged(ctx context.Context, project pgtype.UUI
 // a rule went away.
 func (a *SessionAPI) OrganizationRulesChanged(ctx context.Context, organization pgtype.UUID, revoke bool) {
 	a.runner.pushOrganizationRules(ctx, organization, revoke)
+	a.notifyRunPush(ctx, "rules", runPushScopeOrg, organization, revoke)
 }
 
 // InstallRulesChanged is ProjectRulesChanged for every running session (a rule
 // added or deleted at the install tier).
 func (a *SessionAPI) InstallRulesChanged(ctx context.Context, revoke bool) {
 	a.runner.pushRulesTo(ctx, a.runner.activeRuns(), revoke)
+	a.notifyRunPush(ctx, "rules", runPushScopeAll, pgtype.UUID{}, revoke)
 }
 
 // ruleDelivery is what pushProjectRules could not do: the sessions it

@@ -58,6 +58,7 @@ func (a *SessionAPI) WithChildRetention(d time.Duration) *SessionAPI {
 // sweepEndedChildren runs the child sweep now and every childSweepEvery until
 // ctx ends.
 func (a *SessionAPI) sweepEndedChildren(ctx context.Context) {
+	// replica-safe: each pass lists by age and deletes through fenced store writes, so any number of replicas may run it
 	t := time.NewTicker(childSweepEvery)
 	defer t.Stop()
 	for {

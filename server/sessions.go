@@ -205,9 +205,12 @@ type sessionQueries interface {
 
 // SessionAPI serves project sessions.
 type SessionAPI struct {
-	q      sessionQueries
-	runner *sessionRunner
-	log    *zap.Logger
+	// runPush sends this API's changes to the other replicas (runpush.go); nil
+	// on a single process.
+	runPush *runPushFanout
+	q       sessionQueries
+	runner  *sessionRunner
+	log     *zap.Logger
 	// linearIssues and linearOrg show the Linear state of a linked issue
 	// (WithLinearIssues, IMM-3371); nil shows the key alone.
 	linearIssues LinearIssueLookup
@@ -648,6 +651,10 @@ func (a *SessionAPI) Start(ctx context.Context, launcher LabLauncher) error {
 // interrupted (sessionRunner.Sweep). serve calls it before the hub's
 // Cleanup.
 func (a *SessionAPI) Sweep(ctx context.Context) error { return a.runner.Sweep(ctx) }
+
+// SweepDead is the periodic part of Sweep (sessionRunner.SweepDead): it
+// interrupts only the sessions whose owner is dead (IMM-3455).
+func (a *SessionAPI) SweepDead(ctx context.Context) error { return a.runner.SweepDead(ctx) }
 
 // WakeListings wakes every listing stream for a change of structure (IMM-2831): wired as the listing wake of the
 // project, organization and admin user APIs, whose writes change what lists show.
