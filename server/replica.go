@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"sync"
 	"time"
@@ -61,8 +62,8 @@ type Replica struct {
 	BootID  string
 	PodName string
 	PodIP   string
-	// Address is where another replica reaches this one. Empty until the
-	// forwarding work (P5) fills it.
+	// Address is where another replica reaches this one: host:port of its
+	// HTTP API, the pod IP and the API port (forward.go dials it).
 	Address     string
 	StartedAt   time.Time
 	HeartbeatAt time.Time
@@ -75,24 +76,44 @@ type replicaStore interface {
 	DeleteReplica(ctx context.Context, bootID string) (int64, error)
 	ReplicaAlive(ctx context.Context, bootID string) (bool, error)
 	ListLiveReplicas(ctx context.Context) ([]sqlc.ApiReplica, error)
+	DeleteDeadReplicas(ctx context.Context) (int64, error)
 }
 
 // ReplicaIdentity says how others find this process.
 type ReplicaIdentity struct {
 	PodName string
 	PodIP   string
-	// Address is left empty until P5 (forwarding) knows what to put here.
+	// Address is the host:port other replicas forward run requests to: the
+	// pod IP and the API's HTTP port (IMM-3456). Empty when the pod has no
+	// IP (the local driver), which makes the replica unreachable to
+	// forwards: its sessions answer 409 as before.
 	Address string
 }
 
-// ReplicaIdentityFromEnv reads the pod's name (HOSTNAME) and IP (POD_IP, set
-// by the chart when forwarding needs it).
+// ReplicaIdentityFromEnv reads the pod's name (HOSTNAME), its IP (POD_IP, set
+// by the chart, IMM-3454) and the API's port (HUDDLE_ADDR, default 8080), and
+// registers the pod IP with that port as the address forwarding dials.
 func ReplicaIdentityFromEnv() ReplicaIdentity {
 	name := os.Getenv("HOSTNAME")
 	if name == "" {
 		name, _ = os.Hostname()
 	}
-	return ReplicaIdentity{PodName: name, PodIP: os.Getenv("POD_IP")}
+	return replicaIdentity(name, os.Getenv("POD_IP"), os.Getenv("HUDDLE_ADDR"))
+}
+
+// replicaIdentity builds the identity from the pod's name and IP and the
+// API's listen address (":8080" or "host:port"; empty is :8080).
+func replicaIdentity(name, ip, listen string) ReplicaIdentity {
+	id := ReplicaIdentity{PodName: name, PodIP: ip}
+	if ip == "" {
+		return id
+	}
+	port := "8080"
+	if _, p, err := net.SplitHostPort(listen); err == nil && p != "" {
+		port = p
+	}
+	id.Address = net.JoinHostPort(ip, port)
+	return id
 }
 
 // ReplicaRegistry registers this process and answers who is alive.
@@ -138,6 +159,13 @@ func (r *ReplicaRegistry) Live(ctx context.Context) ([]Replica, error) {
 		})
 	}
 	return out, nil
+}
+
+// Prune deletes the rows of replicas that died without a clean stop (no
+// heartbeat for ten minutes) and reports how many. Liveness is unchanged by
+// it: a missing row already reads as dead.
+func (r *ReplicaRegistry) Prune(ctx context.Context) (int64, error) {
+	return r.store.DeleteDeadReplicas(ctx)
 }
 
 func (r *ReplicaRegistry) beat(ctx context.Context) error {
@@ -188,4 +216,36 @@ func (r *ReplicaRegistry) Start(ctx context.Context) (stop func(), err error) {
 			}
 		})
 	}, nil
+}
+
+// OwnerSweepEvery is how often serve repeats the owner-scoped sweep
+// (IMM-3455): a replica's lease is 30 seconds, so a dead replica's sessions
+// and pods are recovered 30 to 45 seconds after its last heartbeat.
+const OwnerSweepEvery = 15 * time.Second
+
+// RunOwnerSweeps calls each step in order every interval until ctx ends: the
+// sessions' sweep first (it fences the dead owner's runs), then the hub's
+// Cleanup (it kills their pods), then the registry's prune. A failed step is
+// logged and the next step still runs; every step is safe to run on every
+// replica at once (each statement is idempotent). It blocks; run it in a
+// goroutine.
+func RunOwnerSweeps(ctx context.Context, interval time.Duration, log *zap.Logger, steps ...func(context.Context) error) {
+	if log == nil {
+		log = zap.NewNop()
+	}
+	// replica-safe: every step only acts on dead owners and is idempotent, so all replicas may run it at once (IMM-3455)
+	t := time.NewTicker(interval)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			for _, step := range steps {
+				if err := step(ctx); err != nil && !errors.Is(err, context.Canceled) {
+					log.Warn("owner sweep step failed", zap.Error(err))
+				}
+			}
+		}
+	}
 }

@@ -656,6 +656,10 @@ func (a *SessionAPI) WithNotifyBus(bus NotifyBus) *SessionAPI {
 	return a
 }
 
+// SweepDead is the periodic part of Sweep (sessionRunner.SweepDead): it
+// interrupts only the sessions whose owner is dead (IMM-3455).
+func (a *SessionAPI) SweepDead(ctx context.Context) error { return a.runner.SweepDead(ctx) }
+
 // WakeListings wakes every listing stream for a change of structure (IMM-2831): wired as the listing wake of the
 // project, organization and admin user APIs, whose writes change what lists show.
 func (a *SessionAPI) WakeListings() {
