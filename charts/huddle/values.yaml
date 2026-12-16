@@ -267,3 +267,9 @@ ingress:
     enabled: true
     maxBodySize: 26m
     timeoutSeconds: 450
+  # The session shell WebSocket (IMM-3410): read and send timeouts for its
+  # one path. The API pings every 25 s, which resets them, so this only has
+  # to outlast missed pings by a wide margin; the shell's own 10 minute idle
+  # and 8 hour caps are enforced by the API.
+  shell:
+    timeoutSeconds: 3600

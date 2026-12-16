@@ -407,7 +407,12 @@ func TestPostgresClaimAndHarnessCNPArePinned(t *testing.T) {
 			t.Errorf("%s: postgres-data spec = %s", env, got)
 		}
 		cnp := envObj(t, env, "CiliumNetworkPolicy", e.agentsNS, "harness-apiserver-egress")
-		if got := fmt.Sprint(nested(cnp, "spec")); got != "map[egress:[map[toEntities:[kube-apiserver] toPorts:[map[ports:[map[port:6443 protocol:TCP]]]]]] endpointSelector:map[matchLabels:map[app.kubernetes.io/component:harness]]]" {
+		// Dev has the session shell on (IMM-3410): its pods reach the apiserver too.
+		wantSel := "map[matchLabels:map[app.kubernetes.io/component:harness]]"
+		if env == "dev" {
+			wantSel = "map[matchExpressions:[map[key:app.kubernetes.io/component operator:In values:[harness session-shell]]]]"
+		}
+		if got := fmt.Sprint(nested(cnp, "spec")); got != "map[egress:[map[toEntities:[kube-apiserver] toPorts:[map[ports:[map[port:6443 protocol:TCP]]]]]] endpointSelector:"+wantSel+"]" {
 			t.Errorf("%s: harness-apiserver-egress spec = %s", env, got)
 		}
 		np := envObj(t, env, "NetworkPolicy", e.agentsNS, "huddle-files-broker")

@@ -555,3 +555,4 @@ The admin's class list (`GET /api/v1/admin/integrations/volumes/storage-classes`
 | `ingress.upload.enabled` | `true` | Render the second Ingress with larger limits for file upload and zip download paths. |
 | `ingress.upload.maxBodySize` | `26m` | Body size limit on those paths. |
 | `ingress.upload.timeoutSeconds` | `450` | Read and send timeout on those paths. |
+| `ingress.shell.timeoutSeconds` | `3600` | IMM-3410: read and send timeout on the session shell WebSocket path (`/api/v1/projects/{id}/sessions/{id}/shell`), the one path of the `huddle-go-shell` Ingress, which also turns request and response buffering off. The API pings every 25 s, which resets it. |

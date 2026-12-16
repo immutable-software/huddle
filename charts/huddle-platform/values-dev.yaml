@@ -17,3 +17,9 @@ providerEndpointLabel: dev llama-swap
 agentsObservers: []
 # IMM-3391: no LAN services on dev (docs/lan-services.md).
 lanServices: []
+
+# The session shell (IMM-3396, IMM-3410): on in dev only; same flag and cap as
+# the huddle chart's values-dev.yaml.
+sessionShell:
+  enabled: true
+  maxShells: 4

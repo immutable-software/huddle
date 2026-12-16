@@ -27,6 +27,10 @@ func TestAPIServerCiliumPolicy(t *testing.T) {
 		}
 		spec := m["spec"].(map[string]any)
 		wantSel := map[string]any{"matchLabels": map[string]any{"app.kubernetes.io/component": "harness"}}
+		if e.name == "dev" {
+			// IMM-3410: dev has the session shell on, so its pods are selected too.
+			wantSel = map[string]any{"matchExpressions": []any{map[string]any{"key": "app.kubernetes.io/component", "operator": "In", "values": []any{"harness", "session-shell"}}}}
+		}
 		if !reflect.DeepEqual(spec["endpointSelector"], wantSel) {
 			t.Errorf("endpointSelector = %v, want %v", spec["endpointSelector"], wantSel)
 		}
