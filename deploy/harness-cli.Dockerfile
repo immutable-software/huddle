@@ -22,6 +22,8 @@
 #   /harness/claude           the SDK's glibc native binary (HUDDLE_CLAUDE_CLI)
 #   /harness/agent-docs/      agentdocs/pages, as /usr/share/huddle/agent-docs
 #                             is in the stock image
+#   /harness/shims/gh         the agent's gh wrapper (IMM-3421), first on the
+#                             CLI's PATH, ahead of the image's own gh
 # The toolbox needs only glibc, libstdc++6 and libgcc-s1 (node's own needs) and
 # /bin/sh for the launcher.
 

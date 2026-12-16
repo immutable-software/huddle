@@ -1,0 +1,216 @@
+#!/bin/sh
+# huddle-gh-wrapper (IMM-3421, epic IMM-3413): the agent's `gh`.
+#
+# gh reads one token (GH_TOKEN) and never asks git. A session whose linked
+# repositories are on several GitHub accounts holds one installation token
+# per account, and the harness stores each in its clone's own git config
+# (repoClone.ts, IMM-3420). The harness puts this file's folder first on the
+# agent's PATH; it picks the token of the repository a command targets and
+# execs the real gh with GH_TOKEN set to it:
+#
+#   1. the target repository: `-R`/`--repo` (`-R o/r`, `-Ro/r`, `--repo o/r`,
+#      `--repo=o/r`, also `github.com/o/r` and URLs; the value of another
+#      flag, such as a --body, is never read as one), else a
+#      `repos/<owner>/<repo>` path in `gh api`, else GH_REPO, else the
+#      `origin` remote of the repository the current directory is in (any
+#      subdirectory; https, ssh:// and scp-style git@ remotes);
+#   2. the clone to ask: the current directory's repository when its origin
+#      is the target, else the folder under /repos (HUDDLE_REPOS_ROOT) whose
+#      origin is the target, and in either case only a clone holding the
+#      credential file the harness writes. The credential helper is
+#      repo-local, so git must run in a clone of the target to see it;
+#   3. `git credential fill` (protocol=https, host=github.com,
+#      path=<owner>/<repo>.git) there, with prompts and askpass off and
+#      HUDDLE_GH_RESOLVING set, so a gh that git starts is the real one.
+#
+# When no repository is named and the current directory is not in one (gh
+# search, gh api graphql, gh auth status), or the target has no clone with a
+# credential, GH_TOKEN is left as the launch set it: the default account's
+# token, which session.md names. The token is never printed: it reaches only
+# the exec'd gh's environment. The real gh is the first `gh` on PATH that is
+# not a copy of this wrapper (HUDDLE_GH_WRAPPERS lists the ones already
+# passed through, so two copies on PATH cannot exec each other forever); it
+# is exec'd by absolute path, so exit codes, stdin, stdout and stderr are its
+# own.
+
+set -f
+
+self=$(readlink -f "$0" 2>/dev/null) || self=$0
+seen="${HUDDLE_GH_WRAPPERS:+$HUDDLE_GH_WRAPPERS:}$self"
+
+real=
+old_ifs=$IFS
+IFS=:
+for d in $PATH; do
+  [ -n "$d" ] || continue
+  c="$d/gh"
+  [ -f "$c" ] && [ -x "$c" ] || continue
+  r=$(readlink -f "$c" 2>/dev/null) || r=$c
+  skip=
+  for s in $seen; do
+    [ "$r" = "$s" ] && skip=1
+  done
+  [ -n "$skip" ] && continue
+  real=$r
+  break
+done
+IFS=$old_ifs
+
+if [ -z "$real" ]; then
+  echo "gh: command not found (no gh on PATH besides the huddle wrapper)" >&2
+  exit 127
+fi
+
+# A gh started by git while this wrapper asks git for a credential (a global
+# `!gh auth git-credential` helper, from `gh auth setup-git`) is the real gh,
+# never the wrapper again: otherwise the two would call each other forever.
+if [ -n "$HUDDLE_GH_RESOLVING" ]; then
+  exec "$real" "$@"
+fi
+
+
+lower() { printf '%s' "$1" | tr 'A-Z' 'a-z'; }
+
+# slug VALUE KIND: prints owner/repo (lowercased) for a github.com repository,
+# or nothing. KIND remote: a remote URL (https://, ssh:// with or without a
+# port, or scp-style host:path); it must name github.com. KIND flag: a -R or
+# GH_REPO value, which may also be a bare owner/repo or github.com/owner/repo.
+slug() {
+  v=$1
+  case $v in
+    *://*)
+      v=${v#*://}
+      v=${v##*@}
+      h=${v%%/*}
+      [ "$h" = "$v" ] && return 0
+      p=${v#*/}
+      h=${h%%:*}
+      ;;
+    *)
+      v=${v##*@}
+      case $v in
+        */*:* | *:*/*:*) return 0 ;;
+        *:*) h=${v%%:*} p=${v#*:} ;;
+        *)
+          [ "$2" = flag ] || return 0
+          h= p=$v
+          case $p in */*/*) h=${p%%/*} p=${p#*/} ;; esac
+          ;;
+      esac
+      ;;
+  esac
+  [ -z "$h" ] || [ "$(lower "$h")" = github.com ] || return 0
+  p=${p%/}
+  p=${p%.git}
+  o=${p%%/*}
+  n=${p#*/}
+  [ "$o" != "$p" ] || return 0
+  case $o in '' | *[!A-Za-z0-9-]*) return 0 ;; esac
+  case $n in '' | *[!A-Za-z0-9._-]*) return 0 ;; esac
+  lower "$o/$n"
+}
+
+# The repository the command names: -R/--repo, and for gh api the endpoint.
+# The value of a flag that takes one is skipped, so a --body or --search that
+# says "-R x/y" names nothing. A short flag that is a switch in some commands
+# only skips where it takes a value (-f in gh api; -m, -r, -s outside merge).
+# Scanning stops at --.
+cmd1=${1-}
+cmd2=${2-}
+named=
+endpoint=
+expect=
+skip=
+for a in "$@"; do
+  if [ -n "$expect" ]; then
+    named=$a
+    expect=
+    continue
+  fi
+  if [ -n "$skip" ]; then
+    skip=
+    continue
+  fi
+  case $a in
+    --) break ;;
+    -R | --repo) expect=1 ;;
+    --repo=*) named=${a#--repo=} ;;
+    -R*) named=${a#-R}; named=${named#=} ;;
+    --*=*) ;;
+    -f) [ "$cmd1" = api ] && skip=1 ;;
+    -m | -r | -s) [ "$cmd2" = merge ] || skip=1 ;;
+    -a | -A | -b | -B | -F | -H | -j | -l | -L | -o | -p | -q | -S | -t | -T | -X) skip=1 ;;
+    --app | --assignee | --author | --base | --body | --body-file | --branch | --cache | --commit | --description | \
+      --env | --field | --format | --head | --header | --homepage | --hostname | --input | --jq | --json | --label | \
+      --language | --limit | --match-head-commit | --method | --milestone | --name | --notes | --notes-file | --order | \
+      --org | --owner | --preview | --project | --raw-field | --ref | --remote | --reviewer | --search | --sort | \
+      --source | --state | --subject | --target | --template | --title | --topic | --user | --visibility | --workflow) skip=1 ;;
+    repos/*/* | /repos/*/*) [ "$cmd1" = api ] && [ -z "$endpoint" ] && endpoint=$a ;;
+  esac
+done
+
+target=
+[ -n "$named" ] && target=$(slug "$named" flag)
+if [ -z "$target" ] && [ -n "$endpoint" ]; then
+  p=${endpoint#/}
+  p=${p#repos/}
+  o=${p%%/*}
+  p=${p#*/}
+  n=${p%%[/?#]*}
+  target=$(slug "$o/$n" flag)
+fi
+if [ -z "$target" ] && [ -n "$GH_REPO" ]; then
+  target=$(slug "$GH_REPO" flag)
+fi
+here=
+if url=$(git remote get-url origin 2>/dev/null); then
+  here=$(slug "$url" remote)
+fi
+# Nothing named, or a name that is not a github.com repository: the current
+# directory's repository, as gh itself would use.
+[ -n "$target" ] || target=$here
+
+# owns DIR: DIR is a clone holding the credential the harness stored. Only such
+# a clone is asked, and its repo-local helper list starts empty, so a global
+# helper never answers with another account's token.
+owns() {
+  c=$(git -C "$1" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) && [ -f "$c/huddle-github-credential" ]
+}
+
+# The clone whose credential answers for the target.
+dir=
+if [ -n "$target" ]; then
+  if [ "$here" = "$target" ] && owns .; then
+    dir=.
+  else
+    root=${HUDDLE_REPOS_ROOT:-/repos}
+    set +f
+    for d in "$root"/*; do
+      set -f
+      [ -e "$d/.git" ] || continue
+      url=$(git -C "$d" remote get-url origin 2>/dev/null) || continue
+      if [ "$(slug "$url" remote)" = "$target" ] && owns "$d"; then
+        dir=$d
+        break
+      fi
+    done
+    set -f
+  fi
+fi
+
+if [ -n "$dir" ]; then
+  tok=$(printf 'protocol=https\nhost=github.com\npath=%s.git\n\n' "$target" |
+    (
+      unset GIT_ASKPASS SSH_ASKPASS
+      HUDDLE_GH_RESOLVING=1 GIT_TERMINAL_PROMPT=0 git -C "$dir" -c core.askPass= credential fill 2>/dev/null
+    ) | sed -n 's/^password=//p' | head -n 1)
+  if [ -n "$tok" ]; then
+    GH_TOKEN=$tok
+    export GH_TOKEN
+  fi
+  tok=
+fi
+
+HUDDLE_GH_WRAPPERS=$seen
+export HUDDLE_GH_WRAPPERS
+exec "$real" "$@"

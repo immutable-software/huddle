@@ -25,6 +25,18 @@ func TestSessionLine(t *testing.T) {
 		}
 	}
 
+	// IMM-3421: the default account gh falls back to is named.
+	line, _ = g.SessionLine(integrations.SessionLaunch{Repositories: repos, GitHubToken: true, GitHubDefaultAccount: "acme"})
+	for _, want := range []string{"`GH_TOKEN` is set to the `acme` installation's token", "commands that name no repository", "`-R owner/repo`"} {
+		if !strings.Contains(line, want) {
+			t.Errorf("line lacks %q: %s", want, line)
+		}
+	}
+	line, _ = g.SessionLine(integrations.SessionLaunch{Repositories: repos, GitHubToken: true})
+	if !strings.Contains(line, "`GH_TOKEN` is set to the first installation's token") {
+		t.Errorf("no account: %s", line)
+	}
+
 	line, _ = g.SessionLine(integrations.SessionLaunch{Repositories: repos})
 	if !strings.Contains(line, "`GH_TOKEN` is not set") || !strings.Contains(line, "tools are not attached") || strings.Contains(line, "`GH_TOKEN` is set") {
 		t.Errorf("without a token or tools: %s", line)

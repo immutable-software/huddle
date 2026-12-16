@@ -385,6 +385,11 @@ func TestHarnessCLIDockerfile(t *testing.T) {
 	if strings.Contains(s, "USER ") {
 		t.Error("the image must stay root-owned and run nothing: no USER line")
 	}
+	// IMM-3421: the tree carries the gh wrapper at /harness/shims, beside
+	// lib/, where src/ghWrapper.ts looks.
+	if !strings.Contains(mustRead(t, "harnesses/claude/scripts/package-cli.sh"), `cp -R "$here/shims" "$out/shims"`) {
+		t.Error("package-cli.sh does not copy shims/ (the gh wrapper) into the tree")
+	}
 }
 
 // TestHarnessClaudeDockerfile pins deploy/harness-claude.Dockerfile: the
@@ -408,6 +413,8 @@ func TestHarnessClaudeDockerfile(t *testing.T) {
 		"USER 10001:10001",
 		"CLAUDE_CONFIG_DIR=/sessions",
 		`ENTRYPOINT ["node", "/app/dist/main.js"]`,
+		// IMM-3421: the gh wrapper beside dist/, where src/ghWrapper.ts looks.
+		"COPY --from=build /src/harnesses/claude/shims /app/shims",
 	} {
 		if !strings.Contains(s, want) {
 			t.Errorf("dockerfile is missing %q", want)

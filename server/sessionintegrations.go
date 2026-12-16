@@ -155,6 +155,9 @@ func integrationInputsOf(p labPlan) integrationInputs {
 		in.launch.Repositories = append(in.launch.Repositories, integrations.SessionRepository{Name: c.Repository, Path: c.Path})
 	}
 	in.launch.GitHubToken = p.github.set()
+	if in.launch.GitHubToken {
+		in.launch.GitHubDefaultAccount = p.github.tokens[0].account
+	}
 	return in
 }
 
