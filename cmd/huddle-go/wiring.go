@@ -840,6 +840,9 @@ func (w *wiring) buildStores(d *deps, cd app.Deps, cfg settings.Config, box *sec
 	// Session shell pods (IMM-3405), behind sessionShell.enabled. The route
 	// that opens them supplies the planner (see shellPlannerPending).
 	d.shellPods = newShellPods(cfg, d.runtime, nil, log)
+	if kd, ok := d.runtime.(*kube.Driver); ok && d.shellPods != nil {
+		kd.SetShellPlacer(d.shellPods)
+	}
 	if kd, ok := d.runtime.(*kube.Driver); ok && d.volumePods != nil {
 		kd.SetClaimReleaser(d.volumePods)
 	}

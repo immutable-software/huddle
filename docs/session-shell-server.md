@@ -4,7 +4,7 @@
 
 ## The image and the copy
 
-`deploy/shell.Dockerfile` builds a static binary (`CGO_ENABLED=0`, checked in the build stage) into a distroless image, `huddle-go-shell`, whose default command is `huddle-shell install /shell`. The shell pod runs the **session's own image**; an init container `shell-server` from `huddle-go-shell` by digest runs that default and copies the binary into a read-only `emptyDir` mounted at `/shell`, and the shell container's command is `/shell/huddle-shell`. The copy is the binary's own `install` subcommand (a temporary file, mode 0555, then a rename), so the image needs no `cp` or shell. Woodpecker's `build-shell` step pushes it on every main push and records `.shell-image-digest`; `publish-charts` does not bake it in until the shell pod manager and its chart values land (plan rows 4 and 5).
+`deploy/shell.Dockerfile` builds a static binary (`CGO_ENABLED=0`, checked in the build stage) into a distroless image, `huddle-go-shell`, whose default command is `huddle-shell install /shell`. The shell pod runs the **session's own image**; an init container `shell-server` from `huddle-go-shell` by digest runs that default and copies the binary into a read-only `emptyDir` mounted at `/shell`, and the shell container's command is `/shell/huddle-shell`. The copy is the binary's own `install` subcommand (a temporary file, mode 0555, then a rename), so the image needs no `cp` or shell. Woodpecker's `build-shell` step pushes it on every main push and records `.shell-image-digest`; `publish-charts` bakes it into the chart value `sessionShell.image` (IMM-3425).
 
 ## Configuration
 

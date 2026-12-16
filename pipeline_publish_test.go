@@ -24,7 +24,7 @@ func TestPublishChartsStep(t *testing.T) {
 	if len(s.When) != 1 || s.When[0]["event"] != "push" || s.When[0]["branch"] != "main" {
 		t.Errorf("publish-charts when = %v, want exactly one entry: push on main (never manual)", s.When)
 	}
-	for _, b := range []string{"build-api", "build-ui", "build-harness-claude", "build-harness-cli", "build-files", "build-egress-proxy"} {
+	for _, b := range []string{"build-api", "build-ui", "build-harness-claude", "build-harness-cli", "build-files", "build-egress-proxy", "build-shell"} {
 		found := false
 		for _, d := range s.DependsOn {
 			found = found || d == b
@@ -97,6 +97,7 @@ func TestPublishChartsDryRun(t *testing.T) {
 		".harness-cli-image-digest":  hex("4"),
 		".files-image-digest":        hex("5"),
 		".egress-proxy-image-digest": hex("6"),
+		".shell-image-digest":        hex("7"),
 	}
 	types := map[string]string{"browser": hex("a"), "coding": hex("b"), "media": hex("c"), "ops": hex("d")}
 
@@ -148,7 +149,7 @@ func TestPublishChartsDryRun(t *testing.T) {
 			t.Errorf("packaged values.yaml still has a placeholder")
 		}
 		// Each digest on the line of its own key, not just somewhere.
-		for key, d := range map[string]string{"api": files[".api-image-digest"], "ui": files[".ui-image-digest"], "harnessClaude": files[".harness-image-digest"], "harnessCli": files[".harness-cli-image-digest"], "filesBroker": files[".files-image-digest"], "egressProxy": files[".egress-proxy-image-digest"]} {
+		for key, d := range map[string]string{"api": files[".api-image-digest"], "ui": files[".ui-image-digest"], "harnessClaude": files[".harness-image-digest"], "harnessCli": files[".harness-cli-image-digest"], "filesBroker": files[".files-image-digest"], "egressProxy": files[".egress-proxy-image-digest"], "sessionShell": files[".shell-image-digest"]} {
 			re := regexp.MustCompile(`(?m)^` + key + `:\n(?:  .*\n)*?    digest: ` + d + `$`)
 			if !re.MatchString(vals) {
 				t.Errorf("packaged values.yaml has no %s.image.digest = %s", key, d)
@@ -167,6 +168,22 @@ func TestPublishChartsDryRun(t *testing.T) {
 		})
 		if err == nil || !strings.Contains(o, ".ui-image-digest is not a sha256 digest") {
 			t.Errorf("want a failure naming .ui-image-digest, got err=%v\n%s", err, o)
+		}
+	})
+
+	t.Run("a malformed shell digest fails the step", func(t *testing.T) {
+		o, _, err := run(t, func(env map[string]string, ws string) {
+			_ = os.WriteFile(filepath.Join(ws, ".shell-image-digest"), []byte("sha256:short\n"), 0o644)
+		})
+		if err == nil || !strings.Contains(o, ".shell-image-digest is not a sha256 digest") {
+			t.Errorf("want a failure naming .shell-image-digest, got err=%v\n%s", err, o)
+		}
+	})
+
+	t.Run("a missing shell digest fails the step", func(t *testing.T) {
+		o, _, err := run(t, func(env map[string]string, ws string) { _ = os.Remove(filepath.Join(ws, ".shell-image-digest")) })
+		if err == nil || !strings.Contains(o, ".shell-image-digest is not a sha256 digest") {
+			t.Errorf("want a failure naming .shell-image-digest, got err=%v\n%s", err, o)
 		}
 	})
 
@@ -299,7 +316,7 @@ func TestPublishChartsPush(t *testing.T) {
 		if o, err := exec.Command("cp", "-R", charts, ws).CombinedOutput(); err != nil {
 			t.Fatalf("copy charts: %v\n%s", err, o)
 		}
-		for _, n := range []string{".api-image-digest", ".ui-image-digest", ".harness-image-digest", ".harness-cli-image-digest", ".files-image-digest", ".egress-proxy-image-digest"} {
+		for _, n := range []string{".api-image-digest", ".ui-image-digest", ".harness-image-digest", ".harness-cli-image-digest", ".files-image-digest", ".egress-proxy-image-digest", ".shell-image-digest"} {
 			_ = os.WriteFile(filepath.Join(ws, n), []byte("sha256:"+strings.Repeat("9", 64)+"\n"), 0o644)
 		}
 		cmd := exec.Command("sh", script)
@@ -338,4 +355,32 @@ func TestPublishChartsPush(t *testing.T) {
 			t.Errorf("pushes = %q, want only the huddle chart", pushes)
 		}
 	})
+}
+
+// TestShellImageValueIsBaked (IMM-3425): the chart value sessionShell.image
+// ships as the pipeline placeholder, so publish-charts must fill it (the
+// dry run above proves it does), and neither the step nor the script it runs
+// may need jq, which Woodpecker's golang image lacks.
+func TestShellImageValueIsBaked(t *testing.T) {
+	v, err := os.ReadFile("charts/huddle/values.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	re := regexp.MustCompile(`(?m)^sessionShell:\n(?:  .*\n|\n|#.*\n)*?  image:\n    repository: huddle-go-shell\n    digest: sha256:set-by-pipeline$`)
+	if !re.Match(v) {
+		t.Errorf("charts/huddle/values.yaml sessionShell.image.digest is not sha256:set-by-pipeline: publish-charts has nothing to fill")
+	}
+	script, err := os.ReadFile("scripts/publish-charts.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, w := range []string{"read_digest .shell-image-digest", "sessionShell $SHELL"} {
+		if !strings.Contains(string(script), w) {
+			t.Errorf("scripts/publish-charts.sh is missing %q", w)
+		}
+	}
+	cmds := strings.Join(pipelineStepNamed(t, "publish-charts").Commands, "\n") + "\n" + string(script)
+	if regexp.MustCompile(`(^|[^A-Za-z_-])jq([^A-Za-z_-]|$)`).MatchString(cmds) {
+		t.Error("publish-charts and its script must not use jq: the golang CI image has none")
+	}
 }
