@@ -558,16 +558,17 @@ describe('the divider', () => {
 		await waitFor(() => expect(within(screen.getByTestId('shell-rail')).getByRole('link', { name: 'Settings' }).getAttribute('href')).toBe('/settings'));
 	});
 
-	it('puts New at the top of the rail, and Settings and the avatar at the bottom (IMM-3307)', async () => {
+	it('puts the avatar at the top of the rail, above New, and Settings at the bottom (IMM-3307, IMM-3446)', async () => {
 		localStorage.setItem(SHELL_KEY, JSON.stringify({ width: 420, collapsed: true }));
 		render(Shell);
 		const rail = await screen.findByTestId('shell-rail');
 		await waitFor(() => expect(within(rail).getByRole('button', { name: 'Account menu' })).toBeTruthy());
 		const [top, bottom] = Array.from(rail.children) as HTMLElement[];
-		expect(within(top).getByRole('link', { name: 'New session' })).toBeTruthy();
-		expect(within(top).queryByRole('button', { name: 'Account menu' })).toBeNull();
+		const avatar = within(top).getByRole('button', { name: 'Account menu' });
+		const newLink = within(top).getByRole('link', { name: 'New session' });
+		expect(avatar.compareDocumentPosition(newLink) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 		expect(within(bottom).getByRole('link', { name: 'Settings' })).toBeTruthy();
-		expect(within(bottom).getByRole('button', { name: 'Account menu' })).toBeTruthy();
+		expect(within(bottom).queryByRole('button', { name: 'Account menu' })).toBeNull();
 	});
 
 	it('opens the same New menu from the rail, with Run workflow where the viewer may run one (IMM-3307)', async () => {
@@ -651,11 +652,12 @@ describe('a phone (760px and under): one pane at a time', () => {
 			const { rerender } = render(BarTitleHost, { title: true });
 			await screen.findByTestId('shell-show-left');
 			const bar = screen.getByTestId('phone-bar');
-			expect(Array.from(bar.children).map((c) => c.getAttribute('data-testid'))).toEqual(['shell-show-left', 'phone-title']);
+			// IMM-3446: the avatar's corner ends the bar. With no title the spacer span has no test id.
+			expect(Array.from(bar.children).map((c) => c.getAttribute('data-testid'))).toEqual(['shell-show-left', 'phone-title', 'account-corner']);
 			expect(within(screen.getByTestId('phone-title')).getByTestId('host-title').textContent).toBe('A very long session name');
 			await rerender({ title: false });
 			expect(screen.queryByTestId('phone-title')).toBeNull();
-			expect(Array.from(bar.children).map((c) => c.getAttribute('data-testid'))).toEqual(['shell-show-left']);
+			expect(Array.from(bar.children).map((c) => c.getAttribute('data-testid'))).toEqual(['shell-show-left', null, 'account-corner']);
 		});
 
 		it('lets the title take the rest of the row and shrink, so a long one is cut and not wrapped', () => {
