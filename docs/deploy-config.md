@@ -289,9 +289,9 @@ to the in-cluster OCI registry at `oci://registry.registry.svc.cluster.local:500
 The `chart-install` job in `.github/workflows/pr.yml` (`scripts/ci-kind-install.sh`)
 installs both charts into an empty kind cluster with test values.
 
-## Main pipelines run to completion
+## A push to main cancels the running main pipeline
 
-The Woodpecker repository setting *Cancel previous pipelines* (`cancel_previous_pipeline_events`) lists `pull_request` only, not `push` (2026-12-14, owner's decision). A push to `main` no longer cancels the main pipeline still running for the commit before it: with `push` listed, merges in quick succession killed every pipeline before `publish-charts` (pipelines 334 to 336), so nothing was published to deploy. Main pipelines can now run side by side. That is safe for publishing: a chart version is `<major>.<minor>.<pipeline number>`, so a pipeline that finishes later than a newer one publishes a lower version and Argo keeps following the highest. The setting lives in Woodpecker, not in this repository: read or change it in the repository settings, or with `GET`/`PATCH /api/repos/<id>`.
+The Woodpecker repository setting *Cancel previous pipelines* (`cancel_previous_pipeline_events`) lists `push` and `pull_request` (2026-12-16, owner's decision, reverting the 2026-12-14 setting of `pull_request` only). A push to `main` cancels the main pipeline still running for the commit before it, so only the newest commit's pipeline finishes. Trade-off: merges in quick succession cancel every pipeline but the last before it reaches `publish-charts` (as pipelines 334 to 336 did), so nothing is published until the merges pause long enough for one pipeline to finish. The setting lives in Woodpecker, not in this repository: read or change it in the repository settings, or with `GET`/`PATCH /api/repos/<id>`.
 
 ## Session repository workspaces (IMM-3136)
 

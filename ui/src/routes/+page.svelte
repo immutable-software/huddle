@@ -236,6 +236,11 @@
 		const p = (projects ?? []).find((x) => x.id === projectID);
 		return !!p && projectAccess(me).canEdit(p.id, p.organization_id);
 	};
+	// IMM-3408: the bar's Shell button shows only to a holder of SessionShell: Open in the open session's project.
+	const canOpenShell = (projectID: string) => {
+		const p = (projects ?? []).find((x) => x.id === projectID);
+		return !!p && projectAccess(me).canOpenShell(p.id, p.organization_id);
+	};
 	/** Projects where the caller holds Workflows: Run, for the + menu's Run workflow (IMM-3172). */
 	// IMM-3236: with the rights the run form's Permission mode choice reads.
 	// IMM-3242: projectAccess(me) is built once, not three times per project.
@@ -371,7 +376,7 @@
 	// tabs, so the page draws no bar of its own once the session is open.
 	const ctrlNow = (): SessionController | null => ctrl;
 	const merged = $derived(phone && !!barTarget && ctrlNow()?.session?.id === selectedID);
-	const tabHref = (t: ProjectPage) => withFilterParams(sessionTabHref(selectedID, t === 'participants' ? 'participants' : t === 'files' ? 'files' : 'chat'), page.url.searchParams);
+	const tabHref = (t: ProjectPage | 'shell') => withFilterParams(sessionTabHref(selectedID, t === 'participants' || t === 'files' || t === 'shell' ? t : 'chat'), page.url.searchParams);
 	// The Files tab's folder and file links stay in the session (IMM-3286), keeping the list's filters.
 	const filesLink = (at: { path?: string; file?: string; volume?: string }) => withFilterParams(sessionTabHref(selectedID, 'files', at), page.url.searchParams);
 
@@ -494,7 +499,7 @@
 				<div class="bar-title" data-testid="bar-title">
 					<SessionTitle title={ctrl.session.session.title} projectName={barTarget.projectName} canRename={canRenameAnyIn(barTarget.projectID) || (!!me?.id && ctrl.session.session.created_by === me.id)} save={ctrl.rename} />
 				</div>
-				<SessionBarActions {tab} hrefOf={tabHref} editHref={canEditProject(barTarget.projectID) ? projectEditHref({ slug: barTarget.projectSlug, organization_slug: barTarget.organization }) : ''} peopleCount={participants?.loaded ? participants.count : undefined} />
+				<SessionBarActions {tab} hrefOf={tabHref} editHref={canEditProject(barTarget.projectID) ? projectEditHref({ slug: barTarget.projectSlug, organization_slug: barTarget.organization }) : ''} peopleCount={participants?.loaded ? participants.count : undefined} canShell={canOpenShell(barTarget.projectID)} />
 			</div>
 		{/if}
 	</BarTitle>
@@ -511,7 +516,7 @@
 				<span class="grow"></span>
 			{/if}
 			<!-- IMM-3358: the same actions as a phone's bar, in the same order. There is no Back here: the side menu is beside the session, and its edge button collapses it. -->
-			<SessionBarActions {tab} hrefOf={tabHref} editHref={canEditProject(barTarget.projectID) ? projectEditHref({ slug: barTarget.projectSlug, organization_slug: barTarget.organization }) : ''} peopleCount={participants?.loaded ? participants.count : undefined} />
+			<SessionBarActions {tab} hrefOf={tabHref} editHref={canEditProject(barTarget.projectID) ? projectEditHref({ slug: barTarget.projectSlug, organization_slug: barTarget.organization }) : ''} peopleCount={participants?.loaded ? participants.count : undefined} canShell={canOpenShell(barTarget.projectID)} />
 		{:else}
 			<span class="grow"></span>
 		{/if}
