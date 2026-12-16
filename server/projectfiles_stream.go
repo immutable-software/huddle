@@ -125,7 +125,7 @@ func (a *ProjectFilesAPI) serveFilesStream(ctx context.Context, w io.Writer, flu
 		return
 	}
 	failures := 0
-	// replica-unsafe: IMM-3452 file watch wakes are in process, so another replica's writes wait for the next poll
+	// replica-safe: each stream wakes on the project_files notification from any replica, and the poll is the backstop
 	pt, ht, lt := time.NewTicker(poll), time.NewTicker(hb), time.NewTimer(life)
 	defer pt.Stop()
 	defer ht.Stop()

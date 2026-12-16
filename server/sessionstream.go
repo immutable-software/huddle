@@ -331,13 +331,13 @@ func (a *SessionAPI) serveEvents(ctx context.Context, w io.Writer, flush func(),
 		}
 	}
 
-	// replica-unsafe: IMM-3452 live wakes are in process; another replica's events arrive on the 2 second poll
+	// replica-safe: each stream wakes on the session_events notification from any replica, and the 2 second poll is the backstop
 	hb := time.NewTicker(heartbeat)
 	defer hb.Stop()
-	// replica-unsafe: IMM-3452 live wakes are in process; another replica's events arrive on the 2 second poll
+	// replica-safe: each stream wakes on the session_events notification from any replica, and the 2 second poll is the backstop
 	pt := time.NewTicker(poll)
 	defer pt.Stop()
-	// replica-unsafe: IMM-3452 live wakes are in process; another replica's events arrive on the 2 second poll
+	// replica-safe: each stream wakes on the session_events notification from any replica, and the 2 second poll is the backstop
 	rc := time.NewTicker(heartbeat)
 	defer rc.Stop()
 	recheckEvery, lastRecheck, failures := heartbeat, time.Now(), 0
