@@ -2540,7 +2540,17 @@ describe('workflow editor page: undo, redo and the toolbar (IMM-3201)', () => {
 	});
 });
 
+/** IMM-3427: the run poll is a 3s interval. Only setInterval is faked here, and the clock moves on real time too, so a
+ * test that waits for a poll does not wait 3s of real time: `nextPoll` runs the poll that is due next. */
+const RUN_POLL_MS = 3000;
+const nextPoll = () => vi.advanceTimersByTimeAsync(RUN_POLL_MS);
+function fastRunPolls() {
+	beforeEach(() => vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'], shouldAdvanceTime: true }));
+	afterEach(() => vi.useRealTimers());
+}
+
 describe('workflow editor page: Run and Stop (IMM-3212)', () => {
+	fastRunPolls();
 	const declared = { ...flow, inputs: [{ name: 'issue', label: 'Issue', required: true, description: '' }] } as unknown as Workflow;
 	const ops: Project = { ...research, id: '55555555-5555-4555-8555-555555555555', name: 'Ops', slug: 'ops' };
 	const elsewhere: Project = { ...research, id: '66666666-6666-4666-8666-666666666666', name: 'Elsewhere', slug: 'elsewhere', organization_id: other.id, organization_slug: 'other' };
@@ -2784,6 +2794,7 @@ describe('workflow editor page: Run and Stop (IMM-3212)', () => {
 		await fireEvent.click(tools().getByRole('button', { name: 'Stop run' }));
 		await screen.findByRole('alertdialog', { name: 'Stop this run?' });
 		server.setRunStatus(new URLSearchParams(href.split('?')[1]).get('run') ?? '', 'finished');
+		await nextPoll();
 		// The next 3s poll reads it.
 		await waitFor(() => expect(tools().getByRole('button', { name: 'Run workflow' })).toBeTruthy(), { timeout: 5000 });
 		expect(screen.getByTestId('editor-run-bar').textContent).toContain('Run finished');
@@ -2835,6 +2846,7 @@ describe('workflow editor page: Run and Stop (IMM-3212)', () => {
 });
 
 describe('workflow editor page: the run on the graph (IMM-3213)', () => {
+	fastRunPolls();
 	const declared = { ...flow, inputs: [{ name: 'issue', label: 'Issue', required: true, description: '' }] } as unknown as Workflow;
 	const me = { roles: [{ role: 'Contributor', domain: research.id }] } as unknown as Me;
 
@@ -2908,6 +2920,7 @@ describe('workflow editor page: the run on the graph (IMM-3213)', () => {
 		// The run ends in the background: the next poll turns Stop back into Run.
 		const reads = get.mock.calls.length;
 		server.setRunStatus(server.runIds()[0], 'finished');
+		await nextPoll();
 		await waitFor(() => expect(tools().getByRole('button', { name: 'Run workflow' })).toBeTruthy(), { timeout: 5000 });
 		expect(get.mock.calls.length).toBeGreaterThan(reads);
 		expect(screen.getByRole('button', { name: 'Edit title: Plan' })).toBeTruthy();
@@ -2927,6 +2940,7 @@ describe('workflow editor page: the run on the graph (IMM-3213)', () => {
 
 		// A read that fails says so on the line.
 		get.mockRejectedValueOnce(new ApiError(500, 'GET'));
+		await nextPoll();
 		await waitFor(() => expect(within(line()).getByRole('alert').textContent).not.toBe(''), { timeout: 5000 });
 
 		// Show run goes back to run mode: the bar again, the cards in the run, no line.
@@ -2938,6 +2952,7 @@ describe('workflow editor page: the run on the graph (IMM-3213)', () => {
 
 		// An ended run keeps its line after Back to editing too, with its final status.
 		server.setRunStatus(id, 'finished');
+		await nextPoll();
 		await waitFor(() => expect(tools().getByRole('button', { name: 'Run workflow' })).toBeTruthy(), { timeout: 5000 });
 		await fireEvent.click(within(bar()).getByRole('button', { name: 'Back to editing' }));
 		expect(within(line()).getByRole('status').textContent).toBe('Run finished');
@@ -2951,6 +2966,7 @@ describe('workflow editor page: the run on the graph (IMM-3213)', () => {
 		const id = server.runIds()[0];
 		const ids = server.state().steps.map((s) => s.id);
 		server.advanceRun(id, { status: 'running', steps: [exec('x0', ids[0], 0, 'finished', { session_id: 'sess-1', output: { answer: 'Any', output: { plan: 'done' } } }), exec('x1', ids[1], 1, 'running', { started_at: new Date().toISOString() })] as never });
+		await nextPoll();
 		await waitFor(() => expect(cardOf('Review').dataset.runState).toBe('running'), { timeout: 5000 });
 		expect(cardOf('Plan').dataset.runState).toBe('finished');
 		expect(bar().textContent).toContain('Run running');
@@ -2964,10 +2980,11 @@ describe('workflow editor page: the run on the graph (IMM-3213)', () => {
 		expect(within(menu).getByRole('button', { name: 'Open agent stream' })).toBeTruthy();
 
 		server.advanceRun(id, { status: 'failed', steps: [exec('x0', ids[0], 0, 'finished'), exec('x1', ids[1], 1, 'failed', { error: 'boom' })] as never });
+		await nextPoll();
 		await waitFor(() => expect(cardOf('Review').dataset.runState).toBe('failed'), { timeout: 5000 });
 		expect(bar().textContent).toContain('Run failed');
 		const reads = get.mock.calls.length;
-		await new Promise((r) => setTimeout(r, 3500));
+		await vi.advanceTimersByTimeAsync(3500);
 		expect(get.mock.calls.length).toBe(reads);
 		// Still shown until Back to editing, which is now the obvious action.
 		expect(cardOf('Review').dataset.runState).toBe('failed');
@@ -2981,6 +2998,7 @@ describe('workflow editor page: the run on the graph (IMM-3213)', () => {
 		const id = server.runIds()[0];
 		const snap = server.state().steps;
 		server.advanceRun(id, { status: 'running', snapshot: { steps: [snap[0], { ...snap[1], id: 'someone-else' }], links: [] } as never, steps: [exec('x0', snap[0].id, 0, 'running')] as never });
+		await nextPoll();
 		await waitFor(() => expect(within(bar()).getByRole('note').textContent).toBe('The workflow changed since this run started; some steps may not show their state.'), { timeout: 5000 });
 		expect(cardOf('Plan').dataset.runState).toBe('running');
 		expect(cardOf('Review').dataset.runState).toBeUndefined();
@@ -3001,6 +3019,7 @@ describe('workflow editor page: the run on the graph (IMM-3213)', () => {
 		const id = server.runIds()[0];
 		const children = [0, 1].map((i) => ({ id: `child-${i}`, parent_step_execution_id: 'x1', item_index: i, status: i === 0 ? 'finished' : 'running', workflow_name: 'Each', error: '' }));
 		server.advanceRun(id, { status: 'running', steps: [exec('x0', 'a', 0, 'finished'), { ...exec('x1', 'fe', 1, 'running'), step_kind: 'for_each' }] as never, children: children as never });
+		await nextPoll();
 		await waitFor(() => expect(screen.getByTestId('frame-run').textContent).toContain('1 of 2 items done'), { timeout: 5000 });
 		expect(within(bar()).queryByRole('note')).toBeNull();
 		expect(within(screen.getByTestId('foreach-body-flow')).getByTestId('call-card')).toBeTruthy();
@@ -3049,8 +3068,11 @@ describe('workflow editor page: the run on the graph (IMM-3213)', () => {
 			const k0 = server.startItemRun(id, { execution: 'x1', forEachStepID: 'fe', index: 0, item: 'alpha', status: 'finished' });
 			const k1 = server.startItemRun(id, { execution: 'x1', forEachStepID: 'fe', index: 1, item: 'beta' });
 			server.advanceRun(k0, { status: 'finished', steps: [exec('y0', 'b', 0, 'finished', { output: { answer: 'Any', output: { built: 'alpha' } } }), exec('y1', 'c', 1, 'finished')] as never });
+			await nextPoll();
 			server.advanceRun(k1, { status: 'running', steps: [exec('z0', 'b', 0, 'running', { session_id: 'sess-b', started_at: new Date().toISOString() })] as never });
+			await nextPoll();
 			server.advanceRun(id, { status: 'running', steps: [exec('x0', 'a', 0, 'finished'), { ...exec('x1', 'fe', 1, 'running'), step_kind: 'for_each' }] as never });
+			await nextPoll();
 
 			// The running item is selected, and the body's cards are its run's.
 			await waitFor(() => expect(pills()).toHaveLength(2), { timeout: 5000 });
@@ -3087,7 +3109,9 @@ describe('workflow editor page: the run on the graph (IMM-3213)', () => {
 				snapshot: { ...snap, steps: snap.steps!.map((s) => (s.id === 'c' ? { ...s, answers } : s)) } as never,
 				steps: [exec('z0', 'b', 0, 'finished'), exec('g1', 'c', 1, 'waiting', { step_kind: 'approval', request: { message: 'Is beta right?' } })] as never
 			});
+			await nextPoll();
 			server.advanceRun(id, { status: 'running' });
+			await nextPoll();
 			pills()[0].focus();
 			await fireEvent.keyDown(pills()[0], { key: 'ArrowRight' });
 			await waitFor(() => expect(pills()[1].getAttribute('aria-selected')).toBe('true'));
@@ -3112,8 +3136,11 @@ describe('workflow editor page: the run on the graph (IMM-3213)', () => {
 			const k0 = b.server.startItemRun(id, { execution: 'x1', forEachStepID: 'fe', index: 0, item: 'alpha', status: 'finished' });
 			const k1 = b.server.startItemRun(id, { execution: 'x1', forEachStepID: 'fe', index: 1, item: 'beta' });
 			b.server.advanceRun(k0, { status: 'finished', steps: [exec('y0', 'b', 0, 'finished'), exec('y1', 'c', 1, 'finished')] as never });
+			await nextPoll();
 			b.server.advanceRun(k1, { status: 'running', steps: [exec('z0', 'b', 0, 'running', { started_at: new Date().toISOString() })] as never });
+			await nextPoll();
 			b.server.advanceRun(id, { status: 'running', steps: [exec('x0', 'a', 0, 'finished'), { ...exec('x1', 'fe', 1, 'running'), step_kind: 'for_each' }] as never });
+			await nextPoll();
 			await waitFor(() => expect(pills()).toHaveLength(2), { timeout: 5000 });
 			return { ...b, id, k0, k1 };
 		}
@@ -3128,7 +3155,9 @@ describe('workflow editor page: the run on the graph (IMM-3213)', () => {
 				snapshot: { ...snap, steps: snap.steps!.map((s) => (s.id === 'c' ? { ...s, answers } : s)) } as never,
 				steps: [exec('z0', 'b', 0, 'finished'), exec('g1', 'c', 1, 'waiting', { step_kind: 'approval', request: { message: 'Is beta right?' } })] as never
 			});
+			await nextPoll();
 			server.advanceRun(id, { status: 'running' });
+			await nextPoll();
 			await waitFor(() => expect(cardOf('Check').dataset.runState).toBe('waiting'), { timeout: 5000 });
 			await fireEvent.pointerEnter(cardOf('Check').parentElement!, { pointerType: 'mouse' });
 			const gate = screen.getByRole('region', { name: 'Run details for Check' });
@@ -3145,7 +3174,7 @@ describe('workflow editor page: the run on the graph (IMM-3213)', () => {
 			await fireEvent.click(within(bar()).getByRole('button', { name: 'Back to editing' }));
 			const reads = () => get.mock.calls.filter((c) => c[0] === k1).length;
 			const before = reads();
-			await new Promise((r) => setTimeout(r, 3500));
+			await vi.advanceTimersByTimeAsync(3500);
 			expect(reads()).toBe(before);
 		}, 15000);
 
@@ -3165,11 +3194,13 @@ describe('workflow editor page: the run on the graph (IMM-3213)', () => {
 				})
 			});
 			b.server.advanceRun(id, { status: 'running', steps: [exec('x0', 'a', 0, 'finished'), { ...exec('x1', 'fe', 1, 'running'), step_kind: 'for_each' }] as never });
+			await nextPoll();
 			const note = await screen.findByTestId('child-run-error', {}, { timeout: 5000 });
 			expect(note.textContent).toContain("Couldn't read item 2's run.");
 			expect(within(screen.getByTestId('foreach-body-flow')).getByTestId('child-run-error')).toBe(note);
 			// The top run's next read keeps it.
 			const top = b.get.mock.calls.filter((c) => c[0] === id).length;
+			await nextPoll();
 			await waitFor(() => expect(b.get.mock.calls.filter((c) => c[0] === id).length).toBeGreaterThan(top), { timeout: 5000 });
 			expect(screen.getByTestId('child-run-error')).toBe(note);
 			expect(k1Get).toHaveBeenCalledTimes(1);
@@ -3186,6 +3217,7 @@ describe('workflow editor page: the run on the graph (IMM-3213)', () => {
 			const snap = s.server.state().steps;
 			const gateStep = { ...snap[0], answers: [{ id: 'approve', label: 'Approve' }, { id: 'reject', label: 'Reject' }] };
 			s.server.advanceRun(id, { status: 'waiting', snapshot: { steps: [gateStep, snap[1]], links: [] } as never, steps: [exec('g1', snap[0].id, 0, 'waiting', { step_kind: 'approval', request: { message: 'Ship it?' } })] as never });
+			await nextPoll();
 			await waitFor(() => expect(cardOf('Plan').dataset.runState).toBe('waiting'), { timeout: 5000 });
 			expect(bar().textContent).toContain('Run waiting for approval');
 			expect(within(cardOf('Plan')).getByTestId('run-badge').textContent).toContain('Needs answer');
@@ -3215,6 +3247,7 @@ describe('workflow editor page: the run on the graph (IMM-3213)', () => {
 				snapshot: { steps: [{ ...snap[0], answers }, { ...snap[1], answers }], links: [] } as never,
 				steps: [exec('g1', snap[0].id, 0, 'waiting', { step_kind: 'approval', request: { message: 'Plan ok?' } }), exec('g2', snap[1].id, 1, 'waiting', { step_kind: 'approval', request: { message: 'Review ok?' } })] as never
 			});
+			await nextPoll();
 			await waitFor(() => expect(cardOf('Review').dataset.runState).toBe('waiting'), { timeout: 5000 });
 			// Each answer is held until released.
 			const sent: string[] = [];
@@ -3251,6 +3284,7 @@ describe('workflow editor page: the run on the graph (IMM-3213)', () => {
 });
 
 describe('workflow editor page: the agent stream popout (IMM-3214)', () => {
+	fastRunPolls();
 	const declared = { ...flow, inputs: [{ name: 'issue', label: 'Issue', required: true, description: '' }] } as unknown as Workflow;
 	const me = { roles: [{ role: 'Contributor', domain: research.id }] } as unknown as Me;
 
@@ -3307,6 +3341,7 @@ describe('workflow editor page: the agent stream popout (IMM-3214)', () => {
 		await waitFor(() => expect(tools().getByRole('button', { name: 'Stop run' })).toBeTruthy());
 		const ids = server.state().steps.map((s) => s.id);
 		server.advanceRun(server.runIds()[0], { status: 'running', steps: [exec('x0', ids[0], 0, 'finished', { session_id: 'sess-1' }), exec('x1', ids[1], 1, 'running', { session_id: 'sess-2', started_at: new Date().toISOString() })] as never });
+		await nextPoll();
 		await waitFor(() => expect(cardOf('Review').dataset.runState).toBe('running'), { timeout: 5000 });
 		return view;
 	}
@@ -3345,8 +3380,11 @@ describe('workflow editor page: the agent stream popout (IMM-3214)', () => {
 		const k0 = server.startItemRun(id, { execution: 'x1', forEachStepID: 'fe', index: 0, item: 'alpha', status: 'finished' });
 		const k1 = server.startItemRun(id, { execution: 'x1', forEachStepID: 'fe', index: 1, item: 'beta' });
 		server.advanceRun(k0, { status: 'finished', steps: [exec('y0', 'b', 0, 'finished', { session_id: 'sess-a' })] as never });
+		await nextPoll();
 		server.advanceRun(k1, { status: 'running', steps: [exec('z0', 'b', 0, 'running', { session_id: 'sess-b', started_at: new Date().toISOString() })] as never });
+		await nextPoll();
 		server.advanceRun(id, { status: 'running', steps: [exec('x0', 'a', 0, 'finished', { session_id: 'sess-1' }), { ...exec('x1', 'fe', 1, 'running'), step_kind: 'for_each' }] as never });
+		await nextPoll();
 		await waitFor(() => expect(cardOf('Build').dataset.runState).toBe('running'), { timeout: 5000 });
 
 		await openFrom('Build');
@@ -3495,6 +3533,7 @@ describe('workflow editor page: the agent stream popout (IMM-3214)', () => {
 });
 
 describe('workflow editor page: approval steps (IMM-3230)', () => {
+	fastRunPolls();
 	const declared = { ...flow, inputs: [{ name: 'issue', label: 'Issue', required: true, description: '' }] } as unknown as Workflow;
 	const me = { roles: [{ role: 'Contributor', domain: research.id }] } as unknown as Me;
 	const APPROVE = 'aaaaaaaa-0000-4000-8000-000000000001';
@@ -3677,6 +3716,7 @@ describe('workflow editor page: approval steps (IMM-3230)', () => {
 		expect(snap.map((s) => s.kind)).toEqual(['prompt', 'approval', 'prompt']);
 		const exec = (eid: string, stepID: string, seq: number, status: string, extra: object = {}) => ({ id: eid, seq, step_id: stepID, step_name: stepID, step_kind: 'prompt', status, answer: '', error: '', branch: '', created_at: '', ...extra });
 		server.advanceRun(id, { status: 'waiting', steps: [exec('x0', 'a', 0, 'finished'), exec('g1', 'g', 1, 'waiting', { step_kind: 'approval', request: { message: 'Ship IMM-1?' } })] as never });
+		await nextPoll();
 		await waitFor(() => expect(cardOf('Sign off').dataset.runState).toBe('waiting'), { timeout: 5000 });
 		expect(within(cardOf('Sign off')).getByTestId('run-badge').textContent).toContain('Needs answer');
 
@@ -3690,6 +3730,7 @@ describe('workflow editor page: approval steps (IMM-3230)', () => {
 		// IMM-3230: the engine follows the answer to Review.
 		const run = await server.runs.get(id);
 		server.advanceRun(id, { status: 'running', steps: [...(run.steps ?? []), exec('x2', 'b', 2, 'running', { started_at: new Date().toISOString() })] as never });
+		await nextPoll();
 		await waitFor(() => expect(cardOf('Review').dataset.runState).toBe('running'), { timeout: 5000 });
 		expect(screen.getByTestId('editor-run-bar').textContent).toContain('Run running');
 	}, 15000);
