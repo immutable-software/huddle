@@ -32,6 +32,8 @@ type prWorkflow struct {
 			Run  string            `yaml:"run"`
 			With map[string]any    `yaml:"with"`
 			Env  map[string]string `yaml:"env"`
+
+			ContinueOnError bool `yaml:"continue-on-error"`
 		} `yaml:"steps"`
 	} `yaml:"jobs"`
 }
@@ -183,7 +185,7 @@ func TestPRWorkflowJobs(t *testing.T) {
 		}
 	}
 	slices.Sort(got)
-	lit := []string{"changes", "chart-install", "harness-claude", "lint", "sqlc-drift", "test", "test-db-1", "test-db-2", "test-race", "test-server-1", "test-server-2", "ui-check", "ui-test-1", "ui-test-2"}
+	lit := []string{"chart-install", "harness-claude", "lint", "sqlc-drift", "test", "test-db-1", "test-db-2", "test-race", "test-server-1", "test-server-2", "ui-check", "ui-test-1", "ui-test-2"}
 	if !slices.Equal(got, lit) {
 		t.Errorf("jobs = %v, want %v", got, lit)
 	}
@@ -229,78 +231,101 @@ var prJobGroups = map[string]string{
 	"chart-install":  "chart",
 }
 
+// prGoGroups are the groups whose decision needs `go list`, so the job sets
+// Go up before its Changes step.
+var prGoGroups = map[string]bool{"server": true, "db": true, "test": true}
+
 // TestPRWorkflowChanges pins how the jobs pass quickly on what a PR did not
-// change (IMM-3341, IMM-3345): a changes job runs scripts/ci-changes.sh and
-// outputs every group; every other job needs it and always starts, its first
-// step (Unaffected) runs only when its group is false, and every other step,
-// checkout and setup included, only when it is not. An unaffected job so
+// change (IMM-3341, IMM-3345, IMM-3429): there is no serial changes job; each
+// job checks out with fetch-depth 2 (the merge commit and its base), sets up
+// Go when its group needs go list, then a Changes step (id changes, continue
+// on error, so a failure fails open) runs scripts/ci-changes.sh for its own
+// group into $GITHUB_OUTPUT; the Unaffected step runs only when the group is
+// false and every later step only when it is not. An unaffected job so
 // concludes Success in seconds rather than showing as skipped, and a failed
-// changes job (empty outputs) runs every step. There is no workflow-level
+// decision (empty outputs) runs every step. There is no workflow-level
 // paths: filter, since a required check that never starts blocks the merge.
 func TestPRWorkflowChanges(t *testing.T) {
 	w, raw := loadPRWorkflow(t)
 	if regexp.MustCompile(`(?m)^\s*paths(-ignore)?:`).MatchString(raw) {
 		t.Errorf("%s has a paths: filter; skip jobs with the changes job instead", prWorkflowPath)
 	}
-	c, ok := w.Jobs["changes"]
-	if !ok {
-		t.Fatalf("no changes job")
+	if _, ok := w.Jobs["changes"]; ok {
+		t.Errorf("a changes job is back; each job decides by itself (IMM-3429)")
 	}
-	if c.Needs != nil {
-		t.Errorf("changes job needs %v; it must run first", c.Needs)
-	}
-	var run bool
-	for _, s := range c.Steps {
-		if s.ID == "groups" && strings.TrimSpace(s.Run) == `sh scripts/ci-changes.sh >> "$GITHUB_OUTPUT"` &&
-			s.Env["CI_CHANGES_EVENT"] == "${{ github.event_name }}" {
-			run = true
-		}
-		if strings.HasPrefix(s.Uses, "actions/checkout@") && s.With["fetch-depth"] != 2 {
-			t.Errorf("changes job checks out with fetch-depth %v, want 2 (the merge commit and its base)", s.With["fetch-depth"])
-		}
-	}
-	if !run {
-		t.Errorf("changes job has no step id groups running ci-changes.sh into $GITHUB_OUTPUT with CI_CHANGES_EVENT")
-	}
-	groups := map[string]bool{}
 	for job, g := range prJobGroups {
-		groups[g] = true
 		j, ok := w.Jobs[job]
 		if !ok {
 			t.Errorf("no job %s", job)
 			continue
 		}
-		if j.Needs != "changes" {
-			t.Errorf("job %s: needs = %v, want changes", job, j.Needs)
+		if j.Needs != nil {
+			t.Errorf("job %s: needs = %v, want none (IMM-3429)", job, j.Needs)
 		}
-		if want := "(" + prJobCondition + ") && !cancelled()"; strings.TrimSpace(j.If) != want {
-			t.Errorf("job %s: if = %q, want %q (gate the steps on the group, not the job)", job, j.If, want)
+		if strings.TrimSpace(j.If) != prJobCondition {
+			t.Errorf("job %s: if = %q, want %q (gate the steps on the group, not the job)", job, j.If, prJobCondition)
 		}
-		if len(j.Steps) < 2 {
-			t.Errorf("job %s has %d steps, want Unaffected and the real ones", job, len(j.Steps))
+		// checkout, [setup-go,] Changes, Unaffected, then the gated steps.
+		pre := 3
+		if prGoGroups[g] {
+			pre = 4
+		}
+		if len(j.Steps) < pre+1 {
+			t.Errorf("job %s has %d steps, want at least %d", job, len(j.Steps), pre+1)
 			continue
 		}
-		first := j.Steps[0]
-		if want := "needs.changes.outputs." + g + " == 'false'"; first.Name != "Unaffected" || strings.TrimSpace(first.If) != want || first.Uses != "" {
-			t.Errorf("job %s: first step = %q if %q, want a run step Unaffected if %q", job, first.Name, first.If, want)
+		co := j.Steps[0]
+		if !strings.HasPrefix(co.Uses, "actions/checkout@") || co.If != "" || co.With["fetch-depth"] != 2 {
+			t.Errorf("job %s: first step = %q if %q fetch-depth %v, want an ungated checkout with fetch-depth 2", job, co.Uses, co.If, co.With["fetch-depth"])
 		}
-		for i, s := range j.Steps[1:] {
-			if want := "needs.changes.outputs." + g + " != 'false'"; strings.TrimSpace(s.If) != want {
-				t.Errorf("job %s step %d (%s%s): if = %q, want %q", job, i+1, s.Name, s.Uses, s.If, want)
+		if prGoGroups[g] {
+			if sg := j.Steps[1]; !strings.HasPrefix(sg.Uses, "actions/setup-go@") || sg.If != "" || sg.ID != "go" {
+				t.Errorf("job %s: step 2 = %q if %q, want an ungated setup-go (id go) before Changes", job, sg.Uses, sg.If)
+			}
+		}
+		dec := j.Steps[pre-2]
+		wantGroups := g
+		if g == "test" {
+			wantGroups = "test rest"
+		}
+		if dec.ID != "changes" || strings.TrimSpace(dec.Run) != `sh scripts/ci-changes.sh >> "$GITHUB_OUTPUT"` ||
+			dec.Env["CI_CHANGES_EVENT"] != "${{ github.event_name }}" || dec.Env["CI_CHANGES_GROUPS"] != wantGroups || dec.If != "" {
+			t.Errorf("job %s: Changes step = %+v, want id changes running ci-changes.sh for group %q", job, dec, wantGroups)
+		}
+		if !dec.ContinueOnError {
+			t.Errorf("job %s: the Changes step must continue on error so a failed decision runs everything", job)
+		}
+		first := j.Steps[pre-1]
+		if want := "steps.changes.outputs." + g + " == 'false'"; first.Name != "Unaffected" || strings.TrimSpace(first.If) != want || first.Uses != "" {
+			t.Errorf("job %s: step = %q if %q, want a run step Unaffected if %q", job, first.Name, first.If, want)
+		}
+		for i, s := range j.Steps[pre:] {
+			if want := "steps.changes.outputs." + g + " != 'false'"; strings.TrimSpace(s.If) != want {
+				t.Errorf("job %s step %d (%s%s): if = %q, want %q", job, pre+i+1, s.Name, s.Uses, s.If, want)
 			}
 		}
 	}
 	for name := range w.Jobs {
-		if _, ok := prJobGroups[name]; !ok && name != "changes" {
+		if _, ok := prJobGroups[name]; !ok {
 			t.Errorf("job %s has no group in prJobGroups", name)
 		}
 	}
-	if len(c.Outputs) != len(groups) {
-		t.Errorf("changes job outputs %v, want one per group %v", c.Outputs, groups)
+	// IMM-3430: the test job runs only the root package when rest is false.
+	if !strings.Contains(raw, "CI_REST: ${{ steps.changes.outputs.rest }}") || !strings.Contains(raw, "go test -timeout 20m .\n") {
+		t.Errorf("%s: the test job must run only the root package when the rest group is false", prWorkflowPath)
 	}
-	for g := range groups {
-		if want := "${{ steps.groups.outputs." + g + " }}"; c.Outputs[g] != want {
-			t.Errorf("changes output %s = %q, want %q", g, c.Outputs[g], want)
-		}
+}
+
+// TestPRWorkflowScrubsUnaffectedTest: with nothing selecting the test group
+// (a docs-only change), the test job still runs the scrub test, which scans
+// the whole tree.
+func TestPRWorkflowScrubsUnaffectedTest(t *testing.T) {
+	t.Parallel()
+	raw, err := os.ReadFile(prWorkflowPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), "if: steps.changes.outputs.test == 'false'\n        run: go test -run '^TestScrub' .\n") {
+		t.Errorf("%s: the test job's Unaffected step must run the scrub test", prWorkflowPath)
 	}
 }

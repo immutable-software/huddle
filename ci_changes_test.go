@@ -60,7 +60,7 @@ func TestCIChangesSelection(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs go list")
 	}
-	all := []string{"chart", "db", "harness", "lint", "server", "test", "ui"}
+	all := []string{"chart", "db", "harness", "lint", "rest", "server", "test", "ui"}
 	for _, c := range []struct {
 		name  string
 		files []string
@@ -70,12 +70,24 @@ func TestCIChangesSelection(t *testing.T) {
 		{"ui only", []string{"ui/src/routes/+page.svelte"}, nil, []string{"ui"}},
 		{"new ui route", []string{"A\tui/src/routes/newpage/+page.svelte"}, nil, []string{"server", "ui"}},
 		{"harness only", []string{"harnesses/claude/src/runner.ts"}, nil, []string{"harness"}},
+		// IMM-3430: a chart change runs the root package's chart tests, and
+		// the other packages only when they read the file.
 		{"chart", []string{"charts/huddle/values.yaml"}, nil, []string{"chart", "test"}},
-		{"server go", []string{"server/api.go"}, nil, []string{"db", "lint", "server", "test"}},
+		{"chart file another package reads", []string{"charts/huddle/templates/api.yaml"}, nil, []string{"chart", "rest", "test"}},
+		{"deploy", []string{"deploy/files.Dockerfile"}, nil, []string{"chart", "test"}},
+		// IMM-3430: docs-only and llms.txt-only changes skip the test job.
+		{"docs only", []string{"docs/ci-fork-prs.md", "llms.txt"}, nil, nil},
+		{"doc a test reads", []string{"docs/install.md"}, nil, []string{"test"}},
+		{"doc another package reads", []string{"docs/roles.md"}, nil, []string{"rest", "test"}},
+		{"published doc", []string{"docs/public/overview.md"}, nil, []string{"test"}},
+		{"rest group only", []string{"docs/roles.md"}, []string{"CI_CHANGES_GROUPS=rest"}, []string{"rest"}},
+		{"server go", []string{"server/api.go"}, nil, []string{"db", "lint", "rest", "server", "test"}},
 		{"server test reads a ui file", []string{"ui/vite.config.ts"}, nil, []string{"server", "ui"}},
-		{"migration", []string{"db/migrations/0001_init.sql"}, nil, []string{"db", "lint", "server", "test"}},
+		{"migration", []string{"db/migrations/0001_init.sql"}, nil, []string{"db", "lint", "rest", "server", "test"}},
 		{"workflow", []string{".github/workflows/pr.yml"}, nil, all},
-		{"woodpecker", []string{".woodpecker.yml"}, nil, all},
+		// IMM-3430 (report item 9): the PR jobs read .woodpecker.yml only
+		// through the root package's pipeline tests.
+		{"woodpecker", []string{".woodpecker.yml"}, nil, []string{"test"}},
 		{"ui group only", []string{"ui/src/app.css"}, []string{"CI_CHANGES_GROUPS=ui"}, []string{"ui"}},
 		{"harness group only, unaffected", []string{"ui/src/app.css"}, []string{"CI_CHANGES_GROUPS=harness"}, nil},
 		{"ci script", []string{"scripts/ci-go-shard.sh"}, nil, all},
@@ -278,6 +290,12 @@ func TestCIChangesCoversTestReads(t *testing.T) {
 		testRead
 		group string
 	}
+	// The rest group (IMM-3430) is every package but the root one: the test
+	// job runs only `go test .` when only the root package's inputs changed.
+	var rootPkg string
+	if rootPkg, err = filepath.Abs("."); err != nil {
+		t.Fatal(err)
+	}
 	// Only tracked files can change in a diff: a build output a test reads
 	// (harnesses/claude/dist, built into the shared Woodpecker workspace by
 	// the harness step) is not an input a PR can touch.
@@ -301,6 +319,9 @@ func TestCIChangesCoversTestReads(t *testing.T) {
 				continue
 			}
 			needs = append(needs, need{r, g})
+			if g == "test" && dir != rootPkg {
+				needs = append(needs, need{r, "rest"})
+			}
 			changes[r.status+"\t"+r.path] = true
 		}
 	}
