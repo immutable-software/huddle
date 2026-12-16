@@ -485,3 +485,26 @@ func TestSessionShellOversizeInputCloses(t *testing.T) {
 	}
 	t.Fatal("an input frame over 64 KiB did not close the socket")
 }
+
+// A displacement notice ends the local socket only when it names another
+// socket that registered before it (no database: the handler's logic).
+func TestShellLimitsDisplace(t *testing.T) {
+	t.Parallel()
+	l := &shellLimits{conns: map[string]*shellEntry{}}
+	var reasons []string
+	e, _, ok := l.acquire("u1", "s1", 2, 4, func(r string) { reasons = append(reasons, r) })
+	if !ok {
+		t.Fatal("refused")
+	}
+	l.displace("u1", "s1", e.id, e.at.Add(time.Second))     // its own notice
+	l.displace("u1", "s1", "other", e.at.Add(-time.Second)) // older than the socket
+	l.displace("u2", "s1", "other", e.at.Add(time.Second))  // another person
+	l.displace("u1", "s2", "other", e.at.Add(time.Second))  // another shell
+	if len(reasons) != 0 {
+		t.Fatalf("ended by %v", reasons)
+	}
+	l.displace("u1", "s1", "other", e.at.Add(time.Second))
+	if len(reasons) != 1 || reasons[0] != "displaced" {
+		t.Fatalf("not displaced: %v", reasons)
+	}
+}
