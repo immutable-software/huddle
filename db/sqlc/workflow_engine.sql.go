@@ -65,15 +65,15 @@ func (q *Queries) CountWorkflowRunTreeChildren(ctx context.Context, rootRunID pg
 
 const createProfiledSession = `-- name: CreateProfiledSession :one
 WITH created AS (
-    INSERT INTO sessions (id, project_id, created_by, title, harness_kind, provider_id, provider_name, model, status, single_reply, unattended, image_id, image_reference, subscription_id)
-    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
-    RETURNING id, project_id, created_by, title, harness_kind, provider_id, provider_name, model, status, summary, created_at, updated_at, generation, single_reply, unattended, idempotency_key, request_hash, image_id, image_reference, parent_session_id, parent_tool_call_id, depth, subscription_id
+    INSERT INTO sessions (id, project_id, created_by, title, harness_kind, provider_id, provider_name, model, status, single_reply, unattended, image_id, image_reference, subscription_id, owner_boot_id)
+    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+    RETURNING id, project_id, created_by, title, harness_kind, provider_id, provider_name, model, status, summary, created_at, updated_at, generation, single_reply, unattended, idempotency_key, request_hash, image_id, image_reference, parent_session_id, parent_tool_call_id, depth, subscription_id, owner_boot_id
 ), prof AS (
     INSERT INTO session_profiles (session_id, profile, tier, allowed_tools, system_prompt)
-    SELECT created.id, $15::text, $16::text, $17::text[], $18::text
+    SELECT created.id, $16::text, $17::text, $18::text[], $19::text
     FROM created
 )
-SELECT id, project_id, created_by, title, harness_kind, provider_id, provider_name, model, status, summary, created_at, updated_at, generation, single_reply, unattended, idempotency_key, request_hash, image_id, image_reference, parent_session_id, parent_tool_call_id, depth, subscription_id FROM created
+SELECT id, project_id, created_by, title, harness_kind, provider_id, provider_name, model, status, summary, created_at, updated_at, generation, single_reply, unattended, idempotency_key, request_hash, image_id, image_reference, parent_session_id, parent_tool_call_id, depth, subscription_id, owner_boot_id FROM created
 `
 
 type CreateProfiledSessionParams struct {
@@ -91,6 +91,7 @@ type CreateProfiledSessionParams struct {
 	ImageID             pgtype.UUID
 	ImageReference      string
 	SubscriptionID      pgtype.UUID
+	OwnerBootID         pgtype.Text
 	Profile             string
 	ProfileTier         string
 	ProfileAllowedTools []string
@@ -121,6 +122,7 @@ type CreateProfiledSessionRow struct {
 	ParentToolCallID pgtype.Text
 	Depth            int16
 	SubscriptionID   pgtype.UUID
+	OwnerBootID      pgtype.Text
 }
 
 // CreateSession for a workflow step that runs under a profile: the row and the
@@ -142,6 +144,7 @@ func (q *Queries) CreateProfiledSession(ctx context.Context, arg CreateProfiledS
 		arg.ImageID,
 		arg.ImageReference,
 		arg.SubscriptionID,
+		arg.OwnerBootID,
 		arg.Profile,
 		arg.ProfileTier,
 		arg.ProfileAllowedTools,
@@ -172,6 +175,7 @@ func (q *Queries) CreateProfiledSession(ctx context.Context, arg CreateProfiledS
 		&i.ParentToolCallID,
 		&i.Depth,
 		&i.SubscriptionID,
+		&i.OwnerBootID,
 	)
 	return i, err
 }
@@ -237,7 +241,7 @@ func (q *Queries) FinishWorkflowRunStep(ctx context.Context, arg FinishWorkflowR
 }
 
 const getChildWorkflowRun = `-- name: GetChildWorkflowRun :one
-SELECT id, project_id, workflow_id, workflow_name, status, inputs, snapshot, error, started_by, cancelled_by, created_at, updated_at, finished_at, parent_run_id, parent_step_execution_id, root_run_id, depth, item_index, output, item, permission_mode, archived_at, archived_by FROM workflow_runs
+SELECT id, project_id, workflow_id, workflow_name, status, inputs, snapshot, error, started_by, cancelled_by, created_at, updated_at, finished_at, parent_run_id, parent_step_execution_id, root_run_id, depth, item_index, output, item, permission_mode, archived_at, archived_by, owner_boot_id FROM workflow_runs
 WHERE parent_step_execution_id = $1 AND item_index = $2
 `
 
@@ -273,12 +277,13 @@ func (q *Queries) GetChildWorkflowRun(ctx context.Context, arg GetChildWorkflowR
 		&i.PermissionMode,
 		&i.ArchivedAt,
 		&i.ArchivedBy,
+		&i.OwnerBootID,
 	)
 	return i, err
 }
 
 const getWorkflowRunForEngine = `-- name: GetWorkflowRunForEngine :one
-SELECT id, project_id, workflow_id, workflow_name, status, inputs, snapshot, error, started_by, cancelled_by, created_at, updated_at, finished_at, parent_run_id, parent_step_execution_id, root_run_id, depth, item_index, output, item, permission_mode, archived_at, archived_by FROM workflow_runs WHERE id = $1
+SELECT id, project_id, workflow_id, workflow_name, status, inputs, snapshot, error, started_by, cancelled_by, created_at, updated_at, finished_at, parent_run_id, parent_step_execution_id, root_run_id, depth, item_index, output, item, permission_mode, archived_at, archived_by, owner_boot_id FROM workflow_runs WHERE id = $1
 `
 
 func (q *Queries) GetWorkflowRunForEngine(ctx context.Context, id pgtype.UUID) (WorkflowRun, error) {
@@ -308,6 +313,7 @@ func (q *Queries) GetWorkflowRunForEngine(ctx context.Context, id pgtype.UUID) (
 		&i.PermissionMode,
 		&i.ArchivedAt,
 		&i.ArchivedBy,
+		&i.OwnerBootID,
 	)
 	return i, err
 }
@@ -336,7 +342,7 @@ FROM workflow_runs p
 WHERE p.id = $9 AND p.status IN ('pending', 'running', 'waiting')
   AND (SELECT count(*) FROM workflow_runs c WHERE c.root_run_id = COALESCE(p.root_run_id, p.id)) < $10::int
 ON CONFLICT (parent_step_execution_id, item_index) DO NOTHING
-RETURNING id, project_id, workflow_id, workflow_name, status, inputs, snapshot, error, started_by, cancelled_by, created_at, updated_at, finished_at, parent_run_id, parent_step_execution_id, root_run_id, depth, item_index, output, item, permission_mode, archived_at, archived_by
+RETURNING id, project_id, workflow_id, workflow_name, status, inputs, snapshot, error, started_by, cancelled_by, created_at, updated_at, finished_at, parent_run_id, parent_step_execution_id, root_run_id, depth, item_index, output, item, permission_mode, archived_at, archived_by, owner_boot_id
 `
 
 type InsertChildWorkflowRunParams struct {
@@ -398,6 +404,7 @@ func (q *Queries) InsertChildWorkflowRun(ctx context.Context, arg InsertChildWor
 		&i.PermissionMode,
 		&i.ArchivedAt,
 		&i.ArchivedBy,
+		&i.OwnerBootID,
 	)
 	return i, err
 }
@@ -652,7 +659,7 @@ func (q *Queries) ListChildWorkflowRunsOfStep(ctx context.Context, parentStepExe
 
 const listOpenWorkflowRuns = `-- name: ListOpenWorkflowRuns :many
 
-SELECT id, project_id, workflow_id, workflow_name, status, inputs, snapshot, error, started_by, cancelled_by, created_at, updated_at, finished_at, parent_run_id, parent_step_execution_id, root_run_id, depth, item_index, output, item, permission_mode, archived_at, archived_by FROM workflow_runs WHERE status IN ('pending', 'running', 'waiting') ORDER BY created_at, id
+SELECT id, project_id, workflow_id, workflow_name, status, inputs, snapshot, error, started_by, cancelled_by, created_at, updated_at, finished_at, parent_run_id, parent_step_execution_id, root_run_id, depth, item_index, output, item, permission_mode, archived_at, archived_by, owner_boot_id FROM workflow_runs WHERE status IN ('pending', 'running', 'waiting') ORDER BY created_at, id
 `
 
 // IMM-3035: the workflow run engine. Unlike the run API's queries these are not
@@ -693,6 +700,7 @@ func (q *Queries) ListOpenWorkflowRuns(ctx context.Context) ([]WorkflowRun, erro
 			&i.PermissionMode,
 			&i.ArchivedAt,
 			&i.ArchivedBy,
+			&i.OwnerBootID,
 		); err != nil {
 			return nil, err
 		}
@@ -827,6 +835,26 @@ type SetWorkflowJoinOutputParams struct {
 // Only the run's own finished join row, as insertSettled stored it.
 func (q *Queries) SetWorkflowJoinOutput(ctx context.Context, arg SetWorkflowJoinOutputParams) (int64, error) {
 	result, err := q.db.Exec(ctx, setWorkflowJoinOutput, arg.Output, arg.ID, arg.RunID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const setWorkflowRunOwner = `-- name: SetWorkflowRunOwner :execrows
+UPDATE workflow_runs SET owner_boot_id = $1
+WHERE id = $2 AND status IN ('pending', 'running', 'waiting')
+`
+
+type SetWorkflowRunOwnerParams struct {
+	OwnerBootID pgtype.Text
+	ID          pgtype.UUID
+}
+
+// Stamps the replica whose engine works an open run (IMM-3450), at the claim:
+// the engine picking it up at boot or at a start. 0 rows: the run is final.
+func (q *Queries) SetWorkflowRunOwner(ctx context.Context, arg SetWorkflowRunOwnerParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setWorkflowRunOwner, arg.OwnerBootID, arg.ID)
 	if err != nil {
 		return 0, err
 	}
