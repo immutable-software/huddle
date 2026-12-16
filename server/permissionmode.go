@@ -211,6 +211,7 @@ func (r *sessionRun) watchAutoMode(ctx context.Context) {
 	if every <= 0 {
 		every = defaultPermissionModeSweepEvery
 	}
+	// replica-safe: sweeps the prompts of runs this replica owns; a mode change made on another replica lands within one sweep
 	t := time.NewTicker(every)
 	defer t.Stop()
 	for {
@@ -301,6 +302,7 @@ func (a *SessionAPI) SetSessionPermissionMode(ctx context.Context, in *SessionPe
 		zap.String("from", set.PreviousMode), zap.String("to", set.Mode), zap.String("by", by))
 	out := &ConversationPermissionModeOutput{}
 	out.Body.Mode, out.Body.PreviousMode = set.Mode, set.PreviousMode
+	a.notifyRunPush(ctx, "mode", runPushScopeSession, row.ID, false)
 	if r := a.runner.activeSession(uuidString(row.ID)); r != nil && set.Mode != PermissionModeAsk {
 		out.Body.AllowedPending = r.autoAllowPending(ctx)
 	}

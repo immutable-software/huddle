@@ -76,6 +76,7 @@ func (d *Driver) closeShellsWhenPlaced(name string, spec runtime.Spec) {
 	if placer == nil {
 		return
 	}
+	// replica-unsafe: IMM-3459 placement caps are counted per process, so the cap is N times larger
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), d.deadline)
 		defer cancel()

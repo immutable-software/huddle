@@ -627,7 +627,7 @@ func TestCleanupDeletesOnlyHarnessObjects(t *testing.T) {
 		&corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "harness-elsewhere", Namespace: "other", Labels: lbl}},
 	}
 	d, cs, _ := newDriver(t, objs...)
-	if err := d.Cleanup(context.Background()); err != nil {
+	if err := d.Cleanup(context.Background(), nil); err != nil {
 		t.Fatal(err)
 	}
 	ctx := context.Background()

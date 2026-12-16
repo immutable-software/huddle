@@ -597,6 +597,7 @@ func (c *shellConn) down(bc, pc *websocket.Conn) {
 // its maximum age or when the server shuts down.
 func (c *shellConn) watch(bc *websocket.Conn, recheck func(context.Context) int) {
 	s := c.s
+	// replica-unsafe: IMM-3459 displacement and socket counts are per process, so one shell can have two attached sockets
 	ping, rech := time.NewTicker(s.opt.Ping), time.NewTicker(s.opt.Recheck)
 	defer ping.Stop()
 	defer rech.Stop()

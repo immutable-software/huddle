@@ -475,6 +475,11 @@ func (w *wiring) buildStores(d *deps, cd app.Deps, cfg settings.Config, box *sec
 	q := sqlc.New(pool)
 	authz := newAuthorizer(e, q, pool)
 	d.policy = e
+	// The process's one LISTEN connection (IMM-3451): the policy reload and the
+	// run pushes (IMM-3453) subscribe to it; runBackground runs it.
+	d.pool = pool
+	d.listener = db.NewListener(pool, db.ListenerOptions{})
+	e.AttachPolicy(d.listener)
 	d.authorizer = authz
 	d.roles = authz
 	d.tokens = q
@@ -512,11 +517,7 @@ func (w *wiring) buildStores(d *deps, cd app.Deps, cfg settings.Config, box *sec
 	if err != nil {
 		return fmt.Errorf("attachments: %w", err)
 	}
-	d.sessionAPI = server.NewSessionAPI(pool, d.planner, log).WithPermissionTimeout(cfg.PermissionTimeout).WithChildRetention(cfg.SessionsChildRetention).WithStartDeadline(cfg.KubeStartDeadline).WithAttachmentPolicy(attachments).WithActivityAccess(server.ActivityAccess{Authorizer: authz, Roles: authz}).WithProjectFiles(fileReaderOf(folders, log), server.ProjectFileAccess{Authorizer: authz, Roles: authz})
-	// One LISTEN connection for the process, shared by the policy sync and the listing broker (IMM-3449).
-	d.pool = pool
-	d.listener = db.NewListener(pool, db.ListenerOptions{})
-	e.AttachPolicy(d.listener)
+	d.sessionAPI = server.NewSessionAPI(pool, d.planner, log).WithPermissionTimeout(cfg.PermissionTimeout).WithChildRetention(cfg.SessionsChildRetention).WithStartDeadline(cfg.KubeStartDeadline).WithAttachmentPolicy(attachments).WithActivityAccess(server.ActivityAccess{Authorizer: authz, Roles: authz}).WithProjectFiles(fileReaderOf(folders, log), server.ProjectFileAccess{Authorizer: authz, Roles: authz}).WithRunPushFanout(d.listener)
 	d.publishListings = d.sessionAPI.AttachListings(d.listener)
 	d.projects.WithListingWake(d.sessionAPI.WakeListings)
 	d.organizations.WithListingWake(d.sessionAPI.WakeListings)
@@ -629,6 +630,9 @@ func (w *wiring) buildStores(d *deps, cd app.Deps, cfg settings.Config, box *sec
 	// The notification retention rules (IMM-3440) wake the listing streams of
 	// the people whose rows they delete.
 	d.replicas = server.NewReplicaRegistry(q, server.ReplicaIdentityFromEnv(), log)
+	// A run request that lands here but whose run is on another replica is
+	// forwarded to it (IMM-3456).
+	d.forwarder = server.NewForwarder(q, d.replicas, d.sessionAPI.HasRun, log)
 	d.notificationRetention = server.NewNotificationRetention(q, d.sessionAPI.NotifyListingUsers, server.NotificationRetentionConfig{
 		Closed: cfg.NotificationClosedRetention, Read: cfg.NotificationReadRetention, Created: cfg.NotificationCreatedRetention,
 		RowCap: cfg.NotificationRowCap,
@@ -862,7 +866,7 @@ func (w *wiring) buildStores(d *deps, cd app.Deps, cfg settings.Config, box *sec
 	// Volumes that are not on the shared export get their own broker pod
 	// (IMM-3320) when the setting is on.
 	var fileClient server.ProjectFolders
-	d.volumePods, fileClient = newVolumePods(cfg, folders, log)
+	d.volumePods, fileClient = newVolumePods(cfg, pool, folders, log)
 	d.projectFiles, d.filesWrite = filesAPIs(fileClient, log)
 	// Session shell pods (IMM-3405), behind sessionShell.enabled. The route
 	// that opens them supplies the plan: the session API's shell launch plan.

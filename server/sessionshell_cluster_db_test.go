@@ -35,10 +35,13 @@ var clSessions = []string{
 	"44444444-3333-4444-8555-666666666666", "55555555-3333-4444-8555-666666666666",
 }
 
-// replicaPool is a second process's pool onto the same database.
+// replicaPool is a second process's pool onto the same database. It copies the
+// pool's config: pool.Config().ConnString() is the original DSN, which names
+// the server's maintenance database, not this test's cloned one, so a pool
+// built from it would not share advisory locks or NOTIFY with the first.
 func replicaPool(t *testing.T, pool *pgxpool.Pool) *pgxpool.Pool {
 	t.Helper()
-	p, err := pgxpool.New(context.Background(), pool.Config().ConnString())
+	p, err := pgxpool.NewWithConfig(context.Background(), pool.Config().Copy())
 	if err != nil {
 		t.Fatal(err)
 	}

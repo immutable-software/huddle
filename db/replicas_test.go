@@ -108,3 +108,77 @@ func TestSessionOwnerIsStampedAtTheClaim(t *testing.T) {
 		t.Errorf("owner = %q, want boot-a", got.String)
 	}
 }
+
+// TestSweepInterruptsOnlyDeadOwners (IMM-3455): the sweep interrupts the
+// running sessions whose owner has no live lease or none recorded, bumps
+// their generation (so the dead owner's late write is fenced), and spares a
+// live replica's, whichever replica asks. Dead replica rows are pruned.
+func TestSweepInterruptsOnlyDeadOwners(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	pool := conversationPool(t)
+	q := sqlc.New(pool)
+	project := testUUID(t, "99999999-9999-4999-8999-9999999999b1")
+	newProject(t, pool, project, "sweep-owners")
+	for _, id := range []string{"boot-a", "boot-b", "boot-dead"} {
+		if err := q.UpsertReplica(ctx, sqlc.UpsertReplicaParams{BootID: id, PodName: id}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mk := func(id, owner string) sqlc.Session {
+		s, err := q.CreateSession(ctx, sqlc.CreateSessionParams{
+			ID: testUUID(t, id), ProjectID: project, CreatedBy: "u1", HarnessKind: "h", ProviderName: "p", Model: "m", Status: "running",
+			OwnerBootID: pgtype.Text{String: owner, Valid: owner != ""},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	a := mk("22222222-2222-4222-8222-2222222222b1", "boot-a")
+	dead := mk("22222222-2222-4222-8222-2222222222b2", "boot-dead")
+	legacy := mk("22222222-2222-4222-8222-2222222222b3", "")
+	// boot-dead stopped beating 31 seconds ago.
+	if _, err := pool.Exec(ctx, `UPDATE api_replicas SET heartbeat_at = now() - interval '31 seconds' WHERE boot_id = 'boot-dead'`); err != nil {
+		t.Fatal(err)
+	}
+	// B's sweep (any replica runs the same statement) takes the dead and the
+	// legacy session, not A's.
+	if n, err := q.MarkRunningSessionsInterrupted(ctx); err != nil || n != 2 {
+		t.Fatalf("sweep = %d, %v; want 2 (the dead owner's and the unowned)", n, err)
+	}
+	state := func(id pgtype.UUID) (status string, gen int64) {
+		if err := pool.QueryRow(ctx, `SELECT status, generation FROM sessions WHERE id = $1`, id).Scan(&status, &gen); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	if st, g := state(a.ID); st != "running" || g != a.Generation {
+		t.Errorf("A's session = %s at %d, want running at %d", st, g, a.Generation)
+	}
+	for name, s := range map[string]sqlc.Session{"dead": dead, "legacy": legacy} {
+		if st, g := state(s.ID); st != "interrupted" || g != s.Generation+1 {
+			t.Errorf("%s session = %s at %d, want interrupted at %d", name, st, g, s.Generation+1)
+		}
+	}
+	// The fence: the dead owner's late status write at its old generation
+	// matches no row; a live replica's claim at the new one does.
+	if _, err := q.SetSessionStatus(ctx, sqlc.SetSessionStatusParams{ID: dead.ID, Generation: dead.Generation, Status: "idle", Summary: []byte(`{}`)}); err == nil {
+		t.Error("a late status write from the dead owner landed")
+	}
+	if n, err := q.SetSessionOwner(ctx, sqlc.SetSessionOwnerParams{ID: dead.ID, Generation: dead.Generation + 1, OwnerBootID: pgtype.Text{String: "boot-b", Valid: true}}); err != nil || n != 1 {
+		t.Errorf("claim at the new generation = %d, %v; want 1 row", n, err)
+	}
+	// A second sweep finds nothing: the sweep is idempotent.
+	if n, err := q.MarkRunningSessionsInterrupted(ctx); err != nil || n != 0 {
+		t.Errorf("second sweep = %d, %v; want 0", n, err)
+	}
+
+	// Pruning keeps a row 31 seconds dead and removes one 11 minutes dead.
+	if _, err := pool.Exec(ctx, `UPDATE api_replicas SET heartbeat_at = now() - interval '11 minutes' WHERE boot_id = 'boot-b'`); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := q.DeleteDeadReplicas(ctx); err != nil || n != 1 {
+		t.Errorf("DeleteDeadReplicas = %d, %v; want 1 (boot-b)", n, err)
+	}
+}

@@ -171,7 +171,11 @@ WHERE id = sqlc.arg(id)
 
 -- name: MarkRunningSessionsInterrupted :execrows
 -- A server that restarts mid-session cannot finish its sessions;
--- on the next start every session still running is marked interrupted,
+-- every session still running whose owner is dead (IMM-3455: its
+-- owner_boot_id has no api_replicas row with a heartbeat younger than 30
+-- seconds, or none is recorded, a session from before owners existed) is
+-- marked interrupted, at each start and then periodically; a session a
+-- live replica owns is left alone, this process's included,
 -- or failed when it is single-reply (IMM-2222), since nothing can resume
 -- one. Returns how many were. Each takes the next generation (IMM-2129): during a
 -- rollout the old server may still be running them, and its writes must not
@@ -201,7 +205,10 @@ SET status = CASE WHEN c.single_reply AND (c.parent_session_id IS NOT NULL OR NO
                                 '{end_reason}', '"rollout"') END,
     generation = c.generation + 1,
     updated_at = now()
-WHERE c.status IN ('running', 'queued');
+WHERE c.status IN ('running', 'queued')
+  AND (c.owner_boot_id IS NULL OR NOT EXISTS (
+        SELECT 1 FROM api_replicas r
+        WHERE r.boot_id = c.owner_boot_id AND r.heartbeat_at > now() - interval '30 seconds'));
 
 -- name: InsertSessionMessage :execrows
 -- A message is written when the server accepts it, sent_at being that

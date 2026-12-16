@@ -579,6 +579,7 @@ func (m *ShellManager) bring(ctx context.Context, req shellpod.Request) (shellpo
 func (m *ShellManager) waitReady(ctx context.Context, name string) (shellpod.Endpoint, types.UID, error) {
 	deadline := time.NewTimer(m.cfg.ReadyTimeout)
 	defer deadline.Stop()
+	// replica-safe: a bounded wait for one pod's readiness, read from the cluster; it owns no shared state
 	tick := time.NewTicker(m.cfg.Poll)
 	defer tick.Stop()
 	for {
@@ -678,6 +679,7 @@ func (m *ShellManager) Hold(req shellpod.Request) func() {
 	m.touch(ctx, name)
 	stop := make(chan struct{})
 	finished := make(chan struct{})
+	// replica-safe: heartbeats the pod's last-attached annotation in the cluster, which the leader's sweep reads
 	go func() {
 		defer close(finished)
 		t := time.NewTicker(m.cfg.HeartbeatEvery)
@@ -781,6 +783,7 @@ func (m *ShellManager) Sweep(ctx context.Context) ([]string, error) {
 
 // Run sweeps until ctx ends. It does not elect a leader: the caller does.
 func (m *ShellManager) Run(ctx context.Context, warn func(error)) {
+	// leader: shell-sweep lock (the caller runs this under db.RunAsLeader); the idle clock is the pod's last-attached annotation, which every replica stamps
 	t := time.NewTicker(m.cfg.SweepEvery)
 	defer t.Stop()
 	for {

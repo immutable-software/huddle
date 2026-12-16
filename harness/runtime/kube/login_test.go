@@ -488,7 +488,7 @@ func TestCleanupReapsLoginPods(t *testing.T) {
 	if _, err := old.Start(context.Background(), launch, loginSpec(runtime.LoginActionLogin), dial()); err != nil {
 		t.Fatal(err)
 	}
-	if err := driverOn(t, cs).Cleanup(context.Background()); err != nil {
+	if err := driverOn(t, cs).Cleanup(context.Background(), nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, present := loginObjects(t, cs); present != [3]bool{} {
