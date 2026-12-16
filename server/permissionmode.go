@@ -301,6 +301,7 @@ func (a *SessionAPI) SetSessionPermissionMode(ctx context.Context, in *SessionPe
 		zap.String("from", set.PreviousMode), zap.String("to", set.Mode), zap.String("by", by))
 	out := &ConversationPermissionModeOutput{}
 	out.Body.Mode, out.Body.PreviousMode = set.Mode, set.PreviousMode
+	a.notifyRunPush(ctx, "mode", runPushScopeSession, row.ID, false)
 	if r := a.runner.activeSession(uuidString(row.ID)); r != nil && set.Mode != PermissionModeAsk {
 		out.Body.AllowedPending = r.autoAllowPending(ctx)
 	}

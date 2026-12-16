@@ -39,15 +39,16 @@ func runBackground(ctx context.Context, d deps, cfg settings.Config, log *zap.Lo
 	// check answers while the backfill works. It stops with ctx, before the
 	// pool closes.
 	defer d.backfill.start(ctx)()
-	if d.policy != nil {
+	if d.listener != nil {
 		// Every API pod reloads the policy when another changes it
-		// (IMM-2194). It stops with ctx, before the pool closes.
+		// (IMM-2194) and pushes run changes to its own runs (IMM-3453), over
+		// one LISTEN connection. It stops with ctx, before the pool closes.
 		var wg sync.WaitGroup
 		watchCtx, stopWatch := context.WithCancel(ctx)
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			_ = d.policy.WatchPolicy(watchCtx, func(msg string, err error) {
+			_ = d.listener.Run(watchCtx, func(msg string, err error) {
 				if log != nil {
 					log.Warn(msg, zap.Error(err))
 				}

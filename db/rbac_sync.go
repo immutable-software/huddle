@@ -102,6 +102,14 @@ func (e *Enforcer) WatchPolicy(ctx context.Context, log func(msg string, err err
 		BackoffMin: e.sync.backoffMin, BackoffMax: e.sync.backoffMax,
 		Coalesce: e.sync.coalesce, Resync: e.sync.resync,
 	})
+	e.WatchPolicyOn(l)
+	return l.Run(ctx, log)
+}
+
+// WatchPolicyOn subscribes the policy reload to l, the process's shared
+// Listener, which the caller runs (IMM-3453). WatchPolicy is this on a
+// Listener of its own.
+func (e *Enforcer) WatchPolicyOn(l *Listener) {
 	l.stats = &e.sync.listenStats
 	reload := func(seen string) error {
 		if err := e.LoadPolicy(); err != nil {
@@ -118,5 +126,4 @@ func (e *Enforcer) WatchPolicy(ctx context.Context, log func(msg string, err err
 		seen, _ := e.sync.lastPayload.Load().(string)
 		return reload(seen)
 	})
-	return l.Run(ctx, log)
 }

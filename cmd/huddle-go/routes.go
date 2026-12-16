@@ -38,6 +38,10 @@ func (specOnlyAuthorizer) HasRoleBinding(string) (bool, error) { return false, e
 // be nil, and a route whose dependency is missing is not registered. They
 // are built from core's app.Deps by wiring.build.
 type deps struct {
+	// listener is the process's one LISTEN/NOTIFY connection (db.Listener):
+	// the policy reload and the run pushes subscribe to it, runBackground runs
+	// it. Nil without a database.
+	listener *db.Listener
 	// backfill is the one-shot personal-organization backfill (IMM-2740),
 	// started by runBackground once the server is serving. Nil without a
 	// database.

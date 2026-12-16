@@ -84,6 +84,12 @@ func (c *sessionRunner) runBound() time.Duration {
 // EgressChanged gives every running session of project the project's current
 // network rules (IMM-2771). It returns once each has been tried.
 func (a *SessionAPI) EgressChanged(ctx context.Context, project pgtype.UUID) {
+	a.egressChangedLocal(ctx, project)
+	a.notifyRunPush(ctx, "egress", runPushScopeProject, project, false)
+}
+
+// egressChangedLocal is EgressChanged for this process's runs only.
+func (a *SessionAPI) egressChangedLocal(ctx context.Context, project pgtype.UUID) {
 	if a.runner == nil || !project.Valid {
 		return
 	}
