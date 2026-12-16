@@ -59,7 +59,7 @@ Nothing new is stored. A waiting session already has its first message stored `q
 
 - **Memory.** Each accepted session is a `sessionRun` with two goroutines until it launches. Measured: about 17 KB of heap per waiting run locally and 26 KB in CI (`TestWaitingSessionsHoldNoPodAndLittleMemory`; 3000 waiting runs, now 1000 so the runner stops inside its test bound), so 5000 waiting sessions is about 85 to 130 MB of API heap. Queued attachment bytes are held in memory too, bounded by the existing 64 MiB per session.
 - **Throughput.** The slot is held while the pod is created, so with a slow pod start the provider idles for that time between turns. Launching the next pod while the last turn finishes (a look-ahead of one) is the obvious improvement and is not built: it needs a second claim on the line, and the owner's done-when does not ask for it.
-- **One API process.** The line is in memory per process, as `providerSlots` always was.
+- **One API process.** The line is in memory per process, as `providerSlots` always was. With more replicas it stays per replica until provider slots move to Postgres (IMM-3461, in progress).
 
 ## 4. A project delete (IMM-2446)
 
@@ -69,4 +69,4 @@ A session can wait to launch for hours with no pod, so a delete of its project c
 - A run waiting in the line or at the gate is registered, so the same pass stops it; and a run whose slot is granted before the stop reaches it checks the mark after the grant, gives the slot back and ends without launching (`launchInLine`).
 - A queued message resumed automatically (`resumeQueued`) during a delete is retried, not given up, because the delete may yet fail. If it finishes, the session's row is gone and the retry settles.
 
-The mark is per process, as the line is (section 3): with more than one api pod, a launch on pod B is not refused by pod A's mark, and `StopProject` reaches only the runs on its own pod. No cross-pod guard is built. A crash in the middle of a delete loses the mark, and leaves whatever steps had finished (runs stopped, claims or folder removed) with the project row still stored; retrying the delete converges because every step is idempotent and the row is removed last.
+The mark is per process, as the line is (section 3): with more than one api pod, a launch on pod B is not refused by pod A's mark, and `StopProject` reaches only the runs on its own pod. No cross-pod guard is built yet (IMM-3461 and IMM-3457, in progress). A crash in the middle of a delete loses the mark, and leaves whatever steps had finished (runs stopped, claims or folder removed) with the project row still stored; retrying the delete converges because every step is idempotent and the row is removed last.
