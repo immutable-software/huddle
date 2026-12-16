@@ -1813,6 +1813,7 @@ func TestCIUnchangedScript(t *testing.T) {
 	docs := commit("docs/notes.md")
 	ui := commit("ui/src/b.ts")
 	wp := commit(".woodpecker.yml")
+	ci := commit("scripts/ci-go-shard.sh")
 	for _, c := range []struct {
 		name             string
 		prev, head       string
@@ -1822,7 +1823,10 @@ func TestCIUnchangedScript(t *testing.T) {
 		{"untouched", base, docs, "push", "success", true},
 		{"touched", docs, ui, "push", "success", false},
 		{"range touches", base, ui, "push", "success", false},
-		{"pipeline config", ui, wp, "push", "success", false},
+		// IMM-3430: .woodpecker.yml selects only the test group (its pipeline
+		// tests), not every group; the CI scripts still select all.
+		{"pipeline config", ui, wp, "push", "success", true},
+		{"ci script", wp, ci, "push", "success", false},
 		{"previous failed", base, docs, "push", "failure", false},
 		{"previous running", base, docs, "push", "running", false},
 		{"previous manual", base, docs, "manual", "success", false},

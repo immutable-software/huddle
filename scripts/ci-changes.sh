@@ -1,8 +1,9 @@
 #!/bin/sh
 # ci-changes.sh decides which pull request jobs a change needs (IMM-3341).
-# The first job in .github/workflows/pr.yml runs it; every other job has
-# `needs: changes`, always starts, and runs its steps only when its group is
-# not false, so an unaffected job concludes Success in seconds (IMM-3345).
+# Every job in .github/workflows/pr.yml runs it for its own group
+# (CI_CHANGES_GROUPS) after checkout, always starts, and runs its later steps
+# only when its group is not false, so an unaffected job concludes Success in
+# seconds (IMM-3345, IMM-3429: there is no prefix job).
 # The Woodpecker check steps on a push to main ask it the same question
 # through scripts/ci-unchanged.sh and exit 0 early.
 #
@@ -16,15 +17,19 @@
 #   server   test-server-1, test-server-2
 #   db       test-db-1, test-db-2, test-race
 #   lint     lint, sqlc-drift
-#   test     test (every Go package except ./db and ./server)
+#   test     test (every Go package except ./db and ./server; IMM-3430:
+#            its inputs are what the tests read, so docs/ and llms.txt
+#            changes skip it)
+#   rest     the test job's packages other than the root one: false with
+#            test true means only `go test .` is needed
 #   ui       ui-test-1, ui-test-2, ui-check
 #   harness  harness-claude
 #   chart    chart-install
 #
 # Every group is true when:
 #   - the event is not a pull request (workflow_dispatch, a push to main);
-#   - the change touches .github/workflows/, .woodpecker.yml or a
-#     scripts/ci-* file;
+#   - the change touches .github/workflows/ or a scripts/ci-* file
+#     (.woodpecker.yml selects only test: the root package reads it);
 #   - the base is given but empty, the changed files cannot be listed (an
 #     unknown or unreachable commit), or `go list` fails.
 #
@@ -54,7 +59,7 @@
 #                        test)
 set -euf
 
-ALL_GROUPS="server db lint test ui harness chart"
+ALL_GROUPS="server db lint test rest ui harness chart"
 GROUPS=${CI_CHANGES_GROUPS:-$ALL_GROUPS}
 for g in $GROUPS; do
   case " $ALL_GROUPS " in
@@ -87,18 +92,33 @@ new:ui/static/"
 DB_FIXED="$GO_COMMON
 ui/src/lib/api/role-permissions.json"
 
-TEST_FIXED="$GO_COMMON
+# IMM-3430: the test job's inputs are what its Go tests read, not whole
+# trees. A docs/ file selects it only when a test reads that file (the
+# published pages under docs/public/, docs/install.md, docs/roles.md), so a
+# change to any other doc, or to llms.txt, skips it. charts/ and deploy/
+# select it for the root package (the chart render and pipeline tests, which
+# read them); the other packages read only the files REST_FIXED lists.
+# TestCIChangesCoversTestReads fails when a test reads a path not listed.
+REST_FIXED="$GO_COMMON
 *.go
+docs/roles.md
+charts/huddle/templates/api.yaml
+deploy/api.Dockerfile
+deploy/harness-claude.Dockerfile
+ui/openapi.json
+ui/src/lib/api/index.ts"
+
+TEST_FIXED="$REST_FIXED
 charts/
 deploy/
-docs/
 ci/
 tools/
-llms.txt
+docs/public/
+docs/install.md
+.dockerignore
+.woodpecker.yml
 scripts/publish-charts.sh
-ui/openapi.json
-ui/src/lib/api/openapi.d.ts
-ui/src/lib/api/index.ts"
+ui/src/lib/api/openapi.d.ts"
 
 LINT_FIXED="*.go go.mod go.sum db/ sqlc.yaml proto/"
 
@@ -125,7 +145,7 @@ emit_all() {
 # runs_all succeeds for a path whose change runs every job.
 runs_all() {
   case $1 in
-    .github/workflows/* | .woodpecker.yml | scripts/ci-*) return 0 ;;
+    .github/workflows/* | scripts/ci-*) return 0 ;;
   esac
   return 1
 }
@@ -191,21 +211,33 @@ golist() {
   done >"$out"
 }
 
-if wants server || wants db || wants test; then
+if wants server || wants db || wants test || wants rest; then
   root=$(go list -m -f '{{.Dir}}' 2>/dev/null) || emit_all "go list -m failed"
 fi
 if wants server; then golist "$work/server.deps" ./server; fi
 if wants db; then golist "$work/db.deps" ./db; fi
-if wants test; then
+if wants test || wants rest; then
+  modpath=$(go list -m 2>/dev/null) || emit_all "go list -m failed"
   pkgs=$(go list ./... | grep -v -e '/db$' -e '/server$') || emit_all "go list ./... failed"
-  # shellcheck disable=SC2086 # one argument per package
-  golist "$work/test.deps" $pkgs
+  if wants test; then
+    # shellcheck disable=SC2086 # one argument per package
+    golist "$work/test.deps" $pkgs
+  fi
+  if wants rest; then
+    # Every package but the root one: `go list` names it as the module path.
+    others=$(printf '%s\n' $pkgs | grep -v -x -F "$modpath") || others=
+    if [ -n "$others" ]; then
+      # shellcheck disable=SC2086 # one argument per package
+      golist "$work/rest.deps" $others
+    fi
+  fi
 fi
 
-touch "$work/server.deps" "$work/db.deps" "$work/test.deps"
+touch "$work/server.deps" "$work/db.deps" "$work/test.deps" "$work/rest.deps"
 { printf '%s\n' $SERVER_FIXED; cat "$work/server.deps"; } >"$work/server"
 { printf '%s\n' $DB_FIXED; cat "$work/db.deps"; } >"$work/db"
 { printf '%s\n' $TEST_FIXED; cat "$work/test.deps"; } >"$work/test"
+{ printf '%s\n' $REST_FIXED; cat "$work/rest.deps"; } >"$work/rest"
 printf '%s\n' $LINT_FIXED >"$work/lint"
 printf '%s\n' $UI_FIXED >"$work/ui"
 printf '%s\n' $HARNESS_FIXED >"$work/harness"
@@ -226,7 +258,10 @@ hit() {
         case $f in *.go) return 0 ;; esac ;;
       dir:*)
         p=${e#dir:}
-        [ "$d" = "$p" ] && return 0
+        # The module root holds many files no test reads (llms.txt, the
+        # README, the CI config); there only Go files, testdata/ and the
+        # embedded and fixed paths count.
+        if [ "$p" != . ]; then [ "$d" = "$p" ] && return 0; fi
         if [ "$p" = . ]; then
           case $f in testdata/*) return 0 ;; esac
         else

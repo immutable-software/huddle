@@ -62,24 +62,42 @@ Differences from Woodpecker, all deliberate:
 - Every job has `if: github.event.repository.private == false ||
   github.event_name == 'workflow_dispatch'`, so the private repo spends no
   Actions minutes until publish, and a manual run still works.
-- Jobs pass quickly on what a PR did not change (IMM-3341, IMM-3345). The
-  first job, `changes`, runs `scripts/ci-changes.sh`, which diffs the merge
-  commit against its base and outputs one true or false per group of jobs.
-  Every other job has `needs: changes` and always starts: its first step,
-  `Unaffected`, runs only when its group is `false`, and every other step
-  (checkout and tool setup included) only when it is not, so an unaffected
-  job concludes Success in seconds and shows green rather than skipped. The
-  Go test groups (`server`, `db`, `test`) are the local packages in
-  `go list -deps -test` of the packages the job tests, computed at run time,
-  plus fixed lists of the non-Go files those tests read; the script's header
-  says what selects each group. A change to a workflow, `.woodpecker.yml` or
-  a `scripts/ci-*` file, and every `workflow_dispatch`, runs everything.
-  There is no workflow-level `paths:`, since a required check that never
-  starts blocks the merge. If `changes` fails, every step runs (`!cancelled()`
-  on the job, `!= 'false'` on the steps). `TestCIChangesCoversTestReads`
-  (`ci_changes_test.go`) fails when a Go test reads a non-Go path that would
-  not select its job: add the path to the group's list in the script.
-  `TestPRWorkflowChanges` pins each job's group and step gating.
+- Jobs pass quickly on what a PR did not change (IMM-3341, IMM-3345,
+  IMM-3429). There is no serial `changes` job: each job decides by itself.
+  After checkout (`fetch-depth: 2`, the merge commit and its base) and, for
+  the Go groups that need `go list`, `setup-go`, its `Changes` step runs
+  `scripts/ci-changes.sh` for the job's own group (`CI_CHANGES_GROUPS`) and
+  writes `<group>=true|false` to `$GITHUB_OUTPUT`. The script diffs the merge
+  commit against its base (`HEAD^1`, the same base IMM-3365 keeps for
+  Woodpecker). Then `Unaffected` runs only when the group is `false`, and
+  every later step (cache restore, services, the real work) only when it is
+  not, so an unaffected job concludes Success in seconds and shows green
+  rather than skipped, and every required check name stays reported. The
+  `Changes` step has `continue-on-error: true` and the gates are `!= 'false'`,
+  so a failed decision (empty output) runs every step. An unaffected Go job
+  pays checkout and `setup-go` (about 12s) instead of waiting for a prefix
+  job. The Go test groups (`server`, `db`, `test`, `rest`) are the local
+  packages in `go list -deps -test` of the packages the job tests, computed at
+  run time, plus fixed lists of the non-Go files those tests read; the
+  script's header says what selects each group. A change to a workflow or a
+  `scripts/ci-*` file, and every `workflow_dispatch`, runs everything
+  (`.woodpecker.yml` does not: only the root package's pipeline tests read
+  it, so it selects `test`; IMM-3430). There is no workflow-level `paths:`,
+  since a required check that never starts blocks the merge.
+- The `test` job's inputs are narrow (IMM-3430). It is one job (one required
+  name) with two groups: `test` is its whole input list and `rest` is the
+  packages other than the root one. A docs-only change, or `llms.txt` or a
+  root file no test reads, selects neither, so the job succeeds in seconds;
+  only the docs a test reads select it (`docs/public/`, `docs/install.md`,
+  `docs/roles.md`). A chart or `deploy/` change selects `test` but not
+  `rest`, so the job runs only `go test .` (the root package's chart render
+  and pipeline tests); `rest` is selected only by the few chart and deploy
+  files other packages read. Known trade-off: a root test that scans the
+  whole tree (the scrub test) no longer runs on a docs-only PR.
+  `TestCIChangesCoversTestReads` (`ci_changes_test.go`) fails when a Go test
+  reads a non-Go path that would not select its job: add the path to the
+  group's list in the script. `TestCIChangesSelection` pins the selection
+  rules and `TestPRWorkflowChanges` pins each job's group and step gating.
 - The Woodpecker check steps on a push to `main` do the same (IMM-3345):
   after the cache guard each runs
   `if sh scripts/ci-unchanged.sh <group>; then exit 0; fi`, which asks
