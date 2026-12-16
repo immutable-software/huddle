@@ -110,9 +110,12 @@ Differences from Woodpecker, all deliberate:
   writes `CI_COMMIT_SHA` atomically to
   `/ci-cache/ci-pass/<repo>/<step name>` (`CI_PASS_DIR` overrides the
   directory), so the shards are tracked separately. Base order: (1) that
-  record, if it is an ancestor of this commit (a shallow clone is deepened a
-  bounded number of times to find it; Woodpecker clones with `depth: 0`, a
-  full clone); (2) else the previous pipeline's commit
+  record, if it is an ancestor of this commit (Woodpecker clones shallow, `depth: 50`,
+  IMM-3472; when the record is older, `ci-unchanged.sh` runs `git fetch
+  --deepen=50` up to four times, then `--unshallow`, and the step runs if the
+  commit still cannot be found. Recent bases are 1-8 commits back. The fetch is
+  anonymous, since the clone plugin's credentials do not reach later steps
+  and the repository is public); (2) else the previous pipeline's commit
   (`CI_PREV_COMMIT_SHA`) if it was a successful push; (3) else the step runs.
   An early exit moves the record to this commit; a step that runs, fails or
   is cancelled leaves it alone; parallel pipelines are last writer wins.
