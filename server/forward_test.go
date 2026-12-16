@@ -198,7 +198,7 @@ func TestMatchSessionPath(t *testing.T) {
 	} {
 		f := NewForwarder(nil, nil, nil, nil)
 		r := httptest.NewRequest(http.MethodPost, path, nil)
-		if id, ok := f.match(r); !ok || id != want {
+		if id, _, ok := f.match(r); !ok || id != want {
 			t.Errorf("%s: %q %v", path, id, ok)
 		}
 	}

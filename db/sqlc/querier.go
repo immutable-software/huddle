@@ -141,6 +141,12 @@ type Querier interface {
 	// is unexpired, and stamps the attempt in the same statement, so two resends
 	// at once send one email (IMM-2690).
 	ClaimInvitationResend(ctx context.Context, arg ClaimInvitationResendParams) (pgtype.UUID, error)
+	// IMM-3463 (multiple replicas P13): the lease on an open run. The replica claims
+	// it when the run is unowned, already its own, or owned by a replica with no
+	// heartbeat younger than 30 seconds (the same rule as ReplicaAlive, on the
+	// database clock). One statement, so two replicas claiming one run cannot both
+	// win. 0 rows: the run is final, or a live replica owns it.
+	ClaimWorkflowRun(ctx context.Context, arg ClaimWorkflowRunParams) (int64, error)
 	// Run before SetClaudeSubscriptionDefault, so the partial unique index never sees two.
 	ClearClaudeSubscriptionDefault(ctx context.Context, ownerUserID string) (int64, error)
 	ClearProjectDefaultImage(ctx context.Context, projectID pgtype.UUID) error
@@ -260,6 +266,10 @@ type Querier interface {
 	// The child runs of a tree (every depth), for the 200 cap.
 	CountWorkflowRunTreeChildren(ctx context.Context, rootRunID pgtype.UUID) (int32, error)
 	CountWorkflowStepGroups(ctx context.Context, workflowID pgtype.UUID) (int64, error)
+	// IMM-3463: the prompt sessions the run tree runs now: running prompt
+	// executions of the top run and of every run under it that is still open. The
+	// tree semaphore, counted from the rows so every replica sees the same number.
+	CountWorkflowTreeSessions(ctx context.Context, rootRunID pgtype.UUID) (int32, error)
 	// CreateSession for a session another one started (IMM-2652,
 	// IMM-2650). parent_id must be a session of the same project; the
 	// child's depth is the parent's plus one, taken in the statement so it
@@ -1360,6 +1370,9 @@ type Querier interface {
 	// Every section of the organization's workflows, by workflow, then in order.
 	ListOrganizationWorkflowSections(ctx context.Context, organizationID pgtype.UUID) ([]WorkflowSection, error)
 	ListOrganizations(ctx context.Context) ([]Organization, error)
+	// The open runs no live replica works: never claimed, or claimed by a replica
+	// that is dead (IMM-3463). Begin and the recovery sweep start these, oldest first.
+	ListOrphanedWorkflowRuns(ctx context.Context) ([]WorkflowRun, error)
 	// Every other project's saved config of one organization integration: what an
 	// organization-wide limit (the volumes cap) sums over. Called under the
 	// organization lock a save takes.
@@ -1818,6 +1831,9 @@ type Querier interface {
 	// never interleave: a move cannot be computed from an order that a delete or an
 	// append then changes. No rows: no such workflow in the organization.
 	LockWorkflowForUpdate(ctx context.Context, arg LockWorkflowForUpdateParams) (pgtype.UUID, error)
+	// IMM-3463: serializes the session slot check of one run tree across replicas.
+	// Held to the end of the transaction that takes it.
+	LockWorkflowTree(ctx context.Context, rootRunID pgtype.UUID) error
 	// The most bytes any one project of the organization has in its own
 	// instructions, 0 when none has, so the organization's text is only refused
 	// when it would overflow the combined cap with some project's.
