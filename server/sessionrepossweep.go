@@ -66,7 +66,7 @@ func (a *SessionAPI) WithReposRetention(d time.Duration, l volumes.SessionRepoLi
 // sweepRepoWorkspaces runs the sweep now and every reposSweepEvery until ctx
 // ends.
 func (a *SessionAPI) sweepRepoWorkspaces(ctx context.Context) {
-	// replica-unsafe: IMM-3462 a replica can release the repository workspace of a session running on another replica
+	// replica-safe: every replica sweeps; a claim is kept while its session is in flight or its row names another live replica as owner
 	t := time.NewTicker(reposSweepEvery)
 	defer t.Stop()
 	for {
