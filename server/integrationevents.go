@@ -300,6 +300,7 @@ func integrationEventKind(p string) string {
 // hourly until ctx ends. Each pass is one DELETE by age, so any number of
 // replicas may run it.
 func (a *IntegrationEventsAPI) Sweep(ctx context.Context) {
+	// replica-safe: each pass is one DELETE by age, so any number of replicas may run it
 	t := time.NewTicker(integrationEventSweepEvery)
 	defer t.Stop()
 	for {

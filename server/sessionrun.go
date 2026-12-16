@@ -592,6 +592,7 @@ func (c *sessionRunner) resumeLater(id string, after <-chan struct{}, attempt in
 		return
 	}
 	c.wg.Add(1)
+	// replica-unsafe: IMM-3457 the in-flight check is per process, so two replicas can resume the same queued session
 	go func() {
 		defer c.wg.Done()
 		if after != nil {
@@ -1685,6 +1686,7 @@ func (r *sessionRun) drive(base context.Context, launcher LabLauncher) string {
 	// streams (IMM-2831): lost is derived at read time and no write marks the change.
 	wasLost := false
 	if r.c.lostTimeout > 0 && r.c.lostCheck > 0 {
+		// replica-safe: checks the live view of this run only, and this replica owns the run
 		t := time.NewTicker(r.c.lostCheck)
 		defer t.Stop()
 		lostTick = t.C
@@ -3575,6 +3577,7 @@ func (r *sessionRun) fail(msg string) {
 // batch is full, until stop closes; then it stores what is left.
 func (r *sessionRun) writer(stop <-chan struct{}, done chan<- struct{}) {
 	defer close(done)
+	// replica-safe: flushes the pending events of this run only, and this replica owns the run
 	t := time.NewTicker(r.c.flushEvery)
 	defer t.Stop()
 	for {

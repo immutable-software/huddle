@@ -1973,6 +1973,7 @@ func (h *Handle) read() (*corev1.Pod, error) {
 // launch's objects (so a token never outlives its harness) and reports.
 // Every API call it makes has a CallTimeout.
 func (h *Handle) watch() {
+	// replica-safe: watches only the harness pod of a launch this replica made, so it runs wherever that launch is
 	t := time.NewTicker(h.d.poll)
 	defer t.Stop()
 	started := time.Now()
