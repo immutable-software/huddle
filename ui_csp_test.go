@@ -144,4 +144,3 @@ func TestUICSPAllowsBlobImages(t *testing.T) {
 		t.Errorf("img-src %q does not allow blob:, so a picked image's thumbnail renders broken", m[1])
 	}
 }
-
