@@ -16,6 +16,7 @@
 	import { shell } from '$lib/shell.svelte';
 	import { isPaletteShortcut } from '$lib/commandPalette';
 	import CommandPalette from './CommandPalette.svelte';
+	import NotificationsPanel from './NotificationsPanel.svelte';
 
 	/**
 	 * The app's non-visual services, which the old AppMenu carried alongside its entries (IMM-2938): the signed-in
@@ -224,6 +225,7 @@
 		</div>
 	{/if}
 </div>
+{#if notes && me}<NotificationsPanel {notes} {sessions} />{/if}
 {#if paletteOpen && me}
 	<CommandPalette sessions={sessions?.rows ?? []} pages={items} {me} onclose={closePalette} />
 {/if}
