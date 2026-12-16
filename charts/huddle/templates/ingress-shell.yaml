@@ -1,0 +1,26 @@
+{{- $host := required "host is required (the public hostname)" .Values.host -}}
+# The session shell WebSocket (IMM-3410, docs/design/session-shell.md section
+# 2): one path, with read and send timeouts long enough to hold the socket
+# between the API's 25 s pings, and no buffering of the stream. ingress-nginx
+# passes the Upgrade and Connection headers on its own. use-regex applies to
+# every Ingress of this host, not just this one (see ingress-upload.yaml); the
+# path is anchored so no other path matches it.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: huddle-go-shell
+  namespace: {{ .Release.Namespace }}
+  labels: { {{ include "huddle.partOf" . }} }
+  annotations:
+    nginx.ingress.kubernetes.io/use-regex: "true"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: {{ .Values.ingress.shell.timeoutSeconds | quote }}
+    nginx.ingress.kubernetes.io/proxy-send-timeout: {{ .Values.ingress.shell.timeoutSeconds | quote }}
+    nginx.ingress.kubernetes.io/proxy-buffering: "off"
+    nginx.ingress.kubernetes.io/proxy-request-buffering: "off"
+spec:
+  ingressClassName: {{ .Values.ingress.className }}
+  rules:
+    - host: {{ $host }}
+      http:
+        paths:
+          - { path: "/api/v1/projects/[^/]+/sessions/[^/]+/shell$", pathType: ImplementationSpecific, backend: { service: { name: huddle-go-api, port: { name: http } } } }

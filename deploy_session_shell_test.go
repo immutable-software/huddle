@@ -553,11 +553,11 @@ func TestSessionShellNeedsASingleAPIReplica(t *testing.T) {
 	}
 }
 
-// The flag is off in both environments and both charts, and the two charts
-// agree on it and on the cap: each chart's values.yaml under each env's
+// The flag is on in dev (IMM-3410) and off in prod, in both charts, and the
+// two charts agree on it and on the cap: each chart's values.yaml under each env's
 // values file, and what the charts render (the platform's policy exactly when
 // the API gets HUDDLE_SHELL_MAX).
-func TestSessionShellIsOffAndEqualInBothCharts(t *testing.T) {
+func TestSessionShellIsOnInDevOffInProdAndEqualInBothCharts(t *testing.T) {
 	type shellValues struct {
 		SessionShell struct {
 			Enabled   *bool `yaml:"enabled"`
@@ -582,10 +582,11 @@ func TestSessionShellIsOffAndEqualInBothCharts(t *testing.T) {
 		return on, max
 	}
 	for _, env := range []string{"dev", "prod"} {
+		wantOn := env == "dev"
 		ao, am := read("huddle", env)
 		po, pm := read("huddle-platform", env)
-		if ao || po {
-			t.Errorf("%s: sessionShell.enabled is app %v, platform %v; want off in both until IMM-3410 turns it on", env, ao, po)
+		if ao != wantOn || po != wantOn {
+			t.Errorf("%s: sessionShell.enabled is app %v, platform %v; want %v in both", env, ao, po, wantOn)
 		}
 		if ao != po || am != pm || am != 4 {
 			t.Errorf("%s: sessionShell app (%v, %d), platform (%v, %d), want equal with maxShells 4", env, ao, am, po, pm)
@@ -602,21 +603,21 @@ func TestSessionShellIsOffAndEqualInBothCharts(t *testing.T) {
 			}
 		}
 		_, apiMax := apiEnv(t, map[string]deployEnv{"dev": devEnv, "prod": prodEnv}[env])["HUDDLE_SHELL_MAX"]
-		if policy || apiMax {
-			t.Errorf("%s renders the shell policy %v and HUDDLE_SHELL_MAX %v; want neither while the flag is off", env, policy, apiMax)
+		if policy != wantOn || apiMax != wantOn {
+			t.Errorf("%s renders the shell policy %v and HUDDLE_SHELL_MAX %v; want both %v", env, policy, apiMax, wantOn)
 		}
 	}
 }
 
-// The inventory: dev rendered with the flag on ("devshell") holds exactly
-// sessionShellItems beyond dev's own objects, and every one is in the
+// The inventory: dev (flag on since IMM-3410) holds exactly sessionShellItems
+// beyond the flag-off render ("devshelloff"), and every one is in the
 // inventory, so an object added under the flag is pinned by a test.
 func TestSessionShellInventory(t *testing.T) {
-	dev, err := envObjects("dev")
+	dev, err := envObjects("devshelloff")
 	if err != nil {
 		t.Fatal(err)
 	}
-	on, err := envObjects("devshell")
+	on, err := envObjects("dev")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -624,7 +625,7 @@ func TestSessionShellInventory(t *testing.T) {
 	for _, o := range dev {
 		base[appKey(o)] = true
 	}
-	sel, err := chartSelect("devshell", "session-shell.yaml")
+	sel, err := chartSelect("dev", "session-shell.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -634,15 +635,82 @@ func TestSessionShellInventory(t *testing.T) {
 	}
 	for _, o := range on {
 		if k := appKey(o); !base[k] && !want[k] {
-			t.Errorf("devshell renders %s, which neither dev nor sessionShellItems holds", k)
+			t.Errorf("dev renders %s, which neither the flag-off render nor sessionShellItems holds", k)
 		}
 	}
 	for k := range want {
 		if base[k] {
-			t.Errorf("%s is in sessionShellItems but dev renders it with the flag off", k)
+			t.Errorf("%s is in sessionShellItems but dev renders it with the flag off (devshelloff)", k)
 		}
 	}
 	if len(want) != len(sessionShellItems) || len(want) != 2 {
 		t.Errorf("sessionShellItems selects %d objects, want the policy and its binding", len(want))
+	}
+}
+
+// IMM-3410: the browser's WebSocket to the shell reaches the API through the
+// ingress with timeouts long enough to hold it and no buffering, on its one
+// anchored path only, and through the UI nginx with the upgrade headers.
+const shellWSPath = "/api/v1/projects/[^/]+/sessions/[^/]+/shell$"
+
+func TestSessionShellIngressAllowsLongWebSockets(t *testing.T) {
+	for _, env := range []string{"dev", "prod"} {
+		sel, err := chartSelect(env, "ingress-shell.yaml")
+		if err != nil || len(sel) != 1 {
+			t.Fatalf("%s: %v (%d objects)", env, err, len(sel))
+		}
+		md, _ := sel[0]["metadata"].(map[string]any)
+		ann, _ := md["annotations"].(map[string]any)
+		for k, want := range map[string]string{
+			"nginx.ingress.kubernetes.io/use-regex":               "true",
+			"nginx.ingress.kubernetes.io/proxy-read-timeout":      "3600",
+			"nginx.ingress.kubernetes.io/proxy-send-timeout":      "3600",
+			"nginx.ingress.kubernetes.io/proxy-buffering":         "off",
+			"nginx.ingress.kubernetes.io/proxy-request-buffering": "off",
+		} {
+			if got := fmt.Sprint(ann[k]); got != want {
+				t.Errorf("%s: annotation %s = %q, want %q", env, k, got, want)
+			}
+		}
+		rules := fmt.Sprint(nested(sel[0], "spec", "rules"))
+		if strings.Count(rules, "path:") != 1 || !strings.Contains(rules, "path:"+shellWSPath) {
+			t.Errorf("%s: shell ingress rules = %s, want exactly the anchored shell path", env, rules)
+		}
+		// The main ingress keeps its default timeouts: the long ones are for
+		// this path only.
+		main, err := chartSelect(env, "ingress.yaml")
+		if err != nil {
+			t.Fatal(err)
+		}
+		mmd, _ := main[0]["metadata"].(map[string]any)
+		if a, _ := mmd["annotations"].(map[string]any); a["nginx.ingress.kubernetes.io/proxy-read-timeout"] != nil {
+			t.Errorf("%s: the main ingress carries a read timeout", env)
+		}
+	}
+}
+
+func TestUINginxPassesTheShellWebSocket(t *testing.T) {
+	conf := readFile(t, "deploy/ui-nginx.conf")
+	_, rest, ok := strings.Cut(conf, "location ~ ^/api/v1/projects/[^/]+/sessions/[^/]+/shell$ {")
+	if !ok {
+		t.Fatal("ui-nginx.conf has no location for the shell path")
+	}
+	body, _, _ := strings.Cut(rest, "\n    }")
+	for _, want := range []string{
+		"proxy_http_version 1.1;",
+		"proxy_set_header Upgrade $http_upgrade;",
+		`proxy_set_header Connection "upgrade";`,
+		"proxy_read_timeout 3600s;",
+		"proxy_send_timeout 3600s;",
+		"proxy_buffering off;",
+		"proxy_request_buffering off;",
+		"include /etc/nginx/ui-security-headers.conf;",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("shell location lacks %q", want)
+		}
+	}
+	if strings.Contains(body, "proxy_pass http://huddle-go-ui") || !strings.Contains(body, "proxy_pass http://huddle-go-api:8080;") {
+		t.Error("the shell location must proxy to the API")
 	}
 }
