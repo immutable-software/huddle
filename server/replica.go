@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"sync"
 	"time"
@@ -61,8 +62,8 @@ type Replica struct {
 	BootID  string
 	PodName string
 	PodIP   string
-	// Address is where another replica reaches this one. Empty until the
-	// forwarding work (P5) fills it.
+	// Address is where another replica reaches this one: host:port of its
+	// HTTP API, the pod IP and the API port (forward.go dials it).
 	Address     string
 	StartedAt   time.Time
 	HeartbeatAt time.Time
@@ -82,18 +83,37 @@ type replicaStore interface {
 type ReplicaIdentity struct {
 	PodName string
 	PodIP   string
-	// Address is left empty until P5 (forwarding) knows what to put here.
+	// Address is the host:port other replicas forward run requests to: the
+	// pod IP and the API's HTTP port (IMM-3456). Empty when the pod has no
+	// IP (the local driver), which makes the replica unreachable to
+	// forwards: its sessions answer 409 as before.
 	Address string
 }
 
-// ReplicaIdentityFromEnv reads the pod's name (HOSTNAME) and IP (POD_IP, set
-// by the chart when forwarding needs it).
+// ReplicaIdentityFromEnv reads the pod's name (HOSTNAME), its IP (POD_IP, set
+// by the chart, IMM-3454) and the API's port (HUDDLE_ADDR, default 8080), and
+// registers the pod IP with that port as the address forwarding dials.
 func ReplicaIdentityFromEnv() ReplicaIdentity {
 	name := os.Getenv("HOSTNAME")
 	if name == "" {
 		name, _ = os.Hostname()
 	}
-	return ReplicaIdentity{PodName: name, PodIP: os.Getenv("POD_IP")}
+	return replicaIdentity(name, os.Getenv("POD_IP"), os.Getenv("HUDDLE_ADDR"))
+}
+
+// replicaIdentity builds the identity from the pod's name and IP and the
+// API's listen address (":8080" or "host:port"; empty is :8080).
+func replicaIdentity(name, ip, listen string) ReplicaIdentity {
+	id := ReplicaIdentity{PodName: name, PodIP: ip}
+	if ip == "" {
+		return id
+	}
+	port := "8080"
+	if _, p, err := net.SplitHostPort(listen); err == nil && p != "" {
+		port = p
+	}
+	id.Address = net.JoinHostPort(ip, port)
+	return id
 }
 
 // ReplicaRegistry registers this process and answers who is alive.
