@@ -7,6 +7,7 @@
 	import { isMacPlatform } from '$lib/commandPalette';
 	import { MENU_ICONS } from '$lib/menuIcons';
 	import AccountCorner from './AccountCorner.svelte';
+	import NotificationsBell from './NotificationsBell.svelte';
 	import NewMenu from './NewMenu.svelte';
 
 	/**
@@ -19,9 +20,11 @@
 	const path = $derived(page.url.pathname);
 </script>
 
+{#snippet bell()}<NotificationsBell />{/snippet}
+
 <nav class="rail" aria-label="Main (collapsed)" data-testid="shell-rail">
 	<div class="group">
-		{#if me}<AccountCorner {me} placement="below-start" />{/if}
+		{#if me}<AccountCorner {me} placement="below-start" before={bell} />{/if}
 		<NewMenu runnable={runnableProjects.list} side="beside" />
 	</div>
 	{#if me}

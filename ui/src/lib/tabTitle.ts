@@ -16,6 +16,11 @@ export const BASE_TITLE = 'Huddle';
 
 const MARKERS: Record<'working' | 'waiting', string> = { working: '● ', waiting: '! ' };
 
+/** `(3) ` for unread notifications, `(99+) ` for a lot, empty for none. */
+export function unreadPrefix(n: number): string {
+	return n > 0 ? `(${n > 99 ? '99+' : n}) ` : '';
+}
+
 /** What the open session is doing, from its row in the sessions list; null for none, idle or not listed. */
 export function tabActivity(row: DashboardSession | null | undefined): TabActivity {
 	// An ended session found by id (stopped, failed, interrupted) is not listed as open and does nothing.
@@ -29,10 +34,11 @@ export function tabActivity(row: DashboardSession | null | undefined): TabActivi
 /**
  * The document title: the marker, if any, then the base title. Pending invitations (IMM-2609) take the whole title
  * (`! 1 invitation`), over the open session's marker: an invitation is someone waiting on the person, and the tab
- * says so until it is answered.
+ * says so until it is answered. Unread notifications across all organizations (IMM-3442) lead the title as `(3) `.
  */
-export function tabTitle(activity: TabActivity, base: string = BASE_TITLE, invitations = 0): string {
+export function tabTitle(activity: TabActivity, base: string = BASE_TITLE, invitations = 0, unread = 0): string {
+	const count = unreadPrefix(unread);
 	const invited = invitationTitle(invitations);
-	if (invited) return invited;
-	return activity ? `${MARKERS[activity]}${base}` : base;
+	if (invited) return `${count}${invited}`;
+	return `${count}${activity ? `${MARKERS[activity]}${base}` : base}`;
 }

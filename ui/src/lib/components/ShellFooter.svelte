@@ -4,6 +4,7 @@
 	import { isMacPlatform } from '$lib/commandPalette';
 	import { MENU_ICONS } from '$lib/menuIcons';
 	import AvatarPopout from './AvatarPopout.svelte';
+	import NotificationsBell from './NotificationsBell.svelte';
 
 	/**
 	 * The footer under the left pane's content (IMM-2938): the avatar on the left, the settings gear and the go-to
@@ -17,6 +18,7 @@
 
 <footer class="shell-footer" data-testid="shell-footer">
 	<AvatarPopout {me} />
+	<NotificationsBell />
 	<span class="spacer"></span>
 	<a class="foot-button" href={settingsHref} aria-label="Settings" title="Settings">
 		<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">{@html MENU_ICONS.Settings}</svg>

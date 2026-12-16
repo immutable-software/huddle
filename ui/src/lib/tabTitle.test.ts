@@ -51,3 +51,15 @@ describe('tabTitle with invitations (IMM-2609)', () => {
 		expect(tabTitle(null)).toBe('Huddle');
 	});
 });
+
+describe('unread notifications in the title (IMM-3442)', () => {
+	it('leads the title with the count, over any marker', () => {
+		expect(tabTitle(null, undefined, 0, 3)).toBe('(3) Huddle');
+		expect(tabTitle('working', undefined, 0, 2)).toBe('(2) ● Huddle');
+		expect(tabTitle(null, undefined, 1, 4)).toBe('(4) ! 1 invitation');
+	});
+	it('caps at 99+ and is absent at 0', () => {
+		expect(tabTitle(null, undefined, 0, 250)).toBe('(99+) Huddle');
+		expect(tabTitle(null, undefined, 0, 0)).toBe('Huddle');
+	});
+});
