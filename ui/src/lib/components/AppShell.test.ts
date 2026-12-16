@@ -363,6 +363,14 @@ describe('the collapse and expand handle (IMM-3307)', () => {
 		render(Shell);
 		await screen.findByTestId('shell-show-left');
 		expect(screen.queryByTestId('shell-edge')).toBeNull();
+		expect(screen.queryByRole('button', { name: 'Collapse menu' })).toBeNull();
+	});
+
+	it('is drawn on a desktop width, beside the pane, so the desktop keeps its collapse control (IMM-3445)', async () => {
+		viewport(false);
+		render(Shell);
+		await ready();
+		expect(screen.getByRole('button', { name: 'Collapse menu' })).toBe(screen.getByTestId('shell-edge'));
 	});
 });
 
@@ -550,16 +558,17 @@ describe('the divider', () => {
 		await waitFor(() => expect(within(screen.getByTestId('shell-rail')).getByRole('link', { name: 'Settings' }).getAttribute('href')).toBe('/settings'));
 	});
 
-	it('puts New at the top of the rail, and Settings and the avatar at the bottom (IMM-3307)', async () => {
+	it('puts the avatar at the top of the rail, above New, and Settings at the bottom (IMM-3307, IMM-3446)', async () => {
 		localStorage.setItem(SHELL_KEY, JSON.stringify({ width: 420, collapsed: true }));
 		render(Shell);
 		const rail = await screen.findByTestId('shell-rail');
 		await waitFor(() => expect(within(rail).getByRole('button', { name: 'Account menu' })).toBeTruthy());
 		const [top, bottom] = Array.from(rail.children) as HTMLElement[];
-		expect(within(top).getByRole('link', { name: 'New session' })).toBeTruthy();
-		expect(within(top).queryByRole('button', { name: 'Account menu' })).toBeNull();
+		const avatar = within(top).getByRole('button', { name: 'Account menu' });
+		const newLink = within(top).getByRole('link', { name: 'New session' });
+		expect(avatar.compareDocumentPosition(newLink) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 		expect(within(bottom).getByRole('link', { name: 'Settings' })).toBeTruthy();
-		expect(within(bottom).getByRole('button', { name: 'Account menu' })).toBeTruthy();
+		expect(within(bottom).queryByRole('button', { name: 'Account menu' })).toBeNull();
 	});
 
 	it('opens the same New menu from the rail, with Run workflow where the viewer may run one (IMM-3307)', async () => {
@@ -622,32 +631,33 @@ describe('a phone (760px and under): one pane at a time', () => {
 		expect(shell.pane).toBe('main');
 	});
 
-	it('shows the left pane with the Menu button and the main pane with the close button', async () => {
+	it('shows the left pane with the Menu button, and the menu closes without a control of its own (IMM-3445)', async () => {
 		render(Shell);
 		await fireEvent.click(await screen.findByRole('button', { name: 'Open menu' }));
 		expect(shell.pane).toBe('left');
 		expect(left().hidden).toBe(false);
 		expect(mainPane().hidden).toBe(true);
-		await fireEvent.click(await screen.findByRole('button', { name: 'Close menu' }));
-		expect(shell.pane).toBe('main');
-		expect(left().hidden).toBe(true);
+		expect(screen.queryByRole('button', { name: 'Close menu' })).toBeNull();
+		shell.showPane('main');
+		await waitFor(() => expect(left().hidden).toBe(true));
 	});
 
-	// IMM-3065: the menu button and the page's title share one row, and the button closes the menu too.
-	describe('the phone bar and the side-menu control (IMM-3065)', () => {
-		// Only one pane shows on a phone, so the other's control is hidden from the accessibility tree: find both by id.
+	// IMM-3065: the menu button and the page's title share one row. IMM-3445: the menu has no control of its own to close it;
+	// a choice in it, or Escape, closes it.
+	describe('the phone bar and the side menu (IMM-3065, IMM-3445)', () => {
+		// Only one pane shows on a phone, so the other's control is hidden from the accessibility tree: find it by id.
 		const opener = () => screen.getByTestId('shell-show-left');
-		const closer = () => screen.getByTestId('shell-close-left');
 
 		it('puts the title in the same bar as the menu button, after it, and draws no title row without one', async () => {
 			const { rerender } = render(BarTitleHost, { title: true });
 			await screen.findByTestId('shell-show-left');
 			const bar = screen.getByTestId('phone-bar');
-			expect(Array.from(bar.children).map((c) => c.getAttribute('data-testid'))).toEqual(['shell-show-left', 'phone-title']);
+			// IMM-3446: the avatar's corner ends the bar. With no title the spacer span has no test id.
+			expect(Array.from(bar.children).map((c) => c.getAttribute('data-testid'))).toEqual(['shell-show-left', 'phone-title', 'account-corner']);
 			expect(within(screen.getByTestId('phone-title')).getByTestId('host-title').textContent).toBe('A very long session name');
 			await rerender({ title: false });
 			expect(screen.queryByTestId('phone-title')).toBeNull();
-			expect(Array.from(bar.children).map((c) => c.getAttribute('data-testid'))).toEqual(['shell-show-left']);
+			expect(Array.from(bar.children).map((c) => c.getAttribute('data-testid'))).toEqual(['shell-show-left', null, 'account-corner']);
 		});
 
 		it('lets the title take the rest of the row and shrink, so a long one is cut and not wrapped', () => {
@@ -657,51 +667,36 @@ describe('a phone (760px and under): one pane at a time', () => {
 			expect(rule).toMatch(/min-width:\s*0/);
 		});
 
-		it('draws the side-menu glyph, not the hamburger, on the opener and the closer', async () => {
+		it('draws the side-menu glyph, not the hamburger, on the opener', async () => {
 			render(Shell);
 			await screen.findByTestId('shell-show-left');
-			for (const b of [opener(), closer()]) {
-				const svg = b.querySelector('svg')!;
-				expect(svg.getAttribute('data-testid')).toBe('side-menu-icon');
-				expect(svg.querySelector('rect')).not.toBeNull();
-				expect(svg.getAttribute('stroke')).toBe('currentColor');
-				expect(svg.innerHTML).not.toContain('M4 7h16');
-			}
+			const svg = opener().querySelector('svg')!;
+			expect(svg.getAttribute('data-testid')).toBe('side-menu-icon');
+			expect(svg.querySelector('rect')).not.toBeNull();
+			expect(svg.getAttribute('stroke')).toBe('currentColor');
+			expect(svg.innerHTML).not.toContain('M4 7h16');
 		});
 
-		it('toggles aria-expanded on the opener with the pane, and the closer is expanded and sits at the top right of the menu', async () => {
+		it('toggles aria-expanded on the opener with the pane, and the menu opens on its body with no row above it (IMM-3445)', async () => {
 			render(Shell);
 			await screen.findByTestId('shell-show-left');
-			expect(screen.getByRole('button', { name: 'Open menu' }).getAttribute('aria-expanded')).toBe('false');
+			expect(opener().getAttribute('aria-expanded')).toBe('false');
 			await fireEvent.click(opener());
 			expect(opener().getAttribute('aria-expanded')).toBe('true');
-			expect(screen.getByRole('button', { name: 'Close menu' })).toBe(closer());
-			expect(closer().getAttribute('aria-expanded')).toBe('true');
 			expect(left().hidden).toBe(false);
-			// The closer is the first thing in the menu pane, pushed to the right edge.
-			expect(left().firstElementChild).toBe(closer());
-			const src = readFileSync('src/lib/components/AppShell.svelte', 'utf8');
-			expect(/\.shell\.phone \.phone-close \{([^}]*)\}/.exec(src)?.[1]).toMatch(/align-self:\s*flex-end/);
-			await fireEvent.click(closer());
-			expect(shell.pane).toBe('main');
-			expect(opener().getAttribute('aria-expanded')).toBe('false');
+			// No close control: the menu's first child is its body, so no row is drawn above the list.
+			expect(left().firstElementChild).toBe(screen.getByTestId('left-body'));
+			expect(left().querySelector('button[aria-label="Close menu"], [data-testid="shell-close-left"], .phone-close')).toBeNull();
+			shell.showPane('main');
+			await waitFor(() => expect(opener().getAttribute('aria-expanded')).toBe('false'));
 		});
 
-		it('moves focus to the closer when the menu opens, and back to the opener when it closes', async () => {
+		it('moves focus into the menu when it opens, and back to the opener when Escape closes it', async () => {
 			render(Shell);
 			await screen.findByTestId('shell-show-left');
 			await fireEvent.click(opener());
-			await waitFor(() => expect(document.activeElement).toBe(closer()));
-			await fireEvent.click(closer());
-			await waitFor(() => expect(document.activeElement).toBe(opener()));
-		});
-
-		it('returns focus to the opener when Escape closes the menu', async () => {
-			render(Shell);
-			await screen.findByTestId('shell-show-left');
-			await fireEvent.click(opener());
-			await waitFor(() => expect(document.activeElement).toBe(closer()));
-			await fireEvent.keyDown(closer(), { key: 'Escape' });
+			await waitFor(() => expect(left().contains(document.activeElement)).toBe(true));
+			await fireEvent.keyDown(left(), { key: 'Escape' });
 			expect(shell.pane).toBe('main');
 			await waitFor(() => expect(document.activeElement).toBe(opener()));
 		});
@@ -711,7 +706,7 @@ describe('a phone (760px and under): one pane at a time', () => {
 			await screen.findByTestId('shell-show-left');
 			shell.showPane('left');
 			await waitFor(() => expect(left().hidden).toBe(false));
-			expect(document.activeElement).not.toBe(closer());
+			expect(left().contains(document.activeElement)).toBe(false);
 		});
 	});
 
@@ -806,10 +801,9 @@ describe('a phone (760px and under): one pane at a time', () => {
 		expect(shell.pane).toBe('main');
 	});
 
-	it('has 44px tap targets: the bar, the close button and the footer', () => {
+	it('has 44px tap targets: the bar and the footer', () => {
 		const shellCss = readFileSync('src/lib/components/AppShell.svelte', 'utf8');
 		expect(shellCss).toMatch(/\.menu-button \{[^}]*min-height: var\(--touch\)/);
-		expect(shellCss).toMatch(/\.phone-close \{[^}]*min-height: var\(--touch\)/);
 		const footer = readFileSync('src/lib/components/ShellFooter.svelte', 'utf8');
 		expect(footer).toMatch(/\.foot-button \{[^}]*min-width: var\(--touch, 44px\)/);
 		expect(readFileSync('src/app.css', 'utf8')).toMatch(/--touch: 44px/);

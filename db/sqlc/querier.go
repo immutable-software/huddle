@@ -237,6 +237,9 @@ type Querier interface {
 	// number a bulk delete's confirmation names (IMM-2449), with the same
 	// filter as ListProjectSessionIDsByStatus.
 	CountProjectSessionsByStatus(ctx context.Context, arg CountProjectSessionsByStatusParams) (int64, error)
+	// The badge: unread rows (not read, dismissed or resolved) of each
+	// organization the person has readable rows in. The total is the sum.
+	CountReadableUnreadNotifications(ctx context.Context, arg CountReadableUnreadNotificationsParams) ([]CountReadableUnreadNotificationsRow, error)
 	// How many sessions each of ids dispatched, direct children only (IMM-2899):
 	// the sub-agents a parent's summary.sub_agents adds to the ones its own
 	// harness started. A parent with none has no row.
@@ -249,9 +252,6 @@ type Querier interface {
 	// deleting it would delete them by the cascade, an idle one waiting for a
 	// message among them.
 	CountUnendedSessionDescendants(ctx context.Context, id pgtype.UUID) (int64, error)
-	// The badge: unread rows (not read, dismissed or resolved) of each
-	// organization the person has readable rows in. The total is the sum.
-	CountReadableUnreadNotifications(ctx context.Context, arg CountReadableUnreadNotificationsParams) ([]CountReadableUnreadNotificationsRow, error)
 	// The badge: unread rows across every organization the person has rows in.
 	CountUnreadNotifications(ctx context.Context, userID string) (int64, error)
 	// The approval gates waiting in a run and in every run under it, at any depth
