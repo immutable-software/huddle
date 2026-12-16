@@ -181,6 +181,9 @@ type deps struct {
 	notificationRetention *server.NotificationRetention
 	// replicas registers this process and answers who is alive (IMM-3450).
 	replicas *server.ReplicaRegistry
+	// forwarder moves run requests to the replica that owns the run
+	// (IMM-3456); nil serves every request here.
+	forwarder *server.Forwarder
 	// organizationIntegrations is an organization's installed integrations
 	// (IMM-2995).
 	organizationIntegrations *server.OrganizationIntegrationsAPI
@@ -273,6 +276,9 @@ func configureAccess(a *server.Access, d deps) {
 	}
 	if d.blocked != nil {
 		a.WithBlocked(d.blocked)
+	}
+	if d.forwarder != nil {
+		a.WithForwarder(d.forwarder)
 	}
 }
 

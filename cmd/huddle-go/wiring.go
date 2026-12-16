@@ -631,6 +631,9 @@ func (w *wiring) buildStores(d *deps, cd app.Deps, cfg settings.Config, box *sec
 	d.replicas = server.NewReplicaRegistry(q, server.ReplicaIdentityFromEnv(), log)
 	// The repository workspace sweep spares a session a live replica owns (IMM-3462).
 	d.sessionAPI.WithReplicas(d.replicas)
+	// A run request that lands here but whose run is on another replica is
+	// forwarded to it (IMM-3456).
+	d.forwarder = server.NewForwarder(q, d.replicas, d.sessionAPI.HasRun, log)
 	d.notificationRetention = server.NewNotificationRetention(q, d.sessionAPI.NotifyListingUsers, server.NotificationRetentionConfig{
 		Closed: cfg.NotificationClosedRetention, Read: cfg.NotificationReadRetention, Created: cfg.NotificationCreatedRetention,
 		RowCap: cfg.NotificationRowCap,
