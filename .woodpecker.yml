@@ -53,7 +53,7 @@
 # the step); ci-unchanged.sh uses that record when it is an ancestor of this
 # commit, else the previous pipeline's commit if it was a successful push,
 # else the step runs, and an early exit moves the record forward. The clone
-# below is a full one (depth 0), which this relies on.
+# below is shallow (depth 50); ci-unchanged.sh deepens it when needed.
 # The build-*, publish-charts and bump steps never exit early: every main
 # commit builds and publishes its images and charts, and publish-charts'
 # depends_on is satisfied by a check that succeeded early.
@@ -90,12 +90,17 @@ when:
   - event: manual
     branch: main
 
-# The push clone is Woodpecker's default spelled out (pipeline_test.go pins it).
+# IMM-3472: the clone is shallow, depth 50, to shorten the clone step (median
+# 52s, p90 75s at depth 0). Recent bases of scripts/ci-unchanged.sh are 1-8
+# commits back; it deepens by itself when the base is older (and runs the step
+# when it cannot find it). partial: true is not used: plugin-git makes it
+# depth 1 with no trees. bump-prod-pins and the manual path clone `deploy`
+# separately and need no history.
 clone:
   - name: clone
     image: docker.io/woodpeckerci/plugin-git:2.12.1
     settings:
-      depth: 0
+      depth: 50
     when:
       - event: [push, manual]
 

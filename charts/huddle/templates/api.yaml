@@ -127,7 +127,10 @@ spec:
             {{- end }}
             - { name: HUDDLE_RUNTIME_KUBERNETES_HUB_PORT, value: {{ $a.hubPort | quote }} }
             - { name: HUDDLE_HUB_LISTEN_ADDR, value: {{ printf ":%v" $a.hubPort | quote }} }
-            - { name: HUDDLE_HUB_ADVERTISE_ADDR, value: {{ printf "huddle-go-api.%s.svc.cluster.local:%v" $ns $a.hubPort | quote }} }
+            # Each replica advertises its own pod IP (IMM-3454), so a harness dials the replica that launched it. POD_IP must precede its use below.
+            - name: POD_IP
+              valueFrom: { fieldRef: { fieldPath: status.podIP } }
+            - { name: HUDDLE_HUB_ADVERTISE_ADDR, value: {{ printf "$(POD_IP):%v" $a.hubPort | quote }} }
             - { name: HUDDLE_RUNTIME_KUBERNETES_PROVIDER_EGRESS, value: {{ $a.providerEgress | quote }} }
             - { name: HUDDLE_RUNTIME_KUBERNETES_EGRESS_DISCOVERY, value: {{ $a.egressDiscovery | quote }} }
             {{- if .Values.egressProxy.enabled }}

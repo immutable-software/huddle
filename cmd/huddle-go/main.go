@@ -30,7 +30,11 @@ func main() {
 // newRootCmd is core's root command over huddle-go's options, with serve
 // refusing a bad configuration before it connects to anything.
 func newRootCmd() *cobra.Command {
-	w := newWiring()
+	return newRootCmdFor(newWiring())
+}
+
+// newRootCmdFor is newRootCmd over a given wiring, so a test can swap a seam.
+func newRootCmdFor(w *wiring) *cobra.Command {
 	root := app.NewRootCmd(w.options())
 	w.refuseBadConfig(root)
 	return root

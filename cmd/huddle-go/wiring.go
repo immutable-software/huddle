@@ -50,6 +50,9 @@ const cookiePrefix = "huddle"
 // of the blocked users.
 const buildTimeout = 30 * time.Second
 
+// migrateTimeout bounds serve's startup migration, lock wait included.
+const migrateTimeout = 5 * time.Minute
+
 // newProvisioner builds the project volumes from the pod's ServiceAccount.
 // A variable so a test can run build without a cluster.
 var newProvisioner = func(cfg volumes.Config) (server.ProjectVolumes, error) {
@@ -72,6 +75,11 @@ type wiring struct {
 	// can be recorded.
 	adminSub string
 
+	// migrate is the migration run serve does before core connects: huddle's
+	// db.Migrate, which holds the migration advisory lock (IMM-3465). A field
+	// so a test can see serve call it.
+	migrate func(ctx context.Context, dsn string) error
+
 	// Set by build, which Guard runs: what the routes, the Guard and Run use.
 	cfg      settings.Config
 	d        deps
@@ -80,7 +88,7 @@ type wiring struct {
 }
 
 func newWiring() *wiring {
-	return &wiring{access: server.NewAccess()}
+	return &wiring{access: server.NewAccess(), migrate: db.Migrate}
 }
 
 // options is huddle-go's app.Options.
@@ -156,11 +164,15 @@ func (w *wiring) refuseBadConfig(root *cobra.Command) {
 		if dsn == "" {
 			return nil
 		}
-		// Core migrates without calling db.Migrate, so its old-ledger guard
-		// must run here, before core connects and creates anything.
-		ctx, cancel := context.WithTimeout(cmd.Context(), buildTimeout)
+		// Core's own startup migration takes no lock and has no off switch,
+		// so two replicas starting together could both apply a migration.
+		// Migrate here instead, under the advisory lock and behind the
+		// old-ledger guard (IMM-2288), before core connects. It applies core's
+		// migrations and huddle's (huddle installs no features), so core's own
+		// run that follows finds nothing pending and writes nothing.
+		ctx, cancel := context.WithTimeout(cmd.Context(), migrateTimeout)
 		defer cancel()
-		return db.RefuseOldLedger(ctx, dsn)
+		return w.migrate(ctx, dsn)
 	}
 }
 
@@ -466,7 +478,7 @@ func (w *wiring) buildStores(d *deps, cd app.Deps, cfg settings.Config, box *sec
 	// The process's one LISTEN connection (IMM-3451): the policy reload and the
 	// run pushes (IMM-3453) subscribe to it; runBackground runs it.
 	d.listener = db.NewListener(pool, db.ListenerOptions{})
-	e.WatchPolicyOn(d.listener)
+	e.AttachPolicy(d.listener)
 	d.authorizer = authz
 	d.roles = authz
 	d.tokens = q
@@ -505,6 +517,7 @@ func (w *wiring) buildStores(d *deps, cd app.Deps, cfg settings.Config, box *sec
 		return fmt.Errorf("attachments: %w", err)
 	}
 	d.sessionAPI = server.NewSessionAPI(pool, d.planner, log).WithPermissionTimeout(cfg.PermissionTimeout).WithChildRetention(cfg.SessionsChildRetention).WithStartDeadline(cfg.KubeStartDeadline).WithAttachmentPolicy(attachments).WithActivityAccess(server.ActivityAccess{Authorizer: authz, Roles: authz}).WithProjectFiles(fileReaderOf(folders, log), server.ProjectFileAccess{Authorizer: authz, Roles: authz}).WithRunPushFanout(d.listener)
+	d.publishListings = d.sessionAPI.AttachListings(d.listener)
 	d.projects.WithListingWake(d.sessionAPI.WakeListings)
 	d.organizations.WithListingWake(d.sessionAPI.WakeListings)
 	d.projectTokens = server.NewProjectTokenAPI(pool, log).WithAuthorizer(authz)
@@ -615,6 +628,7 @@ func (w *wiring) buildStores(d *deps, cd app.Deps, cfg settings.Config, box *sec
 	d.integrationEvents = server.NewIntegrationEventsAPI(integrationKinds, q, nil, log)
 	// The notification retention rules (IMM-3440) wake the listing streams of
 	// the people whose rows they delete.
+	d.replicas = server.NewReplicaRegistry(q, server.ReplicaIdentityFromEnv(), log)
 	d.notificationRetention = server.NewNotificationRetention(q, d.sessionAPI.NotifyListingUsers, server.NotificationRetentionConfig{
 		Closed: cfg.NotificationClosedRetention, Read: cfg.NotificationReadRetention, Created: cfg.NotificationCreatedRetention,
 		RowCap: cfg.NotificationRowCap,

@@ -4,9 +4,9 @@
 -- image_id and image_reference are the harness image it launches with
 -- (IMM-2483): NULL and empty for the stock image of a server with no
 -- catalog.
-INSERT INTO sessions (id, project_id, created_by, title, harness_kind, provider_id, provider_name, model, status, single_reply, unattended, image_id, image_reference, subscription_id)
-VALUES (sqlc.arg(id), sqlc.arg(project_id), sqlc.arg(created_by), sqlc.arg(title), sqlc.arg(harness_kind), sqlc.narg(provider_id), sqlc.arg(provider_name), sqlc.arg(model), sqlc.arg(status), sqlc.arg(single_reply), sqlc.arg(unattended), sqlc.narg(image_id), sqlc.arg(image_reference), sqlc.narg(subscription_id))
-RETURNING id, project_id, created_by, title, harness_kind, provider_id, provider_name, model, status, summary, created_at, updated_at, generation, single_reply, unattended, idempotency_key, request_hash, image_id, image_reference, parent_session_id, parent_tool_call_id, depth, subscription_id;
+INSERT INTO sessions (id, project_id, created_by, title, harness_kind, provider_id, provider_name, model, status, single_reply, unattended, image_id, image_reference, subscription_id, owner_boot_id)
+VALUES (sqlc.arg(id), sqlc.arg(project_id), sqlc.arg(created_by), sqlc.arg(title), sqlc.arg(harness_kind), sqlc.narg(provider_id), sqlc.arg(provider_name), sqlc.arg(model), sqlc.arg(status), sqlc.arg(single_reply), sqlc.arg(unattended), sqlc.narg(image_id), sqlc.arg(image_reference), sqlc.narg(subscription_id), sqlc.narg(owner_boot_id))
+RETURNING id, project_id, created_by, title, harness_kind, provider_id, provider_name, model, status, summary, created_at, updated_at, generation, single_reply, unattended, idempotency_key, request_hash, image_id, image_reference, parent_session_id, parent_tool_call_id, depth, subscription_id, owner_boot_id;
 
 -- name: CreateChildSession :one
 -- CreateSession for a session another one started (IMM-2652,
@@ -22,19 +22,19 @@ RETURNING id, project_id, created_by, title, harness_kind, provider_id, provider
 -- resume reapplies them and does not re-resolve the name.
 WITH child AS (
     INSERT INTO sessions (id, project_id, created_by, title, harness_kind, provider_id, provider_name, model, status, single_reply, unattended, image_id, image_reference,
-                               parent_session_id, parent_tool_call_id, depth, subscription_id)
+                               parent_session_id, parent_tool_call_id, depth, subscription_id, owner_boot_id)
     SELECT sqlc.arg(id), sqlc.arg(project_id), sqlc.arg(created_by), sqlc.arg(title), sqlc.arg(harness_kind), sqlc.narg(provider_id), sqlc.arg(provider_name), sqlc.arg(model), sqlc.arg(status), sqlc.arg(single_reply), sqlc.arg(unattended), sqlc.narg(image_id), sqlc.arg(image_reference),
-           par.id, sqlc.narg(parent_tool_call_id), par.depth + 1, sqlc.narg(subscription_id)
+           par.id, sqlc.narg(parent_tool_call_id), par.depth + 1, sqlc.narg(subscription_id), sqlc.narg(owner_boot_id)
     FROM sessions par
     WHERE par.id = sqlc.arg(parent_id) AND par.project_id = sqlc.arg(project_id)
-    RETURNING id, project_id, created_by, title, harness_kind, provider_id, provider_name, model, status, summary, created_at, updated_at, generation, single_reply, unattended, idempotency_key, request_hash, image_id, image_reference, parent_session_id, parent_tool_call_id, depth, subscription_id
+    RETURNING id, project_id, created_by, title, harness_kind, provider_id, provider_name, model, status, summary, created_at, updated_at, generation, single_reply, unattended, idempotency_key, request_hash, image_id, image_reference, parent_session_id, parent_tool_call_id, depth, subscription_id, owner_boot_id
 ), prof AS (
     INSERT INTO session_profiles (session_id, profile, tier, allowed_tools, system_prompt)
     SELECT child.id, sqlc.arg(profile)::text, sqlc.arg(profile_tier)::text, sqlc.narg(profile_allowed_tools)::text[], sqlc.arg(profile_system_prompt)::text
     FROM child
     WHERE sqlc.arg(profile)::text <> ''
 )
-SELECT id, project_id, created_by, title, harness_kind, provider_id, provider_name, model, status, summary, created_at, updated_at, generation, single_reply, unattended, idempotency_key, request_hash, image_id, image_reference, parent_session_id, parent_tool_call_id, depth, subscription_id FROM child;
+SELECT id, project_id, created_by, title, harness_kind, provider_id, provider_name, model, status, summary, created_at, updated_at, generation, single_reply, unattended, idempotency_key, request_hash, image_id, image_reference, parent_session_id, parent_tool_call_id, depth, subscription_id, owner_boot_id FROM child;
 
 -- name: ListSessionParentLinks :many
 -- The parent link of each of ids (IMM-2652), for a page of the Activity
@@ -56,13 +56,13 @@ GROUP BY parent_session_id;
 -- name: ListSessionChildren :many
 -- The sessions id dispatched, direct children only, oldest first (IMM-2899):
 -- the parent's live view shows each as a sub-agent.
-SELECT id, project_id, created_by, title, harness_kind, provider_id, provider_name, model, status, summary, created_at, updated_at, generation, single_reply, unattended, idempotency_key, request_hash, image_id, image_reference, parent_session_id, parent_tool_call_id, depth, subscription_id
+SELECT id, project_id, created_by, title, harness_kind, provider_id, provider_name, model, status, summary, created_at, updated_at, generation, single_reply, unattended, idempotency_key, request_hash, image_id, image_reference, parent_session_id, parent_tool_call_id, depth, subscription_id, owner_boot_id
 FROM sessions
 WHERE parent_session_id = sqlc.arg(id)
 ORDER BY created_at, id;
 
 -- name: GetSession :one
-SELECT id, project_id, created_by, title, harness_kind, provider_id, provider_name, model, status, summary, created_at, updated_at, generation, single_reply, unattended, idempotency_key, request_hash, image_id, image_reference, parent_session_id, parent_tool_call_id, depth, subscription_id
+SELECT id, project_id, created_by, title, harness_kind, provider_id, provider_name, model, status, summary, created_at, updated_at, generation, single_reply, unattended, idempotency_key, request_hash, image_id, image_reference, parent_session_id, parent_tool_call_id, depth, subscription_id, owner_boot_id
 FROM sessions
 WHERE id = sqlc.arg(id);
 
@@ -90,7 +90,7 @@ WHERE id = sqlc.arg(id);
 -- last_turn_* (IMM-2867): the latest completed turn of an idle session, as in
 -- ListActivity: a lateral probe on the (session_id, n) primary key, read
 -- backward and stopped at the first row, gated on status = 'idle'.
-SELECT sessions.id, sessions.project_id, sessions.created_by, sessions.title, sessions.harness_kind, sessions.provider_id, sessions.provider_name, sessions.model, sessions.status, sessions.summary, sessions.created_at, sessions.updated_at, sessions.generation, sessions.single_reply, sessions.unattended, sessions.idempotency_key, sessions.request_hash, sessions.image_id, sessions.image_reference, sessions.parent_session_id, sessions.parent_tool_call_id, sessions.depth, sessions.subscription_id,
+SELECT sessions.id, sessions.project_id, sessions.created_by, sessions.title, sessions.harness_kind, sessions.provider_id, sessions.provider_name, sessions.model, sessions.status, sessions.summary, sessions.created_at, sessions.updated_at, sessions.generation, sessions.single_reply, sessions.unattended, sessions.idempotency_key, sessions.request_hash, sessions.image_id, sessions.image_reference, sessions.parent_session_id, sessions.parent_tool_call_id, sessions.depth, sessions.subscription_id, sessions.owner_boot_id,
        (lt.ended IS NOT NULL)::boolean AS last_turn_ended, lt.success AS last_turn_success,
        COALESCE(lt.failure, '')::text AS last_turn_failure, COALESCE(lt.error, '')::text AS last_turn_error
 FROM sessions
@@ -136,7 +136,7 @@ SET status = sqlc.arg(status),
     updated_at = now()
 WHERE id = sqlc.arg(id)
   AND generation = sqlc.arg(generation)
-RETURNING id, project_id, created_by, title, harness_kind, provider_id, provider_name, model, status, summary, created_at, updated_at, generation, single_reply, unattended, idempotency_key, request_hash, image_id, image_reference, parent_session_id, parent_tool_call_id, depth, subscription_id;
+RETURNING id, project_id, created_by, title, harness_kind, provider_id, provider_name, model, status, summary, created_at, updated_at, generation, single_reply, unattended, idempotency_key, request_hash, image_id, image_reference, parent_session_id, parent_tool_call_id, depth, subscription_id, owner_boot_id;
 
 -- name: ResumeSession :one
 -- Claims an ended session for a resume (IMM-2010): only an idle or
@@ -151,7 +151,7 @@ SET status = 'running',
     updated_at = now()
 WHERE id = sqlc.arg(id)
   AND status IN ('idle', 'interrupted')
-RETURNING id, project_id, created_by, title, harness_kind, provider_id, provider_name, model, status, summary, created_at, updated_at, generation, single_reply, unattended, idempotency_key, request_hash, image_id, image_reference, parent_session_id, parent_tool_call_id, depth, subscription_id;
+RETURNING id, project_id, created_by, title, harness_kind, provider_id, provider_name, model, status, summary, created_at, updated_at, generation, single_reply, unattended, idempotency_key, request_hash, image_id, image_reference, parent_session_id, parent_tool_call_id, depth, subscription_id, owner_boot_id;
 
 -- name: UnclaimSession :execrows
 -- Gives back a claim ResumeSession made when the resume cannot launch
@@ -1086,7 +1086,7 @@ SET provider_id = sqlc.arg(provider_id),
 WHERE id = sqlc.arg(id)
   AND generation = sqlc.arg(generation)
   AND status IN ('running', 'queued', 'idle', 'interrupted')
-RETURNING id, project_id, created_by, title, harness_kind, provider_id, provider_name, model, status, summary, created_at, updated_at, generation, single_reply, unattended, idempotency_key, request_hash, image_id, image_reference, parent_session_id, parent_tool_call_id, depth, subscription_id;
+RETURNING id, project_id, created_by, title, harness_kind, provider_id, provider_name, model, status, summary, created_at, updated_at, generation, single_reply, unattended, idempotency_key, request_hash, image_id, image_reference, parent_session_id, parent_tool_call_id, depth, subscription_id, owner_boot_id;
 
 -- name: CountSessionDescendants :one
 -- How many sessions are below id, to any depth (IMM-2652): the ones a
@@ -1170,7 +1170,7 @@ WITH stopped AS (
     WHERE sessions.id = sqlc.arg(id)
       AND sessions.generation = sqlc.arg(generation)
       AND sessions.status IN ('idle', 'interrupted')
-    RETURNING sessions.id, sessions.project_id, sessions.created_by, sessions.title, sessions.harness_kind, sessions.provider_id, sessions.provider_name, sessions.model, sessions.status, sessions.summary, sessions.created_at, sessions.updated_at, sessions.generation, sessions.single_reply, sessions.unattended, sessions.idempotency_key, sessions.request_hash, sessions.image_id, sessions.image_reference, sessions.parent_session_id, sessions.parent_tool_call_id, sessions.depth, sessions.subscription_id
+    RETURNING sessions.id, sessions.project_id, sessions.created_by, sessions.title, sessions.harness_kind, sessions.provider_id, sessions.provider_name, sessions.model, sessions.status, sessions.summary, sessions.created_at, sessions.updated_at, sessions.generation, sessions.single_reply, sessions.unattended, sessions.idempotency_key, sessions.request_hash, sessions.image_id, sessions.image_reference, sessions.parent_session_id, sessions.parent_tool_call_id, sessions.depth, sessions.subscription_id, sessions.owner_boot_id
 ), unqueued AS (
     UPDATE session_messages m
     SET queued = false
@@ -1178,7 +1178,7 @@ WITH stopped AS (
     WHERE m.session_id = stopped.id
       AND m.queued
 )
-SELECT id, project_id, created_by, title, harness_kind, provider_id, provider_name, model, status, summary, created_at, updated_at, generation, single_reply, unattended, idempotency_key, request_hash, image_id, image_reference, parent_session_id, parent_tool_call_id, depth, subscription_id
+SELECT id, project_id, created_by, title, harness_kind, provider_id, provider_name, model, status, summary, created_at, updated_at, generation, single_reply, unattended, idempotency_key, request_hash, image_id, image_reference, parent_session_id, parent_tool_call_id, depth, subscription_id, owner_boot_id
 FROM stopped;
 
 -- name: ReopenStoppedSession :one
@@ -1200,7 +1200,7 @@ WHERE id = sqlc.arg(id)
   AND generation = sqlc.arg(generation)
   AND status = 'stopped'
   AND NOT single_reply
-RETURNING id, project_id, created_by, title, harness_kind, provider_id, provider_name, model, status, summary, created_at, updated_at, generation, single_reply, unattended, idempotency_key, request_hash, image_id, image_reference, parent_session_id, parent_tool_call_id, depth, subscription_id;
+RETURNING id, project_id, created_by, title, harness_kind, provider_id, provider_name, model, status, summary, created_at, updated_at, generation, single_reply, unattended, idempotency_key, request_hash, image_id, image_reference, parent_session_id, parent_tool_call_id, depth, subscription_id, owner_boot_id;
 
 -- name: ListProjectSessionIDsByStatus :many
 -- The project's sessions in any of statuses, oldest first, for a bulk
@@ -1345,14 +1345,14 @@ WITH up AS (
       AND s.status IN ('idle', 'interrupted', 'stopped')
       AND s.provider_id IS NOT DISTINCT FROM sqlc.narg(old_provider_id)::uuid
       AND s.model = sqlc.arg(old_model)
-    RETURNING s.id, project_id, created_by, title, harness_kind, provider_id, provider_name, model, status, summary, created_at, updated_at, generation, single_reply, unattended, idempotency_key, request_hash, image_id, image_reference, parent_session_id, parent_tool_call_id, depth, subscription_id
+    RETURNING s.id, project_id, created_by, title, harness_kind, provider_id, provider_name, model, status, summary, created_at, updated_at, generation, single_reply, unattended, idempotency_key, request_hash, image_id, image_reference, parent_session_id, parent_tool_call_id, depth, subscription_id, owner_boot_id
 ), audit AS (
     INSERT INTO project_audit_events (id, project_id, actor, kind, action, subject)
     SELECT sqlc.arg(audit_id)::uuid, up.project_id, sqlc.arg(changed_by)::text, 'session_model', 'set',
            left('session ' || up.id::text || ': ' || sqlc.arg(old_label)::text || ' to ' || up.provider_name || '/' || up.model, 200)
     FROM up
 )
-SELECT up.id, up.project_id, up.created_by, up.title, up.harness_kind, up.provider_id, up.provider_name, up.model, up.status, up.summary, up.created_at, up.updated_at, up.generation, up.single_reply, up.unattended, up.idempotency_key, up.request_hash, up.image_id, up.image_reference, up.parent_session_id, up.parent_tool_call_id, up.depth, up.subscription_id FROM up;
+SELECT up.id, up.project_id, up.created_by, up.title, up.harness_kind, up.provider_id, up.provider_name, up.model, up.status, up.summary, up.created_at, up.updated_at, up.generation, up.single_reply, up.unattended, up.idempotency_key, up.request_hash, up.image_id, up.image_reference, up.parent_session_id, up.parent_tool_call_id, up.depth, up.subscription_id, up.owner_boot_id FROM up;
 
 -- name: ChangeSessionImage :one
 -- Changes the image a session launches with (IMM-2780) and writes the
@@ -1373,14 +1373,14 @@ WITH up AS (
       AND s.status IN ('idle', 'interrupted', 'stopped')
       AND s.image_id IS NOT DISTINCT FROM sqlc.narg(old_image_id)::uuid
       AND s.image_reference = sqlc.arg(old_image_reference)
-    RETURNING s.id, project_id, created_by, title, harness_kind, provider_id, provider_name, model, status, summary, created_at, updated_at, generation, single_reply, unattended, idempotency_key, request_hash, image_id, image_reference, parent_session_id, parent_tool_call_id, depth, subscription_id
+    RETURNING s.id, project_id, created_by, title, harness_kind, provider_id, provider_name, model, status, summary, created_at, updated_at, generation, single_reply, unattended, idempotency_key, request_hash, image_id, image_reference, parent_session_id, parent_tool_call_id, depth, subscription_id, owner_boot_id
 ), audit AS (
     INSERT INTO project_audit_events (id, project_id, actor, kind, action, subject)
     SELECT sqlc.arg(audit_id)::uuid, up.project_id, sqlc.arg(changed_by)::text, 'session_image', 'set',
            left('session ' || up.id::text || ': ' || sqlc.arg(old_label)::text || ' to ' || sqlc.arg(new_label)::text, 200)
     FROM up
 )
-SELECT up.id, up.project_id, up.created_by, up.title, up.harness_kind, up.provider_id, up.provider_name, up.model, up.status, up.summary, up.created_at, up.updated_at, up.generation, up.single_reply, up.unattended, up.idempotency_key, up.request_hash, up.image_id, up.image_reference, up.parent_session_id, up.parent_tool_call_id, up.depth, up.subscription_id FROM up;
+SELECT up.id, up.project_id, up.created_by, up.title, up.harness_kind, up.provider_id, up.provider_name, up.model, up.status, up.summary, up.created_at, up.updated_at, up.generation, up.single_reply, up.unattended, up.idempotency_key, up.request_hash, up.image_id, up.image_reference, up.parent_session_id, up.parent_tool_call_id, up.depth, up.subscription_id, up.owner_boot_id FROM up;
 
 -- name: SetSessionBranch :execrows
 -- The branch a session's harness reports (IMM-2952), fenced like
@@ -1504,3 +1504,11 @@ SELECT s.id::uuid AS session_id,
            ) p
        ), '{}')::text[] AS participant_ids
 FROM unnest(sqlc.arg(ids)::uuid[]) AS s(id);
+
+-- name: SetSessionOwner :execrows
+-- Stamps the replica that claimed a session for a resume (IMM-3450): the
+-- claim ResumeSession made, identified by the generation it took. 0 rows:
+-- something claimed or swept the session since, and the stamp is not wanted.
+UPDATE sessions
+SET owner_boot_id = sqlc.arg(owner_boot_id)
+WHERE id = sqlc.arg(id) AND generation = sqlc.arg(generation);

@@ -133,7 +133,7 @@ func (s *SessionStepRunner) StartStep(ctx context.Context, l StepLaunch) error {
 		created, err = s.q.CreateProfiledSession(ctx, sqlc.CreateProfiledSessionParams{
 			ID: l.SessionID, ProjectID: project.ID, CreatedBy: l.StartedBy, Title: title,
 			HarnessKind: p.cfg.Harness, ProviderID: p.provider.ID, ProviderName: p.provider.Name, SubscriptionID: subscriptionUUID(p),
-			Model: p.cfg.Model, Status: SessionRunning, SingleReply: true, ImageID: imageID, ImageReference: image.Reference,
+			Model: p.cfg.Model, Status: SessionRunning, SingleReply: true, ImageID: imageID, ImageReference: image.Reference, OwnerBootID: ownerBootID(),
 			Profile: p.profile.Name, ProfileTier: p.profile.Tier, ProfileAllowedTools: p.profile.AllowedTools, ProfileSystemPrompt: p.profile.SystemPrompt,
 		})
 		row = sqlc.Session(created)
@@ -141,7 +141,7 @@ func (s *SessionStepRunner) StartStep(ctx context.Context, l StepLaunch) error {
 		row, err = a.q.CreateSession(ctx, sqlc.CreateSessionParams{
 			ID: l.SessionID, ProjectID: project.ID, CreatedBy: l.StartedBy, Title: title,
 			HarnessKind: p.cfg.Harness, ProviderID: p.provider.ID, ProviderName: p.provider.Name, SubscriptionID: subscriptionUUID(p),
-			Model: p.cfg.Model, Status: SessionRunning, SingleReply: true, ImageID: imageID, ImageReference: image.Reference,
+			Model: p.cfg.Model, Status: SessionRunning, SingleReply: true, ImageID: imageID, ImageReference: image.Reference, OwnerBootID: ownerBootID(),
 		})
 	}
 	if s.createdElsewhere(ctx, l.SessionID, err) {

@@ -341,3 +341,66 @@ func TestCIPassScript(t *testing.T) {
 		}
 	})
 }
+
+// TestCIUnchangedDeepensShallowClone pins IMM-3472: with a shallow clone
+// (Woodpecker clones at depth 50) whose pass record is older than the depth,
+// ci-unchanged.sh deepens by CI_DEEPEN_STEP until it finds the record, and
+// runs the step (exit 1, record untouched) when the commit cannot be found.
+func TestCIUnchangedDeepensShallowClone(t *testing.T) {
+	t.Parallel()
+	origin := newCIPassRepo(t)
+	first := origin.commit("ui/src/a.ts")
+	for i := 0; i < 6; i++ {
+		origin.commit(fmt.Sprintf("docs/%d.md", i))
+	}
+	head := origin.commit("docs/last.md")
+
+	shallow := func(t *testing.T) *ciPassRepo {
+		c := newCIPassRepo(t)
+		c.dir = t.TempDir()
+		gitIn(t, c.dir, "clone", "-q", "--depth=2", "file://"+origin.dir, ".")
+		if got := gitIn(t, c.dir, "rev-parse", "--is-shallow-repository"); got != "true" {
+			t.Fatalf("clone is not shallow: %s", got)
+		}
+		if exec.Command("git", "-C", c.dir, "cat-file", "-e", first+"^{commit}").Run() == nil {
+			t.Fatalf("setup: the record commit is already in the shallow clone")
+		}
+		return c
+	}
+
+	t.Run("deepens until the record is found", func(t *testing.T) {
+		t.Parallel()
+		c := shallow(t)
+		c.writeRecord("test-ui", first)
+		// Deepening by 2 a few times reaches the first commit (7 back).
+		code, out := c.run(c.dir, pushMain(head, "CI_DEEPEN_STEP=2", "CI_DEEPEN_MAX=5"), c.unchange, "ui")
+		if code != 0 {
+			t.Fatalf("exit %d, want 0 (ui inputs unchanged since the record)\n%s", code, out)
+		}
+		if !strings.Contains(out, "this step last passed on "+first) {
+			t.Errorf("log does not say the base was the pass record:\n%s", out)
+		}
+	})
+
+	t.Run("record that cannot be found runs the step", func(t *testing.T) {
+		t.Parallel()
+		c := shallow(t)
+		c.writeRecord("test-ui", strings.Repeat("a", 40))
+		code, out := c.run(c.dir, pushMain(head, "CI_DEEPEN_STEP=2", "CI_DEEPEN_MAX=2"), c.unchange, "ui")
+		if code != 1 || !strings.Contains(out, "is not in this clone") {
+			t.Fatalf("exit %d, want 1 with the record given up on\n%s", code, out)
+		}
+	})
+
+	t.Run("previous pipeline commit beyond the depth is fetched", func(t *testing.T) {
+		t.Parallel()
+		c := shallow(t)
+		code, out := c.run(c.dir, pushMain(head, "CI_DEEPEN_STEP=2", "CI_DEEPEN_MAX=5", "CI_PREV_PIPELINE_EVENT=push", "CI_PREV_PIPELINE_STATUS=success", "CI_PREV_COMMIT_SHA="+first), c.unchange, "ui")
+		if code != 0 {
+			t.Fatalf("exit %d, want 0 (no ui change after the base)\n%s", code, out)
+		}
+		if strings.Contains(out, "not in this clone") {
+			t.Errorf("previous commit was not fetched:\n%s", out)
+		}
+	})
+}

@@ -9,16 +9,16 @@
 -- first's insert to commit, then gets no rows and answers the first. A
 -- holder past retention must be cleared first (ExpireSessionKey).
 INSERT INTO sessions (id, project_id, created_by, title, harness_kind, provider_id, provider_name, model, status, single_reply, unattended,
-                           idempotency_key, request_hash, image_id, image_reference, subscription_id)
+                           idempotency_key, request_hash, image_id, image_reference, subscription_id, owner_boot_id)
 VALUES (sqlc.arg(id), sqlc.arg(project_id), sqlc.arg(created_by), sqlc.arg(title), sqlc.arg(harness_kind), sqlc.narg(provider_id),
         sqlc.arg(provider_name), sqlc.arg(model), sqlc.arg(status), sqlc.arg(single_reply), sqlc.arg(unattended),
-        sqlc.arg(idempotency_key), sqlc.arg(request_hash), sqlc.narg(image_id), sqlc.arg(image_reference), sqlc.narg(subscription_id))
+        sqlc.arg(idempotency_key), sqlc.arg(request_hash), sqlc.narg(image_id), sqlc.arg(image_reference), sqlc.narg(subscription_id), sqlc.narg(owner_boot_id))
 ON CONFLICT (project_id, created_by, idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING
-RETURNING id, project_id, created_by, title, harness_kind, provider_id, provider_name, model, status, summary, created_at, updated_at, generation, single_reply, unattended, idempotency_key, request_hash, image_id, image_reference, parent_session_id, parent_tool_call_id, depth, subscription_id;
+RETURNING id, project_id, created_by, title, harness_kind, provider_id, provider_name, model, status, summary, created_at, updated_at, generation, single_reply, unattended, idempotency_key, request_hash, image_id, image_reference, parent_session_id, parent_tool_call_id, depth, subscription_id, owner_boot_id;
 
 -- name: GetSessionByIdempotencyKey :one
 -- The session a create with this key made, while the key is kept.
-SELECT id, project_id, created_by, title, harness_kind, provider_id, provider_name, model, status, summary, created_at, updated_at, generation, single_reply, unattended, idempotency_key, request_hash, image_id, image_reference, parent_session_id, parent_tool_call_id, depth, subscription_id
+SELECT id, project_id, created_by, title, harness_kind, provider_id, provider_name, model, status, summary, created_at, updated_at, generation, single_reply, unattended, idempotency_key, request_hash, image_id, image_reference, parent_session_id, parent_tool_call_id, depth, subscription_id, owner_boot_id
 FROM sessions
 WHERE project_id = sqlc.arg(project_id)
   AND created_by = sqlc.arg(created_by)

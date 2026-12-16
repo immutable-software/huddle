@@ -139,6 +139,8 @@ type engineStore interface {
 	FinishWorkflowRun(ctx context.Context, arg sqlc.FinishWorkflowRunParams) (int64, error)
 	GetWorkflowRunForEngine(ctx context.Context, id pgtype.UUID) (sqlc.WorkflowRun, error)
 	MarkWorkflowRunRunning(ctx context.Context, id pgtype.UUID) (int64, error)
+	// SetWorkflowRunOwner stamps the replica whose engine works the run (IMM-3450).
+	SetWorkflowRunOwner(ctx context.Context, arg sqlc.SetWorkflowRunOwnerParams) (int64, error)
 	InsertWorkflowRunStep(ctx context.Context, arg sqlc.InsertWorkflowRunStepParams) (sqlc.WorkflowRunStep, error)
 	InsertSettledWorkflowRunStep(ctx context.Context, arg sqlc.InsertSettledWorkflowRunStepParams) (sqlc.WorkflowRunStep, error)
 	FinishWorkflowRunStep(ctx context.Context, arg sqlc.FinishWorkflowRunStepParams) (int64, error)
@@ -454,6 +456,10 @@ func (e *WorkflowEngine) walkOnce(ctx context.Context, id pgtype.UUID, rows *int
 		return fmt.Errorf("mark the run running: %w", err)
 	} else if n == 0 {
 		return errRunClosed
+	}
+	// The claim: this replica's boot id goes on the run (IMM-3450).
+	if _, err := e.q.SetWorkflowRunOwner(ctx, sqlc.SetWorkflowRunOwnerParams{ID: id, OwnerBootID: ownerBootID()}); err != nil {
+		return fmt.Errorf("stamp the run's owner: %w", err)
 	}
 	execs, err := e.q.ListWorkflowRunStepsForEngine(ctx, id)
 	if err != nil {
