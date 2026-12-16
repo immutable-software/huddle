@@ -38,8 +38,21 @@ The `cline-scripts` and `check-coding-image` checks left with the catalog images
 
 Differences from Woodpecker, all deliberate:
 
-- No `ci-cache` volume and no `ci-cache-guard.sh`. `setup-go` caches the module
-  and build caches; the pnpm store is not cached (each job installs fresh).
+- No `ci-cache` volume and no `ci-cache-guard.sh`. The Go module and build
+  caches are warmed from main (IMM-3426): `.github/workflows/cache-warm.yml`
+  runs on push to main (and `workflow_dispatch`), builds, compiles every test
+  binary (`go test -run XXX_NONE ./...`), vets and compiles `-race` for `./db`,
+  and saves `~/.cache/go-build` plus `~/go/pkg/mod` with `actions/cache/save`,
+  one cache per flavor so they do not evict each other: `mod` (the `changes`
+  job), `plain` (every other Go job) and `race` (`test-race`). Key
+  `go-<os>-<go version>-<flavor>-<go.sum hash>-<sha>`. The PR Go jobs use
+  `setup-go` with `cache: false` and `actions/cache/restore` (never save),
+  matching the newest entry by prefix; caches saved on main are readable by
+  PRs, and PR scopes no longer save 100 MB each. A push that changed no `*.go`,
+  `go.mod` or `go.sum` skips the warm steps. A miss only costs a compile.
+  The saving is unmeasured until a PR runs after the first main push (expected
+  70-110s off the median, ci-speed-review section 6 item 1). The pnpm store is
+  not cached (each job installs fresh).
 - Postgres 18.6-alpine and Redis 8.10-alpine are started by
   `scripts/ci-actions-services.sh` with `docker run`, not as `services:`,
   because service containers cannot take `max_connections=300` or
