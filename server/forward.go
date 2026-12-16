@@ -63,6 +63,7 @@ var ForwardRoutes = forwardBoth(
 	ForwardRoute{http.MethodGet, ConversationPath},
 	ForwardRoute{http.MethodDelete, ConversationPath},
 	ForwardRoute{http.MethodPost, ConversationStopPath},
+	ForwardRoute{http.MethodPost, ConversationResumePath},
 	ForwardRoute{http.MethodPost, ConversationRestartPath},
 	ForwardRoute{http.MethodPost, ConversationCancelTurnPath},
 	ForwardRoute{http.MethodPost, ConversationCompactPath},
