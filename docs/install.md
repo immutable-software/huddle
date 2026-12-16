@@ -282,9 +282,9 @@ default: `api.replicas` stays `1`. Status and design: `docs/design/multiple-repl
   `huddle-go-api-replicas` and an API-to-API network policy rule for it. The
   other run routes still answer 409 until IMM-3457 converts them.
 - The listing stream (IMM-3449) and run pushes such as rule, egress and MCP
-  changes (IMM-3453) reach every replica over Postgres `LISTEN/NOTIFY`. The
-  session event stream does not yet (IMM-3452, not on `main`): another replica's
-  events arrive on the 2 second poll.
+  changes (IMM-3453) reach every replica over Postgres `LISTEN/NOTIFY`, and so do
+  session events, file changes and the blocked set (IMM-3452), all on one
+  listener per process.
 - Migrations run under an advisory lock (IMM-3465), and leader-only jobs run
   under the leader lock (IMM-3458). The per-volume broker reaper is one of them
   (IMM-3460).
@@ -292,9 +292,10 @@ default: `api.replicas` stays `1`. Status and design: `docs/design/multiple-repl
   PodDisruptionBudget with `minAvailable: 1` and prefers other nodes for each
   replica (IMM-3469).
 - Some limits stay per replica, by decision (A24): the image proxy and SSE
-  stream caps, and the files cache (32 MiB). The provider slots (IMM-3461), the
-  shell caps (IMM-3459), the workflow tree semaphore (IMM-3463) and the Claude
-  sign-in single flight (IMM-3464) are per replica until those issues land.
+  stream caps, and the files cache (32 MiB). The shell caps are exact across
+  replicas (IMM-3459). The provider slots (IMM-3461), the workflow tree semaphore
+  (IMM-3463) and the Claude sign-in single flight (IMM-3464) are per replica
+  until those issues land.
 
 **Owner decisions**
 

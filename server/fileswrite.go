@@ -67,6 +67,18 @@ type FilesWriteAPI struct {
 	files   FilesWriter
 	volumes FilesVolumeResolver
 	log     *zap.Logger
+	// changes wakes the file streams of the folder a write changed, on every
+	// replica when attached to a bus (IMM-3452); nil wakes nobody.
+	changes *eventBroker
+}
+
+// WithChangeSignal wakes the file streams of read after each successful write
+// (read.AttachNotify makes that reach the other replicas).
+func (a *FilesWriteAPI) WithChangeSignal(read *ProjectFilesAPI) *FilesWriteAPI {
+	if read != nil {
+		a.changes = read.streams
+	}
+	return a
 }
 
 // WithVolumes lets the routes take volume=<name> (IMM-3316); a write to a
@@ -237,6 +249,7 @@ func (a *FilesWriteAPI) logFailure(ctx context.Context, op, project string, f fi
 func (a *FilesWriteAPI) audit(ctx context.Context, op, project, path string) {
 	actor, _ := actorFromContext(ctx)
 	a.log.Info("project files write", zap.String("request_id", RequestIDFromContext(ctx)), zap.String("op", op), zap.String("project", project), zap.String("actor", actor), zap.String("path", path))
+	a.changes.notify(project)
 }
 
 // UploadProjectFileInput is the request of POST .../files/content.
