@@ -262,6 +262,7 @@ func specDeps(cd app.Deps) deps {
 		resourceCeiling:          server.NewResourceCeilingAPI(nil, nil),
 		providerAllowlist:        server.NewProviderAllowlistAPI(nil, nil),
 		userSettings:             server.NewUserSettingsAPI(nil, nil),
+		notifications:            server.NewNotificationsAPI(nil, nil, nil),
 		projectFiles:             server.NewProjectFilesAPI(nil, nil),
 		users:                    server.NewUserAPI(nil, nil, nil, nil),
 		adminUsers:               server.NewAdminUserAPI(nil, nil, nil, nil),
@@ -809,6 +810,7 @@ func (w *wiring) buildStores(d *deps, cd app.Deps, cfg settings.Config, box *sec
 	// registry (IMM-2956).
 	d.claudeLogin = server.NewClaudeLoginAPI(server.ClaudeSubscriptionLogins{A: d.subscriptions}, cfg.LabClaudeImage, log)
 	d.userSettings = server.NewUserSettingsAPI(pool, log)
+	d.notifications = server.NewNotificationsAPI(q, d.sessionAPI, log)
 	d.users = server.NewUserAPI(q, authz, authz, log)
 	// The set is read once before the server listens, so a blocked user is
 	// refused from the first request; runBackground keeps it fresh.

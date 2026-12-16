@@ -44,6 +44,17 @@ const (
 	// MeSettingsPath reads or patches the signed-in user's own settings
 	// (IMM-2014).
 	MeSettingsPath = MePath + "/settings"
+	// MeNotificationsPath lists the signed-in user's notifications
+	// (IMM-3438, docs/notifications.md).
+	MeNotificationsPath = MePath + "/notifications"
+	// MeNotificationsCountPath is the unread count, what the badge reads.
+	MeNotificationsCountPath = MeNotificationsPath + "/count"
+	// MeNotificationsReadAllPath marks every open unread notification read.
+	MeNotificationsReadAllPath = MeNotificationsPath + "/read-all"
+	// MeNotificationReadPath marks one notification read.
+	MeNotificationReadPath = MeNotificationsPath + "/{id}/read"
+	// MeNotificationDismissPath dismisses one notification.
+	MeNotificationDismissPath = MeNotificationsPath + "/{id}/dismiss"
 	// AdminUsersPath lists every user for the global Admin (IMM-2256,
 	// server/adminusers.go).
 	AdminUsersPath = APIPrefix + "/admin/users"
