@@ -1,0 +1,485 @@
+package kube
+
+import (
+	"context"
+	"errors"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/client-go/kubernetes/fake"
+	k8stesting "k8s.io/client-go/testing"
+
+	hr "github.com/andrewmyhre/huddle/harness/runtime"
+	"github.com/andrewmyhre/huddle/harness/shellpod"
+)
+
+const (
+	shSession  = "22222222-3333-4444-8555-666666666666"
+	shSession2 = "33333333-3333-4444-8555-666666666666"
+	shShellImg = "192.168.77.10:30500/huddle-go-shell@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+)
+
+type shellRig struct {
+	m     *ShellManager
+	cs    *fake.Clientset
+	d     *Driver
+	plans atomic.Int32
+	now   atomic.Int64 // unix nanoseconds
+	cfg   ShellConfig
+}
+
+func (r *shellRig) at() time.Time { return time.Unix(0, r.now.Load()) }
+
+// newShellRig is a manager over a fake cluster whose pods are ready (with an
+// IP) the moment they are created.
+func newShellRig(t *testing.T, mut func(*ShellConfig)) *shellRig {
+	t.Helper()
+	d, cs, _ := newDriver(t)
+	return rigOn(t, d, cs, mut)
+}
+
+func rigOn(t *testing.T, d *Driver, cs *fake.Clientset, mut func(*ShellConfig)) *shellRig {
+	t.Helper()
+	r := &shellRig{cs: cs, d: d}
+	r.now.Store(time.Date(2026, 12, 16, 9, 0, 0, 0, time.UTC).UnixNano())
+	cs.PrependReactor("create", "pods", func(a k8stesting.Action) (bool, runtime.Object, error) {
+		p := a.(k8stesting.CreateAction).GetObject().(*corev1.Pod)
+		p.Status = corev1.PodStatus{Phase: corev1.PodRunning, PodIP: "10.1.2.3", Conditions: []corev1.PodCondition{{Type: corev1.PodReady, Status: corev1.ConditionTrue}}}
+		return false, nil, nil
+	})
+	r.cfg = ShellConfig{
+		Image:        shShellImg,
+		APINamespace: "huddle-go-dev",
+		Poll:         time.Millisecond, ReadyTimeout: time.Second,
+		Now: r.at,
+		Planner: func(_ context.Context, req shellpod.Request) (ShellPlan, error) {
+			r.plans.Add(1)
+			s := spec()
+			s.SessionID = req.SessionID
+			s.ProjectID = req.ProjectID
+			s.Env = map[string]string{"AWS_PROFILE": "ci", "HOME": "/root", "HUDDLE_SHELL_TOKEN": "forged"}
+			return ShellPlan{Env: s.Env, Spec: s}, nil
+		},
+	}
+	if mut != nil {
+		mut(&r.cfg)
+	}
+	m, err := NewShellManager(d, r.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.m = m
+	return r
+}
+
+func shReq(user string) shellpod.Request {
+	return shellpod.Request{OrgID: "o", ProjectID: project, SessionID: shSession, UserID: user}
+}
+
+func podNames(t *testing.T, cs *fake.Clientset) []string {
+	t.Helper()
+	l, err := cs.CoreV1().Pods(ns).List(context.Background(), metav1.ListOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, p := range l.Items {
+		out = append(out, p.Name)
+	}
+	return out
+}
+
+func TestShellBuildShape(t *testing.T) {
+	r := newShellRig(t, nil)
+	req := shReq("user-1")
+	s := spec()
+	s.SessionID = shSession
+	s.Env = map[string]string{"AWS_PROFILE": "ci", "HOME": "/root", "HUDDLE_SHELL_TOKEN": "forged", "HUDDLE_SHELL_DIR": "/x"}
+	pod, sec, np := r.m.Build(ShellPlan{Env: s.Env, Spec: s, WorkDir: "/repos/huddle"}, req, "node-a", "tok")
+	name := ShellName(shSession, "user-1")
+	if pod.Name != name || sec.Name != name || np.Name != name || len(name) != len("shell-")+20 {
+		t.Fatalf("names %s %s %s", pod.Name, sec.Name, np.Name)
+	}
+	if pod.Labels[ComponentLabel] != ShellComponentValue || pod.Labels[SessionLabel] != shSession || pod.Labels[ShellLabel] != name[len("shell-"):] || pod.Labels[LaunchLabel] != "" {
+		t.Errorf("labels %v", pod.Labels)
+	}
+	c := pod.Spec.Containers[0]
+	if len(pod.Spec.Containers) != 1 || c.Name != "shell" || len(c.Command) != 1 || c.Command[0] != "/shell/huddle-shell" || c.WorkingDir != "/repos/huddle" {
+		t.Errorf("container %+v", c)
+	}
+	if len(c.EnvFrom) != 1 || c.EnvFrom[0].SecretRef.Name != name {
+		t.Errorf("envFrom %+v", c.EnvFrom)
+	}
+	for _, e := range c.Env {
+		if e.ValueFrom != nil || e.Name == "HUDDLE_HUB_ADDR" || e.Name == "HUDDLE_LAUNCH_ID" {
+			t.Errorf("env %+v", e)
+		}
+	}
+	if len(pod.Spec.InitContainers) != 1 || pod.Spec.InitContainers[0].Name != "shell-server" || pod.Spec.InitContainers[0].Image != shShellImg {
+		t.Errorf("init %+v", pod.Spec.InitContainers)
+	}
+	if got := c.Resources.Requests.Cpu().String(); got != "100m" {
+		t.Errorf("cpu request %s", got)
+	}
+	if got := c.Resources.Requests.Memory().String(); got != "256Mi" {
+		t.Errorf("memory request %s", got)
+	}
+	var shellRO bool
+	for _, m := range c.VolumeMounts {
+		if m.Name == "shell" && m.MountPath == "/shell" && m.ReadOnly {
+			shellRO = true
+		}
+	}
+	if !shellRO {
+		t.Error("the shell volume is not mounted read-only at /shell")
+	}
+	if pod.Spec.ServiceAccountName != "proj-"+project || *pod.Spec.AutomountServiceAccountToken {
+		t.Errorf("service account %q automount %v", pod.Spec.ServiceAccountName, *pod.Spec.AutomountServiceAccountToken)
+	}
+	sc := c.SecurityContext
+	if !*sc.RunAsNonRoot || *sc.RunAsUser != UID || *sc.AllowPrivilegeEscalation || !*sc.ReadOnlyRootFilesystem {
+		t.Errorf("security context %+v", sc)
+	}
+	for _, v := range pod.Spec.Volumes {
+		if v.PersistentVolumeClaim != nil && len(v.PersistentVolumeClaim.ClaimName) > 12 && v.PersistentVolumeClaim.ClaimName[:12] == "claude-auth-" {
+			t.Errorf("shell mounts a subscription claim %s", v.PersistentVolumeClaim.ClaimName)
+		}
+	}
+	if nodeOfPod(pod) != "node-a" {
+		t.Errorf("node %q", nodeOfPod(pod))
+	}
+	if pod2, _, _ := r.m.Build(ShellPlan{Env: s.Env, Spec: s}, req, "", "tok"); nodeOfPod(pod2) != "" {
+		t.Error("an unpinned shell has a required node")
+	}
+	if pod.Annotations[ShellUserAnnotation] != "user-1" {
+		t.Errorf("annotations %v", pod.Annotations)
+	}
+	if string(sec.Data["AWS_PROFILE"]) != "ci" || string(sec.Data["HUDDLE_SHELL_TOKEN"]) != "tok" || sec.Data["HOME"] != nil || sec.Data["HUDDLE_SHELL_DIR"] != nil || sec.Immutable == nil || !*sec.Immutable {
+		t.Errorf("secret keys: %d", len(sec.Data))
+	}
+	if np.Spec.PodSelector.MatchLabels[ShellLabel] != name[len("shell-"):] || len(np.Spec.Ingress) != 1 ||
+		np.Spec.Ingress[0].From[0].NamespaceSelector.MatchLabels["kubernetes.io/metadata.name"] != "huddle-go-dev" ||
+		np.Spec.Ingress[0].Ports[0].Port.IntValue() != 7681 {
+		t.Errorf("network policy %+v", np.Spec)
+	}
+}
+
+func TestShellEnsureCreatesAndReuses(t *testing.T) {
+	r := newShellRig(t, nil)
+	ctx := context.Background()
+	ep, err := r.m.Ensure(ctx, shReq("u1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ep.URL != "ws://10.1.2.3:7681/shell" || len(ep.Token) != 64 {
+		t.Fatalf("endpoint %+v", ep)
+	}
+	name := ShellName(shSession, "u1")
+	if _, err := r.cs.CoreV1().Secrets(ns).Get(ctx, name, metav1.GetOptions{}); err != nil {
+		t.Errorf("secret: %v", err)
+	}
+	if _, err := r.cs.NetworkingV1().NetworkPolicies(ns).Get(ctx, name, metav1.GetOptions{}); err != nil {
+		t.Errorf("network policy: %v", err)
+	}
+	if _, err := r.cs.CoreV1().ServiceAccounts(ns).Get(ctx, "proj-"+project, metav1.GetOptions{}); err != nil {
+		t.Errorf("service account: %v", err)
+	}
+	ep2, err := r.m.Ensure(ctx, shReq("u1"))
+	if err != nil || ep2 != ep || r.plans.Load() != 1 {
+		t.Errorf("second ensure %+v %v, plans %d", ep2, err, r.plans.Load())
+	}
+	// Another person gets their own pod.
+	if _, err := r.m.Ensure(ctx, shReq("u2")); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(podNames(t, r.cs)); n != 2 {
+		t.Errorf("%d pods", n)
+	}
+}
+
+func TestShellEnsurePinsToTheAgentsNode(t *testing.T) {
+	r := newShellRig(t, nil)
+	ctx := context.Background()
+	agent := &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Name: "harness-x", Namespace: ns, Labels: map[string]string{
+			PartOfLabel: PartOfValue, ComponentLabel: ComponentValue, SessionLabel: shSession}},
+		Spec:   corev1.PodSpec{NodeName: "node-b"},
+		Status: corev1.PodStatus{Phase: corev1.PodRunning},
+	}
+	if _, err := r.cs.CoreV1().Pods(ns).Create(ctx, agent, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.m.Ensure(ctx, shReq("u1")); err != nil {
+		t.Fatal(err)
+	}
+	p, _ := r.cs.CoreV1().Pods(ns).Get(ctx, ShellName(shSession, "u1"), metav1.GetOptions{})
+	if nodeOfPod(p) != "node-b" {
+		t.Errorf("shell node %q", nodeOfPod(p))
+	}
+}
+
+func TestShellCaps(t *testing.T) {
+	r := newShellRig(t, func(c *ShellConfig) { c.Max, c.MaxPerUser, c.MaxPerProject = 3, 2, 2 })
+	ctx := context.Background()
+	busy := func(req shellpod.Request, why string) {
+		t.Helper()
+		before := len(podNames(t, r.cs))
+		_, err := r.m.Ensure(ctx, req)
+		var se *ShellError
+		if !errors.Is(err, ErrShellBusy) || !errors.As(err, &se) || se.Reason == "" {
+			t.Fatalf("%s: %v", why, err)
+		}
+		if len(podNames(t, r.cs)) != before {
+			t.Errorf("%s: a pod was created", why)
+		}
+	}
+	other := func(user, sess, proj string) shellpod.Request {
+		return shellpod.Request{ProjectID: proj, SessionID: sess, UserID: user}
+	}
+	for _, req := range []shellpod.Request{shReq("u1"), other("u1", shSession2, project)} {
+		if _, err := r.m.Ensure(ctx, req); err != nil {
+			t.Fatal(err)
+		}
+	}
+	busy(other("u1", "44444444-3333-4444-8555-666666666666", project), "per user")
+	busy(other("u2", "55555555-3333-4444-8555-666666666666", project), "per project")
+	otherProject := "1b6c2a1e-6c8f-4a52-9a43-3f1d2e7c9b10"
+	if _, err := r.m.Ensure(ctx, other("u2", "66666666-3333-4444-8555-666666666666", otherProject)); err != nil {
+		t.Fatal(err)
+	}
+	busy(other("u3", "77777777-3333-4444-8555-666666666666", otherProject), "global")
+	// A shell that is already there is not refused when the cap is full.
+	if _, err := r.m.Ensure(ctx, shReq("u1")); err != nil {
+		t.Errorf("existing shell at the cap: %v", err)
+	}
+	// Closing one frees a slot.
+	if err := r.m.Close(ctx, shSession); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.m.Ensure(ctx, other("u3", "77777777-3333-4444-8555-666666666666", otherProject)); err != nil {
+		t.Errorf("after close: %v", err)
+	}
+}
+
+func TestShellAdoptAfterRestart(t *testing.T) {
+	r := newShellRig(t, nil)
+	ctx := context.Background()
+	ep, err := r.m.Ensure(ctx, shReq("u1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A new API process over the same cluster.
+	r2 := rigOn(t, r.d, r.cs, func(c *ShellConfig) { c.Max, c.MaxPerUser = 1, 1 })
+	if err := r2.m.Adopt(ctx); err != nil {
+		t.Fatal(err)
+	}
+	// The adopted shell counts against the caps.
+	if _, err := r2.m.Ensure(ctx, shellpod.Request{ProjectID: project, SessionID: shSession2, UserID: "u1"}); !errors.Is(err, ErrShellBusy) {
+		t.Fatalf("adopted shell not counted: %v", err)
+	}
+	// The same person reattaches to the same pod and token: nothing new is made.
+	ep2, err := r2.m.Ensure(ctx, shReq("u1"))
+	if err != nil || ep2 != ep {
+		t.Fatalf("re-adopt %+v %v, want %+v", ep2, err, ep)
+	}
+	if n := len(podNames(t, r.cs)); n != 1 {
+		t.Errorf("%d pods", n)
+	}
+	// With no adopt call, an Ensure still adopts the pod it finds.
+	r3 := rigOn(t, r.d, r.cs, nil)
+	ep3, err := r3.m.Ensure(ctx, shReq("u1"))
+	if err != nil || ep3 != ep || len(podNames(t, r.cs)) != 1 {
+		t.Errorf("ensure without adopt %+v %v", ep3, err)
+	}
+}
+
+func TestShellReplacesAPodThatDiffers(t *testing.T) {
+	r := newShellRig(t, nil)
+	ctx := context.Background()
+	if _, err := r.m.Ensure(ctx, shReq("u1")); err != nil {
+		t.Fatal(err)
+	}
+	r2 := rigOn(t, r.d, r.cs, func(c *ShellConfig) {
+		c.Image = "192.168.77.10:30500/huddle-go-shell@sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+	})
+	if _, err := r2.m.Ensure(ctx, shReq("u1")); !errors.Is(err, ErrShellStarting) {
+		t.Fatalf("a pod from another image: %v", err)
+	}
+	if n := len(podNames(t, r.cs)); n != 0 {
+		t.Errorf("the stale pod was kept (%d)", n)
+	}
+	if _, err := r2.m.Ensure(ctx, shReq("u1")); err != nil {
+		t.Errorf("retry: %v", err)
+	}
+}
+
+func TestShellSweep(t *testing.T) {
+	r := newShellRig(t, nil)
+	ctx := context.Background()
+	for _, u := range []string{"u1", "u2", "u3"} {
+		if _, err := r.m.Ensure(ctx, shReq(u)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	release := r.m.Hold(shReq("u1"))
+	advance := func(d time.Duration) { r.now.Add(int64(d)) }
+	advance(9 * time.Minute)
+	if got, _ := r.m.Sweep(ctx); len(got) != 0 {
+		t.Fatalf("reaped early: %v", got)
+	}
+	r.m.Ensure(ctx, shReq("u3")) // used again: its clock restarts
+	advance(2 * time.Minute)
+	got, err := r.m.Sweep(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0] != ShellName(shSession, "u2") {
+		t.Fatalf("idle reap: %v", got)
+	}
+	// The released one starts its idle clock at the release.
+	release()
+	release() // idempotent
+	advance(9 * time.Minute)
+	if got, _ := r.m.Sweep(ctx); len(got) != 1 || got[0] != ShellName(shSession, "u3") {
+		t.Fatalf("second reap: %v", got)
+	}
+	advance(2 * time.Minute)
+	if got, _ := r.m.Sweep(ctx); len(got) != 1 || got[0] != ShellName(shSession, "u1") {
+		t.Fatalf("third reap: %v", got)
+	}
+	if n := len(podNames(t, r.cs)); n != 0 {
+		t.Errorf("%d pods left", n)
+	}
+	// The pod's Secret and NetworkPolicy go with it.
+	if l, _ := r.cs.CoreV1().Secrets(ns).List(ctx, metav1.ListOptions{}); len(l.Items) != 0 {
+		t.Errorf("%d secrets left", len(l.Items))
+	}
+}
+
+func TestShellSweepMaxAgeEndedAndUnknown(t *testing.T) {
+	r := newShellRig(t, func(c *ShellConfig) { c.MaxAge = time.Hour })
+	ctx := context.Background()
+	if _, err := r.m.Ensure(ctx, shReq("u1")); err != nil {
+		t.Fatal(err)
+	}
+	release := r.m.Hold(shReq("u1")) // held: only the age reaps it
+	defer release()
+	name := ShellName(shSession, "u1")
+	p, _ := r.cs.CoreV1().Pods(ns).Get(ctx, name, metav1.GetOptions{})
+	p.CreationTimestamp = metav1.NewTime(r.at().Add(-30 * time.Minute))
+	r.cs.CoreV1().Pods(ns).Update(ctx, p, metav1.UpdateOptions{})
+	if got, _ := r.m.Sweep(ctx); len(got) != 0 {
+		t.Fatalf("held and young: %v", got)
+	}
+	r.now.Add(int64(45 * time.Minute))
+	if got, _ := r.m.Sweep(ctx); len(got) != 1 {
+		t.Fatalf("max age: %v", got)
+	}
+
+	// An ended pod is reaped at once.
+	if _, err := r.m.Ensure(ctx, shReq("u2")); err != nil {
+		t.Fatal(err)
+	}
+	p, _ = r.cs.CoreV1().Pods(ns).Get(ctx, ShellName(shSession, "u2"), metav1.GetOptions{})
+	p.Status.Phase = corev1.PodFailed
+	r.cs.CoreV1().Pods(ns).Update(ctx, p, metav1.UpdateOptions{})
+	if got, _ := r.m.Sweep(ctx); len(got) != 1 {
+		t.Fatalf("ended: %v", got)
+	}
+
+	// A pod this process never saw is reaped once idle, counted from first sight.
+	r2 := newShellRig(t, nil)
+	if _, err := r2.m.Ensure(ctx, shReq("u3")); err != nil {
+		t.Fatal(err)
+	}
+	r3 := rigOn(t, r2.d, r2.cs, nil)
+	if got, _ := r3.m.Sweep(ctx); len(got) != 0 {
+		t.Fatalf("first sight: %v", got)
+	}
+	r3.now.Add(int64(11 * time.Minute))
+	if got, _ := r3.m.Sweep(ctx); len(got) != 1 {
+		t.Fatalf("unknown pod: %v", got)
+	}
+}
+
+func TestShellClose(t *testing.T) {
+	r := newShellRig(t, nil)
+	ctx := context.Background()
+	for _, req := range []shellpod.Request{shReq("u1"), shReq("u2"), {ProjectID: project, SessionID: shSession2, UserID: "u1"}} {
+		if _, err := r.m.Ensure(ctx, req); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := r.m.Close(ctx, shSession); err != nil {
+		t.Fatal(err)
+	}
+	if got := podNames(t, r.cs); len(got) != 1 || got[0] != ShellName(shSession2, "u1") {
+		t.Fatalf("pods after close: %v", got)
+	}
+	if l, _ := r.cs.NetworkingV1().NetworkPolicies(ns).List(ctx, metav1.ListOptions{}); len(l.Items) != 1 {
+		t.Errorf("%d network policies", len(l.Items))
+	}
+	if err := r.m.Close(ctx, shSession); err != nil {
+		t.Errorf("closing none: %v", err)
+	}
+	// A closed shell starts afresh.
+	if _, err := r.m.Ensure(ctx, shReq("u1")); err != nil {
+		t.Errorf("ensure after close: %v", err)
+	}
+}
+
+func TestShellCloseOtherNodes(t *testing.T) {
+	r := newShellRig(t, nil)
+	ctx := context.Background()
+	for _, u := range []string{"u1", "u2"} {
+		if _, err := r.m.Ensure(ctx, shReq(u)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for u, node := range map[string]string{"u1": "node-a", "u2": "node-b"} {
+		p, _ := r.cs.CoreV1().Pods(ns).Get(ctx, ShellName(shSession, u), metav1.GetOptions{})
+		p.Spec.NodeName = node
+		r.cs.CoreV1().Pods(ns).Update(ctx, p, metav1.UpdateOptions{})
+	}
+	if err := r.m.CloseOtherNodes(ctx, shSession, "node-a"); err != nil {
+		t.Fatal(err)
+	}
+	if got := podNames(t, r.cs); len(got) != 1 || got[0] != ShellName(shSession, "u1") {
+		t.Errorf("pods: %v", got)
+	}
+}
+
+func TestShellEnsureFailures(t *testing.T) {
+	r := newShellRig(t, func(c *ShellConfig) {
+		c.Planner = func(context.Context, shellpod.Request) (ShellPlan, error) { return ShellPlan{}, errors.New("db down") }
+	})
+	if _, err := r.m.Ensure(context.Background(), shReq("u1")); !errors.Is(err, ErrShellCreate) {
+		t.Errorf("planner error: %v", err)
+	}
+	// A failed start leaves no slot behind.
+	if len(r.m.entries) != 0 {
+		t.Error("entry kept after a failed start")
+	}
+	if _, err := r.m.Ensure(context.Background(), shellpod.Request{SessionID: "x"}); !errors.Is(err, ErrShellCreate) {
+		t.Errorf("bad request: %v", err)
+	}
+	// A pod that never becomes ready times out as "starting".
+	d, cs, _ := newDriver(t)
+	r2 := &shellRig{}
+	m, _ := NewShellManager(d, ShellConfig{Image: shShellImg, APINamespace: "x", Poll: time.Millisecond, ReadyTimeout: 20 * time.Millisecond,
+		Planner: func(_ context.Context, req shellpod.Request) (ShellPlan, error) {
+			s := spec()
+			r2.plans.Add(1)
+			return ShellPlan{Spec: s}, nil
+		}})
+	_ = cs
+	if _, err := m.Ensure(context.Background(), shReq("u1")); !errors.Is(err, ErrShellStarting) {
+		t.Errorf("never ready: %v", err)
+	}
+}
+
+var _ = hr.Spec{}
