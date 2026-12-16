@@ -2,6 +2,8 @@ package huddle
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"fmt"
 	"os/exec"
 	"strings"
@@ -15,6 +17,8 @@ import (
 	"k8s.io/apimachinery/pkg/util/intstr"
 
 	"github.com/andrewmyhre/huddle/harness/runtime"
+	"github.com/andrewmyhre/huddle/harness/runtime/kube"
+	"github.com/andrewmyhre/huddle/harness/shellpod"
 	"github.com/andrewmyhre/huddle/integrations"
 	"github.com/andrewmyhre/huddle/volumes"
 )
@@ -26,13 +30,12 @@ import (
 // off, and evaluate the policies against a shell pod and NetworkPolicy built
 // the way the design specifies: the driver's own pod and policy for the
 // session, turned into a shell. The pod manager (IMM-3405) builds the real
-// ones; when it lands, sessionShellPod and sessionShellNetpol should call it,
+// ones, and sessionShellPod and sessionShellNetpol call it,
 // as deploy_volume_broker_test.go calls files/volumepods.
 
 const (
 	shellPolicy  = "huddle-go-api-session-shell-pods"
 	shellSession = "22222222-3333-4444-8555-666666666666"
-	shellHash    = "0123456789abcdef0123"
 	shellPort    = 7681
 )
 
@@ -59,83 +62,48 @@ func shellSpec() runtime.Spec {
 	return s
 }
 
-// sessionShellPod is the design's shell pod: the driver's pod for the session
-// (security context, project ServiceAccount, token volume, claims, placement),
-// renamed shell-<hash>, relabelled, running /shell/huddle-shell from the
-// read-only shell emptyDir that the shell-server init container fills, with
-// its own Secret, the PTY port and the shell's requests. node pins it to the
-// agent's node (the ReadWriteOnce repos claim); empty schedules freely.
+// shellManager is the pod manager (IMM-3405) over the dev deploy's driver.
+func shellManager(t *testing.T) *kube.ShellManager {
+	t.Helper()
+	m, err := kube.NewShellManager(celDriver(t), kube.ShellConfig{
+		Image:        deployFixture["HUDDLE_REGISTRY"] + "/huddle-go-shell@sha256:" + celDigestHex,
+		APINamespace: devEnv.ns,
+		Planner: func(context.Context, shellpod.Request) (kube.ShellPlan, error) {
+			return kube.ShellPlan{}, errors.New("not used: the tests call Build")
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return m
+}
+
+func shellRequest() shellpod.Request {
+	return shellpod.Request{OrgID: "o", ProjectID: celProject, SessionID: shellSession, UserID: "user-1"}
+}
+
+func shellPlan() kube.ShellPlan {
+	return kube.ShellPlan{Env: map[string]string{"AWS_PROFILE": "ci"}, Spec: shellSpec(), WorkDir: "/repos/huddle"}
+}
+
+// sessionShellPod is the pod the manager builds for the session, as admission
+// sees it. node pins it to the agent's node (the ReadWriteOnce repos claim);
+// empty schedules freely.
 func sessionShellPod(t *testing.T, node string) *corev1.Pod {
 	t.Helper()
-	p := celDriver(t).Pod(celLaunch, shellSpec(), runtime.DialInfo{Addr: "hub:8080", Token: "t"})
-	name := "shell-" + shellHash
-	p.Name = name
-	delete(p.Labels, "huddle-go/launch")
-	p.Labels["app.kubernetes.io/component"] = "session-shell"
-	p.Labels["huddle-go/shell"] = shellHash
-	p.Labels["huddle-go/session"] = shellSession
-	if len(p.Spec.InitContainers) != 0 {
-		t.Fatal("the session spec must not inject the harness CLI")
-	}
-	shellSize := resource.MustParse("64Mi")
-	p.Spec.Volumes = append(p.Spec.Volumes, corev1.Volume{Name: "shell", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{SizeLimit: &shellSize}}})
-	c := &p.Spec.Containers[0]
-	c.Name = "shell"
-	c.Command = []string{"/shell/huddle-shell"}
-	c.WorkingDir = "/repos/huddle"
-	c.EnvFrom = []corev1.EnvFromSource{secretEnvFrom(name)}
-	c.Env = []corev1.EnvVar{{Name: "HOME", Value: "/sessions/home"}}
-	c.Ports = []corev1.ContainerPort{{Name: "pty", ContainerPort: shellPort, Protocol: corev1.ProtocolTCP}}
-	c.Resources = corev1.ResourceRequirements{
-		Requests: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("100m"), corev1.ResourceMemory: resource.MustParse("256Mi")},
-		Limits:   corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("2"), corev1.ResourceMemory: resource.MustParse("2Gi")},
-	}
-	c.VolumeMounts = append(c.VolumeMounts, corev1.VolumeMount{Name: "shell", MountPath: "/shell", ReadOnly: true})
-	p.Spec.InitContainers = []corev1.Container{{
-		Name:            "shell-server",
-		Image:           deployFixture["HUDDLE_REGISTRY"] + "/huddle-go-shell@sha256:" + celDigestHex,
-		ImagePullPolicy: corev1.PullIfNotPresent,
-		Command:         []string{"/huddle-shell", "install", "/out/huddle-shell"},
-		SecurityContext: c.SecurityContext.DeepCopy(),
-		VolumeMounts:    []corev1.VolumeMount{{Name: "shell", MountPath: "/out"}},
-		Resources: corev1.ResourceRequirements{
-			Requests: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("50m"), corev1.ResourceMemory: resource.MustParse("32Mi")},
-			Limits:   corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("200m"), corev1.ResourceMemory: resource.MustParse("64Mi")},
-		},
-	}}
-	if node != "" {
-		if p.Spec.Affinity == nil {
-			p.Spec.Affinity = &corev1.Affinity{}
-		}
-		if p.Spec.Affinity.NodeAffinity == nil {
-			p.Spec.Affinity.NodeAffinity = &corev1.NodeAffinity{}
-		}
-		p.Spec.Affinity.NodeAffinity.RequiredDuringSchedulingIgnoredDuringExecution = &corev1.NodeSelector{NodeSelectorTerms: []corev1.NodeSelectorTerm{{
-			MatchExpressions: []corev1.NodeSelectorRequirement{{Key: "kubernetes.io/hostname", Operator: corev1.NodeSelectorOpIn, Values: []string{node}}}}}}
-	}
+	p, _, _ := shellManager(t).Build(shellPlan(), shellRequest(), node, "token")
 	return defaulted(p)
 }
 
-// sessionShellNetpol is the design's shell NetworkPolicy: the driver's policy
-// for the session (its egress shapes), selecting the one shell pod, plus one
-// ingress rule from the API's pods on the PTY port.
+// sessionShellNetpol is the manager's NetworkPolicy for the session's shell.
 func sessionShellNetpol(t *testing.T) *networkingv1.NetworkPolicy {
 	t.Helper()
-	n := celDriver(t).NetworkPolicy(celLaunch, shellSpec())
-	n.Name = "shell-" + shellHash
-	delete(n.Labels, "huddle-go/launch")
-	n.Labels["app.kubernetes.io/component"] = "session-shell"
-	n.Spec.PodSelector.MatchLabels = map[string]string{"huddle-go/shell": shellHash}
-	tcp := corev1.ProtocolTCP
-	n.Spec.Ingress = []networkingv1.NetworkPolicyIngressRule{{
-		From: []networkingv1.NetworkPolicyPeer{{
-			NamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"kubernetes.io/metadata.name": devEnv.ns}},
-			PodSelector:       &metav1.LabelSelector{MatchLabels: map[string]string{"app.kubernetes.io/name": "huddle-go-api"}},
-		}},
-		Ports: []networkingv1.NetworkPolicyPort{{Protocol: &tcp, Port: ptrTo(intstr.FromInt32(shellPort))}},
-	}}
+	_, _, n := shellManager(t).Build(shellPlan(), shellRequest(), "", "token")
 	return n
 }
+
+// shellHash is the 20 hex of the test shell's name.
+var shellHash = strings.TrimPrefix(kube.ShellName(shellSession, "user-1"), "shell-")
 
 func ptrTo[T any](v T) *T { return &v }
 

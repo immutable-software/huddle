@@ -1,3 +1,5 @@
+> **Status (IMM-3411):** the `/lab/terminals` prototype, its CSP (`deploy/ui-lab-headers.conf`) and the ghostty-web and wterm dependencies were removed. The choice of terminal library and the session shell design live in `docs/design/session-shell.md`. This page is kept as the research record.
+
 # Web terminals: research and prototypes (IMM-3398)
 
 Research for the session shell (IMM-3396): which browser terminal library to build on. Checked 2026-12-15. The

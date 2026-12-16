@@ -126,6 +126,9 @@ func TestSessionsRoutesMirrorTheConversationRoutes(t *testing.T) {
 			if twin.Permission != r.Permission || !server.IsProjectScoped(twin.Permission) {
 				t.Errorf("%s %s: twin's permission %+v, want %+v in the project", k.method, k.path, twin.Permission, r.Permission)
 			}
+		case k.path == server.SessionShellPath:
+			// The session shell (IMM-3407) is newer than the /conversations
+			// names and has no twin.
 		case k.path == server.SessionsPath || strings.HasPrefix(k.path, server.SessionsPath+"/"):
 			sess++
 		}

@@ -29,19 +29,15 @@ RUN node scripts/build-docs.mjs
 # text changes every build, so the hash is computed here and written into the
 # header file. The sed is checked: a placeholder left behind or no hash fails
 # the build rather than shipping a policy that blocks the app.
-# The terminal lab's header file (IMM-3398) carries the same placeholder.
 COPY deploy/ui-security-headers.conf /src/ui-security-headers.conf
-COPY deploy/ui-lab-headers.conf /src/ui-lab-headers.conf
 RUN HASHES="$(node scripts/csp-hashes.mjs build/index.html)" \
- && sed -i "s|@SCRIPT_HASHES@|${HASHES}|" /src/ui-security-headers.conf /src/ui-lab-headers.conf \
- && ! grep -q '@SCRIPT_HASHES@' /src/ui-security-headers.conf /src/ui-lab-headers.conf \
- && grep -q "sha256-" /src/ui-security-headers.conf \
- && grep -q "sha256-" /src/ui-lab-headers.conf
+ && sed -i "s|@SCRIPT_HASHES@|${HASHES}|" /src/ui-security-headers.conf \
+ && ! grep -q '@SCRIPT_HASHES@' /src/ui-security-headers.conf \
+ && grep -q "sha256-" /src/ui-security-headers.conf
 
 FROM nginxinc/nginx-unprivileged:1.30.6-alpine AS runtime
 COPY deploy/ui-nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /src/ui-security-headers.conf /etc/nginx/ui-security-headers.conf
-COPY --from=build /src/ui-lab-headers.conf /etc/nginx/ui-lab-headers.conf
 COPY deploy/ui-docs-headers.conf /etc/nginx/ui-docs-headers.conf
 COPY --from=build /src/ui/build /usr/share/nginx/html
 EXPOSE 8080
