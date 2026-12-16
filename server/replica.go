@@ -213,6 +213,7 @@ func RunOwnerSweeps(ctx context.Context, interval time.Duration, log *zap.Logger
 	if log == nil {
 		log = zap.NewNop()
 	}
+	// replica-safe: every step only acts on dead owners and is idempotent, so all replicas may run it at once (IMM-3455)
 	t := time.NewTicker(interval)
 	defer t.Stop()
 	for {
