@@ -1,10 +1,12 @@
 # Notifications (IMM-3433)
 
-Design, 2026-12-16. **Status: proposed, owner decides before build.** Nothing here is built. Read on `main` at the time of writing; where a fact is not from the code it says "unverified".
+Design, 2026-12-16. **Status: accepted and built** (owner decisions 2026-12-16, section 11; the model is recorded in `docs/adr/0007-notifications.md`). Built in the epic's issues: the table (IMM-3436) and the retention sweep (IMM-3440) are on `main`; the producers (IMM-3437), routes (IMM-3438, `docs/notifications.md`), UI data (IMM-3441), bell (IMM-3442) and panel (IMM-3443) follow. Where the built feature differs from the text below, `docs/notifications.md` and ADR 0007 are the authority. The text below is the design as it was accepted, and where a fact is not from the code it says "unverified" (as read on `main` at the time of writing).
 
 **Goal.** The owner asked (2026-12-16) for session invitations to be more prominent, and for a notifications feature planned with invitations first. Related: IMM-3321 (Done: the inviter and the invitee are emailed, `server/sessioninvitationmail.go`) and IMM-3432 (in progress: pending invitations on an empty Home).
 
 **Fixed by the owner:** invitations first. **Everything else below is a recommendation.**
+
+**Owner decisions (2026-12-16) on section 11:** every recommendation accepted, except decision 5, which is changed to **all organizations** (the badge counts unread in every organization the person belongs to; the panel lists them all, each row labelled with its organization). Decision 8: one API replica is accepted for now, but the owner **will run multiple replicas** (epic IMM-3447, `docs/design/multiple-replicas.md`; IMM-3449 moves the listing broker to Postgres `LISTEN/NOTIFY`). Decision 9: the ADR is approved (`docs/adr/0007-notifications.md`).
 
 ## 1. What exists today
 
@@ -105,6 +107,8 @@ All under `/api/v1/me/notifications`, permission **`Authenticated`** (no new Cas
 | `POST /me/notifications/{id}/dismiss` | 200; idempotent; 404 as above |
 | `POST /me/notifications/read-all?organization=<id>` | `{updated: n}`; marks the caller's open unread rows read |
 
+**As decided (owner decision 5, 2026-12-16):** the routes take no `organization` parameter. They span every organization the caller belongs to, and each row names its own organization. The count's `by_organization` is a breakdown for display, not a filter.
+
 There is no create route: producers are server code inside the write that causes them.
 
 **Join and Dismiss of an invitation are not new routes.** The panel calls `POST .../participants/join` and `.../dismiss` (`docs/participants.md`); the SQL there resolves the notification.
@@ -113,7 +117,7 @@ There is no create route: producers are server code inside the write that causes
 
 - **A user sees only their own rows.** Every query is `WHERE user_id = <the session's subject>`; no path or body names a user. `TestOnlyMeAndUsersCarryAnEmail` stays true: no email in any answer.
 - **Readability at read time.** As `ListSessionInvitations`, the list joins the readable set (all projects, the readable organization ids or the readable project ids). A row for a project the person has left the team of is **hidden, not deleted**, and returns if access returns. The row also never carries more than the routes it points at already show.
-- **Organizations.** A row has `organization_id`. The list and the count take `?organization=`; the UI sends the selected organization, the rule the invitations badge already follows (IMM-2599). The count answer also gives the other organizations' unread so the panel can say "2 in other organizations" and switch. The `Huddle-Organization` header rule (`docs/organizations.md`) is not needed: the routes are the caller's own.
+- **Organizations.** A row has `organization_id`. The list and the count take `?organization=`; the UI sends the selected organization, the rule the invitations badge already follows (IMM-2599). **Owner decision 5 (2026-12-16): all organizations.** The badge and the count are the unread total across every organization the person belongs to, and the panel lists all of them, each row labelled with its own organization. There is no "N in other organizations" line and no per-organization filter. The `Huddle-Organization` header rule (`docs/organizations.md`) is not needed: the routes are the caller's own.
 - **Producers check what the producing route checked.** An invitation row is written only where the participant row is, after `isProjectMember` passed; a mention row after the mention checks in `POST .../messages`. A notification never widens who may be told about a session.
 - **Audit.** Participant changes keep their audit rows (`kind` `participant`). Reading, dismissing and expiring a notification are the person's own display state and are not audited.
 
@@ -125,6 +129,8 @@ Reuse the listing stream; no new stream.
 - A new `SessionsController`-style `NotificationsController` (`ui/src/lib/notificationsController.svelte.ts`) builds its reads on `createLivePoller` with the same `listingFeed`, so it reads `GET /me/notifications/count` on each signal (cheap) and the full list only while the panel is open. It also reads once on first load and after every reconnect, which `createLivePoller` already does. A hidden tab uses the `whileHidden` poller at the slow cadence so the tab title can include the count.
 - The toast stays the arrival cue; new unread rows that arrive while the panel is closed pulse the badge once (no sound, `prefers-reduced-motion` respected).
 - **Limit:** the broker is in memory and serves one API replica (`listingbroker.go`). Notifications inherit that: with two replicas a person is woken only by changes the same replica makes. The platform already runs one replica for brokers; moving to two needs the shared signal that comment describes (Postgres `LISTEN/NOTIFY`, as `db/rbac_sync.go` does for policy). Out of scope here.
+
+**Owner decision 8 (2026-12-16): one replica accepted for now, and the owner will run multiple replicas.** Until then the limit above holds. The move is epic IMM-3447 (`docs/design/multiple-replicas.md`), and IMM-3449 moves the listing broker's wake-ups to Postgres `LISTEN/NOTIFY`. Notifications need nothing extra from it: they ride the same listing stream as every other list.
 
 ## 9. Alternatives considered
 
@@ -161,8 +167,10 @@ Sized for one Sonnet or Haiku agent each. Order: 1, then 2 to 4 (2 and 3 indepen
 2. **Stored rows or derived?** Recommend **stored rows** (section 5). Derived is cheaper for invitations alone but has no home for later kinds, no history and no read state.
 3. **Is a mention of an already joined person in v1?** Recommend **yes**, one row per session until read (a second mention while the first is unread updates it, not adds one). It is the only recorded-and-not-sent thing in `docs/participants.md`.
 4. **Keep the accordion's Invitations group, the toast and the tab title?** Recommend **keep all three in v1**, de-duplicated against the panel by session id. Revisit once the bell is in use; removing the accordion group is a small follow-up.
-5. **Does the badge count all organizations or the selected one?** Recommend **the selected organization**, as the invitations badge does today (IMM-2599), with "N in other organizations" in the panel so nothing is hidden.
+5. **Does the badge count all organizations or the selected one?** Recommended the selected organization. **Owner decision (2026-12-16): all organizations.** The badge counts unread in every organization the person belongs to; the panel lists all of them, each row labelled with its organization. No "N in other organizations" line is needed.
 6. **Email digest and browser push?** Recommend **defer both**. The invitation emails already exist; a digest needs per-kind preferences first, and push needs VAPID keys, a subscription table and egress. File them after v1 is used.
 7. **Retention numbers.** Recommend 30 days after dismissed or resolved, 90 days after read, 180 days hard cap, 200 rows per user (section 5).
-8. **One API replica.** Recommend **accept it** for now: notifications wake like every other list, and the move to a shared signal is its own issue when a second replica is wanted.
-9. **ADR?** Recommend **an ADR (0007) only if the owner approves the stored, per-user, listing-stream model**; otherwise this design is enough.
+8. **One API replica.** Recommended: accept it for now. **Owner decision (2026-12-16): accepted for now, and the owner will run multiple replicas**: epic IMM-3447, with IMM-3449 moving the listing broker to Postgres `LISTEN/NOTIFY`.
+9. **ADR?** Recommended an ADR (0007) only if the owner approves the stored, per-user, listing-stream model. **Owner decision (2026-12-16): approved.** See `docs/adr/0007-notifications.md`.
+
+**Summary of the owner's answers (2026-12-16):** 1, 2, 3, 4, 6 and 7 accepted as recommended; 5 changed to all organizations; 8 accepted with the multiple-replicas note above; 9 approved.
