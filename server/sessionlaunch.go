@@ -274,7 +274,7 @@ func (r *sessionRun) launchInLine(base context.Context, launcher LabLauncher) (L
 			r.slotWait.Store(nil)
 			continue
 		}
-		if r.c.projectDeleting(r.projectID) {
+		if r.c.projectDeleting(r.ctx, r.projectID) {
 			// The project is being deleted (IMM-2446): its storage is going,
 			// so the pod is not launched. The slot goes to the next in line.
 			slot.release()

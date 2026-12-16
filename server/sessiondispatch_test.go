@@ -105,6 +105,11 @@ type dispatchRig struct {
 	// before the launcher returns: the child is live and the dispatch has
 	// not yet released its place.
 	holdAfter chan struct{}
+	// rows are the children the rig has admitted, as the sessions table's
+	// rows are in production: the caps count them (capsRefusal) from the
+	// admission, before the child registers, as the database does.
+	capMu sync.Mutex
+	rows  []*rigRow
 
 	// behavior is how a child's session answers its prompt; children are the
 	// runs launched.
@@ -114,6 +119,81 @@ type dispatchRig struct {
 	noReport bool
 	// provider is the provider children run on (the zero one: no limit).
 	provider sqlc.Provider
+}
+
+// rigRow is one admitted child: live from its admission until its run has
+// finished, or for good if its launch failed.
+type rigRow struct {
+	parent, project string
+	run             *sessionRun
+	failed          bool
+}
+
+// live reports whether the row counts against the caps. capMu held.
+func (w *rigRow) live() bool {
+	if w.failed {
+		return false
+	}
+	if w.run == nil {
+		return true
+	}
+	select {
+	case <-w.run.finished:
+		return false
+	default:
+		return true
+	}
+}
+
+// admit checks the caps for one more child of parent against the rig's rows
+// and takes its place, as clusterState.AdmitChild does against the sessions
+// table.
+func (rig *dispatchRig) admit(parent *sessionRun) (*rigRow, error) {
+	rig.capMu.Lock()
+	defer rig.capMu.Unlock()
+	fan, proj := rig.countLocked(parent.projectID, parent.idStr)
+	if ref := dispatchCapRefusal(rig.runner.dispatchLimits, int(parent.depth), fan, proj); ref != nil {
+		return nil, ref
+	}
+	w := &rigRow{parent: parent.idStr, project: parent.projectID}
+	rig.rows = append(rig.rows, w)
+	return w, nil
+}
+
+// rigCluster is the rig runner's clusterState: the process one, with the
+// early cap check counting the rig's rows.
+type rigCluster struct {
+	processClusterState
+	rig *dispatchRig
+}
+
+func (c *rigCluster) CheckChildCaps(_ context.Context, project, parent string, lim dispatchLimits) error {
+	c.rig.capMu.Lock()
+	defer c.rig.capMu.Unlock()
+	fan, proj := c.rig.countLocked(project, parent)
+	if ref := dispatchCapRefusal(lim, 0, fan, proj); ref != nil {
+		return ref
+	}
+	return nil
+}
+
+func (rig *dispatchRig) countLocked(project, parent string) (fan, proj int) {
+	for _, w := range rig.rows {
+		if !w.live() || w.project != project {
+			continue
+		}
+		proj++
+		if w.parent == parent {
+			fan++
+		}
+	}
+	return fan, proj
+}
+
+func (rig *dispatchRig) rowFailed(w *rigRow) {
+	rig.capMu.Lock()
+	w.failed = true
+	rig.capMu.Unlock()
 }
 
 func newDispatchRig(t *testing.T) *dispatchRig {
@@ -130,6 +210,7 @@ func newDispatchRig(t *testing.T) *dispatchRig {
 		}
 	}
 	rig.runner.launchChild = rig.launch
+	rig.runner.cluster = &rigCluster{rig: rig}
 	// The rig's harness is a new one: it says dispatch_background_default
 	// (IMM-3103). A test of an old harness clears it before the parent starts.
 	rig.launcher.caps = &harnessv1.Capabilities{DispatchBackgroundDefault: true}
@@ -139,46 +220,63 @@ func newDispatchRig(t *testing.T) *dispatchRig {
 // launch is the rig's childLauncher: it starts a child of parent in the
 // parent's project, as dispatchChild does (the parent link, a depth one
 // below the parent's, a single-reply run), scripted by behavior.
-func (rig *dispatchRig) launch(_ context.Context, parent *sessionRun, req *harnessv1.DispatchRequested) (*sessionRun, error) {
-	rig.mu.Lock()
-	rig.reqs = append(rig.reqs, req)
-	fail, gate, behavior, holdAfter := rig.launchErr, rig.gate, rig.behavior, rig.holdAfter
-	rig.mu.Unlock()
-	if gate != nil {
-		<-gate
-	}
-	if fail != nil {
-		return nil, fail
-	}
-	id, err := newUUID()
+func (rig *dispatchRig) launch(_ context.Context, parent *sessionRun, req *harnessv1.DispatchRequested) (*childAdmission, error) {
+	w, err := rig.admit(parent)
 	if err != nil {
 		return nil, err
 	}
-	var project pgtype.UUID
-	if err := project.Scan(parent.projectID); err != nil {
-		return nil, err
-	}
-	rig.scriptFor(uuidString(id), rig.withRemovedReport(behavior))
-	p := labPlan{
-		cfg:      LabConfig{Harness: LabHarnessClaude, Model: "claude-test"},
-		provider: rig.provider,
-		env:      map[string]string{"ANTHROPIC_API_KEY": convSecret, "HUDDLE_MODEL": "claude-test"},
-		secret:   []byte(convSecret),
-		harness:  LabHarness{Image: "registry.invalid/harness:1", Command: []string{"node", "main.js"}},
-	}
-	row := sqlc.Session{ID: id, ProjectID: project, Status: SessionRunning, Generation: 1, SingleReply: true,
-		ParentSessionID: parent.id, Depth: parent.depth + 1,
-		ParentToolCallID: pgtype.Text{String: req.GetToolCallId(), Valid: req.GetToolCallId() != ""}}
-	c, err := rig.runner.startSession(row, p, req.GetPrompt(), nil)
-	if err == nil {
+	rig.mu.Lock()
+	rig.reqs = append(rig.reqs, req)
+	rig.mu.Unlock()
+	return &childAdmission{abort: func() { rig.rowFailed(w) }, start: func() (*sessionRun, error) {
 		rig.mu.Lock()
-		rig.children = append(rig.children, c)
+		fail, gate, behavior, holdAfter := rig.launchErr, rig.gate, rig.behavior, rig.holdAfter
 		rig.mu.Unlock()
-		if holdAfter != nil {
-			<-holdAfter
+		if gate != nil {
+			<-gate
 		}
-	}
-	return c, err
+		if fail != nil {
+			rig.rowFailed(w)
+			return nil, fail
+		}
+		id, err := newUUID()
+		if err != nil {
+			rig.rowFailed(w)
+			return nil, err
+		}
+		var project pgtype.UUID
+		if err := project.Scan(parent.projectID); err != nil {
+			rig.rowFailed(w)
+			return nil, err
+		}
+		rig.scriptFor(uuidString(id), rig.withRemovedReport(behavior))
+		p := labPlan{
+			cfg:      LabConfig{Harness: LabHarnessClaude, Model: "claude-test"},
+			provider: rig.provider,
+			env:      map[string]string{"ANTHROPIC_API_KEY": convSecret, "HUDDLE_MODEL": "claude-test"},
+			secret:   []byte(convSecret),
+			harness:  LabHarness{Image: "registry.invalid/harness:1", Command: []string{"node", "main.js"}},
+		}
+		row := sqlc.Session{ID: id, ProjectID: project, Status: SessionRunning, Generation: 1, SingleReply: true,
+			ParentSessionID: parent.id, Depth: parent.depth + 1,
+			ParentToolCallID: pgtype.Text{String: req.GetToolCallId(), Valid: req.GetToolCallId() != ""}}
+		c, err := rig.runner.startSession(row, p, req.GetPrompt(), nil)
+		if err != nil {
+			rig.rowFailed(w)
+		}
+		if err == nil {
+			rig.capMu.Lock()
+			w.run = c
+			rig.capMu.Unlock()
+			rig.mu.Lock()
+			rig.children = append(rig.children, c)
+			rig.mu.Unlock()
+			if holdAfter != nil {
+				<-holdAfter
+			}
+		}
+		return c, err
+	}}, nil
 }
 
 // withRemovedReport makes a scripted child report, after its behaviour, that
@@ -474,9 +572,9 @@ func TestDispatchFanOutCap(t *testing.T) {
 // TestDispatchFanOutIsExactUnderRace: eight requests that reach the check at
 // once, each held in its launch until all have passed it, launch exactly
 // five children: the places taken but not yet registered count.
-// Kills: dropping the reservation count (c.reserved.byParent) lets all eight
-// through, since none is registered while the launches are held (assertion
-// on the launch count).
+// Kills: counting only registered children (not the admitted rows) lets all
+// eight through, since none is registered while the launches are held
+// (assertion on the launch count).
 func TestDispatchFanOutIsExactUnderRace(t *testing.T) {
 	t.Parallel()
 	rig := newDispatchRig(t)
@@ -489,16 +587,10 @@ func TestDispatchFanOutIsExactUnderRace(t *testing.T) {
 	for i := 1; i <= 8; i++ {
 		sendDispatch(ps, fmt.Sprintf("d%d", i), "work")
 	}
-	// The three that lost the race are answered while the five are held.
-	waitUntil(t, "three refusals, or a sixth launch", func() bool {
-		n := 0
-		for i := 1; i <= 8; i++ {
-			if ps.dispatchResult(fmt.Sprintf("d%d", i)) != nil {
-				n++
-			}
-		}
-		return n == 3 || rig.requestCount() > 5
-	})
+	// Five are admitted and held in their launch. The three that lost the race
+	// are refused once the five dispatches are over (a refused dispatch waits
+	// with the run's others for the one shared slot grant).
+	waitUntil(t, "five admitted, or a sixth", func() bool { return rig.requestCount() >= 5 })
 	if n := rig.requestCount(); n > 5 {
 		t.Fatalf("%d launches for eight racing requests, want 5: the places taken but not yet registered were not counted", n)
 	}
@@ -758,9 +850,8 @@ func TestDispatchProjectCapIsExactUnderRace(t *testing.T) {
 // whose launch has not returned counts once, not as a live run and again as
 // its reservation. With the cap at 5, four such children leave room for a
 // fifth.
-// Kills: removing the take of the reservation as the child registers
-// (takeReservationLocked) counts each child twice, so the fifth request is
-// refused (assertion on the launch count).
+// Kills: counting a registered child and its admitted row both counts each
+// child twice, so the fifth request is refused (assertion on the launch count).
 func TestDispatchRegisteredChildIsCountedOnce(t *testing.T) {
 	t.Parallel()
 	rig := newDispatchRig(t)
@@ -880,10 +971,10 @@ func TestDispatchRefusedFromAnUnattendedSession(t *testing.T) {
 	if n := len(rig.launcher.all()); n != 1 {
 		t.Errorf("%d harnesses launched, want only the parent's", n)
 	}
-	rig.runner.mu.Lock()
-	defer rig.runner.mu.Unlock()
-	if n := rig.runner.reserved.byProject[parent.projectID]; n != 0 {
-		t.Errorf("%d places reserved after the refusal, want 0", n)
+	rig.capMu.Lock()
+	defer rig.capMu.Unlock()
+	if n := len(rig.rows); n != 0 {
+		t.Errorf("%d children admitted after the refusal, want 0", n)
 	}
 }
 
@@ -907,12 +998,12 @@ func TestDispatchWaitEndsWhenTheParentIsSuperseded(t *testing.T) {
 	}
 }
 
-// TestDispatchFailedYieldReleasesItsReservation: a request whose slot yield
+// TestDispatchFailedYieldLaunchesNothing: a request whose slot yield
 // fails (the run has ended) gives its reserved place back, so the project's
 // and the parent's counts return to 0.
 // Kills: removing the release() after a failed yieldSlot leaves the place
 // reserved for good (assertion on the counts).
-func TestDispatchFailedYieldReleasesItsReservation(t *testing.T) {
+func TestDispatchFailedYieldLaunchesNothing(t *testing.T) {
 	t.Parallel()
 	rig := newDispatchRig(t)
 	parent, _ := rig.parentRun(t)
@@ -928,39 +1019,8 @@ func TestDispatchFailedYieldReleasesItsReservation(t *testing.T) {
 	if !strings.Contains(res.GetError(), "ended before the sub-agent could start") {
 		t.Fatalf("result = %+v, want the yield's failure", res)
 	}
-	rig.runner.mu.Lock()
-	defer rig.runner.mu.Unlock()
-	if n, m := rig.runner.reserved.byProject[parent.projectID], rig.runner.reserved.byParent[parent.idStr]; n != 0 || m != 0 {
-		t.Errorf("reserved after a failed yield: project %d, parent %d, want 0 and 0", n, m)
-	}
-	if n := len(rig.runner.reserved.pending[parent.idStr]); n != 0 {
-		t.Errorf("%d reservations pending, want 0", n)
-	}
-}
-
-// TestDispatchChildTakesItsOwnReservation: two requests of one parent are
-// reserved; the child of the second (by its tool call) registers first and
-// takes the second's place, not the oldest's.
-// Kills: taking the oldest regardless of the tool call releases "a" (assertion).
-func TestDispatchChildTakesItsOwnReservation(t *testing.T) {
-	t.Parallel()
-	rig := newDispatchRig(t)
-	parent, _ := rig.parentRun(t)
-	if _, err := rig.runner.reserveChild(parent, "a"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := rig.runner.reserveChild(parent, "b"); err != nil {
-		t.Fatal(err)
-	}
-	rig.runner.mu.Lock()
-	defer rig.runner.mu.Unlock()
-	rig.runner.takeReservationLocked(parent.idStr, "b")
-	q := rig.runner.reserved.pending[parent.idStr]
-	if len(q) != 1 || q[0].toolCall != "a" {
-		t.Fatalf("pending after b registered = %+v, want only a", q)
-	}
-	if n := rig.runner.reserved.byParent[parent.idStr]; n != 1 {
-		t.Errorf("reserved = %d, want 1", n)
+	if n := rig.requestCount(); n != 0 {
+		t.Errorf("%d children launched after a failed yield, want 0", n)
 	}
 }
 

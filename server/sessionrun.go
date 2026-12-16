@@ -189,18 +189,14 @@ type sessionRunner struct {
 	// subscriptions marks a subscription signed out when its login fails
 	// during a run (IMM-2958); nil records nothing.
 	subscriptions SubscriptionLauncher
-	// deleting counts, per project, the deletes under way (IMM-2446): while
-	// one is, launchSession refuses a launch in the project and a run
-	// still waiting to launch ends instead of launching. Guarded by mu.
-	deleting map[string]int
-	// deleted are the last maxDeletedProjects projects whose delete finished,
-	// oldest first in deletedOrder: a project id is a uuid and is never
-	// reused, so a launch whose plan was built before the delete and
-	// registers after it must still be refused (IMM-2446). A launch can only
-	// trail its delete by seconds, so a bounded window is enough, and it
-	// costs no database read under mu. Guarded by mu.
-	deleted      map[string]struct{}
-	deletedOrder []string
+	// cluster is the state the API replicas share (IMM-3462): the project
+	// delete mark and the sub-agent caps live in the database, so a launch on
+	// any replica sees a delete or a child on another.
+	cluster clusterState
+	// deletingLocal counts, per project, the deletes under way on this
+	// replica (IMM-2446), so the mark in the database ends with the last of
+	// them. Guarded by mu.
+	deletingLocal map[string]int
 	// rulesMu orders reads and sends of a project's permission rules
 	// (permissionrules.go).
 	rulesMu sync.Mutex
@@ -281,8 +277,8 @@ type sessionRunner struct {
 	// launchChild starts the child session of a harness's dispatch
 	// request (IMM-2653, sessiondispatch.go); the API sets it. Nil: a
 	// dispatch request is answered with an error. dispatchLimits are the
-	// caps (zero fields are the defaults) and reserved the children being
-	// created, both read under mu.
+	// caps (zero fields are the defaults), checked against the database when
+	// the child's row is created (clusterState.AdmitChild).
 	launchChild childLauncher
 	// afterBackgroundCheck is a test hook: it runs in startBackground after
 	// the late cancel check, before the child is marked as watched. Nil outside tests.
@@ -311,7 +307,6 @@ type sessionRunner struct {
 	// name; nil when none is wired.
 	builtins       *builtinMCPRegistry
 	dispatchLimits dispatchLimits
-	reserved       dispatchReservations
 
 	mu       sync.Mutex
 	swept    bool
@@ -460,6 +455,7 @@ func newSessionRunner(store sessionStore, log *zap.Logger) *sessionRunner {
 		noHello:      map[string]int{},
 		broker:       newEventBroker(),
 		listing:      newListingBroker(),
+		cluster:      &processClusterState{},
 	}
 }
 
@@ -1467,15 +1463,17 @@ func (c *sessionRunner) launchSession(row sqlc.Session, p labPlan, first string,
 			}
 		}
 	}
-	c.mu.Lock()
-	if c.projectDeletingLocked(project) {
-		// Checked in the step that registers the run, so StopProject's mark
-		// and its one pass cannot miss a launch: it either sees the run in
-		// c.active or this check sees the mark.
-		c.mu.Unlock()
+	// A project being deleted, on any replica (IMM-2446, IMM-3462): refused
+	// before the run is registered. The read cannot hold mu; the one after
+	// the registration below closes the gap.
+	if gone, err := c.cluster.ProjectDeleting(base, project); err != nil {
+		cancel()
+		return nil, LabPrompt{}, fmt.Errorf("read the project's delete mark: %w", err)
+	} else if gone {
 		cancel()
 		return nil, LabPrompt{}, errProjectDeleting
 	}
+	c.mu.Lock()
 	if _, ok := c.active[id]; ok {
 		c.mu.Unlock()
 		cancel()
@@ -1492,13 +1490,25 @@ func (c *sessionRunner) launchSession(row sqlc.Session, p labPlan, first string,
 			return nil, LabPrompt{}, errParentEnded
 		}
 	}
-	if r.parentID != "" && resume == nil {
-		// The reservation the dispatch made for this child ends as it
-		// registers, so it is counted once (IMM-2653).
-		c.takeReservationLocked(r.parentID, row.ParentToolCallID.String)
-	}
 	c.active[id] = r
 	c.mu.Unlock()
+	// The project's delete mark is read after the run is registered, and
+	// StopProject sets it before it reads the registered runs, so one of the
+	// two sees the other even across replicas (IMM-2446, IMM-3462): a run
+	// that registered under a delete ends here.
+	if gone, err := c.cluster.ProjectDeleting(base, project); err != nil || gone {
+		c.mu.Lock()
+		delete(c.active, id)
+		c.mu.Unlock()
+		// The run never starts, so nothing else ends it: StopProject may
+		// have taken it from active and waits on finished.
+		r.cancel()
+		close(r.finished)
+		if err != nil {
+			return nil, LabPrompt{}, fmt.Errorf("read the project's delete mark: %w", err)
+		}
+		return nil, LabPrompt{}, errProjectDeleting
+	}
 	// What the launch could not apply of the project's egress (IMM-2464),
 	// first, so it reads before the message it affects.
 	for _, n := range p.egressNotices {

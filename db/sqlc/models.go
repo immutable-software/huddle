@@ -390,6 +390,7 @@ type Project struct {
 	DefaultModel           pgtype.Text
 	OrganizationID         pgtype.UUID
 	ProviderOrganizationID pgtype.UUID
+	DeletingAt             pgtype.Timestamptz
 }
 
 type ProjectAuditEvent struct {

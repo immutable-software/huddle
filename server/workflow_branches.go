@@ -491,7 +491,7 @@ func (w *runWalk) priorOf(b *runBranch, exec sqlc.WorkflowRunStep) []sqlc.Workfl
 // walk drives the run: it begins ready branches, settles splits and collects
 // the prompt steps in flight until the root branch ends or fails.
 func (w *runWalk) walk(ctx context.Context) error {
-	// replica-unsafe: IMM-3463 the walk and gate wakes are per process, so two replicas can drive one run
+	// replica-safe: only the replica holding the run's lease walks it (ClaimWorkflowRun); an answer or a freed slot on another replica is found by this poll
 	poll := time.NewTicker(w.e.gatePollEvery())
 	defer poll.Stop()
 	for {
@@ -556,7 +556,9 @@ func (w *runWalk) progress(ctx context.Context) (bool, error) {
 			progressed = progressed || ok
 		case brReady:
 			held := false
-			if needsSession(b.step.Kind) {
+			// With the database counting (e.slots) the step's row is the slot
+			// and begin takes it; the memory count serves stores without one.
+			if needsSession(b.step.Kind) && w.e.slots == nil {
 				if !w.e.tree.acquire(w.treeRoot(), w.sessionCap()) {
 					// Every session slot of the run tree is taken: the branch waits its turn.
 					w.starved = true
@@ -565,6 +567,12 @@ func (w *runWalk) progress(ctx context.Context) (bool, error) {
 				held = true
 			}
 			err := w.begin(ctx, b)
+			if errors.Is(err, errTreeFull) {
+				// Every session slot of the run tree is taken (another replica's
+				// steps count): the branch waits its turn, and the poll retries.
+				w.starved = true
+				continue
+			}
 			if held && (err != nil || b.state != brRunning) {
 				// The step did not start a session (it failed first): give the slot back.
 				w.e.tree.release(w.treeRoot())
@@ -620,7 +628,7 @@ func (w *runWalk) begin(ctx context.Context, b *runBranch) error {
 		w.failBranch(b, fmt.Sprintf("the person who started the run no longer holds %s in the project, so step %q was not started", missing, step.Name))
 		return nil
 	}
-	exec, err := e.beginExecution(ctx, w.run.ID, w.count, step, b.path)
+	exec, err := e.beginExecution(ctx, w.run.ID, w.count, step, b.path, w.treeRoot(), w.sessionCap())
 	if err != nil {
 		return err
 	}
@@ -640,7 +648,9 @@ func (w *runWalk) resume(b *runBranch) error {
 		return w.resumeForEach(w.wctx, b)
 	}
 	// The session it holds counts against the tree's cap, whatever the cap says.
-	w.e.tree.force(w.treeRoot())
+	if w.e.slots == nil {
+		w.e.tree.force(w.treeRoot())
+	}
 	w.spawn(b, *b.exec)
 	return nil
 }
@@ -660,7 +670,14 @@ func (w *runWalk) spawn(b *runBranch, exec sqlc.WorkflowRunStep) {
 		defer w.wg.Done()
 		defer cancel(nil)
 		// The slot taken for this step goes back when it ends, whoever reads the result.
-		defer e.tree.release(w.treeRoot())
+		defer func() {
+			if e.slots == nil {
+				e.tree.release(w.treeRoot())
+			} else {
+				// The finished row freed the slot; wake the walks here.
+				e.tree.wake()
+			}
+		}()
 		x := exec
 		answer, err := e.runStep(ctx, w.run, w.snap, w.inputs, step, &x, prior, sc)
 		if errors.Is(context.Cause(ctx), errBranchCancelled) {

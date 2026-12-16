@@ -27,15 +27,16 @@ func markerPassed(t *testing.T, s *fakeLabSession, id string) {
 	}
 }
 
-// reservationsClear asserts the parent holds no reservation and no live child.
+// reservationsClear asserts the parent has no child admitted whose launch
+// has not ended: none pending in the rig's rows.
 func (rig *dispatchRig) reservationsClear(t *testing.T, parent *sessionRun) {
 	t.Helper()
-	rig.runner.mu.Lock()
-	byParent, byProject := rig.runner.reserved.byParent[parent.idStr], rig.runner.reserved.byProject[parent.projectID]
-	pending := len(rig.runner.reserved.pending[parent.idStr])
-	rig.runner.mu.Unlock()
-	if byParent != 0 || byProject != 0 || pending != 0 {
-		t.Errorf("reservations: byParent %d byProject %d pending %d, want all 0", byParent, byProject, pending)
+	rig.capMu.Lock()
+	defer rig.capMu.Unlock()
+	for _, w := range rig.rows {
+		if w.parent == parent.idStr && !w.failed && w.run == nil {
+			t.Errorf("a child of the parent is admitted and its launch has not ended")
+		}
 	}
 }
 
