@@ -2,6 +2,9 @@ package huddle
 
 import (
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -48,9 +51,12 @@ func TestWoodpeckerPipeline(t *testing.T) {
 		"sh scripts/ci-go-shard.sh ./db 2 2 -timeout 20m -parallel 8",
 		"sh scripts/ci-go-shard.sh ./server 1 2 -timeout 20m -parallel 4",
 		"sh scripts/ci-go-shard.sh ./server 2 2 -timeout 20m -parallel 4",
+		"sh scripts/ci-go-shard.sh . 1 3 -timeout 20m",
+		"sh scripts/ci-go-shard.sh . 2 3 -timeout 20m",
+		"sh scripts/ci-go-shard.sh . 3 3 -timeout 20m",
 		"name: test-race",
 		"go test -race -count=1 -timeout 300s -run 'TestEnforcerConcurrentUse|TestUnbindPeersAtOnce' ./db",
-		"go test -timeout 20m $(go list ./... | grep -v -e '/db$' -e '/server$')",
+		"go test -timeout 20m $(go list ./... | grep -v -e '/db$' -e '/server$' -e '^github.com/andrewmyhre/huddle$')",
 		"go test -race -count=1 -timeout 300s -run 'TestEnforcerConcurrentUse|TestUnbindPeersAtOnce' ./db",
 		"from_secret: HUDDLE_TEST_DATABASE_URL",
 		"from_secret: HUDDLE_TEST_REDIS_ADDR",
@@ -264,6 +270,9 @@ func TestSharedCICache(t *testing.T) {
 		{"test-db-2", "GOCACHE", "/ci-cache/go-build"},
 		{"test-server-1", "GOCACHE", "/ci-cache/go-build"},
 		{"test-server-2", "GOCACHE", "/ci-cache/go-build"},
+		{"test-root-1", "GOCACHE", "/ci-cache/go-build"},
+		{"test-root-2", "GOCACHE", "/ci-cache/go-build"},
+		{"test-root-3", "GOCACHE", "/ci-cache/go-build"},
 		{"test", "GOCACHE", "/ci-cache/go-build"},
 		{"test-race", "GOCACHE", "/ci-cache/go-build"},
 		{"lint", "GOCACHE", "/ci-cache/go-build"},
@@ -282,7 +291,7 @@ func TestSharedCICache(t *testing.T) {
 	}
 	// IMM-2543: the Go steps share one module cache on the volume instead of
 	// downloading every module from Athens in every step.
-	for _, name := range []string{"test-db-1", "test-db-2", "test-server-1", "test-server-2", "test", "test-race", "lint", "sqlc-drift"} {
+	for _, name := range []string{"test-db-1", "test-db-2", "test-server-1", "test-server-2", "test-root-1", "test-root-2", "test-root-3", "test", "test-race", "lint", "sqlc-drift"} {
 		if got := pipelineStepNamed(t, name).Environment["GOMODCACHE"]; got != "/ci-cache/go-mod" {
 			t.Errorf("step %s GOMODCACHE = %v, want /ci-cache/go-mod", name, got)
 		}
@@ -718,7 +727,7 @@ func TestEveryStepSetsResources(t *testing.T) {
 	// holding the local-path workspace volume, so their requests together
 	// must fit a small node with room to spare.
 	total := 0
-	for _, name := range []string{"test-db-1", "test-db-2", "test-server-1", "test-server-2", "test", "test-race", "lint", "ui-test-1", "ui-test-2", "ui-check", "harness-claude"} {
+	for _, name := range []string{"test-db-1", "test-db-2", "test-server-1", "test-server-2", "test-root-1", "test-root-2", "test-root-3", "test", "test-race", "lint", "ui-test-1", "ui-test-2", "ui-check", "harness-claude"} {
 		total += milliCPU(t, pipelineStepNamed(t, name).Backend.Kubernetes.Resources.Requests["cpu"])
 	}
 	if total > 2500 {
@@ -776,7 +785,7 @@ func TestBuildStepsDoNotWaitForTests(t *testing.T) {
 // checks ran in sequence there.
 func TestCheckStepsRunInParallel(t *testing.T) {
 	t.Parallel()
-	for _, name := range []string{"warm-go", "test", "lint", "ui-test-1", "ui-test-2", "ui-check", "harness-claude"} {
+	for _, name := range []string{"warm-go", "test", "test-root-1", "test-root-2", "test-root-3", "lint", "ui-test-1", "ui-test-2", "ui-check", "harness-claude"} {
 		s := pipelineStepNamed(t, name)
 		if !s.HasDependsOn || len(s.DependsOn) != 0 {
 			t.Errorf("step %s depends_on = %v (key present %v), want an explicit []", name, s.DependsOn, s.HasDependsOn)
@@ -1307,8 +1316,12 @@ func TestGoTestStepsSplitThePackages(t *testing.T) {
 			}
 		}
 	}
-	rest := "go test -timeout 20m $(go list ./... | grep -v -e '/db$' -e '/server$')"
+	rest := "go test -timeout 20m $(go list ./... | grep -v -e '/db$' -e '/server$' -e '^github.com/andrewmyhre/huddle$')"
 	pkgCommand("test", rest)
+	// IMM-3474: the root package runs as three shards, same group as test.
+	for i := 1; i <= 3; i++ {
+		pkgCommand(fmt.Sprintf("test-root-%d", i), fmt.Sprintf("sh scripts/ci-go-shard.sh . %d 3 -timeout 20m", i))
+	}
 	pkgCommand("test-race", "go test -race -count=1 -timeout 300s -run 'TestEnforcerConcurrentUse|TestUnbindPeersAtOnce' ./db")
 	// The exclusions in the rest command are exactly the two packages the
 	// other steps run.
@@ -1322,7 +1335,7 @@ func TestGoTestStepsSplitThePackages(t *testing.T) {
 	// every package of the module exactly once between them (IMM-2544).
 	all := goListPackages(t)
 	ran := map[string]int{}
-	for _, pkg := range packagesRunBy(t, []string{"test-db-1", "test-db-2", "test-server-1", "test-server-2", "test"}, all) {
+	for _, pkg := range packagesRunBy(t, []string{"test-db-1", "test-db-2", "test-server-1", "test-server-2", "test-root-1", "test-root-2", "test-root-3", "test"}, all) {
 		ran[pkg]++
 	}
 	for _, pkg := range all {
@@ -1334,7 +1347,7 @@ func TestGoTestStepsSplitThePackages(t *testing.T) {
 		t.Errorf("the steps run %d distinct packages, go list ./... has %d", len(ran), len(all))
 	}
 	// Every step needs the test services, so each checks the secrets first.
-	for _, name := range []string{"test-db-1", "test-db-2", "test-server-1", "test-server-2", "test", "test-race"} {
+	for _, name := range []string{"test-db-1", "test-db-2", "test-server-1", "test-server-2", "test-root-1", "test-root-2", "test-root-3", "test", "test-race"} {
 		if !slices.ContainsFunc(pipelineStepNamed(t, name).Commands, func(c string) bool {
 			return strings.Contains(c, "HUDDLE_TEST_DATABASE_URL HUDDLE_TEST_REDIS_ADDR HUDDLE_TEST_REDIS_PASSWORD")
 		}) {
@@ -1453,11 +1466,14 @@ func packagesRunBy(t *testing.T, steps []string, all []string) []string {
 	// count they claim (IMM-2543: `sh scripts/ci-go-shard.sh ./db 1 2 ...`).
 	shards := map[string]map[int]bool{}
 	of := map[string]int{}
-	shardForm := regexp.MustCompile(`^sh scripts/ci-go-shard\.sh (\./\S+) (\d+) (\d+)( |$)`)
+	shardForm := regexp.MustCompile(`^sh scripts/ci-go-shard\.sh (\.|\./\S+) (\d+) (\d+)( |$)`)
 	for _, step := range steps {
 		for _, c := range pipelineStepNamed(t, step).Commands {
 			if m := shardForm.FindStringSubmatch(c); m != nil {
 				pkg := module + strings.TrimPrefix(m[1], "./")
+				if m[1] == "." {
+					pkg = strings.TrimSuffix(module, "/")
+				}
 				i, _ := strconv.Atoi(m[2])
 				n, _ := strconv.Atoi(m[3])
 				if shards[pkg] == nil {
@@ -1783,6 +1799,9 @@ var ciCheckStepGroups = map[string]string{
 	"test-server-1":  "server",
 	"test-server-2":  "server",
 	"test":           "test",
+	"test-root-1":    "test",
+	"test-root-2":    "test",
+	"test-root-3":    "test",
 	"lint":           "lint",
 	"sqlc-drift":     "lint",
 	"ui-test-1":      "ui",
@@ -1937,5 +1956,80 @@ func TestCIUnchangedScript(t *testing.T) {
 				t.Errorf("succeed early = %v, want %v\n%s", early, c.wantSucceedEarly, out)
 			}
 		})
+	}
+}
+
+// TestRootTestsEachRunInOneShard pins IMM-3474: the root package's tests run
+// as test-root-1..3 (scripts/ci-go-shard.sh), and every top-level Test,
+// Example and Fuzz function declared in the root package's _test.go files is
+// named by exactly one shard, so a new test cannot be skipped by the split.
+// It reads the names from the source (go/parser) rather than `go test -list`,
+// which would compile the whole test binary inside a test, and runs the real
+// script on that list.
+func TestRootTestsEachRunInOneShard(t *testing.T) {
+	t.Parallel()
+	script, err := filepath.Abs("scripts/ci-go-shard.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const shards = 3
+	// The pipeline must run every shard of the root package.
+	for i := 1; i <= shards; i++ {
+		want := fmt.Sprintf("sh scripts/ci-go-shard.sh . %d %d -timeout 20m", i, shards)
+		if !slices.Contains(pipelineStepNamed(t, fmt.Sprintf("test-root-%d", i)).Commands, want) {
+			t.Errorf("step test-root-%d does not run %q", i, want)
+		}
+	}
+	files, err := filepath.Glob("*_test.go")
+	if err != nil || len(files) == 0 {
+		t.Fatalf("no root test files (%v)", err)
+	}
+	var names []string
+	fset := token.NewFileSet()
+	for _, f := range files {
+		af, err := parser.ParseFile(fset, f, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, d := range af.Decls {
+			fn, ok := d.(*ast.FuncDecl)
+			if !ok || fn.Recv != nil || fn.Name.Name == "TestMain" {
+				continue
+			}
+			if n := fn.Name.Name; strings.HasPrefix(n, "Test") || strings.HasPrefix(n, "Example") || strings.HasPrefix(n, "Fuzz") {
+				names = append(names, n)
+			}
+		}
+	}
+	if len(names) < 100 {
+		t.Fatalf("found %d root tests, want the whole package", len(names))
+	}
+	list := filepath.Join(t.TempDir(), "list")
+	if err := os.WriteFile(list, []byte(strings.Join(names, "\n")+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ran := map[string]int{}
+	for i := 1; i <= shards; i++ {
+		cmd := exec.Command("sh", script, ".", strconv.Itoa(i), strconv.Itoa(shards))
+		cmd.Env = append(os.Environ(), "CI_GO_SHARD_LIST_FILE="+list, "CI_GO_SHARD_PRINT=1")
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatalf("shard %d: %v", i, err)
+		}
+		got := strings.Fields(string(out))
+		if len(got) == 0 {
+			t.Errorf("shard %d holds no tests", i)
+		}
+		for _, n := range got {
+			ran[n]++
+		}
+	}
+	for _, n := range names {
+		if ran[n] != 1 {
+			t.Errorf("root test %s is in %d shards, want exactly 1", n, ran[n])
+		}
+	}
+	if len(ran) != len(names) {
+		t.Errorf("the shards name %d tests, the package declares %d", len(ran), len(names))
 	}
 }
