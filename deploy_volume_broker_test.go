@@ -59,7 +59,7 @@ func volumeBrokerPod(t *testing.T, readOnly bool, node string) *corev1.Pod {
 
 func TestVolumeBrokerObjectsAreRenderedOnlyWithTheFlag(t *testing.T) {
 	t.Parallel()
-	off := helmWith(t, "huddle-platform", "filesBroker.perVolumePods=false")
+	off := helmWith(t, "huddle-platform", "filesBroker.perVolumePods=false,sessionShell.enabled=false")
 	for _, s := range []string{"volume-broker", "not-a-volume-broker"} {
 		if strings.Contains(off, s) {
 			t.Errorf("platform chart with the flag off renders %q", s)
@@ -68,7 +68,7 @@ func TestVolumeBrokerObjectsAreRenderedOnlyWithTheFlag(t *testing.T) {
 	if !strings.Contains(off, `pods: "21"`) {
 		t.Error("quota with the flag off must be unchanged")
 	}
-	on := helmWith(t, "huddle-platform", "filesBroker.perVolumePods=true")
+	on := helmWith(t, "huddle-platform", "filesBroker.perVolumePods=true,sessionShell.enabled=false")
 	for _, s := range []string{"name: huddle-go-api-volume-broker-pods", "not-a-volume-broker", `pods: "25"`, "requests.cpu: 5250m", "requests.memory: 61760Mi"} {
 		if !strings.Contains(on, s) {
 			t.Errorf("platform chart with the flag on lacks %q", s)
@@ -241,7 +241,7 @@ func TestVolumeBrokerPodsNeedASingleAPIReplica(t *testing.T) {
 	if out, err := run("filesBroker.perVolumePods=true", "api.replicas=1", "filesBroker.maxVolumePods=7"); err != nil || !strings.Contains(out, `HUDDLE_FILES_VOLUME_POD_MAX, value: "7"`) {
 		t.Errorf("one replica with the flag on: %v, max not rendered", err)
 	}
-	if out, err := run("filesBroker.perVolumePods=false", "api.replicas=2"); err != nil {
+	if out, err := run("filesBroker.perVolumePods=false", "sessionShell.enabled=false", "api.replicas=2"); err != nil {
 		t.Errorf("two replicas with the flag off refused: %v %s", err, out)
 	}
 }
@@ -289,7 +289,9 @@ func TestPerVolumeBrokersAreOnInProdAndOffInDev(t *testing.T) {
 		}
 	}
 	// The quota: 21 pods without the flag, 25 with it (maxVolumePods 4).
-	for env, pods := range map[string]string{"dev": "21", "prod": "25"} {
+	// Prod has the volume brokers, dev the session shells (IMM-3410).
+	// Dev's own quota also holds the 4 session shell pods (IMM-3410): 25.
+	for env, pods := range map[string]string{"dev": "25", "prod": "25"} {
 		if !strings.Contains(mustChartManifest(t, env+"/agents-namespace.yaml"), "pods: \""+pods+"\"") {
 			t.Errorf("%s agents quota is not %s pods", env, pods)
 		}

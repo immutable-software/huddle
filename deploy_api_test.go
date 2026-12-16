@@ -145,6 +145,10 @@ func checkAPIEnvNamesAreConfigKeys(t *testing.T, d deployEnv) {
 	// The platform gate's minimum version (IMM-3120, charts/huddle only) is read
 	// straight from the environment by cmd/huddle-go/platformgate.go, not by viper.
 	keys["HUDDLE_PLATFORM_MIN_VERSION"] = true
+	// The session shell's cap and image (IMM-3396, cmd/huddle-go/shellpods.go)
+	// are read straight from the environment too.
+	keys["HUDDLE_SHELL_MAX"] = true
+	keys["HUDDLE_SHELL_IMAGE"] = true
 	seen := map[string]bool{}
 	for _, e := range readAPI(t, d).Env {
 		if seen[e.Name] {

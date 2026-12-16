@@ -483,3 +483,128 @@ func TestShellEnsureFailures(t *testing.T) {
 }
 
 var _ = hr.Spec{}
+
+// TestStartPrefersTheShellsNode: with a shell of the session on node-a, the
+// agent pod carries a preferred (never required) hostname term for it, and
+// one without a shell or for another session does not (IMM-3425).
+func TestStartPrefersTheShellsNode(t *testing.T) {
+	d, cs, _ := newDriver(t)
+	r := rigOn(t, d, cs, nil)
+	d.SetShellPlacer(r.m)
+	ctx := context.Background()
+	if _, err := r.m.Ensure(ctx, shReq("u1")); err != nil {
+		t.Fatal(err)
+	}
+	sh, _ := cs.CoreV1().Pods(ns).Get(ctx, ShellName(shSession, "u1"), metav1.GetOptions{})
+	sh.Spec.NodeName = "node-a"
+	cs.CoreV1().Pods(ns).Update(ctx, sh, metav1.UpdateOptions{})
+
+	s := spec()
+	s.SessionID = shSession
+	h, err := d.Start(ctx, "aaaa1111", s, dial())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Stop(ctx)
+	p, err := cs.CoreV1().Pods(ns).Get(ctx, ObjectName("aaaa1111"), metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	na := p.Spec.Affinity.NodeAffinity
+	if na.RequiredDuringSchedulingIgnoredDuringExecution != nil {
+		t.Error("the agent's node affinity must not be required")
+	}
+	var got []string
+	for _, pt := range na.PreferredDuringSchedulingIgnoredDuringExecution {
+		for _, e := range pt.Preference.MatchExpressions {
+			if e.Key == HostnameLabel && e.Operator == corev1.NodeSelectorOpIn {
+				got = append(got, e.Values...)
+			}
+		}
+	}
+	if len(got) != 1 || got[0] != "node-a" {
+		t.Errorf("preferred hostnames = %v, want [node-a]", got)
+	}
+
+	// Another session: no term.
+	s2 := spec()
+	s2.SessionID = shSession2
+	h2, err := d.Start(ctx, "bbbb2222", s2, dial())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h2.Stop(ctx)
+	p2, _ := cs.CoreV1().Pods(ns).Get(ctx, ObjectName("bbbb2222"), metav1.GetOptions{})
+	if a := p2.Spec.Affinity; a != nil && a.NodeAffinity != nil {
+		t.Errorf("another session's pod has node affinity: %+v", a.NodeAffinity)
+	}
+}
+
+// TestStartClosesShellsOnOtherNodes: once the agent pod has a node, the
+// session's shells on other nodes are closed and those beside it stay.
+func TestStartClosesShellsOnOtherNodes(t *testing.T) {
+	d, cs, _ := newDriver(t)
+	r := rigOn(t, d, cs, nil)
+	d.SetShellPlacer(r.m)
+	ctx := context.Background()
+	for u, node := range map[string]string{"u1": "node-a", "u2": "node-b"} {
+		if _, err := r.m.Ensure(ctx, shReq(u)); err != nil {
+			t.Fatal(err)
+		}
+		p, _ := cs.CoreV1().Pods(ns).Get(ctx, ShellName(shSession, u), metav1.GetOptions{})
+		p.Spec.NodeName = node
+		cs.CoreV1().Pods(ns).Update(ctx, p, metav1.UpdateOptions{})
+	}
+	// The scheduler puts the agent on node-a the moment it is created.
+	cs.PrependReactor("create", "pods", func(a k8stesting.Action) (bool, runtime.Object, error) {
+		p := a.(k8stesting.CreateAction).GetObject().(*corev1.Pod)
+		if p.Labels[SessionLabel] == shSession && p.Labels[ShellLabel] == "" {
+			p.Spec.NodeName = "node-a"
+		}
+		return false, nil, nil
+	})
+	s := spec()
+	s.SessionID = shSession
+	h, err := d.Start(ctx, "cccc3333", s, dial())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Stop(ctx)
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		sh, _ := cs.CoreV1().Pods(ns).Get(ctx, ShellName(shSession, "u2"), metav1.GetOptions{})
+		if sh == nil || sh.Name == "" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the shell on node-b was not closed; pods: %v", podNames(t, cs))
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if _, err := cs.CoreV1().Pods(ns).Get(ctx, ShellName(shSession, "u1"), metav1.GetOptions{}); err != nil {
+		t.Errorf("the shell beside the agent was closed: %v", err)
+	}
+}
+
+func TestShellNode(t *testing.T) {
+	r := newShellRig(t, nil)
+	ctx := context.Background()
+	if n := r.m.ShellNode(ctx, shSession); n != "" {
+		t.Errorf("no shell: node %q", n)
+	}
+	if _, err := r.m.Ensure(ctx, shReq("u1")); err != nil {
+		t.Fatal(err)
+	}
+	if n := r.m.ShellNode(ctx, shSession); n != "" {
+		t.Errorf("unplaced shell: node %q", n)
+	}
+	p, _ := r.cs.CoreV1().Pods(ns).Get(ctx, ShellName(shSession, "u1"), metav1.GetOptions{})
+	p.Spec.NodeName = "node-z"
+	r.cs.CoreV1().Pods(ns).Update(ctx, p, metav1.UpdateOptions{})
+	if n := r.m.ShellNode(ctx, shSession); n != "node-z" {
+		t.Errorf("node = %q", n)
+	}
+	if n := r.m.ShellNode(ctx, shSession2); n != "" {
+		t.Errorf("other session: node %q", n)
+	}
+}

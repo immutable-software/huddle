@@ -390,18 +390,51 @@
 
 	// The sentinel above the stream (IMM-2585): reaching it loads the previous stretch, and the reader keeps their
 	// place. A stretch that does not fill the screen leaves the sentinel in view, so it is observed again after each.
+	const HOLD_ANCHOR_MS = 600;
 	let sentinel: HTMLElement | undefined = $state();
 	async function loadOlderKeepingPlace() {
 		const id = s.id;
 		stalled = false;
 		paging = true;
+		let held = false;
 		try {
-			await keepingPlace(id);
+			held = await keepingPlace(id);
 		} finally {
-			paging = false;
+			// While the anchor is being held (holdAnchor) the sentinel is not observed: it is released with the hold.
+			if (!held) paging = false;
 		}
 	}
-	async function keepingPlace(id: string) {
+	let stopHold: (() => void) | null = null;
+	/**
+	 * After a stretch is put in, entries above the reader can still change height (markdown, images, folds settling),
+	 * which moves the reader off the message they were on and back to the top, where the sentinel would load the next
+	 * stretch at once (IMM-3431). For a moment the anchor is put back to where it was, until the reader acts.
+	 */
+	function holdAnchor(anchor: Element, box: HTMLElement, wantTop: number): boolean {
+		stopHold?.();
+		const watched = streamBox;
+		if (!watched || typeof ResizeObserver === 'undefined') return false;
+		const ro = new ResizeObserver(() => {
+			if (!anchor.isConnected) return;
+			const drift = anchor.getBoundingClientRect().top - wantTop;
+			if (Math.abs(drift) >= 1) scrollContainerTo(box, box.scrollTop + drift);
+		});
+		ro.observe(watched);
+		const events = ['wheel', 'touchstart', 'keydown', 'pointerdown'] as const;
+		const timer = setTimeout(stop, HOLD_ANCHOR_MS);
+		function stop() {
+			clearTimeout(timer);
+			ro.disconnect();
+			for (const e of events) window.removeEventListener(e, stop);
+			if (stopHold === stop) stopHold = null;
+			paging = false;
+		}
+		for (const e of events) window.addEventListener(e, stop, { passive: true });
+		stopHold = stop;
+		return true;
+	}
+	$effect(() => () => stopHold?.());
+	async function keepingPlace(id: string): Promise<boolean> {
 		const box = scrollContainerOf(streamBox ?? null);
 		// The first entry on screen is the anchor: how far it moved is the growth above the reader, which a
 		// measure of the whole height cannot tell from an arrival below them.
@@ -409,6 +442,7 @@
 		const place = () => (anchor && anchor.isConnected ? anchor.getBoundingClientRect().top + box.scrollTop : null);
 		const heightBefore = box.scrollHeight;
 		const anchorBefore = place();
+		const viewTopBefore = anchor && anchor.isConnected ? anchor.getBoundingClientRect().top : null;
 		const shownBefore = shown.length;
 		// A stretch can hold nothing the thread displays (state changes, usage, turn markers; the reader's filters):
 		// reading on until a row appears, the history ends or a failure stops it keeps the thread from opening empty
@@ -417,13 +451,14 @@
 			await ctrl.loadOlder();
 			await tick();
 			// Another session was opened meanwhile: it starts at its own bottom, and this load is not its.
-			if (s.id !== id) return;
+			if (s.id !== id) return false;
 			if (shown.length > shownBefore || s.olderError !== null || !s.hasOlder || pages >= HISTORY_AUTO_PAGES) break;
 		}
 		const anchorAfter = place();
 		const grown = anchorBefore !== null && anchorAfter !== null ? anchorAfter - anchorBefore : box.scrollHeight - heightBefore;
 		if (grown > 0) scrollContainerTo(box, box.scrollTop + grown);
 		if (shown.length <= shownBefore && s.olderError === null && s.hasOlder) stalled = true;
+		return grown > 0 && anchor !== null && viewTopBefore !== null && holdAnchor(anchor, box, viewTopBefore);
 	}
 	$effect(() => {
 		const el = sentinel;

@@ -448,7 +448,8 @@ func anyStrings(v any) []string {
 	return out
 }
 
-// TestCIWorkflowSet pins the GitHub workflows: pr.yml (the read-only PR
+// TestCIWorkflowSet pins the GitHub workflows: cache-warm.yml (the Go cache
+// warm from main, TestCacheWarmWorkflow), pr.yml (the read-only PR
 // checks, TestPRWorkflowSecurity) and ci-mirror.yml (the mirror,
 // TestCIMirrorWorkflowSecurity). A new workflow needs its own security test,
 // and none may use pull_request_target.
@@ -460,7 +461,7 @@ func TestCIWorkflowSet(t *testing.T) {
 		got = append(got, m...)
 	}
 	slices.Sort(got)
-	if want := []string{ciMirrorWorkflowPath, prWorkflowPath}; !slices.Equal(got, want) {
+	if want := []string{cacheWarmWorkflowPath, ciMirrorWorkflowPath, prWorkflowPath}; !slices.Equal(got, want) {
 		t.Errorf("workflows = %v, want %v", got, want)
 	}
 	for _, f := range got {

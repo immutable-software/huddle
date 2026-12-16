@@ -157,11 +157,18 @@ func renderEnvObjects(env string) (chartObjs, error) {
 	var extra []string
 	valuesEnv := env
 	if env == "devvol" {
-		valuesEnv, extra = "dev", []string{"--set", "filesBroker.perVolumePods=true"}
+		// Prod keeps the session shell off (IMM-3410), so the shape prod mirrors
+		// has it off too.
+		valuesEnv, extra = "dev", []string{"--set", "filesBroker.perVolumePods=true", "--set", "sessionShell.enabled=false"}
 	}
-	// "devshell" is dev rendered with the session shell on (IMM-3406), the
-	// shape the shell tests and the inventory read; no environment turns it
-	// on yet.
+	// "devshelloff" is dev rendered with the session shell off, the base the
+	// shell inventory compares dev (which has it on, IMM-3410) against.
+	if env == "devshelloff" {
+		valuesEnv, extra = "dev", []string{"--set", "sessionShell.enabled=false"}
+	}
+	// "devshell" is dev rendered with the session shell on (IMM-3406). Dev
+	// turns the flag on itself since IMM-3410, so this is dev; the name stays
+	// for the tests that read it.
 	if env == "devshell" {
 		valuesEnv, extra = "dev", []string{"--set", "sessionShell.enabled=true"}
 	}
@@ -232,6 +239,7 @@ var chartFiles = map[string][]chartItem{
 	"redis.yaml":          {{"Deployment", "redis", "{ns}"}, {"Service", "redis", "{ns}"}},
 	"ingress.yaml":        {{"Ingress", "huddle-go", "{ns}"}},
 	"ingress-upload.yaml": {{"Ingress", "huddle-go-files-upload", "{ns}"}},
+	"ingress-shell.yaml":  {{"Ingress", "huddle-go-shell", "{ns}"}},
 }
 
 // chartEnvFiles holds the files only one environment has. The deployer guard
@@ -240,6 +248,8 @@ var chartFiles = map[string][]chartItem{
 var chartEnvFiles = map[string]map[string][]chartItem{
 	// IMM-3141: only prod lists an observer; dev renders nothing for this file.
 	// IMM-3349: the same accounts read the app's pods and logs.
+	// IMM-3410: only dev turns the session shell on, so only dev has its policy.
+	"dev": {"session-shell.yaml": sessionShellItems},
 	"prod": {
 		"files-volume-brokers.yaml": volumeBrokerItems,
 		"agents-observer-rbac.yaml": {{"Role", "huddle-agents-observer", "{agents}"}, {"RoleBinding", "huddle-agents-observer", "{agents}"}},
@@ -272,8 +282,7 @@ var volumeBrokerItems = []chartItem{
 // flag also changes objects every render holds (the harness-pods and
 // harness-netpols policies, the apiserver CiliumNetworkPolicy, the agents
 // quota and the API's env), which deploy_session_shell_test.go pins. Off in
-// both environments, so no environment has this file; "devshell" is dev
-// rendered with the flag.
+// prod, so only dev has this file (chartEnvFiles).
 var sessionShellItems = []chartItem{
 	{"ValidatingAdmissionPolicy", "{p}api-session-shell-pods", ""}, {"ValidatingAdmissionPolicyBinding", "{p}api-session-shell-pods", ""},
 }

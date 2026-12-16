@@ -845,6 +845,9 @@ func (w *wiring) buildStores(d *deps, cd app.Deps, cfg settings.Config, box *sec
 		shellSrc = d.sessionAPI
 	}
 	d.shellPods = newShellPods(cfg, d.runtime, shellPlannerFor(shellSrc), log)
+	if kd, ok := d.runtime.(*kube.Driver); ok && d.shellPods != nil {
+		kd.SetShellPlacer(d.shellPods)
+	}
 	if kd, ok := d.runtime.(*kube.Driver); ok && d.volumePods != nil {
 		kd.SetClaimReleaser(d.volumePods)
 	}

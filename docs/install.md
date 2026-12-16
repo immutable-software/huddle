@@ -515,7 +515,7 @@ The admin's class list (`GET /api/v1/admin/integrations/volumes/storage-classes`
 | `sessionShell.enabled` | `false` | IMM-3406: the API may start session shell pods (`docs/design/session-shell.md`; the pod manager is IMM-3405). Sets `HUDDLE_SHELL_MAX` on the api. Needs the platform chart's `sessionShell.enabled` first, and `api.replicas: 1` (the chart refuses to render otherwise). |
 | `sessionShell.maxShells` | `4` | IMM-3406: the most live shell pods (`HUDDLE_SHELL_MAX`). Equal to the platform chart's `sessionShell.maxShells`, which sizes the quota. |
 | `sessionShell.image.repository` | `huddle-go-shell` | IMM-3405: the shell server image (`<registry>/<repository>@<digest>`), the init container of every shell pod (`HUDDLE_SHELL_IMAGE`). |
-| `sessionShell.image.digest` | `""` | IMM-3405: its digest (`sha256:...`). Empty renders no `HUDDLE_SHELL_IMAGE` and the API leaves shells off (logged); `publish-charts` does not bake it in yet. |
+| `sessionShell.image.digest` | `sha256:set-by-pipeline` | IMM-3425: its digest (`sha256:...`). `publish-charts` bakes in the one `build-shell` pushed; unpackaged it is the placeholder and the API leaves shells off (logged). |
 | `filesBroker.image.repository` | `huddle-go-files` | Broker image path under `registry`. |
 | `filesBroker.image.digest` | `sha256:set-by-pipeline` | Broker image digest. |
 | `filesBroker.logLevel` | `info` | Broker log level. |
@@ -555,3 +555,4 @@ The admin's class list (`GET /api/v1/admin/integrations/volumes/storage-classes`
 | `ingress.upload.enabled` | `true` | Render the second Ingress with larger limits for file upload and zip download paths. |
 | `ingress.upload.maxBodySize` | `26m` | Body size limit on those paths. |
 | `ingress.upload.timeoutSeconds` | `450` | Read and send timeout on those paths. |
+| `ingress.shell.timeoutSeconds` | `3600` | IMM-3410: read and send timeout on the session shell WebSocket path (`/api/v1/projects/{id}/sessions/{id}/shell`), the one path of the `huddle-go-shell` Ingress, which also turns request and response buffering off. The API pings every 25 s, which resets it. |

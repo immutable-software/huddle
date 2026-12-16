@@ -286,6 +286,9 @@ type Driver struct {
 	// releaser frees claims from per-volume broker pods before a launch
 	// mounts them (IMM-3320); nil when those pods are off.
 	releaser atomic.Pointer[ClaimReleaser]
+	// shells places an agent next to the session's shell pods (IMM-3425);
+	// nil when session shells are off.
+	shells atomic.Pointer[ShellPlacer]
 }
 
 // ClaimReleaser stops the files broker pods that hold any of a project's
@@ -960,7 +963,13 @@ func (d *Driver) Start(ctx context.Context, launchID string, spec runtime.Spec, 
 		return nil, err
 	}
 	name := ObjectName(launchID)
-	pod, err := d.client.CoreV1().Pods(d.ns).Create(ctx, d.Pod(launchID, spec, dial), metav1.CreateOptions{})
+	podSpec := d.Pod(launchID, spec, dial)
+	if node := d.shellNode(ctx, spec); node != "" {
+		// A shell of this session already runs on node and holds its
+		// ReadWriteOnce repos claim: prefer it (IMM-3425).
+		preferNode(podSpec, node)
+	}
+	pod, err := d.client.CoreV1().Pods(d.ns).Create(ctx, podSpec, metav1.CreateOptions{})
 	if err != nil {
 		if ctx.Err() != nil {
 			// Cancelled mid-flight (a stop or a bound during the launch): the
@@ -989,6 +998,7 @@ func (d *Driver) Start(ctx context.Context, launchID string, spec runtime.Spec, 
 		// The API error names the Secret, never its data.
 		return nil, fmt.Errorf("kube: create secret %s: %w", name, err)
 	}
+	d.closeShellsWhenPlaced(name, spec)
 	return d.handle(ctx, launchID, name), nil
 }
 

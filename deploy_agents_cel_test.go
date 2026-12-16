@@ -1115,10 +1115,16 @@ func agentsQuotaFitsTheDriver(t *testing.T, dir string) {
 	if dir == "prod" {
 		vol = 4
 	}
+	// Dev runs the session shell (IMM-3410): maxShells pods more, each
+	// requesting 100m and 256Mi (the most the shell policy admits).
+	shells := int64(0)
+	if dir == "dev" {
+		shells = 4
+	}
 	pods := resource.MustParse(hard["pods"])
-	n := pods.Value() - 1 - vol
+	n := pods.Value() - 1 - vol - shells
 	if n != quotaHarnessPods {
-		t.Fatalf("pods = %v, want %d (%d harness pods, the broker and %d volume brokers)", hard["pods"], quotaHarnessPods+1+vol, quotaHarnessPods, vol)
+		t.Fatalf("pods = %v, want %d (%d harness pods, the broker, %d volume brokers and %d shells)", hard["pods"], quotaHarnessPods+1+vol+shells, quotaHarnessPods, vol, shells)
 	}
 	for _, key := range []string{"limits.cpu", "limits.memory"} {
 		if v, ok := hard[key]; ok {
@@ -1126,21 +1132,22 @@ func agentsQuotaFitsTheDriver(t *testing.T, dir string) {
 		}
 	}
 	broker := brokerContainer(t, dir).Resources
-	times := func(s string, extra resource.Quantity) resource.Quantity {
+	times := func(s string, extra, shell resource.Quantity) resource.Quantity {
 		q := resource.MustParse(s)
-		sum := resource.NewMilliQuantity(q.MilliValue()*n+extra.MilliValue()*(1+vol), q.Format)
+		sum := resource.NewMilliQuantity(q.MilliValue()*n+extra.MilliValue()*(1+vol)+shell.MilliValue()*shells, q.Format)
 		return *sum
 	}
 	for key, c := range map[string]struct {
 		per   string
 		extra resource.Quantity
+		shell resource.Quantity
 	}{
-		"requests.cpu": {kube.DefaultCPURequest, *broker.Requests.Cpu()},
+		"requests.cpu": {kube.DefaultCPURequest, *broker.Requests.Cpu(), resource.MustParse("100m")},
 		// 3Gi is what dev and prod configure (api.agentMemoryRequest, IMM-3205),
 		// not the driver's 512Mi default: the quota must hold 20 such pods.
-		"requests.memory": {quotaPodMemoryRequest, *broker.Requests.Memory()},
+		"requests.memory": {quotaPodMemoryRequest, *broker.Requests.Memory(), resource.MustParse("256Mi")},
 	} {
-		got, want := resource.MustParse(hard[key]), times(c.per, c.extra)
+		got, want := resource.MustParse(hard[key]), times(c.per, c.extra, c.shell)
 		if got.Cmp(want) != 0 {
 			t.Errorf("quota %s = %s, want %d x %s + %d brokers of %s = %s", key, hard[key], n, c.per, 1+vol, c.extra.String(), want.String())
 		}

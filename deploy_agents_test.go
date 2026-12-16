@@ -181,6 +181,12 @@ func checkAgentsPolicy(t *testing.T, e deployEnv) {
 			if len(mc) != 2 || !strings.Contains(mc[0].Expression, "'"+e.apiUser()+"'") || !strings.Contains(mc[1].Expression, "'volume-broker'") {
 				t.Errorf("%s matchConditions = %+v, want the API, then the volume-broker skip", pol.Metadata.Name, mc)
 			}
+		} else if e.name == "dev" && pol.Metadata.Name == e.policy+"harness-pods" {
+			// IMM-3410: dev runs session shells, so this policy skips the pods
+			// the session-shell policy judges.
+			if len(mc) != 2 || !strings.Contains(mc[0].Expression, "'"+e.apiUser()+"'") || !strings.Contains(mc[1].Expression, "'session-shell'") {
+				t.Errorf("%s matchConditions = %+v, want the API, then the session-shell skip", pol.Metadata.Name, mc)
+			}
 		} else if len(mc) != 1 || !strings.Contains(mc[0].Expression, "'"+e.apiUser()+"'") {
 			t.Errorf("%s matchConditions = %+v", pol.Metadata.Name, mc)
 		}
