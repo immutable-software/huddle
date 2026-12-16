@@ -111,7 +111,7 @@ var prodOnly = []string{"deployer-guard-policy.yaml", "agents-observer-rbac.yaml
 // deployer guard, and the digest record ConfigMap with the Roles that let
 // the dev deployer write it and the prod deployer read it. Prod reads the
 // record in huddle-go-dev; it keeps none of its own.
-var devOnly = []string{"dev-deployer-guard-policy.yaml", "image-digests.yaml", "session-shell.yaml"}
+var devOnly = []string{"dev-deployer-guard-policy.yaml", "image-digests.yaml", "session-shell.yaml", "api-pdb.yaml"}
 
 // prodFileValueOverrides are whole-value differences that hold in one file
 // only, so a dev value elsewhere is not touched. Empty since IMM-3114 took
