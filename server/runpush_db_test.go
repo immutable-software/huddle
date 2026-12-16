@@ -38,14 +38,13 @@ func (s *lockedRuleSink) SetPermissionRules(_ context.Context, rules []*harnessv
 	return nil
 }
 
-func (s *lockedRuleSink) lastIs(want ...string) bool {
+// lastHas reports whether the latest push held rule. The effective list also
+// holds the install rules a migration seeds (000072), so it is never empty:
+// the tests look for one rule, not for an empty list.
+func (s *lockedRuleSink) lastHas(rule string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if len(s.got) == 0 {
-		return false
-	}
-	slices.Sort(want)
-	return slices.Equal(s.got[len(s.got)-1], want) || (len(want) == 0 && len(s.got[len(s.got)-1]) == 0)
+	return len(s.got) > 0 && slices.Contains(s.got[len(s.got)-1], rule)
 }
 
 func (s *lockedRuleSink) pushes() int {
@@ -101,6 +100,7 @@ func TestRunPushReachesRunsOfAnotherReplica(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	madeRule := ruleText("Bash", "make")
 	mk := func() (*SessionAPI, *db.Listener) {
 		l := db.NewListener(pool, db.ListenerOptions{Coalesce: 20 * time.Millisecond})
 		return NewSessionAPI(pool, nil, zap.NewNop()).WithRunPushFanout(l), l
@@ -127,7 +127,7 @@ func TestRunPushReachesRunsOfAnotherReplica(t *testing.T) {
 	t.Cleanup(func() { cancel(); wg.Wait() })
 
 	// The first resync gives B's run the current rules.
-	runPushEventually(t, "the resync never gave the run its rules", func() bool { return b.sink.pushes() > 0 && !b.sink.lastIs() })
+	runPushEventually(t, "the resync never gave the run its rules", func() bool { return b.sink.lastHas(madeRule) })
 	base := b.sink.pushes()
 
 	// A revoke through A: the rule is deleted, then A is told.
@@ -135,7 +135,7 @@ func TestRunPushReachesRunsOfAnotherReplica(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.api.ProjectRulesChanged(ctx, project, true)
-	runPushEventually(t, "B's run never got the revocation", func() bool { return b.sink.pushes() > base && b.sink.lastIs() })
+	runPushEventually(t, "B's run never got the revocation", func() bool { return b.sink.pushes() > base && !b.sink.lastHas(madeRule) })
 
 	// No rule content in the payload.
 	seenMu.Lock()
@@ -165,6 +165,7 @@ func TestRunPushResyncRepushesLocalRuns(t *testing.T) {
 		l := db.NewListener(pool, db.ListenerOptions{Coalesce: 20 * time.Millisecond})
 		return NewSessionAPI(pool, nil, zap.NewNop()).WithRunPushFanout(l), l
 	}
+	editRule := ruleText("Edit", "")
 	b := newReplica(t, nil, true, uuidString(project), mk)
 	// A rule written with no notification at all.
 	if _, err := q.AddProjectPermissionRule(ctx, sqlc.AddProjectPermissionRuleParams{ID: newTestUUID(t), ProjectID: project, ToolName: "Edit", RuleContent: "", CreatedBy: testSub}); err != nil {
@@ -174,5 +175,5 @@ func TestRunPushResyncRepushesLocalRuns(t *testing.T) {
 	done := make(chan struct{})
 	go func() { defer close(done); _ = b.l.Run(lctx, nil) }()
 	t.Cleanup(func() { cancel(); <-done })
-	runPushEventually(t, "the resync never re-pushed to the local run", func() bool { return b.sink.pushes() > 0 && !b.sink.lastIs() })
+	runPushEventually(t, "the resync never re-pushed to the local run", func() bool { return b.sink.lastHas(editRule) })
 }
