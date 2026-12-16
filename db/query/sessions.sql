@@ -205,6 +205,7 @@ SET status = CASE WHEN c.single_reply AND (c.parent_session_id IS NOT NULL OR NO
                                 '{end_reason}', '"rollout"') END,
     generation = c.generation + 1,
     updated_at = now()
+WHERE c.status IN ('running', 'queued')
   AND (c.owner_boot_id IS NULL OR NOT EXISTS (
         SELECT 1 FROM api_replicas r
         WHERE r.boot_id = c.owner_boot_id AND r.heartbeat_at > now() - interval '30 seconds'));
