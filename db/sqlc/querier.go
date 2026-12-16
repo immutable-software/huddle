@@ -309,6 +309,8 @@ type Querier interface {
 	// A lease that ran out on a row already at its attempt cap: the worker that
 	// held it died on the last try, so the row is given up rather than retried.
 	DeadLetterExpiredIntegrationOutbox(ctx context.Context, arg DeadLetterExpiredIntegrationOutboxParams) (int64, error)
+	// Rule 3: created more than created_retention_seconds ago, whatever else.
+	DeleteAgedNotifications(ctx context.Context, arg DeleteAgedNotificationsParams) ([]string, error)
 	// SavePolicy replaces the whole policy inside one transaction.
 	DeleteAllCasbinRules(ctx context.Context) error
 	// Exact match: rules are NULL-padded, and IS NOT DISTINCT FROM treats NULL =
@@ -322,6 +324,14 @@ type Querier interface {
 	// (without them pgx fails with SQLSTATE 42P08).
 	DeleteCasbinRulesFiltered(ctx context.Context, arg DeleteCasbinRulesFilteredParams) error
 	DeleteClaudeSubscription(ctx context.Context, arg DeleteClaudeSubscriptionParams) (int64, error)
+	// Retention (IMM-3440, docs/design/notifications.md section 5). The hourly
+	// sweep runs each rule in batches: every statement deletes at most row_limit
+	// rows and returns the user of each one, so the sweep wakes the owners. A rule
+	// whose retention is 0 is not run. Each statement is one DELETE by id, so
+	// several replicas may run the sweep at once: a row another one deleted first
+	// simply is not matched.
+	// Rule 1: dismissed or resolved more than closed_retention_seconds ago.
+	DeleteClosedNotifications(ctx context.Context, arg DeleteClosedNotificationsParams) ([]string, error)
 	// Drops states that expired before the cutoff, used or not.
 	DeleteExpiredIntegrationInstallStates(ctx context.Context, cutoff pgtype.Timestamptz) (int64, error)
 	DeleteExpiredIntegrationManifestStates(ctx context.Context, cutoff pgtype.Timestamptz) (int64, error)
@@ -393,6 +403,11 @@ type Querier interface {
 	DeleteOrganizationGitHubInstallations(ctx context.Context, organizationID pgtype.UUID) error
 	DeleteOrganizationInstructions(ctx context.Context, organizationID pgtype.UUID) (int64, error)
 	DeleteOrganizationIntegration(ctx context.Context, arg DeleteOrganizationIntegrationParams) (int64, error)
+	// Rule 4: at most row_cap rows per person. Of a person's rows over the cap,
+	// the first to go are the read ones, oldest first; unread rows go only once
+	// no read row is left. Each batch re-counts, so the rows kept are always the
+	// row_cap rows the rule ranks last.
+	DeleteOverCapNotifications(ctx context.Context, arg DeleteOverCapNotificationsParams) ([]string, error)
 	// Its OAuth row goes with it (the foreign key cascades).
 	DeletePersonalMCPServer(ctx context.Context, arg DeletePersonalMCPServerParams) (int64, error)
 	// Its overrides go with it. No rows: no such profile in the realm.
@@ -475,6 +490,9 @@ type Querier interface {
 	// and the server's start for every session, so an unnamed attachment
 	// goes at the first of those after it is an hour old.
 	DeleteSpentSessionAttachments(ctx context.Context, sessionID pgtype.UUID) (int64, error)
+	// Rule 2: unresolved (a dismissed row counts when it was not resolved) and
+	// read more than read_retention_seconds ago.
+	DeleteUnresolvedReadNotifications(ctx context.Context, arg DeleteUnresolvedReadNotificationsParams) ([]string, error)
 	// Keyed by the owner as well as the id: another person's id deletes nothing.
 	DeleteUserIntegrationConnection(ctx context.Context, arg DeleteUserIntegrationConnectionParams) (int64, error)
 	DeleteWorkflow(ctx context.Context, arg DeleteWorkflowParams) (int64, error)

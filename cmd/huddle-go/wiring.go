@@ -608,6 +608,12 @@ func (w *wiring) buildStores(d *deps, cd app.Deps, cfg settings.Config, box *sec
 		}
 	}
 	d.integrationEvents = server.NewIntegrationEventsAPI(integrationKinds, q, nil, log)
+	// The notification retention rules (IMM-3440) wake the listing streams of
+	// the people whose rows they delete.
+	d.notificationRetention = server.NewNotificationRetention(q, d.sessionAPI.NotifyListingUsers, server.NotificationRetentionConfig{
+		Closed: cfg.NotificationClosedRetention, Read: cfg.NotificationReadRetention, Created: cfg.NotificationCreatedRetention,
+		RowCap: cfg.NotificationRowCap,
+	}, log)
 	// Every launch and resume mounts what the kinds that implement
 	// SessionMounter say the project has (IMM-3030); with no host, as the
 	// volumes kind reads only its own stored config.

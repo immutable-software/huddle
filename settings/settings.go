@@ -251,6 +251,18 @@ const (
 	// good. Top-level sessions are never deleted by it. Environment
 	// HUDDLE_SESSIONS_CHILD_RETENTION.
 	SessionsChildRetentionKey = "sessions_child_retention"
+	// NotificationClosedRetentionKey, NotificationReadRetentionKey and
+	// NotificationCreatedRetentionKey are the notification retention rules
+	// (IMM-3440, docs/design/notifications.md section 5): a row dismissed or
+	// resolved that long ago, an unresolved row read that long ago, and any row
+	// created that long ago is deleted by the hourly sweep. Each is a Go
+	// duration; 0 switches that rule off. NotificationRowCapKey is how many
+	// rows one person keeps (0 switches the cap off). Environment
+	// HUDDLE_NOTIFICATIONS_CLOSED_RETENTION and so on.
+	NotificationClosedRetentionKey  = "notifications_closed_retention"
+	NotificationReadRetentionKey    = "notifications_read_retention"
+	NotificationCreatedRetentionKey = "notifications_created_retention"
+	NotificationRowCapKey           = "notifications_row_cap"
 	// AttachmentOriginsKey lists the origins a message's attachments may
 	// be fetched from (IMM-2220): comma separated scheme://host[:port],
 	// https, or http for an in-cluster store. Empty refuses every
@@ -358,7 +370,7 @@ var AppKeys = []string{
 	FilesAccessModeKey, SessionsAccessModeKey, FilesSizeKey, SessionsSizeKey, RepoWorkspaceClassKey, RepoWorkspaceSizeKey, ClaudeAuthStorageClassKey, AgentsNamespaceKey, RuntimeDriverKey, KubeImageRepoKey, KubeImagePrefixKey, KubeImageRegistrySchemeKey, KubeTypeImagesKey, KubeHarnessCLIImageKey,
 	KubeHubNamespaceKey, KubeHubPodLabelsKey, KubeHubPortKey, KubeEgressProxyKey, KubeEnvKey, KubeMemoryRequestKey, KubePreferredNodesKey, HubListenAddrKey, HubAdvertiseAddrKey,
 	KubeProviderEgressKey, KubePrivateProviderEgressKey, KubeAPIServerEgressKey, KubeEgressFloorCIDRsKey, KubeStartDeadlineKey, KubeLaunchEgressKey,
-	KubeEgressDiscoveryKey, LabClaudeImageKey, LabClaudeCommandKey, PermissionTimeoutKey, SessionsChildRetentionKey, AttachmentOriginsKey,
+	KubeEgressDiscoveryKey, LabClaudeImageKey, LabClaudeCommandKey, PermissionTimeoutKey, SessionsChildRetentionKey, NotificationClosedRetentionKey, NotificationReadRetentionKey, NotificationCreatedRetentionKey, NotificationRowCapKey, AttachmentOriginsKey,
 	AttachmentPrivateCIDRsKey, ProviderPrivateCIDRsKey, OrgProviderPrivateCIDRsKey, FilesBrokerURLKey, FilesTokenKey, FilesVolumePodImageKey, FilesVolumePodMaxKey, EgressProxyURLKey, EgressProxyKeyKey,
 	MCPOAuthCallbackURLKey, PersonalOrgBackfillKey,
 	PublicURLKey, InviteEmailFromKey, SESRegionKey, SESAccessKeyIDKey, SESSecretAccessKeyKey,
@@ -395,6 +407,16 @@ const MaxPermissionTimeout = 2 * time.Hour
 // hour leaves time to open a finished sub-agent from its parent's stream, and
 // keeps a busy parent's agent list from filling with dead ones.
 const DefaultSessionsChildRetention = time.Hour
+
+// Defaults of the notification retention rules (IMM-3440): 30 days after a
+// row was dismissed or resolved, 90 days after an unresolved row was read,
+// 180 days after it was created, and at most 200 rows per person.
+const (
+	DefaultNotificationClosedRetention  = 30 * 24 * time.Hour
+	DefaultNotificationReadRetention    = 90 * 24 * time.Hour
+	DefaultNotificationCreatedRetention = 180 * 24 * time.Hour
+	DefaultNotificationRowCap           = 200
+)
 
 // DefaultHubListenAddr is HubListenAddrKey's default.
 const DefaultHubListenAddr = ":9090"
@@ -531,6 +553,12 @@ type Config struct {
 	// SessionsChildRetention is how long an ended sub-agent session is kept
 	// before the sweep deletes it (IMM-3115); 0 keeps them.
 	SessionsChildRetention time.Duration
+	// NotificationClosedRetention, NotificationReadRetention and
+	// NotificationCreatedRetention are the notification retention rules
+	// (IMM-3440); 0 switches one off. NotificationRowCap is the most rows one
+	// person keeps; 0 switches the cap off.
+	NotificationClosedRetention, NotificationReadRetention, NotificationCreatedRetention time.Duration
+	NotificationRowCap                                                                   int
 	// AttachmentOrigins and AttachmentPrivateCIDRs say where attachments may be
 	// fetched from (IMM-2220); server.NewAttachmentPolicy checks them.
 	AttachmentOrigins      string
@@ -581,13 +609,17 @@ func Default() Config {
 		RuntimeDriver:          RuntimeLocal,
 		Signup:                 SignupInviteOnly,
 
-		KubeImageRepo:           DefaultKubeImageRepo,
-		KubeImageRegistryScheme: "http",
-		HubListenAddr:           DefaultHubListenAddr,
-		KubeStartDeadline:       DefaultKubeStartDeadline,
-		PermissionTimeout:       DefaultPermissionTimeout,
-		SessionsReposRetention:  DefaultSessionsReposRetention,
-		SessionsChildRetention:  DefaultSessionsChildRetention,
+		KubeImageRepo:                DefaultKubeImageRepo,
+		KubeImageRegistryScheme:      "http",
+		HubListenAddr:                DefaultHubListenAddr,
+		KubeStartDeadline:            DefaultKubeStartDeadline,
+		PermissionTimeout:            DefaultPermissionTimeout,
+		SessionsReposRetention:       DefaultSessionsReposRetention,
+		SessionsChildRetention:       DefaultSessionsChildRetention,
+		NotificationClosedRetention:  DefaultNotificationClosedRetention,
+		NotificationReadRetention:    DefaultNotificationReadRetention,
+		NotificationCreatedRetention: DefaultNotificationCreatedRetention,
+		NotificationRowCap:           DefaultNotificationRowCap,
 	}
 }
 
@@ -646,6 +678,10 @@ func (st *Set) Declare(i *app.Installer) error {
 		{LabClaudeCommandKey, d.LabClaudeCommand, "argv (space separated) conversations run the Claude harness with under the local driver"},
 		{PermissionTimeoutKey, d.PermissionTimeout.String(), "how long a permission prompt or an agent question may go unanswered, as a Go duration"},
 		{SessionsChildRetentionKey, d.SessionsChildRetention.String(), "how long an ended (stopped or failed) sub-agent session is kept before it is deleted, as a Go duration; 0 keeps them"},
+		{NotificationClosedRetentionKey, d.NotificationClosedRetention.String(), "how long after a notification is dismissed or resolved it is deleted, as a Go duration; 0 keeps them for this rule"},
+		{NotificationReadRetentionKey, d.NotificationReadRetention.String(), "how long after an unresolved notification is read it is deleted, as a Go duration; 0 keeps them for this rule"},
+		{NotificationCreatedRetentionKey, d.NotificationCreatedRetention.String(), "how long after it was created a notification is deleted whatever its state, as a Go duration; 0 keeps them for this rule"},
+		{NotificationRowCapKey, strconv.Itoa(d.NotificationRowCap), "most notifications one person keeps (the read ones go first); 0 keeps any number"},
 		{AttachmentOriginsKey, d.AttachmentOrigins, "origins message attachments may be fetched from, comma separated"},
 		{AttachmentPrivateCIDRsKey, d.AttachmentPrivateCIDRs, "private networks an attachment fetch may connect into, comma separated CIDRs"},
 		{ProviderPrivateCIDRsKey, d.ProviderPrivateCIDRs, "DEPRECATED (IMM-3318), read once to seed the install-admin setting, then ignored: private networks an install provider's base URL may point into, comma separated CIDRs"},
@@ -783,6 +819,20 @@ func (st *Set) Load() (Config, error) {
 	if cfg.SessionsChildRetention, err = parseDuration(s, SessionsChildRetentionKey); err != nil {
 		return Config{}, err
 	}
+	if cfg.NotificationClosedRetention, err = parseDuration(s, NotificationClosedRetentionKey); err != nil {
+		return Config{}, err
+	}
+	if cfg.NotificationReadRetention, err = parseDuration(s, NotificationReadRetentionKey); err != nil {
+		return Config{}, err
+	}
+	if cfg.NotificationCreatedRetention, err = parseDuration(s, NotificationCreatedRetentionKey); err != nil {
+		return Config{}, err
+	}
+	if raw := strings.TrimSpace(s.String(NotificationRowCapKey)); raw != "" {
+		if cfg.NotificationRowCap, err = strconv.Atoi(raw); err != nil || cfg.NotificationRowCap < 0 {
+			return Config{}, fmt.Errorf("load config: %s %q is not a whole number", Env(NotificationRowCapKey), raw)
+		}
+	}
 	if raw := s.String(KubeHubPortKey); raw != "" {
 		if cfg.KubeHubPort, err = strconv.Atoi(raw); err != nil {
 			return Config{}, fmt.Errorf("load config: %s %q is not a number", Env(KubeHubPortKey), raw)
@@ -808,6 +858,14 @@ func (cfg *Config) validate() error {
 	}
 	if cfg.KubeStartDeadline <= 0 {
 		return fmt.Errorf("load config: %s %s is not positive", Env(KubeStartDeadlineKey), cfg.KubeStartDeadline)
+	}
+	for _, r := range []struct {
+		key string
+		d   time.Duration
+	}{{NotificationClosedRetentionKey, cfg.NotificationClosedRetention}, {NotificationReadRetentionKey, cfg.NotificationReadRetention}, {NotificationCreatedRetentionKey, cfg.NotificationCreatedRetention}} {
+		if r.d < 0 {
+			return fmt.Errorf("load config: %s %s is negative", Env(r.key), r.d)
+		}
 	}
 	if cfg.PermissionTimeout < MinPermissionTimeout || cfg.PermissionTimeout >= MaxPermissionTimeout {
 		return fmt.Errorf("load config: %s %s must be at least %s, so a person can answer a prompt or a question before it times out, and below %s, since an unanswered prompt holds its provider slot",

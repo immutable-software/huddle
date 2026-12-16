@@ -172,6 +172,8 @@ type deps struct {
 	organizationEmail *server.OrganizationEmailAPI
 	// integrationEvents is the shared inbound webhook route (IMM-2997).
 	integrationEvents *server.IntegrationEventsAPI
+	// notificationRetention deletes old notifications hourly (IMM-3440).
+	notificationRetention *server.NotificationRetention
 	// organizationIntegrations is an organization's installed integrations
 	// (IMM-2995).
 	organizationIntegrations *server.OrganizationIntegrationsAPI
