@@ -382,6 +382,43 @@ func TestCIUnchangedDeepensShallowClone(t *testing.T) {
 		}
 	})
 
+	// IMM-3475: the record commit is in the clone (a depth-1 fetch of it) but
+	// its link to HEAD lies beyond the depth, so the first ancestor test says
+	// no; deepening must settle it before the record is dropped.
+	t.Run("record present but linked beyond the depth is an ancestor after deepening", func(t *testing.T) {
+		t.Parallel()
+		c := shallow(t)
+		gitIn(t, c.dir, "fetch", "-q", "--depth=1", "origin", first)
+		if exec.Command("git", "-C", c.dir, "cat-file", "-e", first+"^{commit}").Run() != nil {
+			t.Fatal("setup: the record commit is not in the clone")
+		}
+		if exec.Command("git", "-C", c.dir, "merge-base", "--is-ancestor", first, head).Run() == nil {
+			t.Fatal("setup: the record is already seen as an ancestor")
+		}
+		c.writeRecord("test-ui", first)
+		code, out := c.run(c.dir, pushMain(head, "CI_DEEPEN_STEP=2", "CI_DEEPEN_MAX=5"), c.unchange, "ui")
+		if code != 0 || strings.Contains(out, "not an ancestor") {
+			t.Fatalf("exit %d, want 0 with the record kept\n%s", code, out)
+		}
+		if !strings.Contains(out, "this step last passed on "+first) {
+			t.Errorf("log does not say the base was the pass record:\n%s", out)
+		}
+	})
+
+	t.Run("record that is truly not an ancestor runs the step", func(t *testing.T) {
+		t.Parallel()
+		c := shallow(t)
+		// A commit on a side branch off first, made without touching HEAD.
+		side := gitIn(t, origin.dir, "commit-tree", first+"^{tree}", "-p", first, "-m", "side")
+		gitIn(t, origin.dir, "update-ref", "refs/heads/side", side)
+		gitIn(t, c.dir, "fetch", "-q", "--depth=1", "origin", side)
+		c.writeRecord("test-ui", side)
+		code, out := c.run(c.dir, pushMain(head, "CI_DEEPEN_STEP=2", "CI_DEEPEN_MAX=5"), c.unchange, "ui")
+		if code != 1 || !strings.Contains(out, "not an ancestor") {
+			t.Fatalf("exit %d, want 1 with the record dropped\n%s", code, out)
+		}
+	})
+
 	t.Run("record that cannot be found runs the step", func(t *testing.T) {
 		t.Parallel()
 		c := shallow(t)

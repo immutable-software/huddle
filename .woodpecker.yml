@@ -268,7 +268,7 @@ steps:
       - if sh scripts/ci-unchanged.sh test; then exit 0; fi
       - for v in HUDDLE_TEST_DATABASE_URL HUDDLE_TEST_REDIS_ADDR HUDDLE_TEST_REDIS_PASSWORD; do eval "test -n \"\$$v\"" || { echo "$v is not set; add it as a Woodpecker repo secret" >&2; exit 1; }; done
       - export GOBIN=/ci-cache/tools/helm-v3.20.0 && export PATH="$GOBIN:$PATH" && { [ -x "$GOBIN/helm" ] || go install helm.sh/helm/v3/cmd/helm@v3.20.0; } && helm version --short
-      - sh scripts/ci-go-shard.sh . 1 3 -timeout 20m
+      - sh scripts/ci-go-shard.sh . 1 3 -timeout 20m -v
       - sh "$${CI_WORKSPACE}/scripts/ci-pass.sh"
 
   - name: test-root-2
@@ -292,7 +292,7 @@ steps:
       - if sh scripts/ci-unchanged.sh test; then exit 0; fi
       - for v in HUDDLE_TEST_DATABASE_URL HUDDLE_TEST_REDIS_ADDR HUDDLE_TEST_REDIS_PASSWORD; do eval "test -n \"\$$v\"" || { echo "$v is not set; add it as a Woodpecker repo secret" >&2; exit 1; }; done
       - export GOBIN=/ci-cache/tools/helm-v3.20.0 && export PATH="$GOBIN:$PATH" && { [ -x "$GOBIN/helm" ] || go install helm.sh/helm/v3/cmd/helm@v3.20.0; } && helm version --short
-      - sh scripts/ci-go-shard.sh . 2 3 -timeout 20m
+      - sh scripts/ci-go-shard.sh . 2 3 -timeout 20m -v
       - sh "$${CI_WORKSPACE}/scripts/ci-pass.sh"
 
   - name: test-root-3
@@ -316,7 +316,7 @@ steps:
       - if sh scripts/ci-unchanged.sh test; then exit 0; fi
       - for v in HUDDLE_TEST_DATABASE_URL HUDDLE_TEST_REDIS_ADDR HUDDLE_TEST_REDIS_PASSWORD; do eval "test -n \"\$$v\"" || { echo "$v is not set; add it as a Woodpecker repo secret" >&2; exit 1; }; done
       - export GOBIN=/ci-cache/tools/helm-v3.20.0 && export PATH="$GOBIN:$PATH" && { [ -x "$GOBIN/helm" ] || go install helm.sh/helm/v3/cmd/helm@v3.20.0; } && helm version --short
-      - sh scripts/ci-go-shard.sh . 3 3 -timeout 20m
+      - sh scripts/ci-go-shard.sh . 3 3 -timeout 20m -v
       - sh "$${CI_WORKSPACE}/scripts/ci-pass.sh"
 
   # Every package but db, server and the root one. A new package is covered
