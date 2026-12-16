@@ -44,11 +44,13 @@
 
 	// Focus follows the control the person used (IMM-3065): opening the menu moves it to the close control, closing puts it
 	// back on the opener. Set only by those paths, so the shell's own flips (the first paint, a followed link) leave it alone.
+	// IMM-3445: a phone has no control that closes the menu. Opening it moves focus to its first control, and closing (Escape)
+	// puts it back on the opener.
 	let opener = $state<HTMLButtonElement>();
-	let closer = $state<HTMLButtonElement>();
-	let focusNext: 'opener' | 'closer' | null = null;
+	let leftEl = $state<HTMLElement>();
+	let focusNext: 'opener' | 'menu' | null = null;
 	function openMenu() {
-		focusNext = 'closer';
+		focusNext = 'menu';
 		shell.showPane('left');
 	}
 	function closeMenu() {
@@ -60,7 +62,10 @@
 		const want = focusNext;
 		if (!want) return;
 		focusNext = null;
-		queueMicrotask(() => (pane === 'left' ? closer : opener)?.focus());
+		queueMicrotask(() => {
+			if (pane === 'left') leftEl?.querySelector<HTMLElement>('a[href], button, input, [tabindex="0"]')?.focus();
+			else opener?.focus();
+		});
 	});
 
 	onMount(() => {
@@ -148,15 +153,10 @@
 
 <div class="shell" class:phone class:railed class:home class:dragging data-pane={shell.pane} style:--left-w="{shell.paneWidth}px">
 	<!-- svelte-ignore a11y_no_noninteractive_element_interactions, a11y_click_events_have_key_events -->
-	<aside class="left" aria-label={railed ? 'Sidebar (collapsed)' : (entry?.label ?? 'Sidebar')} data-testid="left-pane" hidden={phone && shell.pane !== 'left'} onclick={onLeftClick} onkeydown={onLeftKey}>
+	<aside bind:this={leftEl} class="left" aria-label={railed ? 'Sidebar (collapsed)' : (entry?.label ?? 'Sidebar')} data-testid="left-pane" hidden={phone && shell.pane !== 'left'} onclick={onLeftClick} onkeydown={onLeftKey}>
 		{#if railed}
 			<ShellRail {me} {settingsHref} />
 		{:else}
-			{#if phone}
-				<button type="button" class="phone-close" bind:this={closer} aria-label="Close menu" aria-expanded="true" data-testid="shell-close-left" onclick={closeMenu}>
-					<SideMenuIcon />
-				</button>
-			{/if}
 			<div class="left-body" data-testid="left-body">
 				{#if entry}{@render entry.content()}{:else}<ShellNav {me} />{/if}
 			</div>
@@ -316,22 +316,6 @@
 		position: static;
 		height: 100dvh;
 		border-right: 0;
-	}
-
-	.shell.phone .phone-close {
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		align-self: flex-end;
-		flex: none;
-		min-width: var(--touch);
-		min-height: var(--touch);
-		margin: 0.25rem 0.5rem 0 0;
-		border: 0;
-		border-radius: var(--radius-xs);
-		background: transparent;
-		color: inherit;
-		cursor: pointer;
 	}
 
 	.shell.phone .phone-bar {
