@@ -539,6 +539,7 @@ func (a *SessionAPI) createKeyed(ctx context.Context, p sqlc.CreateSessionParams
 // stops old keys from being stored for ever. Each half is one UPDATE by
 // age, so any number of API replicas may run it at once.
 func (a *SessionAPI) sweepIdempotencyKeys(ctx context.Context) {
+	// replica-safe: each half is one UPDATE by age, so any number of replicas may run it at once
 	t := time.NewTicker(idempotencySweepEvery)
 	defer t.Stop()
 	for {

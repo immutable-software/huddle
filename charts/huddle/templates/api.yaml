@@ -63,6 +63,17 @@ spec:
       # API, so it runs as its own ServiceAccount (rendered by huddle-platform).
       serviceAccountName: {{ $a.serviceAccountName }}
       automountServiceAccountToken: true
+      # IMM-3469 (P19): time to drain the runs on SIGTERM (values.yaml api.terminationGracePeriodSeconds).
+      terminationGracePeriodSeconds: {{ $a.terminationGracePeriodSeconds }}
+      # IMM-3469 (P19): prefer a node without another API replica, so a drain of one node does not take them all. Preferred, never required: one node still schedules every replica.
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                topologyKey: kubernetes.io/hostname
+                labelSelector:
+                  matchLabels: { app.kubernetes.io/name: huddle-go-api }
       securityContext:
         runAsNonRoot: true
         runAsUser: 65532

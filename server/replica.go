@@ -178,8 +178,8 @@ func (r *ReplicaRegistry) Start(ctx context.Context) (stop func(), err error) {
 	loopCtx, cancel := context.WithCancel(ctx)
 	var wg sync.WaitGroup
 	wg.Add(1)
+	// replica-safe: every replica heartbeats its own row.
 	go func() {
-		// replica-safe: every replica heartbeats its own row.
 		defer wg.Done()
 		t := time.NewTicker(r.interval)
 		defer t.Stop()

@@ -6,6 +6,8 @@
 package volumepods
 
 import (
+	"time"
+
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -17,19 +19,22 @@ import (
 // Names the admission policy (charts/huddle-platform, <prefix>-volume-broker-pods)
 // and the chart's NetworkPolicy match. Change them together.
 const (
-	PodPrefix            = "fvol-"
-	NameLabel            = "app.kubernetes.io/name"
-	NameValue            = "huddle-files-volume"
-	ComponentLabel       = "app.kubernetes.io/component"
-	ComponentValue       = "volume-broker"
-	ProjectLabel         = "huddle-go/project"
-	VolumeLabel          = "huddle-go/volume"
-	DefaultSecret        = "huddle-files-token"
-	Port                 = 8081
-	hostnameLabel        = "kubernetes.io/hostname"
-	containerName        = "files"
-	claimVolume          = "claim"
-	brokerUID      int64 = 10001
+	PodPrefix      = "fvol-"
+	NameLabel      = "app.kubernetes.io/name"
+	NameValue      = "huddle-files-volume"
+	ComponentLabel = "app.kubernetes.io/component"
+	ComponentValue = "volume-broker"
+	ProjectLabel   = "huddle-go/project"
+	VolumeLabel    = "huddle-go/volume"
+	// LastUsedAnnotation is when any replica last used the pod (RFC 3339);
+	// the leader reaps by it.
+	LastUsedAnnotation       = "huddle-go/last-used"
+	DefaultSecret            = "huddle-files-token"
+	Port                     = 8081
+	hostnameLabel            = "kubernetes.io/hostname"
+	containerName            = "files"
+	claimVolume              = "claim"
+	brokerUID          int64 = 10001
 )
 
 // KeyPrefix marks a project key as served by a volume pod. The resolver adds
@@ -46,8 +51,9 @@ func (m *Manager) pod(s Spec, node string) *corev1.Pod {
 	mountPath := "/data/" + s.Claim()
 	p := &corev1.Pod{
 		ObjectMeta: metav1.ObjectMeta{
-			Name:      s.PodName(),
-			Namespace: m.cfg.Namespace,
+			Name:        s.PodName(),
+			Namespace:   m.cfg.Namespace,
+			Annotations: map[string]string{LastUsedAnnotation: m.cfg.Now().UTC().Format(time.RFC3339)},
 			Labels: map[string]string{
 				NameLabel: NameValue, ComponentLabel: ComponentValue,
 				ProjectLabel: s.Project, VolumeLabel: s.Volume,

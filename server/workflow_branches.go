@@ -491,6 +491,7 @@ func (w *runWalk) priorOf(b *runBranch, exec sqlc.WorkflowRunStep) []sqlc.Workfl
 // walk drives the run: it begins ready branches, settles splits and collects
 // the prompt steps in flight until the root branch ends or fails.
 func (w *runWalk) walk(ctx context.Context) error {
+	// replica-unsafe: IMM-3463 the walk and gate wakes are per process, so two replicas can drive one run
 	poll := time.NewTicker(w.e.gatePollEvery())
 	defer poll.Stop()
 	for {
