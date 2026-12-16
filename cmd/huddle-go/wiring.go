@@ -635,6 +635,8 @@ func (w *wiring) buildStores(d *deps, cd app.Deps, cfg settings.Config, box *sec
 	// A run request that lands here but whose run is on another replica is
 	// forwarded to it (IMM-3456).
 	d.forwarder = server.NewForwarder(q, d.replicas, d.sessionAPI.HasRun, log)
+	// Provider concurrency slots are rows in Postgres, exact across replicas (IMM-3461).
+	d.runSlots = d.providers.AttachSlots(d.listener, d.replicas.Alive)
 	d.notificationRetention = server.NewNotificationRetention(q, d.sessionAPI.NotifyListingUsers, server.NotificationRetentionConfig{
 		Closed: cfg.NotificationClosedRetention, Read: cfg.NotificationReadRetention, Created: cfg.NotificationCreatedRetention,
 		RowCap: cfg.NotificationRowCap,

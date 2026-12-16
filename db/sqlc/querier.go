@@ -251,6 +251,9 @@ type Querier interface {
 	// number a bulk delete's confirmation names (IMM-2449), with the same
 	// filter as ListProjectSessionIDsByStatus.
 	CountProjectSessionsByStatus(ctx context.Context, arg CountProjectSessionsByStatusParams) (int64, error)
+	CountProviderSlotTickets(ctx context.Context, providerKey string) (int32, error)
+	CountProviderSlotsHeld(ctx context.Context, providerKey string) (int32, error)
+	CountProviderSlotsWaiting(ctx context.Context, providerKey string) (int32, error)
 	// The badge: unread rows (not read, dismissed or resolved) of each
 	// organization the person has readable rows in. The total is the sum.
 	CountReadableUnreadNotifications(ctx context.Context, arg CountReadableUnreadNotificationsParams) ([]CountReadableUnreadNotificationsRow, error)
@@ -479,6 +482,11 @@ type Querier interface {
 	// A secret of another project is not touched.
 	DeleteProjectSecret(ctx context.Context, arg DeleteProjectSecretParams) (int64, error)
 	DeleteProvider(ctx context.Context, arg DeleteProviderParams) (int64, error)
+	// Gives a slot back or leaves the line; the provider key says whose line to
+	// grant on. No row (swept, or given back twice): nothing.
+	DeleteProviderSlotHold(ctx context.Context, id pgtype.UUID) (string, error)
+	// The holds of a replica that is gone; returns the providers they were on.
+	DeleteProviderSlotHoldsOfBoot(ctx context.Context, bootID string) ([]string, error)
 	DeleteProvidersOfProject(ctx context.Context, projectID pgtype.UUID) error
 	// A clean stop. 0 rows: it was not registered.
 	DeleteReplica(ctx context.Context, bootID string) (int64, error)
@@ -782,6 +790,7 @@ type Querier interface {
 	// The private provider allowlist (IMM-3318): each column is NULL when never
 	// set, and there are no rows when install_settings has no row.
 	GetProviderPrivateCIDRs(ctx context.Context) (GetProviderPrivateCIDRsRow, error)
+	GetProviderSlotLine(ctx context.Context, providerKey string) (GetProviderSlotLineRow, error)
 	// A project write reads the providers it lists with a share lock, so a
 	// concurrent PATCH of a provider's allowed_models cannot slip in between the
 	// narrowing check and the commit.
@@ -872,6 +881,7 @@ type Querier interface {
 	GetWorkflowRunStepScope(ctx context.Context, id pgtype.UUID) ([]byte, error)
 	GetWorkflowStep(ctx context.Context, arg GetWorkflowStepParams) (WorkflowStep, error)
 	GetWorkflowStepGroup(ctx context.Context, arg GetWorkflowStepGroupParams) (WorkflowStepGroup, error)
+	GrantProviderSlotHold(ctx context.Context, id pgtype.UUID) error
 	// Whether the project inherits a server of this name (its organization's or
 	// the install's): a server the project creates of that name shadows it, and
 	// the always-allow rules stored for the inherited one must not carry over.
@@ -948,6 +958,7 @@ type Querier interface {
 	InsertProjectIntegrationLink(ctx context.Context, arg InsertProjectIntegrationLinkParams) (ProjectIntegrationLink, error)
 	InsertProjectMCPServer(ctx context.Context, arg InsertProjectMCPServerParams) (ProjectMcpServer, error)
 	InsertProjectSecret(ctx context.Context, arg InsertProjectSecretParams) error
+	InsertProviderSlotHold(ctx context.Context, arg InsertProviderSlotHoldParams) error
 	// Keeps an attachment's bytes, fetched when the server accepted its
 	// message (IMM-2220), until no queued message needs them
 	// (DeleteSpentSessionAttachments).
@@ -1495,6 +1506,15 @@ type Querier interface {
 	// own is the tier (IMM-2731): true for the organization's own provider,
 	// false for an install one, as the WHERE leaves no third kind.
 	ListProviderChoices(ctx context.Context, organizationID pgtype.UUID) ([]ListProviderChoicesRow, error)
+	ListProviderSlotBootIDs(ctx context.Context) ([]string, error)
+	// Which of these holds exist, and whether each is granted.
+	ListProviderSlotHolds(ctx context.Context, ids []pgtype.UUID) ([]ListProviderSlotHoldsRow, error)
+	// Each waiting hold's place in its provider's line (0: next), among these ids.
+	ListProviderSlotLinePlaces(ctx context.Context, arg ListProviderSlotLinePlacesParams) ([]ListProviderSlotLinePlacesRow, error)
+	// The launch tickets, by the time of the first message waiting.
+	ListProviderSlotTickets(ctx context.Context, arg ListProviderSlotTicketsParams) ([]pgtype.UUID, error)
+	// The waiters that are not tickets, first come first served.
+	ListProviderSlotWaiters(ctx context.Context, arg ListProviderSlotWaitersParams) ([]pgtype.UUID, error)
 	ListProviders(ctx context.Context, organizationID pgtype.UUID) ([]Provider, error)
 	ListProvidersOfProject(ctx context.Context, projectID pgtype.UUID) ([]ProjectProvider, error)
 	// Who sent each still-queued message of one session (IMM-2027): what a
@@ -1830,6 +1850,8 @@ type Querier interface {
 	LockProjectForShare(ctx context.Context, id pgtype.UUID) (LockProjectForShareRow, error)
 	// The server's row, locked for the rest of the transaction.
 	LockProjectMCPServer(ctx context.Context, arg LockProjectMCPServerParams) (ProjectMcpServer, error)
+	// Serializes grants for one provider until the transaction ends.
+	LockProviderSlots(ctx context.Context, providerKey string) error
 	// The skill's row, locked for the rest of the transaction, so two uploads to
 	// one skill run one after the other.
 	LockSkillInRealm(ctx context.Context, arg LockSkillInRealmParams) (Skill, error)
@@ -1963,6 +1985,9 @@ type Querier interface {
 	// touched no row answers 204 for one already revoked and 404 for one the
 	// project does not have.
 	ProjectTokenExists(ctx context.Context, arg ProjectTokenExistsParams) (bool, error)
+	// Moves a waiter to the front of its line, as a waiter and not a ticket. It
+	// reports whether the row was waiting.
+	PromoteProviderSlotHold(ctx context.Context, id pgtype.UUID) (string, error)
 	// Switch an install rule off for one project. Idempotent.
 	PutInstallPermissionRuleOverride(ctx context.Context, arg PutInstallPermissionRuleOverrideParams) (int64, error)
 	// Switch an organization rule off for one project. Idempotent. The table's
@@ -2165,6 +2190,7 @@ type Querier interface {
 	// Replaces both lists. Writes only these columns, so the install default
 	// provider, permission mode and resource ceiling (the same row) are kept.
 	SetProviderPrivateCIDRs(ctx context.Context, arg SetProviderPrivateCIDRsParams) error
+	SetProviderSlotSkips(ctx context.Context, arg SetProviderSlotSkipsParams) error
 	// The branch a session's harness reports (IMM-2952), fenced like
 	// AppendSessionEvents: 0 rows when the run has been superseded or the session
 	// deleted. An empty branch is stored as it is: the harness has none now.
@@ -2383,6 +2409,8 @@ type Querier interface {
 	// server the project does not inherit.
 	UpsertProjectMCPOverride(ctx context.Context, arg UpsertProjectMCPOverrideParams) error
 	UpsertProjectMCPToolSelection(ctx context.Context, arg UpsertProjectMCPToolSelectionParams) error
+	// A limit just read replaces the line's; a fallback only sets a new line's.
+	UpsertProviderSlotLine(ctx context.Context, arg UpsertProviderSlotLineParams) error
 	// IMM-3450: the replica registry (docs/design/multiple-replicas.md, P1).
 	// Liveness is judged on the database clock so a replica with a skewed clock
 	// cannot call itself alive: a replica is dead 30 seconds after its last

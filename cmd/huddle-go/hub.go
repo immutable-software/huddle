@@ -44,7 +44,7 @@ func runBackground(ctx context.Context, d deps, cfg settings.Config, log *zap.Lo
 		// closes.
 		var wg sync.WaitGroup
 		watchCtx, stopWatch := context.WithCancel(ctx)
-		wg.Add(2)
+		wg.Add(3)
 		go func() {
 			defer wg.Done()
 			_ = d.listener.Run(watchCtx, func(msg string, err error) {
@@ -57,6 +57,12 @@ func runBackground(ctx context.Context, d deps, cfg settings.Config, log *zap.Lo
 			defer wg.Done()
 			if d.publishListings != nil {
 				d.publishListings(watchCtx)
+			}
+		}()
+		go func() {
+			defer wg.Done()
+			if d.runSlots != nil {
+				d.runSlots(watchCtx)
 			}
 		}()
 		defer func() { stopWatch(); wg.Wait() }()

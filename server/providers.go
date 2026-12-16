@@ -545,6 +545,19 @@ func (e *LaunchEgress) WithAllowlist(a *ProviderAllowlist) *LaunchEgress {
 	return e
 }
 
+// AttachSlots moves the provider concurrency slots, shared by the planner and
+// the sessions, into Postgres (IMM-3461): the limit is then exact across API
+// replicas. l is the process's one LISTEN connection, alive is
+// ReplicaRegistry.Alive. Call it before any session runs; the returned run
+// does the wake, poll and sweep until its context ends. Without it (tests)
+// the slots stay in memory.
+func (p *ProviderAPI) AttachSlots(l *db.Listener, alive func(ctx context.Context, bootID string) (bool, error)) (run func(ctx context.Context)) {
+	if p == nil || p.slots == nil || p.pool == nil {
+		return func(context.Context) {}
+	}
+	return p.slots.useDatabase(p.pool, l, BootID(), alive, p.log)
+}
+
 // providerSlotsOf is p's slots, or new ones when p is nil (a test, or the
 // OpenAPI command).
 func providerSlotsOf(p *ProviderAPI) *providerSlots {
