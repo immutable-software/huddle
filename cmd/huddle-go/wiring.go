@@ -477,6 +477,7 @@ func (w *wiring) buildStores(d *deps, cd app.Deps, cfg settings.Config, box *sec
 	d.policy = e
 	// The process's one LISTEN connection (IMM-3451): the policy reload and the
 	// run pushes (IMM-3453) subscribe to it; runBackground runs it.
+	d.pool = pool
 	d.listener = db.NewListener(pool, db.ListenerOptions{})
 	e.AttachPolicy(d.listener)
 	d.authorizer = authz
@@ -875,7 +876,7 @@ func (w *wiring) buildStores(d *deps, cd app.Deps, cfg settings.Config, box *sec
 	if d.sessionAPI != nil {
 		shellSrc = d.sessionAPI
 	}
-	d.shellPods = newShellPods(cfg, d.runtime, shellPlannerFor(shellSrc), log)
+	d.shellPods = newShellPods(cfg, d.runtime, shellPlannerFor(shellSrc), d.pool, log)
 	if kd, ok := d.runtime.(*kube.Driver); ok && d.shellPods != nil {
 		kd.SetShellPlacer(d.shellPods)
 	}
@@ -887,6 +888,7 @@ func (w *wiring) buildStores(d *deps, cd app.Deps, cfg settings.Config, box *sec
 	}
 	d.projectFiles.WithVolumes(d.filesVolumes)
 	d.filesWrite.WithVolumes(d.filesVolumes)
+	d.attachNotify()
 	d.projects.WithRuns(d.sessionAPI)
 	w.gate = server.NewSignInGate(authz, log).
 		WithSignup(cfg.Signup).

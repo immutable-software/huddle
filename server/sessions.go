@@ -652,6 +652,16 @@ func (a *SessionAPI) Start(ctx context.Context, launcher LabLauncher) error {
 // Cleanup.
 func (a *SessionAPI) Sweep(ctx context.Context) error { return a.runner.Sweep(ctx) }
 
+// WithNotifyBus makes the session event streams cross-replica (IMM-3452): a
+// run's stored events wake the streams of that session on every replica, over
+// the session_events channel. The store poll stays as the backstop.
+func (a *SessionAPI) WithNotifyBus(bus NotifyBus) *SessionAPI {
+	if a != nil && a.runner != nil {
+		a.runner.broker.attach(bus, ChannelSessionEvents, a.log)
+	}
+	return a
+}
+
 // SweepDead is the periodic part of Sweep (sessionRunner.SweepDead): it
 // interrupts only the sessions whose owner is dead (IMM-3455).
 func (a *SessionAPI) SweepDead(ctx context.Context) error { return a.runner.SweepDead(ctx) }

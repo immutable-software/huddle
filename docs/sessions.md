@@ -2308,10 +2308,13 @@ makes the served document say `text/event-stream` on its 200.
   keep-alive stays under nginx's 60 second read timeout. The Go server has no
   write timeout (core sets only `ReadHeaderTimeout`), so a long stream is not
   cut.
-- **Scale.** The broker is in memory and dev and prod run one API replica. A
-  second replica would receive wake-ups only for runs on its own server and
-  fall back to the 2 second poll for the rest; making them prompt means
-  publishing `notify` over Redis pub/sub or Postgres `LISTEN/NOTIFY`.
+- **Scale.** The broker is in memory, and over the shared LISTEN/NOTIFY
+  helper (`NotifyBus`, IMM-3452) `notify` also publishes the session id on
+  the `session_events` channel, so a stream on another replica wakes at once.
+  A lost NOTIFY, or no bus, leaves the 2 second poll; a listener (re)connect
+  wakes every local stream. The same holds for the file streams
+  (`project_files`, woken by the write routes) and the blocked set
+  (`blocked_changed`, refreshed on a wake-up, 15 second timer as backstop).
 - **`last_seq`** (IMM-2467). The session read (`GET .../sessions/{id}`, with or
   without `since`) carries `session.last_seq`, the highest stored event seq
   (one `MAX`, `LastSessionEventSeq`; 0 for none). A client that follows the
