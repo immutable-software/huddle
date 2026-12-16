@@ -50,6 +50,22 @@
 		return getComputedStyle(el).getPropertyValue(name).trim() || fallback;
 	}
 
+	// A token such as --page is light-dark(a, b); resolve it to the colour in force by reading the computed `color` of
+	// a probe that uses it. Empty when the token is unset, so xterm keeps its own default.
+	function tokenColour(el: HTMLElement, name: string): string | undefined {
+		const probe = document.createElement('span');
+		probe.style.color = `var(${name})`;
+		probe.style.display = 'none';
+		el.appendChild(probe);
+		const c = getComputedStyle(probe).color;
+		probe.remove();
+		return c || undefined;
+	}
+
+	function termTheme(el: HTMLElement) {
+		return { background: tokenColour(el, '--page'), foreground: tokenColour(el, '--ink'), cursor: tokenColour(el, '--ink') };
+	}
+
 	onMount(async () => {
 		const el = host;
 		if (!el) return;
@@ -67,8 +83,14 @@
 			fontSize: 13,
 			scrollback: 10_000,
 			cursorBlink: true,
-			theme: { background: cssVar(el, '--page', '#000'), foreground: cssVar(el, '--ink', '#ddd') }
+			theme: termTheme(el)
 		});
+		// Follow the system setting and a forced data-theme on <html>.
+		const retheme = () => (term.options.theme = termTheme(el));
+		const mq = window.matchMedia('(prefers-color-scheme: dark)');
+		mq.addEventListener('change', retheme);
+		const mo = new MutationObserver(retheme);
+		mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
 		const fit = new FitAddon();
 		term.loadAddon(fit);
 		term.loadAddon(new Unicode11Addon());
@@ -112,6 +134,8 @@
 		term.focus();
 		dispose = () => {
 			ro.disconnect();
+			mq.removeEventListener('change', retheme);
+			mo.disconnect();
 			sub.dispose();
 			sizeSub.dispose();
 			c.close();
