@@ -18,13 +18,14 @@
 #      where it last exited early, under $CI_PASS_DIR (default
 #      /ci-cache/ci-pass). It is used only when it is an ancestor of this
 #      commit (git merge-base --is-ancestor). When the clone is shallow and the
-#      commit is missing, up to three `git fetch --deepen=100` calls and one
+#      commit is missing, up to four `git fetch --deepen=50` calls and then one
 #      `git fetch --unshallow` try to get it, then the record is given up on.
 #      Unlike the previous pipeline, a record survives pipelines that were
 #      still running, aborted or failed (pushes in quick succession).
 #   2. else the previous pipeline, when it was a push that finished with
 #      success (CI_PREV_PIPELINE_EVENT, CI_PREV_PIPELINE_STATUS), from its
-#      commit CI_PREV_COMMIT_SHA;
+#      commit CI_PREV_COMMIT_SHA (deepened for the same way when missing; when
+#      it cannot be found the step runs);
 #   3. else the step runs (exit 1).
 # The step also runs when the diff from that base to this commit (CI_COMMIT_SHA)
 # cannot be listed (ci-changes.sh selects every group for an unreachable base)
@@ -32,9 +33,12 @@
 # to main it advances the record to this commit (sh ci-pass.sh): the inputs
 # are unchanged since a commit where the step passed, so that is still true,
 # and later diffs stay small. A step that runs leaves the record alone;
-# ci-pass.sh moves it only after the step passes. Woodpecker clones with
-# depth 0 (a full clone, pinned in .woodpecker.yml), so the deepening is a
-# safety net only.
+# ci-pass.sh moves it only after the step passes. IMM-3472: Woodpecker clones
+# shallow (depth 50, pinned in .woodpecker.yml) to shorten the clone step, so
+# the deepening is how an older base is found: recent main pipelines' bases
+# are 1-8 commits back, so it rarely runs. The fetch is anonymous (the clone
+# plugin's credentials are not passed to later steps; the repository is
+# public); when it fails the base is not found and the step runs, never skips.
 #
 # Usage: sh scripts/ci-unchanged.sh <group>
 set -eu
@@ -47,14 +51,17 @@ dir=$(dirname "$0")
 # have_commit says whether $1 names a commit in this clone.
 have_commit() { git cat-file -e "$1^{commit}" 2>/dev/null; }
 
-# fetch_more tries to bring a missing commit into a shallow clone, a bounded
-# number of times, and gives up quietly.
+# fetch_more tries to bring a missing commit into a shallow clone: up to
+# CI_DEEPEN_MAX (default 4) `git fetch --deepen=CI_DEEPEN_STEP` (default 50)
+# calls, then one `--unshallow`. It gives up quietly when a fetch fails.
 fetch_more() {
   [ "$(git rev-parse --is-shallow-repository 2>/dev/null)" = true ] || return 1
+  step=${CI_DEEPEN_STEP:-50}
+  max=${CI_DEEPEN_MAX:-4}
   n=0
-  while [ "$n" -lt 3 ]; do
+  while [ "$n" -lt "$max" ]; do
     have_commit "$1" && return 0
-    git fetch -q --deepen=100 origin 2>/dev/null || break
+    git fetch -q --deepen="$step" origin 2>/dev/null || break
     n=$((n + 1))
   done
   have_commit "$1" && return 0
@@ -84,6 +91,10 @@ fi
 if [ -z "$base" ]; then
   if [ "${CI_PREV_PIPELINE_EVENT:-}" = push ] && [ "${CI_PREV_PIPELINE_STATUS:-}" = success ]; then
     base=${CI_PREV_COMMIT_SHA:-}
+    if [ -n "$base" ] && ! have_commit "$base" && ! fetch_more "$base"; then
+      say "previous pipeline commit ${base} is not in this clone and could not be fetched; $group runs"
+      exit 1
+    fi
     why="no usable pass record; the previous pipeline was a successful push at ${base:-?}"
   else
     say "no usable pass record and the previous pipeline is '${CI_PREV_PIPELINE_EVENT:-}' '${CI_PREV_PIPELINE_STATUS:-}', not a successful push; $group runs"
