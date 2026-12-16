@@ -351,6 +351,8 @@ func TestListingWriteSitesWakeTheStreams(t *testing.T) {
 		{"adminusers.go", "Block", "defer", "a user blocked"},
 		{"adminusers.go", "Unblock", "defer", "a user unblocked"},
 		{"sessionrun.go", "markStoppingLocked", "go", "a stop accepted (the lists show Stopping before anything is stored)"},
+		// The notification retention sweep (IMM-3440) deletes rows and wakes each batch's owners through this hook.
+		{"sessions.go", "NotifyListingUsers", "any", "notifications deleted by the retention sweep (its owners)"},
 	}
 	fset := token.NewFileSet()
 	for _, s := range sites {
@@ -406,6 +408,8 @@ func TestListingWriteSitesWakeTheStreams(t *testing.T) {
 			t.Errorf("%s: %s does not wake the listing streams from a defer, so it may run before the write (%s)", s.file, s.fn, s.why)
 		case s.mode == "go" && !goes:
 			t.Errorf("%s: %s does not start its wake-up in a goroutine (%s)", s.file, s.fn, s.why)
+		case s.mode == "any" && wakePos == 0:
+			t.Errorf("%s: %s does not wake the listing streams (%s)", s.file, s.fn, s.why)
 		case strings.HasPrefix(s.mode, "after:") && (writePos == 0 || wakePos == 0 || wakePos < writePos):
 			t.Errorf("%s: %s does not wake the listing streams after %s (%s)", s.file, s.fn, strings.TrimPrefix(s.mode, "after:"), s.why)
 		}

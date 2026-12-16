@@ -28,8 +28,9 @@ import (
 //
 // Lost is derived at read time and no write marks it, so the run's liveness check wakes the streams when a live
 // view flips into or out of it (IMM-2831). No client re-reads on a timer, so every write site that changes what a
-// list shows must wake the streams: TestListingWriteSitesWakeTheStreams is the register. This repo has no retention
-// job that deletes listed rows; one added later must call notify.
+// list shows must wake the streams: TestListingWriteSitesWakeTheStreams is the register. The notification retention
+// sweep deletes listed rows and calls notify for each batch's owners (notificationretention.go, IMM-3440); a retention
+// job added later must do the same.
 //
 // Like eventBroker it is in memory and serves one API replica. A second
 // replica would wake only the streams it holds for changes it makes itself;
