@@ -191,3 +191,41 @@ SELECT id, project_id, created_by, title, harness_kind, provider_id, provider_na
 -- the engine picking it up at boot or at a start. 0 rows: the run is final.
 UPDATE workflow_runs SET owner_boot_id = sqlc.arg(owner_boot_id)
 WHERE id = sqlc.arg(id) AND status IN ('pending', 'running', 'waiting');
+
+-- name: ClaimWorkflowRun :execrows
+-- IMM-3463 (multiple replicas P13): the lease on an open run. The replica claims
+-- it when the run is unowned, already its own, or owned by a replica with no
+-- heartbeat younger than 30 seconds (the same rule as ReplicaAlive, on the
+-- database clock). One statement, so two replicas claiming one run cannot both
+-- win. 0 rows: the run is final, or a live replica owns it.
+UPDATE workflow_runs SET owner_boot_id = sqlc.arg(owner_boot_id)
+WHERE id = sqlc.arg(id) AND status IN ('pending', 'running', 'waiting')
+  AND (owner_boot_id IS NULL
+       OR owner_boot_id = sqlc.arg(owner_boot_id)
+       OR NOT EXISTS (SELECT 1 FROM api_replicas r
+                      WHERE r.boot_id = workflow_runs.owner_boot_id AND r.heartbeat_at > now() - interval '30 seconds'));
+
+-- name: ListOrphanedWorkflowRuns :many
+-- The open runs no live replica works: never claimed, or claimed by a replica
+-- that is dead (IMM-3463). Begin and the recovery sweep start these, oldest first.
+SELECT * FROM workflow_runs
+WHERE status IN ('pending', 'running', 'waiting')
+  AND (owner_boot_id IS NULL
+       OR NOT EXISTS (SELECT 1 FROM api_replicas r
+                      WHERE r.boot_id = workflow_runs.owner_boot_id AND r.heartbeat_at > now() - interval '30 seconds'))
+ORDER BY created_at, id;
+
+-- name: LockWorkflowTree :exec
+-- IMM-3463: serializes the session slot check of one run tree across replicas.
+-- Held to the end of the transaction that takes it.
+SELECT pg_advisory_xact_lock(hashtextextended('workflow-tree:' || sqlc.arg(root_run_id)::uuid::text, 0));
+
+-- name: CountWorkflowTreeSessions :one
+-- IMM-3463: the prompt sessions the run tree runs now: running prompt
+-- executions of the top run and of every run under it that is still open. The
+-- tree semaphore, counted from the rows so every replica sees the same number.
+SELECT count(*)::int AS sessions
+FROM workflow_run_steps s JOIN workflow_runs r ON r.id = s.run_id
+WHERE s.status = 'running' AND s.step_kind = 'prompt'
+  AND r.status IN ('pending', 'running', 'waiting')
+  AND (r.id = sqlc.arg(root_run_id) OR r.root_run_id = sqlc.arg(root_run_id));

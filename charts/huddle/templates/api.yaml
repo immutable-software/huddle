@@ -225,3 +225,44 @@ spec:
     - { name: http, port: 80, targetPort: http }
     # In-cluster only: the ingress routes to http alone.
     - { name: hub, port: {{ $a.hubPort }}, targetPort: hub }
+---
+# Replica discovery (IMM-3456, plan row P7a). A run lives in one API process,
+# so a run request that lands on another replica is forwarded to the owner
+# (server/forward.go). The owner's address comes from the replica registry
+# (its pod IP and this port), so forwarding needs no DNS; this headless Service
+# publishes the replicas by name for operators and a later DNS-based lookup,
+# and gives the forwarding policy below its port. It selects the same pods as
+# huddle-go-api and has no cluster IP.
+apiVersion: v1
+kind: Service
+metadata:
+  name: huddle-go-api-replicas
+  namespace: {{ $ns }}
+  labels: { app.kubernetes.io/name: huddle-go-api, {{ include "huddle.partOf" . }} }
+spec:
+  clusterIP: None
+  selector: { app.kubernetes.io/name: huddle-go-api }
+  ports:
+    - { name: http, port: 8080, targetPort: http }
+---
+# API to API: a replica may reach another replica's HTTP port, which is how a
+# forwarded request arrives. The app namespace has no default-deny, and a
+# NetworkPolicy that selects pods isolates them, so the second rule keeps
+# every other source (the ingress, the shell and files brokers, the harness
+# hub on its own port, probes) as open as it was; this policy narrows nothing.
+# Drop that rule only together with a default-deny and an allow for each of them.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: huddle-go-api-replicas
+  namespace: {{ $ns }}
+  labels: { {{ include "huddle.partOf" . }} }
+spec:
+  podSelector: { matchLabels: { app.kubernetes.io/name: huddle-go-api } }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: { matchLabels: { app.kubernetes.io/name: huddle-go-api } }
+      ports:
+        - { protocol: TCP, port: 8080 }
+    - {}

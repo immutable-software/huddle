@@ -8,8 +8,10 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	"go.uber.org/zap"
 
+	"github.com/andrewmyhre/huddle/db"
 	"github.com/andrewmyhre/huddle/harness/runtime"
 	"github.com/andrewmyhre/huddle/harness/runtime/kube"
 	"github.com/andrewmyhre/huddle/harness/shellpod"
@@ -68,7 +70,7 @@ func shellManager(m *kube.ShellManager) shellpod.Manager {
 // turned the feature on (HUDDLE_SHELL_MAX set), or nil: off, not on the
 // kubernetes driver, or missing its image (all logged, never fatal).
 // planner decides each shell's env and launch spec.
-func newShellPods(cfg settings.Config, rt runtime.RuntimeDriver, planner kube.ShellPlanner, log *zap.Logger) *kube.ShellManager {
+func newShellPods(cfg settings.Config, rt runtime.RuntimeDriver, planner kube.ShellPlanner, pool *pgxpool.Pool, log *zap.Logger) *kube.ShellManager {
 	raw := strings.TrimSpace(os.Getenv(shellMaxEnv))
 	if raw == "" {
 		return nil
@@ -96,7 +98,15 @@ func newShellPods(cfg settings.Config, rt runtime.RuntimeDriver, planner kube.Sh
 	if planner == nil {
 		planner = shellPlannerFor(nil)
 	}
-	m, err := kube.NewShellManager(kd, kube.ShellConfig{Planner: planner, Image: image, APINamespace: own, Max: max})
+	sc := kube.ShellConfig{Planner: planner, Image: image, APINamespace: own, Max: max}
+	if pool != nil {
+		// The caps are counted from the pod list under one lock every
+		// replica shares, so they are exact across replicas (IMM-3459).
+		sc.CreateLock = func(ctx context.Context, fn func(context.Context) error) error {
+			return db.WithAdvisoryXactLock(ctx, pool, shellCreateLockKey, fn)
+		}
+	}
+	m, err := kube.NewShellManager(kd, sc)
 	if err != nil {
 		log.Warn("session shells are off", zap.Error(err))
 		return nil
@@ -105,13 +115,27 @@ func newShellPods(cfg settings.Config, rt runtime.RuntimeDriver, planner kube.Sh
 	return m
 }
 
-// adoptShells takes the shell pods an earlier API process left into the
-// manager's bookkeeping.
-func adoptShells(ctx context.Context, m *kube.ShellManager, log *zap.Logger) {
-	if m == nil {
+// runShellSweep reaps idle and old session shells while this process is the
+// leader (db.RunAsLeader, IMM-3458): the idle clock is the pod's last-attached
+// annotation, so one reaper serves every replica. With no database it sweeps
+// on its own. It returns when ctx ends.
+func runShellSweep(ctx context.Context, m *kube.ShellManager, pool *pgxpool.Pool, log *zap.Logger) {
+	warn := func(err error) { log.Warn("session shell sweep failed", zap.Error(err)) }
+	if pool == nil {
+		m.Run(ctx, warn)
 		return
 	}
-	if err := m.Adopt(ctx); err != nil {
-		log.Warn("adopting session shells failed", zap.Error(err))
-	}
+	// replica-safe: leader-only, one process sweeps at a time.
+	_ = db.RunAsLeader(ctx, pool, shellSweepLeaderKey, func(ctx context.Context) error {
+		m.Run(ctx, warn)
+		return nil
+	})
 }
+
+// Advisory lock keys of the shell manager: the create lock the caps are
+// counted under, and the leader lock of the reaper. Distinct constants, not
+// hashes of other keys in the database.
+const (
+	shellCreateLockKey  int64 = 0x68756464_6c653301
+	shellSweepLeaderKey int64 = 0x68756464_6c653302
+)

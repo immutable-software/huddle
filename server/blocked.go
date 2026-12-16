@@ -14,7 +14,9 @@ import (
 // reaches, Authenticated ones included. The set is in memory so the check
 // costs no query per request. It is refreshed on every block and unblock
 // made through this process and on a timer, which is how another replica's
-// block reaches this one (BlockedRefresh).
+// block reaches this one (BlockedRefresh). With a NotifyBus (AttachNotify) a
+// block or unblock also publishes blocked_changed, and every replica
+// refreshes at once; the timer stays as the backstop.
 
 // BlockedRefresh is how often the set is re-read from the database. A block
 // made on another replica takes at most this long to refuse a live session
@@ -42,6 +44,7 @@ type BlockedUsers struct {
 	// does not undo a change newer than its read.
 	reading int
 	changes []blockedChange
+	bus     NotifyBus
 }
 
 type blockedChange struct {
@@ -115,6 +118,7 @@ func (b *BlockedUsers) apply(sub string, blocked bool) {
 	if b == nil {
 		return
 	}
+	defer publish(b.bus, b.log, ChannelBlockedChanged, "")
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if blocked {
@@ -125,6 +129,27 @@ func (b *BlockedUsers) apply(sub string, blocked bool) {
 	if b.reading > 0 {
 		b.changes = append(b.changes, blockedChange{sub, blocked})
 	}
+}
+
+// AttachNotify makes a block or unblock on any replica refresh the set here at
+// once instead of at the next timer (IMM-3452, channel blocked_changed). The
+// payload is empty: the set is re-read from the database. The timer stays as
+// the backstop, and a (re)connect of the listener refreshes too. Call it
+// before the set is shared with requests.
+func (b *BlockedUsers) AttachNotify(bus NotifyBus) {
+	if b == nil || bus == nil {
+		return
+	}
+	b.bus = bus
+	refresh := func(ctx context.Context) error {
+		if err := b.Refresh(ctx); err != nil {
+			// A failed read keeps the old set; the timer retries.
+			b.log.Warn("refresh the blocked users on a wake-up", zap.Error(err))
+		}
+		return nil
+	}
+	bus.Subscribe(ChannelBlockedChanged, func(ctx context.Context, _ []string) error { return refresh(ctx) })
+	bus.OnResync(refresh)
 }
 
 // Run refreshes the set every interval until ctx ends. A failed refresh is

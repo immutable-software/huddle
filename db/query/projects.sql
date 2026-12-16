@@ -1,10 +1,10 @@
 -- name: ListProjects :many
-SELECT id, slug, name, created_by, restrict_providers, created_at, updated_at, default_provider_id, default_model, organization_id, provider_organization_id
+SELECT id, slug, name, created_by, restrict_providers, created_at, updated_at, default_provider_id, default_model, organization_id, provider_organization_id, deleting_at
 FROM projects
 ORDER BY slug;
 
 -- name: GetProject :one
-SELECT id, slug, name, created_by, restrict_providers, created_at, updated_at, default_provider_id, default_model, organization_id, provider_organization_id
+SELECT id, slug, name, created_by, restrict_providers, created_at, updated_at, default_provider_id, default_model, organization_id, provider_organization_id, deleting_at
 FROM projects
 WHERE id = sqlc.arg(id);
 
@@ -29,7 +29,7 @@ WHERE id = sqlc.arg(id);
 -- name: GetProjectForUpdate :one
 -- PATCH reads, merges and writes inside one transaction; the row lock keeps
 -- two concurrent PATCHes from losing each other's change.
-SELECT id, slug, name, created_by, restrict_providers, created_at, updated_at, default_provider_id, default_model, organization_id, provider_organization_id
+SELECT id, slug, name, created_by, restrict_providers, created_at, updated_at, default_provider_id, default_model, organization_id, provider_organization_id, deleting_at
 FROM projects
 WHERE id = sqlc.arg(id)
 FOR UPDATE;
@@ -40,12 +40,12 @@ FOR UPDATE;
 WITH p AS (
     INSERT INTO projects (id, slug, name, created_by, restrict_providers, organization_id)
     VALUES (sqlc.arg(id), sqlc.arg(slug), sqlc.arg(name), sqlc.arg(created_by), sqlc.arg(restrict_providers), sqlc.arg(organization_id))
-    RETURNING id, slug, name, created_by, restrict_providers, created_at, updated_at, default_provider_id, default_model, organization_id, provider_organization_id
+    RETURNING id, slug, name, created_by, restrict_providers, created_at, updated_at, default_provider_id, default_model, organization_id, provider_organization_id, deleting_at
 ), stock AS (
     INSERT INTO project_images (project_id, image_id, is_default, created_by)
     SELECT p.id, h.id, true, p.created_by FROM p, harness_images h WHERE h.builtin
 )
-SELECT id, slug, name, created_by, restrict_providers, created_at, updated_at, default_provider_id, default_model, organization_id, provider_organization_id FROM p;
+SELECT id, slug, name, created_by, restrict_providers, created_at, updated_at, default_provider_id, default_model, organization_id, provider_organization_id, deleting_at FROM p;
 
 -- name: UpdateProject :one
 UPDATE projects
@@ -66,7 +66,7 @@ SET name = sqlc.arg(name),
     ), organization_id),
     updated_at = now()
 WHERE projects.id = sqlc.arg(id)
-RETURNING id, slug, name, created_by, restrict_providers, created_at, updated_at, default_provider_id, default_model, organization_id, provider_organization_id;
+RETURNING id, slug, name, created_by, restrict_providers, created_at, updated_at, default_provider_id, default_model, organization_id, provider_organization_id, deleting_at;
 
 -- name: DeleteProject :execrows
 DELETE FROM projects

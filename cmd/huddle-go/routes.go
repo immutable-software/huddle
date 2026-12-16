@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	"go.uber.org/zap"
 
 	"github.com/andrewmyhre/huddle/db"
@@ -44,6 +45,8 @@ type deps struct {
 	listener        *db.Listener
 	runSlots        func(ctx context.Context) // provider slot wake, poll and sweep (IMM-3461)
 	publishListings func(ctx context.Context)
+	// pool is the database pool, for the cluster-wide shell locks (IMM-3459). Nil without a database.
+	pool *pgxpool.Pool
 	// backfill is the one-shot personal-organization backfill (IMM-2740),
 	// started by runBackground once the server is serving. Nil without a
 	// database.
@@ -182,6 +185,9 @@ type deps struct {
 	notificationRetention *server.NotificationRetention
 	// replicas registers this process and answers who is alive (IMM-3450).
 	replicas *server.ReplicaRegistry
+	// forwarder moves run requests to the replica that owns the run
+	// (IMM-3456); nil serves every request here.
+	forwarder *server.Forwarder
 	// organizationIntegrations is an organization's installed integrations
 	// (IMM-2995).
 	organizationIntegrations *server.OrganizationIntegrationsAPI
@@ -275,6 +281,9 @@ func configureAccess(a *server.Access, d deps) {
 	if d.blocked != nil {
 		a.WithBlocked(d.blocked)
 	}
+	if d.forwarder != nil {
+		a.WithForwarder(d.forwarder)
+	}
 }
 
 // registerRoutes registers every operation huddle-go serves on top of core's
@@ -312,7 +321,7 @@ func registerRoutes(router *server.Router, d deps) error {
 		{d.organizations != nil, func() error { return registerOrganizations(router, d.organizations) }},
 		{d.sessionAPI != nil, func() error { return registerSessions(router, d.sessionAPI, d.sessions) }},
 		{d.sessionAPI != nil, func() error {
-			return registerSessionShell(router, d.sessionAPI, d.sessions, shellManager(d.shellPods), d.publicURL)
+			return registerSessionShell(router, d.sessionAPI, d.sessions, shellManager(d.shellPods), d.publicURL, d.listener)
 		}},
 		{d.projectTokens != nil, func() error { return registerProjectTokens(router, d.projectTokens) }},
 		{d.organizationTokens != nil, func() error { return registerOrganizationTokens(router, d.organizationTokens) }},

@@ -17,12 +17,7 @@ import (
 // markDeleting sets the project's mark as StopProject does, without stopping
 // anything, so a test can isolate one guard.
 func markDeleting(c *sessionRunner, project string) {
-	c.mu.Lock()
-	if c.deleting == nil {
-		c.deleting = map[string]int{}
-	}
-	c.deleting[project]++
-	c.mu.Unlock()
+	_ = c.cluster.MarkProjectDeleting(context.Background(), project)
 }
 
 // TestLaunchDuringDeleteIsRefused: a new session and a resume in a project
@@ -175,24 +170,6 @@ func TestLaunchAfterASuccessfulDeleteIsStillRefused(t *testing.T) {
 	rig.runner.EndProjectDelete(project, true)
 	if _, err := rig.runner.startSession(row, labPlan{}, "late", nil); !errors.Is(err, errProjectDeleting) {
 		t.Fatalf("start after a finished delete: err = %v, want errProjectDeleting", err)
-	}
-}
-
-// TestFinishedDeletesAreRememberedWithinABound: the memory of finished
-// deletes holds the last maxDeletedProjects and drops the oldest.
-func TestFinishedDeletesAreRememberedWithinABound(t *testing.T) {
-	t.Parallel()
-	c := &sessionRunner{active: map[string]*sessionRun{}, now: time.Now}
-	for i := range maxDeletedProjects + 5 {
-		p := "p" + itoa(int64(i))
-		_ = c.StopProject(context.Background(), p)
-		c.EndProjectDelete(p, true)
-	}
-	if c.projectDeleting("p0") || !c.projectDeleting("p"+itoa(int64(maxDeletedProjects+4))) {
-		t.Error("the oldest finished delete should be forgotten and the newest kept")
-	}
-	if len(c.deleted) != maxDeletedProjects || len(c.deletedOrder) != maxDeletedProjects {
-		t.Errorf("remembered %d/%d, want %d", len(c.deleted), len(c.deletedOrder), maxDeletedProjects)
 	}
 }
 

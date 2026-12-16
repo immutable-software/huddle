@@ -12,6 +12,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"go.uber.org/zap"
 
 	"github.com/andrewmyhre/huddle/db/sqlc"
@@ -118,6 +119,48 @@ func (t *treeState) held(root pgtype.UUID) int {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	return t.sessions[root]
+}
+
+// errTreeFull: every session slot of the run tree is taken.
+var errTreeFull = errors.New("the run tree has no free session slot")
+
+// treeSlotStore counts a run tree's session slots from the database (IMM-3463).
+// A slot is a running prompt execution of the tree, so every replica sees the
+// same number, and a dead replica's slots free when its runs are recovered.
+type treeSlotStore interface {
+	// insertPrompt stores the execution row when fewer than limit prompt
+	// executions run in the tree of root, else errTreeFull. The check and the
+	// insert hold one lock per tree, so the cap is exact across replicas. A
+	// repeated seq or a closed run is pgx.ErrNoRows, as InsertWorkflowRunStep.
+	insertPrompt(ctx context.Context, arg sqlc.InsertWorkflowRunStepParams, root pgtype.UUID, limit int) (sqlc.WorkflowRunStep, error)
+}
+
+type pgTreeSlots struct{ pool *pgxpool.Pool }
+
+func (s pgTreeSlots) insertPrompt(ctx context.Context, arg sqlc.InsertWorkflowRunStepParams, root pgtype.UUID, limit int) (sqlc.WorkflowRunStep, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return sqlc.WorkflowRunStep{}, err
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+	q := sqlc.New(tx)
+	if err := q.LockWorkflowTree(ctx, root); err != nil {
+		return sqlc.WorkflowRunStep{}, err
+	}
+	// Read after the lock: each statement of a read committed transaction takes
+	// a fresh snapshot, so a holder that committed before this lock is counted.
+	n, err := q.CountWorkflowTreeSessions(ctx, root)
+	if err != nil {
+		return sqlc.WorkflowRunStep{}, err
+	}
+	if int(n) >= limit {
+		return sqlc.WorkflowRunStep{}, errTreeFull
+	}
+	row, err := q.InsertWorkflowRunStep(ctx, arg)
+	if err != nil {
+		return sqlc.WorkflowRunStep{}, err
+	}
+	return row, tx.Commit(ctx)
 }
 
 // needsSession is whether a step of this kind runs a session of its own, and so

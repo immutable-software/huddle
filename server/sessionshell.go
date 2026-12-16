@@ -2,6 +2,8 @@ package server
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -19,6 +21,7 @@ import (
 
 	coreserver "github.com/andrewmyhre/go-web-base/core/server"
 
+	"github.com/andrewmyhre/huddle/db"
 	"github.com/andrewmyhre/huddle/db/sqlc"
 	"github.com/andrewmyhre/huddle/harness/shellpod"
 )
@@ -98,6 +101,8 @@ type SessionShellAPI struct {
 	log  *zap.Logger
 	lim  *shellLimits
 	live atomic.Int64
+	// notify announces displacements to the other replicas; nil: one replica.
+	notify shellListener
 
 	// session, participant, may and audit are SessionAPI's, as fields so a
 	// test can supply them without Postgres.
@@ -173,8 +178,12 @@ func newSessionShell(mgr shellpod.Manager, opt SessionShellOptions) *SessionShel
 	return s
 }
 
-// shellLimits counts open shells: at most one per (person, session), at most
-// perUser sessions per person and total in all.
+// shellLimits counts the open sockets of this process: at most one per
+// (person, session), at most perUser sessions per person and total in all.
+// The shells themselves are counted from the cluster (kube.ShellManager), so
+// the limits on shells are exact across replicas; this is the guard on the
+// sockets of one replica, and a socket for a shell another replica already
+// holds displaces over NOTIFY (shellDisplaceChannel).
 type shellLimits struct {
 	mu    sync.Mutex
 	conns map[string]*shellEntry // user + "\x00" + session
@@ -182,6 +191,8 @@ type shellLimits struct {
 
 type shellEntry struct {
 	user   string
+	id     string    // unique per socket
+	at     time.Time // when it registered
 	cancel func(reason string)
 }
 
@@ -203,7 +214,9 @@ func (l *shellLimits) acquire(user, session string, perUser, total int, cancel f
 			return nil, nil, false
 		}
 	}
-	e = &shellEntry{user: user, cancel: cancel}
+	b := make([]byte, 12)
+	_, _ = rand.Read(b)
+	e = &shellEntry{user: user, id: hex.EncodeToString(b), at: time.Now(), cancel: cancel}
 	l.conns[key] = e
 	l.mu.Unlock()
 	if old != nil {
@@ -219,6 +232,73 @@ func (l *shellLimits) acquire(user, session string, perUser, total int, cancel f
 			}
 		})
 	}, true
+}
+
+// displace ends this process's socket for (user, session) when it is not the
+// socket id and registered before at (a socket another replica announced). A
+// socket that registered after the announcement is newer and stays.
+func (l *shellLimits) displace(user, session, id string, at time.Time) {
+	l.mu.Lock()
+	e := l.conns[user+"\x00"+session]
+	l.mu.Unlock()
+	if e != nil && e.id != id && e.at.Before(at) {
+		e.cancel("displaced")
+	}
+}
+
+// shellDisplaceChannel is the NOTIFY channel on which a replica announces a
+// new socket for a shell, so the replica holding the old one closes it
+// ("one socket per shell" across replicas, IMM-3459). The payload names the
+// socket and when it opened; the handler is idempotent, and a lost
+// notification leaves two sockets until one ends (NOTIFY is lossy by design).
+const shellDisplaceChannel = "shell_displace"
+
+type shellDisplacePayload struct {
+	User    string `json:"u"`
+	Session string `json:"s"`
+	ID      string `json:"i"`
+	At      int64  `json:"t"` // unix nanoseconds
+}
+
+// shellListener is the process's one db.Listener as the route uses it.
+type shellListener interface {
+	Subscribe(channel string, h db.NotifyHandler)
+	Notify(ctx context.Context, channel, payload string) error
+}
+
+// WithListener makes sockets displace across replicas over l, the process's
+// shared LISTEN connection (it never opens one of its own). Call it before
+// the listener runs.
+func (s *SessionShellAPI) WithListener(l shellListener) *SessionShellAPI {
+	s.notify = l
+	l.Subscribe(shellDisplaceChannel, func(_ context.Context, payloads []string) error {
+		for _, raw := range payloads {
+			var p shellDisplacePayload
+			if json.Unmarshal([]byte(raw), &p) == nil && p.User != "" && p.Session != "" {
+				s.lim.displace(p.User, p.Session, p.ID, time.Unix(0, p.At))
+			}
+		}
+		return nil
+	})
+	return s
+}
+
+// announce tells the other replicas that socket e now holds (user, session).
+func (s *SessionShellAPI) announce(session string, e *shellEntry) {
+	if s.notify == nil {
+		return
+	}
+	b, _ := json.Marshal(shellDisplacePayload{User: e.user, Session: session, ID: e.id, At: e.at.UnixNano()})
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	if err := s.notify.Notify(ctx, shellDisplaceChannel, string(b)); err != nil {
+		s.log.Warn("session shell displace notice failed", zap.String("scope", "session-shell"), zap.String("session_id", session), zap.Error(err))
+	}
+}
+
+// shellHolder is the manager's socket heartbeat (kube.ShellManager.Hold).
+type shellHolder interface {
+	Hold(req shellpod.Request) func()
 }
 
 // SessionShellInput is the request of the shell route.
@@ -286,10 +366,11 @@ func (s *SessionShellAPI) Open(ctx context.Context, in *SessionShellInput) (*hum
 	id := uuidString(row.ID)
 	// ctl is what ends the connection from outside (displaced, shutdown).
 	c := &shellConn{s: s, user: sess.UserID, project: uuidString(row.ProjectID), session: id, ua: in.UserAgent, done: make(chan struct{})}
-	_, release, ok := s.lim.acquire(sess.UserID, id, s.opt.PerUser, s.opt.Total, c.finish)
+	e, release, ok := s.lim.acquire(sess.UserID, id, s.opt.PerUser, s.opt.Total, c.finish)
 	if !ok {
 		return nil, huma.Error429TooManyRequests("too many open session shells; close one and retry")
 	}
+	s.announce(id, e)
 	return &huma.StreamResponse{Body: func(hctx huma.Context) {
 		defer release()
 		r, w := humachi.Unwrap(hctx)
@@ -407,6 +488,12 @@ func (c *shellConn) run(r *http.Request, w http.ResponseWriter) {
 		s.log.Warn("session shell unavailable", zap.String("scope", "session-shell"), zap.String("session_id", c.session), zap.Error(err))
 		c.finish("unavailable")
 		return
+	}
+	if h, ok := s.mgr.(shellHolder); ok {
+		// The socket heartbeat: the pod's last-attached annotation is
+		// refreshed while this socket is open, so no replica's idle sweep
+		// reaps a shell someone is typing in.
+		defer h.Hold(shellpod.Request{ProjectID: c.project, SessionID: c.session, UserID: c.user})()
 	}
 	dctx, cancel := context.WithTimeout(ctl, s.opt.Dial)
 	pc, _, err = websocket.Dial(dctx, ep.URL, &websocket.DialOptions{HTTPHeader: http.Header{"Authorization": {"Bearer " + ep.Token}}})

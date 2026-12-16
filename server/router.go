@@ -466,6 +466,9 @@ type Access struct {
 	g      *guard
 	tokens TokenStore
 	now    func() time.Time
+	// forwarder moves run requests to the replica that owns the run
+	// (forward.go); nil serves them all here.
+	forwarder *Forwarder
 }
 
 // NewAccess returns an Access that refuses every non-Public route until
@@ -493,7 +496,24 @@ func (a *Access) Middleware() []func(http.Handler) http.Handler {
 		func(next http.Handler) http.Handler { return specPatch(OpenAPIPath, a.g.log)(next) },
 		viewTokenRedaction(),
 		skillUploadLimit(),
+		func(next http.Handler) http.Handler {
+			// Late-bound, like the stores: WithForwarder may come after.
+			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if f := a.forwarder; f != nil {
+					f.Middleware()(next).ServeHTTP(w, r)
+					return
+				}
+				next.ServeHTTP(w, r)
+			})
+		},
 	}
+}
+
+// WithForwarder lets run requests that land on a replica that does not own the
+// run be forwarded to the one that does (IMM-3456, forward.go).
+func (a *Access) WithForwarder(f *Forwarder) *Access {
+	a.forwarder = f
+	return a
 }
 
 // WithAuth sets the authorizer that decides role permissions. Core's own

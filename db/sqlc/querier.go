@@ -141,9 +141,17 @@ type Querier interface {
 	// is unexpired, and stamps the attempt in the same statement, so two resends
 	// at once send one email (IMM-2690).
 	ClaimInvitationResend(ctx context.Context, arg ClaimInvitationResendParams) (pgtype.UUID, error)
+	// IMM-3463 (multiple replicas P13): the lease on an open run. The replica claims
+	// it when the run is unowned, already its own, or owned by a replica with no
+	// heartbeat younger than 30 seconds (the same rule as ReplicaAlive, on the
+	// database clock). One statement, so two replicas claiming one run cannot both
+	// win. 0 rows: the run is final, or a live replica owns it.
+	ClaimWorkflowRun(ctx context.Context, arg ClaimWorkflowRunParams) (int64, error)
 	// Run before SetClaudeSubscriptionDefault, so the partial unique index never sees two.
 	ClearClaudeSubscriptionDefault(ctx context.Context, ownerUserID string) (int64, error)
 	ClearProjectDefaultImage(ctx context.Context, projectID pgtype.UUID) error
+	// Ends the mark of a delete that failed.
+	ClearProjectDeleting(ctx context.Context, id pgtype.UUID) error
 	// Disconnect: the tokens go, the registered client stays so Connect works
 	// again without registering or typing a client again.
 	ClearProjectMCPOAuthTokens(ctx context.Context, serverID pgtype.UUID) (int64, error)
@@ -211,6 +219,12 @@ type Querier interface {
 	// pins both plans.
 	CountActivityByStatus(ctx context.Context, arg CountActivityByStatusParams) ([]CountActivityByStatusRow, error)
 	CountClaudeSubscriptions(ctx context.Context, ownerUserID string) (int64, error)
+	// The numbers the dispatch caps are checked against, for one more child of a
+	// parent: the parent's depth, its live children, and the live children of the
+	// whole project. A child is live when it is running or queued and its owner is
+	// a replica with a heartbeat younger than 30 seconds; a dead replica's
+	// children no longer count. No rows: the parent is not in the project.
+	CountDispatchChildren(ctx context.Context, arg CountDispatchChildrenParams) (CountDispatchChildrenRow, error)
 	// The project links made through the installation row (IMM-3418): removing it
 	// is refused while any remain.
 	CountGitHubInstallationLinks(ctx context.Context, githubInstallation pgtype.UUID) (int64, error)
@@ -263,6 +277,10 @@ type Querier interface {
 	// The child runs of a tree (every depth), for the 200 cap.
 	CountWorkflowRunTreeChildren(ctx context.Context, rootRunID pgtype.UUID) (int32, error)
 	CountWorkflowStepGroups(ctx context.Context, workflowID pgtype.UUID) (int64, error)
+	// IMM-3463: the prompt sessions the run tree runs now: running prompt
+	// executions of the top run and of every run under it that is still open. The
+	// tree semaphore, counted from the rows so every replica sees the same number.
+	CountWorkflowTreeSessions(ctx context.Context, rootRunID pgtype.UUID) (int32, error)
 	// CreateSession for a session another one started (IMM-2652,
 	// IMM-2650). parent_id must be a session of the same project; the
 	// child's depth is the parent's plus one, taken in the statement so it
@@ -1371,6 +1389,9 @@ type Querier interface {
 	// Every section of the organization's workflows, by workflow, then in order.
 	ListOrganizationWorkflowSections(ctx context.Context, organizationID pgtype.UUID) ([]WorkflowSection, error)
 	ListOrganizations(ctx context.Context) ([]Organization, error)
+	// The open runs no live replica works: never claimed, or claimed by a replica
+	// that is dead (IMM-3463). Begin and the recovery sweep start these, oldest first.
+	ListOrphanedWorkflowRuns(ctx context.Context) ([]WorkflowRun, error)
 	// Every other project's saved config of one organization integration: what an
 	// organization-wide limit (the volumes cap) sums over. Called under the
 	// organization lock a save takes.
@@ -1752,6 +1773,11 @@ type Querier interface {
 	ListWorkflows(ctx context.Context, organizationID pgtype.UUID) ([]Workflow, error)
 	LoadCasbinRules(ctx context.Context) ([]LoadCasbinRulesRow, error)
 	LoadCasbinRulesByPtype(ctx context.Context, ptype string) ([]LoadCasbinRulesByPtypeRow, error)
+	// IMM-3462: sub-agent caps and the project-delete mark in the database
+	// (docs/design/multiple-replicas.md, plan row P12, findings A12 and A13).
+	// Serializes the child creates of one project across replicas: the caller
+	// holds it (a transaction-scoped advisory lock) from the count to the insert.
+	LockDispatchProject(ctx context.Context, projectID string) error
 	// Serialises two saves of one kind: a secret left out of the second is read
 	// from what the first stored. Always returns, a row or not.
 	LockInstallIntegration(ctx context.Context, kind string) (interface{}, error)
@@ -1840,6 +1866,9 @@ type Querier interface {
 	// never interleave: a move cannot be computed from an order that a delete or an
 	// append then changes. No rows: no such workflow in the organization.
 	LockWorkflowForUpdate(ctx context.Context, arg LockWorkflowForUpdateParams) (pgtype.UUID, error)
+	// IMM-3463: serializes the session slot check of one run tree across replicas.
+	// Held to the end of the transaction that takes it.
+	LockWorkflowTree(ctx context.Context, rootRunID pgtype.UUID) error
 	// The most bytes any one project of the organization has in its own
 	// instructions, 0 when none has, so the organization's text is only refused
 	// when it would overflow the combined cap with some project's.
@@ -1869,6 +1898,9 @@ type Querier interface {
 	MarkIntegrationOutboxDelivered(ctx context.Context, arg MarkIntegrationOutboxDeliveredParams) (int64, error)
 	// Idempotent: an already read row keeps its read_at. No rows: not the caller's.
 	MarkNotificationRead(ctx context.Context, arg MarkNotificationReadParams) (Notification, error)
+	// Sets the project's delete mark (kept when already set, so its age is the
+	// first delete's). 0 rows: the project is gone.
+	MarkProjectDeleting(ctx context.Context, id pgtype.UUID) (int64, error)
 	MarkProjectMCPOAuthConnected(ctx context.Context, arg MarkProjectMCPOAuthConnectedParams) (int64, error)
 	// Mark all read: the caller's open unread readable rows; returns how many
 	// changed. A hidden row is not touched.
@@ -1934,6 +1966,9 @@ type Querier interface {
 	// or this finds the session running and changes nothing (0 rows, as
 	// for a message that is not queued).
 	PrioritizeSessionMessage(ctx context.Context, arg PrioritizeSessionMessageParams) (int64, error)
+	// Whether a launch in the project must be refused: its mark is set (and not
+	// older than 15 minutes), or the project no longer exists.
+	ProjectDeleting(ctx context.Context, id pgtype.UUID) (bool, error)
 	// When what a launch reads last changed (IMM-2641): the project's secrets
 	// and instructions and its network rules (the audit rows record a delete
 	// too, which an updated_at cannot; a network change reaches a running

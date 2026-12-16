@@ -3,6 +3,7 @@ package kube
 import (
 	"context"
 	"errors"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -272,12 +273,10 @@ func TestShellAdoptAfterRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// A new API process over the same cluster.
+	// A new API process over the same cluster: nothing to adopt, the pod list
+	// is the state (IMM-3459).
 	r2 := rigOn(t, r.d, r.cs, func(c *ShellConfig) { c.Max, c.MaxPerUser = 1, 1 })
-	if err := r2.m.Adopt(ctx); err != nil {
-		t.Fatal(err)
-	}
-	// The adopted shell counts against the caps.
+	// The existing shell counts against the caps.
 	if _, err := r2.m.Ensure(ctx, shellpod.Request{ProjectID: project, SessionID: shSession2, UserID: "u1"}); !errors.Is(err, ErrShellBusy) {
 		t.Fatalf("adopted shell not counted: %v", err)
 	}
@@ -331,7 +330,8 @@ func TestShellSweep(t *testing.T) {
 	if got, _ := r.m.Sweep(ctx); len(got) != 0 {
 		t.Fatalf("reaped early: %v", got)
 	}
-	r.m.Ensure(ctx, shReq("u3")) // used again: its clock restarts
+	r.m.Ensure(ctx, shReq("u3"))               // used again: its clock restarts
+	r.m.touch(ctx, ShellName(shSession, "u1")) // the held socket's heartbeat
 	advance(2 * time.Minute)
 	got, err := r.m.Sweep(ctx)
 	if err != nil {
@@ -391,14 +391,14 @@ func TestShellSweepMaxAgeEndedAndUnknown(t *testing.T) {
 		t.Fatalf("ended: %v", got)
 	}
 
-	// A pod this process never saw is reaped once idle, counted from first sight.
+	// A pod another manager made is reaped once idle by its annotation.
 	r2 := newShellRig(t, nil)
 	if _, err := r2.m.Ensure(ctx, shReq("u3")); err != nil {
 		t.Fatal(err)
 	}
 	r3 := rigOn(t, r2.d, r2.cs, nil)
 	if got, _ := r3.m.Sweep(ctx); len(got) != 0 {
-		t.Fatalf("first sight: %v", got)
+		t.Fatalf("young: %v", got)
 	}
 	r3.now.Add(int64(11 * time.Minute))
 	if got, _ := r3.m.Sweep(ctx); len(got) != 1 {
@@ -461,8 +461,8 @@ func TestShellEnsureFailures(t *testing.T) {
 		t.Errorf("planner error: %v", err)
 	}
 	// A failed start leaves no slot behind.
-	if len(r.m.entries) != 0 {
-		t.Error("entry kept after a failed start")
+	if len(r.m.flights) != 0 || len(podNames(t, r.cs)) != 0 {
+		t.Error("a start or a pod kept after a failed start")
 	}
 	if _, err := r.m.Ensure(context.Background(), shellpod.Request{SessionID: "x"}); !errors.Is(err, ErrShellCreate) {
 		t.Errorf("bad request: %v", err)
@@ -607,4 +607,114 @@ func TestShellNode(t *testing.T) {
 	if n := r.m.ShellNode(ctx, shSession2); n != "" {
 		t.Errorf("other session: node %q", n)
 	}
+}
+
+// sharedLock is one lock for several managers, as the Postgres advisory lock
+// is for several replicas.
+type sharedLock struct{ mu sync.Mutex }
+
+func (l *sharedLock) run(ctx context.Context, fn func(context.Context) error) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return fn(ctx)
+}
+
+// Two managers (two replicas) over one cluster and one lock: the caps are
+// exact however the requests are spread across them.
+func TestShellCapsExactAcrossManagers(t *testing.T) {
+	r1 := newShellRig(t, nil)
+	lock := &sharedLock{}
+	mut := func(c *ShellConfig) { c.Max, c.MaxPerUser, c.MaxPerProject, c.CreateLock = 4, 2, 4, lock.run }
+	r1 = rigOn(t, r1.d, r1.cs, mut)
+	r2 := rigOn(t, r1.d, r1.cs, mut)
+	ctx := context.Background()
+	var ok, busy atomic.Int32
+	var wg sync.WaitGroup
+	sessions := []string{shSession, shSession2, "44444444-3333-4444-8555-666666666666", "55555555-3333-4444-8555-666666666666"}
+	for i, user := range []string{"u1", "u2", "u3"} {
+		for j, sess := range sessions {
+			m := r1.m
+			if (i+j)%2 == 1 {
+				m = r2.m
+			}
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				_, err := m.Ensure(ctx, shellpod.Request{ProjectID: project, SessionID: sess, UserID: user})
+				switch {
+				case err == nil:
+					ok.Add(1)
+				case errors.Is(err, ErrShellBusy):
+					busy.Add(1)
+				default:
+					t.Errorf("ensure: %v", err)
+				}
+			}()
+		}
+	}
+	wg.Wait()
+	if ok.Load() != 4 || busy.Load() != 8 {
+		t.Fatalf("ok %d busy %d, want 4 and 8", ok.Load(), busy.Load())
+	}
+	if n := len(podNames(t, r1.cs)); n != 4 {
+		t.Fatalf("%d pods, want 4", n)
+	}
+	per := map[string]int{}
+	l, _ := r1.cs.CoreV1().Pods(ns).List(ctx, metav1.ListOptions{})
+	for _, p := range l.Items {
+		per[p.Annotations[ShellUserAnnotation]]++
+	}
+	for u, n := range per {
+		if n > 2 {
+			t.Errorf("%s has %d shells, the per-user cap is 2", u, n)
+		}
+	}
+}
+
+// A shell one manager holds is not idle for another manager's sweep: the
+// idle clock is the pod's annotation, not a process's memory.
+func TestShellIdleClockIsSharedAcrossManagers(t *testing.T) {
+	r1 := newShellRig(t, nil)
+	r2 := rigOn(t, r1.d, r1.cs, nil)
+	ctx := context.Background()
+	if _, err := r1.m.Ensure(ctx, shReq("u1")); err != nil {
+		t.Fatal(err)
+	}
+	r1.now.Add(int64(9 * time.Minute))
+	release := r1.m.Hold(shReq("u1")) // stamps the annotation now, on r1's clock
+	defer release()
+	r2.now.Store(r1.now.Load() + int64(2*time.Minute)) // r2: 11 minutes after creation
+	if got, _ := r2.m.Sweep(ctx); len(got) != 0 {
+		t.Fatalf("a shell attached on another replica was reaped: %v", got)
+	}
+	r2.now.Add(int64(9 * time.Minute)) // 11 minutes after the attach
+	if got, _ := r2.m.Sweep(ctx); len(got) != 1 {
+		t.Fatalf("idle by the annotation: %v", got)
+	}
+}
+
+// Hold refreshes the annotation on its own while the socket is open.
+func TestShellHoldHeartbeat(t *testing.T) {
+	r := newShellRig(t, func(c *ShellConfig) { c.HeartbeatEvery = 2 * time.Millisecond })
+	ctx := context.Background()
+	if _, err := r.m.Ensure(ctx, shReq("u1")); err != nil {
+		t.Fatal(err)
+	}
+	name := ShellName(shSession, "u1")
+	release := r.m.Hold(shReq("u1"))
+	r.now.Add(int64(time.Minute))
+	want := r.at().UTC().Format(time.RFC3339Nano)
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		p, _ := r.cs.CoreV1().Pods(ns).Get(ctx, name, metav1.GetOptions{})
+		if p.Annotations[ShellLastAttachedAnnotation] == want {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the heartbeat did not refresh the annotation (%q, want %q)", p.Annotations[ShellLastAttachedAnnotation], want)
+		}
+		time.Sleep(time.Millisecond)
+	}
+	release()
+	release()
 }

@@ -47,12 +47,12 @@ const createProject = `-- name: CreateProject :one
 WITH p AS (
     INSERT INTO projects (id, slug, name, created_by, restrict_providers, organization_id)
     VALUES ($1, $2, $3, $4, $5, $6)
-    RETURNING id, slug, name, created_by, restrict_providers, created_at, updated_at, default_provider_id, default_model, organization_id, provider_organization_id
+    RETURNING id, slug, name, created_by, restrict_providers, created_at, updated_at, default_provider_id, default_model, organization_id, provider_organization_id, deleting_at
 ), stock AS (
     INSERT INTO project_images (project_id, image_id, is_default, created_by)
     SELECT p.id, h.id, true, p.created_by FROM p, harness_images h WHERE h.builtin
 )
-SELECT id, slug, name, created_by, restrict_providers, created_at, updated_at, default_provider_id, default_model, organization_id, provider_organization_id FROM p
+SELECT id, slug, name, created_by, restrict_providers, created_at, updated_at, default_provider_id, default_model, organization_id, provider_organization_id, deleting_at FROM p
 `
 
 type CreateProjectParams struct {
@@ -76,6 +76,7 @@ type CreateProjectRow struct {
 	DefaultModel           pgtype.Text
 	OrganizationID         pgtype.UUID
 	ProviderOrganizationID pgtype.UUID
+	DeletingAt             pgtype.Timestamptz
 }
 
 // The new project allows the stock harness image, as its default (IMM-2482),
@@ -102,6 +103,7 @@ func (q *Queries) CreateProject(ctx context.Context, arg CreateProjectParams) (C
 		&i.DefaultModel,
 		&i.OrganizationID,
 		&i.ProviderOrganizationID,
+		&i.DeletingAt,
 	)
 	return i, err
 }
@@ -130,7 +132,7 @@ func (q *Queries) DeleteProvidersOfProject(ctx context.Context, projectID pgtype
 }
 
 const getProject = `-- name: GetProject :one
-SELECT id, slug, name, created_by, restrict_providers, created_at, updated_at, default_provider_id, default_model, organization_id, provider_organization_id
+SELECT id, slug, name, created_by, restrict_providers, created_at, updated_at, default_provider_id, default_model, organization_id, provider_organization_id, deleting_at
 FROM projects
 WHERE id = $1
 `
@@ -150,12 +152,13 @@ func (q *Queries) GetProject(ctx context.Context, id pgtype.UUID) (Project, erro
 		&i.DefaultModel,
 		&i.OrganizationID,
 		&i.ProviderOrganizationID,
+		&i.DeletingAt,
 	)
 	return i, err
 }
 
 const getProjectForUpdate = `-- name: GetProjectForUpdate :one
-SELECT id, slug, name, created_by, restrict_providers, created_at, updated_at, default_provider_id, default_model, organization_id, provider_organization_id
+SELECT id, slug, name, created_by, restrict_providers, created_at, updated_at, default_provider_id, default_model, organization_id, provider_organization_id, deleting_at
 FROM projects
 WHERE id = $1
 FOR UPDATE
@@ -178,6 +181,7 @@ func (q *Queries) GetProjectForUpdate(ctx context.Context, id pgtype.UUID) (Proj
 		&i.DefaultModel,
 		&i.OrganizationID,
 		&i.ProviderOrganizationID,
+		&i.DeletingAt,
 	)
 	return i, err
 }
@@ -381,7 +385,7 @@ func (q *Queries) ListProjectProviders(ctx context.Context) ([]ProjectProvider, 
 }
 
 const listProjects = `-- name: ListProjects :many
-SELECT id, slug, name, created_by, restrict_providers, created_at, updated_at, default_provider_id, default_model, organization_id, provider_organization_id
+SELECT id, slug, name, created_by, restrict_providers, created_at, updated_at, default_provider_id, default_model, organization_id, provider_organization_id, deleting_at
 FROM projects
 ORDER BY slug
 `
@@ -407,6 +411,7 @@ func (q *Queries) ListProjects(ctx context.Context) ([]Project, error) {
 			&i.DefaultModel,
 			&i.OrganizationID,
 			&i.ProviderOrganizationID,
+			&i.DeletingAt,
 		); err != nil {
 			return nil, err
 		}
@@ -500,7 +505,7 @@ SET name = $1,
     ), organization_id),
     updated_at = now()
 WHERE projects.id = $5
-RETURNING id, slug, name, created_by, restrict_providers, created_at, updated_at, default_provider_id, default_model, organization_id, provider_organization_id
+RETURNING id, slug, name, created_by, restrict_providers, created_at, updated_at, default_provider_id, default_model, organization_id, provider_organization_id, deleting_at
 `
 
 type UpdateProjectParams struct {
@@ -532,6 +537,7 @@ func (q *Queries) UpdateProject(ctx context.Context, arg UpdateProjectParams) (P
 		&i.DefaultModel,
 		&i.OrganizationID,
 		&i.ProviderOrganizationID,
+		&i.DeletingAt,
 	)
 	return i, err
 }

@@ -36,7 +36,7 @@ Working directory: the session's (the harness's cwd, `/repos/<repo>` or `/worksp
 - **The session need not be running:** a stopped or failed session is where a person most wants to look. Opening never starts the agent, and Stop leaves the shell.
 - **Placement (`/repos` is ReadWriteOnce).** With the agent pod up, the shell gets required affinity to its node (the broker's shape). With none, it schedules freely and a later launch gets *preferred* affinity to the shell's node (all harness admission allows). If the agent still lands elsewhere, the launch closes the shell with "the agent started on another node", as `ReleaseClaims` does for brokers.
 - **Caps.** `HUDDLE_SHELL_MAX` live shells (default 4, the platform quota raised by 4 pods and their requests), at most 2 per user. Over the cap: 503 with a reason.
-- **One API replica**, as per-volume brokers: idle times and caps are in one process. The chart refuses `sessionShell.enabled` with `api.replicas` above 1. Startup adopts existing shell pods with a fresh idle clock.
+- **One API replica for now.** The shell pods' idle times, caps and adoption are still in one process: the per-volume brokers moved to cluster state (IMM-3460), the shell moves in IMM-3459 (in progress). The chart refuses `sessionShell.enabled` with `api.replicas` above 1 until IMM-3467 lifts the guard. Startup adopts existing shell pods with a fresh idle clock.
 
 **Admission.** Following the broker precedent:
 

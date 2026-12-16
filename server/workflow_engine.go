@@ -132,15 +132,17 @@ func (f stepFailure) Error() string { return f.reason }
 // the real one; the notice tests give it an in-memory one, so the walk can be
 // driven without Postgres (IMM-3093).
 type engineStore interface {
-	ListOpenWorkflowRuns(ctx context.Context) ([]sqlc.WorkflowRun, error)
+	// ListOrphanedWorkflowRuns are the open runs no live replica works (IMM-3463).
+	ListOrphanedWorkflowRuns(ctx context.Context) ([]sqlc.WorkflowRun, error)
 	CancelWorkflowRunByEngine(ctx context.Context, id pgtype.UUID) (int64, error)
 	ListWorkflowRunStepsForEngine(ctx context.Context, runID pgtype.UUID) ([]sqlc.WorkflowRunStep, error)
 	CancelOpenWorkflowRunSteps(ctx context.Context, runID pgtype.UUID) error
 	FinishWorkflowRun(ctx context.Context, arg sqlc.FinishWorkflowRunParams) (int64, error)
 	GetWorkflowRunForEngine(ctx context.Context, id pgtype.UUID) (sqlc.WorkflowRun, error)
 	MarkWorkflowRunRunning(ctx context.Context, id pgtype.UUID) (int64, error)
-	// SetWorkflowRunOwner stamps the replica whose engine works the run (IMM-3450).
-	SetWorkflowRunOwner(ctx context.Context, arg sqlc.SetWorkflowRunOwnerParams) (int64, error)
+	// ClaimWorkflowRun takes the lease on an open run: 0 rows when a live
+	// replica holds it (IMM-3463).
+	ClaimWorkflowRun(ctx context.Context, arg sqlc.ClaimWorkflowRunParams) (int64, error)
 	InsertWorkflowRunStep(ctx context.Context, arg sqlc.InsertWorkflowRunStepParams) (sqlc.WorkflowRunStep, error)
 	InsertSettledWorkflowRunStep(ctx context.Context, arg sqlc.InsertSettledWorkflowRunStepParams) (sqlc.WorkflowRunStep, error)
 	FinishWorkflowRunStep(ctx context.Context, arg sqlc.FinishWorkflowRunStepParams) (int64, error)
@@ -180,6 +182,16 @@ type WorkflowEngine struct {
 	maxChildren int
 	childPoll   time.Duration
 	tree        treeState
+	// slots counts the tree's session slots from the database, exact across
+	// replicas (IMM-3463). Nil: the in-memory tree counts (stores with no
+	// database, tests).
+	slots treeSlotStore
+	// bootID is the lease holder's name; empty is this process's boot id.
+	// Tests that run two engines in one process set it.
+	bootID string
+	// recoverEvery is how often orphaned runs are looked for; zero is
+	// orphanSweepEvery.
+	recoverEvery time.Duration
 
 	mu     sync.Mutex
 	base   context.Context
@@ -187,7 +199,8 @@ type WorkflowEngine struct {
 	// noticed holds the runs whose end notice this process has claimed, so a
 	// run gets one end notice however execute and Cancel race. The API writes
 	// the cancelled row before it calls Cancel, so the row cannot say who owns
-	// the notice. In memory: one replica works a run (see Start).
+	// the notice. In memory: the replica holding the run's lease works it
+	// alone (see Start), and Cancel reaches it by forwarding (forward.go).
 	noticed map[pgtype.UUID]struct{}
 	// wakes tell a run's walk that a gate of it was answered (workflow_gates.go).
 	wakes map[pgtype.UUID]chan struct{}
@@ -203,7 +216,7 @@ func NewWorkflowEngine(pool *pgxpool.Pool, steps StepSessions, may PermissionChe
 		log = zap.NewNop()
 	}
 	return &WorkflowEngine{
-		q: sqlc.New(pool), steps: steps, may: may,
+		q: sqlc.New(pool), slots: pgTreeSlots{pool: pool}, steps: steps, may: may,
 		log:     log.With(zap.String("scope", logging.ScopeAPI), zap.String("component", "workflow-engine")),
 		active:  map[pgtype.UUID]context.CancelCauseFunc{},
 		noticed: map[pgtype.UUID]struct{}{},
@@ -216,19 +229,64 @@ func (e *WorkflowEngine) Begin(base context.Context) error {
 	e.mu.Lock()
 	e.base = base
 	e.mu.Unlock()
-	runs, err := e.q.ListOpenWorkflowRuns(base)
+	n, err := e.recoverOrphans(base)
 	if err != nil {
-		return fmt.Errorf("list open workflow runs: %w", err)
+		return err
 	}
+	if n > 0 {
+		e.log.Info("workflow runs resumed", zap.Int("runs", n))
+	}
+	// Not in e.wg: Wait waits for the runs, which end by themselves, and this
+	// loop ends only with base.
+	// replica-safe: the sweep claims each run with one conditional UPDATE, so any number of replicas may run it
+	go func() {
+		every := e.recoverEvery
+		if every <= 0 {
+			every = orphanSweepEvery
+		}
+		t := time.NewTicker(every)
+		defer t.Stop()
+		for {
+			select {
+			case <-base.Done():
+				return
+			case <-t.C:
+				if n, err := e.recoverOrphans(base); err != nil {
+					e.log.Warn("workflow runs: recover orphaned runs failed", zap.Error(err))
+				} else if n > 0 {
+					e.log.Info("workflow runs of a dead replica taken over", zap.Int("runs", n))
+				}
+			}
+		}
+	}()
+	return nil
+}
+
+// orphanSweepEvery is how often a replica looks for open runs whose owner died:
+// the replica registry calls a replica dead after 30 seconds, so a dead owner's
+// runs wait at most about this long more (IMM-3463).
+const orphanSweepEvery = 15 * time.Second
+
+// recoverOrphans starts every open run no live replica works: never claimed,
+// or owned by a replica with no live heartbeat. start claims each, so two
+// replicas sweeping at once split the runs and never share one. It returns how
+// many this process took.
+func (e *WorkflowEngine) recoverOrphans(ctx context.Context) (int, error) {
+	runs, err := e.q.ListOrphanedWorkflowRuns(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("list orphaned workflow runs: %w", err)
+	}
+	took := 0
 	for _, r := range runs {
-		if err := e.Start(base, r.ID); err != nil {
-			return err
+		ok, err := e.start(ctx, r.ID)
+		if err != nil {
+			return took, err
+		}
+		if ok {
+			took++
 		}
 	}
-	if len(runs) > 0 {
-		e.log.Info("workflow runs resumed", zap.Int("runs", len(runs)))
-	}
-	return nil
+	return took, nil
 }
 
 // Wait waits for every run goroutine, which end when the context given to
@@ -237,14 +295,38 @@ func (e *WorkflowEngine) Wait() { e.wg.Wait() }
 
 // Start implements WorkflowRunner. ctx is the request's and is not used past
 // this call. A run already being worked on here is left alone.
-func (e *WorkflowEngine) Start(_ context.Context, run pgtype.UUID) error {
+func (e *WorkflowEngine) Start(ctx context.Context, run pgtype.UUID) error {
+	_, err := e.start(ctx, run)
+	return err
+}
+
+// start is Start, saying whether this process now works the run. It claims the
+// run's lease first (IMM-3463): a run a live replica holds is left to it.
+func (e *WorkflowEngine) start(ctx context.Context, run pgtype.UUID) (bool, error) {
+	e.mu.Lock()
+	base := e.base
+	_, working := e.active[run]
+	e.mu.Unlock()
+	if base == nil {
+		return false, errEngineNotStarted
+	}
+	if working || base.Err() != nil {
+		return false, nil
+	}
+	cctx, ccancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	n, err := e.q.ClaimWorkflowRun(cctx, sqlc.ClaimWorkflowRunParams{ID: run, OwnerBootID: e.owner()})
+	ccancel()
+	if err != nil {
+		return false, fmt.Errorf("claim the workflow run: %w", err)
+	}
+	if n == 0 {
+		// Final, or a live replica holds the lease.
+		return false, nil
+	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if e.base == nil {
-		return errEngineNotStarted
-	}
 	if _, ok := e.active[run]; ok || e.base.Err() != nil {
-		return nil
+		return false, nil
 	}
 	ctx, cancel := context.WithCancelCause(e.base)
 	e.active[run] = cancel
@@ -262,7 +344,7 @@ func (e *WorkflowEngine) Start(_ context.Context, run pgtype.UUID) error {
 		defer e.dropWake(run)
 		e.execute(ctx, run)
 	}()
-	return nil
+	return true, nil
 }
 
 // Cancel implements WorkflowRunner: the current step's session is stopped and
@@ -457,9 +539,12 @@ func (e *WorkflowEngine) walkOnce(ctx context.Context, id pgtype.UUID, rows *int
 	} else if n == 0 {
 		return errRunClosed
 	}
-	// The claim: this replica's boot id goes on the run (IMM-3450).
-	if _, err := e.q.SetWorkflowRunOwner(ctx, sqlc.SetWorkflowRunOwnerParams{ID: id, OwnerBootID: ownerBootID()}); err != nil {
-		return fmt.Errorf("stamp the run's owner: %w", err)
+	// The lease again, on every walk: Start claimed it, but a replica stalled
+	// past the heartbeat may have lost it to a takeover (IMM-3463).
+	if n, err := e.q.ClaimWorkflowRun(ctx, sqlc.ClaimWorkflowRunParams{ID: id, OwnerBootID: e.owner()}); err != nil {
+		return fmt.Errorf("claim the run: %w", err)
+	} else if n == 0 {
+		return errLeftToOtherEngine
 	}
 	execs, err := e.q.ListWorkflowRunStepsForEngine(ctx, id)
 	if err != nil {
@@ -582,7 +667,7 @@ func ordinal(n int) string {
 // session id already chosen, before any session exists: a restart that finds
 // the row awaits that session (or starts it, if the crash came first) instead
 // of starting a second one.
-func (e *WorkflowEngine) beginExecution(ctx context.Context, run pgtype.UUID, seq int32, step *RunSnapshotStep, branch string) (sqlc.WorkflowRunStep, error) {
+func (e *WorkflowEngine) beginExecution(ctx context.Context, run pgtype.UUID, seq int32, step *RunSnapshotStep, branch string, root pgtype.UUID, limit int) (sqlc.WorkflowRunStep, error) {
 	execID, err := newUUID()
 	if err != nil {
 		return sqlc.WorkflowRunStep{}, err
@@ -595,10 +680,21 @@ func (e *WorkflowEngine) beginExecution(ctx context.Context, run pgtype.UUID, se
 	if err := stepID.Scan(step.ID); err != nil {
 		return sqlc.WorkflowRunStep{}, stepFailure{fmt.Sprintf("step %q has no valid id in the snapshot", step.Name)}
 	}
-	row, err := e.q.InsertWorkflowRunStep(ctx, sqlc.InsertWorkflowRunStepParams{
+	arg := sqlc.InsertWorkflowRunStepParams{
 		ID: execID, RunID: run, Seq: seq, StepID: stepID, StepName: step.Name, SessionID: sessionID, Branch: branch, StepKind: kindPrompt,
-	})
+	}
+	var row sqlc.WorkflowRunStep
+	if e.slots != nil {
+		// The row is the slot: checked against the tree's running rows and
+		// inserted under one lock, so replicas never pass the cap together.
+		row, err = e.slots.insertPrompt(ctx, arg, root, limit)
+	} else {
+		row, err = e.q.InsertWorkflowRunStep(ctx, arg)
+	}
 	if err != nil {
+		if errors.Is(err, errTreeFull) {
+			return sqlc.WorkflowRunStep{}, err
+		}
 		return sqlc.WorkflowRunStep{}, e.insertLost(ctx, run, err, "store the step")
 	}
 	return row, nil
@@ -963,4 +1059,12 @@ func fenceFor(content string) string {
 		longest = 2
 	}
 	return strings.Repeat("`", longest+1)
+}
+
+// owner is this engine's boot id as the column the lease queries take.
+func (e *WorkflowEngine) owner() pgtype.Text {
+	if e.bootID != "" {
+		return pgtype.Text{String: e.bootID, Valid: true}
+	}
+	return ownerBootID()
 }
