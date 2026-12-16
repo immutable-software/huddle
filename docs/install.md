@@ -514,6 +514,8 @@ The admin's class list (`GET /api/v1/admin/integrations/volumes/storage-classes`
 | `filesBroker.maxVolumePods` | `4` | IMM-3320: the most per-volume broker pods alive at once (`HUDDLE_FILES_VOLUME_POD_MAX`). Equal to the platform chart's `filesBroker.maxVolumePods`, which sizes the quota. |
 | `sessionShell.enabled` | `false` | IMM-3406: the API may start session shell pods (`docs/design/session-shell.md`; the pod manager is IMM-3405). Sets `HUDDLE_SHELL_MAX` on the api. Needs the platform chart's `sessionShell.enabled` first, and `api.replicas: 1` (the chart refuses to render otherwise). |
 | `sessionShell.maxShells` | `4` | IMM-3406: the most live shell pods (`HUDDLE_SHELL_MAX`). Equal to the platform chart's `sessionShell.maxShells`, which sizes the quota. |
+| `sessionShell.image.repository` | `huddle-go-shell` | IMM-3405: the shell server image (`<registry>/<repository>@<digest>`), the init container of every shell pod (`HUDDLE_SHELL_IMAGE`). |
+| `sessionShell.image.digest` | `""` | IMM-3405: its digest (`sha256:...`). Empty renders no `HUDDLE_SHELL_IMAGE` and the API leaves shells off (logged); `publish-charts` does not bake it in yet. |
 | `filesBroker.image.repository` | `huddle-go-files` | Broker image path under `registry`. |
 | `filesBroker.image.digest` | `sha256:set-by-pipeline` | Broker image digest. |
 | `filesBroker.logLevel` | `info` | Broker log level. |
