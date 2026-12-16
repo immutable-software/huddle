@@ -14,6 +14,7 @@
 	import { sessionChrome } from './sessionChrome.svelte';
 	import { narrow } from '$lib/narrow.svelte';
 	import SessionStream from '$lib/components/SessionStream.svelte';
+	import SessionShell from '$lib/components/SessionShell.svelte';
 	import ProjectFiles from '$lib/components/ProjectFiles.svelte';
 	import ParticipantsPanel from './ParticipantsPanel.svelte';
 	import type { ParticipantsController } from './participants.svelte';
@@ -77,7 +78,9 @@
 	const inPlace = $derived(tab !== undefined && projectFiles !== undefined);
 	const onParticipants = $derived(inPlace && tab === 'participants' && participants !== undefined);
 	const onFiles = $derived(inPlace && tab === 'files' && !!projectFiles);
-	const awayFromChat = $derived(onParticipants || onFiles);
+	// The shell tab (IMM-3408) keeps the panel mounted only while open: leaving it closes the socket.
+	const onShell = $derived(inPlace && tab === 'shell' && !!projectFiles?.sessionID);
+	const awayFromChat = $derived(onParticipants || onFiles || onShell);
 	// The stream stays mounted (hidden) under Participants, so its composer draft and filters survive; the page's scroll is
 	// put back when Chat returns.
 	let chatScroll = 0;
@@ -497,6 +500,9 @@
 		<div class="files" data-testid="session-files">
 			<ProjectFiles projectID={projectFiles.projectID} slug={projectFiles.slug} organization={projectFiles.organization} path={filesAt?.path ?? ''} file={filesAt?.file ?? ''} volume={filesAt?.volume ?? ''} sessionID={projectFiles.sessionID} hrefOf={filesHref} chrome={false} />
 		</div>
+	{/if}
+	{#if onShell && projectFiles?.sessionID}
+		<SessionShell projectID={projectFiles.projectID} sessionID={projectFiles.sessionID} />
 	{/if}
 	<div class="chat" hidden={awayFromChat} data-testid="session-chat">
 	<!-- The stream's own box, so its growth can be watched (IMM-2569). -->

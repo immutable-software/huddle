@@ -27,6 +27,9 @@ import { sessionHref } from '$lib/sessions';
 export const PARTICIPANTS_ICON =
 	'M16 20v-1.5a3.5 3.5 0 0 0-3.5-3.5h-5A3.5 3.5 0 0 0 4 18.5V20M10 12a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM20 20v-1.5a3.5 3.5 0 0 0-2.5-3.35M15.5 5.2a3.5 3.5 0 0 1 0 6.6';
 
+/** The terminal glyph (24px grid, stroked): the session shell's button (IMM-3408). It is not a project tab, so it is not in PROJECT_TABS. */
+export const SHELL_ICON = 'M4 5.5h16a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-11a1 1 0 0 1 1-1zM7 10l3 2.5L7 15M12.5 15H17';
+
 export const PROJECT_TABS = [
 	{ id: 'chat', label: 'Chat', icon: 'M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z' },
 	{ id: 'files', label: 'Files', icon: 'M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2.5h8.5A1.5 1.5 0 0 1 21 9v9.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z' },
