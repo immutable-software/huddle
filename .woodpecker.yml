@@ -122,7 +122,7 @@ steps:
   # peak near 0.6 GiB.
   - name: test-db-1
     image: registry.registry.svc.cluster.local:5000/ci-mirror/golang:1.26@sha256:5f240956f965ebed294243ca174e775f8357e25d3a7bce8923d69c0909b08f7f
-    depends_on: []
+    depends_on: [warm-go]
     when:
       - event: push
     backend_options:
@@ -163,7 +163,7 @@ steps:
 
   - name: test-db-2
     image: registry.registry.svc.cluster.local:5000/ci-mirror/golang:1.26@sha256:5f240956f965ebed294243ca174e775f8357e25d3a7bce8923d69c0909b08f7f
-    depends_on: []
+    depends_on: [warm-go]
     when:
       - event: push
     backend_options:
@@ -189,7 +189,7 @@ steps:
 
   - name: test-server-1
     image: registry.registry.svc.cluster.local:5000/ci-mirror/golang:1.26@sha256:5f240956f965ebed294243ca174e775f8357e25d3a7bce8923d69c0909b08f7f
-    depends_on: []
+    depends_on: [warm-go]
     when:
       - event: push
     backend_options:
@@ -213,7 +213,7 @@ steps:
 
   - name: test-server-2
     image: registry.registry.svc.cluster.local:5000/ci-mirror/golang:1.26@sha256:5f240956f965ebed294243ca174e775f8357e25d3a7bce8923d69c0909b08f7f
-    depends_on: []
+    depends_on: [warm-go]
     when:
       - event: push
     backend_options:
@@ -269,7 +269,7 @@ steps:
   # package together, so it runs as a step of its own beside them.
   - name: test-race
     image: registry.registry.svc.cluster.local:5000/ci-mirror/golang:1.26@sha256:5f240956f965ebed294243ca174e775f8357e25d3a7bce8923d69c0909b08f7f
-    depends_on: []
+    depends_on: [warm-go]
     when:
       - event: push
     backend_options:
@@ -295,6 +295,44 @@ steps:
       # 120s twice (pipelines 1209, 1212) with no hang at all.
       - go test -race -count=1 -timeout 300s -run 'TestEnforcerConcurrentUse|TestUnbindPeersAtOnce' ./db
       - sh "$${CI_WORKSPACE}/scripts/ci-pass.sh"
+
+  # IMM-3473: warm the shared Go build cache once per push. Measured on the
+  # last ten green main pipelines: the step logs show 92-148s of compile before
+  # the first test line in test-db-*, test-server-* and test-race (`go test
+  # -list` builds the test binary first), while the tests themselves are the
+  # `ok ... Ns` lines. Those five steps start together on a cold entry for the
+  # changed db and server packages and each compiles them (and the -race db
+  # build) on its own, competing for the node's CPU and memory. This step
+  # compiles the three test binaries once, into the cache every step shares
+  # (the same GOCACHE and GOMODCACHE, no -trimpath or GOFLAGS anywhere, so the
+  # entries are identical), and those five steps wait for it, so they only link
+  # and run. test and lint do not wait: test compiles little of its own and is
+  # the longest step, and publish-charts' depends_on is unchanged. It runs on
+  # every push with no early exit: with an unchanged tree every compile is a
+  # cache hit, and a compile failure here would fail the steps behind it anyway.
+  - name: warm-go
+    image: registry.registry.svc.cluster.local:5000/ci-mirror/golang:1.26@sha256:5f240956f965ebed294243ca174e775f8357e25d3a7bce8923d69c0909b08f7f
+    depends_on: []
+    when:
+      - event: push
+    backend_options:
+      kubernetes:
+        resources:
+          requests:
+            cpu: "300m"
+            memory: 1Gi
+          limits:
+            cpu: "4"
+            memory: 6Gi
+    environment:
+      GOCACHE: /ci-cache/go-build
+      GOMODCACHE: /ci-cache/go-mod
+      GOMEMLIMIT: 3GiB
+    volumes:
+      - ci-cache:/ci-cache
+    commands:
+      - sh scripts/ci-cache-guard.sh
+      - sh scripts/ci-go-warm.sh
 
   - name: lint
     image: registry.registry.svc.cluster.local:5000/ci-mirror/golang:1.26@sha256:5f240956f965ebed294243ca174e775f8357e25d3a7bce8923d69c0909b08f7f
