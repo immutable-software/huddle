@@ -29,3 +29,10 @@ SELECT boot_id, pod_name, pod_ip, address, started_at, heartbeat_at
 FROM api_replicas
 WHERE heartbeat_at > now() - interval '30 seconds'
 ORDER BY started_at, boot_id;
+
+-- name: DeleteDeadReplicas :execrows
+-- IMM-3455: prunes the rows of replicas that died without a clean stop. A
+-- row is kept for ten minutes past its last heartbeat (an operator can see
+-- what died); a missing row reads as dead anyway, so pruning changes no
+-- liveness answer.
+DELETE FROM api_replicas WHERE heartbeat_at < now() - interval '10 minutes';

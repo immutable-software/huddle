@@ -17,6 +17,7 @@ import (
 	"github.com/andrewmyhre/huddle/harness/runtime"
 	"github.com/andrewmyhre/huddle/harness/runtime/kube"
 	"github.com/andrewmyhre/huddle/harness/runtime/local"
+	"github.com/andrewmyhre/huddle/server"
 	"github.com/andrewmyhre/huddle/settings"
 	"github.com/andrewmyhre/huddle/volumes"
 )
@@ -151,6 +152,7 @@ func kubeDriver(client kubernetes.Interface, own string, cfg settings.Config, lo
 		ImagePrefix:      cfg.KubeImagePrefix,
 		Volumes:          vols,
 		Env:              cfg.KubeEnv,
+		OwnerBootID:      server.BootID(),
 		MemoryRequest:    cfg.KubeMemoryRequest,
 		PreferredNodes:   cfg.KubePreferredNodes,
 		Hub:              kube.HubPeer{Namespace: hubNS, PodLabels: labels, Port: int32(cfg.KubeHubPort)},

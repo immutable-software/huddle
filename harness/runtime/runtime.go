@@ -272,12 +272,20 @@ type RuntimeDriver interface {
 	Start(ctx context.Context, launchID string, spec Spec, dial DialInfo) (Handle, error)
 }
 
+// OwnerAlive reports whether the API process with this boot id is alive
+// (server.ReplicaRegistry.Alive).
+type OwnerAlive func(ctx context.Context, bootID string) (bool, error)
+
 // Cleaner is implemented by a driver that can leave harnesses behind across
 // a restart of the process that launched them (a Kubernetes pod outlives
-// the API). Cleanup removes every harness the driver started that is still
-// there; the hub calls it once at startup, before any Launch.
+// the API). Cleanup removes the harnesses the driver started that are still
+// there and whose launching process is dead: a harness launched by a
+// process alive reports true is spared, so a second API replica does not
+// kill the first's agents (IMM-3455). A harness that records no owner (one
+// from before owners were recorded) counts as dead. A nil alive removes
+// every harness. The hub calls it at startup and then periodically.
 type Cleaner interface {
-	Cleanup(ctx context.Context) error
+	Cleanup(ctx context.Context, alive OwnerAlive) error
 }
 
 // HarnessLister is implemented by a driver whose harnesses can outlive the
