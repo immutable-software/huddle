@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, tick } from 'svelte';
 	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
 	import LinearAppSetup from '$lib/components/LinearAppSetup.svelte';
 	import LinearIntegration from '$lib/components/LinearIntegration.svelte';
@@ -8,7 +8,7 @@
 	import SettingsTable from '$lib/components/settings/SettingsTable.svelte';
 	import SettingsAction from '$lib/components/settings/SettingsAction.svelte';
 	import { fieldsOf, keepConfig, levelSchema } from '$lib/integrationSchema';
-	import { ApiError } from '$lib/api';
+	import { ApiError, problemText } from '$lib/api';
 	import {
 		integrationErrorText,
 		listIntegrationKinds,
@@ -65,6 +65,8 @@
 	/** After ?github=choose: the installations the caller's own GitHub account can use, to pick the one to link (IMM-3422). */
 	let linkCandidates = $state<GitHubLinkCandidate[] | null>(null);
 	let linkChoice = $state<number | null>(null);
+	let linkLegend = $state<HTMLLegendElement | null>(null);
+	const LINK_EXPIRED = "The list of installations to choose from has expired or was already used. Press 'Link an existing installation' to start again.";
 
 	/** The kind being added or edited; one at a time. */
 	let editing = $state<string | null>(null);
@@ -167,11 +169,14 @@
 			const cs = await listGitHubLinkCandidates(undefined, orgID);
 			if (cs.length === 0) {
 				notice = null;
-				actionError = "The list of installations to choose from has expired or was already used. Press 'Link an existing installation' to start again.";
+				actionError = LINK_EXPIRED;
 				return;
 			}
 			linkCandidates = cs;
 			linkChoice = null;
+			// Take the keyboard and screen reader to the choice the page is now asking for.
+			await tick();
+			linkLegend?.focus();
 		} catch (err) {
 			notice = null;
 			actionError = integrationErrorText(err, 'link');
@@ -181,6 +186,7 @@
 	/** Binds the chosen candidate, then reloads so the installation list shows it. */
 	async function chooseLink(e: Event) {
 		e.preventDefault();
+		if (busy) return;
 		const chosen = linkCandidates?.find((c) => c.installation_id === linkChoice);
 		if (!chosen) return;
 		busy = true;
@@ -192,7 +198,15 @@
 			await load();
 			notice = `The GitHub installation on ${bound?.account_login ?? chosen.account_login} is linked to ${orgName}.`;
 		} catch (err) {
-			actionError = integrationErrorText(err, 'link');
+			if (err instanceof ApiError && err.status === 403) {
+				// The server claims nothing for an id that is not a stored candidate: the list expired or was already used, so it is gone.
+				linkCandidates = null;
+				linkChoice = null;
+				actionError = problemText(err.problem) || LINK_EXPIRED;
+			} else {
+				// 409 and 502 put the candidates back on the server, so the list stays to choose again.
+				actionError = integrationErrorText(err, 'link');
+			}
 		} finally {
 			busy = false;
 		}
@@ -333,10 +347,10 @@
 		{@const installedIDs = new Set(installations.map((i) => i.installation_id))}
 		<form class="link-choose" aria-label="Choose a GitHub installation" onsubmit={chooseLink}>
 			<fieldset>
-				<legend>Choose the GitHub installation to link to {orgName}</legend>
+				<legend tabindex="-1" bind:this={linkLegend}>Choose the GitHub installation to link to {orgName}</legend>
 				{#each linkCandidates as c (c.installation_id)}
 					<label class="check">
-						<input type="radio" name="github-link-choice" value={c.installation_id} checked={linkChoice === c.installation_id} disabled={busy} onchange={() => (linkChoice = c.installation_id)} />
+						<input type="radio" name="github-link-choice" value={c.installation_id} checked={linkChoice === c.installation_id} disabled={busy || installedIDs.has(c.installation_id)} onchange={() => (linkChoice = c.installation_id)} />
 						<span><strong>{c.account_login}</strong> <span class="meta">{accountTypeText(c.account_type)}{installedIDs.has(c.installation_id) ? `, already linked to ${orgName}` : ''}</span></span>
 					</label>
 				{/each}

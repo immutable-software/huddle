@@ -584,6 +584,10 @@ describe('app-install kinds (IMM-2980)', () => {
 				expect(radios).toHaveLength(2);
 				expect(radios[0].closest('label')!.textContent).toContain('acme-inc');
 				expect(radios[0].closest('label')!.textContent).toContain('Organization, already linked to Acme');
+				expect(radios[0].disabled).toBe(true);
+				expect(radios[1].disabled).toBe(false);
+				await waitFor(() => expect(document.activeElement?.tagName).toBe('LEGEND'));
+				expect(document.activeElement?.textContent).toContain('Choose the GitHub installation to link to Acme');
 				expect(radios[1].closest('label')!.textContent).toContain('Personal account');
 				const submit = within(form).getByRole('button', { name: /Link/ }) as HTMLButtonElement;
 				expect(submit.disabled).toBe(true);
@@ -598,13 +602,13 @@ describe('app-install kinds (IMM-2980)', () => {
 			});
 		});
 
-		it('on ?github=choose shows the refusal and keeps the list when the choice is refused', async () => {
+		it.each([409, 502])('on ?github=choose shows the refusal and keeps the list when the choice is refused with %i', async (status) => {
 			kindsMock.mockResolvedValue([ready]);
 			linkCandidatesMock.mockResolvedValue([
 				{ installation_id: 7, account_login: 'acme-inc', account_type: 'Organization' },
 				{ installation_id: 11, account_login: 'andrew', account_type: 'User' }
 			]);
-			linkChooseMock.mockRejectedValue(problem(409, 'that installation is suspended on GitHub'));
+			linkChooseMock.mockRejectedValue(problem(status, 'that installation is suspended on GitHub'));
 			await withQuery('choose', async () => {
 				render(OrgIntegrations, { orgID: ORG, orgName: 'Acme' });
 				const form = await screen.findByRole('form', { name: 'Choose a GitHub installation' });
@@ -613,6 +617,28 @@ describe('app-install kinds (IMM-2980)', () => {
 				expect((await screen.findByRole('alert')).textContent).toContain('suspended on GitHub');
 				expect(linkChooseMock).toHaveBeenCalledWith(undefined, ORG, 7);
 				expect(screen.getByRole('form', { name: 'Choose a GitHub installation' })).toBeTruthy();
+			});
+		});
+
+		it.each([
+			['the server detail', 'the list expired or was already used; start the link again', 'the list expired or was already used; start the link again'],
+			['the expired text when the server gives none', '', 'has expired or was already used']
+		])('on a 403 for the choice drops the list and shows %s, not a permission message', async (_what, detail, text) => {
+			kindsMock.mockResolvedValue([ready]);
+			linkCandidatesMock.mockResolvedValue([
+				{ installation_id: 7, account_login: 'acme-inc', account_type: 'Organization' },
+				{ installation_id: 11, account_login: 'andrew', account_type: 'User' }
+			]);
+			linkChooseMock.mockRejectedValue(detail ? problem(403, detail) : new ApiError(403, 'x', undefined));
+			await withQuery('choose', async () => {
+				render(OrgIntegrations, { orgID: ORG, orgName: 'Acme' });
+				const form = await screen.findByRole('form', { name: 'Choose a GitHub installation' });
+				await fireEvent.click(within(form).getAllByRole('radio')[1]);
+				await fireEvent.click(within(form).getByRole('button', { name: /Link/ }));
+				const alert = await screen.findByRole('alert');
+				expect(alert.textContent).toContain(text);
+				expect(alert.textContent).not.toContain('permission');
+				expect(screen.queryByRole('form', { name: 'Choose a GitHub installation' })).toBeNull();
 			});
 		});
 
