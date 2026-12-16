@@ -48,6 +48,12 @@ const (
 	// ShellUserAnnotation records who the pod belongs to, so a restarted API
 	// can count the per-user cap.
 	ShellUserAnnotation = "huddle-go/shell-user"
+	// ShellLastAttachedAnnotation is when a socket was last attached to the
+	// pod (RFC 3339, UTC): set at creation and by every Ensure, and patched
+	// every HeartbeatEvery while a socket is open (Hold). It is the pod's idle
+	// clock, in the cluster, so every replica and the leader's reaper agree
+	// (IMM-3459, docs/design/multiple-replicas.md A18, A19).
+	ShellLastAttachedAnnotation = "huddle-go/last-attached"
 	// ShellContainerName and ShellInitName are the pod's containers.
 	ShellContainerName = "shell"
 	ShellInitName      = "shell-server"
@@ -81,6 +87,9 @@ const (
 	DefaultShellSweepEvery   = time.Minute
 	DefaultShellReadyTimeout = 90 * time.Second
 	DefaultShellPoll         = 500 * time.Millisecond
+	// DefaultShellHeartbeat is how often an open socket refreshes the pod's
+	// last-attached annotation: well inside the idle time.
+	DefaultShellHeartbeat = 30 * time.Second
 )
 
 // The failures the route maps to statuses.
@@ -141,33 +150,40 @@ type ShellConfig struct {
 	SweepEvery   time.Duration
 	ReadyTimeout time.Duration
 	Poll         time.Duration
+	// HeartbeatEvery is how often Hold patches the last-attached annotation.
+	HeartbeatEvery time.Duration
+	// CreateLock runs fn while holding a lock every replica shares (a
+	// Postgres advisory lock), so the caps counted from the pod list are
+	// exact across replicas: the count and the create happen inside it. Nil
+	// is a lock of this process only, right for one replica and tests.
+	CreateLock func(ctx context.Context, fn func(ctx context.Context) error) error
 
 	// Now and NewToken are for tests.
 	Now      func() time.Time
 	NewToken func() string
 }
 
-type shellEntry struct {
-	done chan struct{} // closed when the start finished
-	req  shellpod.Request
-	ep   shellpod.Endpoint
-	err  error
-	last time.Time
-	refs int
-	name string
-	uid  types.UID
-}
-
 // ShellManager builds, places, adopts and reaps session shell pods. It is
-// safe for concurrent use and implements shellpod.Manager.
+// safe for concurrent use and implements shellpod.Manager. It keeps no
+// registry of shells: the pod list is the state (caps, adoption), the
+// last-attached annotation is the idle clock, and a second manager on the
+// same cluster sees exactly what this one does (IMM-3459).
 type ShellManager struct {
 	d   *Driver
 	cfg ShellConfig
 
-	mu      sync.Mutex
-	entries map[string]*shellEntry // by pod name
-	// seen is when the sweep first saw a pod this process did not start.
-	seen map[string]time.Time
+	localLock sync.Mutex
+
+	// flights shares one start between concurrent callers for one pod in this
+	// process. It is not state: an entry lives only while its start runs.
+	fmu     sync.Mutex
+	flights map[string]*shellFlight
+}
+
+type shellFlight struct {
+	done chan struct{}
+	ep   shellpod.Endpoint
+	err  error
 }
 
 var _ shellpod.Manager = (*ShellManager)(nil)
@@ -204,6 +220,9 @@ func NewShellManager(d *Driver, cfg ShellConfig) (*ShellManager, error) {
 	if len(cfg.APIPodLabels) == 0 {
 		cfg.APIPodLabels = map[string]string{"app.kubernetes.io/name": "huddle-go-api"}
 	}
+	if cfg.HeartbeatEvery <= 0 {
+		cfg.HeartbeatEvery = DefaultShellHeartbeat
+	}
 	if cfg.Now == nil {
 		cfg.Now = time.Now
 	}
@@ -214,7 +233,15 @@ func NewShellManager(d *Driver, cfg ShellConfig) (*ShellManager, error) {
 			return hex.EncodeToString(b)
 		}
 	}
-	return &ShellManager{d: d, cfg: cfg, entries: map[string]*shellEntry{}, seen: map[string]time.Time{}}, nil
+	m := &ShellManager{d: d, cfg: cfg, flights: map[string]*shellFlight{}}
+	if cfg.CreateLock == nil {
+		m.cfg.CreateLock = func(ctx context.Context, fn func(context.Context) error) error {
+			m.localLock.Lock()
+			defer m.localLock.Unlock()
+			return fn(ctx)
+		}
+	}
+	return m, nil
 }
 
 // ShellName is the shell pod's, Secret's and NetworkPolicy's name:
@@ -263,7 +290,7 @@ func (m *ShellManager) Build(plan ShellPlan, req shellpod.Request, node, token s
 	pod := d.Pod(name, spec, runtime.DialInfo{})
 	pod.Name = name
 	retag(pod.Labels)
-	pod.Annotations = map[string]string{ShellUserAnnotation: req.UserID}
+	pod.Annotations = map[string]string{ShellUserAnnotation: req.UserID, ShellLastAttachedAnnotation: m.stamp()}
 	size := resource.MustParse(ShellVolumeSize)
 	pod.Spec.Volumes = append(pod.Spec.Volumes, corev1.Volume{Name: ShellVolume, VolumeSource: corev1.VolumeSource{
 		EmptyDir: &corev1.EmptyDirVolumeSource{SizeLimit: &size}}})
@@ -351,86 +378,109 @@ func shellWorkDir(plan ShellPlan, spec runtime.Spec) string {
 }
 
 // Ensure returns a ready shell for the session and person, creating or
-// adopting its pod. Concurrent callers for one pod share one start, which a
-// caller's cancelled context does not stop (the pod is shared). Over a cap it
-// fails with ErrShellBusy.
+// adopting its pod. Concurrent callers in this process for one pod share one
+// start, which a caller's cancelled context does not stop (the pod is
+// shared). Over a cap it fails with ErrShellBusy. Adopting a pod another
+// replica made is a read of the cluster.
 func (m *ShellManager) Ensure(ctx context.Context, req shellpod.Request) (shellpod.Endpoint, error) {
 	if !volumes.ValidProjectID(req.ProjectID) || !volumes.ValidProjectID(req.SessionID) || req.UserID == "" {
 		return shellpod.Endpoint{}, &ShellError{ErrShellCreate, "the request needs a project, a session and a user"}
 	}
 	name := ShellName(req.SessionID, req.UserID)
-	m.mu.Lock()
-	e := m.entries[name]
-	if e != nil {
-		select {
-		case <-e.done:
-			if e.err == nil && e.ep.URL != "" {
-				e.last = m.cfg.Now()
-				ep := e.ep
-				m.mu.Unlock()
-				return ep, nil
+	m.fmu.Lock()
+	f := m.flights[name]
+	if f == nil {
+		f = &shellFlight{done: make(chan struct{})}
+		m.flights[name] = f
+		go func(ctx context.Context) {
+			f.ep, _, f.err = m.bring(ctx, req)
+			if f.err == nil {
+				m.touch(ctx, name)
 			}
-			// A failed start, or an entry adopted before its pod was ready:
-			// start again in its place.
-			delete(m.entries, name)
-			e = nil
-		default:
-		}
+			m.fmu.Lock()
+			delete(m.flights, name)
+			m.fmu.Unlock()
+			close(f.done)
+		}(context.WithoutCancel(ctx))
 	}
-	if e == nil {
-		if reason := m.capReason(req); reason != "" {
-			m.mu.Unlock()
-			return shellpod.Endpoint{}, &ShellError{ErrShellBusy, reason}
-		}
-		e = &shellEntry{done: make(chan struct{}), req: req, last: m.cfg.Now(), name: name}
-		m.entries[name] = e
-		go m.start(context.WithoutCancel(ctx), e)
-	}
-	m.mu.Unlock()
+	m.fmu.Unlock()
 	select {
-	case <-e.done:
-		return e.ep, e.err
+	case <-f.done:
+		return f.ep, f.err
 	case <-ctx.Done():
 		return shellpod.Endpoint{}, ctx.Err()
 	}
 }
 
-// capReason is why req may not start a shell, or "". m.mu is held.
-func (m *ShellManager) capReason(req shellpod.Request) string {
-	var user, project int
-	for _, o := range m.entries {
-		if o.req.UserID == req.UserID {
+func (m *ShellManager) stamp() string { return m.cfg.Now().UTC().Format(time.RFC3339Nano) }
+
+// touch sets the pod's last-attached annotation to now. A failure (the pod is
+// gone, the API is slow) is ignored: the next heartbeat tries again, and a
+// pod that stays unmarked is only reaped after the idle time.
+func (m *ShellManager) touch(ctx context.Context, name string) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	patch := []byte(`{"metadata":{"annotations":{"` + ShellLastAttachedAnnotation + `":"` + m.stamp() + `"}}}`)
+	_, _ = m.d.client.CoreV1().Pods(m.d.ns).Patch(ctx, name, types.MergePatchType, patch, metav1.PatchOptions{})
+}
+
+// shellLive reports whether p counts against the caps: not ended, not going
+// away.
+func shellLive(p *corev1.Pod) bool {
+	return p.DeletionTimestamp == nil && p.Status.Phase != corev1.PodFailed && p.Status.Phase != corev1.PodSucceeded
+}
+
+// capReason is why req may not start the shell name, or "", counted from the
+// cluster's pod list. A pod that already exists is no new shell.
+func (m *ShellManager) capReason(ctx context.Context, req shellpod.Request, name string) (string, error) {
+	l, err := m.pods().List(ctx, metav1.ListOptions{LabelSelector: shellSelector()})
+	if err != nil {
+		return "", err
+	}
+	var total, user, project int
+	for i := range l.Items {
+		p := &l.Items[i]
+		if p.Name == name {
+			return "", nil
+		}
+		if !shellLive(p) {
+			continue
+		}
+		total++
+		if p.Annotations[ShellUserAnnotation] == req.UserID {
 			user++
 		}
-		if o.req.ProjectID == req.ProjectID {
+		if p.Labels[ProjectLabel] == req.ProjectID {
 			project++
 		}
 	}
 	switch {
-	case len(m.entries) >= m.cfg.Max:
-		return fmt.Sprintf("%d shells are open, the limit; close one or wait for one to go idle", m.cfg.Max)
+	case total >= m.cfg.Max:
+		return fmt.Sprintf("%d shells are open, the limit; close one or wait for one to go idle", m.cfg.Max), nil
 	case project >= m.cfg.MaxPerProject:
-		return fmt.Sprintf("this project has %d shells open, its limit", m.cfg.MaxPerProject)
+		return fmt.Sprintf("this project has %d shells open, its limit", m.cfg.MaxPerProject), nil
 	case user >= m.cfg.MaxPerUser:
-		return fmt.Sprintf("you have %d shells open, the limit; close one first", m.cfg.MaxPerUser)
+		return fmt.Sprintf("you have %d shells open, the limit; close one first", m.cfg.MaxPerUser), nil
 	}
-	return ""
+	return "", nil
 }
 
-func (m *ShellManager) start(ctx context.Context, e *shellEntry) {
-	ep, uid, err := m.bring(ctx, e.req)
-	m.mu.Lock()
-	if err != nil {
-		e.err = err
-		if m.entries[e.name] == e {
-			delete(m.entries, e.name)
+// createCapped creates pod when the caps allow it, counting and creating
+// under the create lock so two replicas cannot both take the last place.
+func (m *ShellManager) createCapped(ctx context.Context, req shellpod.Request, pod *corev1.Pod) (*corev1.Pod, error) {
+	var created *corev1.Pod
+	err := m.cfg.CreateLock(ctx, func(ctx context.Context) error {
+		reason, err := m.capReason(ctx, req, pod.Name)
+		if err != nil {
+			return &ShellError{ErrShellCreate, "the cluster's shells could not be counted"}
 		}
-	} else {
-		e.ep, e.uid, e.last = ep, uid, m.cfg.Now()
-		delete(m.seen, e.name)
-	}
-	m.mu.Unlock()
-	close(e.done)
+		if reason != "" {
+			return &ShellError{ErrShellBusy, reason}
+		}
+		created, err = m.pods().Create(ctx, pod, metav1.CreateOptions{})
+		return err
+	})
+	return created, err
 }
 
 // agentNode is the node the session's running agent pod is on, "" when there
@@ -480,8 +530,11 @@ func (m *ShellManager) bring(ctx context.Context, req shellpod.Request) (shellpo
 	}
 	token := m.cfg.NewToken()
 	pod, sec, np := m.Build(plan, req, m.agentNode(ctx, req.SessionID), token)
-	created, err := m.pods().Create(ctx, pod, metav1.CreateOptions{})
+	created, err := m.createCapped(ctx, req, pod)
+	var se *ShellError
 	switch {
+	case errors.As(err, &se):
+		return shellpod.Endpoint{}, "", se
 	case err == nil:
 		owner := ownerRef(created)
 		np.OwnerReferences = []metav1.OwnerReference{owner}
@@ -608,27 +661,35 @@ func nodeOfPod(p *corev1.Pod) string {
 }
 
 // Hold marks the shell of req attached (a socket is open) until the returned
-// function is called, so the idle sweep leaves it alone. With no such shell it
-// returns a no-op.
+// function is called: it patches the pod's last-attached annotation now and
+// every HeartbeatEvery (the socket heartbeat), and once more on release, so
+// the leader's idle sweep, whichever replica it runs on, leaves the pod alone
+// while a socket is open and counts the idle time from the release.
 func (m *ShellManager) Hold(req shellpod.Request) func() {
 	name := ShellName(req.SessionID, req.UserID)
-	m.mu.Lock()
-	e := m.entries[name]
-	if e == nil {
-		m.mu.Unlock()
-		return func() {}
-	}
-	e.refs++
-	m.mu.Unlock()
+	ctx := context.Background()
+	m.touch(ctx, name)
+	stop := make(chan struct{})
+	finished := make(chan struct{})
+	go func() {
+		defer close(finished)
+		t := time.NewTicker(m.cfg.HeartbeatEvery)
+		defer t.Stop()
+		for {
+			select {
+			case <-stop:
+				return
+			case <-t.C:
+				m.touch(ctx, name)
+			}
+		}
+	}()
 	var once sync.Once
 	return func() {
 		once.Do(func() {
-			m.mu.Lock()
-			if e.refs > 0 {
-				e.refs--
-			}
-			e.last = m.cfg.Now()
-			m.mu.Unlock()
+			close(stop)
+			<-finished
+			m.touch(ctx, name)
 		})
 	}
 }
@@ -663,44 +724,28 @@ func (m *ShellManager) CloseOtherNodes(ctx context.Context, sessionID, node stri
 func (m *ShellManager) deleteShells(ctx context.Context, pods []corev1.Pod) error {
 	var errs []error
 	for i := range pods {
-		p := &pods[i]
-		m.mu.Lock()
-		delete(m.entries, p.Name)
-		delete(m.seen, p.Name)
-		m.mu.Unlock()
-		if err := m.d.deleteAll(ctx, p.Name); err != nil {
+		if err := m.d.deleteAll(ctx, pods[i].Name); err != nil {
 			errs = append(errs, err)
 		}
 	}
 	return errors.Join(errs...)
 }
 
-// Adopt takes the shell pods left by a previous API process into the
-// bookkeeping, with a fresh idle clock, so the caps count them and the sweep
-// reaps them. Call it once at startup, before Ensure.
-func (m *ShellManager) Adopt(ctx context.Context) error {
-	l, err := m.pods().List(ctx, metav1.ListOptions{LabelSelector: shellSelector()})
-	if err != nil {
-		return fmt.Errorf("kube: list shells: %w", err)
+// lastAttached is when a socket was last attached to p: its annotation, else
+// the pod's creation (a pod from before the annotation existed). The zero
+// time means neither is known.
+func lastAttached(p *corev1.Pod) time.Time {
+	if t, err := time.Parse(time.RFC3339Nano, p.Annotations[ShellLastAttachedAnnotation]); err == nil {
+		return t
 	}
-	now := m.cfg.Now()
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	for i := range l.Items {
-		p := &l.Items[i]
-		if p.DeletionTimestamp != nil || m.entries[p.Name] != nil {
-			continue
-		}
-		e := &shellEntry{done: make(chan struct{}), name: p.Name, uid: p.UID, last: now, req: shellpod.Request{
-			ProjectID: p.Labels[ProjectLabel], SessionID: p.Labels[SessionLabel], UserID: p.Annotations[ShellUserAnnotation]}}
-		close(e.done) // no endpoint: the next Ensure re-adopts it, once ready.
-		m.entries[p.Name] = e
-	}
-	return nil
+	return p.CreationTimestamp.Time
 }
 
-// Sweep deletes shells idle (no socket held) longer than the idle time, older
-// than the maximum age, or ended. It returns the pods it deleted.
+// Sweep deletes shells idle (no socket attached for the idle time, by the
+// last-attached annotation), older than the maximum age, or ended. It returns
+// the pods it deleted. It reads only the cluster, so it is the same on every
+// replica; Run it on the leader alone (db.RunAsLeader) so two replicas do not
+// both delete.
 func (m *ShellManager) Sweep(ctx context.Context) ([]string, error) {
 	l, err := m.pods().List(ctx, metav1.ListOptions{LabelSelector: shellSelector()})
 	if err != nil {
@@ -708,33 +753,13 @@ func (m *ShellManager) Sweep(ctx context.Context) ([]string, error) {
 	}
 	now := m.cfg.Now()
 	var reaped []string
-	live := map[string]bool{}
 	for i := range l.Items {
 		p := &l.Items[i]
-		live[p.Name] = true
-		m.mu.Lock()
-		e := m.entries[p.Name]
-		var idle time.Duration
-		held, starting := false, false
-		if e != nil {
-			select {
-			case <-e.done:
-				idle, held = now.Sub(e.last), e.refs > 0
-			default:
-				starting = true
-			}
-		} else {
-			first, known := m.seen[p.Name]
-			if !known {
-				m.seen[p.Name] = now
-				first = now
-			}
-			idle = now.Sub(first)
-		}
-		m.mu.Unlock()
 		ended := p.Status.Phase == corev1.PodFailed || p.Status.Phase == corev1.PodSucceeded
 		old := !p.CreationTimestamp.IsZero() && now.Sub(p.CreationTimestamp.Time) > m.cfg.MaxAge
-		if starting || (!ended && !old && (held || idle <= m.cfg.Idle)) {
+		last := lastAttached(p)
+		idle := !last.IsZero() && now.Sub(last) > m.cfg.Idle
+		if !ended && !old && !idle {
 			continue
 		}
 		if p.DeletionTimestamp == nil {
@@ -742,35 +767,12 @@ func (m *ShellManager) Sweep(ctx context.Context) ([]string, error) {
 				continue
 			}
 		}
-		m.mu.Lock()
-		if m.entries[p.Name] == e {
-			delete(m.entries, p.Name)
-		}
-		delete(m.seen, p.Name)
-		m.mu.Unlock()
 		reaped = append(reaped, p.Name)
 	}
-	m.mu.Lock()
-	for name := range m.seen {
-		if !live[name] {
-			delete(m.seen, name)
-		}
-	}
-	// An entry whose pod is gone (deleted by hand, or ended) is forgotten.
-	for name, e := range m.entries {
-		select {
-		case <-e.done:
-			if !live[name] {
-				delete(m.entries, name)
-			}
-		default:
-		}
-	}
-	m.mu.Unlock()
 	return reaped, nil
 }
 
-// Run sweeps until ctx ends.
+// Run sweeps until ctx ends. It does not elect a leader: the caller does.
 func (m *ShellManager) Run(ctx context.Context, warn func(error)) {
 	t := time.NewTicker(m.cfg.SweepEvery)
 	defer t.Stop()

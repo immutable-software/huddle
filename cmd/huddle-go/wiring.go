@@ -514,6 +514,7 @@ func (w *wiring) buildStores(d *deps, cd app.Deps, cfg settings.Config, box *sec
 	}
 	d.sessionAPI = server.NewSessionAPI(pool, d.planner, log).WithPermissionTimeout(cfg.PermissionTimeout).WithChildRetention(cfg.SessionsChildRetention).WithStartDeadline(cfg.KubeStartDeadline).WithAttachmentPolicy(attachments).WithActivityAccess(server.ActivityAccess{Authorizer: authz, Roles: authz}).WithProjectFiles(fileReaderOf(folders, log), server.ProjectFileAccess{Authorizer: authz, Roles: authz})
 	// One LISTEN connection for the process, shared by the policy sync and the listing broker (IMM-3449).
+	d.pool = pool
 	d.listener = db.NewListener(pool, db.ListenerOptions{})
 	e.AttachPolicy(d.listener)
 	d.publishListings = d.sessionAPI.AttachListings(d.listener)
@@ -868,7 +869,7 @@ func (w *wiring) buildStores(d *deps, cd app.Deps, cfg settings.Config, box *sec
 	if d.sessionAPI != nil {
 		shellSrc = d.sessionAPI
 	}
-	d.shellPods = newShellPods(cfg, d.runtime, shellPlannerFor(shellSrc), log)
+	d.shellPods = newShellPods(cfg, d.runtime, shellPlannerFor(shellSrc), d.pool, log)
 	if kd, ok := d.runtime.(*kube.Driver); ok && d.shellPods != nil {
 		kd.SetShellPlacer(d.shellPods)
 	}

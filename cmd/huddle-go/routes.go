@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	"go.uber.org/zap"
 
 	"github.com/andrewmyhre/huddle/db"
@@ -43,6 +44,8 @@ type deps struct {
 	// and runBackground runs it. publishListings sends the listing wake-ups. Nil without a database.
 	listener        *db.Listener
 	publishListings func(ctx context.Context)
+	// pool is the database pool, for the cluster-wide shell locks (IMM-3459). Nil without a database.
+	pool *pgxpool.Pool
 	// backfill is the one-shot personal-organization backfill (IMM-2740),
 	// started by runBackground once the server is serving. Nil without a
 	// database.
@@ -309,7 +312,7 @@ func registerRoutes(router *server.Router, d deps) error {
 		{d.organizations != nil, func() error { return registerOrganizations(router, d.organizations) }},
 		{d.sessionAPI != nil, func() error { return registerSessions(router, d.sessionAPI, d.sessions) }},
 		{d.sessionAPI != nil, func() error {
-			return registerSessionShell(router, d.sessionAPI, d.sessions, shellManager(d.shellPods), d.publicURL)
+			return registerSessionShell(router, d.sessionAPI, d.sessions, shellManager(d.shellPods), d.publicURL, d.listener)
 		}},
 		{d.projectTokens != nil, func() error { return registerProjectTokens(router, d.projectTokens) }},
 		{d.organizationTokens != nil, func() error { return registerOrganizationTokens(router, d.organizationTokens) }},
