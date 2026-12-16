@@ -1453,6 +1453,12 @@ type Querier interface {
 	// redirect and the can_redirect flag check for a caller who may change only
 	// its own requests, without reading the whole history.
 	ListQueuedMessageSenders(ctx context.Context, sessionID pgtype.UUID) ([]string, error)
+	// Notifications routes (IMM-3438, docs/notifications.md). The same rows as
+	// notifications.sql, limited to what the person still reads: a row of a
+	// project they can no longer read sessions in is hidden, not deleted, and
+	// returns if access returns. The readable set is the one ListActivity and
+	// ListSessionInvitations use (all_projects, or the organization or project
+	// ids). A row without a project (organization-level) follows its organization.
 	// The person's readable notifications across all their organizations, newest
 	// first. include_dismissed false leaves out dismissed rows. before_created_at
 	// is NULL for the first page, else rows created strictly before it. Names are

@@ -144,6 +144,7 @@ func (q *Queries) GetReadableNotification(ctx context.Context, arg GetReadableNo
 }
 
 const listReadableNotifications = `-- name: ListReadableNotifications :many
+
 SELECT n.id, n.user_id, n.kind, n.organization_id, n.project_id, n.session_id, n.actor_id, n.dedupe_key, n.data,
        n.created_at, n.read_at, n.dismissed_at, n.resolved_at, n.resolution,
        o.slug AS organization_slug, o.name AS organization_name,
@@ -195,6 +196,12 @@ type ListReadableNotificationsRow struct {
 	SessionTitle     pgtype.Text
 }
 
+// Notifications routes (IMM-3438, docs/notifications.md). The same rows as
+// notifications.sql, limited to what the person still reads: a row of a
+// project they can no longer read sessions in is hidden, not deleted, and
+// returns if access returns. The readable set is the one ListActivity and
+// ListSessionInvitations use (all_projects, or the organization or project
+// ids). A row without a project (organization-level) follows its organization.
 // The person's readable notifications across all their organizations, newest
 // first. include_dismissed false leaves out dismissed rows. before_created_at
 // is NULL for the first page, else rows created strictly before it. Names are
