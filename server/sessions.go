@@ -112,6 +112,8 @@ type sessionQueries interface {
 	ListSessionEventsBefore(ctx context.Context, arg sqlc.ListSessionEventsBeforeParams) ([]sqlc.SessionEvent, error)
 	SessionHasEventsBefore(ctx context.Context, arg sqlc.SessionHasEventsBeforeParams) (bool, error)
 	ResumeSession(ctx context.Context, id pgtype.UUID) (sqlc.Session, error)
+	// SetSessionOwner stamps the replica that made the resume claim (IMM-3450).
+	SetSessionOwner(ctx context.Context, arg sqlc.SetSessionOwnerParams) (int64, error)
 	UnclaimSession(ctx context.Context, arg sqlc.UnclaimSessionParams) (int64, error)
 	LastSessionEventSeq(ctx context.Context, sessionID pgtype.UUID) (int64, error)
 	GetProject(ctx context.Context, id pgtype.UUID) (sqlc.Project, error)
@@ -782,6 +784,7 @@ func (a *SessionAPI) Create(ctx context.Context, in *CreateConversationInput) (*
 		HarnessKind: p.cfg.Harness, ProviderID: p.provider.ID, ProviderName: p.provider.Name,
 		Model: p.cfg.Model, Status: SessionRunning, SingleReply: b.SingleReply, Unattended: b.Unattended,
 		ImageID: imageID, ImageReference: image.Reference, SubscriptionID: subscriptionUUID(p),
+		OwnerBootID: ownerBootID(),
 	}
 	var row sqlc.Session
 	if digest == nil {
@@ -2585,6 +2588,11 @@ func (a *SessionAPI) resume(ctx context.Context, row sqlc.Session, text, by stri
 	}
 	if err != nil {
 		return LabPrompt{}, nil, a.internal(ctx, "resume session", err)
+	}
+	// The claim names its owner (IMM-3450). A failed stamp leaves the owner
+	// unknown, which the owner-scoped sweeps read as unowned: logged only.
+	if _, err := a.q.SetSessionOwner(ctx, sqlc.SetSessionOwnerParams{ID: claimed.ID, Generation: claimed.Generation, OwnerBootID: ownerBootID()}); err != nil {
+		a.log.Warn("session: stamp the resumed session's owner failed", zap.Error(err))
 	}
 	// Put the session back as it was, generation included, when it
 	// cannot be relaunched.

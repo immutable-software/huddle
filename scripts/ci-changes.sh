@@ -17,7 +17,8 @@
 #   server   test-server-1, test-server-2
 #   db       test-db-1, test-db-2, test-race
 #   lint     lint, sqlc-drift
-#   test     test (every Go package except ./db and ./server; IMM-3430:
+#   test     test and test-root-1..3 (every Go package except ./db and ./server,
+#            the root package as three shards, IMM-3474; IMM-3430:
 #            its inputs are what the tests read, so docs/ and llms.txt
 #            changes skip it)
 #   rest     the test job's packages other than the root one: false with

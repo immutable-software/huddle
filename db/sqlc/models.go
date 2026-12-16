@@ -8,6 +8,15 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type ApiReplica struct {
+	BootID      string
+	PodName     string
+	PodIp       string
+	Address     string
+	StartedAt   pgtype.Timestamptz
+	HeartbeatAt pgtype.Timestamptz
+}
+
 type Backfill struct {
 	Name        string
 	CompletedAt pgtype.Timestamptz
@@ -638,6 +647,7 @@ type Session struct {
 	ParentToolCallID pgtype.Text
 	Depth            int16
 	SubscriptionID   pgtype.UUID
+	OwnerBootID      pgtype.Text
 }
 
 type SessionArchive struct {
@@ -950,6 +960,7 @@ type WorkflowRun struct {
 	PermissionMode        pgtype.Text
 	ArchivedAt            pgtype.Timestamptz
 	ArchivedBy            pgtype.Text
+	OwnerBootID           pgtype.Text
 }
 
 type WorkflowRunHidden struct {
