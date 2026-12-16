@@ -162,6 +162,10 @@ spec:
             {{- if .Values.sessionShell.enabled }}
             # Session shells (IMM-3396): the cap on live shell pods, the same number as the platform chart's sessionShell.maxShells, which sizes the quota.
             - { name: HUDDLE_SHELL_MAX, value: {{ .Values.sessionShell.maxShells | default 4 | quote }} }
+            {{- if .Values.sessionShell.image.digest }}
+            # The shell server's image, by digest: the init container of every shell pod. No digest, no shells (the API logs it): publish-charts does not bake one in yet.
+            - { name: HUDDLE_SHELL_IMAGE, value: {{ include "huddle.image" (dict "root" . "image" .Values.sessionShell.image) | quote }} }
+            {{- end }}
             {{- end }}
             - name: HUDDLE_FILES_TOKEN
               valueFrom: { secretKeyRef: { name: {{ $s.filesToken.name }}, key: token, optional: true } }
