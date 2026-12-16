@@ -11,6 +11,7 @@ import (
 	"github.com/andrewmyhre/huddle/egress"
 	"github.com/andrewmyhre/huddle/files/volumepods"
 	"github.com/andrewmyhre/huddle/harness/runtime"
+	"github.com/andrewmyhre/huddle/harness/shellpod"
 	"github.com/andrewmyhre/huddle/integrations/outbox"
 	"github.com/andrewmyhre/huddle/mcpclient"
 	"github.com/andrewmyhre/huddle/server"
@@ -90,6 +91,12 @@ type deps struct {
 	// planner's provider checks and the hub). runBackground starts it once
 	// the hub is up.
 	sessionAPI *server.SessionAPI
+	// shellPods builds and reaps session shell pods (IMM-3405). nil leaves
+	// the session shell route registered but answering 404 (the feature is
+	// off). publicURL is the instance's address, an allowed Origin for the
+	// shell's WebSocket besides the request's own host.
+	shellPods shellpod.Manager
+	publicURL string
 	// projectTokens is the project token management API (Postgres,
 	// IMM-2150). Registered like projects.
 	projectTokens *server.ProjectTokenAPI
@@ -290,6 +297,9 @@ func registerRoutes(router *server.Router, d deps) error {
 		{d.invitations != nil, func() error { return registerInvitations(router, d.invitations) }},
 		{d.organizations != nil, func() error { return registerOrganizations(router, d.organizations) }},
 		{d.sessionAPI != nil, func() error { return registerSessions(router, d.sessionAPI, d.sessions) }},
+		{d.sessionAPI != nil, func() error {
+			return registerSessionShell(router, d.sessionAPI, d.sessions, d.shellPods, d.publicURL)
+		}},
 		{d.projectTokens != nil, func() error { return registerProjectTokens(router, d.projectTokens) }},
 		{d.organizationTokens != nil, func() error { return registerOrganizationTokens(router, d.organizationTokens) }},
 		{d.installTokens != nil, func() error { return registerInstallTokens(router, d.installTokens) }},

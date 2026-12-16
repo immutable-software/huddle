@@ -710,6 +710,7 @@ func (w *wiring) buildStores(d *deps, cd app.Deps, cfg settings.Config, box *sec
 	// The inviter's confirmation of a session invitation (IMM-3321), through
 	// the same organization's email backend.
 	d.sessionAPI.WithInviteConfirmations(d.organizationEmail.SenderFor, cfg.PublicURL)
+	d.publicURL = cfg.PublicURL
 	// The built-in huddle_github server (IMM-3003): listed for a project whose
 	// organization has the GitHub App installed and that has linked a
 	// repository, and answered by the proxy itself through the App.
