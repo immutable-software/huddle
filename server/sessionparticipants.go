@@ -82,6 +82,7 @@ type participantQueries interface {
 	DismissSessionInvitation(ctx context.Context, arg sqlc.DismissSessionInvitationParams) (sqlc.DismissSessionInvitationRow, error)
 	LeaveSession(ctx context.Context, arg sqlc.LeaveSessionParams) (sqlc.LeaveSessionRow, error)
 	RemoveSessionParticipant(ctx context.Context, arg sqlc.RemoveSessionParticipantParams) (sqlc.RemoveSessionParticipantRow, error)
+	UpsertMentionNotification(ctx context.Context, arg sqlc.UpsertMentionNotificationParams) error
 	InsertSessionMentions(ctx context.Context, arg sqlc.InsertSessionMentionsParams) error
 	ListSessionMentions(ctx context.Context, sessionID pgtype.UUID) ([]sqlc.SessionMessageMention, error)
 	ListSessionInvitations(ctx context.Context, arg sqlc.ListSessionInvitationsParams) ([]sqlc.ListSessionInvitationsRow, error)
@@ -563,6 +564,9 @@ func (a *SessionAPI) ListSessionInvitations(ctx context.Context, _ *ListSessionI
 type mentionPlan struct {
 	// ids are the people mentioned, once each, the sender left out.
 	ids []string
+	// excerpt is the message text a mention notification carries, cut to
+	// maxInvitationMessage characters (IMM-3437).
+	excerpt string
 }
 
 // checkMentions validates the mentions of a message to row sent by the
@@ -614,6 +618,9 @@ func (a *SessionAPI) applyMentions(ctx context.Context, row sqlc.Session, n int,
 		return
 	}
 	ctx = context.WithoutCancel(ctx)
+	// The mention notifications are written below, one by one, so the wake
+	// comes after all of them (IMM-3439).
+	defer a.listingChangedFor(plan.ids...)
 	if err := a.q.InsertSessionMentions(ctx, sqlc.InsertSessionMentionsParams{SessionID: row.ID, N: int32(n), UserIds: plan.ids}); err != nil {
 		a.log.Warn("session: record mentions failed", zap.String("session_id", uuidString(row.ID)), zap.Int("n", n), zap.Error(err))
 	}
@@ -622,10 +629,18 @@ func (a *SessionAPI) applyMentions(ctx context.Context, row sqlc.Session, n int,
 		// Anyone who has a row, whatever its state, is only recorded: a
 		// person who left or dismissed is not asked again by every later
 		// mention. An explicit invite (InviteParticipant) still asks again.
-		_, err := a.q.GetSessionParticipant(ctx, sqlc.GetSessionParticipantParams{SessionID: row.ID, UserID: id})
+		cur, err := a.q.GetSessionParticipant(ctx, sqlc.GetSessionParticipantParams{SessionID: row.ID, UserID: id})
 		if !errors.Is(err, pgx.ErrNoRows) {
 			if err != nil {
 				a.log.Warn("session: read a mentioned person's row failed", zap.String("session_id", uuidString(row.ID)), zap.Int("n", n), zap.Error(err))
+			} else if cur.State == ParticipantJoined || cur.State == ParticipantInvited {
+				// IMM-3437: a mention of someone in or invited to the
+				// session notifies them (one row per session while unread).
+				if nerr := a.q.UpsertMentionNotification(ctx, sqlc.UpsertMentionNotificationParams{
+					UserID: id, SessionID: row.ID, ProjectID: row.ProjectID, ActorID: by, MessageN: int32(n), Excerpt: plan.excerpt,
+				}); nerr != nil {
+					a.log.Warn("session: record a mention notification failed", zap.String("session_id", uuidString(row.ID)), zap.Int("n", n), zap.Error(nerr))
+				}
 			}
 			continue
 		}

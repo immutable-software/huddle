@@ -229,6 +229,7 @@ type memConvDB struct {
 	// model (IMM-2606), see participants_fake_test.go.
 	participants      map[readKey]sqlc.SessionParticipant
 	mentions          []sqlc.SessionMessageMention
+	notes             []sqlc.Notification
 	participantAudits []participantAudit
 }
 

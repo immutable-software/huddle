@@ -22,6 +22,12 @@ WITH up AS (
     SELECT $3::uuid, $4::uuid, up.user_id, 'participant', 'dismiss',
            left('conversation ' || up.session_id::text || ': ' || up.user_id, 200)
     FROM up
+), note AS (
+    -- IMM-3437: the invitation's notification is resolved in the same statement.
+    UPDATE notifications SET resolved_at = now(), resolution = 'acted'
+    FROM up
+    WHERE notifications.user_id = up.user_id AND notifications.session_id = up.session_id
+      AND notifications.kind = 'session_invitation' AND notifications.resolved_at IS NULL
 )
 SELECT up.session_id, up.user_id, up.role, up.state, up.invited_by, up.invited_at, up.joined_at, up.left_at, up.invite_message_n FROM up
 `
@@ -135,6 +141,16 @@ WITH up AS (
     SELECT $5::uuid, $6::uuid, $3::text, 'participant', 'invite',
            left('conversation ' || up.session_id::text || ': ' || up.user_id, 200)
     FROM up
+), note AS (
+    -- IMM-3437: the invitation's notification, in the same statement. The key
+    -- is the one the migration backfills, so a repeat is left as it is.
+    INSERT INTO notifications (user_id, kind, organization_id, project_id, session_id, actor_id, dedupe_key, data)
+    SELECT up.user_id, 'session_invitation', pr.organization_id, pr.id, up.session_id, up.invited_by,
+           'invite:' || up.session_id::text || ':' || floor(extract(epoch FROM up.invited_at) * 1000)::bigint::text,
+           CASE WHEN up.invite_message_n IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('message_n', up.invite_message_n) END
+    FROM up
+    JOIN projects pr ON pr.id = $6::uuid
+    ON CONFLICT (user_id, dedupe_key) DO NOTHING
 )
 SELECT up.session_id, up.user_id, up.role, up.state, up.invited_by, up.invited_at, up.joined_at, up.left_at, up.invite_message_n FROM up
 `
@@ -199,6 +215,12 @@ WITH up AS (
     SELECT $3::uuid, $4::uuid, up.user_id, 'participant', 'join',
            left('conversation ' || up.session_id::text || ': ' || up.user_id, 200)
     FROM up
+), note AS (
+    -- IMM-3437: the invitation's notification is resolved in the same statement.
+    UPDATE notifications SET resolved_at = now(), resolution = 'acted'
+    FROM up
+    WHERE notifications.user_id = up.user_id AND notifications.session_id = up.session_id
+      AND notifications.kind = 'session_invitation' AND notifications.resolved_at IS NULL
 )
 SELECT up.session_id, up.user_id, up.role, up.state, up.invited_by, up.invited_at, up.joined_at, up.left_at, up.invite_message_n FROM up
 `
@@ -471,6 +493,14 @@ WITH gone AS (
     SELECT $3::uuid, $4::uuid, $5::text, 'participant', 'remove',
            left('conversation ' || gone.session_id::text || ': ' || gone.user_id, 200)
     FROM gone
+), note AS (
+    -- IMM-3437: whatever the person was notified of in this session is over:
+    -- an invitation is withdrawn, a mention expires (they lost access).
+    UPDATE notifications SET resolved_at = now(),
+           resolution = CASE WHEN notifications.kind = 'session_invitation' THEN 'withdrawn' ELSE 'expired' END
+    FROM gone
+    WHERE notifications.user_id = gone.user_id AND notifications.session_id = gone.session_id
+      AND notifications.resolved_at IS NULL
 )
 SELECT gone.session_id, gone.user_id, gone.role, gone.state, gone.invited_by, gone.invited_at, gone.joined_at, gone.left_at, gone.invite_message_n FROM gone
 `
