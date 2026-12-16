@@ -28,6 +28,7 @@ func proxiedNetpol(t *testing.T, e deployEnv) (*networkingv1.NetworkPolicy, int)
 }
 
 func TestAgentsPolicyAdmitsTheEgressProxyRule(t *testing.T) {
+	t.Parallel()
 	forEachEnv(t, func(t *testing.T, e deployEnv) {
 		ps := loadPolicies(t, e.dir+"/agents-policy.yaml")
 		nps := ps[e.policy+"harness-netpols"]

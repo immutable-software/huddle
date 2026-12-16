@@ -34,6 +34,7 @@ func celSessionSubscriptionSpec() runtime.Spec {
 // its network policy, and refuses the pod when the label or the claim does not
 // match, or when another project's claim comes with it.
 func TestAgentsPolicyAdmitsASessionOnASubscription(t *testing.T) {
+	t.Parallel()
 	for _, e := range []deployEnv{devEnv, prodEnv} {
 		t.Run(e.name, func(t *testing.T) {
 			ps := loadPolicies(t, e.dir+"/agents-policy.yaml")

@@ -61,6 +61,7 @@ func loadPRWorkflow(t *testing.T) (prWorkflow, string) {
 // read-only; no secret is referenced; every action is pinned to a full commit
 // SHA; and every job is gated on the repo being public (or a manual run).
 func TestPRWorkflowSecurity(t *testing.T) {
+	t.Parallel()
 	w, raw := loadPRWorkflow(t)
 
 	t.Run("triggers", func(t *testing.T) {
@@ -174,6 +175,7 @@ func TestPRWorkflowSecurity(t *testing.T) {
 // branch protection requires each by name, so a job dropped or renamed here
 // would silently stop being required. The job name must equal the job id.
 func TestPRWorkflowJobs(t *testing.T) {
+	t.Parallel()
 	w, _ := loadPRWorkflow(t)
 	var got []string
 	for name, j := range w.Jobs {
@@ -194,6 +196,7 @@ func TestPRWorkflowJobs(t *testing.T) {
 // jobs are the only pull request checks (IMM-2984), so the commands are
 // pinned here, in pr.yml itself.
 func TestPRWorkflowCommands(t *testing.T) {
+	t.Parallel()
 	_, raw := loadPRWorkflow(t)
 	for _, c := range []string{
 		"sh scripts/ci-go-shard.sh ./db 1 2 -timeout 20m -parallel 8",
@@ -238,6 +241,7 @@ var prJobGroups = map[string]string{
 // changes job (empty outputs) runs every step. There is no workflow-level
 // paths: filter, since a required check that never starts blocks the merge.
 func TestPRWorkflowChanges(t *testing.T) {
+	t.Parallel()
 	w, raw := loadPRWorkflow(t)
 	if regexp.MustCompile(`(?m)^\s*paths(-ignore)?:`).MatchString(raw) {
 		t.Errorf("%s has a paths: filter; skip jobs with the changes job instead", prWorkflowPath)

@@ -28,6 +28,7 @@ func cidrListLiteral(l []string) string { return "['" + strings.Join(l, "', '") 
 // environments to the egress package's list, so admission admits exactly
 // what the driver builds, and says there is no IPv6 list.
 func TestNetpolInternetExceptIsTheAPIs(t *testing.T) {
+	t.Parallel()
 	forEachEnv(t, func(t *testing.T, e deployEnv) {
 		if got, want := netpolVariable(t, e, "internetExceptV4"), cidrListLiteral(egress.InternetExceptV4()); got != want {
 			t.Errorf("%s internetExceptV4 = %q, want %q", e.dir, got, want)
@@ -44,6 +45,7 @@ func TestNetpolInternetExceptIsTheAPIs(t *testing.T) {
 // block, and a public address is in none. Each except passes the API
 // server's own strict-subset check.
 func TestInternetExceptCoversTheCluster(t *testing.T) {
+	t.Parallel()
 	_, outer, err := net.ParseCIDR(egress.InternetCIDRV4)
 	if err != nil {
 		t.Fatal(err)
@@ -108,6 +110,7 @@ func internetRule(t *testing.T) networkingv1.NetworkPolicyEgressRule {
 // the one internet rule, and is admitted in both environments; with the
 // toggle off the rule is absent.
 func TestNetpolAdmitsTheDriversInternetEgress(t *testing.T) {
+	t.Parallel()
 	tcp := corev1.ProtocolTCP
 	p80, p443 := intstr.FromInt32(80), intstr.FromInt32(443)
 	want := []networkingv1.NetworkPolicyEgressRule{
@@ -149,6 +152,7 @@ func TestNetpolAdmitsTheDriversInternetEgress(t *testing.T) {
 // by a false validation (not an evaluation error), in both environments.
 // Each term of the branch has at least one mutant here.
 func TestNetpolRefusesInternetMutants(t *testing.T) {
+	t.Parallel()
 	tcp, udp, sctp := corev1.ProtocolTCP, corev1.ProtocolUDP, corev1.ProtocolSCTP
 	mut := func(f func(r *networkingv1.NetworkPolicyEgressRule)) networkingv1.NetworkPolicyEgressRule {
 		r := internetRule(t)

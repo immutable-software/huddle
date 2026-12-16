@@ -218,6 +218,7 @@ func dockerRunImages(s string) []string {
 // pinned by digest, mirrors under the two known prefixes named after the
 // image, and no mirror name and tag claimed twice.
 func TestCIMirrorList(t *testing.T) {
+	t.Parallel()
 	seen := map[string]string{}
 	prefixes := map[string]int{}
 	for _, e := range loadMirrorList(t) {
@@ -253,6 +254,7 @@ func TestCIMirrorList(t *testing.T) {
 // image the list does not mirror, and that every mirror reference names a
 // listed mirror by its tag and pinned digest.
 func TestCIDockerHubImagesAreMirrored(t *testing.T) {
+	t.Parallel()
 	list := loadMirrorList(t)
 	uses := ciImageUses(t)
 	if !slices.ContainsFunc(uses, func(u ciImageUse) bool { return u.File == "scripts/ci-actions-services.sh" }) {
@@ -286,6 +288,7 @@ func TestCIDockerHubImagesAreMirrored(t *testing.T) {
 // TestCIMirrorScript pins that both mirrors run the one script over the list
 // and that it copies by digest and checks the digest it pushed.
 func TestCIMirrorScript(t *testing.T) {
+	t.Parallel()
 	s := mustRead(t, "scripts/ci-mirror-images.sh")
 	for _, want := range []string{"ci/mirror-images.txt", `crane copy $INSECURE "$src@$digest" "$dst"`, `got=$(crane digest $INSECURE "$dst")`, `if [ "$got" != "$digest" ]; then`} {
 		if !strings.Contains(s, want) {
@@ -344,6 +347,7 @@ func mirrorStepImage(t *testing.T) string {
 // TestCIMirrorStepBootstraps pins that the mirror step's own image is a
 // Docker Hub image pinned by the listed digest, not a mirror.
 func TestCIMirrorStepBootstraps(t *testing.T) {
+	t.Parallel()
 	img := mirrorStepImage(t)
 	hub, ok := dockerHubRef(img)
 	if !ok || hub.Digest == "" || !strings.HasPrefix(img, "docker.io/") {
@@ -376,6 +380,7 @@ const ciMirrorWorkflowPath = ".github/workflows/ci-mirror.yml"
 // a commit SHA with a version comment, no expression sits in a run block, and
 // the job runs only in the owner's repository, never a fork.
 func TestCIMirrorWorkflowSecurity(t *testing.T) {
+	t.Parallel()
 	raw := mustRead(t, ciMirrorWorkflowPath)
 	var w ciMirrorWorkflow
 	if err := yaml.Unmarshal([]byte(raw), &w); err != nil {
@@ -448,6 +453,7 @@ func anyStrings(v any) []string {
 // TestCIMirrorWorkflowSecurity). A new workflow needs its own security test,
 // and none may use pull_request_target.
 func TestCIWorkflowSet(t *testing.T) {
+	t.Parallel()
 	var got []string
 	for _, g := range []string{".github/workflows/*.yml", ".github/workflows/*.yaml"} {
 		m, _ := filepath.Glob(g)
@@ -468,6 +474,7 @@ func TestCIWorkflowSet(t *testing.T) {
 // scripts/ci-actions-services.sh) pull only the GHCR mirrors, each by its
 // listed tag and digest, so a Docker Hub outage cannot fail them.
 func TestPRChecksPullOnlyGHCRMirrors(t *testing.T) {
+	t.Parallel()
 	list := loadMirrorList(t)
 	n := 0
 	for _, u := range ciImageUses(t) {
@@ -489,6 +496,7 @@ func TestPRChecksPullOnlyGHCRMirrors(t *testing.T) {
 // come from Docker Hub: the clone (a trusted clone plugin, see
 // TestCloneKeepsHistoryForManual) and mirror-ci-images (it fills the mirror).
 func TestWoodpeckerPullsTheClusterMirrors(t *testing.T) {
+	t.Parallel()
 	list := loadMirrorList(t)
 	allowed := map[string]bool{
 		"docker.io/woodpeckerci/plugin-git:2.12.1": true,

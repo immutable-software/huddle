@@ -20,6 +20,7 @@ func policyWith(t *testing.T, validation string) celPolicy {
 // The test environment must refuse what the live API server refuses
 // (IMM-2783: cel.bind), and must not be stricter or looser by a version.
 func TestAPIServerCELEnvironmentRefusesWhatTheServerRefuses(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, expr string
 		refused    bool
@@ -48,6 +49,7 @@ func TestAPIServerCELEnvironmentRefusesWhatTheServerRefuses(t *testing.T) {
 // The evaluation env (dyn request) has the same language rules: a bind or an
 // unreleased function must not compile there either.
 func TestEvalEnvironmentRefusesIncludes(t *testing.T) {
+	t.Parallel()
 	env := celEnv(t)
 	if _, iss := env.Compile("[1,2].includes(1)"); iss.Err() == nil {
 		t.Fatal("includes compiled in the eval env")

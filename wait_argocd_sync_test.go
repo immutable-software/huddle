@@ -169,6 +169,7 @@ func both(seq ...map[string]any) map[string][]map[string]any {
 }
 
 func TestWaitArgoSyncSkips(t *testing.T) {
+	t.Parallel()
 	f, url := newFakeArgo(t, both(healthyApp()))
 	o, err, _ := runWaitSync(t, url, "", syncRev)
 	if err != nil || !strings.Contains(o, "skipped: argocd_prod_sync_token is not set") || strings.Count(strings.TrimSpace(o), "\n") != 0 {
@@ -188,6 +189,7 @@ func TestWaitArgoSyncSkips(t *testing.T) {
 }
 
 func TestWaitArgoSyncSuccess(t *testing.T) {
+	t.Parallel()
 	f, url := newFakeArgo(t, both(
 		argoApp("OutOfSync", "old", "Healthy", "Running", ""),
 		healthyApp()))
@@ -217,6 +219,7 @@ func TestWaitArgoSyncSuccess(t *testing.T) {
 }
 
 func TestWaitArgoSyncRevisionMismatchThenMatch(t *testing.T) {
+	t.Parallel()
 	_, url := newFakeArgo(t, both(
 		argoApp("Synced", "oldoldold", "Healthy", "Succeeded", ""),
 		argoApp("Synced", "oldoldold", "Healthy", "Succeeded", ""),
@@ -231,6 +234,7 @@ func TestWaitArgoSyncRevisionMismatchThenMatch(t *testing.T) {
 }
 
 func TestWaitArgoSyncFailures(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name  string
 		polls map[string][]map[string]any
@@ -261,6 +265,7 @@ func TestWaitArgoSyncFailures(t *testing.T) {
 }
 
 func TestWaitArgoSyncPlatformFailureStopsBeforeApp(t *testing.T) {
+	t.Parallel()
 	f, url := newFakeArgo(t, map[string][]map[string]any{
 		"huddle-platform-prod": {argoApp("Synced", syncRev, "Degraded", "Succeeded", "")},
 		"huddle-prod":          {healthyApp()},
@@ -276,6 +281,7 @@ func TestWaitArgoSyncPlatformFailureStopsBeforeApp(t *testing.T) {
 }
 
 func TestWaitArgoSyncTimeout(t *testing.T) {
+	t.Parallel()
 	_, url := newFakeArgo(t, both(argoApp("Synced", "oldoldold", "Progressing", "Succeeded", "")))
 	o, err, took := runWaitSync(t, url, syncToken, syncRev, "WAIT_TIMEOUT=2", "POLL_INTERVAL=1")
 	if err == nil {
@@ -290,6 +296,7 @@ func TestWaitArgoSyncTimeout(t *testing.T) {
 }
 
 func TestWaitArgoSyncAPIErrorsNeverLeakToken(t *testing.T) {
+	t.Parallel()
 	f, url := newFakeArgo(t, both(healthyApp()))
 	f.syncCode, f.syncMsg = http.StatusForbidden, "permission denied: applications, sync"
 	o, err, _ := runWaitSync(t, url, syncToken, syncRev)
@@ -304,6 +311,7 @@ func TestWaitArgoSyncAPIErrorsNeverLeakToken(t *testing.T) {
 }
 
 func TestWaitArgoSyncAutoSyncRefusesRevision(t *testing.T) {
+	t.Parallel()
 	f, url := newFakeArgo(t, both(
 		argoApp("OutOfSync", "old", "Healthy", "Running", ""),
 		healthyApp()))

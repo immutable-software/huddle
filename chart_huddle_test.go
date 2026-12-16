@@ -140,6 +140,7 @@ func appTemplate(t *testing.T, e appEnv, extra ...string) []byte {
 // With no CLI digest the harness CLI setting is dropped, as deploy-prod does
 // when no digest was recorded, and a missing deploy-time value fails loudly.
 func TestHuddleChartOptionsAndRequired(t *testing.T) {
+	t.Parallel()
 	appRequireHelm(t)
 	e := appEnvs[1]
 	out := appTemplate(t, e, "--set", "harnessCli.image.digest=")
@@ -159,6 +160,7 @@ func TestHuddleChartOptionsAndRequired(t *testing.T) {
 }
 
 func TestHuddleChartLints(t *testing.T) {
+	t.Parallel()
 	appRequireHelm(t)
 	for _, e := range appEnvs {
 		if out, err := appHelm(t, "lint", "charts/huddle", "-f", "charts/huddle/values-"+e.name+".yaml", "-f", appValuesFile(t)); err != nil {
@@ -172,6 +174,7 @@ func TestHuddleChartLints(t *testing.T) {
 // a new empty volume, and the Postgres selector is an immutable field, so a
 // changed one would fail Argo's sync.
 func TestHuddleChartPinsAdoptedNames(t *testing.T) {
+	t.Parallel()
 	appRequireHelm(t)
 	want := map[string][]string{
 		"dev": {
@@ -211,6 +214,7 @@ func TestHuddleChartPinsAdoptedNames(t *testing.T) {
 
 // Each component switches off, and the api then reads the external connection.
 func TestHuddleChartExternalAlternatives(t *testing.T) {
+	t.Parallel()
 	appRequireHelm(t)
 	e := appEnvs[1]
 	out := string(appTemplate(t, e, "--set", "postgres.enabled=false", "--set", "postgres.external.host=pg.example.com",
@@ -310,6 +314,7 @@ func appVersionAtMost(a, b string) bool {
 // semverCompare against platform.minVersion, and names the fix. Whether lookup
 // answers on a real cluster is unverified.
 func TestHuddleChartPlatformGateTemplate(t *testing.T) {
+	t.Parallel()
 	b, err := os.ReadFile("charts/huddle/templates/platform-gate.yaml")
 	if err != nil {
 		t.Fatalf("the install-time platform gate is gone: %v", err)

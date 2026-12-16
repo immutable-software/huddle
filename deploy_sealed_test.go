@@ -61,6 +61,7 @@ func readSealed(t *testing.T, path string) (sealedFile, int) {
 // files-token-api-sealed.yaml in the app's, both named huddle-files-token with
 // the one key `token`. Absent files pass.
 func TestFilesTokenSealedSecrets(t *testing.T) {
+	t.Parallel()
 	for _, e := range deployEnvs {
 		for file, ns := range map[string]string{"files-token-agents-sealed.yaml": e.agentsNS, "files-token-api-sealed.yaml": e.ns} {
 			path := filepath.Join("deploy", e.name, file)
@@ -85,6 +86,7 @@ func TestFilesTokenSealedSecrets(t *testing.T) {
 // TestProdSealedSecrets pins the prod sealed secrets to the prod namespace and
 // the keys the charts' Deployments read, the Google OAuth client's included.
 func TestProdSealedSecrets(t *testing.T) {
+	t.Parallel()
 	for file, want := range map[string]struct {
 		name string
 		keys []string

@@ -49,6 +49,7 @@ func runReplaceScript(t *testing.T, args ...string) (out string, deleted []strin
 // TestReplaceNodePinnedClaimsDeletesOnlyTheRightClaims: with -y it deletes
 // the unmounted session claims on a local-path class and nothing else.
 func TestReplaceNodePinnedClaimsDeletesOnlyTheRightClaims(t *testing.T) {
+	t.Parallel()
 	out, deleted, err := runReplaceScript(t, "some-ns", "-y")
 	if err != nil {
 		t.Fatalf("script failed: %v\n%s", err, out)
@@ -68,6 +69,7 @@ func TestReplaceNodePinnedClaimsDeletesOnlyTheRightClaims(t *testing.T) {
 // TestReplaceNodePinnedClaimsNeedsConfirmation: with no terminal and no -y it
 // deletes nothing, says how to rerun and exits nonzero.
 func TestReplaceNodePinnedClaimsNeedsConfirmation(t *testing.T) {
+	t.Parallel()
 	out, deleted, err := runReplaceScript(t)
 	if err == nil {
 		t.Fatalf("script succeeded without -y or a terminal:\n%s", out)

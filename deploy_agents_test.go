@@ -11,7 +11,10 @@ import (
 // TestAgentsRole pins the agents-namespace Role charts/huddle-platform renders (agents-rbac.yaml): a Role in
 // huddle-go-agents with exactly the verbs the Kubernetes runtime driver and
 // volumes/ use, bound to the API's ServiceAccount in huddle-go-dev.
-func TestAgentsRole(t *testing.T) { forEachEnv(t, checkAgentsRole) }
+func TestAgentsRole(t *testing.T) {
+	t.Parallel()
+	forEachEnv(t, checkAgentsRole)
+}
 
 func checkAgentsRole(t *testing.T, e deployEnv) {
 	data, err := chartManifest(e.dir + "/agents-rbac.yaml")
@@ -80,7 +83,10 @@ func checkAgentsRole(t *testing.T, e deployEnv) {
 // the API's ServiceAccount and the fourth (the files guard, IMM-2424) only
 // everyone else, each bound with Deny. deploy_agents_cel_test.go evaluates
 // the validations themselves.
-func TestAgentsPolicy(t *testing.T) { forEachEnv(t, checkAgentsPolicy) }
+func TestAgentsPolicy(t *testing.T) {
+	t.Parallel()
+	forEachEnv(t, checkAgentsPolicy)
+}
 
 func checkAgentsPolicy(t *testing.T, e deployEnv) {
 	data, err := chartManifest(e.dir + "/agents-policy.yaml")
@@ -202,6 +208,7 @@ func contains(s []string, v string) bool {
 // no observer and renders nothing; prod renders a read-only Role (pods, pod
 // logs, events) bound to the Huddle project's account only.
 func TestAgentsObserverRole(t *testing.T) {
+	t.Parallel()
 	if _, err := chartManifest("dev/agents-observer-rbac.yaml"); err == nil {
 		t.Error("dev renders agents-observer-rbac.yaml objects, want none")
 	}
@@ -281,6 +288,7 @@ func TestAgentsObserverRole(t *testing.T) {
 // deployments and replicasets) bound to the same observer accounts as
 // agents-observer-rbac.yaml, in the agents namespace.
 func TestAppObserverRole(t *testing.T) {
+	t.Parallel()
 	if _, err := chartManifest("dev/app-observer-rbac.yaml"); err == nil {
 		t.Error("dev renders app-observer-rbac.yaml objects, want none")
 	}

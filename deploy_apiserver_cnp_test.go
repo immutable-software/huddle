@@ -15,6 +15,7 @@ import (
 // entity, on the one port api.yaml's HUDDLE_RUNTIME_KUBERNETES_APISERVER_EGRESS
 // names, for harness pods in the environment's agents namespace.
 func TestAPIServerCiliumPolicy(t *testing.T) {
+	t.Parallel()
 	forEachEnv(t, func(t *testing.T, e deployEnv) {
 		docs := decodeAll(t, e.dir+"/agents-apiserver-cnp.yaml")
 		if len(docs) != 1 {

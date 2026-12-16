@@ -29,6 +29,7 @@ func celLoginSpec() runtime.Spec {
 // its own huddle-go/subscription label) and its network policy (DNS, the hub
 // and the internet rule), and refuses an auth claim that is not its own.
 func TestAgentsPolicyAdmitsTheLoginPod(t *testing.T) {
+	t.Parallel()
 	for _, e := range []deployEnv{devEnv, prodEnv} {
 		t.Run(e.name, func(t *testing.T) {
 			ps := loadPolicies(t, e.dir+"/agents-policy.yaml")

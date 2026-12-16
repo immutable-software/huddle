@@ -44,6 +44,7 @@ func sortedKeys(m map[string]map[string]any) []string {
 // A mutant that adds an allow-all rule, drops a policy type or narrows the pod
 // selector was caught only by the equivalence test.
 func TestPlatformDefaultDenyIsDenyAll(t *testing.T) {
+	t.Parallel()
 	for _, env := range []string{"dev", "prod"} {
 		e := envFor(env)
 		o := envObj(t, env, "NetworkPolicy", e.agentsNS, "default-deny")
@@ -72,6 +73,7 @@ func TestPlatformDefaultDenyIsDenyAll(t *testing.T) {
 // huddle-go/platform-version, so every object the chart renders carries it,
 // equal to Chart.yaml's version.
 func TestPlatformObjectsCarryTheVersionLabel(t *testing.T) {
+	t.Parallel()
 	version := platformChartVersion(t)
 	for _, env := range []string{"dev", "prod"} {
 		objs := platformRendered(t, env)
@@ -91,6 +93,7 @@ func TestPlatformObjectsCarryTheVersionLabel(t *testing.T) {
 // files PersistentVolume carry Prune=false,Delete=false so a prune-ticked Argo
 // sync can never delete one, and nothing else carries it.
 func TestPlatformKeepAnnotationOnlyOnNamespacesAndVolume(t *testing.T) {
+	t.Parallel()
 	for _, env := range []string{"dev", "prod"} {
 		objs := platformRendered(t, env)
 		keepers := 0
@@ -127,6 +130,7 @@ func TestPlatformKeepAnnotationOnlyOnNamespacesAndVolume(t *testing.T) {
 // before the policy that constrains it (docs/install.md, "Ordering inside the
 // platform chart").
 func TestPlatformAdmissionPoliciesApplyBeforeRBAC(t *testing.T) {
+	t.Parallel()
 	for _, env := range []string{"dev", "prod"} {
 		objs := platformRendered(t, env)
 		policies, rbac := 0, 0
@@ -199,6 +203,7 @@ func nested(o map[string]any, path ...string) any {
 // Mutants that shrank the volume or claim, dropped `hard` or `noatime`, or put a
 // storage class on the volume were caught only by the equivalence test.
 func TestFilesRootVolumeAndClaimArePinned(t *testing.T) {
+	t.Parallel()
 	for _, env := range []string{"dev", "prod"} {
 		e := envFor(env)
 		pv := envObj(t, env, "PersistentVolume", "", strings.TrimSuffix(e.policy, "api-")+"agents-files-root")
@@ -244,6 +249,7 @@ func TestFilesRootVolumeAndClaimArePinned(t *testing.T) {
 // from the API pods in the app namespace and nothing else, and may open no
 // connection of its own (egress listed as a policy type with no rules).
 func TestFilesBrokerNetworkPolicyAllowsOnlyTheAPI(t *testing.T) {
+	t.Parallel()
 	for _, env := range []string{"dev", "prod"} {
 		e := envFor(env)
 		np := envObj(t, env, "NetworkPolicy", e.agentsNS, "huddle-files-broker")
@@ -278,6 +284,7 @@ func has(o map[string]any, key string) bool {
 // Deleting the apiGroup (the API server refuses the object) or renaming a
 // Role without its binding was caught only by the equivalence test.
 func TestPlatformBindingsNameRealRoles(t *testing.T) {
+	t.Parallel()
 	for _, env := range []string{"dev", "prod"} {
 		objs, err := envObjects(env)
 		if err != nil {
@@ -345,6 +352,7 @@ func podLabelsAndPorts(d map[string]any) (labels, selector map[string]any, ports
 // mutant that dropped or renamed a selector key, a port or a targetPort left
 // the Service routing to nothing and was caught only by the equivalence test.
 func TestAppServicesReachTheirPods(t *testing.T) {
+	t.Parallel()
 	type svc struct {
 		name, ns string
 		ports    string // "name:port->targetPort,..." in order
@@ -400,6 +408,7 @@ func TestAppServicesReachTheirPods(t *testing.T) {
 // class, and the API-server egress policy selects exactly the harness pods and
 // opens TCP 6443 to the kube-apiserver entity alone.
 func TestPostgresClaimAndHarnessCNPArePinned(t *testing.T) {
+	t.Parallel()
 	for _, env := range []string{"dev", "prod"} {
 		e := envFor(env)
 		pvc := envObj(t, env, "PersistentVolumeClaim", e.ns, "postgres-data")
@@ -527,6 +536,7 @@ template:
 // TestUIPostgresRedisDeploymentsArePinned compares each Deployment's spec, as
 // the chart renders it, with the pinned one, field by field.
 func TestUIPostgresRedisDeploymentsArePinned(t *testing.T) {
+	t.Parallel()
 	for _, env := range []string{"dev", "prod"} {
 		e := envFor(env)
 		svc := map[string]string{"dev": "dev-services", "prod": "prod-services"}[env]
@@ -607,6 +617,7 @@ func pinDiff(path string, want, got any, out *[]string) {
 // ServiceAccount, Role or RoleBinding, no deployer-guard admission policy, and
 // none of the digests-record Roles.
 func TestPlatformRendersNoDeployer(t *testing.T) {
+	t.Parallel()
 	for _, env := range []string{"dev", "prod"} {
 		objs := platformRendered(t, env)
 		if len(objs) < 25 {

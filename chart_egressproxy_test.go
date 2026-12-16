@@ -16,6 +16,7 @@ import (
 // private ranges the install lists.
 
 func TestEgressProxyChartObjects(t *testing.T) {
+	t.Parallel()
 	appRequireHelm(t)
 	for _, e := range appEnvs {
 		objs := appParse(t, e.name, appTemplate(t, e, "--set", "egressProxy.enabled=true", "--set", "egressProxy.privateCIDRs={192.168.77.29/32}"))
@@ -82,6 +83,7 @@ func TestEgressProxyChartObjects(t *testing.T) {
 // With the proxy off nothing of it renders, and with no private CIDRs the
 // policy has no private egress rule.
 func TestEgressProxyChartSwitches(t *testing.T) {
+	t.Parallel()
 	appRequireHelm(t)
 	e := appEnvs[1]
 	for _, env := range appEnvs {
@@ -102,6 +104,7 @@ func TestEgressProxyChartSwitches(t *testing.T) {
 // still render, so the one-time seed copies them into the install-admin
 // setting on first start; IMM-3319 removes them from the chart.
 func TestEgressProxyChartWiresTheAPI(t *testing.T) {
+	t.Parallel()
 	appRequireHelm(t)
 	for _, e := range appEnvs {
 		off := string(appTemplate(t, e))
@@ -130,6 +133,7 @@ func TestEgressProxyChartWiresTheAPI(t *testing.T) {
 // gets no provider /32 pin (the harness policy names the proxy Service); with
 // it off the pin stays, exactly as before, and the proxy variable is absent.
 func TestEgressProxyChartHarnessPolicyModes(t *testing.T) {
+	t.Parallel()
 	appRequireHelm(t)
 	for _, e := range appEnvs {
 		off := string(appTemplate(t, e))
@@ -153,6 +157,7 @@ func TestEgressProxyChartHarnessPolicyModes(t *testing.T) {
 // harness NetworkPolicy's egress rule). They must agree in each environment,
 // or a harness could not reach the proxy.
 func TestEgressProxyPortsAgree(t *testing.T) {
+	t.Parallel()
 	port := func(path string, pick func(m map[string]any) any, base any) any {
 		b, err := os.ReadFile(path)
 		if err != nil {

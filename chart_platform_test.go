@@ -99,6 +99,7 @@ func platformContains(xs []string, x string) bool {
 // IMM-3120: each app namespace gets ConfigMap huddle-go-platform whose version
 // is the chart's own, and a Role and RoleBinding for the api to get only it.
 func TestPlatformChartRendersVersionConfigMap(t *testing.T) {
+	t.Parallel()
 	version := platformChartVersion(t)
 	for env, ns := range map[string]string{"dev": "huddle-go-dev", "prod": "huddle-go-prod"} {
 		objs := platformSplit(t, platformHelmTemplate(t, env))
@@ -121,6 +122,7 @@ func TestPlatformChartRendersVersionConfigMap(t *testing.T) {
 }
 
 func TestPlatformChartPoliciesCompileAgainstAPIServer(t *testing.T) {
+	t.Parallel()
 	for _, env := range []string{"dev", "prod"} {
 		n := 0
 		dec := yaml.NewDecoder(bytes.NewReader(platformHelmTemplate(t, env)))
@@ -144,6 +146,7 @@ func TestPlatformChartPoliciesCompileAgainstAPIServer(t *testing.T) {
 }
 
 func TestPlatformChartLints(t *testing.T) {
+	t.Parallel()
 	helm, err := exec.LookPath("helm")
 	if err != nil {
 		t.Fatalf("helm is not on PATH: %v", err)

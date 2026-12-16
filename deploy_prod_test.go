@@ -51,6 +51,17 @@ var (
 // forEachEnv runs f as a subtest per deployment.
 func forEachEnv(t *testing.T, f func(t *testing.T, e deployEnv)) {
 	for _, e := range deployEnvs {
+		t.Run(e.name, func(t *testing.T) {
+			t.Parallel()
+			f(t, e)
+		})
+	}
+}
+
+// forEachEnvSerial is forEachEnv for checks that use t.Setenv, which refuses
+// to run in a parallel test.
+func forEachEnvSerial(t *testing.T, f func(t *testing.T, e deployEnv)) {
+	for _, e := range deployEnvs {
 		t.Run(e.name, func(t *testing.T) { f(t, e) })
 	}
 }
@@ -227,6 +238,7 @@ func chartFilesFor(env string) []string {
 // made to the other fails here. Both sides are what `helm template` renders
 // from charts/huddle-platform and charts/huddle with each env's values file.
 func TestProdMirrorsDev(t *testing.T) {
+	t.Parallel()
 	devPlain, prodPlain := chartFilesFor("dev"), chartFilesFor("prod")
 	if !reflect.DeepEqual(devPlain, prodPlain) {
 		t.Errorf("prod renders %v, want dev's %v", prodPlain, devPlain)
@@ -264,6 +276,7 @@ func TestProdMirrorsDev(t *testing.T) {
 // replacement must change something in dev, and prod must hold none of
 // dev's names.
 func TestProdSubstitutionsTakeHold(t *testing.T) {
+	t.Parallel()
 	devPlain := chartFilesFor("dev")
 	var dev, prod strings.Builder
 	for _, f := range devPlain {
@@ -319,6 +332,7 @@ func TestProdSubstitutionsTakeHold(t *testing.T) {
 // manual event on main (IMM-3138) for bump-prod-pins. Nothing else (IMM-2984:
 // pull requests run on GitHub Actions only).
 func TestWorkflowWhen(t *testing.T) {
+	t.Parallel()
 	data, err := os.ReadFile(".woodpecker.yml")
 	if err != nil {
 		t.Fatal(err)
@@ -340,6 +354,7 @@ func TestWorkflowWhen(t *testing.T) {
 // (IMM-3380, which only calls the Argo CD API) runs on a manual
 // event. Every other step has a `when:` with no manual entry.
 func TestNothingRunsOnManual(t *testing.T) {
+	t.Parallel()
 	data, err := os.ReadFile(".woodpecker.yml")
 	if err != nil {
 		t.Fatal(err)
@@ -375,6 +390,7 @@ func TestNothingRunsOnManual(t *testing.T) {
 // API must not match prod's policies, nor prod's API dev's, since each
 // environment's policies say nothing about the other's requests.
 func TestProdAgentsPolicyAdmitsTheProdDriversObjects(t *testing.T) {
+	t.Parallel()
 	prod := loadPolicies(t, prodEnv.dir+"/agents-policy.yaml")
 	dev := loadPolicies(t, devEnv.dir+"/agents-policy.yaml")
 	pods, nps := prod[prodEnv.policy+"harness-pods"], prod[prodEnv.policy+"harness-netpols"]

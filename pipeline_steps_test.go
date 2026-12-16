@@ -31,6 +31,7 @@ func allSteps(t *testing.T) []pipelineStep {
 // TestNoStepNamesAServiceAccount: Woodpecker lets any step of any repo name any
 // ServiceAccount in `woodpecker`, so no step may name one.
 func TestNoStepNamesAServiceAccount(t *testing.T) {
+	t.Parallel()
 	for _, s := range allSteps(t) {
 		if got := s.Backend.Kubernetes.ServiceAccountName; got != "" {
 			t.Errorf("step %s names ServiceAccount %q", s.Name, got)
@@ -44,6 +45,7 @@ func TestNoStepNamesAServiceAccount(t *testing.T) {
 // TestPipelineAppliesNothingToACluster: no step is a deploy step, none reads a
 // deployer token, and no command runs kubectl or the removed render script.
 func TestPipelineAppliesNothingToACluster(t *testing.T) {
+	t.Parallel()
 	for _, s := range allSteps(t) {
 		if strings.HasPrefix(s.Name, "deploy") {
 			t.Errorf("step %s is back: deploys go through ArgoCD (IMM-3126)", s.Name)
@@ -73,6 +75,7 @@ func TestPipelineAppliesNothingToACluster(t *testing.T) {
 // metadata, validated) and leave it in the workspace for publish-charts, which
 // depends on all of them.
 func TestBuildStepsRecordTheirDigests(t *testing.T) {
+	t.Parallel()
 	deps := pipelineStepNamed(t, "publish-charts").DependsOn
 	for step, file := range map[string]string{
 		"build-api":            ".api-image-digest",

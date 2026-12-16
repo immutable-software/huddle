@@ -125,7 +125,10 @@ func settingKeys() []string {
 // after a key, so a misspelt HUDDLE_ name in api.yaml is silently ignored
 // and the setting falls back to its default (for HUDDLE_RUNTIME_DRIVER,
 // the local driver). Every HUDDLE_ name must be a config key, once.
-func TestDevAPIEnvNamesAreConfigKeys(t *testing.T) { forEachEnv(t, checkAPIEnvNamesAreConfigKeys) }
+func TestDevAPIEnvNamesAreConfigKeys(t *testing.T) {
+	t.Parallel()
+	forEachEnv(t, checkAPIEnvNamesAreConfigKeys)
+}
 
 func checkAPIEnvNamesAreConfigKeys(t *testing.T, d deployEnv) {
 	keys := map[string]bool{}
@@ -159,7 +162,7 @@ func checkAPIEnvNamesAreConfigKeys(t *testing.T, d deployEnv) {
 // that the hub's listen port, the containerPort the harness NetworkPolicy
 // allows, the Service and the advertised address all agree.
 func TestDevAPIRunsTheKubernetesDriverAndHub(t *testing.T) {
-	forEachEnv(t, checkAPIRunsTheKubernetesDriverAndHub)
+	forEachEnvSerial(t, checkAPIRunsTheKubernetesDriverAndHub)
 }
 
 func checkAPIRunsTheKubernetesDriverAndHub(t *testing.T, d deployEnv) {
@@ -224,7 +227,10 @@ func checkAPIRunsTheKubernetesDriverAndHub(t *testing.T, d deployEnv) {
 // huddle-files-token key token, optional so the pod starts before the owner
 // has created the Secret (the files routes then answer 503, see
 // cmd/huddle-go TestFilesBrokerURLWithoutTokenStaysDisabled).
-func TestAPIConfiguresTheFilesBroker(t *testing.T) { forEachEnv(t, checkAPIConfiguresTheFilesBroker) }
+func TestAPIConfiguresTheFilesBroker(t *testing.T) {
+	t.Parallel()
+	forEachEnv(t, checkAPIConfiguresTheFilesBroker)
+}
 
 func checkAPIConfiguresTheFilesBroker(t *testing.T, d deployEnv) {
 	if got, want := apiEnv(t, d)["HUDDLE_FILES_BROKER_URL"], "http://huddle-files."+d.agentsNS+".svc.cluster.local"; got != want {
@@ -262,7 +268,10 @@ func checkAPIConfiguresTheFilesBroker(t *testing.T, d deployEnv) {
 // Secret huddle-go-ses-invitations, optional so the pod starts before the
 // owner has created it (invitations then show "email not configured"), and
 // the sign-in link's public address is set.
-func TestAPIConfiguresInvitationEmail(t *testing.T) { forEachEnv(t, checkAPIConfiguresInvitationEmail) }
+func TestAPIConfiguresInvitationEmail(t *testing.T) {
+	t.Parallel()
+	forEachEnv(t, checkAPIConfiguresInvitationEmail)
+}
 
 func checkAPIConfiguresInvitationEmail(t *testing.T, d deployEnv) {
 	if apiEnv(t, d)["HUDDLE_PUBLIC_URL"] == "" {

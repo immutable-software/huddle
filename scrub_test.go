@@ -148,6 +148,7 @@ func scrubHits(file string, data []byte) []string {
 }
 
 func TestScrubbedValuesDoNotReappear(t *testing.T) {
+	t.Parallel()
 	checked := 0
 	for _, f := range scrubFiles(t) {
 		if strings.HasPrefix(f, "private/") {
@@ -173,6 +174,7 @@ func TestScrubbedValuesDoNotReappear(t *testing.T) {
 // tree keeps, so an empty result above cannot come from a dead pattern or an
 // exemption that is too wide.
 func TestScrubRulesCatchWhatTheyAreFor(t *testing.T) {
+	t.Parallel()
 	bad := []string{
 		"registry " + fLAN + "10:30500",
 		"cidr " + fLAN + "0/24",

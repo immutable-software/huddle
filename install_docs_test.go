@@ -72,6 +72,7 @@ func missingFromReference(section string, paths []string) []string {
 }
 
 func TestInstallDocsListEveryChartValue(t *testing.T) {
+	t.Parallel()
 	doc, err := os.ReadFile("docs/install.md")
 	if err != nil {
 		t.Fatal(err)
@@ -90,6 +91,7 @@ func TestInstallDocsListEveryChartValue(t *testing.T) {
 // TestInstallDocsReferenceCheckFires proves the check can fail: a key the
 // section does not list is reported, and a listed one is not.
 func TestInstallDocsReferenceCheckFires(t *testing.T) {
+	t.Parallel()
 	got := missingFromReference("| `a.b` | x | y |\n", []string{"a.b", "a.c"})
 	if len(got) != 1 || got[0] != "a.c" {
 		t.Fatalf("want [a.c], got %v", got)
@@ -101,6 +103,7 @@ func TestInstallDocsReferenceCheckFires(t *testing.T) {
 // the parser the api uses. The first draft documented `rand -hex 16`, which is
 // 24 bytes once decoded, and the api refused to start.
 func TestInstallDocsCredentialsKeyCommandMakesAValidKey(t *testing.T) {
+	t.Parallel()
 	doc := readFile(t, "docs/install.md")
 	m := regexp.MustCompile(`create secret generic huddle-go-credentials-key \\\n\s+--from-literal=key="\$\((openssl rand [^)]*)\)"`).FindStringSubmatch(doc)
 	if m == nil {

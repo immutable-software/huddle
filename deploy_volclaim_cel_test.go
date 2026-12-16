@@ -41,6 +41,7 @@ func celVolClaim(project, name string) *corev1.PersistentVolumeClaim {
 // claims policy and the API-namespace claims policy admit a project volume
 // claim and refuse every near miss.
 func TestVolumeClaimsAdmission(t *testing.T) {
+	t.Parallel()
 	for _, e := range []deployEnv{devEnv, prodEnv} {
 		t.Run(e.name, func(t *testing.T) {
 			agents := loadPolicies(t, e.dir+"/agents-policy.yaml")[e.policy+"agents-claims"]
@@ -138,6 +139,7 @@ func TestVolumeClaimsAdmission(t *testing.T) {
 // TestPodMountsOnlyItsOwnProjectVolumes (IMM-3027): a harness pod may mount
 // project-<its uuid>-vol-<name> and no other project's volume claim.
 func TestPodMountsOnlyItsOwnProjectVolumes(t *testing.T) {
+	t.Parallel()
 	for _, e := range []deployEnv{devEnv, prodEnv} {
 		t.Run(e.name, func(t *testing.T) {
 			pods := loadPolicies(t, e.dir+"/agents-policy.yaml")[e.policy+"harness-pods"]
@@ -176,6 +178,7 @@ func TestPodMountsOnlyItsOwnProjectVolumes(t *testing.T) {
 // is admitted in dev and prod. (TestClaimPoliciesAreCreateAndDeleteOnly shows
 // the policies never see an UPDATE.)
 func TestPlatformCapAppliesToSessionsAndNotToFiles(t *testing.T) {
+	t.Parallel()
 	for _, e := range []deployEnv{devEnv, prodEnv} {
 		t.Run(e.name, func(t *testing.T) {
 			agents := loadPolicies(t, e.dir+"/agents-policy.yaml")[e.policy+"agents-claims"]

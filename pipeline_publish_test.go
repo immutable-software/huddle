@@ -19,6 +19,7 @@ import (
 // digest it bakes in, it builds the same pinned helm as the test step, and
 // no other step pushes a chart.
 func TestPublishChartsStep(t *testing.T) {
+	t.Parallel()
 	s := pipelineStepNamed(t, "publish-charts")
 
 	if len(s.When) != 1 || s.When[0]["event"] != "push" || s.When[0]["branch"] != "main" {
@@ -61,6 +62,7 @@ func TestPublishChartsStep(t *testing.T) {
 // version scheme, the registry and plain HTTP, the digest format check and
 // the placeholder guard.
 func TestPublishChartsScriptPins(t *testing.T) {
+	t.Parallel()
 	b, err := os.ReadFile("scripts/publish-charts.sh")
 	if err != nil {
 		t.Fatal(err)
@@ -86,6 +88,7 @@ func TestPublishChartsScriptPins(t *testing.T) {
 // packaged charts back: both versions are <major>.<minor>.<pipeline>, and
 // every image digest landed on its own key of the packaged values.yaml.
 func TestPublishChartsDryRun(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("helm"); err != nil {
 		t.Fatalf("helm is not on PATH: %v", err)
 	}
@@ -194,6 +197,7 @@ func TestPublishChartsDryRun(t *testing.T) {
 // Kubernetes version where ValidatingAdmissionPolicy is GA, from the GHCR
 // mirror of kindest/node (IMM-3210).
 func TestChartInstallJob(t *testing.T) {
+	t.Parallel()
 	_, raw := loadPRWorkflow(t)
 	for _, want := range []string{"chart-install:", "helm/kind-action@", "node_image: ghcr.io/andrewmyhre/ci-mirror/kindest-node:v1.33", "sh scripts/ci-kind-install.sh"} {
 		if !strings.Contains(raw, want) {
@@ -268,6 +272,7 @@ func (f *chartRegistryStub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // exercised: a push that leaves no tag fails the step, and a version that is
 // already published is neither pushed nor overwritten.
 func TestPublishChartsPush(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("helm"); err != nil {
 		t.Fatalf("helm is not on PATH: %v", err)
 	}
