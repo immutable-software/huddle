@@ -507,15 +507,13 @@ func (r *sessionRun) dispatchOne(req *harnessv1.DispatchRequested) *harnessv1.Di
 		r.startBackground(req, res)
 		return res
 	}
-	// The parent's turn stays open while its tool waits, so it gives its
-	// provider slot back for the wait (IMM-2654): with concurrency_limit 1
-	// the child could never run otherwise. Every yield is paired with one
-	// reacquire below, on every path, and the result is sent only after it.
-	if err := r.yieldSlot(r.ctx); err != nil {
-		res.Error = "this conversation ended before the sub-agent could start"
+	// The child is admitted and launched before the parent yields its slot,
+	// so a refusal (a cap, IMM-3462) is answered at once: a yield is shared by
+	// overlapping dispatches and its reacquire waits for the last of them, so
+	// a refusal sent after a yield would wait behind its siblings' launches.
+	if !r.waitForChild(req, res) {
 		return res
 	}
-	r.waitForChild(req, res)
 	if err := r.reacquireSlot(r.ctx); err != nil {
 		switch {
 		case errors.Is(err, errSlotTurnOver):
@@ -726,12 +724,27 @@ func (c *sessionRunner) recordUndelivered(parent *sessionRun, childID string) {
 }
 
 // waitForChild launches the child of req and waits for its result into res.
-func (r *sessionRun) waitForChild(req *harnessv1.DispatchRequested, res *harnessv1.DispatchResult) {
+// It reports whether the parent's provider slot was yielded for the wait and
+// so must be taken back by the caller (reacquireSlot).
+//
+// The parent's turn stays open while its tool waits, so it gives its provider
+// slot back for the wait (IMM-2654): with concurrency_limit 1 the child could
+// never run otherwise. Every yield is paired with one reacquire by the
+// caller, on every path, and the result is sent only after it.
+func (r *sessionRun) waitForChild(req *harnessv1.DispatchRequested, res *harnessv1.DispatchResult) (yielded bool) {
+	// An ended run launches nothing: the check the yield below would make,
+	// made before the launch because the launch now comes first.
+	select {
+	case <-r.finished:
+		res.Error = "this conversation ended before the sub-agent could start"
+		return false
+	default:
+	}
 	child, err := r.c.launchChild(r.ctx, r, req)
 	if err != nil {
 		r.log.Warn("session: a sub-agent was refused", zap.String("request_id", req.GetRequestId()), zap.Error(err))
 		res.Error = dispatchLaunchError(err)
-		return
+		return false
 	}
 	id := req.GetRequestId()
 	r.mu.Lock()
@@ -740,6 +753,11 @@ func (r *sessionRun) waitForChild(req *harnessv1.DispatchRequested, res *harness
 	}
 	r.mu.Unlock()
 	r.registerChild(child, dispatchTitle(req), false)
+	if err := r.yieldSlot(r.ctx); err != nil {
+		res.Error = "this conversation ended before the sub-agent could start"
+		return false
+	}
+	yielded = true
 	// The wait ends when the child's run does, or when this run is asked to
 	// stop, is cancelled or superseded: a session that is itself a
 	// child answers its own stop here, so its parent's bounded stopChildren
@@ -758,7 +776,7 @@ func (r *sessionRun) waitForChild(req *harnessv1.DispatchRequested, res *harness
 		r.mu.Unlock()
 		r.markChildBackground(child.idStr)
 		r.watchBackground(child, dispatchTitle(req), nil)
-		return
+		return true
 	case <-r.dispatchCancelC(req.GetRequestId()):
 		// The harness aborted the call (IMM-2659): stop the child as a
 		// parent's stop does, and wait for it, so its slot and counters are
@@ -767,19 +785,19 @@ func (r *sessionRun) waitForChild(req *harnessv1.DispatchRequested, res *harness
 		r.stopCancelledChild(child)
 		res.Error = "the dispatch was cancelled, so the sub-agent was stopped"
 		child.worktreeOutcome(res)
-		return
+		return true
 	case <-r.stopReq:
 		r.abandonDispatch(id)
 		res.Error = "this conversation was stopped before the sub-agent finished"
-		return
+		return true
 	case <-r.ctx.Done():
 		r.abandonDispatch(id)
 		res.Error = "this conversation ended before the sub-agent finished"
-		return
+		return true
 	case <-r.supersededC:
 		r.abandonDispatch(id)
 		res.Error = "this conversation was taken over by a newer launch before the sub-agent finished"
-		return
+		return true
 	}
 	child.dispatchOutcome(res)
 	child.worktreeOutcome(res)
@@ -791,6 +809,7 @@ func (r *sessionRun) waitForChild(req *harnessv1.DispatchRequested, res *harness
 		call.final = proto.Clone(res).(*harnessv1.DispatchResult)
 	}
 	r.mu.Unlock()
+	return true
 }
 
 // abandonDispatch notes that the wait for request id ended on a stop, the
