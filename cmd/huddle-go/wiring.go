@@ -885,6 +885,7 @@ func (w *wiring) buildStores(d *deps, cd app.Deps, cfg settings.Config, box *sec
 	}
 	d.projectFiles.WithVolumes(d.filesVolumes)
 	d.filesWrite.WithVolumes(d.filesVolumes)
+	d.attachNotify()
 	d.projects.WithRuns(d.sessionAPI)
 	w.gate = server.NewSignInGate(authz, log).
 		WithSignup(cfg.Signup).
