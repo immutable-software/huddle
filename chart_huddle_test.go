@@ -328,3 +328,72 @@ func TestHuddleChartPlatformGateTemplate(t *testing.T) {
 	// With no cluster, lookup is empty and the render must pass.
 	appTemplate(t, appEnvs[0])
 }
+
+// IMM-3469 (P19): the API's disruption budget, spread and termination grace.
+// One replica has no PodDisruptionBudget (it would block its own drain); two
+// or more do, with minAvailable 1. The spread is preferred, never required,
+// and the grace covers the run drain on SIGTERM (values.yaml).
+func TestHuddleChartAPIDisruptionBudgetAndSpread(t *testing.T) {
+	t.Parallel()
+	appRequireHelm(t)
+	e := appEnvs[0]
+	const apiKey = "apps/v1 Deployment huddle-go-dev/huddle-go-api"
+	const pdbKey = "policy/v1 PodDisruptionBudget huddle-go-dev/huddle-go-api"
+
+	// The one-replica render: no budget, but the grace and the spread are there.
+	one := appParse(t, "replicas 1", appTemplate(t, e, "--set", "api.replicas=1"))
+	if _, ok := one[pdbKey]; ok {
+		t.Error("api.replicas 1 must render no PodDisruptionBudget")
+	}
+	checkAPIPodSpec(t, "replicas 1", one[apiKey])
+
+	// Two replicas: the budget keeps one running, selecting the API pods.
+	// The dev values enable the session shell, which the chart refuses with
+	// more than one replica until P17 lifts that guard, so this render turns it off.
+	two := appParse(t, "replicas 2", appTemplate(t, e, "--set", "api.replicas=2", "--set", "sessionShell.enabled=false"))
+	pdb, ok := two[pdbKey]
+	if !ok {
+		t.Fatalf("api.replicas 2 must render %s", pdbKey)
+	}
+	spec, _ := pdb["spec"].(map[string]any)
+	if spec["minAvailable"] != 1 {
+		t.Errorf("PodDisruptionBudget minAvailable = %v, want 1", spec["minAvailable"])
+	}
+	sel, _ := spec["selector"].(map[string]any)
+	if labels, _ := sel["matchLabels"].(map[string]any); labels["app.kubernetes.io/name"] != "huddle-go-api" {
+		t.Errorf("PodDisruptionBudget selector = %v, want the huddle-go-api pods", sel)
+	}
+	checkAPIPodSpec(t, "replicas 2", two[apiKey])
+}
+
+// checkAPIPodSpec asserts the Deployment's pod spec carries the grace period
+// and the preferred hostname anti-affinity on the API's own label.
+func checkAPIPodSpec(t *testing.T, label string, dep map[string]any) {
+	t.Helper()
+	if dep == nil {
+		t.Fatalf("%s: no api Deployment rendered", label)
+	}
+	pod, _ := dep["spec"].(map[string]any)
+	pod, _ = pod["template"].(map[string]any)
+	pod, _ = pod["spec"].(map[string]any)
+	if grace := pod["terminationGracePeriodSeconds"]; grace != 90 {
+		t.Errorf("%s: terminationGracePeriodSeconds = %v, want 90 (api.terminationGracePeriodSeconds)", label, grace)
+	}
+	aff, _ := pod["affinity"].(map[string]any)
+	anti, _ := aff["podAntiAffinity"].(map[string]any)
+	if _, required := anti["requiredDuringSchedulingIgnoredDuringExecution"]; required {
+		t.Errorf("%s: the anti-affinity must be preferred, not required", label)
+	}
+	prefs, _ := anti["preferredDuringSchedulingIgnoredDuringExecution"].([]any)
+	if len(prefs) != 1 {
+		t.Fatalf("%s: want one preferred anti-affinity term, got %d", label, len(prefs))
+	}
+	term, _ := prefs[0].(map[string]any)
+	podTerm, _ := term["podAffinityTerm"].(map[string]any)
+	if podTerm["topologyKey"] != "kubernetes.io/hostname" {
+		t.Errorf("%s: anti-affinity topologyKey = %v, want kubernetes.io/hostname", label, podTerm["topologyKey"])
+	}
+	if labels, _ := podTerm["labelSelector"].(map[string]any)["matchLabels"].(map[string]any); labels["app.kubernetes.io/name"] != "huddle-go-api" {
+		t.Errorf("%s: anti-affinity selects %v, want the huddle-go-api pods", label, labels)
+	}
+}

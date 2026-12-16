@@ -461,6 +461,7 @@ The admin's class list (`GET /api/v1/admin/integrations/volumes/storage-classes`
 | `api.image.digest` | `sha256:set-by-pipeline` | Image digest. A placeholder in the source tree; real in a published chart version. |
 | `api.commit` | empty | If set, stamped as the Deployment annotation `huddle-go/commit`. |
 | `api.replicas` | `1` | Api replica count. |
+| `api.terminationGracePeriodSeconds` | `90` | IMM-3469: seconds the kubelet waits after SIGTERM before killing the api, so each run stops and its final row is written (a harness stop bound of 15s, up to 2 x 15s per child, a 10s write bound). |
 | `api.serviceAccountName` | `huddle-go-api` | The api's ServiceAccount, rendered by the platform chart. |
 | `api.logLevel` | `info` | Api log level. |
 | `api.database.host` | empty | Overrides the in-cluster Postgres host. Ignored when `postgres.enabled` is false. |
