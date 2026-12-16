@@ -11,7 +11,7 @@ import (
 	"github.com/andrewmyhre/huddle/egress"
 	"github.com/andrewmyhre/huddle/files/volumepods"
 	"github.com/andrewmyhre/huddle/harness/runtime"
-	"github.com/andrewmyhre/huddle/harness/shellpod"
+	"github.com/andrewmyhre/huddle/harness/runtime/kube"
 	"github.com/andrewmyhre/huddle/integrations/outbox"
 	"github.com/andrewmyhre/huddle/mcpclient"
 	"github.com/andrewmyhre/huddle/server"
@@ -91,11 +91,8 @@ type deps struct {
 	// planner's provider checks and the hub). runBackground starts it once
 	// the hub is up.
 	sessionAPI *server.SessionAPI
-	// shellPods builds and reaps session shell pods (IMM-3405). nil leaves
-	// the session shell route registered but answering 404 (the feature is
-	// off). publicURL is the instance's address, an allowed Origin for the
+	// publicURL is the instance's address, an allowed Origin for the session
 	// shell's WebSocket besides the request's own host.
-	shellPods shellpod.Manager
 	publicURL string
 	// projectTokens is the project token management API (Postgres,
 	// IMM-2150). Registered like projects.
@@ -239,6 +236,10 @@ type deps struct {
 	// volumePods starts and reaps per-volume files broker pods (IMM-3320);
 	// nil when the setting is off. runBackground sweeps it.
 	volumePods *volumepods.Manager
+	// shellPods starts, adopts and reaps session shell pods (IMM-3405); nil
+	// when sessionShell is off. The WebSocket route (IMM-3396 plan row 6)
+	// takes it as its shellpod.Manager; runBackground sweeps it.
+	shellPods *kube.ShellManager
 	// log is where handlers log; nil logs nothing.
 	log *zap.Logger
 	// runtime is the harness runtime driver HUDDLE_RUNTIME_DRIVER selects.
@@ -298,7 +299,7 @@ func registerRoutes(router *server.Router, d deps) error {
 		{d.organizations != nil, func() error { return registerOrganizations(router, d.organizations) }},
 		{d.sessionAPI != nil, func() error { return registerSessions(router, d.sessionAPI, d.sessions) }},
 		{d.sessionAPI != nil, func() error {
-			return registerSessionShell(router, d.sessionAPI, d.sessions, d.shellPods, d.publicURL)
+			return registerSessionShell(router, d.sessionAPI, d.sessions, shellManager(d.shellPods), d.publicURL)
 		}},
 		{d.projectTokens != nil, func() error { return registerProjectTokens(router, d.projectTokens) }},
 		{d.organizationTokens != nil, func() error { return registerOrganizationTokens(router, d.organizationTokens) }},

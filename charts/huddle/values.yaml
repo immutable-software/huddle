@@ -182,6 +182,13 @@ sessionShell:
   # At most this many live shells (HUDDLE_SHELL_MAX). Set it equal to the
   # huddle-platform chart's sessionShell.maxShells, which sizes the quota.
   maxShells: 4
+  # The shell server's image (HUDDLE_SHELL_IMAGE), the init container of
+  # every shell pod (build-shell pushes it; docs/session-shell-server.md).
+  # publish-charts does not bake a digest in yet, so it is set by hand
+  # (sha256:...); with none the API logs that shells are off.
+  image:
+    repository: huddle-go-shell
+    digest: ""
 
 # ---- provider egress proxy (IMM-3317, rendered into the release namespace) ----
 # Stateless: it verifies a signed token from the API and holds no database or
