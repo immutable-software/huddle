@@ -1,4 +1,6 @@
 <script lang="ts">
+	import SettingsTable from './settings/SettingsTable.svelte';
+	import SettingsAction from './settings/SettingsAction.svelte';
 	import type { ProjectFormModel } from './projectFormModel.svelte';
 
 	/**
@@ -43,9 +45,9 @@
 				<p class="field-note" role="status">Loading providers…</p>
 			{/if}
 			{#if !model.everyProvider && model.providersStatus === 'ready'}
-				<ul class="provider-choices">
-					{#each model.providers as p (p.id)}
-						<li class="provider-choice">
+				<SettingsTable label="Providers" items={model.providers} key={(p) => p.id} empty="No providers available yet.">
+					{#snippet row(p)}
+						<div class="provider-choice">
 							<label class="provider-line">
 								<input
 									type="checkbox"
@@ -102,7 +104,7 @@
 											/>
 										{/if}
 										{#if model.upstream[p.id]?.status !== 'loading' || choices}
-											<button type="button" class="button" onclick={() => model.commitModel(p.id)} disabled={model.busy}>Add model</button>
+											<SettingsAction glyph="add" label="Add model" onclick={() => model.commitModel(p.id)} disabled={model.busy} />
 										{/if}
 									</div>
 									{#if !choices && model.upstream[p.id]?.status === 'failed'}
@@ -113,12 +115,9 @@
 									</p>
 								</div>
 							{/if}
-						</li>
-					{/each}
-				</ul>
-				{#if model.providers.length === 0}
-					<p class="field-note">No providers available yet.</p>
-				{/if}
+</div>
+					{/snippet}
+				</SettingsTable>
 			{/if}
 			<p class="field-note">Leave this at "Every provider" to allow all of them.</p>
 		{/if}
@@ -164,24 +163,13 @@
 	.radio {
 		display: flex;
 		align-items: center;
-		gap: 8px;
+		gap: var(--space-s);
+		min-height: var(--control-h);
 		font-weight: 500;
 	}
 
-	.provider-choices {
-		list-style: none;
-		margin: 8px 0 0;
-		padding: 0;
-		display: flex;
-		flex-direction: column;
-		gap: 12px;
-	}
-
 	.provider-choice {
-		border: var(--edge-width) solid var(--border);
-		box-shadow: var(--shadow-card);
-		border-radius: var(--radius-s);
-		padding: 10px 12px;
+		width: 100%;
 		display: flex;
 		flex-direction: column;
 		gap: 8px;
@@ -255,19 +243,5 @@
 
 	.chip-remove:hover {
 		color: var(--ink);
-	}
-
-	.button {
-		font: inherit;
-		padding: 8px 14px;
-		border-radius: var(--radius-xs);
-		border: var(--edge-control) solid var(--border);
-		background: var(--surface);
-		color: inherit;
-		cursor: pointer;
-	}
-
-	.button:hover {
-		background: var(--border);
 	}
 </style>

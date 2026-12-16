@@ -663,15 +663,14 @@ describe('ProjectNetwork custom CIDR rules (IMM-2762)', () => {
 		await waitFor(() => expect(deleteMock).toHaveBeenCalledWith(undefined, PROJECT, 'c1'));
 	});
 
-	it('says what a custom rule can never reach, and keeps every field at a 44px tap target', async () => {
+	it('says what a custom rule can never reach, and keeps its controls on the density tokens', async () => {
 		render(ProjectNetwork, { projectID: PROJECT, canEdit: true });
 		await form();
 		expect(await screen.findByText(/can never reach the cluster’s own addresses/)).toBeTruthy();
-		// jsdom has no layout, so the 44px floor is pinned on the stylesheet text.
+		// The rule form is the shared SettingsForm: its fields and buttons are on the density tokens, none pinned at 44px.
 		const css = (await import('./ProjectNetwork.svelte?raw')).default as string;
-		expect(css).toMatch(/\.field input,\s*\.field select \{[^}]*min-height: 44px/);
-		// The rule's button is one compact control high, like every .button (IMM-3352).
-		expect(css).toMatch(/\.rule \.button \{\s*min-height: var\(--control-h\)/);
+		expect(css).not.toMatch(/min-height: 44px/);
+		expect(css).toMatch(/summary \{[^}]*min-height: var\(--control-h\)/s);
 	});
 });
 

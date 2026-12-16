@@ -1,5 +1,9 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import SettingsTable from '$lib/components/settings/SettingsTable.svelte';
+	import SettingsForm from '$lib/components/settings/SettingsForm.svelte';
+	import SettingsField from '$lib/components/settings/SettingsField.svelte';
+	import SettingsAction from '$lib/components/settings/SettingsAction.svelte';
 	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
 	import {
 		listProjectSecrets,
@@ -34,7 +38,11 @@
 	let events: ProjectAuditEvent[] = $state([]);
 	let loading = $state(true);
 	let listError: string | null = $state(null);
+	// A refusal of the form, of a row's Delete, and the checks on each field.
+	let formError: string | null = $state(null);
 	let actionError: string | null = $state(null);
+	let nameError: string | null = $state(null);
+	let valueError: string | null = $state(null);
 	let notice: string | null = $state(null);
 	let busy = $state(false);
 
@@ -88,6 +96,9 @@
 		replacing = s.name;
 		name = s.name;
 		value = '';
+		formError = null;
+		nameError = null;
+		valueError = null;
 		actionError = null;
 		notice = null;
 	}
@@ -98,23 +109,28 @@
 		confirmReplace = false;
 		name = '';
 		value = '';
+		formError = null;
+		nameError = null;
+		valueError = null;
 	}
 
-	function submit(event: SubmitEvent) {
-		event.preventDefault();
+	function submit() {
+		formError = null;
+		nameError = null;
+		valueError = null;
 		actionError = null;
 		notice = null;
 		const n = name.trim();
 		if (!new RegExp(`^${NAME_PATTERN}$`).test(n)) {
-			actionError = 'A name is upper-case letters, digits and underscores, not starting with a digit.';
+			nameError = 'A name is upper-case letters, digits and underscores, not starting with a digit.';
 			return;
 		}
 		if (value === '') {
-			actionError = 'Enter a value.';
+			valueError = 'Enter a value.';
 			return;
 		}
 		if (new TextEncoder().encode(value).length > MAX_VALUE) {
-			actionError = `The value is longer than ${MAX_VALUE} bytes.`;
+			valueError = `The value is longer than ${MAX_VALUE} bytes.`;
 			return;
 		}
 		name = n;
@@ -136,7 +152,7 @@
 			await load();
 		} catch (e) {
 			confirmReplace = false;
-			actionError = describe(e, 'change');
+			formError = describe(e, 'change');
 		} finally {
 			busy = false;
 		}
@@ -182,34 +198,30 @@
 		in transcripts and logs, but not an encoded copy. Only add keys the project’s members may hold.
 	</p>
 
-	{#if actionError}
-		<p class="error" role="alert">{actionError}</p>
-	{/if}
 	{#if notice}
 		<p class="notice" role="status">{notice}</p>
 	{/if}
 
 	{#if loading}
 		<p role="status">Loading secrets…</p>
-	{:else if listError}
-		<p class="error" role="alert">{listError}</p>
-	{:else if secrets.length === 0}
-		<p class="empty">No secrets yet.</p>
 	{:else}
-		<ul class="list" aria-label="Secrets">
-			{#each secrets as s (s.name)}
-				<li class="row">
-					<div class="row-main">
-						<code class="name">{s.name}</code>
-						<span class="meta">Set {when(s.updated_at)}</span>
-					</div>
-					<div class="row-actions">
-						<button type="button" class="button" onclick={() => startReplace(s)} disabled={busy}>Replace</button>
-						<button type="button" class="button danger" onclick={() => (toDelete = s)} disabled={busy}>Delete</button>
-					</div>
-				</li>
-			{/each}
-		</ul>
+		<SettingsTable
+			label="Secrets"
+			items={secrets}
+			key={(s) => s.name}
+			error={listError}
+			{actionError}
+			empty="No secrets yet."
+		>
+			{#snippet row(s)}
+				<code class="name">{s.name}</code>
+				<span class="meta">Set {when(s.updated_at)}</span>
+			{/snippet}
+			{#snippet actions(s)}
+				<SettingsAction glyph="edit" label="Replace" onclick={() => startReplace(s)} disabled={busy} />
+				<SettingsAction glyph="remove" label="Delete" variant="danger" onclick={() => (toDelete = s)} disabled={busy} />
+			{/snippet}
+		</SettingsTable>
 	{/if}
 
 	{#if toDelete}
@@ -238,75 +250,81 @@
 		</ConfirmDialog>
 	{/if}
 
-	<form class="set" onsubmit={submit} aria-label={replacing ? `Replace ${replacing}` : 'Add a secret'}>
-		<div class="field">
-			<label for="secret-name">Secret name</label>
-			<input
-				id="secret-name"
-				type="text"
-				bind:value={name}
-				required
-				maxlength="64"
-				pattern={NAME_PATTERN}
-				readonly={replacing !== null}
-				autocomplete="off"
-				autocapitalize="characters"
-				spellcheck="false"
-			/>
-			<p class="field-note">
-				Upper-case letters, digits and underscores, such as TV_API_KEY. Names starting HUDDLE_, ANTHROPIC_, CLAUDE_ or
-				LD_ are reserved, as are names that change how the harness runs, such as HOME, PATH, NODE_OPTIONS, the proxy and TLS settings and BASH_ENV.
-			</p>
-		</div>
-		<div class="field">
-			<label for="secret-value">Secret value</label>
-			<!--
-				A textarea, not an input: an <input> drops line breaks on paste, which
-				would save a PEM key as one line. It is masked with CSS, not type=password
-				(which a textarea cannot take), so the value is never shown in clear in
-				browsers that support -webkit-text-security (Chromium, Safari).
-			-->
-			<textarea
-				id="secret-value"
-				class="secret-value"
-				class:revealed
-				bind:value
-				required
-				rows="4"
-				autocomplete="off"
-				autocapitalize="off"
-				spellcheck="false"
-				wrap="off"
-				data-1p-ignore
-				data-lpignore="true"
-				aria-describedby="secret-value-count"
-			></textarea>
-			<div class="value-tools">
-				<button type="button" class="button" aria-pressed={revealed} onclick={() => (revealed = !revealed)}>Show</button>
-				<p class="field-note" id="secret-value-count" aria-live="polite">{plural(chars, 'character')}, {plural(lines, 'line')}</p>
-			</div>
-			<p class="field-note">
-				Up to 8192 bytes. Line breaks are kept, so a multi-line value such as a PEM key can be pasted whole. A value shorter than
-				8 characters is not hidden in transcripts.
-			</p>
-		</div>
-		<div class="form-actions">
-			<button type="submit" class="button primary" disabled={busy}>
-				{busy && !toDelete ? 'Saving…' : replacing ? 'Replace value' : 'Add secret'}
-			</button>
-			{#if replacing}
-				<button type="button" class="button" onclick={resetForm} disabled={busy}>Cancel</button>
-			{/if}
-		</div>
-	</form>
+	<SettingsForm
+		label={replacing ? `Replace ${replacing}` : 'Add a secret'}
+		onsubmit={submit}
+		{busy}
+		busyLabel="Saving…"
+		submitLabel={replacing ? 'Replace value' : 'Add secret'}
+		submitGlyph={replacing ? 'save' : 'add'}
+		oncancel={replacing ? resetForm : undefined}
+		error={formError}
+	>
+		<SettingsField
+			id="secret-name"
+			label="Secret name"
+			help="Upper-case letters, digits and underscores, such as TV_API_KEY. Names starting HUDDLE_, ANTHROPIC_, CLAUDE_ or LD_ are reserved, as are names that change how the harness runs, such as HOME, PATH, NODE_OPTIONS, the proxy and TLS settings and BASH_ENV."
+			error={nameError}
+		>
+			{#snippet children(described)}
+				<input
+					id="secret-name"
+					type="text"
+					bind:value={name}
+					required
+					maxlength="64"
+					pattern={NAME_PATTERN}
+					readonly={replacing !== null}
+					aria-describedby={described}
+					autocomplete="off"
+					autocapitalize="characters"
+					spellcheck="false"
+				/>
+			{/snippet}
+		</SettingsField>
+		<SettingsField
+			id="secret-value"
+			label="Secret value"
+			help="Up to 8192 bytes. Line breaks are kept, so a multi-line value such as a PEM key can be pasted whole. A value shorter than 8 characters is not hidden in transcripts."
+			error={valueError}
+		>
+			{#snippet children(described)}
+				<!--
+					A textarea, not an input: an <input> drops line breaks on paste, which
+					would save a PEM key as one line. It is masked with CSS, not type=password
+					(which a textarea cannot take), so the value is never shown in clear in
+					browsers that support -webkit-text-security (Chromium, Safari).
+				-->
+				<textarea
+					id="secret-value"
+					class="secret-value"
+					class:revealed
+					bind:value
+					required
+					rows="4"
+					autocomplete="off"
+					autocapitalize="off"
+					spellcheck="false"
+					wrap="off"
+					data-1p-ignore
+					data-lpignore="true"
+					aria-describedby={['secret-value-count', described].filter(Boolean).join(' ')}
+				></textarea>
+				<div class="value-tools">
+					<SettingsAction glyph="show" label="Show" pressed={revealed} onclick={() => (revealed = !revealed)} />
+					<p class="field-note" id="secret-value-count" aria-live="polite">{plural(chars, 'character')}, {plural(lines, 'line')}</p>
+				</div>
+			{/snippet}
+		</SettingsField>
+	</SettingsForm>
 
 	{#if !loading && !listError && events.length > 0}
-		<h3 class="audit-heading" id="secrets-audit-heading">Recent changes</h3>
-		<ul class="list audit" aria-labelledby="secrets-audit-heading">
-			{#each events as e (e.id)}
-				<li class="meta"><code>{e.subject}</code> {verbs[e.action] ?? e.action} by {e.actor}, {when(e.at)}</li>
-			{/each}
-		</ul>
+		<h3 class="audit-heading">Recent changes</h3>
+		<SettingsTable label="Recent changes" items={events} key={(e) => e.id} empty="">
+			{#snippet row(e)}
+				<span class="meta"><code>{e.subject}</code> {verbs[e.action] ?? e.action} by {e.actor}, {when(e.at)}</span>
+			{/snippet}
+		</SettingsTable>
 	{/if}
 </section>
 
@@ -318,8 +336,7 @@
 		min-width: 0;
 	}
 
-	.lede,
-	.empty {
+	.lede {
 		margin: 0;
 		color: var(--ink-dim);
 	}
@@ -331,44 +348,9 @@
 		background: var(--surface);
 	}
 
-	.error {
-		margin: 0;
-		color: var(--tone-red);
-	}
-
 	.notice {
 		margin: 0;
 		color: var(--tone-green, inherit);
-	}
-
-	.list {
-		list-style: none;
-		margin: 0;
-		padding: 0;
-		display: grid;
-		gap: var(--space-xs, 0.25rem);
-	}
-
-	.row {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: var(--space-s, 0.5rem);
-		flex-wrap: wrap;
-		min-width: 0;
-	}
-
-	.row-main {
-		display: grid;
-		gap: 0.15rem;
-		min-width: 0;
-	}
-
-	.row-actions,
-	.form-actions {
-		display: flex;
-		gap: var(--space-s, 0.5rem);
-		flex-wrap: wrap;
 	}
 
 	.name {
@@ -383,36 +365,11 @@
 		overflow-wrap: anywhere;
 	}
 
-	.set {
-		display: grid;
-		gap: var(--space-s, 0.5rem);
-		min-width: 0;
-	}
-
-	.field {
-		display: grid;
-		gap: var(--space-xs, 0.25rem);
-		min-width: 0;
-	}
-
-	.field label {
-		font-weight: var(--font-semibold);
-	}
-
-	.field input,
-	.field textarea {
-		font: inherit;
-		color: var(--ink);
-		max-width: 30rem;
-		width: 100%;
-		box-sizing: border-box;
-	}
-
-	.field input[readonly] {
+	input[readonly] {
 		color: var(--ink-dim);
 	}
 
-	.field textarea.secret-value {
+	.secret-value {
 		font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 		resize: vertical;
 		min-height: 6rem;
@@ -421,12 +378,12 @@
 	/* Masked in every browser unless Show is pressed. Chromium and Safari mask with
 	   text-security; a browser without it (Firefox) draws the text transparent, so
 	   the caret and selection still show and the paste is visible as a count. */
-	.field textarea.secret-value:not(.revealed) {
+	.secret-value:not(.revealed) {
 		-webkit-text-security: disc;
 	}
 
 	@supports not (-webkit-text-security: disc) {
-		.field textarea.secret-value:not(.revealed) {
+		.secret-value:not(.revealed) {
 			color: transparent;
 			caret-color: var(--ink);
 		}

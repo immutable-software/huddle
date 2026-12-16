@@ -17,6 +17,7 @@
 		submitAriaLabel,
 		busyLabel = 'Saving…',
 		submitGlyph = 'save',
+		hideSubmit = false,
 		submitDisabled = false,
 		oncancel,
 		cancelLabel = 'Cancel',
@@ -38,6 +39,8 @@
 		submitAriaLabel?: string;
 		busyLabel?: string;
 		submitGlyph?: SettingsGlyph;
+		/** No Save row: a pane of a shared form that has nothing to save. */
+		hideSubmit?: boolean;
 		submitDisabled?: boolean;
 		/** Shows Cancel when given. */
 		oncancel?: () => void;
@@ -78,13 +81,15 @@
 	{#if notice}
 		<p class="settings-form-notice" role="status">{notice}</p>
 	{/if}
+	{#if !hideSubmit || oncancel || extra}
 	<div class="settings-form-actions">
-		<SettingsAction type="submit" variant="primary" glyph={submitGlyph} label={busy ? busyLabel : submitLabel} ariaLabel={submitAriaLabel} disabled={busy || submitDisabled} />
+		{#if !hideSubmit}<SettingsAction type="submit" variant="primary" glyph={submitGlyph} label={busy ? busyLabel : submitLabel} ariaLabel={submitAriaLabel} disabled={busy || submitDisabled} />{/if}
 		{#if oncancel}
 			<SettingsAction glyph="cancel" label={cancelLabel} disabled={busy} onclick={() => oncancel?.()} />
 		{/if}
 		{@render extra?.()}
 	</div>
+	{/if}
 	{@render after?.()}
 	{#if danger}
 		<div class="settings-form-danger">{@render danger()}</div>

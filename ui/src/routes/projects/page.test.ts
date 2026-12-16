@@ -264,8 +264,11 @@ describe('projects page', () => {
 		expect(createOrgProjectMock.mock.calls[0][1]).toBe(defaultOrg.id);
 		expect(createOrgProjectMock.mock.calls[0][2]).toStrictEqual({ name: 'Research', slug: 'research' });
 		// Back on the list, reloaded with the new project included.
-		expect(await screen.findByRole('heading', { name: 'Projects' })).toBeTruthy();
-		expect(screen.getByRole('button', { name: 'Add project' })).toBeTruthy();
+		// The "Projects" h1 is always rendered, so wait for the form to close
+		// (the save is still in flight until then) before checking the list.
+		await waitFor(() => expect(screen.queryByRole('heading', { name: 'Add a project' })).toBeNull());
+		expect(screen.getByRole('heading', { name: 'Projects' })).toBeTruthy();
+		expect(await screen.findByRole('button', { name: 'Add project' })).toBeTruthy();
 	});
 
 	it('reports a 409 from create as "already exists" and keeps the form', async () => {
