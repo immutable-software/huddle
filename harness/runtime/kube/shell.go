@@ -502,6 +502,13 @@ func (m *ShellManager) agentNode(ctx context.Context, sessionID string) string {
 // bring creates or adopts the pod and waits until it is ready.
 func (m *ShellManager) bring(ctx context.Context, req shellpod.Request) (shellpod.Endpoint, types.UID, error) {
 	d := m.d
+	// An existing pod that is ready and built from this server's shell image
+	// is adopted as it is, without planning again: adoption is a read.
+	if cur, err := m.pods().Get(ctx, ShellName(req.SessionID, req.UserID), metav1.GetOptions{}); err == nil &&
+		shellLive(cur) && shellReady(cur) && len(cur.Spec.InitContainers) == 1 && cur.Spec.InitContainers[0].Image == m.cfg.Image {
+		ep, err := m.endpoint(ctx, cur)
+		return ep, cur.UID, err
+	}
 	plan, err := m.cfg.Planner(ctx, req)
 	if err != nil {
 		return shellpod.Endpoint{}, "", &ShellError{ErrShellCreate, "the session's environment could not be built"}

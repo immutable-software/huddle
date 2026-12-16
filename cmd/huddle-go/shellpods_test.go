@@ -18,16 +18,16 @@ func TestNewShellPodsIsOffUnlessConfigured(t *testing.T) {
 	rt := local.New(log)
 
 	t.Setenv(shellMaxEnv, "")
-	if newShellPods(cfg, rt, nil, log) != nil {
+	if newShellPods(cfg, rt, nil, nil, log) != nil {
 		t.Error("on without the flag")
 	}
 	t.Setenv(shellMaxEnv, "4")
 	t.Setenv(shellImageEnv, "reg/huddle-go-shell@sha256:"+"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
-	if newShellPods(cfg, rt, nil, log) != nil {
+	if newShellPods(cfg, rt, nil, nil, log) != nil {
 		t.Error("on with the local driver")
 	}
 	t.Setenv(shellMaxEnv, "many")
-	if newShellPods(cfg, rt, nil, log) != nil {
+	if newShellPods(cfg, rt, nil, nil, log) != nil {
 		t.Error("on with a bad cap")
 	}
 	if shellImageRE.MatchString("reg/huddle-go-shell:latest") || shellImageRE.MatchString("reg/huddle-go-shell@sha256:set-by-pipeline") {
