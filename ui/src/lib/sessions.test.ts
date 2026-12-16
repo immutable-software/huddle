@@ -362,3 +362,11 @@ describe('runHref and selectedRun', () => {
 		expect(selectedRun(new URL(sessionHref(S), 'https://x.test').searchParams)).toBeNull();
 	});
 });
+
+describe('the shell tab (IMM-3408)', () => {
+	it('is read from ?tab=shell and linked as &tab=shell', async () => {
+		const { selectedTab, sessionTabHref } = await import('./sessions');
+		expect(selectedTab(new URLSearchParams('session=s1&tab=shell'))).toBe('shell');
+		expect(sessionTabHref('s1', 'shell')).toBe('/?session=s1&tab=shell');
+	});
+});

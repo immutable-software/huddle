@@ -187,12 +187,12 @@ export function selectedSessionID(q: URLSearchParams): string {
 /** The query parameter of the open session's tab (IMM-2557): absent is Chat. */
 export const TAB_PARAM = 'tab';
 /** A session's own tabs: Files (IMM-3286) swaps the stream for the project's file browser in the same frame. */
-export type SessionTab = 'chat' | 'files' | 'participants';
+export type SessionTab = 'chat' | 'files' | 'participants' | 'shell';
 
 /** The open session's tab from a URL's query: Files or Participants only when it says so, else Chat. */
 export function selectedTab(q: URLSearchParams): SessionTab {
 	const t = q.get(TAB_PARAM);
-	return t === 'participants' || t === 'files' ? t : 'chat';
+	return t === 'participants' || t === 'files' || t === 'shell' ? t : 'chat';
 }
 
 /** The folder and file a Files tab URL names (`path`, and `file` as a path from the project's root, as in projectFilesHref). */
@@ -202,7 +202,7 @@ export function filesAt(q: URLSearchParams): { path: string; file: string; volum
 
 /**
  * The path of a session's tab (IMM-2557): `/?session=<id>` for Chat, `&tab=participants` for Participants, and
- * `&tab=files[&path=<folder>][&file=<path>]` for Files (IMM-3286).
+ * `&tab=files[&path=<folder>][&file=<path>]` for Files (IMM-3286), and `&tab=shell` for the shell (IMM-3408).
  */
 export function sessionTabHref(id: string, tab: SessionTab, at: { path?: string; file?: string; volume?: string } = {}): string {
 	const base = sessionHref(id);

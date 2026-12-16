@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { MenuButton } from '$lib/menuButton.svelte';
-	import { PROJECT_TABS, type ProjectPage } from '$lib/routing';
+	import { PROJECT_TABS, SHELL_ICON, type ProjectPage } from '$lib/routing';
 	import { sessionChrome } from './sessionChrome.svelte';
 	import { switcherSections } from './agentSwitcherList';
 
@@ -13,15 +13,18 @@
 		tab,
 		hrefOf,
 		editHref = '',
-		peopleCount
+		peopleCount,
+		canShell = false
 	}: {
 		/** The open tab. */
-		tab?: ProjectPage;
-		hrefOf: (tab: ProjectPage) => string;
+		tab?: ProjectPage | 'shell';
+		hrefOf: (tab: ProjectPage | 'shell') => string;
 		/** Where Edit project goes; empty when the caller may not edit the project. */
 		editHref?: string;
 		/** The people in the session, once known. */
 		peopleCount?: number;
+		/** Whether the caller holds SessionShell: Open in the session's project (IMM-3408); the Shell button shows only then. */
+		canShell?: boolean;
 	} = $props();
 
 	const uid = $props.id();
@@ -52,6 +55,11 @@
 	<a class="act" class:current={tab === 'files'} href={hrefOf('files')} data-sveltekit-noscroll="" aria-label="Files" title="Files" data-testid="bar-files" aria-current={tab === 'files' ? 'page' : undefined}>
 		<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false"><path d={icon('files')} /></svg>
 	</a>
+	{#if canShell}
+		<a class="act" class:current={tab === 'shell'} href={hrefOf('shell')} data-sveltekit-noscroll="" aria-label="Shell" title="Shell" data-testid="bar-shell" aria-current={tab === 'shell' ? 'page' : undefined}>
+			<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false"><path d={SHELL_ICON} /></svg>
+		</a>
+	{/if}
 	<div class="wrap">
 		<button
 			type="button"
