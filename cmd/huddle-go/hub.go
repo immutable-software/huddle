@@ -66,6 +66,19 @@ func runBackground(ctx context.Context, d deps, cfg settings.Config, log *zap.Lo
 		}()
 		defer func() { stopPods(); wg.Wait() }()
 	}
+	if d.shellPods != nil {
+		// Idle and old session shell pods are deleted, and those a previous
+		// process left are adopted (IMM-3405).
+		adoptShells(ctx, d.shellPods, log)
+		var wg sync.WaitGroup
+		shellCtx, stopShells := context.WithCancel(ctx)
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			d.shellPods.Run(shellCtx, func(err error) { log.Warn("session shell sweep failed", zap.Error(err)) })
+		}()
+		defer func() { stopShells(); wg.Wait() }()
+	}
 	if d.linearIssues != nil {
 		// The Linear issue fetch (IMM-3370) stops with ctx, before the pool
 		// closes.
