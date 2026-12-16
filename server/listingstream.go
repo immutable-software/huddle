@@ -123,6 +123,7 @@ func (a *SessionAPI) serveListing(ctx context.Context, w io.Writer, flush func()
 		return
 	}
 	last := time.Now()
+	// replica-safe: heartbeat and lifetime of one stream held by this replica; live wakes come over NOTIFY (IMM-3449)
 	hb, lt := time.NewTicker(heartbeat), time.NewTimer(life)
 	defer hb.Stop()
 	defer lt.Stop()

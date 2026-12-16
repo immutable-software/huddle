@@ -519,6 +519,7 @@ func (m *ShellManager) bring(ctx context.Context, req shellpod.Request) (shellpo
 func (m *ShellManager) waitReady(ctx context.Context, name string) (shellpod.Endpoint, types.UID, error) {
 	deadline := time.NewTimer(m.cfg.ReadyTimeout)
 	defer deadline.Stop()
+	// replica-unsafe: IMM-3459 shell caps and idle clocks are per process, so a shell another replica holds can be reaped
 	tick := time.NewTicker(m.cfg.Poll)
 	defer tick.Stop()
 	for {
@@ -772,6 +773,7 @@ func (m *ShellManager) Sweep(ctx context.Context) ([]string, error) {
 
 // Run sweeps until ctx ends.
 func (m *ShellManager) Run(ctx context.Context, warn func(error)) {
+	// replica-unsafe: IMM-3459 reaps by this process's idle clock, so it can reap a shell another replica is attached to
 	t := time.NewTicker(m.cfg.SweepEvery)
 	defer t.Stop()
 	for {
