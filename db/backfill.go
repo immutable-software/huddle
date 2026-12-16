@@ -67,20 +67,13 @@ func (b Backfills) UnblockedSubjects(ctx context.Context) ([]string, error) {
 // returns false and a nil error without waiting: that pod is doing the work.
 // The lock is released when the connection closes, so a crash releases it too.
 func (b Backfills) WithLock(ctx context.Context, fn func(context.Context) error) (bool, error) {
-	conn, err := b.Pool.Acquire(ctx)
+	raw, err := tryAdvisoryLock(ctx, b.Pool, backfillLockKey)
 	if err != nil {
-		return false, fmt.Errorf("acquire a connection: %w", err)
+		return false, err
 	}
-	// Hijack takes the connection out of the pool, and closing it ends the
-	// session, which drops the session-level lock even if an unlock failed.
-	raw := conn.Hijack()
-	defer func() { _ = raw.Close(context.WithoutCancel(ctx)) }()
-	var got bool
-	if err := raw.QueryRow(ctx, `SELECT pg_try_advisory_lock($1)`, backfillLockKey).Scan(&got); err != nil {
-		return false, fmt.Errorf("take the backfill lock: %w", err)
-	}
-	if !got {
+	if raw == nil {
 		return false, nil
 	}
+	defer func() { _ = raw.Close(context.WithoutCancel(ctx)) }()
 	return true, fn(ctx)
 }
