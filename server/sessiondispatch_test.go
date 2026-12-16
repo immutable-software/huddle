@@ -220,59 +220,63 @@ func newDispatchRig(t *testing.T) *dispatchRig {
 // launch is the rig's childLauncher: it starts a child of parent in the
 // parent's project, as dispatchChild does (the parent link, a depth one
 // below the parent's, a single-reply run), scripted by behavior.
-func (rig *dispatchRig) launch(_ context.Context, parent *sessionRun, req *harnessv1.DispatchRequested) (*sessionRun, error) {
+func (rig *dispatchRig) launch(_ context.Context, parent *sessionRun, req *harnessv1.DispatchRequested) (*childAdmission, error) {
 	w, err := rig.admit(parent)
 	if err != nil {
 		return nil, err
 	}
 	rig.mu.Lock()
 	rig.reqs = append(rig.reqs, req)
-	fail, gate, behavior, holdAfter := rig.launchErr, rig.gate, rig.behavior, rig.holdAfter
 	rig.mu.Unlock()
-	if gate != nil {
-		<-gate
-	}
-	if fail != nil {
-		rig.rowFailed(w)
-		return nil, fail
-	}
-	id, err := newUUID()
-	if err != nil {
-		rig.rowFailed(w)
-		return nil, err
-	}
-	var project pgtype.UUID
-	if err := project.Scan(parent.projectID); err != nil {
-		rig.rowFailed(w)
-		return nil, err
-	}
-	rig.scriptFor(uuidString(id), rig.withRemovedReport(behavior))
-	p := labPlan{
-		cfg:      LabConfig{Harness: LabHarnessClaude, Model: "claude-test"},
-		provider: rig.provider,
-		env:      map[string]string{"ANTHROPIC_API_KEY": convSecret, "HUDDLE_MODEL": "claude-test"},
-		secret:   []byte(convSecret),
-		harness:  LabHarness{Image: "registry.invalid/harness:1", Command: []string{"node", "main.js"}},
-	}
-	row := sqlc.Session{ID: id, ProjectID: project, Status: SessionRunning, Generation: 1, SingleReply: true,
-		ParentSessionID: parent.id, Depth: parent.depth + 1,
-		ParentToolCallID: pgtype.Text{String: req.GetToolCallId(), Valid: req.GetToolCallId() != ""}}
-	c, err := rig.runner.startSession(row, p, req.GetPrompt(), nil)
-	if err != nil {
-		rig.rowFailed(w)
-	}
-	if err == nil {
-		rig.capMu.Lock()
-		w.run = c
-		rig.capMu.Unlock()
+	return &childAdmission{abort: func() { rig.rowFailed(w) }, start: func() (*sessionRun, error) {
 		rig.mu.Lock()
-		rig.children = append(rig.children, c)
+		fail, gate, behavior, holdAfter := rig.launchErr, rig.gate, rig.behavior, rig.holdAfter
 		rig.mu.Unlock()
-		if holdAfter != nil {
-			<-holdAfter
+		if gate != nil {
+			<-gate
 		}
-	}
-	return c, err
+		if fail != nil {
+			rig.rowFailed(w)
+			return nil, fail
+		}
+		id, err := newUUID()
+		if err != nil {
+			rig.rowFailed(w)
+			return nil, err
+		}
+		var project pgtype.UUID
+		if err := project.Scan(parent.projectID); err != nil {
+			rig.rowFailed(w)
+			return nil, err
+		}
+		rig.scriptFor(uuidString(id), rig.withRemovedReport(behavior))
+		p := labPlan{
+			cfg:      LabConfig{Harness: LabHarnessClaude, Model: "claude-test"},
+			provider: rig.provider,
+			env:      map[string]string{"ANTHROPIC_API_KEY": convSecret, "HUDDLE_MODEL": "claude-test"},
+			secret:   []byte(convSecret),
+			harness:  LabHarness{Image: "registry.invalid/harness:1", Command: []string{"node", "main.js"}},
+		}
+		row := sqlc.Session{ID: id, ProjectID: project, Status: SessionRunning, Generation: 1, SingleReply: true,
+			ParentSessionID: parent.id, Depth: parent.depth + 1,
+			ParentToolCallID: pgtype.Text{String: req.GetToolCallId(), Valid: req.GetToolCallId() != ""}}
+		c, err := rig.runner.startSession(row, p, req.GetPrompt(), nil)
+		if err != nil {
+			rig.rowFailed(w)
+		}
+		if err == nil {
+			rig.capMu.Lock()
+			w.run = c
+			rig.capMu.Unlock()
+			rig.mu.Lock()
+			rig.children = append(rig.children, c)
+			rig.mu.Unlock()
+			if holdAfter != nil {
+				<-holdAfter
+			}
+		}
+		return c, err
+	}}, nil
 }
 
 // withRemovedReport makes a scripted child report, after its behaviour, that

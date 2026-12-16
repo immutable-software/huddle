@@ -87,7 +87,29 @@ func (l dispatchLimits) withDefaults() dispatchLimits {
 
 // childLauncher starts the child session of a dispatch request: it
 // checks, writes the row and launches the run (SessionAPI.dispatchChild).
-type childLauncher func(ctx context.Context, parent *sessionRun, req *harnessv1.DispatchRequested) (*sessionRun, error)
+type childLauncher func(ctx context.Context, parent *sessionRun, req *harnessv1.DispatchRequested) (*childAdmission, error)
+
+// childAdmission is a child past its cap check, with its row stored (IMM-3462)
+// and nothing launched. A refusal comes from the admit, before the parent
+// yields its provider slot, so a refusal never needs a reacquire; the start
+// comes after the yield, so with a provider limit of 1 the child runs ahead on
+// the parent's slot. Exactly one of start and abort is called.
+type childAdmission struct {
+	// start launches the child's run.
+	start func() (*sessionRun, error)
+	// abort ends an admitted child that will not be started: its row stops
+	// counting against the caps.
+	abort func()
+}
+
+// launch admits and starts a child at once, for a dispatch that yields no slot.
+func (c *sessionRunner) launch(ctx context.Context, parent *sessionRun, req *harnessv1.DispatchRequested) (*sessionRun, error) {
+	adm, err := c.launchChild(ctx, parent, req)
+	if err != nil {
+		return nil, err
+	}
+	return adm.start()
+}
 
 // checkDispatchOpen answers a request that would be refused before the run
 // gives its slot up: the parent has ended its children, or the caps are
@@ -507,10 +529,12 @@ func (r *sessionRun) dispatchOne(req *harnessv1.DispatchRequested) *harnessv1.Di
 		r.startBackground(req, res)
 		return res
 	}
-	// The child is admitted and launched before the parent yields its slot,
-	// so a refusal (a cap, IMM-3462) is answered at once: a yield is shared by
-	// overlapping dispatches and its reacquire waits for the last of them, so
-	// a refusal sent after a yield would wait behind its siblings' launches.
+	// The child is admitted (cap check and row, IMM-3462) before the parent
+	// yields its slot, so a refusal never yields and never waits for a
+	// reacquire: a yield is shared by overlapping dispatches and its reacquire
+	// waits for the last of them. Only an admitted child yields, and it is
+	// launched after the yield, so at a provider limit of 1 it runs ahead of
+	// the line on the parent's slot.
 	if !r.waitForChild(req, res) {
 		return res
 	}
@@ -549,7 +573,7 @@ func (r *sessionRun) startBackground(req *harnessv1.DispatchRequested, res *harn
 		res.Error = "the dispatch was cancelled before the sub-agent started"
 		return
 	}
-	child, err := r.c.launchChild(r.ctx, r, req)
+	child, err := r.c.launch(r.ctx, r, req)
 	if err != nil {
 		r.log.Warn("session: a background sub-agent was refused", zap.String("request_id", id), zap.Error(err))
 		res.Error = dispatchLaunchError(err)
@@ -732,19 +756,30 @@ func (c *sessionRunner) recordUndelivered(parent *sessionRun, childID string) {
 // never run otherwise. Every yield is paired with one reacquire by the
 // caller, on every path, and the result is sent only after it.
 func (r *sessionRun) waitForChild(req *harnessv1.DispatchRequested, res *harnessv1.DispatchResult) (yielded bool) {
-	// An ended run launches nothing: the check the yield below would make,
-	// made before the launch because the launch now comes first.
+	// An ended run launches nothing.
 	select {
 	case <-r.finished:
 		res.Error = "this conversation ended before the sub-agent could start"
 		return false
 	default:
 	}
-	child, err := r.c.launchChild(r.ctx, r, req)
+	adm, err := r.c.launchChild(r.ctx, r, req)
 	if err != nil {
 		r.log.Warn("session: a sub-agent was refused", zap.String("request_id", req.GetRequestId()), zap.Error(err))
 		res.Error = dispatchLaunchError(err)
 		return false
+	}
+	if err := r.yieldSlot(r.ctx); err != nil {
+		adm.abort()
+		res.Error = "this conversation ended before the sub-agent could start"
+		return false
+	}
+	yielded = true
+	child, err := adm.start()
+	if err != nil {
+		r.log.Warn("session: a sub-agent was refused", zap.String("request_id", req.GetRequestId()), zap.Error(err))
+		res.Error = dispatchLaunchError(err)
+		return true
 	}
 	id := req.GetRequestId()
 	r.mu.Lock()
@@ -753,11 +788,6 @@ func (r *sessionRun) waitForChild(req *harnessv1.DispatchRequested, res *harness
 	}
 	r.mu.Unlock()
 	r.registerChild(child, dispatchTitle(req), false)
-	if err := r.yieldSlot(r.ctx); err != nil {
-		res.Error = "this conversation ended before the sub-agent could start"
-		return false
-	}
-	yielded = true
 	// The wait ends when the child's run does, or when this run is asked to
 	// stop, is cancelled or superseded: a session that is itself a
 	// child answers its own stop here, so its parent's bounded stopChildren
@@ -1097,7 +1127,7 @@ func dispatchChoice(req *harnessv1.DispatchRequested, prow sqlc.Session, prof *s
 // the parent lacks (see the block at the top of this file). Any refusal
 // leaves no session, or one marked failed when the run could not
 // launch.
-func (a *SessionAPI) dispatchChild(ctx context.Context, parent *sessionRun, req *harnessv1.DispatchRequested) (*sessionRun, error) {
+func (a *SessionAPI) dispatchChild(ctx context.Context, parent *sessionRun, req *harnessv1.DispatchRequested) (*childAdmission, error) {
 	prow, err := a.q.GetSession(ctx, parent.id)
 	if err != nil {
 		return nil, fmt.Errorf("read the parent conversation: %w", err)
@@ -1111,7 +1141,12 @@ func (a *SessionAPI) dispatchChild(ctx context.Context, parent *sessionRun, req 
 	}
 	// The lists show the new child once it is stored (IMM-2649); its end is
 	// woken by the run's own final write.
-	defer a.listingChanged(prow.ProjectID, prow.CreatedBy)
+	admitted := false
+	defer func() {
+		if admitted {
+			a.listingChanged(prow.ProjectID, prow.CreatedBy)
+		}
+	}()
 	project, err := a.project(ctx, parent.projectID)
 	if err != nil {
 		return nil, err
@@ -1211,6 +1246,13 @@ func (a *SessionAPI) dispatchChild(ctx context.Context, parent *sessionRun, req 
 		return nil, fmt.Errorf("create the sub-agent's conversation: %w", err)
 	}
 	row := sqlc.Session(created)
+	admitted = true
+	failRow := func() {
+		if _, serr := a.q.SetSessionStatus(context.WithoutCancel(ctx), sqlc.SetSessionStatusParams{ID: row.ID, Generation: row.Generation, Status: SessionFailed}); serr != nil {
+			a.log.Warn("session: mark an unstarted sub-agent failed", zap.Error(serr))
+		}
+		a.listingChanged(prow.ProjectID, prow.CreatedBy)
+	}
 	if err := a.storeResources(ctx, row.ID, p.profile.Resources); err != nil {
 		if _, serr := a.q.SetSessionStatus(context.WithoutCancel(ctx), sqlc.SetSessionStatusParams{ID: row.ID, Generation: row.Generation, Status: SessionFailed}); serr != nil {
 			a.log.Warn("session: mark an unstarted sub-agent failed", zap.Error(serr))
@@ -1232,14 +1274,15 @@ func (a *SessionAPI) dispatchChild(ctx context.Context, parent *sessionRun, req 
 			a.log.Warn("session: copy the parent's permission mode to a sub-agent failed; it starts in Ask mode", zap.Error(aerr))
 		}
 	}
-	r, _, err := a.runner.launchSession(row, p, req.GetPrompt(), nil, nil, false, nil)
-	if err != nil {
-		if _, serr := a.q.SetSessionStatus(context.WithoutCancel(ctx), sqlc.SetSessionStatusParams{ID: row.ID, Generation: row.Generation, Status: SessionFailed}); serr != nil {
-			a.log.Warn("session: mark an unstarted sub-agent failed", zap.Error(serr))
+	start := func() (*sessionRun, error) {
+		r, _, err := a.runner.launchSession(row, p, req.GetPrompt(), nil, nil, false, nil)
+		if err != nil {
+			failRow()
+			return nil, err
 		}
-		return nil, err
+		return r, nil
 	}
-	return r, nil
+	return &childAdmission{start: start, abort: failRow}, nil
 }
 
 // deliverSubagentResult hands text, a finished background child's result, to
