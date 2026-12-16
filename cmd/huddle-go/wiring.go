@@ -50,6 +50,9 @@ const cookiePrefix = "huddle"
 // of the blocked users.
 const buildTimeout = 30 * time.Second
 
+// migrateTimeout bounds serve's startup migration, lock wait included.
+const migrateTimeout = 5 * time.Minute
+
 // newProvisioner builds the project volumes from the pod's ServiceAccount.
 // A variable so a test can run build without a cluster.
 var newProvisioner = func(cfg volumes.Config) (server.ProjectVolumes, error) {
@@ -72,6 +75,11 @@ type wiring struct {
 	// can be recorded.
 	adminSub string
 
+	// migrate is the migration run serve does before core connects: huddle's
+	// db.Migrate, which holds the migration advisory lock (IMM-3465). A field
+	// so a test can see serve call it.
+	migrate func(ctx context.Context, dsn string) error
+
 	// Set by build, which Guard runs: what the routes, the Guard and Run use.
 	cfg      settings.Config
 	d        deps
@@ -80,7 +88,7 @@ type wiring struct {
 }
 
 func newWiring() *wiring {
-	return &wiring{access: server.NewAccess()}
+	return &wiring{access: server.NewAccess(), migrate: db.Migrate}
 }
 
 // options is huddle-go's app.Options.
@@ -156,11 +164,15 @@ func (w *wiring) refuseBadConfig(root *cobra.Command) {
 		if dsn == "" {
 			return nil
 		}
-		// Core migrates without calling db.Migrate, so its old-ledger guard
-		// must run here, before core connects and creates anything.
-		ctx, cancel := context.WithTimeout(cmd.Context(), buildTimeout)
+		// Core's own startup migration takes no lock and has no off switch,
+		// so two replicas starting together could both apply a migration.
+		// Migrate here instead, under the advisory lock and behind the
+		// old-ledger guard (IMM-2288), before core connects. It applies core's
+		// migrations and huddle's (huddle installs no features), so core's own
+		// run that follows finds nothing pending and writes nothing.
+		ctx, cancel := context.WithTimeout(cmd.Context(), migrateTimeout)
 		defer cancel()
-		return db.RefuseOldLedger(ctx, dsn)
+		return w.migrate(ctx, dsn)
 	}
 }
 
