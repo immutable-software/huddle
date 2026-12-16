@@ -55,6 +55,17 @@ func runBackground(ctx context.Context, d deps, cfg settings.Config, log *zap.Lo
 		}()
 		defer func() { stopWatch(); wg.Wait() }()
 	}
+	if d.replicas != nil {
+		// Registered before any sweep or run starts, so the others can see
+		// this replica from its first claim; the row is deleted on a clean
+		// stop (IMM-3450).
+		stopReplica, err := d.replicas.Start(ctx)
+		if err != nil {
+			log.Error("replica registry failed to start", zap.Error(err))
+			return err
+		}
+		defer stopReplica()
+	}
 	if d.volumePods != nil {
 		// Idle per-volume broker pods are deleted (IMM-3320).
 		var wg sync.WaitGroup

@@ -174,6 +174,8 @@ type deps struct {
 	integrationEvents *server.IntegrationEventsAPI
 	// notificationRetention deletes old notifications hourly (IMM-3440).
 	notificationRetention *server.NotificationRetention
+	// replicas registers this process and answers who is alive (IMM-3450).
+	replicas *server.ReplicaRegistry
 	// organizationIntegrations is an organization's installed integrations
 	// (IMM-2995).
 	organizationIntegrations *server.OrganizationIntegrationsAPI

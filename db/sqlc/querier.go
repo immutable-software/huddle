@@ -457,6 +457,8 @@ type Querier interface {
 	DeleteProjectSecret(ctx context.Context, arg DeleteProjectSecretParams) (int64, error)
 	DeleteProvider(ctx context.Context, arg DeleteProviderParams) (int64, error)
 	DeleteProvidersOfProject(ctx context.Context, projectID pgtype.UUID) error
+	// A clean stop. 0 rows: it was not registered.
+	DeleteReplica(ctx context.Context, bootID string) (int64, error)
 	// Deletes a session of the project that no run owns (IMM-2449): its
 	// messages, events and attachment records go with it in the same statement,
 	// by the ON DELETE CASCADE of session_messages, session_events and
@@ -1260,6 +1262,8 @@ type Querier interface {
 	// the hub for the live view of those in flight on this server; they are
 	// never returned to a caller.
 	ListLiveActivityScope(ctx context.Context, arg ListLiveActivityScopeParams) ([]ListLiveActivityScopeRow, error)
+	// Every replica with a heartbeat younger than 30 seconds, oldest first.
+	ListLiveReplicas(ctx context.Context) ([]ApiReplica, error)
 	// IMM-2742 (plan item 4b, epic IMM-2724): the registry and connection queries
 	// of the organization and install tiers. A "realm" is the owner of a server's
 	// row: project_id set is the project tier, organization_id set the
@@ -2009,6 +2013,8 @@ type Querier interface {
 	// renamed bundle renames the skill (and may clash with another in the realm).
 	// No rows: no such skill in the realm.
 	ReplaceSkill(ctx context.Context, arg ReplaceSkillParams) (Skill, error)
+	// Whether a boot id has a heartbeat younger than 30 seconds.
+	ReplicaAlive(ctx context.Context, bootID string) (bool, error)
 	// The thing a row asked for is over for this person (acted or withdrawn). Only
 	// an unresolved row of that kind in that session changes. Resolved rows are
 	// kept, not deleted.
@@ -2132,6 +2138,10 @@ type Querier interface {
 	// like AppendSessionEvents: 0 rows when the run has been superseded,
 	// the message is not stored (yet) or is no longer queued.
 	SetSessionMessagePriority(ctx context.Context, arg SetSessionMessagePriorityParams) (int64, error)
+	// Stamps the replica that claimed a session for a resume (IMM-3450): the
+	// claim ResumeSession made, identified by the generation it took. 0 rows:
+	// something claimed or swept the session since, and the stamp is not wanted.
+	SetSessionOwner(ctx context.Context, arg SetSessionOwnerParams) (int64, error)
 	// Sets the mode and, when it changed, writes the project's audit row in the
 	// same statement, so the two cannot part and the audit's from and to are
 	// the row this write replaced (the DO UPDATE reads the old row under its
@@ -2161,6 +2171,9 @@ type Querier interface {
 	// ended on its own as the cancel came, so the join lists what the row says.
 	// Only the run's own finished join row, as insertSettled stored it.
 	SetWorkflowJoinOutput(ctx context.Context, arg SetWorkflowJoinOutputParams) (int64, error)
+	// Stamps the replica whose engine works an open run (IMM-3450), at the claim:
+	// the engine picking it up at boot or at a start. 0 rows: the run is final.
+	SetWorkflowRunOwner(ctx context.Context, arg SetWorkflowRunOwnerParams) (int64, error)
 	// Gives each listed section its name, colour and first step in one statement,
 	// so two may swap first steps (the unique key is checked at its end). A row
 	// that does not change keeps its updated_at.
@@ -2326,6 +2339,14 @@ type Querier interface {
 	// server the project does not inherit.
 	UpsertProjectMCPOverride(ctx context.Context, arg UpsertProjectMCPOverrideParams) error
 	UpsertProjectMCPToolSelection(ctx context.Context, arg UpsertProjectMCPToolSelectionParams) error
+	// IMM-3450: the replica registry (docs/design/multiple-replicas.md, P1).
+	// Liveness is judged on the database clock so a replica with a skewed clock
+	// cannot call itself alive: a replica is dead 30 seconds after its last
+	// heartbeat.
+	// Registers a process, and is its heartbeat: the same statement every 10
+	// seconds. An existing row (the sweep, or an operator, removed none; a
+	// heartbeat that raced a delete re-creates it) keeps started_at.
+	UpsertReplica(ctx context.Context, arg UpsertReplicaParams) error
 	// Advances the viewer's read marker of a session to seq, never back
 	// (GREATEST of the stored marker and the new one) and never past the
 	// session's last stored event (LEAST), so a marker cannot hide events
