@@ -49,6 +49,9 @@ type deps struct {
 	// step with the stored one across API pods (IMM-2194). Nil without a
 	// database.
 	policy *db.Enforcer
+	// notifier is the process's one LISTEN connection for the brokers' cross-replica wake-ups
+	// (IMM-3452); runBackground runs it. Nil without a database.
+	notifier *db.Listener
 	// sessions holds signed-in sessions; without it only /health (core's) is
 	// served.
 	sessions server.SessionStore

@@ -55,6 +55,8 @@ func runBackground(ctx context.Context, d deps, cfg settings.Config, log *zap.Lo
 		}()
 		defer func() { stopWatch(); wg.Wait() }()
 	}
+	// The brokers' cross-replica wake-ups (IMM-3452); stops with ctx, before the pool closes.
+	defer d.runNotify(ctx, log)()
 	if d.volumePods != nil {
 		// Idle per-volume broker pods are deleted (IMM-3320).
 		var wg sync.WaitGroup
