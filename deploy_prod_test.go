@@ -375,7 +375,7 @@ func TestNothingRunsOnManual(t *testing.T) {
 		}
 	}
 	checks := []map[string]any{{"event": "push"}}
-	for _, name := range []string{"test-db-1", "test-db-2", "test-server-1", "test-server-2", "test", "test-race", "lint", "ui-test-1", "ui-test-2", "ui-check", "harness-claude"} {
+	for _, name := range []string{"test-db-1", "test-db-2", "test-server-1", "test-server-2", "test-server-3", "test-server-4", "test", "test-race", "lint", "ui-test-1", "ui-test-2", "ui-check", "harness-claude"} {
 		if s := pipelineStepNamed(t, name); !reflect.DeepEqual(s.When, checks) {
 			t.Errorf("step %s when = %v, want %v", name, s.When, checks)
 		}

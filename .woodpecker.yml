@@ -24,7 +24,8 @@
 #
 # IMM-3474: the root package runs as test-root-1..3 the same way.
 #
-# IMM-2543: db and server each run as two shard steps (scripts/ci-go-shard.sh),
+# IMM-2543: db runs as two shard steps and server as four (IMM-3476, was two;
+# test-server-1/2 were 537-564s on the critical path), via scripts/ci-go-shard.sh,
 # split by the per-test seconds in scripts/ci-go-shard-costs.txt.
 #
 # Every step sets its own CPU and memory (IMM-2144) rather than taking the
@@ -215,7 +216,7 @@ steps:
       - if sh scripts/ci-unchanged.sh server; then exit 0; fi
       - for v in HUDDLE_TEST_DATABASE_URL HUDDLE_TEST_REDIS_ADDR HUDDLE_TEST_REDIS_PASSWORD; do eval "test -n \"\$$v\"" || { echo "$v is not set; add it as a Woodpecker repo secret" >&2; exit 1; }; done
       - export GOMEMLIMIT=3GiB
-      - sh scripts/ci-go-shard.sh ./server 1 2 -timeout 20m -parallel 4
+      - sh scripts/ci-go-shard.sh ./server 1 4 -timeout 20m -parallel 4 -v
       - sh "$${CI_WORKSPACE}/scripts/ci-pass.sh"
 
   - name: test-server-2
@@ -239,7 +240,55 @@ steps:
       - if sh scripts/ci-unchanged.sh server; then exit 0; fi
       - for v in HUDDLE_TEST_DATABASE_URL HUDDLE_TEST_REDIS_ADDR HUDDLE_TEST_REDIS_PASSWORD; do eval "test -n \"\$$v\"" || { echo "$v is not set; add it as a Woodpecker repo secret" >&2; exit 1; }; done
       - export GOMEMLIMIT=3GiB
-      - sh scripts/ci-go-shard.sh ./server 2 2 -timeout 20m -parallel 4
+      - sh scripts/ci-go-shard.sh ./server 2 4 -timeout 20m -parallel 4 -v
+      - sh "$${CI_WORKSPACE}/scripts/ci-pass.sh"
+
+  - name: test-server-3
+    image: registry.registry.svc.cluster.local:5000/ci-mirror/golang:1.26@sha256:5f240956f965ebed294243ca174e775f8357e25d3a7bce8923d69c0909b08f7f
+    depends_on: []
+    when:
+      - event: push
+    backend_options:
+      kubernetes:
+        resources:
+          requests:
+            cpu: "150m"
+            memory: 1Gi
+          limits:
+            cpu: "3"
+            memory: 6Gi
+    environment: *go-test-environment
+    volumes: *go-test-volumes
+    commands:
+      - sh scripts/ci-cache-guard.sh
+      - if sh scripts/ci-unchanged.sh server; then exit 0; fi
+      - for v in HUDDLE_TEST_DATABASE_URL HUDDLE_TEST_REDIS_ADDR HUDDLE_TEST_REDIS_PASSWORD; do eval "test -n \"\$$v\"" || { echo "$v is not set; add it as a Woodpecker repo secret" >&2; exit 1; }; done
+      - export GOMEMLIMIT=3GiB
+      - sh scripts/ci-go-shard.sh ./server 3 4 -timeout 20m -parallel 4 -v
+      - sh "$${CI_WORKSPACE}/scripts/ci-pass.sh"
+
+  - name: test-server-4
+    image: registry.registry.svc.cluster.local:5000/ci-mirror/golang:1.26@sha256:5f240956f965ebed294243ca174e775f8357e25d3a7bce8923d69c0909b08f7f
+    depends_on: []
+    when:
+      - event: push
+    backend_options:
+      kubernetes:
+        resources:
+          requests:
+            cpu: "150m"
+            memory: 1Gi
+          limits:
+            cpu: "3"
+            memory: 6Gi
+    environment: *go-test-environment
+    volumes: *go-test-volumes
+    commands:
+      - sh scripts/ci-cache-guard.sh
+      - if sh scripts/ci-unchanged.sh server; then exit 0; fi
+      - for v in HUDDLE_TEST_DATABASE_URL HUDDLE_TEST_REDIS_ADDR HUDDLE_TEST_REDIS_PASSWORD; do eval "test -n \"\$$v\"" || { echo "$v is not set; add it as a Woodpecker repo secret" >&2; exit 1; }; done
+      - export GOMEMLIMIT=3GiB
+      - sh scripts/ci-go-shard.sh ./server 4 4 -timeout 20m -parallel 4 -v
       - sh "$${CI_WORKSPACE}/scripts/ci-pass.sh"
 
   # IMM-3474: the root package (the chart, pipeline and CI-script tests, about
@@ -987,7 +1036,7 @@ steps:
   # pipeline_test.go pins this step.
   - name: publish-charts
     image: registry.registry.svc.cluster.local:5000/ci-mirror/golang:1.26@sha256:5f240956f965ebed294243ca174e775f8357e25d3a7bce8923d69c0909b08f7f
-    depends_on: [test, test-root-1, test-root-2, test-root-3, test-db-1, test-db-2, test-server-1, test-server-2, test-race, lint, sqlc-drift, ui-test-1, ui-test-2, ui-check, harness-claude, build-api, build-ui, build-harness-claude, build-harness-cli, build-files, build-egress-proxy, build-shell]
+    depends_on: [test, test-root-1, test-root-2, test-root-3, test-db-1, test-db-2, test-server-1, test-server-2, test-server-3, test-server-4, test-race, lint, sqlc-drift, ui-test-1, ui-test-2, ui-check, harness-claude, build-api, build-ui, build-harness-claude, build-harness-cli, build-files, build-egress-proxy, build-shell]
     when:
       - event: push
         branch: main

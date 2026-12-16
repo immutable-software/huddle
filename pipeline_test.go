@@ -47,10 +47,14 @@ func TestWoodpeckerPipeline(t *testing.T) {
 		"name: test-db-2",
 		"name: test-server-1",
 		"name: test-server-2",
+		"name: test-server-3",
+		"name: test-server-4",
 		"sh scripts/ci-go-shard.sh ./db 1 2 -timeout 20m -parallel 8",
 		"sh scripts/ci-go-shard.sh ./db 2 2 -timeout 20m -parallel 8",
-		"sh scripts/ci-go-shard.sh ./server 1 2 -timeout 20m -parallel 4",
-		"sh scripts/ci-go-shard.sh ./server 2 2 -timeout 20m -parallel 4",
+		"sh scripts/ci-go-shard.sh ./server 1 4 -timeout 20m -parallel 4 -v",
+		"sh scripts/ci-go-shard.sh ./server 2 4 -timeout 20m -parallel 4 -v",
+		"sh scripts/ci-go-shard.sh ./server 3 4 -timeout 20m -parallel 4 -v",
+		"sh scripts/ci-go-shard.sh ./server 4 4 -timeout 20m -parallel 4 -v",
 		"sh scripts/ci-go-shard.sh . 1 3 -timeout 20m -v",
 		"sh scripts/ci-go-shard.sh . 2 3 -timeout 20m -v",
 		"sh scripts/ci-go-shard.sh . 3 3 -timeout 20m -v",
@@ -270,6 +274,10 @@ func TestSharedCICache(t *testing.T) {
 		{"test-db-2", "GOCACHE", "/ci-cache/go-build"},
 		{"test-server-1", "GOCACHE", "/ci-cache/go-build"},
 		{"test-server-2", "GOCACHE", "/ci-cache/go-build"},
+		{"test-server-3", "GOCACHE", "/ci-cache/go-build"},
+		{"test-server-4", "GOCACHE", "/ci-cache/go-build"},
+		{"test-server-3", "GOCACHE", "/ci-cache/go-build"},
+		{"test-server-4", "GOCACHE", "/ci-cache/go-build"},
 		{"test-root-1", "GOCACHE", "/ci-cache/go-build"},
 		{"test-root-2", "GOCACHE", "/ci-cache/go-build"},
 		{"test-root-3", "GOCACHE", "/ci-cache/go-build"},
@@ -291,7 +299,7 @@ func TestSharedCICache(t *testing.T) {
 	}
 	// IMM-2543: the Go steps share one module cache on the volume instead of
 	// downloading every module from Athens in every step.
-	for _, name := range []string{"test-db-1", "test-db-2", "test-server-1", "test-server-2", "test-root-1", "test-root-2", "test-root-3", "test", "test-race", "lint", "sqlc-drift"} {
+	for _, name := range []string{"test-db-1", "test-db-2", "test-server-1", "test-server-2", "test-server-3", "test-server-4", "test-root-1", "test-root-2", "test-root-3", "test", "test-race", "lint", "sqlc-drift"} {
 		if got := pipelineStepNamed(t, name).Environment["GOMODCACHE"]; got != "/ci-cache/go-mod" {
 			t.Errorf("step %s GOMODCACHE = %v, want /ci-cache/go-mod", name, got)
 		}
@@ -727,7 +735,7 @@ func TestEveryStepSetsResources(t *testing.T) {
 	// holding the local-path workspace volume, so their requests together
 	// must fit a small node with room to spare.
 	total := 0
-	for _, name := range []string{"test-db-1", "test-db-2", "test-server-1", "test-server-2", "test-root-1", "test-root-2", "test-root-3", "test", "test-race", "lint", "ui-test-1", "ui-test-2", "ui-check", "harness-claude"} {
+	for _, name := range []string{"test-db-1", "test-db-2", "test-server-1", "test-server-2", "test-server-3", "test-server-4", "test-root-1", "test-root-2", "test-root-3", "test", "test-race", "lint", "ui-test-1", "ui-test-2", "ui-check", "harness-claude"} {
 		total += milliCPU(t, pipelineStepNamed(t, name).Backend.Kubernetes.Resources.Requests["cpu"])
 	}
 	if total > 2500 {
@@ -785,7 +793,7 @@ func TestBuildStepsDoNotWaitForTests(t *testing.T) {
 // checks ran in sequence there.
 func TestCheckStepsRunInParallel(t *testing.T) {
 	t.Parallel()
-	for _, name := range []string{"test-db-1", "test-db-2", "test-server-1", "test-server-2", "test", "test-root-1", "test-root-2", "test-root-3", "test-race", "lint", "ui-test-1", "ui-test-2", "ui-check", "harness-claude"} {
+	for _, name := range []string{"test-db-1", "test-db-2", "test-server-1", "test-server-2", "test-server-3", "test-server-4", "test", "test-root-1", "test-root-2", "test-root-3", "test-race", "lint", "ui-test-1", "ui-test-2", "ui-check", "harness-claude"} {
 		s := pipelineStepNamed(t, name)
 		if !s.HasDependsOn || len(s.DependsOn) != 0 {
 			t.Errorf("step %s depends_on = %v (key present %v), want an explicit []", name, s.DependsOn, s.HasDependsOn)
@@ -1247,15 +1255,16 @@ func TestGoTestStepsSplitThePackages(t *testing.T) {
 			t.Errorf("step %s commands = %v, want %q", step, pipelineStepNamed(t, step).Commands, want)
 		}
 	}
-	// IMM-2543: db and server each run as two shards (scripts/ci-go-shard.sh,
-	// pinned by TestCIGoShardScript to cover every test exactly once).
+	// IMM-2543: db runs as two shards and server as four (IMM-3476), with
+	// scripts/ci-go-shard.sh (pinned by TestCIGoShardScript to cover every
+	// test exactly once). The server shards print per-test times (-v).
 	for _, pkg := range []string{"db", "server"} {
-		for i := 1; i <= 2; i++ {
-			parallel := 8
-			if pkg == "server" {
-				parallel = 4
-			}
-			pkgCommand(fmt.Sprintf("test-%s-%d", pkg, i), fmt.Sprintf("sh scripts/ci-go-shard.sh ./%s %d 2 -timeout 20m -parallel %d", pkg, i, parallel))
+		shards, parallel, flags := 2, 8, ""
+		if pkg == "server" {
+			shards, parallel, flags = 4, 4, " -v"
+		}
+		for i := 1; i <= shards; i++ {
+			pkgCommand(fmt.Sprintf("test-%s-%d", pkg, i), fmt.Sprintf("sh scripts/ci-go-shard.sh ./%s %d %d -timeout 20m -parallel %d%s", pkg, i, shards, parallel, flags))
 			// IMM-3413: compiling the server package with its tests peaks
 			// above 4 GiB; the shards cap the compiler's heap and have room.
 			if pkg == "server" {
@@ -1286,7 +1295,7 @@ func TestGoTestStepsSplitThePackages(t *testing.T) {
 	// every package of the module exactly once between them (IMM-2544).
 	all := goListPackages(t)
 	ran := map[string]int{}
-	for _, pkg := range packagesRunBy(t, []string{"test-db-1", "test-db-2", "test-server-1", "test-server-2", "test-root-1", "test-root-2", "test-root-3", "test"}, all) {
+	for _, pkg := range packagesRunBy(t, []string{"test-db-1", "test-db-2", "test-server-1", "test-server-2", "test-server-3", "test-server-4", "test-root-1", "test-root-2", "test-root-3", "test"}, all) {
 		ran[pkg]++
 	}
 	for _, pkg := range all {
@@ -1298,7 +1307,7 @@ func TestGoTestStepsSplitThePackages(t *testing.T) {
 		t.Errorf("the steps run %d distinct packages, go list ./... has %d", len(ran), len(all))
 	}
 	// Every step needs the test services, so each checks the secrets first.
-	for _, name := range []string{"test-db-1", "test-db-2", "test-server-1", "test-server-2", "test-root-1", "test-root-2", "test-root-3", "test", "test-race"} {
+	for _, name := range []string{"test-db-1", "test-db-2", "test-server-1", "test-server-2", "test-server-3", "test-server-4", "test-root-1", "test-root-2", "test-root-3", "test", "test-race"} {
 		if !slices.ContainsFunc(pipelineStepNamed(t, name).Commands, func(c string) bool {
 			return strings.Contains(c, "HUDDLE_TEST_DATABASE_URL HUDDLE_TEST_REDIS_ADDR HUDDLE_TEST_REDIS_PASSWORD")
 		}) {
@@ -1595,7 +1604,7 @@ func TestCIGoShardCosts(t *testing.T) {
 		cost[f[0]][f[1]] = sec
 	}
 
-	for _, pkg := range []string{"db", "server"} {
+	for _, pkg := range []string{"db", "server", "root"} {
 		if len(cost[pkg]) < 50 {
 			t.Fatalf("costs for %s hold %d tests, want the measured set", pkg, len(cost[pkg]))
 		}
@@ -1613,7 +1622,13 @@ func TestCIGoShardCosts(t *testing.T) {
 		if err := os.WriteFile(list, []byte(strings.Join(names, "\n")+"\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		const shards = 2
+		shards := 2
+		if pkg == "server" {
+			shards = 4 // IMM-3476
+		}
+		if pkg == "root" {
+			shards = 3
+		}
 		var seen []string
 		load := make([]float64, shards)
 		for s := 1; s <= shards; s++ {
@@ -1631,8 +1646,14 @@ func TestCIGoShardCosts(t *testing.T) {
 			t.Errorf("%s: the shards hold %d names, want each of the %d once", pkg, len(seen), len(names))
 		}
 		lo, hi := slices.Min(load), slices.Max(load)
-		if hi > lo*1.05 {
-			t.Errorf("%s: shard loads %v differ by more than 5%%", pkg, load)
+		// IMM-3476: the root package holds one 290s test (TestCIChangesSelection),
+		// so its slowest shard may be that test alone; no split can do better.
+		heaviest := 0.0
+		for _, c := range cost[pkg] {
+			heaviest = max(heaviest, c)
+		}
+		if hi > lo*1.05 && hi > heaviest {
+			t.Errorf("%s: shard loads %v differ by more than 5%% (heaviest test %.1fs)", pkg, load, heaviest)
 		}
 	}
 }
@@ -1749,6 +1770,8 @@ var ciCheckStepGroups = map[string]string{
 	"test-race":      "db",
 	"test-server-1":  "server",
 	"test-server-2":  "server",
+	"test-server-3":  "server",
+	"test-server-4":  "server",
 	"test":           "test",
 	"test-root-1":    "test",
 	"test-root-2":    "test",
