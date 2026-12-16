@@ -185,17 +185,18 @@ func (h *Hub) Register(s *grpc.Server) {
 	harnessv1.RegisterHarnessHubServer(s, h)
 }
 
-// Cleanup removes harnesses a previous run of the hub left behind, if the
-// driver can (runtime.Cleaner; the Kubernetes driver deletes its leftover
-// pods). Call it once at startup, before the first Launch: it removes every
-// harness of the driver, including any this hub has already launched. A
-// driver without Cleanup makes it a no-op.
-func (h *Hub) Cleanup(ctx context.Context) error {
+// Cleanup removes harnesses whose launching API process is dead, if the
+// driver can (runtime.Cleaner; the Kubernetes driver deletes those pods).
+// alive says which owners live; a harness of a live owner (this process
+// included) is spared, one with no recorded owner is removed. A nil alive
+// removes every harness. Call it at startup, before the first Launch, and
+// then periodically. A driver without Cleanup makes it a no-op.
+func (h *Hub) Cleanup(ctx context.Context, alive runtime.OwnerAlive) error {
 	c, ok := h.driver.(runtime.Cleaner)
 	if !ok {
 		return nil
 	}
-	if err := c.Cleanup(ctx); err != nil {
+	if err := c.Cleanup(ctx, alive); err != nil {
 		return fmt.Errorf("hub: cleanup: %w", err)
 	}
 	return nil

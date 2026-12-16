@@ -40,7 +40,7 @@ func runBackground(ctx context.Context, d deps, cfg settings.Config, log *zap.Lo
 	defer d.backfill.start(ctx)()
 	if d.listener != nil {
 		// Every API pod reloads the policy when another changes it (IMM-2194) and wakes its listing streams when
-		// another replica's write does (IMM-3449), over one LISTEN connection. It stops with ctx, before the pool
+		// another replica's write does (IMM-3449), and pushes run changes to its own runs (IMM-3453), over one LISTEN connection. It stops with ctx, before the pool
 		// closes.
 		var wg sync.WaitGroup
 		watchCtx, stopWatch := context.WithCancel(ctx)
@@ -66,7 +66,7 @@ func runBackground(ctx context.Context, d deps, cfg settings.Config, log *zap.Lo
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			_ = d.policy.WatchPolicy(watchCtx, func(msg string, err error) {
+			_ = d.listener.Run(watchCtx, func(msg string, err error) {
 				if log != nil {
 					log.Warn(msg, zap.Error(err))
 				}
@@ -157,7 +157,7 @@ func runBackground(ctx context.Context, d deps, cfg settings.Config, log *zap.Lo
 	// The hub listens before the sessions start, so a bad
 	// HUDDLE_HUB_LISTEN_ADDR stops startup rather than leaving an API that
 	// cannot launch anything.
-	hb, err := startHub(ctx, d.runtime, cfg, log, beforeHubCleanup(d))
+	hb, err := startHub(ctx, d.runtime, cfg, log, beforeHubCleanup(d), ownerAlive(d))
 	if err != nil {
 		log.Error("hub failed to start", zap.Error(err))
 		return err
@@ -181,6 +181,17 @@ func runBackground(ctx context.Context, d deps, cfg settings.Config, log *zap.Lo
 			log.Error("sessions failed to start", zap.Error(err))
 			return err
 		}
+		// A replica that dies is recovered here by the others: its sessions
+		// are interrupted, then its harness pods deleted, then its row
+		// pruned, every OwnerSweepEvery (IMM-3455).
+		var sweepWG sync.WaitGroup
+		sweepCtx, stopSweeps := context.WithCancel(ctx)
+		sweepWG.Add(1)
+		go func() {
+			defer sweepWG.Done()
+			server.RunOwnerSweeps(sweepCtx, server.OwnerSweepEvery, log, ownerSweepSteps(d, hb.hub)...)
+		}()
+		defer func() { stopSweeps(); sweepWG.Wait() }()
 		if d.workflowEngine != nil {
 			// After the sessions' sweep, so a step whose session the last
 			// server left running reads as interrupted, not live.
@@ -211,6 +222,36 @@ func beforeHubCleanup(d deps) func(context.Context) error {
 	return d.sessionAPI.Sweep
 }
 
+// ownerAlive is how Cleanup tells a live owner's pods from a dead one's: the
+// replica registry. Without a registry it is nil and Cleanup removes every
+// harness, as it did before replicas (IMM-3455).
+func ownerAlive(d deps) runtime.OwnerAlive {
+	if d.replicas == nil {
+		return nil
+	}
+	return d.replicas.Alive
+}
+
+// ownerSweepSteps are the periodic recovery steps, in the order that
+// matters: sessions of dead owners are fenced and interrupted before their
+// pods are deleted (see sessionRunner.Sweep), then dead replica rows are
+// pruned.
+func ownerSweepSteps(d deps, h *hub.Hub) []func(context.Context) error {
+	var steps []func(context.Context) error
+	if d.sessionAPI != nil {
+		steps = append(steps, d.sessionAPI.SweepDead)
+	}
+	steps = append(steps, func(ctx context.Context) error {
+		cctx, cancel := context.WithTimeout(ctx, hubCleanupTimeout)
+		defer cancel()
+		return h.Cleanup(cctx, ownerAlive(d))
+	})
+	if d.replicas != nil {
+		steps = append(steps, func(ctx context.Context) error { _, err := d.replicas.Prune(ctx); return err })
+	}
+	return steps
+}
+
 // hubCleanupTimeout bounds startHub's removal of a previous run's harnesses.
 const hubCleanupTimeout = 30 * time.Second
 
@@ -237,10 +278,12 @@ type servedHub struct {
 // when ctx ends or stop is called, whichever is first; stop waits up to
 // hubStopTimeout for open streams and then closes them.
 //
+// alive says which owners' harnesses Cleanup spares (nil spares none).
+//
 // beforeCleanup, when set, runs first and its error stops startup: serve
 // passes the sessions' sweep, which must fence a previous server's
 // runs before Cleanup kills their harnesses (IMM-2129).
-func startHub(ctx context.Context, rt runtime.RuntimeDriver, cfg settings.Config, log *zap.Logger, beforeCleanup func(context.Context) error) (*servedHub, error) {
+func startHub(ctx context.Context, rt runtime.RuntimeDriver, cfg settings.Config, log *zap.Logger, beforeCleanup func(context.Context) error, alive runtime.OwnerAlive) (*servedHub, error) {
 	if rt == nil {
 		return nil, errors.New("hub: no runtime driver")
 	}
@@ -256,7 +299,7 @@ func startHub(ctx context.Context, rt runtime.RuntimeDriver, cfg settings.Config
 	adv := settings.HubAdvertiseAddr(cfg, lis.Addr().(*net.TCPAddr).Port)
 	h := hub.New(hub.Options{Driver: rt, Addr: adv, Logger: log})
 	cctx, cancel := context.WithTimeout(ctx, hubCleanupTimeout)
-	if err := h.Cleanup(cctx); err != nil {
+	if err := h.Cleanup(cctx, alive); err != nil {
 		log.Error("hub: removing a previous run's harnesses failed", zap.Error(err))
 	}
 	cancel()

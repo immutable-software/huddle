@@ -490,28 +490,29 @@ func (c *sessionRunner) resumingC(id string) <-chan struct{} {
 	return c.resuming[id]
 }
 
-// Sweep marks every session a previous server left running as
-// interrupted, at the next generation, so that server's runs can no longer
-// write to them (IMM-2129). serve calls it before the hub's Cleanup deletes
-// the previous server's harness pods: a run whose harness Cleanup kills
-// mid-turn would otherwise write failed, a final status, before the sweep
-// could fence it, where interrupted (resumable) is the truth. Start sweeps
+// Sweep marks every session whose owner is dead as interrupted, at the
+// next generation, so that owner's runs can no longer write to them
+// (IMM-2129, IMM-3455). An owner is dead when its owner_boot_id has no live
+// replica lease (db/query/replicas.sql) or none was recorded (a session from
+// before owners existed); a session a live replica owns, this process
+// included, is left alone, so a second replica starting does not touch the
+// first's runs. serve calls it before the hub's Cleanup deletes the dead
+// owners' harness pods: a run whose harness Cleanup kills mid-turn would
+// otherwise write failed, a final status, before the sweep could fence it,
+// where interrupted (resumable) is the truth. serve then repeats SweepDead
+// every ownerSweepEvery, so a replica that crashes is recovered within its
+// 30 second lease plus one interval, not at the next start. Start sweeps
 // too unless Sweep already has.
 func (c *sessionRunner) Sweep(ctx context.Context) error {
-	n, err := c.store.MarkRunningSessionsInterrupted(ctx)
-	if err != nil {
-		return fmt.Errorf("conversations: mark running conversations interrupted: %w", err)
-	}
-	if n > 0 {
-		// The listener is already up when this runs (runBackground does not wait for it), so a stream may be open.
-		c.listing.notifyAll()
-		c.log.Info("sessions: sessions left running by a previous server marked interrupted",
-			zap.String("scope", logging.ScopeAPI), zap.Int64("sessions", n))
+	if err := c.SweepDead(ctx); err != nil {
+		return err
 	}
 	// Attachments no queued message needs (IMM-2220), of every session: a
 	// run deletes its own as it goes, so these are what a run that ended
 	// without getting that far, or a refused send, left. A failure is not
-	// fatal: the next run of each session deletes its own.
+	// fatal: the next run of each session deletes its own. Only the start
+	// does this, not the periodic sweep: it covers every session, a live
+	// replica's included.
 	switch n, err := c.store.DeleteSpentSessionAttachments(ctx, pgtype.UUID{}); {
 	case err != nil:
 		c.log.Warn("sessions: delete spent attachments failed", zap.String("scope", logging.ScopeAPI), zap.Error(err))
@@ -521,6 +522,26 @@ func (c *sessionRunner) Sweep(ctx context.Context) error {
 	c.mu.Lock()
 	c.swept = true
 	c.mu.Unlock()
+	return nil
+}
+
+// SweepDead is the part of Sweep that runs periodically: it interrupts the
+// running and queued sessions whose owner is dead. Each takes the next
+// generation (the fence): a late write from the dead owner's run, one that
+// is merely partitioned from the database, matches no row once it has
+// happened, and a later claim by a live replica (SetSessionOwner) is made at
+// that generation, so the old run can never overwrite it.
+func (c *sessionRunner) SweepDead(ctx context.Context) error {
+	n, err := c.store.MarkRunningSessionsInterrupted(ctx)
+	if err != nil {
+		return fmt.Errorf("conversations: mark running conversations interrupted: %w", err)
+	}
+	if n > 0 {
+		// The listener is already up when this runs (runBackground does not wait for it), so a stream may be open.
+		c.listing.notifyAll()
+		c.log.Info("sessions: sessions of a dead owner marked interrupted",
+			zap.String("scope", logging.ScopeAPI), zap.Int64("sessions", n))
+	}
 	return nil
 }
 

@@ -76,6 +76,7 @@ type replicaStore interface {
 	DeleteReplica(ctx context.Context, bootID string) (int64, error)
 	ReplicaAlive(ctx context.Context, bootID string) (bool, error)
 	ListLiveReplicas(ctx context.Context) ([]sqlc.ApiReplica, error)
+	DeleteDeadReplicas(ctx context.Context) (int64, error)
 }
 
 // ReplicaIdentity says how others find this process.
@@ -160,6 +161,13 @@ func (r *ReplicaRegistry) Live(ctx context.Context) ([]Replica, error) {
 	return out, nil
 }
 
+// Prune deletes the rows of replicas that died without a clean stop (no
+// heartbeat for ten minutes) and reports how many. Liveness is unchanged by
+// it: a missing row already reads as dead.
+func (r *ReplicaRegistry) Prune(ctx context.Context) (int64, error) {
+	return r.store.DeleteDeadReplicas(ctx)
+}
+
 func (r *ReplicaRegistry) beat(ctx context.Context) error {
 	return r.store.UpsertReplica(ctx, sqlc.UpsertReplicaParams{
 		BootID: processBootID, PodName: r.id.PodName, PodIp: r.id.PodIP, Address: r.id.Address,
@@ -208,4 +216,36 @@ func (r *ReplicaRegistry) Start(ctx context.Context) (stop func(), err error) {
 			}
 		})
 	}, nil
+}
+
+// OwnerSweepEvery is how often serve repeats the owner-scoped sweep
+// (IMM-3455): a replica's lease is 30 seconds, so a dead replica's sessions
+// and pods are recovered 30 to 45 seconds after its last heartbeat.
+const OwnerSweepEvery = 15 * time.Second
+
+// RunOwnerSweeps calls each step in order every interval until ctx ends: the
+// sessions' sweep first (it fences the dead owner's runs), then the hub's
+// Cleanup (it kills their pods), then the registry's prune. A failed step is
+// logged and the next step still runs; every step is safe to run on every
+// replica at once (each statement is idempotent). It blocks; run it in a
+// goroutine.
+func RunOwnerSweeps(ctx context.Context, interval time.Duration, log *zap.Logger, steps ...func(context.Context) error) {
+	if log == nil {
+		log = zap.NewNop()
+	}
+	// replica-safe: every step only acts on dead owners and is idempotent, so all replicas may run it at once (IMM-3455)
+	t := time.NewTicker(interval)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			for _, step := range steps {
+				if err := step(ctx); err != nil && !errors.Is(err, context.Canceled) {
+					log.Warn("owner sweep step failed", zap.Error(err))
+				}
+			}
+		}
+	}
 }
