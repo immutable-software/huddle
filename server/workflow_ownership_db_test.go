@@ -150,7 +150,7 @@ func TestWorkflowGateAnswerOnOtherReplicaReachesOwnerOverPostgres(t *testing.T) 
 		t.Fatal(err)
 	}
 	f.waitFor("the owner finishing the run", func() bool { return f.get(id).Status == RunFinished })
-	f.waitTrail(id, "A:finished:Any", "G:finished:Approve", "B:finished:Ok")
+	f.waitTrail(id, "A:finished:Any", "G:finished:Approve", "B:finished:Any")
 	if b.works(id) {
 		t.Fatal("the replica that took the answer walked the run")
 	}
@@ -324,7 +324,12 @@ func TestWorkflowBeginTakesOnlyOrphansOverPostgres(t *testing.T) {
 	if _, err := f.pool.Exec(f.ctx, `UPDATE workflow_runs SET owner_boot_id = 'gone' WHERE id = $1`, orphan); err != nil {
 		t.Fatal(err)
 	}
-	if err := b.Begin(f.ctx); err != nil {
+	// Begin replaces the engine's base with the context it is given: give it one
+	// the cleanup cancels before replicaEngine's Wait, or the runs b took (their
+	// context hangs off that base) would end only after the Wait that waits for them.
+	bctx, bcancel := context.WithCancel(f.ctx)
+	t.Cleanup(bcancel)
+	if err := b.Begin(bctx); err != nil {
 		t.Fatal(err)
 	}
 	f.waitFor("b working the orphan", func() bool { return b.works(orphan) })

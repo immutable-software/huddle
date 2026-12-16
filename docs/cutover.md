@@ -387,7 +387,7 @@ moment with nothing running.
    Redis is recreated so no old session resolves (ADR section 5). Stop there.
    Scaling the API back to 1 here would start the OLD build on the empty
    database, and it would migrate it with the old ledger before `deploy-prod`
-   runs. Step 5's apply starts the API, because `api.yaml` says `replicas: 1`.
+   runs. Step 5's apply starts the API, because the chart's `api.replicas` is 1.
    **Prod is down from the scale to 0 until step 8 passes, and it has no
    backup** (accepted in the ADR: prod holds nothing to keep). Do not start
    this step until step 1 is complete.

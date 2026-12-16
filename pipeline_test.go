@@ -51,9 +51,9 @@ func TestWoodpeckerPipeline(t *testing.T) {
 		"sh scripts/ci-go-shard.sh ./db 2 2 -timeout 20m -parallel 8",
 		"sh scripts/ci-go-shard.sh ./server 1 2 -timeout 20m -parallel 4",
 		"sh scripts/ci-go-shard.sh ./server 2 2 -timeout 20m -parallel 4",
-		"sh scripts/ci-go-shard.sh . 1 3 -timeout 20m",
-		"sh scripts/ci-go-shard.sh . 2 3 -timeout 20m",
-		"sh scripts/ci-go-shard.sh . 3 3 -timeout 20m",
+		"sh scripts/ci-go-shard.sh . 1 3 -timeout 20m -v",
+		"sh scripts/ci-go-shard.sh . 2 3 -timeout 20m -v",
+		"sh scripts/ci-go-shard.sh . 3 3 -timeout 20m -v",
 		"name: test-race",
 		"go test -race -count=1 -timeout 300s -run 'TestEnforcerConcurrentUse|TestUnbindPeersAtOnce' ./db",
 		"go test -timeout 20m $(go list ./... | grep -v -e '/db$' -e '/server$' -e '^github.com/andrewmyhre/huddle$')",
@@ -1271,7 +1271,7 @@ func TestGoTestStepsSplitThePackages(t *testing.T) {
 	pkgCommand("test", rest)
 	// IMM-3474: the root package runs as three shards, same group as test.
 	for i := 1; i <= 3; i++ {
-		pkgCommand(fmt.Sprintf("test-root-%d", i), fmt.Sprintf("sh scripts/ci-go-shard.sh . %d 3 -timeout 20m", i))
+		pkgCommand(fmt.Sprintf("test-root-%d", i), fmt.Sprintf("sh scripts/ci-go-shard.sh . %d 3 -timeout 20m -v", i))
 	}
 	pkgCommand("test-race", "go test -race -count=1 -timeout 300s -run 'TestEnforcerConcurrentUse|TestUnbindPeersAtOnce' ./db")
 	// The exclusions in the rest command are exactly the two packages the
@@ -1926,7 +1926,7 @@ func TestRootTestsEachRunInOneShard(t *testing.T) {
 	const shards = 3
 	// The pipeline must run every shard of the root package.
 	for i := 1; i <= shards; i++ {
-		want := fmt.Sprintf("sh scripts/ci-go-shard.sh . %d %d -timeout 20m", i, shards)
+		want := fmt.Sprintf("sh scripts/ci-go-shard.sh . %d %d -timeout 20m -v", i, shards)
 		if !slices.Contains(pipelineStepNamed(t, fmt.Sprintf("test-root-%d", i)).Commands, want) {
 			t.Errorf("step test-root-%d does not run %q", i, want)
 		}

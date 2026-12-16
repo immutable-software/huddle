@@ -14,7 +14,7 @@ Design, 2026-12-16. **Status: accepted and built** (owner decisions 2026-12-16, 
 |---|---|---|
 | invitation state | `session_participants` (`state = 'invited'`), `docs/participants.md` | the only record of an invitation; join, dismiss and cancel change or delete the row |
 | the list | `GET /api/v1/session-invitations` (`ListSessionInvitations`, `db/query/participants.sql`) | the caller's open invitations, newest first, at most 100, only in projects the caller still reads sessions in |
-| live update | `GET /api/v1/listing/stream` (`server/listingstream.go`, `listingbroker.go`) | one SSE per user; `event: listing` with a category and no content; every list re-reads its own route. In memory, one API replica |
+| live update | `GET /api/v1/listing/stream` (`server/listingstream.go`, `listingbroker.go`) | one SSE per user; `event: listing` with a category and no content; every list re-reads its own route. Postgres `LISTEN/NOTIFY` wakes every replica (IMM-3449) |
 | UI | `SessionsController` (`ui/src/lib/sessionsController.svelte.ts`), `ui/src/lib/invitations.ts` | reads invitations on each stream signal; shows them as the Invitations group of the Sessions accordion, a count badge on the Sessions entry (and on the avatar of the collapsed rail, IMM-3307), the tab title and a 10 second toast (`docs/sessions-dashboard.md`, *Invitations*) |
 | email | `docs/email.md`, `server/sessioninvitationmail.go` | the organization's backend (SES or SMTP) sends the invitee and the inviter a message, in the background; nothing is sent, and nothing fails, with no backend |
 | mentions | `session_message_mentions` (migration 000028) | recorded "for the notification later"; `docs/participants.md` says "A mention's notification is recorded and not sent" |
@@ -128,9 +128,9 @@ Reuse the listing stream; no new stream.
 - A producer or a resolver calls `listingChanged(..., user)` after the write, from a `defer`, as every write site does (`TestListingWriteSitesWakeTheStreams` is the register; the new sites are added to it and the test fails if one is forgotten). The wake is `structure`.
 - A new `SessionsController`-style `NotificationsController` (`ui/src/lib/notificationsController.svelte.ts`) builds its reads on `createLivePoller` with the same `listingFeed`, so it reads `GET /me/notifications/count` on each signal (cheap) and the full list only while the panel is open. It also reads once on first load and after every reconnect, which `createLivePoller` already does. A hidden tab uses the `whileHidden` poller at the slow cadence so the tab title can include the count.
 - The toast stays the arrival cue; new unread rows that arrive while the panel is closed pulse the badge once (no sound, `prefers-reduced-motion` respected).
-- **Limit:** the broker is in memory and serves one API replica (`listingbroker.go`). Notifications inherit that: with two replicas a person is woken only by changes the same replica makes. The platform already runs one replica for brokers; moving to two needs the shared signal that comment describes (Postgres `LISTEN/NOTIFY`, as `db/rbac_sync.go` does for policy). Out of scope here.
+- **Limit (resolved by IMM-3449, built):** the listing broker wakes every replica over Postgres `LISTEN/NOTIFY`, so a person on any replica is woken by any change. Notifications ride that stream and need nothing more. Before IMM-3449 the broker was in memory and served one replica.
 
-**Owner decision 8 (2026-12-16): one replica accepted for now, and the owner will run multiple replicas.** Until then the limit above holds. The move is epic IMM-3447 (`docs/design/multiple-replicas.md`), and IMM-3449 moves the listing broker's wake-ups to Postgres `LISTEN/NOTIFY`. Notifications need nothing extra from it: they ride the same listing stream as every other list.
+**Owner decision 8 (2026-12-16): one replica accepted for now, and the owner will run multiple replicas.** The move is epic IMM-3447 (`docs/design/multiple-replicas.md`); IMM-3449 (built) moved the listing broker's wake-ups to Postgres `LISTEN/NOTIFY`, which lifts the limit above on `main`. Notifications need nothing extra from it: they ride the same listing stream as every other list.
 
 ## 9. Alternatives considered
 
@@ -170,7 +170,7 @@ Sized for one Sonnet or Haiku agent each. Order: 1, then 2 to 4 (2 and 3 indepen
 5. **Does the badge count all organizations or the selected one?** Recommended the selected organization. **Owner decision (2026-12-16): all organizations.** The badge counts unread in every organization the person belongs to; the panel lists all of them, each row labelled with its organization. No "N in other organizations" line is needed.
 6. **Email digest and browser push?** Recommend **defer both**. The invitation emails already exist; a digest needs per-kind preferences first, and push needs VAPID keys, a subscription table and egress. File them after v1 is used.
 7. **Retention numbers.** Recommend 30 days after dismissed or resolved, 90 days after read, 180 days hard cap, 200 rows per user (section 5).
-8. **One API replica.** Recommended: accept it for now. **Owner decision (2026-12-16): accepted for now, and the owner will run multiple replicas**: epic IMM-3447, with IMM-3449 moving the listing broker to Postgres `LISTEN/NOTIFY`.
+8. **One API replica.** Recommended: accept it for now. **Owner decision (2026-12-16): accepted for now, and the owner will run multiple replicas**: epic IMM-3447, with IMM-3449 (built) moving the listing broker to Postgres `LISTEN/NOTIFY`.
 9. **ADR?** Recommended an ADR (0007) only if the owner approves the stored, per-user, listing-stream model. **Owner decision (2026-12-16): approved.** See `docs/adr/0007-notifications.md`.
 
 **Summary of the owner's answers (2026-12-16):** 1, 2, 3, 4, 6 and 7 accepted as recommended; 5 changed to all organizations; 8 accepted with the multiple-replicas note above; 9 approved.
