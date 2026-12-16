@@ -1,6 +1,6 @@
 # Multiple API replicas (IMM-3448)
 
-Design, 2026-12-16. Epic IMM-3447. **Status (2026-12-16): in build under epic IMM-3447.** On `main`: P1 (IMM-3450), P2 (IMM-3451), the listing broker over `LISTEN/NOTIFY` (IMM-3449), P4 (IMM-3453), P5 (IMM-3454), P6 (IMM-3455), P7a for send message only (IMM-3456), P8 (IMM-3458), P10 (IMM-3460), P15 (IMM-3465), P16 (IMM-3466) and P19 (IMM-3469). Not on `main` yet: P3 (IMM-3452, the session event stream), P7b (IMM-3457), P9 (IMM-3459), P11 (IMM-3461), P12 (IMM-3462, on a branch), P13 (IMM-3463), P14 (IMM-3464), P17 (IMM-3467) and P20 (IMM-3470). P18 (IMM-3468) is the docs sweep, and it is what the sections below now describe. The original audit is unchanged.
+Design, 2026-12-16. Epic IMM-3447. **Status (2026-12-16): in build under epic IMM-3447.** On `main`: P1 (IMM-3450), P2 (IMM-3451), the listing broker over `LISTEN/NOTIFY` (IMM-3449), P4 (IMM-3453), P5 (IMM-3454), P6 (IMM-3455), P7a for send message only (IMM-3456), P8 (IMM-3458), P10 (IMM-3460), P15 (IMM-3465), P16 (IMM-3466), P19 (IMM-3469) and P17 (IMM-3467, on a branch: guards lifted, dev at 2, prod at 1). Not on `main` yet: P3 (IMM-3452, the session event stream), P7b (IMM-3457), P9 (IMM-3459), P11 (IMM-3461), P12 (IMM-3462, on a branch), P13 (IMM-3463), P14 (IMM-3464) and P20 (IMM-3470). P18 (IMM-3468) is the docs sweep, and it is what the sections below now describe. The original audit is unchanged.
 
 Fixed by the owner (IMM-3447, 2026-12-16): **Huddle will run more than one API replica.** Everything else below is a recommendation.
 

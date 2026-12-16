@@ -263,9 +263,9 @@ this page; it is covered by the kind job that IMM-3121 adds to CI.
 
 ### Running more than one API replica
 
-Dev and prod run one API replica. This section says what changes with two or
+Dev runs two API replicas (IMM-3467); prod runs one. This section says what changes with two or
 more, what is on `main`, and what is still in progress. It does not change the
-default: `api.replicas` stays `1`. Status and design: `docs/design/multiple-replicas.md`
+default: `api.replicas` stays `1` in `values.yaml` and prod; only `values-dev.yaml` sets `2`. Status and design: `docs/design/multiple-replicas.md`
 (epic IMM-3447).
 
 **What changes with two or more replicas**
@@ -310,11 +310,11 @@ default: `api.replicas` stays `1`. Status and design: `docs/design/multiple-repl
 
 **Before setting `api.replicas` above 1**
 
-- The chart refuses to render with more than one replica while
-  `filesBroker.perVolumePods` or `sessionShell.enabled` is true. Dev has the
-  shell on and prod has the volume brokers on, so neither can go to two yet.
-  IMM-3467 lifts the guards (dev first, at two, after the soak in IMM-3470); the
-  shell guard also needs IMM-3459.
+- No flag refuses more than one replica today (IMM-3467 lifted the guards for
+  `filesBroker.perVolumePods` and `sessionShell.enabled`). The mechanism stays:
+  list a flag that is not replica-safe in `api.replicaUnsafeFlags` (dotted value
+  paths, default empty) and the chart refuses to render it on with more than one
+  replica. Prod stays at one replica until the dev soak (IMM-3470) is read.
 - Check the registry after a start: `select pod_name, heartbeat_at from api_replicas;`
   lists one row per live replica.
 

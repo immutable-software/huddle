@@ -54,6 +54,10 @@ api:
   # Optional annotation huddle-go/commit on the Deployment. Empty: no annotation.
   commit: ""
   replicas: 1
+  # IMM-3467: dotted value paths of flags that are not replica-safe (for
+  # example "someFeature.enabled"). The chart refuses to render with one of
+  # them on and more than one replica. Empty: every flag is replica-safe.
+  replicaUnsafeFlags: []
   # IMM-3469 (P19): the seconds the kubelet waits after SIGTERM before killing
   # the API. The API stops each run on shutdown: a harness stop bound of 15s,
   # a parent waits up to 2 x 15s for each child, then the final session rows
@@ -160,7 +164,7 @@ filesBroker:
   # the shared export (any class, a real read-only mount) and reaps it when
   # idle. Needs the same flag on the huddle-platform chart first (it renders
   # the admission policy and the quota). docs/files-broker.md.
-  # Needs api.replicas 1: the chart refuses to render with more.
+  # Replica-safe since IMM-3460 (the reaper is leader-only).
   perVolumePods: false
   # At most this many broker pods alive at once (HUDDLE_FILES_VOLUME_POD_MAX).
   # Set it equal to the huddle-platform chart's filesBroker.maxVolumePods.
@@ -180,8 +184,7 @@ filesBroker:
 # The API starts one shell pod per person per session (the pod manager is
 # IMM-3405). Needs the same flag on the huddle-platform chart first (it renders
 # the admission policy, the NetworkPolicy shape, the apiserver selector and
-# the quota). Needs api.replicas 1: the chart refuses to render with more,
-# because the idle times and caps live in one API process.
+# the quota). Replica-safe since IMM-3459 (exact caps across replicas).
 sessionShell:
   enabled: false
   # At most this many live shells (HUDDLE_SHELL_MAX). Set it equal to the

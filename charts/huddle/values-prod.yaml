@@ -13,7 +13,7 @@ egressProxy:
 secrets:
   services: { name: prod-services }
 # IMM-3387: browse any volume class through per-volume broker pods. Equal in
-# both charts; needs api.replicas 1 (the chart refuses more). docs/files-broker.md.
+# both charts; runs api.replicas 1 by owner decision (IMM-3467). docs/files-broker.md.
 filesBroker:
   perVolumePods: true
   maxVolumePods: 4

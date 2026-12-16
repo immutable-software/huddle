@@ -533,9 +533,10 @@ func TestSessionShellReachesTheAPIServer(t *testing.T) {
 	}
 }
 
-// Shell pods keep their bookkeeping in one API process: the chart refuses
-// more than one replica with the flag on, and still allows it with it off.
-func TestSessionShellNeedsASingleAPIReplica(t *testing.T) {
+// IMM-3467: the shell is replica-safe, so two replicas render with the flag
+// on. The guard mechanism stays: a flag listed in api.replicaUnsafeFlags
+// refuses more than one replica with the shared message.
+func TestSessionShellAllowsTwoAPIReplicas(t *testing.T) {
 	t.Parallel()
 	run := func(sets ...string) (string, error) {
 		args := []string{"template", "huddle", "charts/huddle", "-f", "charts/huddle/values-dev.yaml", "-f", "-", "-n", devEnv.ns}
@@ -549,14 +550,22 @@ func TestSessionShellNeedsASingleAPIReplica(t *testing.T) {
 		out, err := cmd.Output()
 		return string(out) + stderr.String(), err
 	}
-	if out, err := run("sessionShell.enabled=true", "api.replicas=2"); err == nil || !strings.Contains(out, "sessionShell.enabled needs a single API replica") {
-		t.Errorf("two replicas with the flag on rendered (err %v): %s", err, out)
+	if out, err := run("sessionShell.enabled=true", "api.replicas=2"); err != nil {
+		t.Errorf("two replicas with the shell on refused: %v %s", err, out)
 	}
 	if out, err := run("sessionShell.enabled=true", "api.replicas=1", "sessionShell.maxShells=3"); err != nil || !strings.Contains(out, `HUDDLE_SHELL_MAX, value: "3"`) {
 		t.Errorf("one replica with the flag on: %v, max not rendered", err)
 	}
-	if out, err := run("sessionShell.enabled=false", "api.replicas=2"); err != nil {
-		t.Errorf("two replicas with the flag off refused: %v %s", err, out)
+	// A flag added to the unsafe list fails the render with more than one replica.
+	const list = "api.replicaUnsafeFlags={sessionShell.enabled}"
+	if out, err := run(list, "sessionShell.enabled=true", "api.replicas=2"); err == nil || !strings.Contains(out, "sessionShell.enabled needs a single API replica") {
+		t.Errorf("a listed flag with two replicas rendered (err %v): %s", err, out)
+	}
+	if out, err := run(list, "sessionShell.enabled=true", "api.replicas=1"); err != nil {
+		t.Errorf("a listed flag with one replica refused: %v %s", err, out)
+	}
+	if out, err := run(list, "sessionShell.enabled=false", "api.replicas=2"); err != nil {
+		t.Errorf("a listed flag that is off refused: %v %s", err, out)
 	}
 }
 

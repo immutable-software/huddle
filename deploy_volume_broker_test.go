@@ -235,13 +235,13 @@ func TestVolumeBrokerPodsNeedASingleAPIReplica(t *testing.T) {
 		out, err := cmd.Output()
 		return string(out) + stderr.String(), err
 	}
-	if out, err := run("filesBroker.perVolumePods=true", "api.replicas=2"); err == nil || !strings.Contains(out, "single API replica") {
-		t.Errorf("two replicas with the flag on rendered (err %v): %s", err, out)
+	if out, err := run("filesBroker.perVolumePods=true", "api.replicas=2"); err != nil {
+		t.Errorf("two replicas with the flag on refused (IMM-3467): %v %s", err, out)
 	}
 	if out, err := run("filesBroker.perVolumePods=true", "api.replicas=1", "filesBroker.maxVolumePods=7"); err != nil || !strings.Contains(out, `HUDDLE_FILES_VOLUME_POD_MAX, value: "7"`) {
 		t.Errorf("one replica with the flag on: %v, max not rendered", err)
 	}
-	if out, err := run("filesBroker.perVolumePods=false", "sessionShell.enabled=false", "api.replicas=2"); err != nil {
+	if out, err := run("filesBroker.perVolumePods=false", "api.replicas=2"); err != nil {
 		t.Errorf("two replicas with the flag off refused: %v %s", err, out)
 	}
 }
