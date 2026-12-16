@@ -51,6 +51,33 @@ func (q *Queries) CancelWorkflowRunStep(ctx context.Context, id pgtype.UUID) (in
 	return result.RowsAffected(), nil
 }
 
+const claimWorkflowRun = `-- name: ClaimWorkflowRun :execrows
+UPDATE workflow_runs SET owner_boot_id = $1
+WHERE id = $2 AND status IN ('pending', 'running', 'waiting')
+  AND (owner_boot_id IS NULL
+       OR owner_boot_id = $1
+       OR NOT EXISTS (SELECT 1 FROM api_replicas r
+                      WHERE r.boot_id = workflow_runs.owner_boot_id AND r.heartbeat_at > now() - interval '30 seconds'))
+`
+
+type ClaimWorkflowRunParams struct {
+	OwnerBootID pgtype.Text
+	ID          pgtype.UUID
+}
+
+// IMM-3463 (multiple replicas P13): the lease on an open run. The replica claims
+// it when the run is unowned, already its own, or owned by a replica with no
+// heartbeat younger than 30 seconds (the same rule as ReplicaAlive, on the
+// database clock). One statement, so two replicas claiming one run cannot both
+// win. 0 rows: the run is final, or a live replica owns it.
+func (q *Queries) ClaimWorkflowRun(ctx context.Context, arg ClaimWorkflowRunParams) (int64, error) {
+	result, err := q.db.Exec(ctx, claimWorkflowRun, arg.OwnerBootID, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const countWorkflowRunTreeChildren = `-- name: CountWorkflowRunTreeChildren :one
 SELECT count(*)::int AS children FROM workflow_runs WHERE root_run_id = $1
 `
@@ -61,6 +88,24 @@ func (q *Queries) CountWorkflowRunTreeChildren(ctx context.Context, rootRunID pg
 	var children int32
 	err := row.Scan(&children)
 	return children, err
+}
+
+const countWorkflowTreeSessions = `-- name: CountWorkflowTreeSessions :one
+SELECT count(*)::int AS sessions
+FROM workflow_run_steps s JOIN workflow_runs r ON r.id = s.run_id
+WHERE s.status = 'running' AND s.step_kind = 'prompt'
+  AND r.status IN ('pending', 'running', 'waiting')
+  AND (r.id = $1 OR r.root_run_id = $1)
+`
+
+// IMM-3463: the prompt sessions the run tree runs now: running prompt
+// executions of the top run and of every run under it that is still open. The
+// tree semaphore, counted from the rows so every replica sees the same number.
+func (q *Queries) CountWorkflowTreeSessions(ctx context.Context, rootRunID pgtype.UUID) (int32, error) {
+	row := q.db.QueryRow(ctx, countWorkflowTreeSessions, rootRunID)
+	var sessions int32
+	err := row.Scan(&sessions)
+	return sessions, err
 }
 
 const createProfiledSession = `-- name: CreateProfiledSession :one
@@ -712,6 +757,62 @@ func (q *Queries) ListOpenWorkflowRuns(ctx context.Context) ([]WorkflowRun, erro
 	return items, nil
 }
 
+const listOrphanedWorkflowRuns = `-- name: ListOrphanedWorkflowRuns :many
+SELECT id, project_id, workflow_id, workflow_name, status, inputs, snapshot, error, started_by, cancelled_by, created_at, updated_at, finished_at, parent_run_id, parent_step_execution_id, root_run_id, depth, item_index, output, item, permission_mode, archived_at, archived_by, owner_boot_id FROM workflow_runs
+WHERE status IN ('pending', 'running', 'waiting')
+  AND (owner_boot_id IS NULL
+       OR NOT EXISTS (SELECT 1 FROM api_replicas r
+                      WHERE r.boot_id = workflow_runs.owner_boot_id AND r.heartbeat_at > now() - interval '30 seconds'))
+ORDER BY created_at, id
+`
+
+// The open runs no live replica works: never claimed, or claimed by a replica
+// that is dead (IMM-3463). Begin and the recovery sweep start these, oldest first.
+func (q *Queries) ListOrphanedWorkflowRuns(ctx context.Context) ([]WorkflowRun, error) {
+	rows, err := q.db.Query(ctx, listOrphanedWorkflowRuns)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []WorkflowRun
+	for rows.Next() {
+		var i WorkflowRun
+		if err := rows.Scan(
+			&i.ID,
+			&i.ProjectID,
+			&i.WorkflowID,
+			&i.WorkflowName,
+			&i.Status,
+			&i.Inputs,
+			&i.Snapshot,
+			&i.Error,
+			&i.StartedBy,
+			&i.CancelledBy,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.FinishedAt,
+			&i.ParentRunID,
+			&i.ParentStepExecutionID,
+			&i.RootRunID,
+			&i.Depth,
+			&i.ItemIndex,
+			&i.Output,
+			&i.Item,
+			&i.PermissionMode,
+			&i.ArchivedAt,
+			&i.ArchivedBy,
+			&i.OwnerBootID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listWorkflowRunStepsForEngine = `-- name: ListWorkflowRunStepsForEngine :many
 SELECT id, run_id, seq, step_id, step_name, status, answer_id, answer, output, session_id, error, created_at, started_at, finished_at, branch, step_kind, request, answered_by, answered_at, scope FROM workflow_run_steps WHERE run_id = $1 ORDER BY seq
 `
@@ -788,6 +889,17 @@ func (q *Queries) ListWorkflowRunTreeToCancel(ctx context.Context, runID pgtype.
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockWorkflowTree = `-- name: LockWorkflowTree :exec
+SELECT pg_advisory_xact_lock(hashtextextended('workflow-tree:' || $1::uuid::text, 0))
+`
+
+// IMM-3463: serializes the session slot check of one run tree across replicas.
+// Held to the end of the transaction that takes it.
+func (q *Queries) LockWorkflowTree(ctx context.Context, rootRunID pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, lockWorkflowTree, rootRunID)
+	return err
 }
 
 const markWorkflowRunRunning = `-- name: MarkWorkflowRunRunning :execrows

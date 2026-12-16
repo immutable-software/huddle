@@ -199,7 +199,7 @@ func TestMatchSessionPath(t *testing.T) {
 	} {
 		f := NewForwarder(nil, nil, nil, nil)
 		r := httptest.NewRequest(http.MethodPost, path, nil)
-		if id, ok := f.match(r); !ok || id != want {
+		if id, _, ok := f.match(r); !ok || id != want {
 			t.Errorf("%s: %q %v", path, id, ok)
 		}
 	}
@@ -252,6 +252,11 @@ func TestForwardEveryConvertedRoute(t *testing.T) {
 		t.Fatalf("ForwardRoutes has %d entries, expected every converted route under both prefixes", len(ForwardRoutes))
 	}
 	for _, rt := range ForwardRoutes {
+		if rt.Run {
+			// Resolved from the run row's owner, not a session's: covered over
+			// Postgres by TestWorkflowForwardRunOverPostgres.
+			continue
+		}
 		before := aHits.Load()
 		req, _ := http.NewRequest(rt.Method, b.URL+fwdPathFor(rt.Path), strings.NewReader("{}"))
 		req.Header.Set("Cookie", "huddle_session=abc")

@@ -58,37 +58,46 @@ const PeerHeader = "X-Huddle-Peer"
 // stop, cancel turn, compact, agent dismiss, permission, always allow and
 // question answers, permission mode, goal, the queued message actions, model
 // and image changes, restart, delete, and the single session read.
-var ForwardRoutes = forwardBoth(
-	ForwardRoute{http.MethodPost, ConversationMessagesPath},
-	ForwardRoute{http.MethodGet, ConversationPath},
-	ForwardRoute{http.MethodDelete, ConversationPath},
-	ForwardRoute{http.MethodPost, ConversationStopPath},
-	ForwardRoute{http.MethodPost, ConversationResumePath},
-	ForwardRoute{http.MethodPost, ConversationRestartPath},
-	ForwardRoute{http.MethodPost, ConversationCancelTurnPath},
-	ForwardRoute{http.MethodPost, ConversationCompactPath},
-	ForwardRoute{http.MethodPost, ConversationAgentDismissPath},
-	ForwardRoute{http.MethodPost, ConversationPermissionPath},
-	ForwardRoute{http.MethodPost, ConversationAlwaysAllowPath},
-	ForwardRoute{http.MethodPost, ConversationQuestionPath},
-	ForwardRoute{http.MethodPut, ConversationPermissionModePath},
-	ForwardRoute{http.MethodPut, ConversationGoalPath},
-	ForwardRoute{http.MethodDelete, ConversationGoalPath},
-	ForwardRoute{http.MethodPost, ConversationGoalProposalApprovePath},
-	ForwardRoute{http.MethodPost, ConversationGoalProposalRejectPath},
-	ForwardRoute{http.MethodPost, ConversationMessageProcessNextPath},
-	ForwardRoute{http.MethodPost, ConversationMessageSendNowPath},
-	ForwardRoute{http.MethodPost, ConversationMessageCancelPath},
-	ForwardRoute{http.MethodPost, ConversationMessageRedirectPath},
-	ForwardRoute{http.MethodPut, ConversationModelPath},
-	ForwardRoute{http.MethodPut, ConversationImagePath},
-)
+var ForwardRoutes = append(forwardBoth(
+	ForwardRoute{Method: http.MethodPost, Path: ConversationMessagesPath},
+	ForwardRoute{Method: http.MethodGet, Path: ConversationPath},
+	ForwardRoute{Method: http.MethodDelete, Path: ConversationPath},
+	ForwardRoute{Method: http.MethodPost, Path: ConversationStopPath},
+	ForwardRoute{Method: http.MethodPost, Path: ConversationResumePath},
+	ForwardRoute{Method: http.MethodPost, Path: ConversationRestartPath},
+	ForwardRoute{Method: http.MethodPost, Path: ConversationCancelTurnPath},
+	ForwardRoute{Method: http.MethodPost, Path: ConversationCompactPath},
+	ForwardRoute{Method: http.MethodPost, Path: ConversationAgentDismissPath},
+	ForwardRoute{Method: http.MethodPost, Path: ConversationPermissionPath},
+	ForwardRoute{Method: http.MethodPost, Path: ConversationAlwaysAllowPath},
+	ForwardRoute{Method: http.MethodPost, Path: ConversationQuestionPath},
+	ForwardRoute{Method: http.MethodPut, Path: ConversationPermissionModePath},
+	ForwardRoute{Method: http.MethodPut, Path: ConversationGoalPath},
+	ForwardRoute{Method: http.MethodDelete, Path: ConversationGoalPath},
+	ForwardRoute{Method: http.MethodPost, Path: ConversationGoalProposalApprovePath},
+	ForwardRoute{Method: http.MethodPost, Path: ConversationGoalProposalRejectPath},
+	ForwardRoute{Method: http.MethodPost, Path: ConversationMessageProcessNextPath},
+	ForwardRoute{Method: http.MethodPost, Path: ConversationMessageSendNowPath},
+	ForwardRoute{Method: http.MethodPost, Path: ConversationMessageCancelPath},
+	ForwardRoute{Method: http.MethodPost, Path: ConversationMessageRedirectPath},
+	ForwardRoute{Method: http.MethodPut, Path: ConversationModelPath},
+	ForwardRoute{Method: http.MethodPut, Path: ConversationImagePath},
+), workflowRunForwardRoutes...)
+
+// workflowRunForwardRoutes act on a workflow run, which lives in the engine of
+// the replica holding its lease (workflow_runs.owner_boot_id, IMM-3463): a
+// cancel and a gate answer go there, so the walk is woken and stopped where it
+// runs.
+var workflowRunForwardRoutes = []ForwardRoute{
+	{Method: http.MethodPost, Path: ProjectWorkflowRunCancelPath, Run: true},
+	{Method: http.MethodPost, Path: ProjectWorkflowGateAnswerPath, Run: true},
+}
 
 // forwardBoth lists each route under /conversations and under /sessions.
 func forwardBoth(rs ...ForwardRoute) []ForwardRoute {
 	out := make([]ForwardRoute, 0, 2*len(rs))
 	for _, r := range rs {
-		out = append(out, r, ForwardRoute{r.Method, SessionsPathOf(r.Path)})
+		out = append(out, r, ForwardRoute{Method: r.Method, Path: SessionsPathOf(r.Path)})
 	}
 	return out
 }
@@ -98,6 +107,15 @@ type ForwardRoute struct {
 	Method string
 	// Path is a route template such as ConversationMessagesPath.
 	Path string
+	// Run: the {runID} segment names a workflow run, whose owner is the run
+	// row's, not a session's.
+	Run bool
+}
+
+// workflowRunOwnerReader is the part of the store the forwarder reads for a
+// workflow run.
+type workflowRunOwnerReader interface {
+	GetWorkflowRunForEngine(ctx context.Context, id pgtype.UUID) (sqlc.WorkflowRun, error)
 }
 
 // ownerSessionReader is the part of the store the forwarder reads.
@@ -117,6 +135,7 @@ type Forwarder struct {
 	self   string
 	local  func(sessionID string) bool
 	routes []ForwardRoute
+	runs   workflowRunOwnerReader
 	proxy  *httputil.ReverseProxy
 	log    *zap.Logger
 }
@@ -129,6 +148,7 @@ func NewForwarder(q ownerSessionReader, dir replicaDirectory, local func(session
 		log = zap.NewNop()
 	}
 	f := &Forwarder{q: q, dir: dir, self: BootID(), local: local, routes: ForwardRoutes, log: log}
+	f.runs, _ = q.(workflowRunOwnerReader)
 	f.proxy = &httputil.ReverseProxy{
 		// The target is set per request in Forward, from the registry.
 		Rewrite: func(pr *httputil.ProxyRequest) {
@@ -193,8 +213,8 @@ func (f *Forwarder) Middleware() func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			r = f.restorePeer(r)
-			if id, ok := f.match(r); ok && hasCredentials(r) {
-				if f.Forward(w, r, id) {
+			if id, run, ok := f.match(r); ok && hasCredentials(r) {
+				if run && f.ForwardRun(w, r, id) || !run && f.Forward(w, r, id) {
 					return
 				}
 			}
@@ -257,6 +277,44 @@ func (f *Forwarder) Forward(w http.ResponseWriter, r *http.Request, sessionID st
 	if !row.OwnerBootID.Valid || owner == "" || owner == f.self || (f.local != nil && f.local(sessionID)) {
 		return false
 	}
+	return f.forwardTo(w, r, owner)
+}
+
+// ForwardRun is Forward for a workflow run: the owner is the replica holding
+// the run's lease (IMM-3463). A run that is final, unowned or owned here is
+// left to the handler; a run whose owner is dead is too, because the handler
+// writes the cancel or the answer to the rows and the recovery sweep of the
+// next replica to claim the run reads them.
+func (f *Forwarder) ForwardRun(w http.ResponseWriter, r *http.Request, runID string) bool {
+	id, err := parseUUID(runID)
+	if err != nil || f.runs == nil {
+		return false
+	}
+	row, err := f.runs.GetWorkflowRunForEngine(r.Context(), id)
+	if err != nil || !isOpenRun(row.Status) {
+		return false
+	}
+	owner := row.OwnerBootID.String
+	if !row.OwnerBootID.Valid || owner == "" || owner == f.self {
+		return false
+	}
+	if live, err := f.dir.Live(r.Context()); err != nil || !replicaLive(live, owner) {
+		return false
+	}
+	return f.forwardTo(w, r, owner)
+}
+
+func replicaLive(live []Replica, boot string) bool {
+	for _, rep := range live {
+		if rep.BootID == boot {
+			return true
+		}
+	}
+	return false
+}
+
+// forwardTo proxies r to the live replica owner, or answers 409.
+func (f *Forwarder) forwardTo(w http.ResponseWriter, r *http.Request, owner string) bool {
 	if r.Header.Get(HopHeader) != "" {
 		// Already forwarded once, and the run is not here either: the
 		// owner changed in between. Never a second hop.
@@ -305,16 +363,16 @@ func hasCredentials(r *http.Request) bool {
 
 // match reports whether r is one of the forwarded routes and, if so, which
 // session it names.
-func (f *Forwarder) match(r *http.Request) (string, bool) {
+func (f *Forwarder) match(r *http.Request) (id string, run, ok bool) {
 	for _, rt := range f.routes {
 		if rt.Method != r.Method {
 			continue
 		}
 		if id, ok := matchSessionPath(rt.Path, r.URL.Path); ok {
-			return id, true
+			return id, rt.Run, true
 		}
 	}
-	return "", false
+	return "", false, false
 }
 
 // matchSessionPath matches path against a route template segment by segment.
@@ -329,7 +387,7 @@ func matchSessionPath(tmpl, path string) (string, bool) {
 	var id string
 	for i, seg := range t {
 		switch {
-		case seg == "{conversationID}" || seg == "{sessionID}":
+		case seg == "{conversationID}" || seg == "{sessionID}" || seg == "{runID}":
 			if p[i] == "" {
 				return "", false
 			}
