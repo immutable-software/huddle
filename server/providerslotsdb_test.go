@@ -21,7 +21,20 @@ type slotRunner struct {
 	s *providerSlots
 }
 
+// newSlotRunner is a replica that is alive: its boot id has a heartbeat in
+// api_replicas, as a running API process has. Without it the other runner's
+// sweep (every 200ms here) finds the owner dead and deletes its holds, which
+// frees slots that are in use and grants past the limit (IMM-3461).
 func newSlotRunner(t *testing.T, pool *pgxpool.Pool, boot string) *slotRunner {
+	t.Helper()
+	if err := sqlc.New(pool).UpsertReplica(context.Background(), sqlc.UpsertReplicaParams{BootID: boot, PodName: boot, PodIp: "10.0.0.1"}); err != nil {
+		t.Fatal(err)
+	}
+	return newUnregisteredSlotRunner(t, pool, boot)
+}
+
+// newUnregisteredSlotRunner is a replica that is not alive (never registered).
+func newUnregisteredSlotRunner(t *testing.T, pool *pgxpool.Pool, boot string) *slotRunner {
 	t.Helper()
 	alive := func(ctx context.Context, b string) (bool, error) { return sqlc.New(pool).ReplicaAlive(ctx, b) }
 	s := newProviderSlots()
@@ -130,7 +143,7 @@ func TestProviderSlotsDBDeadOwnersHoldIsSwept(t *testing.T) {
 	if err := q.UpsertReplica(ctx, sqlc.UpsertReplicaParams{BootID: "boot-live", PodName: "live", PodIp: "10.0.0.1"}); err != nil {
 		t.Fatal(err)
 	}
-	dead := newSlotRunner(t, pool, "boot-dead")
+	dead := newUnregisteredSlotRunner(t, pool, "boot-dead")
 	live := newSlotRunner(t, pool, "boot-live")
 	held := dead.s.join("p", 1, true, time.Time{})
 	if !slotReady(held) {
@@ -146,5 +159,52 @@ func TestProviderSlotsDBDeadOwnersHoldIsSwept(t *testing.T) {
 	if running, _ := live.s.counts("p"); running != 1 {
 		t.Errorf("running = %d, want 1 (the waiter's, the dead hold swept)", running)
 	}
+	waiter.release()
+}
+
+// A sweep that runs between the joins of a live replica must not touch its
+// holds: the cap stays exact however the sweeps interleave (IMM-3461). The
+// sweeps are run by hand here, in between every join, instead of by timing.
+func TestProviderSlotsDBSweepKeepsLiveHoldsAndCap(t *testing.T) {
+	t.Parallel()
+	pool := testDBPool(t)
+	a, b := newSlotRunner(t, pool, "boot-a"), newSlotRunner(t, pool, "boot-b")
+	ctx := context.Background()
+	var slots []*providerSlot
+	for i := 0; i < 8; i++ {
+		r := a
+		if i%2 == 1 {
+			r = b
+		}
+		slots = append(slots, r.s.join("p", 3, true, time.Time{}))
+		a.s.db.sweepOnce(ctx, a.s)
+		b.s.db.sweepOnce(ctx, b.s)
+	}
+	if running, waiting := a.s.counts("p"); running != 3 || waiting != 5 {
+		t.Errorf("counts = %d running %d waiting, want 3 and 5", running, waiting)
+	}
+	for _, p := range slots {
+		p.release()
+	}
+}
+
+// The other side of the same interleaving: a replica that is not alive has
+// its granted holds swept, which is what made the cap test flaky when its
+// runners were never registered.
+func TestProviderSlotsDBSweepOfUnregisteredOwnerFreesItsSlots(t *testing.T) {
+	t.Parallel()
+	pool := testDBPool(t)
+	a := newSlotRunner(t, pool, "boot-a")
+	ghost := newUnregisteredSlotRunner(t, pool, "boot-ghost")
+	held := ghost.s.join("p", 1, true, time.Time{})
+	if !slotReady(held) {
+		t.Fatal("the first slot was not granted")
+	}
+	waiter := a.s.join("p", 1, true, time.Time{})
+	if slotReady(waiter) {
+		t.Fatal("the waiter was granted over the limit")
+	}
+	a.s.db.sweepOnce(context.Background(), a.s)
+	waitSlot(t, waiter, "the waiter after the unregistered owner's hold was swept")
 	waiter.release()
 }
