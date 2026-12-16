@@ -18,6 +18,7 @@
 	import type { SessionSelection } from '$lib/sessionSelection.svelte';
 	import type { DashboardSession } from '$lib/sessions';
 	import type { RunnableProject } from '$lib/components/RunWorkflowDialog.svelte';
+	import NotificationsBell from '$lib/components/NotificationsBell.svelte';
 	import NewMenu from '$lib/components/NewMenu.svelte';
 	import BulkActions from '$lib/components/BulkActions.svelte';
 	import type { SessionLabels } from '$lib/sessionLabels.svelte';
@@ -299,7 +300,7 @@
 		<a class="icon" href={settingsHref} aria-label="Settings" title="Settings">
 			<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">{@html MENU_ICONS.Settings}</svg>
 		</a>
-		{#if me}<AvatarPopout {me} placement="below" />{/if}
+		{#if me}<NotificationsBell /><AvatarPopout {me} placement="below" />{/if}
 		</div>
 	</div>
 

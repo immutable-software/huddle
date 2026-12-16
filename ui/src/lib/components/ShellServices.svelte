@@ -5,6 +5,8 @@
 	import { getMe, listOrganizations, type Me } from '$lib/api';
 	import { acquireSessions, releaseSessions, sessionsDrops } from '$lib/sessionsStore.svelte';
 	import type { SessionsController } from '$lib/sessionsController.svelte';
+	import { acquireNotifications, releaseNotifications, notificationsDrops, notifications, resetNotifications } from '$lib/notificationsStore.svelte';
+	import type { NotificationsController } from '$lib/notificationsController.svelte';
 	import { invitationsIn } from '$lib/invitations';
 	import { userDirectory } from '$lib/userDirectory.svelte';
 	import { goToPages } from '$lib/goToPages';
@@ -101,6 +103,56 @@
 	});
 	onDestroy(() => {
 		if (sessions) releaseSessions();
+	});
+
+	// ---- The notifications (IMM-3442): the bell's count and panel state, across all organizations ----
+	let notes = $state<NotificationsController | null>(null);
+	let seenNoteDrops = notificationsDrops.count;
+	let noteDropped = $state(false);
+	$effect(() => {
+		if (notificationsDrops.count !== seenNoteDrops) {
+			seenNoteDrops = notificationsDrops.count;
+			untrack(() => {
+				notes = null;
+				noteDropped = true;
+			});
+		}
+	});
+	$effect(() => {
+		const want = !!me && !noteDropped;
+		untrack(() => {
+			if (want && !notes) {
+				notes = acquireNotifications();
+				notes.start();
+			} else if (!want && notes) {
+				releaseNotifications();
+				notes = null;
+				resetNotifications();
+			}
+		});
+	});
+	onDestroy(() => {
+		if (notes) releaseNotifications();
+		resetNotifications();
+	});
+	// The count follows the controller; a rise after the first read pulses the bell once.
+	let lastUnread = 0;
+	$effect(() => {
+		if (!notes) return;
+		const n = notes.unread;
+		const loaded = notes.loaded;
+		untrack(() => {
+			notifications.unread = n;
+			if (loaded && n > lastUnread) notifications.pulse++;
+			lastUnread = n;
+		});
+	});
+	$effect(() => {
+		const open = notifications.panelOpen;
+		untrack(() => {
+			if (open) notes?.open();
+			else notes?.close();
+		});
 	});
 
 	// The Sessions entry's badge counts the open invitations of the selected organization.

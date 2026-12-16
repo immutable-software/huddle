@@ -31,6 +31,7 @@
 	import type { SessionController } from '$lib/components/sessions/sessionController.svelte';
 	import SessionView from '$lib/components/SessionView.svelte';
 	import { acquireSessions, newSessionAsk, releaseSessions, runnableProjects } from '$lib/sessionsStore.svelte';
+	import { notifications } from '$lib/notificationsStore.svelte';
 	import { tabActivity, tabTitle } from '$lib/tabTitle';
 	import { invitationsIn } from '$lib/invitations';
 	import { isMultiOrg, projectEditHref, projectWorkflowsHref, type ProjectPage } from '$lib/routing';
@@ -388,7 +389,7 @@
 	const chipIssue = $derived(((chipSession ?? {}) as { linked_issue?: PipIssue }).linked_issue ?? null);
 
 	// The tab title says whether the open session is working or waiting (IMM-2577), from its row in the list.
-	const title = $derived(tabTitle(tabActivity(selectedID ? sessions.rowOf(selectedID) : null), undefined, invitationsIn(sessions.invitations, orgSelection.selectedID).length));
+	const title = $derived(tabTitle(tabActivity(selectedID ? sessions.rowOf(selectedID) : null), undefined, invitationsIn(sessions.invitations, orgSelection.selectedID).length, notifications.unread));
 
 	// A hidden tab reads just this session, slowly, so its title keeps up (IMM-2577).
 	$effect(() => {

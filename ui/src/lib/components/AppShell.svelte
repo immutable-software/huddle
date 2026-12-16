@@ -12,6 +12,7 @@
 	import ShellFooter from './ShellFooter.svelte';
 	import ShellRail from './ShellRail.svelte';
 	import AccountCorner from './AccountCorner.svelte';
+	import NotificationsBell from './NotificationsBell.svelte';
 
 	/**
 	 * The app shell (IMM-2938): a left pane and a main pane with a draggable divider between them.
@@ -148,6 +149,8 @@
 	}
 </script>
 
+{#snippet bell()}<NotificationsBell />{/snippet}
+
 <svelte:window onresize={() => shell.resize()} />
 
 <ShellServices bind:me />
@@ -200,7 +203,7 @@
 				</button>
 				{#if titleContent}<div class="phone-title" data-testid="phone-title">{@render titleContent()}</div>{:else}<span class="phone-title"></span>{/if}
 				<!-- IMM-3446: the avatar ends the bar on every page, so it is right of the session bar's ... menu and at the top right of settings. -->
-				{#if me}<AccountCorner {me} placement="below" />{/if}
+				{#if me}<AccountCorner {me} placement="below" before={bell} />{/if}
 			</div>
 		{/if}
 		<div class="content">

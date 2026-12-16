@@ -32,4 +32,20 @@ export function dropNotifications(): void {
 	notificationsDrops.count++;
 	current?.destroy();
 	current = null;
+	resetNotifications();
+}
+
+/**
+ * What the bell, the tab title and the panel (IMM-3443) share (IMM-3442). `unread` mirrors the controller's total
+ * across all organizations (owner decision 5); `panelOpen` is the bell's toggle, which the panel reads to show itself
+ * and ShellServices relays to the controller's open() and close(); `pulse` counts new-unread arrivals so the bell
+ * animates once per arrival.
+ */
+export const notifications = $state({ unread: 0, panelOpen: false, pulse: 0 });
+
+/** Back to nothing (sign out, tests). */
+export function resetNotifications(): void {
+	notifications.unread = 0;
+	notifications.panelOpen = false;
+	notifications.pulse = 0;
 }
