@@ -650,6 +650,16 @@ func (a *SessionAPI) WakeListings() {
 	a.runner.listing.notifyAll()
 }
 
+// NotifyListingUsers wakes the listing streams of the given users for a change
+// of structure that concerns only them (IMM-3440: the notification retention
+// sweep deleted their rows). The users are the recipients' subjects.
+func (a *SessionAPI) NotifyListingUsers(users ...string) {
+	if a == nil || a.runner == nil {
+		return
+	}
+	a.runner.listing.notify("", users...)
+}
+
 // Wait blocks until every session has written its final status.
 func (a *SessionAPI) Wait() { a.runner.Wait() }
 

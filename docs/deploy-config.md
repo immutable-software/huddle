@@ -257,6 +257,10 @@ Not every setting is a placeholder: a setting the manifests do not set takes its
 | variable | default | meaning |
 |---|---|---|
 | `HUDDLE_SESSIONS_CHILD_RETENTION` | `1h` | how long an ended (stopped or failed) sub-agent session is kept before the child sweep deletes it with its messages and events (IMM-3115, `docs/sessions.md`); a Go duration, `0` keeps them for good, negative is refused at start. Top-level sessions are never deleted by it. |
+| `HUDDLE_NOTIFICATIONS_CLOSED_RETENTION` | `720h` (30 days) | how long after a notification is dismissed or resolved it is deleted by the hourly retention sweep (IMM-3440, `docs/design/notifications.md` section 5); a Go duration, `0` switches this rule off. |
+| `HUDDLE_NOTIFICATIONS_READ_RETENTION` | `2160h` (90 days) | how long after an unresolved notification is read it is deleted (IMM-3440); a Go duration, `0` switches this rule off. |
+| `HUDDLE_NOTIFICATIONS_CREATED_RETENTION` | `4320h` (180 days) | how long after it was created a notification is deleted whatever its state (IMM-3440); a Go duration, `0` switches this rule off. |
+| `HUDDLE_NOTIFICATIONS_ROW_CAP` | `200` | most notifications one person keeps; over it the read ones go first, oldest first (IMM-3440); `0` keeps any number. |
 
 ## Chart publishing (IMM-3121)
 

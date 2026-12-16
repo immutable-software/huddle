@@ -30,6 +30,7 @@ func fullHandler(t *testing.T) http.Handler {
 		organizations: server.NewOrganizationAPI(nil, nil, nil, nil),
 		projectTokens: server.NewProjectTokenAPI(nil, nil),
 		userSettings:  server.NewUserSettingsAPI(nil, nil),
+		notifications: server.NewNotificationsAPI(nil, nil, nil),
 	})
 	if err != nil {
 		t.Fatalf("newRouter: %v", err)
@@ -64,6 +65,11 @@ func TestAPIIsServedUnderTheVersionPrefix(t *testing.T) {
 		{http.MethodPost, "/api/v1/orgs/default/projects", http.StatusUnauthorized},
 		{http.MethodDelete, "/api/v1/orgs/default/bindings", http.StatusUnauthorized},
 		{http.MethodPatch, "/api/v1/me/settings", http.StatusUnauthorized},
+		{http.MethodGet, "/api/v1/me/notifications", http.StatusUnauthorized},
+		{http.MethodGet, "/api/v1/me/notifications/count", http.StatusUnauthorized},
+		{http.MethodPost, "/api/v1/me/notifications/read-all", http.StatusUnauthorized},
+		{http.MethodPost, "/api/v1/me/notifications/00000000-0000-4000-8000-000000000000/read", http.StatusUnauthorized},
+		{http.MethodPost, "/api/v1/me/notifications/00000000-0000-4000-8000-000000000000/dismiss", http.StatusUnauthorized},
 		{http.MethodGet, "/api/v1/openapi.json", http.StatusOK},
 		// Prefixed only once.
 		{http.MethodGet, "/api/v1/api/v1/me", http.StatusNotFound},
@@ -141,6 +147,9 @@ func TestOpenAPISpecPathsCarryThePrefix(t *testing.T) {
 		"/api/v1/projects/{projectID}/tokens/{tokenID}":                                                    true,
 		"/api/v1/projects/{projectID}/tokens/{tokenID}/rotate":                                             true,
 		"/api/v1/me/settings": true, "/api/v1/me/personal-organization": true,
+		// The notifications routes (IMM-3438).
+		"/api/v1/me/notifications": true, "/api/v1/me/notifications/count": true, "/api/v1/me/notifications/read-all": true,
+		"/api/v1/me/notifications/{id}/read": true, "/api/v1/me/notifications/{id}/dismiss": true,
 		// The personal MCP servers (IMM-2746).
 		"/api/v1/me/mcp-servers": true, "/api/v1/me/mcp-servers/{serverID}": true,
 		"/api/v1/me/mcp-servers/{serverID}/connect": true, "/api/v1/me/mcp-servers/{serverID}/disconnect": true,

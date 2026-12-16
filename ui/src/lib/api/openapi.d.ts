@@ -1346,6 +1346,106 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the signed-in user's notifications
+         * @description IMM-3438. Newest first, across all the caller's organizations (no organization parameter); each row names its organization. state=open (default) leaves out dismissed rows, state=all keeps them. limit 1 to 100 (default 50); before is an RFC 3339 cursor on created_at. unread is the caller's total unread, not only this page. Any signed-in person, for their own notifications in all their organizations; every token (project, organization and install) is refused. Only notifications in projects the caller can still read sessions in. No email in any answer.
+         */
+        get: operations["list-my-notifications"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/notifications/count": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Count the signed-in user's unread notifications
+         * @description IMM-3438. Cheap; what the badge reads. unread is the total across all organizations, by_organization its parts. Any signed-in person, for their own notifications in all their organizations; every token (project, organization and install) is refused. Only notifications in projects the caller can still read sessions in. No email in any answer.
+         */
+        get: operations["count-my-notifications"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/notifications/read-all": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark all the signed-in user's notifications read
+         * @description IMM-3438. Marks the caller's open unread notifications read, in all organizations; answers how many changed. Any signed-in person, for their own notifications in all their organizations; every token (project, organization and install) is refused. Only notifications in projects the caller can still read sessions in. No email in any answer.
+         */
+        post: operations["read-all-my-notifications"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/notifications/{id}/dismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Dismiss one notification
+         * @description IMM-3438. 200 with the row; idempotent. Dismissing also reads it. 404 as for read. Any signed-in person, for their own notifications in all their organizations; every token (project, organization and install) is refused. Only notifications in projects the caller can still read sessions in. No email in any answer.
+         */
+        post: operations["dismiss-my-notification"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/notifications/{id}/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark one notification read
+         * @description IMM-3438. 200 with the row; idempotent (an already read row keeps its read_at). 404 for an id that is not the caller's or that the caller can no longer read. Any signed-in person, for their own notifications in all their organizations; every token (project, organization and install) is refused. Only notifications in projects the caller can still read sessions in. No email in any answer.
+         */
+        post: operations["read-my-notification"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/personal-organization": {
         parameters: {
             query?: never;
@@ -8593,6 +8693,15 @@ export interface components {
             /** @description The project's labels, by name (ignoring case). */
             labels: components["schemas"]["Label"][];
         };
+        ListNotificationsOutputBody: {
+            /** @description The caller's notifications across all their organizations, newest first. */
+            notifications: components["schemas"]["Notification"][];
+            /**
+             * Format: int64
+             * @description The caller's unread notifications in all organizations, not only this page.
+             */
+            unread: number;
+        };
         ListOrganizationTokensOutputBody: {
             /** @description Newest first, revoked and expired ones included. Never a secret. Only the organization's own tokens: its projects' tokens are listed under each project. */
             tokens: components["schemas"]["OrganizationToken"][];
@@ -8805,6 +8914,61 @@ export interface components {
              * @enum {string}
              */
             source: "detected" | "error" | "static" | "none";
+        };
+        Notification: {
+            actor: components["schemas"]["NotificationActor"];
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            dismissed_at: string | null;
+            /** @description The message that mentioned the person, cut to 500 characters; empty for a row without one. */
+            excerpt: string;
+            /** Format: uuid */
+            id: string;
+            /** @description session_invitation or session_mention; a client treats an unknown kind as plain. */
+            kind: string;
+            organization: components["schemas"]["NotificationRef"];
+            project: components["schemas"]["NotificationRef"];
+            /** Format: date-time */
+            read_at: string | null;
+            /**
+             * @description How the ask ended: acted (joined or dismissed), withdrawn (cancelled or removed), expired (session gone or access lost). Null while open.
+             * @enum {string|null}
+             */
+            resolution: "acted" | "withdrawn" | "expired" | null;
+            /** Format: date-time */
+            resolved_at: string | null;
+            session: components["schemas"]["NotificationSession"];
+        };
+        NotificationActor: {
+            /** @description The person's id; empty for the system. */
+            user_id: string;
+        };
+        NotificationCountOutputBody: {
+            /** @description Each organization with unread notifications. */
+            by_organization: components["schemas"]["NotificationOrgCount"][];
+            /**
+             * Format: int64
+             * @description The total across all the caller's organizations.
+             */
+            unread: number;
+        };
+        NotificationOrgCount: {
+            /** Format: uuid */
+            organization_id: string;
+            /** Format: int64 */
+            unread: number;
+        };
+        NotificationRef: {
+            /** @description Empty when the notification has no project. */
+            id: string;
+            name: string;
+            slug: string;
+        };
+        NotificationSession: {
+            /** @description Empty when the notification has no session. */
+            id: string;
+            title: string;
         };
         OrgGitHubInstallation: {
             /** @description The GitHub account the App is installed on. */
@@ -10131,6 +10295,13 @@ export interface components {
             discuss?: boolean;
             /** @description The labels of the options picked: at most one unless the question is multi_select. Empty with discuss. */
             selected?: string[];
+        };
+        ReadAllOutputBody: {
+            /**
+             * Format: int64
+             * @description How many notifications were marked read.
+             */
+            updated: number;
         };
         RedirectInputBody: {
             /** @description The model to move the conversation to. Alone: the conversation's own provider with that model. */
@@ -14632,6 +14803,164 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProjectMCPServerOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-my-notifications": {
+        parameters: {
+            query?: {
+                /** @description open (default) leaves out dismissed rows; all keeps them. */
+                state?: "open" | "all";
+                /** @description Rows to return, 1 to 100. */
+                limit?: number;
+                /** @description Cursor: rows created before this RFC 3339 time, newest first. Pass the created_at of the last row of the previous page. */
+                before?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListNotificationsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "count-my-notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationCountOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "read-all-my-notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReadAllOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "dismiss-my-notification": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The notification's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Notification"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "read-my-notification": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The notification's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Notification"];
                 };
             };
             /** @description Error */

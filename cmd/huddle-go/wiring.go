@@ -262,6 +262,7 @@ func specDeps(cd app.Deps) deps {
 		resourceCeiling:          server.NewResourceCeilingAPI(nil, nil),
 		providerAllowlist:        server.NewProviderAllowlistAPI(nil, nil),
 		userSettings:             server.NewUserSettingsAPI(nil, nil),
+		notifications:            server.NewNotificationsAPI(nil, nil, nil),
 		projectFiles:             server.NewProjectFilesAPI(nil, nil),
 		users:                    server.NewUserAPI(nil, nil, nil, nil),
 		adminUsers:               server.NewAdminUserAPI(nil, nil, nil, nil),
@@ -608,6 +609,12 @@ func (w *wiring) buildStores(d *deps, cd app.Deps, cfg settings.Config, box *sec
 		}
 	}
 	d.integrationEvents = server.NewIntegrationEventsAPI(integrationKinds, q, nil, log)
+	// The notification retention rules (IMM-3440) wake the listing streams of
+	// the people whose rows they delete.
+	d.notificationRetention = server.NewNotificationRetention(q, d.sessionAPI.NotifyListingUsers, server.NotificationRetentionConfig{
+		Closed: cfg.NotificationClosedRetention, Read: cfg.NotificationReadRetention, Created: cfg.NotificationCreatedRetention,
+		RowCap: cfg.NotificationRowCap,
+	}, log)
 	// Every launch and resume mounts what the kinds that implement
 	// SessionMounter say the project has (IMM-3030); with no host, as the
 	// volumes kind reads only its own stored config.
@@ -809,6 +816,7 @@ func (w *wiring) buildStores(d *deps, cd app.Deps, cfg settings.Config, box *sec
 	// registry (IMM-2956).
 	d.claudeLogin = server.NewClaudeLoginAPI(server.ClaudeSubscriptionLogins{A: d.subscriptions}, cfg.LabClaudeImage, log)
 	d.userSettings = server.NewUserSettingsAPI(pool, log)
+	d.notifications = server.NewNotificationsAPI(q, d.sessionAPI, log)
 	d.users = server.NewUserAPI(q, authz, authz, log)
 	// The set is read once before the server listens, so a blocked user is
 	// refused from the first request; runBackground keeps it fresh.
