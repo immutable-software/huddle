@@ -204,7 +204,7 @@ steps:
       kubernetes:
         resources:
           requests:
-            cpu: "150m"
+            cpu: "100m"
             memory: 1Gi
           limits:
             cpu: "3"
@@ -228,7 +228,7 @@ steps:
       kubernetes:
         resources:
           requests:
-            cpu: "150m"
+            cpu: "100m"
             memory: 1Gi
           limits:
             cpu: "3"
@@ -252,7 +252,7 @@ steps:
       kubernetes:
         resources:
           requests:
-            cpu: "150m"
+            cpu: "100m"
             memory: 1Gi
           limits:
             cpu: "3"
@@ -276,7 +276,7 @@ steps:
       kubernetes:
         resources:
           requests:
-            cpu: "150m"
+            cpu: "100m"
             memory: 1Gi
           limits:
             cpu: "3"
