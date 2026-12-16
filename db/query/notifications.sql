@@ -67,3 +67,65 @@ WHERE user_id = sqlc.arg(user_id) AND session_id = sqlc.arg(session_id) AND kind
 -- as expired.
 UPDATE notifications SET resolved_at = now(), resolution = 'expired'
 WHERE user_id = sqlc.arg(user_id) AND session_id = sqlc.arg(session_id) AND resolved_at IS NULL;
+
+-- Retention (IMM-3440, docs/design/notifications.md section 5). The hourly
+-- sweep runs each rule in batches: every statement deletes at most row_limit
+-- rows and returns the user of each one, so the sweep wakes the owners. A rule
+-- whose retention is 0 is not run. Each statement is one DELETE by id, so
+-- several replicas may run the sweep at once: a row another one deleted first
+-- simply is not matched.
+
+-- name: DeleteClosedNotifications :many
+-- Rule 1: dismissed or resolved more than closed_retention_seconds ago.
+DELETE FROM notifications
+WHERE id IN (
+    SELECT id FROM notifications
+    WHERE dismissed_at < now() - make_interval(secs => sqlc.arg(retention_seconds)::float8)
+       OR resolved_at < now() - make_interval(secs => sqlc.arg(retention_seconds)::float8)
+    ORDER BY created_at, id
+    LIMIT sqlc.arg(row_limit)
+)
+RETURNING user_id;
+
+-- name: DeleteUnresolvedReadNotifications :many
+-- Rule 2: unresolved (a dismissed row counts when it was not resolved) and
+-- read more than read_retention_seconds ago.
+DELETE FROM notifications
+WHERE id IN (
+    SELECT id FROM notifications
+    WHERE resolved_at IS NULL
+      AND read_at < now() - make_interval(secs => sqlc.arg(retention_seconds)::float8)
+    ORDER BY read_at, id
+    LIMIT sqlc.arg(row_limit)
+)
+RETURNING user_id;
+
+-- name: DeleteAgedNotifications :many
+-- Rule 3: created more than created_retention_seconds ago, whatever else.
+DELETE FROM notifications
+WHERE id IN (
+    SELECT id FROM notifications
+    WHERE created_at < now() - make_interval(secs => sqlc.arg(retention_seconds)::float8)
+    ORDER BY created_at, id
+    LIMIT sqlc.arg(row_limit)
+)
+RETURNING user_id;
+
+-- name: DeleteOverCapNotifications :many
+-- Rule 4: at most row_cap rows per person. Of a person's rows over the cap,
+-- the first to go are the read ones, oldest first; unread rows go only once
+-- no read row is left. Each batch re-counts, so the rows kept are always the
+-- row_cap rows the rule ranks last.
+DELETE FROM notifications
+WHERE id IN (
+    SELECT ranked.id
+    FROM (
+        SELECT id,
+               count(*) OVER (PARTITION BY user_id) AS total,
+               row_number() OVER (PARTITION BY user_id ORDER BY read_at IS NULL, created_at, id) AS evict_rank
+        FROM notifications
+    ) ranked
+    WHERE ranked.evict_rank <= ranked.total - sqlc.arg(row_cap)::bigint
+    LIMIT sqlc.arg(row_limit)
+)
+RETURNING user_id;

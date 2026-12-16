@@ -172,6 +172,8 @@ type deps struct {
 	organizationEmail *server.OrganizationEmailAPI
 	// integrationEvents is the shared inbound webhook route (IMM-2997).
 	integrationEvents *server.IntegrationEventsAPI
+	// notificationRetention deletes old notifications hourly (IMM-3440).
+	notificationRetention *server.NotificationRetention
 	// organizationIntegrations is an organization's installed integrations
 	// (IMM-2995).
 	organizationIntegrations *server.OrganizationIntegrationsAPI
@@ -208,6 +210,9 @@ type deps struct {
 	// userSettings is the signed-in user's own settings (Postgres,
 	// IMM-2014). Registered like projects.
 	userSettings *server.UserSettingsAPI
+	// notifications is the signed-in user's own notifications (Postgres,
+	// IMM-3438). Registered like userSettings.
+	notifications *server.NotificationsAPI
 	// projectFiles is the project files read routes (IMM-2426); its broker
 	// may be nil, which makes them answer 503.
 	projectFiles *server.ProjectFilesAPI
@@ -353,6 +358,7 @@ func registerRoutes(router *server.Router, d deps) error {
 		{d.adminUsers != nil, func() error { return registerAdminUsers(router, d.adminUsers) }},
 		{d.directory != nil, func() error { return registerDirectory(router, d.directory) }},
 		{d.userSettings != nil, func() error { return registerUserSettings(router, d.userSettings) }},
+		{d.notifications != nil, func() error { return registerNotifications(router, d.notifications) }},
 		{d.filesWrite != nil, func() error { return registerFilesWrite(router, d.filesWrite) }},
 	} {
 		if !r.on {
@@ -1788,6 +1794,65 @@ func registerUserSettings(router *server.Router, a *server.UserSettingsAPI) erro
 		Tags:        []string{"auth"},
 		Permission:  userSettingsOwn,
 	}, a.Patch)
+}
+
+// registerNotifications registers the notification routes (IMM-3438). All are
+// Authenticated, so the guard refuses every token: a notification is a person's.
+func registerNotifications(router *server.Router, a *server.NotificationsAPI) error {
+	const own = "Any signed-in person, for their own notifications in all their organizations; every token (project, organization and install) is refused. Only notifications in projects the caller can still read sessions in. No email in any answer."
+	if err := server.Register(router, server.Operation{
+		OperationID: "list-my-notifications",
+		Method:      http.MethodGet,
+		Path:        server.MeNotificationsPath,
+		Summary:     "List the signed-in user's notifications",
+		Description: "IMM-3438. Newest first, across all the caller's organizations (no organization parameter); each row names its organization. state=open (default) leaves out dismissed rows, state=all keeps them. limit 1 to 100 (default 50); before is an RFC 3339 cursor on created_at. unread is the caller's total unread, not only this page. " + own,
+		Tags:        []string{"auth"},
+		Permission:  server.Authenticated,
+	}, a.List); err != nil {
+		return err
+	}
+	if err := server.Register(router, server.Operation{
+		OperationID: "count-my-notifications",
+		Method:      http.MethodGet,
+		Path:        server.MeNotificationsCountPath,
+		Summary:     "Count the signed-in user's unread notifications",
+		Description: "IMM-3438. Cheap; what the badge reads. unread is the total across all organizations, by_organization its parts. " + own,
+		Tags:        []string{"auth"},
+		Permission:  server.Authenticated,
+	}, a.Count); err != nil {
+		return err
+	}
+	if err := server.Register(router, server.Operation{
+		OperationID: "read-all-my-notifications",
+		Method:      http.MethodPost,
+		Path:        server.MeNotificationsReadAllPath,
+		Summary:     "Mark all the signed-in user's notifications read",
+		Description: "IMM-3438. Marks the caller's open unread notifications read, in all organizations; answers how many changed. " + own,
+		Tags:        []string{"auth"},
+		Permission:  server.Authenticated,
+	}, a.ReadAll); err != nil {
+		return err
+	}
+	if err := server.Register(router, server.Operation{
+		OperationID: "read-my-notification",
+		Method:      http.MethodPost,
+		Path:        server.MeNotificationReadPath,
+		Summary:     "Mark one notification read",
+		Description: "IMM-3438. 200 with the row; idempotent (an already read row keeps its read_at). 404 for an id that is not the caller's or that the caller can no longer read. " + own,
+		Tags:        []string{"auth"},
+		Permission:  server.Authenticated,
+	}, a.Read); err != nil {
+		return err
+	}
+	return server.Register(router, server.Operation{
+		OperationID: "dismiss-my-notification",
+		Method:      http.MethodPost,
+		Path:        server.MeNotificationDismissPath,
+		Summary:     "Dismiss one notification",
+		Description: "IMM-3438. 200 with the row; idempotent. Dismissing also reads it. 404 as for read. " + own,
+		Tags:        []string{"auth"},
+		Permission:  server.Authenticated,
+	}, a.Dismiss)
 }
 
 // activityCountsRead is the Admin's per-organization Activity counts (IMM-2252).

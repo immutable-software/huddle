@@ -24,6 +24,172 @@ func (q *Queries) CountUnreadNotifications(ctx context.Context, userID string) (
 	return count, err
 }
 
+const deleteAgedNotifications = `-- name: DeleteAgedNotifications :many
+DELETE FROM notifications
+WHERE id IN (
+    SELECT id FROM notifications
+    WHERE created_at < now() - make_interval(secs => $1::float8)
+    ORDER BY created_at, id
+    LIMIT $2
+)
+RETURNING user_id
+`
+
+type DeleteAgedNotificationsParams struct {
+	RetentionSeconds float64
+	RowLimit         int32
+}
+
+// Rule 3: created more than created_retention_seconds ago, whatever else.
+func (q *Queries) DeleteAgedNotifications(ctx context.Context, arg DeleteAgedNotificationsParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, deleteAgedNotifications, arg.RetentionSeconds, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var user_id string
+		if err := rows.Scan(&user_id); err != nil {
+			return nil, err
+		}
+		items = append(items, user_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const deleteClosedNotifications = `-- name: DeleteClosedNotifications :many
+
+DELETE FROM notifications
+WHERE id IN (
+    SELECT id FROM notifications
+    WHERE dismissed_at < now() - make_interval(secs => $1::float8)
+       OR resolved_at < now() - make_interval(secs => $1::float8)
+    ORDER BY created_at, id
+    LIMIT $2
+)
+RETURNING user_id
+`
+
+type DeleteClosedNotificationsParams struct {
+	RetentionSeconds float64
+	RowLimit         int32
+}
+
+// Retention (IMM-3440, docs/design/notifications.md section 5). The hourly
+// sweep runs each rule in batches: every statement deletes at most row_limit
+// rows and returns the user of each one, so the sweep wakes the owners. A rule
+// whose retention is 0 is not run. Each statement is one DELETE by id, so
+// several replicas may run the sweep at once: a row another one deleted first
+// simply is not matched.
+// Rule 1: dismissed or resolved more than closed_retention_seconds ago.
+func (q *Queries) DeleteClosedNotifications(ctx context.Context, arg DeleteClosedNotificationsParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, deleteClosedNotifications, arg.RetentionSeconds, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var user_id string
+		if err := rows.Scan(&user_id); err != nil {
+			return nil, err
+		}
+		items = append(items, user_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const deleteOverCapNotifications = `-- name: DeleteOverCapNotifications :many
+DELETE FROM notifications
+WHERE id IN (
+    SELECT ranked.id
+    FROM (
+        SELECT id,
+               count(*) OVER (PARTITION BY user_id) AS total,
+               row_number() OVER (PARTITION BY user_id ORDER BY read_at IS NULL, created_at, id) AS evict_rank
+        FROM notifications
+    ) ranked
+    WHERE ranked.evict_rank <= ranked.total - $1::bigint
+    LIMIT $2
+)
+RETURNING user_id
+`
+
+type DeleteOverCapNotificationsParams struct {
+	RowCap   int64
+	RowLimit int32
+}
+
+// Rule 4: at most row_cap rows per person. Of a person's rows over the cap,
+// the first to go are the read ones, oldest first; unread rows go only once
+// no read row is left. Each batch re-counts, so the rows kept are always the
+// row_cap rows the rule ranks last.
+func (q *Queries) DeleteOverCapNotifications(ctx context.Context, arg DeleteOverCapNotificationsParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, deleteOverCapNotifications, arg.RowCap, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var user_id string
+		if err := rows.Scan(&user_id); err != nil {
+			return nil, err
+		}
+		items = append(items, user_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const deleteUnresolvedReadNotifications = `-- name: DeleteUnresolvedReadNotifications :many
+DELETE FROM notifications
+WHERE id IN (
+    SELECT id FROM notifications
+    WHERE resolved_at IS NULL
+      AND read_at < now() - make_interval(secs => $1::float8)
+    ORDER BY read_at, id
+    LIMIT $2
+)
+RETURNING user_id
+`
+
+type DeleteUnresolvedReadNotificationsParams struct {
+	RetentionSeconds float64
+	RowLimit         int32
+}
+
+// Rule 2: unresolved (a dismissed row counts when it was not resolved) and
+// read more than read_retention_seconds ago.
+func (q *Queries) DeleteUnresolvedReadNotifications(ctx context.Context, arg DeleteUnresolvedReadNotificationsParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, deleteUnresolvedReadNotifications, arg.RetentionSeconds, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var user_id string
+		if err := rows.Scan(&user_id); err != nil {
+			return nil, err
+		}
+		items = append(items, user_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const dismissNotification = `-- name: DismissNotification :one
 UPDATE notifications SET dismissed_at = COALESCE(dismissed_at, now()), read_at = COALESCE(read_at, now())
 WHERE id = $1 AND user_id = $2

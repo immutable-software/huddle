@@ -237,6 +237,9 @@ type Querier interface {
 	// number a bulk delete's confirmation names (IMM-2449), with the same
 	// filter as ListProjectSessionIDsByStatus.
 	CountProjectSessionsByStatus(ctx context.Context, arg CountProjectSessionsByStatusParams) (int64, error)
+	// The badge: unread rows (not read, dismissed or resolved) of each
+	// organization the person has readable rows in. The total is the sum.
+	CountReadableUnreadNotifications(ctx context.Context, arg CountReadableUnreadNotificationsParams) ([]CountReadableUnreadNotificationsRow, error)
 	// How many sessions each of ids dispatched, direct children only (IMM-2899):
 	// the sub-agents a parent's summary.sub_agents adds to the ones its own
 	// harness started. A parent with none has no row.
@@ -309,6 +312,8 @@ type Querier interface {
 	// A lease that ran out on a row already at its attempt cap: the worker that
 	// held it died on the last try, so the row is given up rather than retried.
 	DeadLetterExpiredIntegrationOutbox(ctx context.Context, arg DeadLetterExpiredIntegrationOutboxParams) (int64, error)
+	// Rule 3: created more than created_retention_seconds ago, whatever else.
+	DeleteAgedNotifications(ctx context.Context, arg DeleteAgedNotificationsParams) ([]string, error)
 	// SavePolicy replaces the whole policy inside one transaction.
 	DeleteAllCasbinRules(ctx context.Context) error
 	// Exact match: rules are NULL-padded, and IS NOT DISTINCT FROM treats NULL =
@@ -322,6 +327,14 @@ type Querier interface {
 	// (without them pgx fails with SQLSTATE 42P08).
 	DeleteCasbinRulesFiltered(ctx context.Context, arg DeleteCasbinRulesFilteredParams) error
 	DeleteClaudeSubscription(ctx context.Context, arg DeleteClaudeSubscriptionParams) (int64, error)
+	// Retention (IMM-3440, docs/design/notifications.md section 5). The hourly
+	// sweep runs each rule in batches: every statement deletes at most row_limit
+	// rows and returns the user of each one, so the sweep wakes the owners. A rule
+	// whose retention is 0 is not run. Each statement is one DELETE by id, so
+	// several replicas may run the sweep at once: a row another one deleted first
+	// simply is not matched.
+	// Rule 1: dismissed or resolved more than closed_retention_seconds ago.
+	DeleteClosedNotifications(ctx context.Context, arg DeleteClosedNotificationsParams) ([]string, error)
 	// Drops states that expired before the cutoff, used or not.
 	DeleteExpiredIntegrationInstallStates(ctx context.Context, cutoff pgtype.Timestamptz) (int64, error)
 	DeleteExpiredIntegrationManifestStates(ctx context.Context, cutoff pgtype.Timestamptz) (int64, error)
@@ -393,6 +406,11 @@ type Querier interface {
 	DeleteOrganizationGitHubInstallations(ctx context.Context, organizationID pgtype.UUID) error
 	DeleteOrganizationInstructions(ctx context.Context, organizationID pgtype.UUID) (int64, error)
 	DeleteOrganizationIntegration(ctx context.Context, arg DeleteOrganizationIntegrationParams) (int64, error)
+	// Rule 4: at most row_cap rows per person. Of a person's rows over the cap,
+	// the first to go are the read ones, oldest first; unread rows go only once
+	// no read row is left. Each batch re-counts, so the rows kept are always the
+	// row_cap rows the rule ranks last.
+	DeleteOverCapNotifications(ctx context.Context, arg DeleteOverCapNotificationsParams) ([]string, error)
 	// Its OAuth row goes with it (the foreign key cascades).
 	DeletePersonalMCPServer(ctx context.Context, arg DeletePersonalMCPServerParams) (int64, error)
 	// Its overrides go with it. No rows: no such profile in the realm.
@@ -475,6 +493,9 @@ type Querier interface {
 	// and the server's start for every session, so an unnamed attachment
 	// goes at the first of those after it is an hour old.
 	DeleteSpentSessionAttachments(ctx context.Context, sessionID pgtype.UUID) (int64, error)
+	// Rule 2: unresolved (a dismissed row counts when it was not resolved) and
+	// read more than read_retention_seconds ago.
+	DeleteUnresolvedReadNotifications(ctx context.Context, arg DeleteUnresolvedReadNotificationsParams) ([]string, error)
 	// Keyed by the owner as well as the id: another person's id deletes nothing.
 	DeleteUserIntegrationConnection(ctx context.Context, arg DeleteUserIntegrationConnectionParams) (int64, error)
 	DeleteWorkflow(ctx context.Context, arg DeleteWorkflowParams) (int64, error)
@@ -740,6 +761,9 @@ type Querier interface {
 	// concurrent PATCH of a provider's allowed_models cannot slip in between the
 	// narrowing check and the commit.
 	GetProvidersForShare(ctx context.Context, arg GetProvidersForShareParams) ([]Provider, error)
+	// One of the person's readable notifications. No rows: not theirs, or in a
+	// project they no longer read.
+	GetReadableNotification(ctx context.Context, arg GetReadableNotificationParams) (GetReadableNotificationRow, error)
 	GetSession(ctx context.Context, id pgtype.UUID) (Session, error)
 	// The session a create with this key made, while the key is kept.
 	GetSessionByIdempotencyKey(ctx context.Context, arg GetSessionByIdempotencyKeyParams) (Session, error)
@@ -1447,6 +1471,17 @@ type Querier interface {
 	// redirect and the can_redirect flag check for a caller who may change only
 	// its own requests, without reading the whole history.
 	ListQueuedMessageSenders(ctx context.Context, sessionID pgtype.UUID) ([]string, error)
+	// Notifications routes (IMM-3438, docs/notifications.md). The same rows as
+	// notifications.sql, limited to what the person still reads: a row of a
+	// project they can no longer read sessions in is hidden, not deleted, and
+	// returns if access returns. The readable set is the one ListActivity and
+	// ListSessionInvitations use (all_projects, or the organization or project
+	// ids). A row without a project (organization-level) follows its organization.
+	// The person's readable notifications across all their organizations, newest
+	// first. include_dismissed false leaves out dismissed rows. before_created_at
+	// is NULL for the first page, else rows created strictly before it. Names are
+	// joined here, never stored.
+	ListReadableNotifications(ctx context.Context, arg ListReadableNotificationsParams) ([]ListReadableNotificationsRow, error)
 	// The request queue (IMM-2024): the messages still queued (the agent has not
 	// taken them in; their session is live or will resume) and the ones in
 	// progress (taken in, turn not completed, in a running session), with
@@ -1804,6 +1839,9 @@ type Querier interface {
 	// Idempotent: an already read row keeps its read_at. No rows: not the caller's.
 	MarkNotificationRead(ctx context.Context, arg MarkNotificationReadParams) (Notification, error)
 	MarkProjectMCPOAuthConnected(ctx context.Context, arg MarkProjectMCPOAuthConnectedParams) (int64, error)
+	// Mark all read: the caller's open unread readable rows; returns how many
+	// changed. A hidden row is not touched.
+	MarkReadableNotificationsRead(ctx context.Context, arg MarkReadableNotificationsReadParams) (int64, error)
 	// A server that restarts mid-session cannot finish its sessions;
 	// on the next start every session still running is marked interrupted,
 	// or failed when it is single-reply (IMM-2222), since nothing can resume
