@@ -97,6 +97,8 @@ export type ProjectAccess = {
 	canRunWorkflows: (projectID: string, organizationID?: string) => boolean;
 	/** List and read the project's workflow runs (WorkflowRuns: Read, IMM-3036). */
 	canReadWorkflowRuns: (projectID: string, organizationID?: string) => boolean;
+	/** Open a shell in the project's sessions (SessionShell: Open, IMM-3408): a Shell User, a Project Manager and above. */
+	canOpenShell: (projectID: string, organizationID?: string) => boolean;
 	/** Read the project's default permission mode and always-allow rules (PermissionRules: Read, IMM-3236). */
 	canReadPermissionRules: (projectID: string, organizationID?: string) => boolean;
 	/** Add always-allow rules (PermissionRules: Create), the right a run started in Auto or Auto-accept edits needs (IMM-3236). */
@@ -157,6 +159,10 @@ export function projectAccess(me: Me | null): ProjectAccess {
 		canReadWorkflowRuns: (projectID, organizationID) => {
 			const readers = domainsWith(me, PROJECT_WORKFLOW_RUNS_READ_ROLES);
 			return readers.has(projectID) || (organizationID !== undefined && readers.has(organizationDomain(organizationID)));
+		},
+		canOpenShell: (projectID, organizationID) => {
+			const openers = domainsWith(me, PROJECT_SHELL_OPEN_ROLES);
+			return openers.has(projectID) || (organizationID !== undefined && openers.has(organizationDomain(organizationID)));
 		},
 		canReadPermissionRules: (projectID, organizationID) => {
 			const readers = domainsWith(me, PROJECT_PERMISSION_RULES_READ_ROLES);
@@ -3322,6 +3328,9 @@ export const PROJECT_FILES_READ_ROLES = [
 	'Organization Admin',
 	'Organization Owner'
 ] as const;
+
+/** Every user role with SessionShell: Open (IMM-3402, IMM-3408): Shell User and what inherits it. A test pins it to the role table. */
+export const PROJECT_SHELL_OPEN_ROLES = ['Shell User', 'Project Manager', 'Organization Manager', 'Organization Admin', 'Organization Owner'] as const;
 
 /** Every user role with Workflows: Run (IMM-3036): the Contributor and what inherits it. A test pins it to the role table. */
 export const PROJECT_WORKFLOW_RUN_ROLES = ['Contributor', 'Project Manager', 'Organization Manager', 'Organization Admin', 'Organization Owner'] as const;
