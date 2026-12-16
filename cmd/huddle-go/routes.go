@@ -42,6 +42,7 @@ type deps struct {
 	// listener is the one LISTEN connection of the process (IMM-3449): the policy sync and the listing broker share it,
 	// and runBackground runs it. publishListings sends the listing wake-ups. Nil without a database.
 	listener        *db.Listener
+	runSlots        func(ctx context.Context) // provider slot wake, poll and sweep (IMM-3461)
 	publishListings func(ctx context.Context)
 	// backfill is the one-shot personal-organization backfill (IMM-2740),
 	// started by runBackground once the server is serving. Nil without a

@@ -18,9 +18,10 @@ import (
 // session APIs (ProviderAPI owns it). Waiters are granted in the order
 // they asked, so callers take turns on a busy provider.
 //
-// The slots are per API process. The API runs as one replica
-// (charts/huddle/templates/api.yaml), so that is per provider; during a rollout an old
-// and a new API may briefly each run turns.
+// Without a database (tests, a process that never calls useDatabase) the
+// slots are per API process, in memory. With one (IMM-3461,
+// providerslotsdb.go) every claim is a row of provider_slot_holds and the
+// limit is exact across API replicas; this file's line is then unused.
 
 // providerSlots is every provider's line of turns, keyed by provider id.
 type providerSlots struct {
@@ -35,6 +36,7 @@ type providerSlots struct {
 	limitTTL time.Duration
 
 	mu     sync.Mutex
+	db     *slotDB // non-nil: the lines are in Postgres
 	lines  map[string]*slotLine
 	limits map[string]cachedLimit
 }
@@ -80,6 +82,11 @@ type providerSlot struct {
 	// session's first waiting message was accepted), after every waiter
 	// that already holds a pod; see join.
 	launchAt time.Time
+
+	// id and row are the slot's hold in the database mode; row is false for
+	// a slot granted without one because the database failed.
+	id  pgtype.UUID
+	row bool
 }
 
 func newProviderSlots() *providerSlots { return &providerSlots{lines: map[string]*slotLine{}} }
@@ -142,6 +149,13 @@ func (s *providerSlots) acquireLaunch(ctx context.Context, provider pgtype.UUID,
 	return s.join(slotKey(provider), limit, fresh, at)
 }
 
+// database is the attached slotDB, nil in memory mode.
+func (s *providerSlots) database() *slotDB {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.db
+}
+
 // slotKey names a provider in providerSlots.
 func slotKey(provider pgtype.UUID) string {
 	if !provider.Valid {
@@ -162,6 +176,9 @@ func limitValue(l *int32) int {
 // authoritative limit (one just read) replaces the line's; another only
 // sets a new line's.
 func (s *providerSlots) join(key string, limit int, authoritative bool, launchAt time.Time) *providerSlot {
+	if d := s.database(); d != nil {
+		return d.join(s, key, limit, authoritative, launchAt)
+	}
 	p := &providerSlot{s: s, key: key, ready: make(chan struct{}), launchAt: launchAt}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -202,6 +219,18 @@ func (l *slotLine) insertLocked(p *providerSlot) {
 // provider API calls it), so raising it grants waiters without waiting for
 // the next acquire.
 func (s *providerSlots) setLimit(provider pgtype.UUID, limit *int32) {
+	if d := s.database(); d != nil {
+		s.mu.Lock()
+		if s.limitTTL > 0 {
+			if s.limits == nil {
+				s.limits = map[string]cachedLimit{}
+			}
+			s.limits[slotKey(provider)] = cachedLimit{limit: limit, at: time.Now()}
+		}
+		s.mu.Unlock()
+		d.setLimit(s, slotKey(provider), limitValue(limit))
+		return
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.limitTTL > 0 {
@@ -262,6 +291,9 @@ func (l *slotLine) firstTicketLocked() int {
 // reader that needs many (the activity panel's requests read) and would otherwise scan a line of
 // thousands once per message.
 func (s *providerSlots) positions() map[*providerSlot]int {
+	if d := s.database(); d != nil {
+		return d.places(s, nil)
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	out := map[*providerSlot]int{}
@@ -280,6 +312,17 @@ func (p *providerSlot) release() {
 		return
 	}
 	s := p.s
+	if d := s.database(); d != nil {
+		s.mu.Lock()
+		if p.released {
+			s.mu.Unlock()
+			return
+		}
+		p.released = true
+		s.mu.Unlock()
+		d.release(s, p)
+		return
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if p.released {
@@ -316,6 +359,18 @@ func (p *providerSlot) promote() bool {
 		return false
 	}
 	s := p.s
+	if d := s.database(); d != nil {
+		s.mu.Lock()
+		waiting := !p.granted && !p.released
+		s.mu.Unlock()
+		if !waiting || !d.promote(p) {
+			return false
+		}
+		s.mu.Lock()
+		p.launchAt = time.Time{}
+		s.mu.Unlock()
+		return true
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	line := s.lines[p.key]
@@ -337,6 +392,9 @@ func (p *providerSlot) promote() bool {
 
 // counts is key's turns holding a slot and waiting for one.
 func (s *providerSlots) counts(key string) (running, waiting int) {
+	if d := s.database(); d != nil {
+		return d.counts(key)
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if line := s.lines[key]; line != nil {
@@ -353,6 +411,12 @@ func (p *providerSlot) lineIndex() int {
 		return -1
 	}
 	s := p.s
+	if d := s.database(); d != nil {
+		if i, ok := d.places(s, p)[p]; ok {
+			return i
+		}
+		return -1
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if line := s.lines[p.key]; line != nil {

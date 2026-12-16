@@ -623,6 +623,21 @@ type ProviderModelCapability struct {
 	DetectedAt pgtype.Timestamptz
 }
 
+type ProviderSlotHold struct {
+	ID          pgtype.UUID
+	ProviderKey string
+	BootID      string
+	RequestedAt pgtype.Timestamptz
+	LaunchAt    pgtype.Timestamptz
+	GrantedAt   pgtype.Timestamptz
+}
+
+type ProviderSlotLine struct {
+	ProviderKey string
+	LimitN      int32
+	Skips       int32
+}
+
 type Session struct {
 	ID               pgtype.UUID
 	ProjectID        pgtype.UUID
