@@ -81,6 +81,16 @@ func (r *sessionRun) mcpOwnerNow() string {
 // project is the project whose own server it was; the zero UUID means a server
 // of an organization, the install or a person, which may reach any project.
 func (a *SessionAPI) MCPChanged(ctx context.Context, project pgtype.UUID) {
+	a.mcpChangedLocal(ctx, project)
+	if project.Valid {
+		a.notifyRunPush(ctx, "mcp", runPushScopeProject, project, false)
+	} else {
+		a.notifyRunPush(ctx, "mcp", runPushScopeAll, pgtype.UUID{}, false)
+	}
+}
+
+// mcpChangedLocal is MCPChanged for this process's runs only.
+func (a *SessionAPI) mcpChangedLocal(ctx context.Context, project pgtype.UUID) {
 	if a.runner == nil {
 		return
 	}

@@ -39,7 +39,7 @@ func (specOnlyAuthorizer) HasRoleBinding(string) (bool, error) { return false, e
 // be nil, and a route whose dependency is missing is not registered. They
 // are built from core's app.Deps by wiring.build.
 type deps struct {
-	// listener is the one LISTEN connection of the process (IMM-3449): the policy sync and the listing broker share it,
+	// listener is the one LISTEN connection of the process (IMM-3449): the policy sync, the listing broker and the run pushes (IMM-3453) share it,
 	// and runBackground runs it. publishListings sends the listing wake-ups. Nil without a database.
 	listener        *db.Listener
 	runSlots        func(ctx context.Context) // provider slot wake, poll and sweep (IMM-3461)
