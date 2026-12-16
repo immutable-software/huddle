@@ -61,6 +61,7 @@ func volumeClassVars(t *testing.T, env string, objs map[string]map[string]any) (
 }
 
 func TestAdmittedStorageClassesDefaultIsLonghornAndNfsEverywhere(t *testing.T) {
+	t.Parallel()
 	for _, env := range []string{"dev", "prod"} {
 		out, err := platformHelmWith(t, env)
 		if err != nil {
@@ -74,6 +75,7 @@ func TestAdmittedStorageClassesDefaultIsLonghornAndNfsEverywhere(t *testing.T) {
 }
 
 func TestAdmittedStorageClassesFeedBothPoliciesAndTheConfigMap(t *testing.T) {
+	t.Parallel()
 	out, err := platformHelmWith(t, "dev", "admittedStorageClasses={longhorn,nfs,fast}")
 	if err != nil {
 		t.Fatalf("helm: %v\n%s", err, out)
@@ -85,6 +87,7 @@ func TestAdmittedStorageClassesFeedBothPoliciesAndTheConfigMap(t *testing.T) {
 }
 
 func TestAdmittedStorageClassesRefuseABadNameAndAnEmptyList(t *testing.T) {
+	t.Parallel()
 	for _, set := range []string{"admittedStorageClasses={a'b}", "admittedStorageClasses={Bad}", "admittedStorageClasses={}"} {
 		if out, err := platformHelmWith(t, "dev", set); err == nil {
 			t.Errorf("--set %s rendered; want a refusal:\n%.300s", set, out)
@@ -96,6 +99,7 @@ func TestAdmittedStorageClassesRefuseABadNameAndAnEmptyList(t *testing.T) {
 // UPDATE, so a live claim in a class outside the cap (the old `fast` sessions
 // claims) keeps working: it is reused, never re-admitted.
 func TestClaimPoliciesAreCreateAndDeleteOnly(t *testing.T) {
+	t.Parallel()
 	for _, env := range []string{"dev", "prod"} {
 		out, err := platformHelmWith(t, env)
 		if err != nil {
@@ -132,6 +136,7 @@ func TestClaimPoliciesAreCreateAndDeleteOnly(t *testing.T) {
 // comma separated list, never as a wrong list; a non-list, non-string value or
 // a bad name in a string fails the render.
 func TestAdmittedStorageClassesAcceptAStringAndRefuseAWrongType(t *testing.T) {
+	t.Parallel()
 	out, err := platformHelmWith(t, "dev", "admittedStorageClasses=longhorn")
 	if err != nil {
 		t.Fatalf("helm: %v\n%s", err, out)

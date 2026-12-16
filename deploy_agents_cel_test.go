@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/google/cel-go/cel"
@@ -413,14 +414,29 @@ func celClaims(t *testing.T) []corev1.PersistentVolumeClaim {
 	return l.Items
 }
 
+// policiesMu and policiesCache hold the compiled dev policies: compiling is
+// the cost of every guard check, the programs are read-only once built and
+// cel-go programs are safe for concurrent Eval. A test must not modify the
+// returned map or its policies.
+var (
+	policiesMu    sync.Mutex
+	policiesCache map[string]*compiled
+)
+
 func policies(t *testing.T) map[string]*compiled {
 	t.Helper()
+	policiesMu.Lock()
+	defer policiesMu.Unlock()
+	if policiesCache != nil {
+		return policiesCache
+	}
 	ps := loadPolicies(t, "dev/agents-policy.yaml")
 	for _, n := range []string{"huddle-go-api-harness-pods", "huddle-go-api-agents-claims", "huddle-go-api-harness-netpols", "huddle-go-agents-files-guard"} {
 		if ps[n] == nil {
 			t.Fatalf("policy %s missing", n)
 		}
 	}
+	policiesCache = ps
 	return ps
 }
 
@@ -450,6 +466,7 @@ func mustRefuse(t *testing.T, what string, v verdict) {
 }
 
 func TestAgentsPolicyAdmitsTheDriversObjects(t *testing.T) {
+	t.Parallel()
 	ps := policies(t)
 	pods := ps["huddle-go-api-harness-pods"]
 	mustAllow(t, "driver pod", pods.eval(t, "CREATE", celAPIUser, celPod(t), nil))
@@ -502,6 +519,7 @@ func TestAgentsPolicyAdmitsTheDriversObjects(t *testing.T) {
 }
 
 func TestAgentsPolicyMatchesOnlyTheAPI(t *testing.T) {
+	t.Parallel()
 	ps := policies(t)
 	bad := celPod(t)
 	bad.Spec.HostNetwork = true
@@ -514,6 +532,7 @@ func TestAgentsPolicyMatchesOnlyTheAPI(t *testing.T) {
 }
 
 func TestAgentsPolicyRefusesPodMutants(t *testing.T) {
+	t.Parallel()
 	pods := policies(t)["huddle-go-api-harness-pods"]
 	c0 := func(p *corev1.Pod) *corev1.Container { return &p.Spec.Containers[0] }
 	sc := func(p *corev1.Pod) *corev1.SecurityContext { return c0(p).SecurityContext }
@@ -690,6 +709,7 @@ func secretEnvFrom(name string) corev1.EnvFromSource {
 // admits a pod with project secrets in its env (they are in that one
 // Secret, not in the pod) as it admits one without.
 func TestAgentsPolicyAdmitsOnlyItsOwnSecret(t *testing.T) {
+	t.Parallel()
 	pods := policies(t)["huddle-go-api-harness-pods"]
 	spec := celSpec()
 	spec.Env["TV_URL"] = "http://tv.media.svc:8989"
@@ -712,6 +732,7 @@ func TestAgentsPolicyAdmitsOnlyItsOwnSecret(t *testing.T) {
 }
 
 func TestAgentsPolicyRefusesClaimMutants(t *testing.T) {
+	t.Parallel()
 	claims := policies(t)["huddle-go-api-agents-claims"]
 	base := celClaims(t)[0]
 	for name, mut := range map[string]func(*corev1.PersistentVolumeClaim){
@@ -748,6 +769,7 @@ func TestAgentsPolicyRefusesClaimMutants(t *testing.T) {
 }
 
 func TestAgentsPolicyRefusesNetworkPolicyMutants(t *testing.T) {
+	t.Parallel()
 	nps := policies(t)["huddle-go-api-harness-netpols"]
 	tcp, udp := corev1.ProtocolTCP, corev1.ProtocolUDP
 	port := func(p corev1.Protocol, n int) networkingv1.NetworkPolicyPort {
@@ -967,6 +989,7 @@ func TestAgentsPolicyRefusesNetworkPolicyMutants(t *testing.T) {
 // the headroom set out in the manifest header, and the claim count is capped.
 // Dev and prod must match.
 func TestAgentsQuotaCapsStorage(t *testing.T) {
+	t.Parallel()
 	got := map[string]map[string]string{}
 	for _, dir := range []string{"dev", "prod"} {
 		data, err := chartManifest(dir + "/agents-namespace.yaml")
@@ -1036,6 +1059,7 @@ const quotaPodMemoryRequest = "3Gi"
 // default memory is the driver's limit, and its max is the most an image may
 // be given (runtime.MaxMemoryLimit, IMM-2619).
 func TestAgentsQuotaFitsTheDriver(t *testing.T) {
+	t.Parallel()
 	for _, dir := range []string{"dev", "prod"} {
 		t.Run(dir, func(t *testing.T) { agentsQuotaFitsTheDriver(t, dir) })
 	}
@@ -1184,6 +1208,7 @@ func guardRefuses(t *testing.T, what string, p *corev1.Pod) {
 }
 
 func TestFilesGuardAdmitsTheBrokerPod(t *testing.T) {
+	t.Parallel()
 	for _, dir := range []string{"dev", "prod"} {
 		p := brokerPod(t, dir)
 		guardAllows(t, dir+" broker pod, server-defaulted", p)
@@ -1208,6 +1233,7 @@ func TestFilesGuardAdmitsTheBrokerPod(t *testing.T) {
 // Secret. If one of these starts failing, the policy got stricter and this
 // list shrinks; if a pod outside it starts passing, the guard got weaker.
 func TestFilesGuardAllowsOnlyBenignPatches(t *testing.T) {
+	t.Parallel()
 	small := resource.MustParse("100m")
 	for name, mut := range map[string]func(*corev1.Pod){
 		"another digest": func(p *corev1.Pod) {
@@ -1230,6 +1256,7 @@ func TestFilesGuardAllowsOnlyBenignPatches(t *testing.T) {
 		"annotation":   func(p *corev1.Pod) { p.Annotations = map[string]string{"a": "b"} },
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			p := brokerPod(t, "dev")
 			mut(p)
 			guardAllows(t, name, p)
@@ -1255,6 +1282,7 @@ func emptyDirVolume(name string) corev1.Volume {
 // looks at it) and refused. The pods are a harness-shaped pod (valid for the
 // API's policy, the shape most likely to be copied) with its volumes swapped.
 func TestFilesGuardChecksEveryPodThatReachesStorage(t *testing.T) {
+	t.Parallel()
 	vol := func(name string, src corev1.VolumeSource) corev1.Volume {
 		return corev1.Volume{Name: name, VolumeSource: src}
 	}
@@ -1278,6 +1306,7 @@ func TestFilesGuardChecksEveryPodThatReachesStorage(t *testing.T) {
 	}
 	for name, src := range storage {
 		t.Run("only "+name, func(t *testing.T) {
+			t.Parallel()
 			// A harness pod whose only volume is this one.
 			p := defaulted(celPod(t))
 			p.Spec.Volumes = []corev1.Volume{vol("v", src)}
@@ -1294,6 +1323,7 @@ func TestFilesGuardChecksEveryPodThatReachesStorage(t *testing.T) {
 			continue // the same claim twice; asserted allowed below
 		}
 		t.Run("added to the broker's pod: "+name, func(t *testing.T) {
+			t.Parallel()
 			b := brokerPod(t, "dev")
 			b.Spec.Volumes = append(b.Spec.Volumes, vol("extra", src))
 			guardRefuses(t, "broker plus "+name, b)
@@ -1340,6 +1370,7 @@ func TestFilesGuardChecksEveryPodThatReachesStorage(t *testing.T) {
 // TestFilesGuardRefusesBrokerMutants gives every term of the guard its own
 // mutant of the real broker pod.
 func TestFilesGuardRefusesBrokerMutants(t *testing.T) {
+	t.Parallel()
 	c0 := func(p *corev1.Pod) *corev1.Container { return &p.Spec.Containers[0] }
 	sc := func(p *corev1.Pod) *corev1.SecurityContext { return c0(p).SecurityContext }
 	img := func(s string) func(*corev1.Pod) { return func(p *corev1.Pod) { c0(p).Image = s } }
@@ -1503,6 +1534,7 @@ func TestFilesGuardRefusesBrokerMutants(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			p := brokerPod(t, "dev")
 			mut(p)
 			guardRefuses(t, name, p)
@@ -1522,6 +1554,7 @@ func setEnvFrom(p *corev1.Pod, name string, src *corev1.EnvVarSource) {
 // The other three policies still refuse the API's ServiceAccount a pod that
 // looks like the broker or mounts its claim: the API can not make one.
 func TestAPICannotMakeABrokerPod(t *testing.T) {
+	t.Parallel()
 	pods := policies(t)["huddle-go-api-harness-pods"]
 	mustRefuse(t, "API creating the broker pod", pods.eval(t, "CREATE", celAPIUser, brokerPod(t, "dev"), nil))
 	h := defaulted(celPod(t))
@@ -1582,6 +1615,7 @@ func netpolVariable(t *testing.T, e deployEnv, name string) string {
 // egress.CorePrefixes, so the API and admission refuse the same core, and
 // checks the samples above against the API's own predicates.
 func TestNetpolCoreIsTheAPIs(t *testing.T) {
+	t.Parallel()
 	forEachEnv(t, func(t *testing.T, e deployEnv) {
 		if got := netpolVariable(t, e, "coreNamespaces"); got != coreLiteral() {
 			t.Errorf("%s coreNamespaces = %q, want egress.Core as %q", e.dir, got, coreLiteral())
@@ -1647,6 +1681,7 @@ func clusterRule() networkingv1.NetworkPolicyEgressRule {
 // admits the shape the API builds, for any namespace outside the floor and
 // any non-empty selector, in both environments.
 func TestNetpolAdmitsServiceRules(t *testing.T) {
+	t.Parallel()
 	forEachEnv(t, func(t *testing.T, e deployEnv) {
 		nps := loadPolicies(t, e.dir+"/agents-policy.yaml")[e.policy+"harness-netpols"]
 		for name, rules := range map[string][]networkingv1.NetworkPolicyEgressRule{
@@ -1685,6 +1720,7 @@ func TestNetpolAdmitsServiceRules(t *testing.T) {
 // mutant by a false validation, not an evaluation error, in both
 // environments; each floor namespace is refused whatever the selector.
 func TestNetpolRefusesServiceRuleMutants(t *testing.T) {
+	t.Parallel()
 	tcp, udp := corev1.ProtocolTCP, corev1.ProtocolUDP
 	mut := func(f func(r *networkingv1.NetworkPolicyEgressRule)) networkingv1.NetworkPolicyEgressRule {
 		r := tv()
@@ -1774,6 +1810,7 @@ const celPerCallLimit = 1000000
 // from one rule to the driver's limit, and each of its Service rules is the
 // shape serviceRule pins above.
 func TestNetpolAdmitsTheDriversServiceEgress(t *testing.T) {
+	t.Parallel()
 	media := func(name string, port int32) runtime.ServiceEndpoint {
 		return runtime.ServiceEndpoint{Namespace: "media", Selector: map[string]string{"app.kubernetes.io/name": name}, Port: port}
 	}
@@ -1864,6 +1901,7 @@ func podsVariable(t *testing.T, e deployEnv, name string) string {
 // (IMM-2482), so the API, the driver and admission allow one prefix, and
 // checks the prefix is one the API accepts.
 func TestAgentsImagePrefixIsTheAPIs(t *testing.T) {
+	t.Parallel()
 	forEachEnv(t, func(t *testing.T, e deployEnv) {
 		prefix := apiEnv(t, e)["HUDDLE_RUNTIME_KUBERNETES_IMAGE_PREFIX"]
 		if prefix != "registry.example.com:30500/huddle-go-harness-" {
@@ -1888,6 +1926,7 @@ func TestAgentsImagePrefixIsTheAPIs(t *testing.T) {
 // image is also run through runtime.CheckCatalogImage, the API's and the
 // driver's rule, which must agree with admission on every case.
 func TestAgentsPolicyAdmitsCatalogImages(t *testing.T) {
+	t.Parallel()
 	forEachEnv(t, func(t *testing.T, e deployEnv) {
 		pods := loadPolicies(t, e.dir+"/agents-policy.yaml")[e.policy+"harness-pods"]
 		if pods == nil {
@@ -1943,6 +1982,7 @@ func TestAgentsPolicyAdmitsCatalogImages(t *testing.T) {
 // the catalog, the driver and admission accept, so a new type whose name
 // breaks the rule fails here rather than at the Admin's POST.
 func TestAgentImageTypesAreCatalogNames(t *testing.T) {
+	t.Parallel()
 	b, err := os.ReadFile("charts/huddle/values.yaml")
 	if err != nil {
 		t.Fatal(err)
@@ -1970,6 +2010,7 @@ func TestAgentImageTypesAreCatalogNames(t *testing.T) {
 // range the provider branch now refuses stay admitted, so a refusal that is
 // one octet too wide fails here.
 func TestAgentsPolicyAdmitsProviderRangeEdges(t *testing.T) {
+	t.Parallel()
 	nps := policies(t)["huddle-go-api-harness-netpols"]
 	for _, cidr := range []string{
 		"100.63.255.1/32", "100.128.0.1/32", // either side of 100.64.0.0/10
@@ -2000,6 +2041,7 @@ func legacyClusterRule(except ...string) networkingv1.NetworkPolicyEgressRule {
 // whole-namespace rule and the whole-network rule (no peers, no ports) are
 // admitted in both environments, alone and together with the other shapes.
 func TestNetpolAdmitsWholeNamespaceAndClusterRules(t *testing.T) {
+	t.Parallel()
 	forEachEnv(t, func(t *testing.T, e deployEnv) {
 		nps := loadPolicies(t, e.dir+"/agents-policy.yaml")[e.policy+"harness-netpols"]
 		for name, rules := range map[string][]networkingv1.NetworkPolicyEgressRule{
@@ -2027,6 +2069,7 @@ func TestNetpolAdmitsWholeNamespaceAndClusterRules(t *testing.T) {
 // with ports and no peers, an empty peer, an empty namespace selector, the
 // world as an ipBlock and the old NotIn rule are all refused.
 func TestNetpolRefusesWholeNamespaceAndClusterMutants(t *testing.T) {
+	t.Parallel()
 	tcp := corev1.ProtocolTCP
 	port80 := intstr.FromInt32(80)
 	withPorts := func(r networkingv1.NetworkPolicyEgressRule) networkingv1.NetworkPolicyEgressRule {
@@ -2120,6 +2163,7 @@ func TestNetpolRefusesWholeNamespaceAndClusterMutants(t *testing.T) {
 // toggle, and as an UPDATE of a running session's policy), and the driver's
 // output for a core namespace is refused.
 func TestNetpolAdmitsTheDriversWholeNamespaceAndClusterEgress(t *testing.T) {
+	t.Parallel()
 	forEachEnv(t, func(t *testing.T, e deployEnv) {
 		nps := loadPolicies(t, e.dir+"/agents-policy.yaml")[e.policy+"harness-netpols"]
 		d := celDriverFor(t, e)
@@ -2173,6 +2217,7 @@ func TestNetpolAdmitsTheDriversWholeNamespaceAndClusterEgress(t *testing.T) {
 // The per-branch widening refusals run as UPDATEs in
 // TestAgentsPolicyRefusesNetworkPolicyMutants.
 func TestAgentsPolicyNetworkPolicyUpdate(t *testing.T) {
+	t.Parallel()
 	nps := policies(t)["huddle-go-api-harness-netpols"]
 
 	// A valid update (a new provider block added by a live change) is admitted.
@@ -2263,6 +2308,7 @@ func harnessVolume(t *testing.T, p *corev1.Pod) int {
 // the init container is held to the agent container's image and security
 // rules, only harness-cli is allowed, and the harness mount is read-only.
 func TestAgentsPolicyInjectedHarness(t *testing.T) {
+	t.Parallel()
 	pods := policies(t)["huddle-go-api-harness-pods"]
 	mustAllow(t, "stock pod", pods.eval(t, "CREATE", celAPIUser, celPod(t), nil))
 	mustAllow(t, "injected pod", pods.eval(t, "CREATE", celAPIUser, injectedPod(t), nil))

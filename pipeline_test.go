@@ -27,6 +27,7 @@ import (
 const ciPassCommand = `sh "$${CI_WORKSPACE}/scripts/ci-pass.sh"`
 
 func TestWoodpeckerPipeline(t *testing.T) {
+	t.Parallel()
 	data, err := os.ReadFile(".woodpecker.yml")
 	if err != nil {
 		t.Fatalf("read .woodpecker.yml: %v", err)
@@ -115,6 +116,7 @@ func pipelineStepNamed(t *testing.T, name string) pipelineStep {
 // The push clone stays Woodpecker's default: the same
 // trusted image with only `depth: 0`. Exactly one clone runs per event.
 func TestCloneKeepsHistoryForManual(t *testing.T) {
+	t.Parallel()
 	data, err := os.ReadFile(".woodpecker.yml")
 	if err != nil {
 		t.Fatal(err)
@@ -169,6 +171,7 @@ func TestCloneKeepsHistoryForManual(t *testing.T) {
 // The step filter, with the workflow `when:`, keeps every other branch and
 // event from pushing an image.
 func TestBuildAPIStep(t *testing.T) {
+	t.Parallel()
 	data, err := os.ReadFile(".woodpecker.yml")
 	if err != nil {
 		t.Fatalf("read .woodpecker.yml: %v", err)
@@ -214,6 +217,7 @@ func TestBuildAPIStep(t *testing.T) {
 // dist/. Its `when:` admits pushes but not the manual
 // event, which runs deploy-prod alone (IMM-2226).
 func TestHarnessClaudeStep(t *testing.T) {
+	t.Parallel()
 	step := pipelineStepNamed(t, "harness-claude")
 	if w := []map[string]any{{"event": "push"}}; !reflect.DeepEqual(step.When, w) {
 		t.Errorf("harness-claude when = %v, want %v (pushes only, not manual)", step.When, w)
@@ -249,6 +253,7 @@ func TestHarnessClaudeStep(t *testing.T) {
 // is deliberately unset everywhere: module downloads go through the
 // in-cluster Athens proxy.
 func TestSharedCICache(t *testing.T) {
+	t.Parallel()
 	const volume = "ci-cache:/ci-cache"
 	for _, w := range []struct {
 		name   string
@@ -295,6 +300,7 @@ func TestSharedCICache(t *testing.T) {
 // harness-claude, and pushed with the commit's tag from
 // deploy/harness-claude.Dockerfile.
 func TestBuildHarnessClaudeStep(t *testing.T) {
+	t.Parallel()
 	step := pipelineStepNamed(t, "build-harness-claude")
 
 	want := []map[string]any{{"event": "push", "branch": "main"}}
@@ -318,6 +324,7 @@ func TestBuildHarnessClaudeStep(t *testing.T) {
 // only, after build-harness-claude, pushed as huddle-go-harness-cli with the
 // commit's tag from deploy/harness-cli.Dockerfile, its digest recorded.
 func TestBuildHarnessCLIStep(t *testing.T) {
+	t.Parallel()
 	step := pipelineStepNamed(t, "build-harness-cli")
 	want := []map[string]any{{"event": "push", "branch": "main"}}
 	if !reflect.DeepEqual(step.When, want) {
@@ -347,6 +354,7 @@ func TestBuildHarnessCLIStep(t *testing.T) {
 // every base image by digest, the Bun download checksummed, the /harness
 // layout, root ownership, and no draft marker or credential left in it.
 func TestHarnessCLIDockerfile(t *testing.T) {
+	t.Parallel()
 	s := mustRead(t, "deploy/harness-cli.Dockerfile")
 	if strings.Contains(s, "DRAFT") || strings.Contains(s, "TODO") {
 		t.Error("deploy/harness-cli.Dockerfile still carries a DRAFT or TODO marker")
@@ -396,6 +404,7 @@ func TestHarnessCLIDockerfile(t *testing.T) {
 // two pinned base images, the non-root harness user, the session dirs, the
 // dist/main.js entrypoint, and no credential-shaped line anywhere.
 func TestHarnessClaudeDockerfile(t *testing.T) {
+	t.Parallel()
 	data, err := os.ReadFile("deploy/harness-claude.Dockerfile")
 	if err != nil {
 		t.Fatalf("read deploy/harness-claude.Dockerfile: %v", err)
@@ -444,6 +453,7 @@ func TestHarnessClaudeDockerfile(t *testing.T) {
 // huddle-go-files with the commit's tag from deploy/files.Dockerfile, and
 // built to the runtime stage.
 func TestBuildFilesStep(t *testing.T) {
+	t.Parallel()
 	step := pipelineStepNamed(t, "build-files")
 
 	want := []map[string]any{{"event": "push", "branch": "main"}}
@@ -469,6 +479,7 @@ func TestBuildFilesStep(t *testing.T) {
 // port exposed, the numeric non-root user 10001:10001, no shell in the
 // runtime stage, and no credential-shaped line.
 func TestFilesDockerfile(t *testing.T) {
+	t.Parallel()
 	data, err := os.ReadFile("deploy/files.Dockerfile")
 	if err != nil {
 		t.Fatalf("read deploy/files.Dockerfile: %v", err)
@@ -510,6 +521,7 @@ func TestFilesDockerfile(t *testing.T) {
 // huddle-go-egress-proxy with the commit's tag from deploy/egress-proxy.Dockerfile, and
 // built to the runtime stage.
 func TestBuildEgressProxyStep(t *testing.T) {
+	t.Parallel()
 	step := pipelineStepNamed(t, "build-egress-proxy")
 
 	want := []map[string]any{{"event": "push", "branch": "main"}}
@@ -535,6 +547,7 @@ func TestBuildEgressProxyStep(t *testing.T) {
 // port exposed, the numeric non-root user 10001:10001, no shell in the
 // runtime stage, and no credential-shaped line.
 func TestEgressProxyDockerfile(t *testing.T) {
+	t.Parallel()
 	data, err := os.ReadFile("deploy/egress-proxy.Dockerfile")
 	if err != nil {
 		t.Fatalf("read deploy/egress-proxy.Dockerfile: %v", err)
@@ -576,6 +589,7 @@ func TestEgressProxyDockerfile(t *testing.T) {
 // huddle-go-shell with the commit's tag from deploy/shell.Dockerfile, built to
 // the runtime stage, its digest recorded for publish-charts.
 func TestBuildShellStep(t *testing.T) {
+	t.Parallel()
 	step := pipelineStepNamed(t, "build-shell")
 
 	want := []map[string]any{{"event": "push", "branch": "main"}}
@@ -608,6 +622,7 @@ func TestBuildShellStep(t *testing.T) {
 // into /shell, the numeric non-root user 10001:10001, no shell in the runtime
 // stage, and no credential-shaped line.
 func TestShellDockerfile(t *testing.T) {
+	t.Parallel()
 	data, err := os.ReadFile("deploy/shell.Dockerfile")
 	if err != nil {
 		t.Fatalf("read deploy/shell.Dockerfile: %v", err)
@@ -651,6 +666,7 @@ func TestShellDockerfile(t *testing.T) {
 // COPY harnesses/claude/ would otherwise lay the unpruned tree over the
 // build stage's own install.
 func TestDockerignoreHarnessClaude(t *testing.T) {
+	t.Parallel()
 	data, err := os.ReadFile(".dockerignore")
 	if err != nil {
 		t.Fatalf("read .dockerignore: %v", err)
@@ -670,6 +686,7 @@ func TestDockerignoreHarnessClaude(t *testing.T) {
 // caps its workers at the step's CPU limit, since vitest sizes its pool
 // from the node's cores rather than the cgroup limit.
 func TestEveryStepSetsResources(t *testing.T) {
+	t.Parallel()
 	data, err := os.ReadFile(".woodpecker.yml")
 	if err != nil {
 		t.Fatalf("read .woodpecker.yml: %v", err)
@@ -739,6 +756,7 @@ func (p *pipelineStep) UnmarshalYAML(n *yaml.Node) error {
 // build may depend on test, lint or any other check; deploy-dev (see
 // TestDeployDevStep) is the only step that waits for them.
 func TestBuildStepsDoNotWaitForTests(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"build-api", "build-ui", "build-harness-claude", "build-files", "build-egress-proxy", "build-shell"} {
 		s := pipelineStepNamed(t, name)
 		if !s.HasDependsOn || len(s.DependsOn) != 0 {
@@ -757,6 +775,7 @@ func TestBuildStepsDoNotWaitForTests(t *testing.T) {
 // and deploy steps that have one are filtered out, so without this the
 // checks ran in sequence there.
 func TestCheckStepsRunInParallel(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"test-db-1", "test-db-2", "test-server-1", "test-server-2", "test", "test-race", "lint", "ui-test-1", "ui-test-2", "ui-check", "harness-claude"} {
 		s := pipelineStepNamed(t, name)
 		if !s.HasDependsOn || len(s.DependsOn) != 0 {
@@ -770,6 +789,7 @@ func TestCheckStepsRunInParallel(t *testing.T) {
 // and fails on an untracked generated file. It runs on pull requests and
 // pushes, with an explicit `depends_on: []` so it starts with the checks.
 func TestSqlcDriftStep(t *testing.T) {
+	t.Parallel()
 	s := pipelineStepNamed(t, "sqlc-drift")
 	if !s.HasDependsOn || len(s.DependsOn) != 0 {
 		t.Errorf("sqlc-drift depends_on = %v (key present %v), want an explicit []", s.DependsOn, s.HasDependsOn)
@@ -807,6 +827,7 @@ func TestSqlcDriftStep(t *testing.T) {
 // run (the diff checks after it are what fail on drift). A stub `go` that
 // writes a fake sqlc and counts its own calls stands in for the toolchain.
 func TestCISqlcScript(t *testing.T) {
+	t.Parallel()
 	script, err := filepath.Abs("scripts/ci-sqlc.sh")
 	if err != nil {
 		t.Fatal(err)
@@ -906,6 +927,7 @@ func milliCPU(t *testing.T, q string) int {
 // binary into a distroless non-root runtime stage and runs `serve`. The
 // stage is named runtime because build-api passes --opt target=runtime.
 func TestAPIDockerfile(t *testing.T) {
+	t.Parallel()
 	data, err := os.ReadFile("deploy/api.Dockerfile")
 	if err != nil {
 		t.Fatalf("read deploy/api.Dockerfile: %v", err)
@@ -933,6 +955,7 @@ func TestAPIDockerfile(t *testing.T) {
 // build the static site, serve it from an unprivileged nginx with
 // deploy/ui-nginx.conf, in a stage named runtime (build-ui's target).
 func TestUIDockerfile(t *testing.T) {
+	t.Parallel()
 	data, err := os.ReadFile("deploy/ui.Dockerfile")
 	if err != nil {
 		t.Fatalf("read deploy/ui.Dockerfile: %v", err)
@@ -956,6 +979,7 @@ func TestUIDockerfile(t *testing.T) {
 // TestDockerignoreKeepsWorkspaceOut pins that a local go.work never reaches
 // the image build context, as in the template's .dockerignore.
 func TestDockerignoreKeepsWorkspaceOut(t *testing.T) {
+	t.Parallel()
 	data, err := os.ReadFile(".dockerignore")
 	if err != nil {
 		t.Fatalf("read .dockerignore: %v", err)
@@ -976,6 +1000,7 @@ func TestDockerignoreKeepsWorkspaceOut(t *testing.T) {
 // GOCACHE: over the limit the cache is trimmed, under it the cache is kept,
 // and a missing or unmeasurable cache never fails.
 func TestCICacheGuard(t *testing.T) {
+	t.Parallel()
 	const volume = "ci-cache:/ci-cache"
 	const guard = "sh scripts/ci-cache-guard.sh"
 
@@ -1206,6 +1231,7 @@ func TestCICacheGuard(t *testing.T) {
 // -race enforcer run. Splitting one step in three must not lose a package
 // (a dropped test-server would leave 900 tests unrun and every step green).
 func TestGoTestStepsSplitThePackages(t *testing.T) {
+	t.Parallel()
 	pkgCommand := func(step, want string) {
 		t.Helper()
 		if !slices.Contains(pipelineStepNamed(t, step).Commands, want) {
@@ -1278,6 +1304,7 @@ func TestGoTestStepsSplitThePackages(t *testing.T) {
 // once. It runs the real script against a scratch module of seven tests, an
 // example and a subtest, with -v, and compares the names that ran.
 func TestCIGoShardScript(t *testing.T) {
+	t.Parallel()
 	script, err := filepath.Abs("scripts/ci-go-shard.sh")
 	if err != nil {
 		t.Fatal(err)
@@ -1464,6 +1491,7 @@ func shardNames(t *testing.T, pkg, shard, of, list, costs string) []string {
 // not by position in the list. The list below is in an order a count split
 // would put both heavy tests in shard 1 (positions 1 and 3).
 func TestCIGoShardBalancesByCost(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	list := filepath.Join(dir, "list")
 	costs := filepath.Join(dir, "costs")
@@ -1521,6 +1549,7 @@ func TestCIGoShardBalancesByCost(t *testing.T) {
 // balanced (by its own numbers) and exact (each name in one shard). It does
 // not check the numbers are current; a stale file only makes the split worse.
 func TestCIGoShardCosts(t *testing.T) {
+	t.Parallel()
 	data, err := os.ReadFile("scripts/ci-go-shard-costs.txt")
 	if err != nil {
 		t.Fatal(err)
@@ -1603,6 +1632,7 @@ func TestCIGoShardCosts(t *testing.T) {
 // pull_request_metadata), and a step with no when: is rejected because it
 // would inherit the workflow's. The non-comment text is checked by prefix too.
 func TestNoWoodpeckerPullRequestTrigger(t *testing.T) {
+	t.Parallel()
 	data, err := os.ReadFile(".woodpecker.yml")
 	if err != nil {
 		t.Fatalf("read .woodpecker.yml: %v", err)
@@ -1679,6 +1709,7 @@ func TestNoWoodpeckerPullRequestTrigger(t *testing.T) {
 // and deploy-prod renders what the last dev deploy recorded (IMM-3053's
 // contract, frozen since dev deploys through ArgoCD).
 func TestCatalogImagesComeFromTheRegistry(t *testing.T) {
+	t.Parallel()
 	for _, s := range allSteps(t) {
 		switch s.Name {
 		case "build-catalog-images", "cline-scripts", "check-coding-image":
@@ -1718,6 +1749,7 @@ var ciCheckStepGroups = map[string]string{
 // main commit publishes its images and charts. Each check step's group is
 // the one its pull request job uses (prJobGroups).
 func TestCheckStepsSucceedEarly(t *testing.T) {
+	t.Parallel()
 	data, err := os.ReadFile(".woodpecker.yml")
 	if err != nil {
 		t.Fatal(err)
@@ -1780,6 +1812,7 @@ func TestCheckStepsSucceedEarly(t *testing.T) {
 // successful push and the range from its commit touched nothing the group
 // reads, and 1 (the step runs) otherwise. The ui group needs no go list.
 func TestCIUnchangedScript(t *testing.T) {
+	t.Parallel()
 	script, err := filepath.Abs("scripts/ci-unchanged.sh")
 	if err != nil {
 		t.Fatal(err)

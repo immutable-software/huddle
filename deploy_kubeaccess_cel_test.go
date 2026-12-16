@@ -69,6 +69,7 @@ func kubeSA(t *testing.T) *corev1.ServiceAccount {
 }
 
 func TestAgentsPolicyAdmitsTheKubeAccessObjects(t *testing.T) {
+	t.Parallel()
 	forEachEnv(t, func(t *testing.T, e deployEnv) {
 		ps := loadPolicies(t, e.dir+"/agents-policy.yaml")
 		pods, nps, sas := ps[e.policy+"harness-pods"], ps[e.policy+"harness-netpols"], ps[e.policy+"agents-serviceaccounts"]
@@ -86,6 +87,7 @@ func TestAgentsPolicyAdmitsTheKubeAccessObjects(t *testing.T) {
 }
 
 func TestAgentsPolicyRefusesKubeAccessPodMutants(t *testing.T) {
+	t.Parallel()
 	pods := policies(t)["huddle-go-api-harness-pods"]
 	tr := true
 	other := kube.ServiceAccountName(celOther)
@@ -200,6 +202,7 @@ func TestAgentsPolicyRefusesKubeAccessPodMutants(t *testing.T) {
 }
 
 func TestNetpolRefusesAPIServerRuleMutants(t *testing.T) {
+	t.Parallel()
 	nps := policies(t)["huddle-go-api-harness-netpols"]
 	tcp, udp := corev1.ProtocolTCP, corev1.ProtocolUDP
 	port := func(p corev1.Protocol, n int32) networkingv1.NetworkPolicyPort {
@@ -242,6 +245,7 @@ func TestNetpolRefusesAPIServerRuleMutants(t *testing.T) {
 }
 
 func TestServiceAccountPolicyRefusesMutants(t *testing.T) {
+	t.Parallel()
 	sas := policies(t)["huddle-go-api-agents-serviceaccounts"]
 	if sas == nil {
 		t.Skip("the chart renders no ServiceAccount policy")
@@ -287,6 +291,7 @@ func TestServiceAccountPolicyRefusesMutants(t *testing.T) {
 }
 
 func TestAPICannotMakeAServiceAccountTokenSecret(t *testing.T) {
+	t.Parallel()
 	forEachEnv(t, func(t *testing.T, e deployEnv) {
 		sec := loadPolicies(t, e.dir+"/agents-policy.yaml")[e.policy+"agents-secrets"]
 		if sec == nil {
@@ -313,6 +318,7 @@ func TestAPICannotMakeAServiceAccountTokenSecret(t *testing.T) {
 // internet rule, and every one is admitted; and a custom rule cannot open the
 // apiserver's address itself, which the floor names.
 func TestNetpolAdmitsTheAPIServerRuleBesideCustomCIDRRules(t *testing.T) {
+	t.Parallel()
 	forEachEnv(t, func(t *testing.T, e deployEnv) {
 		f := cidrFloorFor(t, e)
 		nps := loadPolicies(t, e.dir+"/agents-policy.yaml")[e.policy+"harness-netpols"]

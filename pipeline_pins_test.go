@@ -22,6 +22,7 @@ import (
 // secrets it reads mint the App push token, it never touches a cluster, and no
 // other step runs on the manual event.
 func TestBumpProdPinsStep(t *testing.T) {
+	t.Parallel()
 	s := pipelineStepNamed(t, "bump-prod-pins")
 	if len(s.When) != 1 || s.When[0]["event"] != "manual" || s.When[0]["branch"] != "main" {
 		t.Errorf("bump-prod-pins when = %v, want exactly: manual on main", s.When)
@@ -155,6 +156,7 @@ type pinChart struct {
 }
 
 func TestBumpProdPinsWritesExactPins(t *testing.T) {
+	t.Parallel()
 	const sha = "0123456789abcdef0123456789abcdef01234567"
 	reg := fakePinRegistry(t,
 		map[string][]string{
@@ -221,6 +223,7 @@ func TestBumpProdPinsWritesExactPins(t *testing.T) {
 }
 
 func TestBumpProdPinsFailsClearly(t *testing.T) {
+	t.Parallel()
 	const sha = "0123456789abcdef0123456789abcdef01234567"
 	reg := fakePinRegistry(t,
 		map[string][]string{"huddle": {"0.1.125"}, "huddle-platform": {"0.4.125"}},
@@ -255,6 +258,7 @@ func TestBumpProdPinsFailsClearly(t *testing.T) {
 // IMM-3380: wait-prod-sync follows bump-prod-pins, on manual main only, with
 // the Argo CD token as its one secret, and calls scripts/wait-argocd-sync.sh.
 func TestWaitProdSyncStep(t *testing.T) {
+	t.Parallel()
 	s := pipelineStepNamed(t, "wait-prod-sync")
 	if len(s.When) != 1 || s.When[0]["event"] != "manual" || s.When[0]["branch"] != "main" {
 		t.Errorf("wait-prod-sync when = %v, want exactly: manual on main", s.When)

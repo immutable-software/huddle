@@ -63,6 +63,7 @@ func lanDig(o any, path ...any) any {
 }
 
 func TestLANServicesRenderOnlyInProd(t *testing.T) {
+	t.Parallel()
 	if got := lanObjects(t, "dev"); len(got) != 0 {
 		t.Errorf("dev renders %d lan-services objects, want none: %v", len(got), sortedKeys(got))
 	}
@@ -94,6 +95,7 @@ func TestLANServicesRenderOnlyInProd(t *testing.T) {
 // relay's 10445, socat to hostIP:445, a restricted pod, ingress from harness
 // pods in the agents namespace on 10445 only, egress to hostIP on 445 only.
 func TestLANServicesSambaRelay(t *testing.T) {
+	t.Parallel()
 	got := lanObjects(t, "prod")
 	host := deployFixture["HUDDLE_HOST_IP"]
 	sel := map[string]any{"app.kubernetes.io/name": "lan-relay", "huddle-go/lan-service": "samba"}
@@ -186,6 +188,7 @@ func TestLANServicesSambaRelay(t *testing.T) {
 // project can allow it, or open more than one TCP port's worth, fail the
 // render instead.
 func TestLANServicesChartRefuses(t *testing.T) {
+	t.Parallel()
 	render := func(sets ...string) error {
 		var args []string
 		for _, s := range sets {
@@ -236,6 +239,7 @@ func TestLANServicesChartRefuses(t *testing.T) {
 // the direct route to the share, an ipBlock to the node address on 445, is
 // still refused, so the relay is the only way to the node.
 func TestNetpolAdmitsTheLANRelayRule(t *testing.T) {
+	t.Parallel()
 	svc := lanObjects(t, "prod")["Service/samba"]
 	sel := map[string]string{}
 	for k, v := range lanDig(svc, "spec", "selector").(map[string]any) {

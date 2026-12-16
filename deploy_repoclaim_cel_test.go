@@ -41,6 +41,7 @@ func celRepoClaim(t *testing.T, size string) *corev1.PersistentVolumeClaim {
 // claims policy admits the repository workspace claim as volumes.Kube makes it
 // and refuses every near miss.
 func TestRepoWorkspaceClaimAdmission(t *testing.T) {
+	t.Parallel()
 	for _, e := range []deployEnv{devEnv, prodEnv} {
 		t.Run(e.name, func(t *testing.T) {
 			pol := loadPolicies(t, e.dir+"/agents-policy.yaml")[e.policy+"agents-claims"]
@@ -100,6 +101,7 @@ func TestRepoWorkspaceClaimAdmission(t *testing.T) {
 // TestPodMountsOnlyItsOwnRepoWorkspace (IMM-3041): a harness pod of a session
 // may mount session-<its own session uuid>-repos and no other session's.
 func TestPodMountsOnlyItsOwnRepoWorkspace(t *testing.T) {
+	t.Parallel()
 	for _, e := range []deployEnv{devEnv, prodEnv} {
 		t.Run(e.name, func(t *testing.T) {
 			pods := loadPolicies(t, e.dir+"/agents-policy.yaml")[e.policy+"harness-pods"]

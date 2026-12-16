@@ -135,6 +135,7 @@ func pushMain(head string, more ...string) []string {
 // the previous successful push otherwise, advances the record on an early exit
 // and leaves it alone when the step must run.
 func TestCIUnchangedPassRecord(t *testing.T) {
+	t.Parallel()
 	// History: a (ui) <- docs <- b (ui) <- docs2 <- docs3.
 	setup := func(t *testing.T) (r *ciPassRepo, a, docs, b, docs2, docs3 string) {
 		r = newCIPassRepo(t)
@@ -286,6 +287,7 @@ func TestCIUnchangedPassRecord(t *testing.T) {
 // CI_COMMIT_SHA for the step on a push to main only, atomically, and never
 // fails.
 func TestCIPassScript(t *testing.T) {
+	t.Parallel()
 	r := newCIPassRepo(t)
 	sha := r.commit("ui/src/a.ts")
 	other := r.commit("ui/src/b.ts")

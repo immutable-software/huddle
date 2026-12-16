@@ -57,6 +57,7 @@ func selected(t *testing.T, files []string, extra ...string) []string {
 
 // TestCIChangesSelection pins the groups a few kinds of change select.
 func TestCIChangesSelection(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip("runs go list")
 	}
@@ -95,6 +96,7 @@ func TestCIChangesSelection(t *testing.T) {
 		{"nothing", []string{}, nil, nil},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			if got := selected(t, c.files, c.extra...); !slices.Equal(got, c.want) {
 				t.Errorf("selected %v, want %v", got, c.want)
 			}
@@ -269,6 +271,7 @@ func strLit(e ast.Expr, consts map[string]string) (string, bool) {
 // that test. Otherwise a PR could change a test's input and skip the test.
 // When this fails, add the path to the group's list in scripts/ci-changes.sh.
 func TestCIChangesCoversTestReads(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip("runs go list")
 	}

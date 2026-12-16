@@ -39,6 +39,7 @@ func readFile(t *testing.T, path string) string {
 // dropped directive (an 'unsafe-inline', a wildcard, a missing frame-ancestors)
 // fails here and not on a browser console.
 func TestUICSP(t *testing.T) {
+	t.Parallel()
 	conf := readFile(t, "deploy/ui-security-headers.conf")
 
 	m := regexp.MustCompile(`(?m)^add_header Content-Security-Policy "([^"]*)" always;$`).FindStringSubmatch(conf)
@@ -78,6 +79,7 @@ func TestUICSP(t *testing.T) {
 // its own, and every location here sets Cache-Control, so a location without
 // the include would silently send no CSP.
 func TestUINginxIncludesTheSecurityHeadersInEveryLocation(t *testing.T) {
+	t.Parallel()
 	conf := readFile(t, "deploy/ui-nginx.conf")
 
 	locations := regexp.MustCompile(`(?m)^    location [^{]*\{`).FindAllString(conf, -1)
@@ -102,6 +104,7 @@ func TestUINginxIncludesTheSecurityHeadersInEveryLocation(t *testing.T) {
 // placeholder into the built bootstrap script's hash, and ships the file where
 // the nginx config includes it from.
 func TestUIDockerfileFillsTheScriptHash(t *testing.T) {
+	t.Parallel()
 	df := readFile(t, "deploy/ui.Dockerfile")
 	for _, w := range []string{
 		"node scripts/csp-hashes.mjs build/index.html",
@@ -120,6 +123,7 @@ func TestUIDockerfileFillsTheScriptHash(t *testing.T) {
 // is that URL, and img-src 'self' data: refused it. The avatar's host must be
 // an img-src source.
 func TestUICSPAllowsTheGoogleAvatar(t *testing.T) {
+	t.Parallel()
 	conf := readFile(t, "deploy/ui-security-headers.conf")
 	m := regexp.MustCompile(`img-src ([^;"]*)`).FindStringSubmatch(conf)
 	if m == nil {
@@ -135,6 +139,7 @@ func TestUICSPAllowsTheGoogleAvatar(t *testing.T) {
 // as a broken image (only behind nginx, so no unit test or dev server showed it). The ui's AttachmentTray and
 // Composer tests pin that the thumbnail is a blob: URL.
 func TestUICSPAllowsBlobImages(t *testing.T) {
+	t.Parallel()
 	conf := readFile(t, "deploy/ui-security-headers.conf")
 	m := regexp.MustCompile(`img-src ([^;"]*)`).FindStringSubmatch(conf)
 	if m == nil {

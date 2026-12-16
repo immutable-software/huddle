@@ -118,7 +118,10 @@ func brokerPod(t *testing.T, dir string) *corev1.Pod {
 	return defaulted(p)
 }
 
-func TestFilesBrokerDeployment(t *testing.T) { forEachEnv(t, checkFilesBrokerDeployment) }
+func TestFilesBrokerDeployment(t *testing.T) {
+	t.Parallel()
+	forEachEnv(t, checkFilesBrokerDeployment)
+}
 
 func checkFilesBrokerDeployment(t *testing.T, e deployEnv) {
 	d := brokerDeployment(t, e.dir)
@@ -200,7 +203,10 @@ func checkFilesBrokerDeployment(t *testing.T, e deployEnv) {
 	}
 }
 
-func TestFilesBrokerInfra(t *testing.T) { forEachEnv(t, checkFilesBrokerInfra) }
+func TestFilesBrokerInfra(t *testing.T) {
+	t.Parallel()
+	forEachEnv(t, checkFilesBrokerInfra)
+}
 
 func checkFilesBrokerInfra(t *testing.T, e deployEnv) {
 	docs := brokerDocs(t, e.dir+"/files-broker-infra.yaml")
@@ -312,6 +318,7 @@ const testDigest = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef01234
 // buildkit's own metadata and validated, and left in the workspace for
 // publish-charts (which depends on that step).
 func TestBuildFilesRecordsTheDigest(t *testing.T) {
+	t.Parallel()
 	step := pipelineStepNamed(t, "build-files")
 	cmds := strings.Join(step.Commands, "\n")
 	for _, w := range []string{
@@ -340,6 +347,7 @@ func TestBuildFilesRecordsTheDigest(t *testing.T) {
 // name (rbac.yaml) must hold no binding in the agents namespace, in any
 // object either chart renders for the environment. This is the grant that was removed.
 func TestOldDeployerHasNoRightInTheAgentsNamespace(t *testing.T) {
+	t.Parallel()
 	forEachEnv(t, checkNoOldDeployerGrant)
 }
 

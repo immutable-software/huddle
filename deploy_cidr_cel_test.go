@@ -70,6 +70,7 @@ func cidrPolicyFor(t *testing.T, e deployEnv, eps ...runtime.ServiceEndpoint) *n
 // (special-use blocks first), in both environments, so the API's except lists
 // and admission's check read one list. Mutating either side reddens this.
 func TestNetpolFloorCIDRsArePinned(t *testing.T) {
+	t.Parallel()
 	forEachEnv(t, func(t *testing.T, e deployEnv) {
 		quoted := make([]string, 0)
 		for _, b := range cidrFloorFor(t, e).Blocks() {
@@ -87,6 +88,7 @@ func TestNetpolFloorCIDRsArePinned(t *testing.T) {
 
 // TestNetpolAdmitsTheDriversCustomCIDRRules: every shape the API can build.
 func TestNetpolAdmitsTheDriversCustomCIDRRules(t *testing.T) {
+	t.Parallel()
 	forEachEnv(t, func(t *testing.T, e deployEnv) {
 		f := cidrFloorFor(t, e)
 		nps := loadPolicies(t, e.dir+"/agents-policy.yaml")[e.policy+"harness-netpols"]
@@ -124,6 +126,7 @@ func TestNetpolAdmitsTheDriversCustomCIDRRules(t *testing.T) {
 
 // TestNetpolRefusesCustomCIDRMutants: each guard of the branch has a mutant.
 func TestNetpolRefusesCustomCIDRMutants(t *testing.T) {
+	t.Parallel()
 	tcp, udp, sctp := corev1.ProtocolTCP, corev1.ProtocolUDP, corev1.ProtocolSCTP
 	port := func(p corev1.Protocol, n int32) networkingv1.NetworkPolicyPort {
 		v := intstr.FromInt32(n)
@@ -277,6 +280,7 @@ func ptrInt32(v int32) *int32                                 { return &v }
 // when its except list is emptied while it contains a floor block. A wrong
 // entry in the table breaks one length and no other test would notice.
 func TestNetpolCustomCIDREveryPrefixLength(t *testing.T) {
+	t.Parallel()
 	forEachEnv(t, func(t *testing.T, e deployEnv) {
 		f := cidrFloorFor(t, e)
 		nps := loadPolicies(t, e.dir+"/agents-policy.yaml")[e.policy+"harness-netpols"]

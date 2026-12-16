@@ -36,10 +36,19 @@ import (
 // chartObjs is one environment's rendered objects in render order.
 type chartObjs []map[string]any
 
+// chartCache renders each environment once. The lock is per environment, so
+// parallel tests that need different environments render them at the same
+// time. The cached objects are shared: a test must copy before it mutates.
 var (
 	chartMu    sync.Mutex
-	chartCache = map[string]chartObjs{}
+	chartCache = map[string]*chartEntry{}
 )
+
+type chartEntry struct {
+	once sync.Once
+	objs chartObjs
+	err  error
+}
 
 // deployFixtureValues is deployFixture as a Helm values document.
 func deployFixtureValues() string {
@@ -128,10 +137,17 @@ func stripChartMetadata(o map[string]any) {
 // envObjects renders both charts for an environment (cached).
 func envObjects(env string) (chartObjs, error) {
 	chartMu.Lock()
-	defer chartMu.Unlock()
-	if objs, ok := chartCache[env]; ok {
-		return objs, nil
+	ent := chartCache[env]
+	if ent == nil {
+		ent = &chartEntry{}
+		chartCache[env] = ent
 	}
+	chartMu.Unlock()
+	ent.once.Do(func() { ent.objs, ent.err = renderEnvObjects(env) })
+	return ent.objs, ent.err
+}
+
+func renderEnvObjects(env string) (chartObjs, error) {
 	e := devEnv
 	if env == "prod" {
 		e = prodEnv
@@ -164,9 +180,7 @@ func envObjects(env string) (chartObjs, error) {
 	if err != nil {
 		return nil, err
 	}
-	objs := append(plat, app...)
-	chartCache[env] = objs
-	return objs, nil
+	return append(plat, app...), nil
 }
 
 // chartItem names one object a raw file held. name and ns may use {ns} (the
@@ -371,6 +385,7 @@ func mustChartManifest(t *testing.T, path string) string {
 // pinned by no test at all, and a name changed in a chart would make the
 // loader fail rather than silently skip.
 func TestChartFileMapCoversEveryRenderedObject(t *testing.T) {
+	t.Parallel()
 	for _, env := range []string{"dev", "prod"} {
 		objs, err := envObjects(env)
 		if err != nil {
@@ -419,6 +434,7 @@ var rawPathAllowlist = map[string]string{
 // would silently widen the allowlist), and the scan must see the allowlisted
 // files, which is its control.
 func TestOnlyRawPathTestsOpenTheRawManifests(t *testing.T) {
+	t.Parallel()
 	needles := []string{
 		"deploy" + "/dev", "deploy" + "/prod", `"deploy` + `/"`,
 		`"deploy", ` + `"dev"`, `"deploy", ` + `"prod"`, // filepath.Join spelling

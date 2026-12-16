@@ -114,6 +114,7 @@ func helmWithAll(t *testing.T, chart string, sets ...string) string {
 }
 
 func TestSessionShellPolicyAdmitsTheShellPod(t *testing.T) {
+	t.Parallel()
 	ps := shellPolicies(t)
 	p := ps[shellPolicy]
 	mustAllow(t, "shell pod", p.eval(t, "CREATE", celAPIUser, sessionShellPod(t, ""), nil))
@@ -158,6 +159,7 @@ func TestSessionShellPolicyAdmitsTheShellPod(t *testing.T) {
 }
 
 func TestSessionShellPolicyRefusesMutants(t *testing.T) {
+	t.Parallel()
 	p := shellPolicies(t)[shellPolicy]
 	yes, no := true, false
 	root := int64(0)
@@ -363,6 +365,7 @@ func TestSessionShellPolicyRefusesMutants(t *testing.T) {
 }
 
 func TestSessionShellNetpolIsAdmittedOnlyWithTheFlag(t *testing.T) {
+	t.Parallel()
 	np := shellPolicies(t)["huddle-go-api-harness-netpols"]
 	mustAllow(t, "shell policy", np.eval(t, "CREATE", celAPIUser, sessionShellNetpol(t), nil))
 	mustAllow(t, "shell policy update", np.eval(t, "UPDATE", celAPIUser, sessionShellNetpol(t), sessionShellNetpol(t)))
@@ -441,6 +444,7 @@ func TestSessionShellNetpolIsAdmittedOnlyWithTheFlag(t *testing.T) {
 // The shell's ingress names the API's real pods: the label the api Deployment
 // carries and its namespace.
 func TestSessionShellIngressNamesTheAPIPods(t *testing.T) {
+	t.Parallel()
 	dep := envObj(t, "dev", "Deployment", devEnv.ns, "huddle-go-api")
 	labels, _, _ := podLabelsAndPorts(dep)
 	if labels["app.kubernetes.io/name"] != "huddle-go-api" {
@@ -449,6 +453,7 @@ func TestSessionShellIngressNamesTheAPIPods(t *testing.T) {
 }
 
 func TestSessionShellObjectsAreRenderedOnlyWithTheFlag(t *testing.T) {
+	t.Parallel()
 	off := helmWith(t, "huddle-platform", "sessionShell.enabled=false")
 	for _, s := range []string{"session-shell", "huddle-go-shell", "isShell"} {
 		if strings.Contains(off, s) {
@@ -501,6 +506,7 @@ func TestSessionShellObjectsAreRenderedOnlyWithTheFlag(t *testing.T) {
 // The apiserver CiliumNetworkPolicy selects the shell pods too with the flag
 // on, and only harness pods with it off (pinned exactly elsewhere).
 func TestSessionShellReachesTheAPIServer(t *testing.T) {
+	t.Parallel()
 	cnp := func(out string) map[string]any {
 		dec := yaml.NewDecoder(strings.NewReader(out))
 		for {
@@ -530,6 +536,7 @@ func TestSessionShellReachesTheAPIServer(t *testing.T) {
 // Shell pods keep their bookkeeping in one API process: the chart refuses
 // more than one replica with the flag on, and still allows it with it off.
 func TestSessionShellNeedsASingleAPIReplica(t *testing.T) {
+	t.Parallel()
 	run := func(sets ...string) (string, error) {
 		args := []string{"template", "huddle", "charts/huddle", "-f", "charts/huddle/values-dev.yaml", "-f", "-", "-n", devEnv.ns}
 		for _, s := range sets {
@@ -558,6 +565,7 @@ func TestSessionShellNeedsASingleAPIReplica(t *testing.T) {
 // values file, and what the charts render (the platform's policy exactly when
 // the API gets HUDDLE_SHELL_MAX).
 func TestSessionShellIsOnInDevOffInProdAndEqualInBothCharts(t *testing.T) {
+	t.Parallel()
 	type shellValues struct {
 		SessionShell struct {
 			Enabled   *bool `yaml:"enabled"`
@@ -613,6 +621,7 @@ func TestSessionShellIsOnInDevOffInProdAndEqualInBothCharts(t *testing.T) {
 // beyond the flag-off render ("devshelloff"), and every one is in the
 // inventory, so an object added under the flag is pinned by a test.
 func TestSessionShellInventory(t *testing.T) {
+	t.Parallel()
 	dev, err := envObjects("devshelloff")
 	if err != nil {
 		t.Fatal(err)

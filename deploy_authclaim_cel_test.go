@@ -44,6 +44,7 @@ func celAuthClaim(t *testing.T) *corev1.PersistentVolumeClaim {
 // and delete a subscription's auth claim, exactly the shape IMM-2956 makes,
 // and no other shape of claude-auth claim.
 func TestAgentsPolicyAuthClaims(t *testing.T) {
+	t.Parallel()
 	for _, e := range []deployEnv{devEnv, prodEnv} {
 		t.Run(e.name, func(t *testing.T) {
 			claims := loadPolicies(t, e.dir+"/agents-policy.yaml")[e.policy+"agents-claims"]
@@ -128,7 +129,10 @@ func TestAgentsPolicyAuthClaims(t *testing.T) {
 // TestAPIStorageClassRole pins charts/huddle-platform/templates/api-storageclass-rbac.yaml
 // (IMM-2965): a ClusterRole granting exactly get and list on storageclasses (list: IMM-3146), bound to
 // the API's ServiceAccount and nothing else.
-func TestAPIStorageClassRole(t *testing.T) { forEachEnv(t, checkAPIStorageClassRole) }
+func TestAPIStorageClassRole(t *testing.T) {
+	t.Parallel()
+	forEachEnv(t, checkAPIStorageClassRole)
+}
 
 func checkAPIStorageClassRole(t *testing.T, e deployEnv) {
 	data, err := chartManifest(e.dir + "/api-storageclass-rbac.yaml")
@@ -195,7 +199,10 @@ func checkAPIStorageClassRole(t *testing.T, e deployEnv) {
 // TestAPIPersistentVolumeRole pins charts/huddle-platform/templates/api-pv-rbac.yaml
 // (IMM-3153): a ClusterRole granting exactly get on persistentvolumes, bound to
 // the API's ServiceAccount and nothing else.
-func TestAPIPersistentVolumeRole(t *testing.T) { forEachEnv(t, checkAPIPersistentVolumeRole) }
+func TestAPIPersistentVolumeRole(t *testing.T) {
+	t.Parallel()
+	forEachEnv(t, checkAPIPersistentVolumeRole)
+}
 
 func checkAPIPersistentVolumeRole(t *testing.T, e deployEnv) {
 	data, err := chartManifest(e.dir + "/api-pv-rbac.yaml")

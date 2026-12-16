@@ -14,6 +14,7 @@ import (
 // set-by-pipeline placeholder the sed replaces. Without it the render would
 // be a no-op and the step's own grep would fail every deploy.
 func TestDevAppManifestsCarryThePlaceholder(t *testing.T) {
+	t.Parallel()
 	forEachEnv(t, checkAppManifestsCarryThePlaceholder)
 }
 
@@ -52,6 +53,7 @@ func checkAppManifestsCarryThePlaceholder(t *testing.T, e deployEnv) {
 // Together they cover what the single ui step did. The `when:` of each
 // admits pushes but not the manual event (IMM-2226).
 func TestUIStep(t *testing.T) {
+	t.Parallel()
 	head := []string{
 		"sh scripts/ci-cache-guard.sh",
 		"if sh scripts/ci-unchanged.sh ui; then exit 0; fi",
@@ -84,6 +86,7 @@ func TestUIStep(t *testing.T) {
 // API's: main only, after every check including ui, and pushed with the
 // commit's tag from deploy/ui.Dockerfile.
 func TestBuildUIStep(t *testing.T) {
+	t.Parallel()
 	step := pipelineStepNamed(t, "build-ui")
 
 	want := []map[string]any{{"event": "push", "branch": "main"}}
@@ -116,7 +119,10 @@ type rbacRule struct {
 // list and delete on persistentvolumeclaims and nothing else; and api.yaml
 // running as that ServiceAccount with its token mounted, which in-cluster
 // config needs.
-func TestAPIRole(t *testing.T) { forEachEnv(t, checkAPIRole) }
+func TestAPIRole(t *testing.T) {
+	t.Parallel()
+	forEachEnv(t, checkAPIRole)
+}
 
 func checkAPIRole(t *testing.T, e deployEnv) {
 	data, err := chartManifest(e.dir + "/api-rbac.yaml")
@@ -233,7 +239,10 @@ func checkAPIRole(t *testing.T, e deployEnv) {
 // resource or resource name, bound by a ClusterRoleBinding to the API's
 // ServiceAccount and nothing else. Both cluster-scoped, so the name carries
 // the environment's policy prefix and the two environments do not collide.
-func TestAPIEgressDiscoveryRole(t *testing.T) { forEachEnv(t, checkAPIEgressDiscoveryRole) }
+func TestAPIEgressDiscoveryRole(t *testing.T) {
+	t.Parallel()
+	forEachEnv(t, checkAPIEgressDiscoveryRole)
+}
 
 func checkAPIEgressDiscoveryRole(t *testing.T, e deployEnv) {
 	data, err := chartManifest(e.dir + "/api-egress-discovery-rbac.yaml")
@@ -303,7 +312,10 @@ func checkAPIEgressDiscoveryRole(t *testing.T, e deployEnv) {
 // (IMM-2963): a ClusterRole granting exactly list on rolebindings and
 // clusterrolebindings (no role, secret, get, watch or write verb), bound to
 // the API's ServiceAccount and nothing else.
-func TestAPIKubeBindingsRole(t *testing.T) { forEachEnv(t, checkAPIKubeBindingsRole) }
+func TestAPIKubeBindingsRole(t *testing.T) {
+	t.Parallel()
+	forEachEnv(t, checkAPIKubeBindingsRole)
+}
 
 func checkAPIKubeBindingsRole(t *testing.T, e deployEnv) {
 	data, err := chartManifest(e.dir + "/api-kubebindings-rbac.yaml")
@@ -374,7 +386,10 @@ func checkAPIKubeBindingsRole(t *testing.T, e deployEnv) {
 // huddle-go-dev by the API's ServiceAccount only, checking the name pattern
 // and the project label, bound with Deny. Its CEL is checked by a server
 // dry-run (README.md), not here.
-func TestAPIClaimPolicy(t *testing.T) { forEachEnv(t, checkAPIClaimPolicy) }
+func TestAPIClaimPolicy(t *testing.T) {
+	t.Parallel()
+	forEachEnv(t, checkAPIClaimPolicy)
+}
 
 func checkAPIClaimPolicy(t *testing.T, e deployEnv) {
 	data, err := chartManifest(e.dir + "/api-pvc-policy.yaml")
@@ -507,7 +522,10 @@ func readIngress(t *testing.T, file string) ingressDoc {
 // It also pins the consequence of use-regex, which ingress-nginx applies to
 // every path of the host: none of the main Ingress's paths may hold a regex
 // metacharacter, or they would change meaning.
-func TestUploadIngress(t *testing.T) { forEachEnv(t, checkUploadIngress) }
+func TestUploadIngress(t *testing.T) {
+	t.Parallel()
+	forEachEnv(t, checkUploadIngress)
+}
 
 func checkUploadIngress(t *testing.T, e deployEnv) {
 	main := readIngress(t, e.dir+"/ingress.yaml")
@@ -560,7 +578,10 @@ func checkUploadIngress(t *testing.T, e deployEnv) {
 // from matching /filesystem... once use-regex (set by the upload Ingress)
 // makes every Prefix path of the host a regex prefix. It sits before "/" so
 // the UI does not take it, and it is on the Ingress the deployer can patch.
-func TestMainIngressRoutesFileLinks(t *testing.T) { forEachEnv(t, checkMainIngressRoutesFileLinks) }
+func TestMainIngressRoutesFileLinks(t *testing.T) {
+	t.Parallel()
+	forEachEnv(t, checkMainIngressRoutesFileLinks)
+}
 
 func checkMainIngressRoutesFileLinks(t *testing.T, e deployEnv) {
 	main := readIngress(t, e.dir+"/ingress.yaml")
@@ -595,6 +616,7 @@ func checkMainIngressRoutesFileLinks(t *testing.T, e deployEnv) {
 // could name. (The cluster object is deleted by the runbook; the guard
 // policy refuses its pods meanwhile.)
 func TestOldNameableDeployerIsGone(t *testing.T) {
+	t.Parallel()
 	checked := 0
 	for _, env := range []string{"dev", "prod"} {
 		objs, err := envObjects(env)

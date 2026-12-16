@@ -42,6 +42,7 @@ func loadPublicDocsManifest(t *testing.T) publicDocsManifest {
 // overview, the client docs and the agent pages, every one of them present,
 // and every client doc and agent page listed (a new one must be a decision).
 func TestPublicDocsManifestIsTheCuratedSet(t *testing.T) {
+	t.Parallel()
 	m := loadPublicDocsManifest(t)
 	if len(m.Pages) == 0 || m.Title == "" || m.Summary == "" {
 		t.Fatal("docs/public/manifest.json has no title, summary or pages")
@@ -226,6 +227,7 @@ func publishedDocFiles(t *testing.T) []string {
 // IP (10/8, 172.16/12, 192.168/16), no .svc.cluster.local, no secret name,
 // namespace, ingress host, token shape or admin subject in anything served.
 func TestPublicDocsAudit(t *testing.T) {
+	t.Parallel()
 	a := newDocsAudit(t)
 	files := publishedDocFiles(t)
 	if len(files) < 19 {
@@ -243,6 +245,7 @@ func TestPublicDocsAudit(t *testing.T) {
 // regexp that silently stopped matching fails here rather than passing every
 // page. It also pins that the near misses a page legitimately holds pass.
 func TestPublicDocsAuditFires(t *testing.T) {
+	t.Parallel()
 	a := newDocsAudit(t)
 	for _, tc := range []struct{ name, text string }{
 		{"10/8", "reach it at 10.96.0.1 inside"},
@@ -285,6 +288,7 @@ func TestPublicDocsAuditFires(t *testing.T) {
 // TestPublicDocsServing pins how the route is served: anonymously, with its own
 // strict CSP, a short cache, raw markdown as text, and in the image.
 func TestPublicDocsServing(t *testing.T) {
+	t.Parallel()
 	headers := readFile(t, "deploy/ui-docs-headers.conf")
 	m := regexp.MustCompile(`(?m)^add_header Content-Security-Policy "([^"]*)" always;$`).FindStringSubmatch(headers)
 	if m == nil {
@@ -365,6 +369,7 @@ func TestPublicDocsServing(t *testing.T) {
 // forbids (ui/scripts/docs-audit-names.json) to the egress package's hard
 // floor, so a namespace added there is forbidden in the published docs too.
 func TestDocsAuditNamesMatchTheFloor(t *testing.T) {
+	t.Parallel()
 	var got struct {
 		Floor    []string `json:"floor"`
 		Prefixes []string `json:"prefixes"`

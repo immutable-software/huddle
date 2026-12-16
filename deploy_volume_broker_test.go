@@ -58,6 +58,7 @@ func volumeBrokerPod(t *testing.T, readOnly bool, node string) *corev1.Pod {
 }
 
 func TestVolumeBrokerObjectsAreRenderedOnlyWithTheFlag(t *testing.T) {
+	t.Parallel()
 	off := helmWith(t, "huddle-platform", "filesBroker.perVolumePods=false,sessionShell.enabled=false")
 	for _, s := range []string{"volume-broker", "not-a-volume-broker"} {
 		if strings.Contains(off, s) {
@@ -90,6 +91,7 @@ func TestVolumeBrokerObjectsAreRenderedOnlyWithTheFlag(t *testing.T) {
 }
 
 func TestVolumeBrokerPolicyAdmitsTheManagersPod(t *testing.T) {
+	t.Parallel()
 	ps := volumePodPolicies(t)
 	p := ps[volBrokerPolicy]
 	if p == nil {
@@ -119,6 +121,7 @@ func TestVolumeBrokerPolicyAdmitsTheManagersPod(t *testing.T) {
 }
 
 func TestVolumeBrokerPolicyRefusesMutants(t *testing.T) {
+	t.Parallel()
 	p := volumePodPolicies(t)[volBrokerPolicy]
 	privileged := true
 	for name, mut := range map[string]func(*corev1.Pod){
@@ -210,6 +213,7 @@ func TestVolumeBrokerPolicyRefusesMutants(t *testing.T) {
 
 // The claim a pod mounts is the one the volumes package names.
 func TestVolumeBrokerClaimIsTheExtraClaim(t *testing.T) {
+	t.Parallel()
 	if got, want := volumeBrokerPod(t, false, "").Spec.Volumes[0].PersistentVolumeClaim.ClaimName, kv.ExtraClaim(celProject, "data"); got != want {
 		t.Errorf("claim %q, want %q", got, want)
 	}
@@ -218,6 +222,7 @@ func TestVolumeBrokerClaimIsTheExtraClaim(t *testing.T) {
 // Per-volume pods keep their bookkeeping in one API process: the chart refuses
 // more than one replica with the flag on, and still allows it with the flag off.
 func TestVolumeBrokerPodsNeedASingleAPIReplica(t *testing.T) {
+	t.Parallel()
 	run := func(sets ...string) (string, error) {
 		args := []string{"template", "huddle", "charts/huddle", "-f", "charts/huddle/values-dev.yaml", "-f", "-", "-n", devEnv.ns}
 		for _, s := range sets {
@@ -246,6 +251,7 @@ func TestVolumeBrokerPodsNeedASingleAPIReplica(t *testing.T) {
 // binding, the volume NetworkPolicy, the quota growth and the API's pod image
 // setting, on one API replica and one shared pod cap; dev holds none of it.
 func TestPerVolumeBrokersAreOnInProdAndOffInDev(t *testing.T) {
+	t.Parallel()
 	has := func(env, kind, name string) bool {
 		objs, err := envObjects(env)
 		if err != nil {
