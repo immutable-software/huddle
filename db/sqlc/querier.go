@@ -116,6 +116,14 @@ type Querier interface {
 	// its subscription (its session_subscription_shares row is left alone, so the
 	// share applies again if it returns). Fenced on the subscription read too.
 	ChangeSessionModel(ctx context.Context, arg ChangeSessionModelParams) (ChangeSessionModelRow, error)
+	// IMM-3464: the Claude sign-in single flight (docs/design/multiple-replicas.md, P14).
+	// State only: nothing a login prints or receives is stored.
+	// Takes the single flight of a subscription for one replica. It succeeds (a
+	// row comes back) when no row exists, when the row's owner has no heartbeat
+	// younger than 30 seconds (a dead owner's login is gone), or when the row is
+	// this replica's own (the caller already checked its in-memory runs). No row
+	// back: another live replica runs it.
+	ClaimClaudeLoginRun(ctx context.Context, arg ClaimClaudeLoginRunParams) (ClaudeLoginRun, error)
 	// Records that a webhook delivery was applied for one project and pull request
 	// (IMM-2954). 0 rows: it was applied before, so the caller changes nothing.
 	// Rows older than a week are deleted here, so the table does not grow without
@@ -335,6 +343,9 @@ type Querier interface {
 	// simply is not matched.
 	// Rule 1: dismissed or resolved more than closed_retention_seconds ago.
 	DeleteClosedNotifications(ctx context.Context, arg DeleteClosedNotificationsParams) ([]string, error)
+	// Clears a row whose owner has no live heartbeat. 0 rows: the owner is alive
+	// (or the row is gone).
+	DeleteDeadClaudeLoginRun(ctx context.Context, subscriptionID pgtype.UUID) (int64, error)
 	// IMM-3455: prunes the rows of replicas that died without a clean stop. A
 	// row is kept for ten minutes past its last heartbeat (an operator can see
 	// what died); a missing row reads as dead anyway, so pruning changes no
@@ -610,6 +621,7 @@ type Querier interface {
 	// usable now.
 	GetActiveUserIntegrationConnection(ctx context.Context, arg GetActiveUserIntegrationConnectionParams) (UserIntegrationConnection, error)
 	GetChildWorkflowRun(ctx context.Context, arg GetChildWorkflowRunParams) (WorkflowRun, error)
+	GetClaudeLoginRun(ctx context.Context, subscriptionID pgtype.UUID) (ClaudeLoginRun, error)
 	GetClaudeSubscription(ctx context.Context, arg GetClaudeSubscriptionParams) (UserClaudeSubscription, error)
 	GetHarnessImage(ctx context.Context, id pgtype.UUID) (HarnessImage, error)
 	// Locks the row for the rest of the transaction. No rows: none.
@@ -1973,6 +1985,9 @@ type Querier interface {
 	// commit has no check. A check for a commit that is not the head matches no
 	// pull request.
 	RefreshGitHubPullRequestChecks(ctx context.Context, arg RefreshGitHubPullRequestChecksParams) (int64, error)
+	// The owner ends its run. Fenced on the owner, so a late release cannot drop
+	// a row another replica took over.
+	ReleaseClaudeLoginRun(ctx context.Context, arg ReleaseClaudeLoginRunParams) error
 	// A lease that ran out under the cap: the worker is presumed dead, so the
 	// row is due again.
 	ReleaseExpiredIntegrationOutbox(ctx context.Context, arg ReleaseExpiredIntegrationOutboxParams) (int64, error)

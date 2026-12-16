@@ -631,7 +631,7 @@ func (w *wiring) buildStores(d *deps, cd app.Deps, cfg settings.Config, box *sec
 	d.replicas = server.NewReplicaRegistry(q, server.ReplicaIdentityFromEnv(), log)
 	// A run request that lands here but whose run is on another replica is
 	// forwarded to it (IMM-3456).
-	d.forwarder = server.NewForwarder(q, d.replicas, d.sessionAPI.HasRun, log)
+	d.forwarder = server.NewForwarder(q, d.replicas, d.sessionAPI.HasRun, log).WithLoginClaims(server.DBLoginClaims{Q: q})
 	d.notificationRetention = server.NewNotificationRetention(q, d.sessionAPI.NotifyListingUsers, server.NotificationRetentionConfig{
 		Closed: cfg.NotificationClosedRetention, Read: cfg.NotificationReadRetention, Created: cfg.NotificationCreatedRetention,
 		RowCap: cfg.NotificationRowCap,
@@ -835,7 +835,7 @@ func (w *wiring) buildStores(d *deps, cd app.Deps, cfg settings.Config, box *sec
 	d.workflowSteps.WithResourceBounds(d.resourceCeiling.Bounds)
 	// The Claude subscription login relay (IMM-2961), over the subscription
 	// registry (IMM-2956).
-	d.claudeLogin = server.NewClaudeLoginAPI(server.ClaudeSubscriptionLogins{A: d.subscriptions}, cfg.LabClaudeImage, log)
+	d.claudeLogin = server.NewClaudeLoginAPI(server.ClaudeSubscriptionLogins{A: d.subscriptions}, cfg.LabClaudeImage, log).WithClaims(server.DBLoginClaims{Q: q})
 	d.userSettings = server.NewUserSettingsAPI(pool, log)
 	d.notifications = server.NewNotificationsAPI(q, d.sessionAPI, log)
 	d.users = server.NewUserAPI(q, authz, authz, log)

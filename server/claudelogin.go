@@ -195,6 +195,18 @@ type ClaudeLoginAPI struct {
 	launcher LoginLauncher
 	runs     map[string]*loginRun
 	wg       sync.WaitGroup
+	// claims is the database single flight (IMM-3464); nil keeps the
+	// single-process behaviour (tests, a store-less start).
+	claims LoginClaims
+}
+
+// WithClaims makes the login single flight a database row, so two replicas
+// cannot run two logins of one subscription (IMM-3464).
+func (a *ClaudeLoginAPI) WithClaims(c LoginClaims) *ClaudeLoginAPI {
+	a.mu.Lock()
+	a.claims = c
+	a.mu.Unlock()
+	return a
 }
 
 // NewClaudeLoginAPI returns the login relay over store, launching image (the
@@ -281,7 +293,7 @@ type SubscriptionLoginOutput struct {
 // and launches. It returns the run with the registry slot held.
 func (a *ClaudeLoginAPI) begin(ctx context.Context, owner, id, action string) (*loginRun, error) {
 	a.mu.Lock()
-	launcher, base := a.launcher, a.ctx
+	launcher, base, claims := a.launcher, a.ctx, a.claims
 	a.mu.Unlock()
 	if launcher == nil || base == nil {
 		return nil, huma.Error503ServiceUnavailable("sign-in is not available yet; try again")
@@ -298,12 +310,33 @@ func (a *ClaudeLoginAPI) begin(ctx context.Context, owner, id, action string) (*
 	}
 	a.runs[id] = run
 	a.mu.Unlock()
-	release := func() {
+	forget := func() {
 		a.mu.Lock()
 		if a.runs[id] == run {
 			delete(a.runs, id)
 		}
 		a.mu.Unlock()
+	}
+	// The database row is the single flight across replicas: one that another
+	// live replica holds refuses this start; a dead owner's row is taken over.
+	if claims != nil {
+		got, cerr := claims.Claim(ctx, id, action)
+		if cerr != nil {
+			forget()
+			return nil, a.internal(ctx, "claim the sign-in", cerr)
+		}
+		if !got {
+			forget()
+			return nil, huma.Error409Conflict("a sign-in or sign-out of this subscription is already running on another server")
+		}
+	}
+	release := func() {
+		forget()
+		if claims != nil {
+			if rerr := claims.Release(context.WithoutCancel(ctx), id); rerr != nil {
+				a.log.Warn("release claude login claim failed", zap.String("subscription", id), zap.Error(rerr))
+			}
+		}
 	}
 	// Record the start BEFORE the launch: a very fast failure is recorded by
 	// the watcher as soon as it runs, and a start marked after that would

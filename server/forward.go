@@ -80,6 +80,16 @@ type Forwarder struct {
 	routes []ForwardRoute
 	proxy  *httputil.ReverseProxy
 	log    *zap.Logger
+	// logins finds the owner of a Claude sign-in (IMM-3464); nil: those
+	// routes are not forwarded.
+	logins LoginClaims
+}
+
+// WithLoginClaims lets the forwarder move a sign-in's code and cancel
+// requests to the replica that runs the sign-in (IMM-3464).
+func (f *Forwarder) WithLoginClaims(c LoginClaims) *Forwarder {
+	f.logins = c
+	return f
 }
 
 // NewForwarder builds a forwarder. local says whether this process holds the
@@ -125,6 +135,7 @@ type forwardTargetKey struct{}
 const (
 	errOwnerGone = "the conversation's run was on a replica that did not answer; it may have ended, try again"
 	errOwnerDead = "the conversation's run was on a replica that is gone; the conversation is being interrupted, try again shortly"
+	errLoginMove = "the sign-in is on another server; try again"
 	errOwnerMove = "the conversation's run is on another server; try again there"
 )
 
@@ -135,6 +146,11 @@ func (f *Forwarder) Middleware() func(http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if id, ok := f.match(r); ok && hasCredentials(r) {
 				if f.Forward(w, r, id) {
+					return
+				}
+			}
+			if sub, ok := matchLoginRoute(r); ok && f.logins != nil && hasCredentials(r) {
+				if f.forwardLogin(w, r, sub) {
 					return
 				}
 			}
@@ -169,34 +185,70 @@ func (f *Forwarder) Forward(w http.ResponseWriter, r *http.Request, sessionID st
 	if !row.OwnerBootID.Valid || owner == "" || owner == f.self || (f.local != nil && f.local(sessionID)) {
 		return false
 	}
+	return f.toOwner(w, r, owner, errOwnerMove, errOwnerDead)
+}
+
+// toOwner proxies r to the live replica owner, answering 409 with moved for
+// a second hop and dead when the owner has no live registry row. It always
+// answers.
+func (f *Forwarder) toOwner(w http.ResponseWriter, r *http.Request, owner, moved, dead string) bool {
 	if r.Header.Get(HopHeader) != "" {
 		// Already forwarded once, and the run is not here either: the
 		// owner changed in between. Never a second hop.
-		writeProblem(w, http.StatusConflict, errOwnerMove)
+		writeProblem(w, http.StatusConflict, moved)
 		return true
 	}
-	live, err := f.dir.Live(r.Context())
-	if err != nil {
-		f.log.Warn("forward: list the live replicas failed", zap.Error(err))
-		return false
-	}
-	var target *url.URL
-	for _, rep := range live {
-		if rep.BootID == owner {
-			if u := replicaURL(rep); u != nil {
-				target = u
-			}
-			break
-		}
-	}
-	if target == nil {
+	target, ok := f.liveTarget(r.Context(), owner)
+	if !ok {
 		// Dead or unreachable owner: today's 409. The owner-scoped
 		// sweep (P6) interrupts the session; the next message resumes it.
-		writeProblem(w, http.StatusConflict, errOwnerDead)
+		writeProblem(w, http.StatusConflict, dead)
 		return true
 	}
 	f.proxy.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), forwardTargetKey{}, target)))
 	return true
+}
+
+// liveTarget is where the live replica with this boot id is reached.
+func (f *Forwarder) liveTarget(ctx context.Context, owner string) (*url.URL, bool) {
+	live, err := f.dir.Live(ctx)
+	if err != nil {
+		f.log.Warn("forward: list the live replicas failed", zap.Error(err))
+		return nil, false
+	}
+	for _, rep := range live {
+		if rep.BootID == owner {
+			if u := replicaURL(rep); u != nil {
+				return u, true
+			}
+			break
+		}
+	}
+	return nil, false
+}
+
+// forwardLogin moves a sign-in's code or cancel request to the replica that
+// runs the sign-in. False: the sign-in is here or nowhere (the handler
+// answers). A dead owner's claim is cleared first, so the handler answers
+// "none running".
+func (f *Forwarder) forwardLogin(w http.ResponseWriter, r *http.Request, subscriptionID string) bool {
+	owner, found, err := f.logins.Owner(r.Context(), subscriptionID)
+	if err != nil {
+		f.log.Warn("forward: read the sign-in owner failed", zap.Error(err))
+		return false
+	}
+	if !found || owner == f.self {
+		return false
+	}
+	if r.Header.Get(HopHeader) == "" {
+		if _, ok := f.liveTarget(r.Context(), owner); !ok {
+			if err := f.logins.ClearDead(r.Context(), subscriptionID); err != nil {
+				f.log.Warn("forward: clear a dead owner's sign-in failed", zap.Error(err))
+			}
+			return false
+		}
+	}
+	return f.toOwner(w, r, owner, errLoginMove, errLoginMove)
 }
 
 // replicaURL is where a replica is reached, nil when it advertised nothing.

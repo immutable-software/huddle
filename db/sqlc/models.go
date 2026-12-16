@@ -33,6 +33,13 @@ type CasbinRule struct {
 	V5    pgtype.Text
 }
 
+type ClaudeLoginRun struct {
+	SubscriptionID pgtype.UUID
+	OwnerBootID    string
+	Action         string
+	StartedAt      pgtype.Timestamptz
+}
+
 type GithubCheckOutcome struct {
 	ProjectID    pgtype.UUID
 	RepositoryID int64
