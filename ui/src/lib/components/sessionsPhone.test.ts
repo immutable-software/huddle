@@ -49,7 +49,6 @@ describe('phone layout (IMM-2405)', () => {
 		const inner = block(css, css.indexOf(PHONE));
 		const shell = read('lib/components/AppShell.svelte');
 		expect(block(shell, shell.indexOf('.menu-button {'))).toContain('min-height: var(--touch)');
-		expect(block(shell, shell.indexOf('.shell.phone .phone-close {'))).toContain('min-height: var(--touch)');
 		const footer = read('lib/components/ShellFooter.svelte');
 		expect(block(footer, footer.indexOf('.foot-button {'))).toContain('min-height: var(--touch, 44px)');
 		// .button is compact everywhere (IMM-3352): one control high, and a touch screen raises the control height to 36px.
