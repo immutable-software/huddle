@@ -249,6 +249,8 @@ type Querier interface {
 	// deleting it would delete them by the cascade, an idle one waiting for a
 	// message among them.
 	CountUnendedSessionDescendants(ctx context.Context, id pgtype.UUID) (int64, error)
+	// The badge: unread rows across every organization the person has rows in.
+	CountUnreadNotifications(ctx context.Context, userID string) (int64, error)
 	// The approval gates waiting in a run and in every run under it, at any depth
 	// (IMM-3179). Served by workflow_runs_parent.
 	CountWaitingGatesInTree(ctx context.Context, runID pgtype.UUID) (int32, error)
@@ -495,6 +497,8 @@ type Querier interface {
 	DisableProjectHuddleMail(ctx context.Context, projectID pgtype.UUID) (int64, error)
 	// No rows: it is off already.
 	DisableProjectInternetEgress(ctx context.Context, projectID pgtype.UUID) (ProjectInternetEgress, error)
+	// Idempotent. Dismissing also reads it. No rows: not the caller's.
+	DismissNotification(ctx context.Context, arg DismissNotificationParams) (Notification, error)
 	// Moves a failed or interrupted session out of the active list (IMM-2618):
 	// one row in session_dismissals stamped now, which holds until the
 	// session's status next changes (updated_at moves past it). Idempotent:
@@ -536,6 +540,9 @@ type Querier interface {
 	ExpireSessionKey(ctx context.Context, arg ExpireSessionKeyParams) (int64, error)
 	// The hourly sweep's half for create keys past retention.
 	ExpireSessionKeys(ctx context.Context, retentionSeconds float64) (int64, error)
+	// The person lost access to the session: resolve everything of theirs in it
+	// as expired.
+	ExpireSessionNotifications(ctx context.Context, arg ExpireSessionNotificationsParams) (int64, error)
 	// Called just before a claimed row is delivered, so each row has its own full
 	// lease however long the batch ahead of it took. It succeeds only while the
 	// worker still holds the lease it was given (held); 0 rows means the lease was
@@ -854,6 +861,12 @@ type Querier interface {
 	// owner_user_id all NULL is the install tier.
 	InsertInstallMCPServer(ctx context.Context, arg InsertInstallMCPServerParams) (ProjectMcpServer, error)
 	InsertInstanceAuditEvent(ctx context.Context, arg InsertInstanceAuditEventParams) error
+	// Notifications (IMM-3436, docs/design/notifications.md section 5). A row is
+	// one person's; every statement that changes one is scoped by user_id, so an
+	// id that is not the caller's finds nothing. Open means not dismissed.
+	// Unread means not read, not dismissed and not resolved.
+	// No rows: the person already has this dedupe_key, which is left as it is.
+	InsertNotification(ctx context.Context, arg InsertNotificationParams) (Notification, error)
 	InsertOrganizationAuditEvent(ctx context.Context, arg InsertOrganizationAuditEventParams) error
 	// The text an audit event's change replaced.
 	InsertOrganizationInstructionRevision(ctx context.Context, arg InsertOrganizationInstructionRevisionParams) error
@@ -1239,6 +1252,11 @@ type Querier interface {
 	// providers list (one read, never a probe).
 	ListModelCapabilitiesOfOrganization(ctx context.Context, organizationID pgtype.UUID) ([]ProviderModelCapability, error)
 	ListModelCapabilitiesOfProvider(ctx context.Context, providerID pgtype.UUID) ([]ProviderModelCapability, error)
+	// The person's notifications across all their organizations, newest first.
+	// include_dismissed false leaves out dismissed rows. The cursor is the
+	// created_at and id of the last row of the previous page (both NULL for the
+	// first page). Names are joined here, never stored.
+	ListNotifications(ctx context.Context, arg ListNotificationsParams) ([]ListNotificationsRow, error)
 	// ListActivity for the Sessions dashboard's open sessions (IMM-2505):
 	// those not ended or stopped: running, queued and idle, as constants, for
 	// the reason ListRunningActivity gives. failed and interrupted are
@@ -1760,6 +1778,8 @@ type Querier interface {
 	// instructions, 0 when none has, so the organization's text is only refused
 	// when it would overflow the combined cap with some project's.
 	LongestProjectInstructionsInOrganization(ctx context.Context, organizationID pgtype.UUID) (int32, error)
+	// Marks the caller's open unread rows read; returns how many changed.
+	MarkAllNotificationsRead(ctx context.Context, userID string) (int64, error)
 	MarkClaudeSubscriptionActive(ctx context.Context, arg MarkClaudeSubscriptionActiveParams) (int64, error)
 	MarkClaudeSubscriptionError(ctx context.Context, arg MarkClaudeSubscriptionErrorParams) (int64, error)
 	// The login relay's transitions (IMM-2961). status is the state of the stored
@@ -1781,6 +1801,8 @@ type Querier interface {
 	MarkClaudeSubscriptionSignedOutSince(ctx context.Context, arg MarkClaudeSubscriptionSignedOutSinceParams) (int64, error)
 	// Guarded by the lease this worker holds: 0 rows means it was lost.
 	MarkIntegrationOutboxDelivered(ctx context.Context, arg MarkIntegrationOutboxDeliveredParams) (int64, error)
+	// Idempotent: an already read row keeps its read_at. No rows: not the caller's.
+	MarkNotificationRead(ctx context.Context, arg MarkNotificationReadParams) (Notification, error)
 	MarkProjectMCPOAuthConnected(ctx context.Context, arg MarkProjectMCPOAuthConnectedParams) (int64, error)
 	// A server that restarts mid-session cannot finish its sessions;
 	// on the next start every session still running is marked interrupted,
@@ -1949,6 +1971,10 @@ type Querier interface {
 	// renamed bundle renames the skill (and may clash with another in the realm).
 	// No rows: no such skill in the realm.
 	ReplaceSkill(ctx context.Context, arg ReplaceSkillParams) (Skill, error)
+	// The thing a row asked for is over for this person (acted or withdrawn). Only
+	// an unresolved row of that kind in that session changes. Resolved rows are
+	// kept, not deleted.
+	ResolveNotification(ctx context.Context, arg ResolveNotificationParams) (int64, error)
 	// Puts a row back as it was before MarkClaudeSubscriptionLoginStarted (IMM-2960),
 	// only while it still holds the marker that call wrote (login_started_at equal
 	// to written_started_at), so a login that really started meanwhile is kept.

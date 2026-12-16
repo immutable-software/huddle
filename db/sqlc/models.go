@@ -223,6 +223,23 @@ type McpServerHeaderSecret struct {
 	UpdatedAt       pgtype.Timestamptz
 }
 
+type Notification struct {
+	ID             pgtype.UUID
+	UserID         string
+	Kind           string
+	OrganizationID pgtype.UUID
+	ProjectID      pgtype.UUID
+	SessionID      pgtype.UUID
+	ActorID        string
+	DedupeKey      string
+	Data           []byte
+	CreatedAt      pgtype.Timestamptz
+	ReadAt         pgtype.Timestamptz
+	DismissedAt    pgtype.Timestamptz
+	ResolvedAt     pgtype.Timestamptz
+	Resolution     pgtype.Text
+}
+
 type OrgPermissionRule struct {
 	ID             pgtype.UUID
 	OrganizationID pgtype.UUID
