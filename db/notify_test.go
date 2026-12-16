@@ -31,7 +31,7 @@ func TestNotifyRejectsBadInput(t *testing.T) {
 }
 
 func TestListenerDelivers(t *testing.T) {
-	pool := testPool(t, nil)
+	pool := testPool(t, testSchema(t))
 	var mu sync.Mutex
 	var got [][]string
 	resyncs := 0
