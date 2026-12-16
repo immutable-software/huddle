@@ -804,8 +804,8 @@ steps:
   # shell's PTY server, which an init container copies into the shell pod
   # (docs/design/session-shell.md). Like the other build-* steps (IMM-2531) it
   # has `depends_on: []` and runs beside the checks. Its digest is recorded in
-  # .shell-image-digest; publish-charts does not read it until the shell pod
-  # manager and its chart values land (IMM-3396 plan rows 4 and 5). Main only;
+  # .shell-image-digest; publish-charts bakes it into the chart value
+  # sessionShell.image (IMM-3425). Main only;
   # pipeline_test.go pins the filter, the depends_on and the Dockerfile.
   - name: build-shell
     image: registry.registry.svc.cluster.local:5000/ci-mirror/buildkit:v0.28.1@sha256:a82d1ab899cda51aade6fe818d71e4b58c4079e047a0cf29dbb93b2b0465ea69
@@ -903,7 +903,7 @@ steps:
   # pipeline_test.go pins this step.
   - name: publish-charts
     image: registry.registry.svc.cluster.local:5000/ci-mirror/golang:1.26@sha256:5f240956f965ebed294243ca174e775f8357e25d3a7bce8923d69c0909b08f7f
-    depends_on: [test, test-db-1, test-db-2, test-server-1, test-server-2, test-race, lint, sqlc-drift, ui-test-1, ui-test-2, ui-check, harness-claude, build-api, build-ui, build-harness-claude, build-harness-cli, build-files, build-egress-proxy]
+    depends_on: [test, test-db-1, test-db-2, test-server-1, test-server-2, test-race, lint, sqlc-drift, ui-test-1, ui-test-2, ui-check, harness-claude, build-api, build-ui, build-harness-claude, build-harness-cli, build-files, build-egress-proxy, build-shell]
     when:
       - event: push
         branch: main

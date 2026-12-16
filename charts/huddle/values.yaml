@@ -184,11 +184,12 @@ sessionShell:
   maxShells: 4
   # The shell server's image (HUDDLE_SHELL_IMAGE), the init container of
   # every shell pod (build-shell pushes it; docs/session-shell-server.md).
-  # publish-charts does not bake a digest in yet, so it is set by hand
-  # (sha256:...); with none the API logs that shells are off.
+  # publish-charts bakes the digest build-shell pushed into the packaged
+  # chart (IMM-3425), so a release has it with no override. Unpackaged, it is
+  # the placeholder, which the API rejects as not a digest (shells off).
   image:
     repository: huddle-go-shell
-    digest: ""
+    digest: sha256:set-by-pipeline
 
 # ---- provider egress proxy (IMM-3317, rendered into the release namespace) ----
 # Stateless: it verifies a signed token from the API and holds no database or

@@ -785,3 +785,25 @@ func (m *ShellManager) Run(ctx context.Context, warn func(error)) {
 		}
 	}
 }
+
+// ShellNode is the node one of the session's live shells is on (where it
+// runs, else the node its affinity pins it to), "" for none (IMM-3425).
+func (m *ShellManager) ShellNode(ctx context.Context, sessionID string) string {
+	l, err := m.pods().List(ctx, metav1.ListOptions{LabelSelector: shellSelector() + "," + SessionLabel + "=" + sessionID})
+	if err != nil {
+		return ""
+	}
+	for i := range l.Items {
+		p := &l.Items[i]
+		if p.DeletionTimestamp != nil || p.Status.Phase == corev1.PodFailed || p.Status.Phase == corev1.PodSucceeded {
+			continue
+		}
+		if p.Spec.NodeName != "" {
+			return p.Spec.NodeName
+		}
+		if n := nodeOfPod(p); n != "" {
+			return n
+		}
+	}
+	return ""
+}
