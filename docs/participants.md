@@ -70,7 +70,7 @@ Join, dismiss and leave answer the caller's own row, so there is no "invitation 
 `POST .../messages` takes `mentions`: an array of people's ids, at most 20.
 
 - **Checked before anything is sent:** every id must be a person who is a member of the project (422 naming `body.mentions` otherwise), the sender must be a participant or a Project Manager (403), and a project token may not mention (422). The sender's own id and repeats are dropped.
-- **On accept**, every mentioned person who has no row in the session is invited (a person who left or dismissed is **only recorded**, so a later mention does not ask them again; an explicit invite from the Participants tab does), with `invite_message_n` set to this message, so the invitation shows it. A participant, or someone already invited, is only recorded. All are recorded in `session_message_mentions` (session, message `n`, person) for the notification later; a repeat of a keyed message (`idempotency_key`) records and invites nothing again.
+- **On accept**, every mentioned person who has no row in the session is invited (a person who left or dismissed is **only recorded**, so a later mention does not ask them again; an explicit invite from the Participants tab does), with `invite_message_n` set to this message, so the invitation shows it. A participant, or someone already invited, is only recorded. All are recorded in `session_message_mentions` (session, message `n`, person); a repeat of a keyed message (`idempotency_key`) records and invites nothing again. A mentioned person who is joined or invited also gets a `session_mention` notification (IMM-3437, `docs/notifications.md`): one row per session while it is unread, so a second mention updates it. A mention of someone who left or dismissed is recorded but notifies nobody.
 - The message answers with `mentions` (the checked ids), and `GET .../sessions/{id}` carries each message's `mentions`, so a client renders chips from them.
 - A failure after the message is accepted (the invite or the record) is logged and not returned: the message cannot be taken back, and recording is idempotent.
 
@@ -83,7 +83,7 @@ Unchanged (IMM-2023, `docs/sessions.md`): each message is prefixed `[From <name>
 - **The project's members list was a gap, and IMM-2607 filled it** (see "The members route" and "The Participants tab" below). IMM-2608's @mention suggestions use the same route (see "@mention suggestions" below).
 - **Rename** (IMM-2610) should call `requireStarter`.
 - **Invitations arrive by polling** `GET /api/v1/session-invitations`; nothing is pushed. IMM-2609 shows them at the top of the Sessions accordion, as a badge on the menu's Sessions entry, in the tab title and as a toast.
-- **A mention's notification** is recorded and not sent.
+- **A mention's notification** is stored as a `session_mention` row and shown in the notifications bell and panel (IMM-3437, IMM-3442, IMM-3443; `docs/notifications.md`, `docs/adr/0007-notifications.md`). It is not sent by email or push: those are later (`docs/design/notifications.md`, section 10, "Later, not in v1").
 - The Go client (`client/`) does not send `mentions` or manage participants yet.
 
 ## The members route (IMM-2607)
