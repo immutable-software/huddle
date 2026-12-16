@@ -710,6 +710,7 @@ func (w *wiring) buildStores(d *deps, cd app.Deps, cfg settings.Config, box *sec
 	// The inviter's confirmation of a session invitation (IMM-3321), through
 	// the same organization's email backend.
 	d.sessionAPI.WithInviteConfirmations(d.organizationEmail.SenderFor, cfg.PublicURL)
+	d.publicURL = cfg.PublicURL
 	// The built-in huddle_github server (IMM-3003): listed for a project whose
 	// organization has the GitHub App installed and that has linked a
 	// repository, and answered by the proxy itself through the App.
@@ -838,8 +839,12 @@ func (w *wiring) buildStores(d *deps, cd app.Deps, cfg settings.Config, box *sec
 	d.volumePods, fileClient = newVolumePods(cfg, folders, log)
 	d.projectFiles, d.filesWrite = filesAPIs(fileClient, log)
 	// Session shell pods (IMM-3405), behind sessionShell.enabled. The route
-	// that opens them supplies the planner (see shellPlannerPending).
-	d.shellPods = newShellPods(cfg, d.runtime, nil, log)
+	// that opens them supplies the plan: the session API's shell launch plan.
+	var shellSrc shellPlanSource
+	if d.sessionAPI != nil {
+		shellSrc = d.sessionAPI
+	}
+	d.shellPods = newShellPods(cfg, d.runtime, shellPlannerFor(shellSrc), log)
 	if kd, ok := d.runtime.(*kube.Driver); ok && d.volumePods != nil {
 		kd.SetClaimReleaser(d.volumePods)
 	}
