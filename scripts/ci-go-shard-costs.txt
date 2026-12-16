@@ -342,9 +342,15 @@ server TestStreamBoundsAnAuthStoreOutage 0.3
 server TestZipStreamsWithoutBuffering 0.3
 # root package (IMM-3474): one local `go test . -json -count=1` run (4 CPUs, 225 tests, 187s wall,
 # 152s summed); the tests are t.Parallel, so these are a weight like the others.
-root TestScrubbedValuesDoNotReappear 50.0
-root TestCIChangesCoversTestReads 25.3
-root TestCIUnchangedPassRecord 10.0
+# IMM-3475: Woodpecker step logs (pipelines 440, 441) only gave the package
+# total per shard (test-root-2 972s of tests, 51s for test-root-1, same
+# order for 3), no per-test times, so the shards now run with -v and these
+# are guesses: the go list/git heavy tests are weighted up so they sit in
+# separate shards. Replace them with the "--- PASS: Name (Ns)" lines of the
+# next main pipeline.
+root TestScrubbedValuesDoNotReappear 100.0
+root TestCIChangesCoversTestReads 300.0
+root TestCIUnchangedPassRecord 60.0
 root TestGoTestStepsSplitThePackages 7.5
 root TestLANServicesChartRefuses 4.0
 root TestCIGoShardScript 2.7

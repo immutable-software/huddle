@@ -17,7 +17,8 @@
 #      step (CI_STEP_NAME, so each shard separately) last passed in full, or
 #      where it last exited early, under $CI_PASS_DIR (default
 #      /ci-cache/ci-pass). It is used only when it is an ancestor of this
-#      commit (git merge-base --is-ancestor). When the clone is shallow and the
+#      commit (git merge-base --is-ancestor, deepened like the lookup below
+#      when the clone is shallow, IMM-3475). When the clone is shallow and the
 #      commit is missing, up to four `git fetch --deepen=50` calls and then one
 #      `git fetch --unshallow` try to get it, then the record is given up on.
 #      Unlike the previous pipeline, a record survives pipelines that were
@@ -69,6 +70,27 @@ fetch_more() {
   have_commit "$1"
 }
 
+# is_ancestor says whether $1 is an ancestor of $head. On a shallow clone a
+# "no" can only mean the history is cut short (IMM-3475), so it deepens the
+# same way fetch_more does (up to CI_DEEPEN_MAX `--deepen=CI_DEEPEN_STEP`, then
+# `--unshallow`) and asks again after each fetch. A failed fetch ends it with
+# "no", so the step runs.
+is_ancestor() {
+  git merge-base --is-ancestor "$1" "$head" 2>/dev/null && return 0
+  [ "$(git rev-parse --is-shallow-repository 2>/dev/null)" = true ] || return 1
+  step=${CI_DEEPEN_STEP:-50}
+  max=${CI_DEEPEN_MAX:-4}
+  n=0
+  while [ "$n" -lt "$max" ]; do
+    git fetch -q --deepen="$step" origin 2>/dev/null || return 1
+    git merge-base --is-ancestor "$1" "$head" 2>/dev/null && return 0
+    [ "$(git rev-parse --is-shallow-repository 2>/dev/null)" = true ] || return 1
+    n=$((n + 1))
+  done
+  git fetch -q --unshallow origin 2>/dev/null || return 1
+  git merge-base --is-ancestor "$1" "$head" 2>/dev/null
+}
+
 base=""
 why=""
 rec=""
@@ -81,7 +103,7 @@ fi
 if [ -n "$rec" ]; then
   if ! have_commit "$rec" && ! fetch_more "$rec"; then
     say "pass record ${rec} is not in this clone, ignoring it"
-  elif ! git merge-base --is-ancestor "$rec" "$head" 2>/dev/null; then
+  elif ! is_ancestor "$rec"; then
     say "pass record ${rec} is not an ancestor of ${head}, ignoring it"
   else
     base=$rec

@@ -45,13 +45,52 @@ import (
 // HopHeader marks a request a replica already forwarded.
 const HopHeader = "X-Huddle-Hop"
 
+// PeerHeader carries the connection peer (host:port) the forwarding replica
+// saw. The owner restores it as RemoteAddr, but only on a hop whose own peer
+// is a live replica, so a client cannot set it.
+const PeerHeader = "X-Huddle-Peer"
+
 // ForwardRoutes are the routes the forwarder moves to the owning replica: the
 // method and the path template, with the session id in a {conversationID} or
-// {sessionID} segment. P7a converts send message only; P7b appends to this
-// list.
-var ForwardRoutes = []ForwardRoute{
-	{http.MethodPost, ConversationMessagesPath},
-	{http.MethodPost, SessionsPathOf(ConversationMessagesPath)},
+// {sessionID} segment. Each is served under /conversations and under the
+// /sessions alias. P7a converted send message; P7b (IMM-3457) converts every
+// route that acts on the run and used to answer 409 "on another server":
+// stop, cancel turn, compact, agent dismiss, permission, always allow and
+// question answers, permission mode, goal, the queued message actions, model
+// and image changes, restart, delete, and the single session read.
+var ForwardRoutes = forwardBoth(
+	ForwardRoute{http.MethodPost, ConversationMessagesPath},
+	ForwardRoute{http.MethodGet, ConversationPath},
+	ForwardRoute{http.MethodDelete, ConversationPath},
+	ForwardRoute{http.MethodPost, ConversationStopPath},
+	ForwardRoute{http.MethodPost, ConversationResumePath},
+	ForwardRoute{http.MethodPost, ConversationRestartPath},
+	ForwardRoute{http.MethodPost, ConversationCancelTurnPath},
+	ForwardRoute{http.MethodPost, ConversationCompactPath},
+	ForwardRoute{http.MethodPost, ConversationAgentDismissPath},
+	ForwardRoute{http.MethodPost, ConversationPermissionPath},
+	ForwardRoute{http.MethodPost, ConversationAlwaysAllowPath},
+	ForwardRoute{http.MethodPost, ConversationQuestionPath},
+	ForwardRoute{http.MethodPut, ConversationPermissionModePath},
+	ForwardRoute{http.MethodPut, ConversationGoalPath},
+	ForwardRoute{http.MethodDelete, ConversationGoalPath},
+	ForwardRoute{http.MethodPost, ConversationGoalProposalApprovePath},
+	ForwardRoute{http.MethodPost, ConversationGoalProposalRejectPath},
+	ForwardRoute{http.MethodPost, ConversationMessageProcessNextPath},
+	ForwardRoute{http.MethodPost, ConversationMessageSendNowPath},
+	ForwardRoute{http.MethodPost, ConversationMessageCancelPath},
+	ForwardRoute{http.MethodPost, ConversationMessageRedirectPath},
+	ForwardRoute{http.MethodPut, ConversationModelPath},
+	ForwardRoute{http.MethodPut, ConversationImagePath},
+)
+
+// forwardBoth lists each route under /conversations and under /sessions.
+func forwardBoth(rs ...ForwardRoute) []ForwardRoute {
+	out := make([]ForwardRoute, 0, 2*len(rs))
+	for _, r := range rs {
+		out = append(out, r, ForwardRoute{r.Method, SessionsPathOf(r.Path)})
+	}
+	return out
 }
 
 // ForwardRoute is one route the forwarder serves.
@@ -98,8 +137,28 @@ func NewForwarder(q ownerSessionReader, dir replicaDirectory, local func(session
 			pr.Out.URL.Host = target.Host
 			// The Host the client used stays, so origin checks match.
 			pr.Out.Host = pr.In.Host
+			// Rewrite drops the client's own forwarding headers (and a
+			// ReverseProxy with Rewrite sets none), so carry them to the
+			// owner: the proxy chain in front of this replica (ingress)
+			// told it who the client is, and the owner must see the same.
+			for _, h := range []string{"X-Forwarded-For", "X-Forwarded-Proto", "X-Forwarded-Host", "X-Real-Ip"} {
+				if v := pr.In.Header.Values(h); len(v) > 0 {
+					pr.Out.Header[http.CanonicalHeaderKey(h)] = append([]string(nil), v...)
+				}
+			}
+			// SetXForwarded appends this replica's peer (the ingress) to
+			// X-Forwarded-For and sets Proto and Host from this hop, which
+			// would hide https and the public host: put those back.
 			pr.SetXForwarded()
+			for _, h := range []string{"X-Forwarded-Proto", "X-Forwarded-Host"} {
+				if v := pr.In.Header.Get(h); v != "" {
+					pr.Out.Header.Set(h, v)
+				}
+			}
 			pr.Out.Header.Set(HopHeader, "1")
+			// The connection peer is what the API logs and limits by (core
+			// trusts no proxy header), so the owner restores it from here.
+			pr.Out.Header.Set(PeerHeader, pr.In.RemoteAddr)
 		},
 		// Negative: flush after every write, so an SSE stream and a
 		// streamed body pass through as they arrive.
@@ -133,6 +192,7 @@ const (
 func (f *Forwarder) Middleware() func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			r = f.restorePeer(r)
 			if id, ok := f.match(r); ok && hasCredentials(r) {
 				if f.Forward(w, r, id) {
 					return
@@ -141,6 +201,34 @@ func (f *Forwarder) Middleware() func(http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 		})
 	}
+}
+
+// restorePeer gives a request another replica forwarded the client's
+// connection address back as RemoteAddr, so the owner reports the same client
+// IP as a direct request. It trusts PeerHeader only when HopHeader is set and
+// the connection's peer is a live replica (by pod IP or advertised host).
+func (f *Forwarder) restorePeer(r *http.Request) *http.Request {
+	peer := r.Header.Get(PeerHeader)
+	if peer == "" || r.Header.Get(HopHeader) == "" {
+		return r
+	}
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		host = r.RemoteAddr
+	}
+	live, err := f.dir.Live(r.Context())
+	if err != nil {
+		return r
+	}
+	for _, rep := range live {
+		ah, _, _ := net.SplitHostPort(rep.Address)
+		if host != "" && (host == rep.PodIP || host == ah) {
+			r2 := r.Clone(r.Context())
+			r2.RemoteAddr = peer
+			return r2
+		}
+	}
+	return r
 }
 
 // Forward moves the request to the replica that owns session sessionID and
