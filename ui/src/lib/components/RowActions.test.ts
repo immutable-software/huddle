@@ -95,7 +95,7 @@ describe('RowActions (IMM-3128)', () => {
 		expect(screen.getByTestId('row-toolbar').getAttribute('data-shown')).toBe('false');
 	});
 
-	it('moves the chip stack left while the row is hovered, and back on leave', async () => {
+	it('moves the chip stack left while the row is hovered, without fanning it, and back on leave', async () => {
 		const { container } = render(Harness, { list: acts(), offset: true });
 		const stack = () => screen.getByTestId('row-chip-stack');
 		expect(stack().getAttribute('data-shifted')).toBe('false');
@@ -103,7 +103,8 @@ describe('RowActions (IMM-3128)', () => {
 		await fireEvent.pointerEnter(r, { pointerType: 'mouse' });
 		expect(stack().getAttribute('data-shifted')).toBe('true');
 		expect(stack().classList.contains('shifted')).toBe(true);
-		expect(stack().getAttribute('data-fanned')).toBe('true');
+		// Only hovering the chips themselves fans them out (IMM-3477).
+		expect(stack().getAttribute('data-fanned')).toBe('false');
 		await fireEvent.pointerLeave(r, { pointerType: 'mouse' });
 		expect(stack().getAttribute('data-shifted')).toBe('false');
 	});
