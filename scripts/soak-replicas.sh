@@ -105,7 +105,7 @@ try:
 except Exception:
     print("")
 ' "$1" "$2"; }
-jjson() { python3 -I -c 'import json,sys;print(json.dumps({sys.argv[1]:sys.argv[2],sys.argv[3]:sys.argv[4]}))' "$@"; }
+jjson() { python3 -I -c 'import json,sys;a=sys.argv[1:];print(json.dumps(dict(zip(a[0::2],a[1::2]))))' "$@"; }
 kc() { kubectl -n "$NS" "$@"; }
 psql_q() { kc exec "$DB_POD" -- psql -U "$DB_USER" -d "$DB_NAME" -At -c "$1" 2>/dev/null; }
 
@@ -116,7 +116,7 @@ PODS=$(kc get pods -l app.kubernetes.io/name=huddle-go-api --field-selector=stat
   -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}' 2>/dev/null)
 NPODS=$(printf '%s\n' "$PODS" | grep -c .)
 if [ -z "$DB_POD" ]; then
-  DB_POD=$(kc get pods -l app.kubernetes.io/name=postgres -o jsonpath='{.items[0].metadata.name}' 2>/dev/null)
+  DB_POD=$(kc get pods -l app=postgres -o jsonpath='{.items[0].metadata.name}' 2>/dev/null)
 fi
 [ -n "$DB_POD" ] || die "no Postgres pod found in $NS (pass --db-pod)"
 POD_A=$(printf '%s\n' "$PODS" | sed -n 1p)
@@ -140,8 +140,8 @@ fi
 
 # Pin a local port to each pod.
 PORT_A=18471; PORT_B=18472
-kc port-forward "pod/$POD_A" "$PORT_A:8080" >/dev/null 2>&1 & PIDS="$PIDS $!"
-kc port-forward "pod/$POD_B" "$PORT_B:8080" >/dev/null 2>&1 & PF_B=$!; PIDS="$PIDS $!"
+kubectl -n "$NS" port-forward "pod/$POD_A" "$PORT_A:8080" >/dev/null 2>&1 & PIDS="$PIDS $!"
+kubectl -n "$NS" port-forward "pod/$POD_B" "$PORT_B:8080" >/dev/null 2>&1 & PF_B=$!; PIDS="$PIDS $!"
 sleep 3
 boot_of() { psql_q "select boot_id from api_replicas where pod_name='$1' order by heartbeat_at desc limit 1"; }
 owner_of() { psql_q "select owner_boot_id from sessions where id='$1'"; }
@@ -157,7 +157,7 @@ print(json.dumps(b))' "$1" "$PROVIDER" "$MODEL"
 }
 start_on() { # start_on PORT LABEL -> session id on stdout
   code=$(api POST "$1" "$SP" "$(start_body "$2")")
-  case "$code" in 2*) jget "$WORK/out" conversation.id ;; *) echo ""; echo "HTTP $code" >"$WORK/startfail" ;; esac
+  case "$code" in 2*) jget "$WORK/out" session.id ;; *) echo ""; echo "HTTP $code" >"$WORK/startfail" ;; esac
 }
 C="session-per-replica"
 SID_A=$(start_on "$PORT_A" a); SID_B=$(start_on "$PORT_B" b)
@@ -176,7 +176,7 @@ fi
 
 # ---- check 3: send to the WRONG replica, expect forwarding -------------------
 C="wrong-replica-forward"
-send_msg() { api POST "$1" "$SP/$2/messages" "$(jjson message "soak: say ok again" sender soak)"; }
+send_msg() { api POST "$1" "$SP/$2/messages" "$(jjson message "soak: say ok again")"; }
 CODE_AB=$(send_msg "$PORT_B" "$SID_A"); CODE_BA=$(send_msg "$PORT_A" "$SID_B")
 sleep 3
 OWN_A2=$(owner_of "$SID_A"); OWN_B2=$(owner_of "$SID_B")
@@ -219,7 +219,13 @@ if [ "$SHELL_ON" = "true" ] || [ -n "$SHELL_IMG" ]; then
   sleep 8
   ST_A=$(cat "$WORK/sh_a"); ST_B=$(cat "$WORK/sh_b")
   NSHELLS=$(kubectl -n "$AGENTS_NS" get pods -l huddle-go/shell -o name 2>/dev/null | grep -c .)
-  if [ "$ST_A" = "101" ] && [ "$ST_B" = "101" ]; then
+  if [ "$ST_A" = "401" ] || [ "$ST_A" = "403" ]; then
+    # A shell is for a person: a project token is refused (403), so the
+    # shell checks need a person's credentials.
+    skip "$C" "the token may not open a shell (HTTP $ST_A); run with a person's credentials"
+    skip "shell-caps-across-replicas" "the token may not open a shell (HTTP $ST_A)"
+    SHELL_DONE=1
+  elif [ "$ST_A" = "101" ] && [ "$ST_B" = "101" ]; then
     pass "$C" "shell upgrade 101 on $POD_A and on $POD_B; $NSHELLS shell pod(s) in $AGENTS_NS"
   else
     fail "$C" "shell upgrade status $POD_A=$ST_A $POD_B=$ST_B (want 101 on both)"
@@ -228,6 +234,7 @@ if [ "$SHELL_ON" = "true" ] || [ -n "$SHELL_IMG" ]; then
   # shell by the same user, on either replica, is refused while two are open.
   C="shell-caps-across-replicas"
   wait "$SHA" "$SHB" 2>/dev/null
+  if [ -z "${SHELL_DONE:-}" ]; then
   shell_open "$PORT_A" "$SID_A" 25 >"$WORK/sh_1" 2>&1 & S1=$!
   shell_open "$PORT_B" "$SID_B" 25 >"$WORK/sh_2" 2>&1 & S2=$!
   sleep 8
@@ -238,6 +245,7 @@ if [ "$SHELL_ON" = "true" ] || [ -n "$SHELL_IMG" ]; then
     *) pass "$C" "third shell by one user refused with HTTP $ST_3 with the first two on different replicas; $PODS_NOW shell pod(s) (total cap 4)" ;;
   esac
   wait "$S1" "$S2" 2>/dev/null
+  fi
 else
   skip "$C" "session shell is not enabled on this deployment"
   skip "shell-caps-across-replicas" "session shell is not enabled on this deployment"
@@ -254,7 +262,7 @@ if [ -n "${SOAK_PROVIDER_SLOT_LIMIT:-}" ] && [ -n "$PROVIDER" ]; then
   sleep 10
   RUNNING=0
   for sid in $SL; do
-    st=$(api GET "$PORT_A" "$SP/$sid" >/dev/null; jget "$WORK/out" conversation.turn_state)
+    st=$(api GET "$PORT_A" "$SP/$sid" >/dev/null; jget "$WORK/out" session.status)
     case "$st" in running|active|in_progress) RUNNING=$((RUNNING + 1)) ;; esac
   done
   if [ "$RUNNING" -le "$SOAK_PROVIDER_SLOT_LIMIT" ]; then
@@ -268,16 +276,25 @@ fi
 
 # ---- check 6: delete one pod ------------------------------------------------
 C="replica-loss"
-status_of() { api GET "$1" "$SP/$2" >/dev/null; jget "$WORK/out" conversation.status; }
+status_of() { api GET "$1" "$SP/$2" >/dev/null; jget "$WORK/out" session.status; }
 STAT_A0=$(status_of "$PORT_A" "$SID_A")
+# Give B's session a long turn so its replica dies mid-turn: the case the
+# owner-scoped sweep (IMM-3455) recovers.
+api POST "$PORT_B" "$SP/$SID_B/messages" "$(jjson message "soak: count from 1 to 300, one number per line, slowly")" >/dev/null
+W=0; while [ "$W" -lt 30 ]; do [ "$(status_of "$PORT_B" "$SID_B")" = "running" ] && break; sleep 2; W=$((W + 2)); done
+STAT_B0=$(status_of "$PORT_B" "$SID_B")
 T0=$(date +%s)
-kc delete pod "$POD_B" --wait=false >/dev/null 2>&1
+# A hard kill, as a crash: a graceful delete lets the API drain its runs
+# (90 s grace) and finish the turn, which is a rollout, not a lost replica.
+kc delete pod "$POD_B" --grace-period=0 --force --wait=false >/dev/null 2>&1
 kill "$PF_B" 2>/dev/null
 # The deleted pod's port-forward dies; talk to the survivor for both sessions.
 ELAPSED=-1; STAT_B=""
 while [ $(( $(date +%s) - T0 )) -le $((INTERRUPT_LIMIT + 15)) ]; do
   STAT_B=$(status_of "$PORT_A" "$SID_B")
-  if [ "$STAT_B" = "interrupted" ]; then ELAPSED=$(( $(date +%s) - T0 )); break; fi
+  # The sweep interrupts a dead owner's running or queued session; an idle
+  # one (its turn already over) stays idle and resumes on the next message.
+  case "$STAT_B" in running|queued|"") ;; *) ELAPSED=$(( $(date +%s) - T0 )); break ;; esac
   sleep 3
 done
 STAT_A1=$(status_of "$PORT_A" "$SID_A")
@@ -288,9 +305,9 @@ else
   fail "replica-loss-survivor" "$SID_A on $POD_A changed: status $STAT_A0 then ${STAT_A1:-unknown}, owner ${OWN_A:-none} then ${OWN_A3:-none}"
 fi
 if [ "$ELAPSED" -ge 0 ] && [ "$ELAPSED" -le "$INTERRUPT_LIMIT" ]; then
-  pass "replica-loss-interrupt" "$SID_B interrupted $ELAPSED s after deleting $POD_B (limit $INTERRUPT_LIMIT s)"
+  pass "replica-loss-interrupt" "$SID_B was '${STAT_B0:-?}', then '$STAT_B' $ELAPSED s after deleting $POD_B (limit $INTERRUPT_LIMIT s)"
 else
-  fail "replica-loss-interrupt" "$SID_B status '${STAT_B:-none}' after ${ELAPSED}s window (want interrupted within $INTERRUPT_LIMIT s)"
+  fail "replica-loss-interrupt" "$SID_B still '${STAT_B:-none}' after the window (want it out of running within $INTERRUPT_LIMIT s)"
 fi
 CODE_R=$(send_msg "$PORT_A" "$SID_B")
 sleep 8

@@ -161,4 +161,4 @@ Results (fill in per run):
 
 | Date | Commit | Replicas | Registered | Per-replica sessions | Wrong-replica forward | Shells | Slots | Pod loss: survivor | Pod loss: interrupted (s) | Resume | Connections (now / budget / max) | Notes |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
-| | | | | | | | | | | | | |
+| 2026-12-17 | 71bb9c4 (P17) | 2 | PASS | PASS | PASS (202/202, both mid-turn) | SKIP (a project token may not open a shell) | SKIP (no limit given) | PASS | 33 (hard kill) | PASS (202, new owner) | 14 / 29 / 100 | Found: a message to an IDLE session on a non-owner answered 409 (the owner keeps the harness warm between turns); fixed in `Forward` (IMM-3470). Script fixes: `session.*` paths, no `sender` field, a hard kill (a graceful delete drains the turn instead), port-forward cleanup. |
