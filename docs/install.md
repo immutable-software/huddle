@@ -305,8 +305,8 @@ default: `api.replicas` stays `1` in `values.yaml` and prod; only `values-dev.ya
    branch and not yet on `main`. Until it lands, a cap counted in memory is per
    replica.
 3. **A 30 second lease** (three missed 10 second heartbeats), built in IMM-3450.
-4. **Prod at two replicas is a separate decision,** taken after the dev soak
-   (IMM-3470). Prod stays at one until then.
+4. **Prod at two replicas** was decided after the dev soak (IMM-3470,
+   2026-12-17; results in `docs/design/multiple-replicas.md`). Both run two.
 
 **Before setting `api.replicas` above 1**
 
@@ -314,7 +314,7 @@ default: `api.replicas` stays `1` in `values.yaml` and prod; only `values-dev.ya
   `filesBroker.perVolumePods` and `sessionShell.enabled`). The mechanism stays:
   list a flag that is not replica-safe in `api.replicaUnsafeFlags` (dotted value
   paths, default empty) and the chart refuses to render it on with more than one
-  replica. Prod stays at one replica until the dev soak (IMM-3470) is read.
+  replica. Dev and prod run two replicas since the dev soak (IMM-3470).
 - Check the registry after a start: `select pod_name, heartbeat_at from api_replicas;`
   lists one row per live replica.
 

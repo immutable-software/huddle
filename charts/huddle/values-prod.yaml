@@ -5,6 +5,7 @@ host: huddle.immutablesoftware.dev
 agentsNamespace: huddle-go-prod-agents
 environment: prod
 api:
+  replicas: 2   # owner decision after the dev soak (IMM-3470, 2026-12-17)
   agentMemoryRequest: 3Gi
   agentPreferredNodes: "node.immutablesoftware.dev/class NotIn laptop"
   logLevel: info
@@ -13,7 +14,7 @@ egressProxy:
 secrets:
   services: { name: prod-services }
 # IMM-3387: browse any volume class through per-volume broker pods. Equal in
-# both charts; runs api.replicas 1 by owner decision (IMM-3467). docs/files-broker.md.
+# both charts; safe at api.replicas 2 (IMM-3460, IMM-3467). docs/files-broker.md.
 filesBroker:
   perVolumePods: true
   maxVolumePods: 4
