@@ -371,6 +371,39 @@ describe('the thread loads older history on scroll (IMM-2585)', () => {
 		ctrl.destroy();
 	});
 
+	it('opens pinned to the bottom with the sentinel in view, and loads no older page before that pin (IMM-3478)', async () => {
+		const order: string[] = [];
+		vi.stubGlobal(
+			'IntersectionObserver',
+			class {
+				constructor(private cb: (h: { isIntersecting: boolean }[]) => void) {}
+				observe() {
+					order.push('observe');
+					// The page starts at the top, so the sentinel is in view the moment it is observed.
+					this.cb([{ isIntersecting: true }]);
+				}
+				unobserve() {}
+				disconnect() {}
+			}
+		);
+		scrollTo.mockImplementation(() => order.push('pin'));
+		beforeMock.mockImplementation((async () => {
+			order.push('load');
+			return { events: [], next_after_seq: 0, has_more: false, has_older: false };
+		}) as never);
+		const ctrl = await open(40, evs(31, 40), true);
+		beforeMock.mockClear();
+		order.length = 0;
+		render(SessionThread, { ctrl, s: ctrl.session! });
+		expect(order).toEqual([]);
+		await vi.advanceTimersByTimeAsync(0);
+		expect(scrollTo).toHaveBeenCalledWith(expect.objectContaining({ top: height }));
+		expect(order.indexOf('pin')).toBeGreaterThanOrEqual(0);
+		expect(order.indexOf('pin')).toBeLessThan(order.indexOf('observe'));
+		expect(order.indexOf('pin')).toBeLessThan(order.indexOf('load'));
+		ctrl.destroy();
+	});
+
 	it('observes nothing until the thread is at its bottom, and nothing while a stretch failed', async () => {
 		const ctrl = await open(40, evs(31, 40), true);
 		render(SessionThread, { ctrl, s: ctrl.session! });

@@ -82,6 +82,8 @@ export interface Scroller {
 	metrics(): ScrollMetrics;
 	scrollToBottom(behavior: ScrollBehavior): void;
 	reducedMotion(): boolean;
+	/** Run `cb` once layout has settled (next frame). Optional: a scroller without it only follows once. */
+	afterLayout?(cb: () => void): void;
 }
 
 /** The page scrolls (the composer is sticky within it), so the scroller is the document. */
@@ -94,6 +96,10 @@ export function pageScroller(): Scroller {
 		scrollToBottom(behavior) {
 			const e = document.scrollingElement ?? document.documentElement;
 			window.scrollTo({ top: e.scrollHeight, behavior });
+		},
+		afterLayout(cb) {
+			// Reading scrollHeight already forced layout; this runs after the frame's other work (images, markdown) is queued.
+			setTimeout(cb, 0);
 		},
 		reducedMotion() {
 			return typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -117,6 +123,12 @@ export class StickToBottom {
 	private tappedAt = -Infinity;
 	// The sticky comms area's height at its last measure; 0 until measured.
 	private followHeight = 0;
+	// After reset, until the reader scrolls: any growth of the stream (content laying out) re-pins to the bottom,
+	// including the first measure, which is otherwise not growth (IMM-3478).
+	private opening = false;
+	private generation = 0;
+	/** The first pin of a session has happened and layout has settled once: older history may be loaded. */
+	settled = $state(false);
 
 	constructor(private readonly scroller: Scroller) {}
 
@@ -128,8 +140,34 @@ export class StickToBottom {
 		this.settling = false;
 		this.streamHeight = 0;
 		this.tappedAt = -Infinity;
+		this.opening = true;
+		this.settled = false;
+		const gen = ++this.generation;
+		this.follow();
+		const done = () => {
+			if (gen === this.generation) this.settled = true;
+		};
+		if (this.scroller.afterLayout) this.scroller.afterLayout(done);
+		else done();
+	}
+
+	/**
+	 * Scroll to the real bottom now, and once more after layout if the page grew meanwhile (wrapping text, several
+	 * lines at once): the end is read from the page, never estimated from what was added (IMM-3478).
+	 */
+	private follow() {
 		this.scroller.scrollToBottom('auto');
 		this.remember();
+		const height = this.lastHeight;
+		this.scroller.afterLayout?.(() => {
+			if (!this.pinned || this.settling) return;
+			const m = this.scroller.metrics();
+			// Only when the page grew since the scroll (layout settling): a page that did not is not ours to move.
+			if (m.height > height && m.height - (m.top + m.client) > 1) {
+				this.scroller.scrollToBottom('auto');
+				this.remember();
+			}
+		});
 	}
 
 	private remember() {
@@ -144,10 +182,7 @@ export class StickToBottom {
 		const r = onEntryChange(this.pinned, this.count + prepended, count, this.unseen);
 		this.count = count;
 		this.unseen = r.unseen;
-		if (r.follow) {
-			this.scroller.scrollToBottom('auto');
-			this.remember();
-		}
+		if (r.follow) this.follow();
 	}
 
 	/** The reader clicked or tapped inside the stream (opening or closing a card): the growth that follows is theirs. */
@@ -163,15 +198,15 @@ export class StickToBottom {
 	resized(height: number, now = Date.now()) {
 		const before = this.streamHeight;
 		this.streamHeight = height;
-		if (before <= 0 || height <= before || !this.pinned) return;
+		if (!this.pinned) return;
+		if (this.opening ? height <= before : before <= 0 || height <= before) return;
 		if (now - this.tappedAt <= TAP_GRACE_MS) {
 			// The reader opened something: leave it in view. They stay pinned only if it still ends at the bottom.
 			this.pinned = nearBottom(this.scroller.metrics());
 			return;
 		}
 		this.settling = false;
-		this.scroller.scrollToBottom('auto');
-		this.remember();
+		this.follow();
 	}
 
 	/**
@@ -183,8 +218,7 @@ export class StickToBottom {
 		const before = this.followHeight;
 		this.followHeight = height;
 		if (before <= 0 || height <= before || !this.pinned) return;
-		this.scroller.scrollToBottom('auto');
-		this.remember();
+		this.follow();
 	}
 
 	/** A scroll event: the reader is pinned again when they reach the bottom, unpinned when they leave it. */
@@ -196,6 +230,7 @@ export class StickToBottom {
 		// Any upward scroll is the reader leaving: our own scrolls only ever go down. A shrinking page
 		// that clamps the position (a body collapsed) is not the reader and is judged by distance below.
 		if (up) {
+			this.opening = false;
 			this.pinned = false;
 			this.settling = false;
 			return;
@@ -211,6 +246,7 @@ export class StickToBottom {
 
 	/** The reader took over (wheel, touch, key) while a jump was settling. */
 	interrupted() {
+		this.opening = false;
 		this.settling = false;
 	}
 
