@@ -152,6 +152,23 @@
 		}
 	});
 
+	// The caret ends a paragraph that holds just an opening fence: turn it into a code block with that language.
+	function openFence(ed: Editor): boolean {
+		const { $from: at, empty } = ed.state.selection;
+		const para = at.parent;
+		if (!empty || para.type.name !== 'paragraph' || at.parentOffset !== para.content.size) return false;
+		const m = /^```([\w+#.-]*)$/.exec(para.textContent);
+		if (!m) return false;
+		return ed
+			.chain()
+			.command(({ tr }) => {
+				tr.delete(at.start(), at.end());
+				return true;
+			})
+			.setCodeBlock(m[1] ? { language: m[1] } : undefined)
+			.run();
+	}
+
 	function attrs(): Record<string, string> {
 		const a: Record<string, string> = {
 			id: `${id}-field`,
@@ -232,6 +249,12 @@
 			editorProps: {
 				attributes: attrs(),
 				handleKeyDown: (_view, event) => {
+					// A paragraph that is only an opening fence (``` or ```ts) becomes a code block on Enter or Shift+Enter, before the page
+					// can take Enter as a send (IMM-3482): the text would otherwise be sent as escaped backticks, not a fence.
+					if (event.key === 'Enter' && !event.isComposing && event.keyCode !== 229 && !event.ctrlKey && !event.metaKey && !event.altKey && editor && openFence(editor)) {
+						event.preventDefault();
+						return true;
+					}
 					onkeydown?.(event);
 					if (event.defaultPrevented) return true;
 					// An IME's Shift+Enter belongs to the IME (it composes with it): no newline from here, and the editor's own
