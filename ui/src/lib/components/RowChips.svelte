@@ -8,8 +8,8 @@
 
 	/**
 	 * The chips of a session row (IMM-3308, slice of IMM-3288): the pull request, the branch, the linked issue and the
-	 * labels. At rest they overlap, each offset a few pixels and stacked, taking little width. While the row is hovered
-	 * or has keyboard focus (`data-fanned`), they slide out to the left, over the row's name and message text and not
+	 * labels. At rest they overlap, each offset a few pixels and stacked, taking little width. While the chips themselves
+	 * are hovered or hold keyboard focus (`data-fanned`; hovering elsewhere on the row does not, IMM-3477), they slide out to the left, over the row's name and message text and not
 	 * into the row's layout, and each chip can be read and clicked on its own; they close again on leave. On touch the
 	 * first tap on the chips fans them out and a second tap follows the chip. Reduced motion: no animation, still
 	 * separate when fanned. Desktop only: a phone shows none (the > mark opens the session). The chip colours are theme
@@ -50,9 +50,9 @@
 	let touch = false;
 	let copied = $state(false);
 
-	// The row (or, standing alone, the chips) is what is hovered or focused.
+	// The chips themselves are what is hovered or focused, not the whole row (IMM-3477).
 	onMount(() => {
-		const host = (root?.closest('[data-testid="session-row"]') as HTMLElement | null) ?? root;
+		const host = root;
 		if (!host) return;
 		const enter = (e: PointerEvent) => {
 			touch = e.pointerType === 'touch';
