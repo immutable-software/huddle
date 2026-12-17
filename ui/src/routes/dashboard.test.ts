@@ -1137,13 +1137,13 @@ describe('the Files tab in the session view (IMM-3286)', () => {
 		expect(within(thread).queryByRole('link', { name: /^Back to/ })).toBeNull();
 	});
 
-	it('copies the project Files link for an open file, while its folder links stay in the session', async () => {
+	it('copies the one file link (view in a browser, raw for tools) for an open file, while its folder links stay in the session', async () => {
 		// Spy on the clipboard, not the whole navigator: the composer's editor reads navigator.platform when it mounts.
 		const writeText = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined);
 		const thread = await open('&tab=files&path=docs&file=docs%2Fnotes.md');
 		expect(within(thread).getByRole('link', { name: 'Back to docs' }).getAttribute('href')).toBe(`/?session=${C}&tab=files&path=docs`);
 		await fireEvent.click(within(thread).getByRole('button', { name: 'Copy link' }));
-		await waitFor(() => expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/projects/web/files?path=docs&file=docs%2Fnotes.md&org=acme`));
+		await waitFor(() => expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/files/web/docs/notes.md?organization=acme`));
 		writeText.mockRestore();
 	});
 });

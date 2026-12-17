@@ -1,7 +1,7 @@
 // The paths below that say conversations are the legacy links this file keeps redirecting (IMM-2662): they are the old names on purpose.
 import { describe, it, expect, vi } from 'vitest';
 import { ApiError, type Organization, type Project } from '$lib/api';
-import { isPersonalOrgSlug, usesOrgPath, legacySessionOf, activityHref, activityOf, activityUnder, isMultiOrg, projectHref, projectPageHref, projectFilesHref, projectEditHref, projectSectionHref, projectSectionOfTab, projectWorkflowsHref, resolveProjectSlug, resolvePath, type ResolverDeps } from './routing';
+import { isPersonalOrgSlug, usesOrgPath, legacySessionOf, activityHref, activityOf, activityUnder, isMultiOrg, projectHref, projectPageHref, projectFilesHref, projectFileHref, projectEditHref, projectSectionHref, projectSectionOfTab, projectWorkflowsHref, resolveProjectSlug, resolvePath, type ResolverDeps } from './routing';
 
 const org = (slug: string, id: string): Organization => ({
 	id,
@@ -386,5 +386,14 @@ describe('personal organizations (IMM-2736)', () => {
 		// A personal project reached by its bare slug is redirected to its own form.
 		const bare = await resolvePath(split('/general/activity/s1'), { multiOrg: false, organizations: [mine] }, d);
 		expect(bare).toEqual({ kind: 'redirect', to: '/u-0123456789ab/general/activity/s1' });
+	});
+});
+
+describe('projectFileHref (IMM-3480)', () => {
+	it('is /files/<slug>/<path>?organization=<org>, each segment encoded', () => {
+		expect(projectFileHref({ slug: 'research', organization_slug: 'acme' }, 'docs/sub dir/a#b.md')).toBe('/files/research/docs/sub%20dir/a%23b.md?organization=acme');
+	});
+	it('has no query without an organization', () => {
+		expect(projectFileHref({ slug: 'research' }, 'top.html')).toBe('/files/research/top.html');
 	});
 });

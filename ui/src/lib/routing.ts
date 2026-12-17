@@ -340,6 +340,17 @@ export function projectFilesHref(
 }
 
 /**
+ * The one URL for a file (IMM-3480): `/files/<project slug>/<path>?organization=<org slug>`. A browser opens it
+ * rendered, curl and a bearer token get the bytes; the server decides by request headers. The organization is in
+ * the query because a link carries no header and slugs repeat across organizations. Each path segment is encoded.
+ */
+export function projectFileHref(project: Pick<Project, 'slug'> & { organization_slug?: string }, filePath: string): string {
+	const segs = filePath.split('/').filter((s) => s !== '').map(encodeURIComponent).join('/');
+	const q = project.organization_slug ? `?organization=${encodeURIComponent(project.organization_slug)}` : '';
+	return `/files/${encodeURIComponent(project.slug)}/${segs}${q}`;
+}
+
+/**
  * A project's Workflows page (IMM-3036, IMM-3310): `/projects/<slug>/workflows`, and `?run=<id>` for one run's view,
  * then `&org=<organization slug>` when the caller knows it.
  */
