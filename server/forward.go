@@ -284,14 +284,26 @@ func (f *Forwarder) Forward(w http.ResponseWriter, r *http.Request, sessionID st
 		return false
 	}
 	row, err := f.q.GetSession(r.Context(), id)
-	if err != nil || !sessionInFlightStatus(row.Status) {
-		// Unknown, or not running: nothing to forward to. The handler
-		// answers 404, or resumes it here.
+	if err != nil {
+		// Unknown: the handler answers 404.
 		return false
 	}
 	owner := row.OwnerBootID.String
 	if !row.OwnerBootID.Valid || owner == "" || owner == f.self || (f.local != nil && f.local(sessionID)) {
 		return false
+	}
+	if !sessionInFlightStatus(row.Status) {
+		// Not running (idle, interrupted, stopped): its last owner may still
+		// hold the harness warm between turns, and only that replica can hand
+		// it the message; a resume here would find the harness and refuse
+		// with 409 (found by the dev soak, IMM-3470). So a live owner gets
+		// it. A dead owner's harness is gone or going, so the handler
+		// resumes it here.
+		if r.Header.Get(HopHeader) == "" {
+			if _, ok := f.liveTarget(r.Context(), owner); !ok {
+				return false
+			}
+		}
 	}
 	return f.toOwner(w, r, owner, errOwnerMove, errOwnerDead)
 }

@@ -107,6 +107,33 @@ func TestForwardSendsToTheOwningReplica(t *testing.T) {
 	}
 }
 
+// TestForwardSendsAnIdleSessionToItsLiveOwner (IMM-3470): an idle session's
+// last owner may still hold its harness warm between turns, so a message
+// that lands on another replica goes to that owner instead of resuming here
+// (which found the owner's harness and answered 409 on dev).
+func TestForwardSendsAnIdleSessionToItsLiveOwner(t *testing.T) {
+	t.Parallel()
+	for _, status := range []string{SessionIdle, SessionInterrupted} {
+		t.Run(status, func(t *testing.T) {
+			t.Parallel()
+			row := fwdRow("boot-a")
+			row.Status = status
+			store := &fwdStore{rows: map[string]sqlc.Session{fwdSession: row}}
+			dir := &fwdDir{}
+			var aHits, bHits atomic.Int32
+			a, _ := fwdReplica("boot-a", store, dir, &aHits, nil, nil)
+			defer a.Close()
+			b, _ := fwdReplica("boot-b", store, dir, &bHits, nil, nil)
+			defer b.Close()
+			dir.live = []Replica{{BootID: "boot-a", Address: strings.TrimPrefix(a.URL, "http://")}, {BootID: "boot-b", Address: strings.TrimPrefix(b.URL, "http://")}}
+			code, body := fwdPost(t, b.URL, map[string]string{"Authorization": "Bearer hgo_x"})
+			if code != http.StatusAccepted || body != "served-by-boot-a" || aHits.Load() != 1 || bHits.Load() != 0 {
+				t.Fatalf("via B: %d %q, hits A=%d B=%d; want 202 served by A", code, body, aHits.Load(), bHits.Load())
+			}
+		})
+	}
+}
+
 func TestForwardRefusesASecondHop(t *testing.T) {
 	t.Parallel()
 	// The row names boot-a, but B is asked with a hop already on the
@@ -161,12 +188,12 @@ func TestForwardLeavesOtherRequestsAlone(t *testing.T) {
 		path string
 		meth string
 	}{
-		"owned here":     {row: fwdRow("boot-b"), path: fwdPath, meth: http.MethodPost},
-		"not in flight":  {row: idle, path: fwdPath, meth: http.MethodPost},
-		"no owner":       {row: fwdRow(""), path: fwdPath, meth: http.MethodPost},
-		"another route":  {row: owned, path: strings.TrimSuffix(fwdPath, "/messages"), meth: http.MethodPost},
-		"another method": {row: owned, path: fwdPath, meth: http.MethodGet},
-		"no credentials": {row: owned, path: fwdPath, meth: http.MethodPost, hdr: map[string]string{"-Cookie": ""}},
+		"owned here":                {row: fwdRow("boot-b"), path: fwdPath, meth: http.MethodPost},
+		"not in flight, owner dead": {row: idle, path: fwdPath, meth: http.MethodPost},
+		"no owner":                  {row: fwdRow(""), path: fwdPath, meth: http.MethodPost},
+		"another route":             {row: owned, path: strings.TrimSuffix(fwdPath, "/messages"), meth: http.MethodPost},
+		"another method":            {row: owned, path: fwdPath, meth: http.MethodGet},
+		"no credentials":            {row: owned, path: fwdPath, meth: http.MethodPost, hdr: map[string]string{"-Cookie": ""}},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
