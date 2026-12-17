@@ -13,9 +13,10 @@ const chip = (id: string) => document.querySelector(`li[data-id="${id}"] [data-t
 afterEach(cleanup);
 
 describe('the pull request chip on a session row (IMM-2954)', () => {
-	it('shows number, state and checks as text and links to GitHub', () => {
+	it('shows the number as text, state and checks in its name, and links to GitHub', () => {
 		render(SessionsList, props([sessionRow({ id: 'a', pull_request: pr })]));
-		expect(chip('a')!.textContent).toBe('#42 · Open · checks failed');
+		expect(chip('a')!.textContent).toBe('#42');
+		expect(chip('a')!.getAttribute('aria-label')).toBe('Pull request #42 · Open · checks failed');
 		expect(chip('a')!.getAttribute('href')).toBe('https://github.com/acme/web/pull/42');
 		expect(chip('a')!.getAttribute('rel')).toBe('noopener noreferrer');
 		expect(chip('a')!.dataset.checks).toBe('failure');
@@ -29,7 +30,8 @@ describe('the pull request chip on a session row (IMM-2954)', () => {
 	it('shows only the number for a reported pull request with no state yet, and Draft for a draft', () => {
 		render(SessionsList, props([sessionRow({ id: 'a', pull_request: { number: 7, url: 'https://github.com/acme/web/pull/7', repository: 'acme/web' } }), sessionRow({ id: 'b', pull_request: { ...pr, draft: true, checks: 'pending' } })]));
 		expect(chip('a')!.textContent).toBe('#7');
-		expect(chip('b')!.textContent).toBe('#42 · Draft · checks running');
+		expect(chip('b')!.textContent).toBe('#42');
+		expect(chip('b')!.getAttribute('aria-label')).toBe('Pull request #42 · Draft · checks running');
 	});
 
 	it('shows no chip without a pull request, and none for a url that is not github.com', () => {

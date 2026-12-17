@@ -65,6 +65,17 @@ describe('RowChips (IMM-3308)', () => {
 		expect(stack().dataset.fanned).toBe('false');
 	});
 
+	it('stays closed while the pointer is elsewhere on the row (IMM-3477)', async () => {
+		const row = document.body.appendChild(document.createElement('div'));
+		row.dataset.testid = 'session-row';
+		render(RowChips, { target: row, props: { mobile: false, ...all } });
+		await fireEvent.pointerEnter(row, { pointerType: 'mouse' });
+		expect(stack().dataset.fanned).toBe('false');
+		await fireEvent.pointerEnter(stack(), { pointerType: 'mouse' });
+		expect(stack().dataset.fanned).toBe('true');
+		row.remove();
+	});
+
 	it('fans out on keyboard focus', async () => {
 		render(RowChips, { mobile: false, ...all });
 		await fireEvent.focusIn(screen.getByTestId('issue-chip'));

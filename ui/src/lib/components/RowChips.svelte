@@ -8,8 +8,8 @@
 
 	/**
 	 * The chips of a session row (IMM-3308, slice of IMM-3288): the pull request, the branch, the linked issue and the
-	 * labels. At rest they overlap, each offset a few pixels and stacked, taking little width. While the row is hovered
-	 * or has keyboard focus (`data-fanned`), they slide out to the left, over the row's name and message text and not
+	 * labels. At rest they overlap, each offset a few pixels and stacked, taking little width. While the chips themselves
+	 * are hovered or hold keyboard focus (`data-fanned`; hovering elsewhere on the row does not, IMM-3477), they slide out to the left, over the row's name and message text and not
 	 * into the row's layout, and each chip can be read and clicked on its own; they close again on leave. On touch the
 	 * first tap on the chips fans them out and a second tap follows the chip. Reduced motion: no animation, still
 	 * separate when fanned. Desktop only: a phone shows none (the > mark opens the session). The chip colours are theme
@@ -30,7 +30,7 @@
 		issue?: PipIssue | null;
 		/** The labels of the session (IMM-3301) with the name of their colour token (blue, green, ...). */
 		labels?: readonly { name: string; color?: string }[];
-		/** The row shows the quick actions at its right edge (IMM-3128): while fanned, the stack moves left to make room. */
+		/** The row shows the quick actions at its right edge (IMM-3128) while it is hovered or focused: then the stack moves left to make room, fanned or not. */
 		offset?: boolean;
 		/** Phone layout: no chips. Follows the window by default. */
 		mobile?: boolean;
@@ -47,12 +47,15 @@
 
 	let root = $state<HTMLElement>();
 	let fanned = $state(false);
+	// The row is hovered or focused, so its quick actions show (IMM-3128): the stack moves aside for them.
+	let rowActive = $state(false);
+	const shifted = $derived(offset && (fanned || rowActive));
 	let touch = false;
 	let copied = $state(false);
 
-	// The row (or, standing alone, the chips) is what is hovered or focused.
+	// The chips themselves are what is hovered or focused, not the whole row (IMM-3477).
 	onMount(() => {
-		const host = (root?.closest('[data-testid="session-row"]') as HTMLElement | null) ?? root;
+		const host = root;
 		if (!host) return;
 		const enter = (e: PointerEvent) => {
 			touch = e.pointerType === 'touch';
@@ -68,12 +71,32 @@
 		const outside = (e: PointerEvent) => {
 			if (e.pointerType === 'touch' && !host.contains(e.target as Node)) fanned = false;
 		};
+		// The row: only its quick actions follow it; the chips fan on their own hover (IMM-3477).
+		const row = root?.closest('[data-testid="session-row"]') as HTMLElement | null;
+		const rowEnter = (e: PointerEvent) => {
+			if (e.pointerType !== 'touch') rowActive = true;
+		};
+		const rowLeave = (e: PointerEvent) => {
+			if (e.pointerType !== 'touch' && row && !row.matches(':focus-within')) rowActive = false;
+		};
+		const rowFocusIn = () => (rowActive = true);
+		const rowFocusOut = (e: FocusEvent) => {
+			if (row && !row.contains(e.relatedTarget as Node | null) && !row.matches(':hover')) rowActive = false;
+		};
+		row?.addEventListener('pointerenter', rowEnter);
+		row?.addEventListener('pointerleave', rowLeave);
+		row?.addEventListener('focusin', rowFocusIn);
+		row?.addEventListener('focusout', rowFocusOut);
 		host.addEventListener('pointerenter', enter);
 		host.addEventListener('pointerleave', leave);
 		host.addEventListener('focusin', focusIn);
 		host.addEventListener('focusout', focusOut);
 		document.addEventListener('pointerdown', outside);
 		return () => {
+			row?.removeEventListener('pointerenter', rowEnter);
+			row?.removeEventListener('pointerleave', rowLeave);
+			row?.removeEventListener('focusin', rowFocusIn);
+			row?.removeEventListener('focusout', rowFocusOut);
 			host.removeEventListener('pointerenter', enter);
 			host.removeEventListener('pointerleave', leave);
 			host.removeEventListener('focusin', focusIn);
@@ -105,7 +128,7 @@
 </script>
 
 {#if !mobile && count > 0}
-	<span class="rowchips" bind:this={root} data-testid="row-chip-stack" data-fanned={fanned ? 'true' : 'false'} data-shifted={offset && fanned ? 'true' : 'false'} class:fanned class:shifted={offset && fanned} style:--n={count} role="group" aria-label="Pull request, branch, issue and labels" onpointerdowncapture={pointerdown} onclickcapture={clickcapture}>
+	<span class="rowchips" bind:this={root} data-testid="row-chip-stack" data-fanned={fanned ? 'true' : 'false'} data-shifted={shifted ? 'true' : 'false'} class:fanned class:shifted style:--n={count} role="group" aria-label="Pull request, branch, issue and labels" onpointerdowncapture={pointerdown} onclickcapture={clickcapture}>
 		<span class="fan">
 			{#if pr && prSafe}<span class="item" data-kind="pr"><PullRequestChip {pr} /></span>{/if}
 			{#if branch}
