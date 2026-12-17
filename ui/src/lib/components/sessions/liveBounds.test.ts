@@ -119,6 +119,46 @@ describe('a session streaming for a day holds a bounded number of events (IMM-28
 	});
 });
 
+describe('paged-in history is dropped again once the reader is back at the bottom (IMM-3481)', () => {
+	it('keeps the stretch while the reader reads up, and lets the trim drop it after readerAtBottom', async () => {
+		const ctrl = await openLive();
+		await stream(4, 2600);
+		const s = ctrl.session!;
+		const oldest = s.events[0].seq;
+		vi.mocked(listSessionEventsBefore).mockResolvedValueOnce({ events: evs(oldest - 1000, oldest - 1), next_after_seq: oldest - 1, has_older: true } as never);
+		await ctrl.loadOlder();
+		expect(s.eventCap).toBeGreaterThan(LIVE_EVENTS_CAP);
+		// Reading up: newer arrivals do not drop what they asked for.
+		await stream(2601, 2700);
+		expect(s.events[0].seq).toBe(oldest - 1000);
+		// Back at the bottom: the bound returns and the paged-in stretch goes; it is still offered on scroll.
+		ctrl.readerAtBottom();
+		expect(s.eventCap).toBe(LIVE_EVENTS_CAP);
+		expect(s.events).toHaveLength(LIVE_EVENTS_CAP);
+		expect(s.events[s.events.length - 1].seq).toBe(2700);
+		expect(s.events[0].seq).toBeGreaterThan(oldest);
+		expect(s.hasOlder).toBe(true);
+		expect(s.events.every((e, i) => i === 0 || e.seq === s.events[i - 1].seq + 1)).toBe(true);
+		// And scrolling up loads it again.
+		const now = s.events[0].seq;
+		vi.mocked(listSessionEventsBefore).mockResolvedValueOnce({ events: evs(now - 1000, now - 1), next_after_seq: now - 1, has_older: true } as never);
+		await ctrl.loadOlder();
+		expect(s.events[0].seq).toBe(now - 1000);
+		ctrl.destroy();
+	});
+
+	it('does nothing when no history was paged in', async () => {
+		const ctrl = await openLive();
+		await stream(4, 1400);
+		const s = ctrl.session!;
+		const before = s.events.length;
+		ctrl.readerAtBottom();
+		expect(s.eventCap).toBe(LIVE_EVENTS_CAP);
+		expect(s.events).toHaveLength(before);
+		ctrl.destroy();
+	});
+});
+
 describe('loading older history while the stream trims (IMM-2823)', () => {
 	it('a trim during the read discards the page and reads again from the new oldest, so no gap is left', async () => {
 		const ctrl = await openLive();
