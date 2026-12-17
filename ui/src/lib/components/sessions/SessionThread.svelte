@@ -363,6 +363,12 @@
 		});
 	});
 
+	// Back at the bottom of Main, the history paged in by scrolling up is out of view: let the trim drop it again
+	// (IMM-3481). Not under an agent's tab, where the page's scroll is the tab's.
+	$effect(() => {
+		if (stick.pinned && tabs.active === null) untrack(() => ctrl.readerAtBottom());
+	});
+
 	// The oldest events are dropped as a long session streams (IMM-2823, trimHeld), and the page's own scroll
 	// anchoring is off for the stream, so a reader up the thread would be carried down by what left above them. The
 	// first entry on screen that stays is measured before the change and put back after it. Only a shrink above is

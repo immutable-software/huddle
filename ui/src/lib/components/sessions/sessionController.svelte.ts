@@ -59,6 +59,7 @@ import {
 	runningTurnID,
 	takesMessages,
 	trimHeld,
+	LIVE_EVENTS_CAP,
 	sessionProviderLabel,
 	type Conv
 } from './sessionState';
@@ -649,6 +650,18 @@ export class SessionController {
 		this.rerun = false;
 	}
 
+	/**
+	 * The reader is back at the bottom of the open session (IMM-3481): the history they paged in by scrolling up is no
+	 * longer in view, so the bound returns to LIVE_EVENTS_CAP and the trim drops it (it is still stored: scrolling up
+	 * loads it again). While they read up the thread the raised bound stays, so nothing they are reading goes.
+	 */
+	readerAtBottom() {
+		const s = this.session;
+		if (!s || s.eventCap <= LIVE_EVENTS_CAP) return;
+		s.eventCap = LIVE_EVENTS_CAP;
+		trimHeld(s);
+	}
+
 	/** Add events the cursor has not passed, in order, once (the stream and the REST page can overlap), then keep the held count bounded (IMM-2823). */
 	private append(s: Conv, events: LabEvent[]) {
 		for (const e of events) {
@@ -862,8 +875,8 @@ export class SessionController {
 				// Only events before the oldest held are taken, so a repeated or overlapping read never doubles a row.
 				const older = page.events.filter((e) => e.seq < oldest);
 				s.events.unshift(...older);
-				// The reader asked for these: the bound grows by them, so the next trim keeps them (IMM-2823). A later
-				// trim can still drop them once enough newer events arrive past the raised bound.
+				// The reader asked for these: the bound grows by them, so the next trim keeps them (IMM-2823) while they
+				// read; it returns to LIVE_EVENTS_CAP once they are back at the bottom (readerAtBottom, IMM-3481).
 				s.eventCap = Math.max(s.eventCap, s.events.length);
 				s.hasOlder = page.has_older === true && older.length > 0;
 				return;
