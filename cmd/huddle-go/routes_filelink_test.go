@@ -232,9 +232,14 @@ func TestFileLinkAnswersLikeTheContentRoute(t *testing.T) {
 			if link.Code != api.Code || link.Body.String() != api.Body.String() {
 				t.Fatalf("link = %d %q, api = %d %q", link.Code, link.Body, api.Code, api.Body)
 			}
-			// The request id is the one header that differs on purpose.
+			// The request id differs on purpose, and the link negotiates view or raw on the request's headers
+			// (IMM-3480), so it alone says Vary; the bytes and every other header match the content route.
 			link.Header().Del("X-Request-Id")
 			api.Header().Del("X-Request-Id")
+			if got := link.Header().Get("Vary"); got != "Accept, Sec-Fetch-Mode, Sec-Fetch-Dest" {
+				t.Errorf("link Vary = %q, want Accept, Sec-Fetch-Mode, Sec-Fetch-Dest", got)
+			}
+			link.Header().Del("Vary")
 			if len(link.Header()) != len(api.Header()) {
 				t.Errorf("link headers %v, api headers %v", link.Header(), api.Header())
 			}
