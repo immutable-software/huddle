@@ -22,7 +22,7 @@
 		zipUrl,
 		type ZipPreflight
 	} from '$lib/filesManage';
-	import { PROJECT_TABS, projectFilesHref } from '$lib/routing';
+	import { PROJECT_TABS, projectFileHref, projectFilesHref } from '$lib/routing';
 	import { filesOfDrop } from '$lib/dropFiles';
 	import { collectDrop, walkEntries, isLargeDrop, largeDropText, runFolderDrop, failureText } from '$lib/folderDrop';
 	import { folderCrumbs, folderPath, formatSize, joinPath, mergeEntries, sortEntries } from '$lib/files';
@@ -658,7 +658,7 @@
 	{#if viewing !== ''}
 		<p><a class="back" href={folderHref(dir)}>Back to {dir === '' ? 'all files' : dir}</a></p>
 		<!-- The viewer's Copy link is always the project's Files page at this file, even inside a session (IMM-3286): it is shared with people who cannot see the session. -->
-		<FileViewer {projectID} path={joinPath(dir, viewing)} name={viewing} link={projectFilesHref({ slug, organization_slug: organization }, { path: dir, file: joinPath(dir, viewing), volume: qvol })} volume={qvol} />
+		<FileViewer {projectID} path={joinPath(dir, viewing)} name={viewing} link={qvol ? projectFilesHref({ slug, organization_slug: organization }, { path: dir, file: joinPath(dir, viewing), volume: qvol }) : projectFileHref({ slug, organization_slug: organization }, joinPath(dir, viewing))} volume={qvol} />
 	{:else if view.kind === 'loading'}
 		<p role="status">Loading files…</p>
 	{:else if view.kind === 'unavailable'}

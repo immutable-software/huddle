@@ -2,7 +2,7 @@ import FileViewer from './FileViewer.svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
 import { FRAME_SLOW_MS, VIEW_CAP_BYTES } from '$lib/files';
-import { projectFilesHref } from '$lib/routing';
+import { projectFileHref } from '$lib/routing';
 
 // The file viewer (IMM-2430, IMM-2687). Content is untrusted: these tests pin that none of it
 // becomes DOM in the app's document, and the sandbox literals of the view frame.
@@ -15,7 +15,7 @@ const ok = (body: BodyInit, total?: number, status = 206) =>
 	new Response(body, { status, headers: total === undefined ? {} : { 'Content-Range': `bytes 0-0/${total}` } });
 
 function show(name: string, path = name) {
-	return render(FileViewer, { props: { projectID: 'p-1', path, name, link: projectFilesHref({ slug: 'research' }, { path: path.split('/').slice(0, -1).join('/'), file: path }) } });
+	return render(FileViewer, { props: { projectID: 'p-1', path, name, link: projectFileHref({ slug: 'research', organization_slug: 'acme' }, path) } });
 }
 
 /** The text pre, once it is there (the section is a region too, so the role alone is ambiguous). */
@@ -246,13 +246,13 @@ describe('the view frame (IMM-2687)', () => {
 	});
 
 	describe('Copy link', () => {
-		it('copies the project Files link, not the ?view=1 link, for a framed file', async () => {
+		it('copies the one file URL (slug plus organization), not the ?view=1 link, for a framed file', async () => {
 			const writeText = vi.fn().mockResolvedValue(undefined);
 			vi.stubGlobal('navigator', { clipboard: { writeText } });
 			show('README.md', 'docs/sub dir/README.md');
 			await frameOf('Rendered README.md');
 			await fireEvent.click(screen.getByRole('button', { name: 'Copy link' }));
-			expect(writeText).toHaveBeenCalledWith(window.location.origin + '/projects/research/files?path=docs%2Fsub%20dir&file=docs%2Fsub%20dir%2FREADME.md');
+			expect(writeText).toHaveBeenCalledWith(window.location.origin + '/files/research/docs/sub%20dir/README.md?organization=acme');
 		});
 	});
 
@@ -276,14 +276,14 @@ describe('the view frame (IMM-2687)', () => {
 	it.each([
 		['a binary file', new Uint8Array([0x61, 0, 0x62]), 3, 'x.txt'],
 		['a file over the cap', new Uint8Array(VIEW_CAP_BYTES + 1).fill(65), VIEW_CAP_BYTES + 1, 'big.txt']
-	])('Copy link for %s is the same project Files link', async (_n, body, total, name) => {
+	])('Copy link for %s is the same one file URL', async (_n, body, total, name) => {
 		const writeText = vi.fn().mockResolvedValue(undefined);
 		vi.stubGlobal('navigator', { clipboard: { writeText } });
 		fetchMock.mockResolvedValue(ok(body, total));
 		show(name, `docs/${name}`);
 		await statusText(/too large|not text/);
 		await fireEvent.click(screen.getByRole('button', { name: 'Copy link' }));
-		expect(writeText).toHaveBeenCalledWith(window.location.origin + `/projects/research/files?path=docs&file=docs%2F${name}`);
+		expect(writeText).toHaveBeenCalledWith(window.location.origin + `/files/research/docs/${name}?organization=acme`);
 	});
 
 	describe('a load the frame cannot report', () => {
@@ -415,13 +415,13 @@ describe('actions', () => {
 		expect(a.hasAttribute('download')).toBe(true);
 	});
 
-	it('Copy link writes the absolute project Files link and says so', async () => {
+	it('Copy link writes the absolute file URL and says so', async () => {
 		const writeText = vi.fn().mockResolvedValue(undefined);
 		vi.stubGlobal('navigator', { clipboard: { writeText } });
 		show('a b.svg', 'docs/sub dir/a b.svg');
 		await screen.findByRole('region', { name: 'Contents of a b.svg' });
 		await fireEvent.click(screen.getByRole('button', { name: 'Copy link' }));
-		expect(writeText).toHaveBeenCalledWith(window.location.origin + '/projects/research/files?path=docs%2Fsub%20dir&file=docs%2Fsub%20dir%2Fa%20b.svg');
+		expect(writeText).toHaveBeenCalledWith(window.location.origin + '/files/research/docs/sub%20dir/a%20b.svg?organization=acme');
 		expect((await screen.findByText('Link copied.')).getAttribute('role')).toBe('status');
 	});
 

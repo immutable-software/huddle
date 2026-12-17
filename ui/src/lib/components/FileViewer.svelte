@@ -29,7 +29,7 @@
 		/** The file's path in the project. */
 		path: string;
 		name: string;
-		/** The file's link to share: the project's Files tab at this file (projectFilesHref, IMM-2779). */
+		/** The file's link to share: the one file URL (projectFileHref, IMM-3480), or the Files tab at the file for another volume (projectFilesHref). */
 		link: string;
 		/** The volume the file is in; '' is the project files volume. Another volume has no framed view, so its markdown and HTML show as text. */
 		volume?: string;
@@ -184,7 +184,7 @@
 
 	async function copyLink() {
 		try {
-			// The one link form, the project's Files tab at the file (IMM-2779); Open full page is the chromeless one.
+			// The one file URL (IMM-3480): a browser shows it rendered, curl downloads it. Open full page is the chromeless one.
 			await navigator.clipboard.writeText(window.location.origin + link);
 			copied = 'done';
 		} catch {
