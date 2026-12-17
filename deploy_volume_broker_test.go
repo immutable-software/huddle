@@ -296,8 +296,9 @@ func TestPerVolumeBrokersAreOnInProdAndOffInDev(t *testing.T) {
 			t.Errorf("%s agents quota is not %s pods", env, pods)
 		}
 	}
-	// IMM-3467: dev runs two API replicas, prod one (owner decision).
-	for env, n := range map[string]string{"dev": "2", "prod": "1"} {
+	// IMM-3467, IMM-3470: dev and prod both run two API replicas (owner
+	// decision after the dev soak).
+	for env, n := range map[string]string{"dev": "2", "prod": "2"} {
 		if !strings.Contains(mustChartManifest(t, env+"/api.yaml"), "replicas: "+n+"\n") {
 			t.Errorf("%s api is not on %s replicas", env, n)
 		}

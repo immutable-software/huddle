@@ -45,7 +45,7 @@ allow (destinations, cluster scope, kinds).
   whichever Application syncs first.
 - Per-volume files broker pods are on in prod (IMM-3387): `filesBroker.perVolumePods:
   true` and `maxVolumePods: 4` in both prod values files (equal), with
-  `api.replicas` 1 (prod stays at one until the owner decides after the dev soak, IMM-3470). Because both Applications auto-sync from `deploy`, the
+  `api.replicas` 2 (owner decision after the dev soak, IMM-3470). Because both Applications auto-sync from `deploy`, the
   platform chart's `volume-broker-pods` admission policy and quota arrive with
   the API's `HUDDLE_FILES_VOLUME_POD_IMAGE`; the API retries until the platform
   version is new enough, and a pod start before the policy exists is refused

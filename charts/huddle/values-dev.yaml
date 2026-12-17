@@ -5,7 +5,7 @@ host: huddle-dev.immutablesoftware.dev
 agentsNamespace: huddle-go-agents
 environment: dev
 api:
-  replicas: 2   # IMM-3467: dev only; prod stays at 1 until the soak (IMM-3470)
+  replicas: 2   # IMM-3467; prod runs 2 too since the dev soak (IMM-3470)
   agentMemoryRequest: 3Gi
   agentPreferredNodes: "node.immutablesoftware.dev/class NotIn laptop"
   logLevel: debug

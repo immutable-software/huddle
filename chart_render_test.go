@@ -231,6 +231,9 @@ var chartFiles = map[string][]chartItem{
 	},
 	"files-broker.yaml": {{"Deployment", "huddle-files", "{agents}"}},
 	"egress-proxy.yaml": {{"Deployment", "huddle-egress-proxy", "{ns}"}, {"Service", "huddle-egress-proxy", "{ns}"}, {"NetworkPolicy", "huddle-egress-proxy", "{ns}"}},
+	// IMM-3467, IMM-3470: both environments run two API replicas, so both
+	// render the API's disruption budget.
+	"api-pdb.yaml": {{"PodDisruptionBudget", "huddle-go-api", "{ns}"}},
 	"api.yaml": {
 		{"Deployment", "huddle-go-api", "{ns}"}, {"Service", "huddle-go-api", "{ns}"},
 		{"Service", "huddle-go-api-replicas", "{ns}"}, {"NetworkPolicy", "huddle-go-api-replicas", "{ns}"},
@@ -252,8 +255,7 @@ var chartEnvFiles = map[string]map[string][]chartItem{
 	// IMM-3141: only prod lists an observer; dev renders nothing for this file.
 	// IMM-3349: the same accounts read the app's pods and logs.
 	// IMM-3410: only dev turns the session shell on, so only dev has its policy.
-	// IMM-3467: only dev runs two API replicas, so only dev has the budget.
-	"dev": {"session-shell.yaml": sessionShellItems, "api-pdb.yaml": {{"PodDisruptionBudget", "huddle-go-api", "{ns}"}}},
+	"dev": {"session-shell.yaml": sessionShellItems},
 	"prod": {
 		"files-volume-brokers.yaml": volumeBrokerItems,
 		"agents-observer-rbac.yaml": {{"Role", "huddle-agents-observer", "{agents}"}, {"RoleBinding", "huddle-agents-observer", "{agents}"}},
