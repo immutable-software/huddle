@@ -246,6 +246,7 @@ describe('StickToBottom.resized (IMM-2569)', () => {
 		const f = fake({ top: 900, client: 100, height: 1000 });
 		const s = new StickToBottom(f.scroller);
 		s.reset(1);
+		s.interrupted();
 		f.state.calls.length = 0;
 		s.resized(800);
 		s.resized(0);
@@ -302,11 +303,79 @@ describe('StickToBottom.resized (IMM-2569)', () => {
 		const { f, s } = pinnedAtBottom();
 		s.tapped(Date.now());
 		s.reset(1);
+		s.interrupted();
 		f.state.calls.length = 0;
-		// The first measure after reset is not growth, even though the old stream was shorter.
+		// The first measure after the reader took over is not growth, even though the old stream was shorter.
 		s.resized(900);
 		expect(f.state.calls).toEqual([]);
 		s.resized(1000);
 		expect(f.state.calls).toEqual(['auto']);
+	});
+});
+
+describe('StickToBottom opening and following to the real end (IMM-3478)', () => {
+	it('re-pins to the bottom when the stream lays out taller after the reset, until the reader scrolls', () => {
+		const f = fake({ top: 0, client: 100, height: 1000 });
+		const s = new StickToBottom(f.scroller);
+		s.reset(5);
+		f.state.calls.length = 0;
+		// The first measure after reset is bigger than what was pinned against: content laid out late.
+		f.state.m = { top: 900, client: 100, height: 3000 };
+		s.resized(3000);
+		expect(f.state.calls).toEqual(['auto']);
+		expect(f.state.m.top).toBe(2900);
+		// The reader scrolls up: no more re-pinning.
+		f.state.m = { top: 1000, client: 100, height: 3000 };
+		s.scrolled();
+		f.state.calls.length = 0;
+		s.resized(3500);
+		expect(f.state.calls).toEqual([]);
+	});
+
+	it('is settled only after the layout callback, not on reset', () => {
+		const cbs: (() => void)[] = [];
+		const f = fake({ top: 0, client: 100, height: 1000 });
+		f.scroller.afterLayout = (cb) => void cbs.push(cb);
+		const s = new StickToBottom(f.scroller);
+		s.reset(5);
+		expect(s.settled).toBe(false);
+		cbs.splice(0).forEach((cb) => cb());
+		expect(s.settled).toBe(true);
+		s.reset(5);
+		expect(s.settled).toBe(false);
+	});
+
+	it('several lines arriving at once end at the real scrollHeight, even when layout grows after the scroll', () => {
+		const cbs: (() => void)[] = [];
+		const f = fake({ top: 900, client: 100, height: 1000 });
+		f.scroller.afterLayout = (cb) => void cbs.push(cb);
+		const s = new StickToBottom(f.scroller);
+		s.reset(1);
+		cbs.length = 0;
+		f.state.calls.length = 0;
+		// Three lines of 20px arrive, then the long entry wraps and grows another 100px after the scroll.
+		f.state.m = { top: 900, client: 100, height: 1060 };
+		s.entries(4);
+		f.state.m = { ...f.state.m, height: 1160 };
+		cbs.shift()!();
+		expect(f.state.m.top + f.state.m.client).toBe(f.state.m.height);
+		expect(f.state.calls).toEqual(['auto', 'auto']);
+	});
+
+	it('does not move a reader who is not at the bottom, after layout either', () => {
+		const cbs: (() => void)[] = [];
+		const f = fake({ top: 900, client: 100, height: 1000 });
+		f.scroller.afterLayout = (cb) => void cbs.push(cb);
+		const s = new StickToBottom(f.scroller);
+		s.reset(1);
+		f.state.m = { top: 500, client: 100, height: 1000 };
+		s.scrolled();
+		cbs.length = 0;
+		f.state.calls.length = 0;
+		s.entries(4);
+		f.state.m = { ...f.state.m, height: 1100 };
+		expect(f.state.calls).toEqual([]);
+		expect(cbs).toEqual([]);
+		expect(s.unseen).toBe(3);
 	});
 });

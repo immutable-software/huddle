@@ -354,6 +354,7 @@
 				armed = false;
 				stalled = false;
 				stick.reset(count);
+				// Armed once the first pin has settled (stick.settled, after layout), not before.
 				armed = true;
 			} else {
 				stick.entries(count, prependedCount(firstKey, shown));
@@ -462,10 +463,10 @@
 	}
 	$effect(() => {
 		const el = sentinel;
-		const ready = armed && !stalled && !paging && !s.loadingOlder && s.olderError === null;
+		const ready = armed && stick.settled && s.loaded && !stalled && !paging && !s.loadingOlder && s.olderError === null;
 		if (!el || !ready || typeof IntersectionObserver === 'undefined') return;
 		const io = new IntersectionObserver((hits) => {
-			if (hits.some((h) => h.isIntersecting)) void loadOlderKeepingPlace();
+			if (hits.some((h) => h.isIntersecting) ) void loadOlderKeepingPlace();
 		});
 		io.observe(el);
 		return () => io.disconnect();
