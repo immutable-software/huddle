@@ -331,10 +331,10 @@ describe('GoalPanel, beside the permission mode button (IMM-3068)', () => {
 		const mode = screen.getByTestId('permission-mode');
 		expect(goalButton.closest('[data-testid="status-icons"]')).toBe(mode.closest('[data-testid="status-icons"]'));
 		expect(goalButton.closest('[data-testid="status-icons"]')).not.toBeNull();
-		// Directly before it: only the goal's own (hidden) dialog sits between the two.
+		// Directly before it: the goal's own dialog is moved to body (IMM-3491), so nothing sits between the two.
 		const entry = goalButton.closest('[data-testid="goal-entry"]')!;
-		expect(entry.nextElementSibling).toBe(screen.getByTestId('goal-backdrop'));
-		expect(entry.nextElementSibling!.nextElementSibling).toBe(mode);
+		expect(entry.nextElementSibling).toBe(mode);
+		expect(screen.getByTestId('goal-backdrop').parentElement).toBe(document.body);
 		await screen.findByTestId('goal-proposal-dot');
 		await fireEvent.click(goalButton);
 		expect(screen.getByTestId('goal-backdrop').hidden).toBe(false);

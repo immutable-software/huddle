@@ -13,6 +13,7 @@
 		listOrganizations,
 		listProjects,
 		projectAccess,
+		sessionShellEnabled,
 		SIGN_IN_PATH,
 		type Me,
 		type Session,
@@ -36,7 +37,7 @@
 	import { invitationsIn } from '$lib/invitations';
 	import { isMultiOrg, projectEditHref, projectWorkflowsHref, type ProjectPage } from '$lib/routing';
 	import { forgetLastSession, readLastSession, writeLastSession } from '$lib/lastSession';
-	import { filesAt, newSessionHref, NEW_PARAM, PROJECT_PARAM, runHref, selectedRun, selectedSessionID, selectedTab, sessionHref, sessionTabHref } from '$lib/sessions';
+	import { availableTab, filesAt, newSessionHref, NEW_PARAM, PROJECT_PARAM, runHref, selectedRun, selectedSessionID, selectedTab, sessionHref, sessionTabHref } from '$lib/sessions';
 	import WorkflowRunView from '$lib/components/WorkflowRunView.svelte';
 	import { orgSelection } from '$lib/orgSelection.svelte';
 	import { takeSignInReturn } from '$lib/signInReturn';
@@ -268,7 +269,8 @@
 	const openRun = $derived(selectedRun(page.url.searchParams));
 	const runProject = $derived(openRun ? ((projects ?? []).find((p) => p.id === openRun.projectID) ?? null) : null);
 	// The open session's tab (IMM-2557): in the URL too, so a reload or a shared link keeps it.
-	const tab = $derived(selectedTab(page.url.searchParams));
+	// IMM-3489: a `tab=shell` URL falls back to the stream where the server runs no session shells.
+	const tab = $derived(availableTab(selectedTab(page.url.searchParams), sessionShellEnabled(me)));
 	// A bare `/`: no session and no ask for the New session form. It only redirects (below), so it shows no form.
 	// Only at `/` itself: this component outlives a navigation by a moment, and must not redirect from the page it is leaving.
 	const homeInvites = $derived(invitationsIn(sessions.invitations, orgSelection.selectedID));

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { BACKOFF_MS, MAX_INPUT_FRAME, ShellClient, shellPath, shellSocketURL, type ShellStatus, type SocketLike } from './client';
+import { BACKOFF_MS, MAX_INPUT_FRAME, ShellClient, SHELLS_OFF_REASON, shellPath, shellSocketURL, type ShellStatus, type SocketLike } from './client';
 
 class FakeSocket implements SocketLike {
 	static all: FakeSocket[] = [];
@@ -62,7 +62,7 @@ function fakeTerm() {
 function setup(extra: object = {}) {
 	const term = fakeTerm();
 	const statuses: ShellStatus[] = [];
-	const c = new ShellClient({ url: 'wss://h/x', term, onStatus: (s) => statuses.push(s), createSocket: (u) => new FakeSocket(u), highWater: 100, lowWater: 40, ...extra });
+	const c = new ShellClient({ url: 'wss://h/x', term, onStatus: (s) => statuses.push(s), createSocket: (u) => new FakeSocket(u), unavailable: async () => false, highWater: 100, lowWater: 40, ...extra });
 	c.connect();
 	const sock = () => FakeSocket.all[FakeSocket.all.length - 1];
 	return { c, term, statuses, sock };
@@ -241,5 +241,39 @@ describe('reconnect', () => {
 		c.restart();
 		expect(FakeSocket.all).toHaveLength(2);
 		expect(statuses.at(-1)?.state).toBe('connecting');
+	});
+});
+
+// IMM-3489: a server with shells off answers 404 before any upgrade; the browser sees close 1006.
+describe('shells not enabled on the server', () => {
+	it('ends closed with the reason and stops retrying when the probe says unavailable', async () => {
+		const unavailable = vi.fn(async () => true);
+		const { statuses, sock } = setup({ unavailable });
+		sock().drop();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(unavailable).toHaveBeenCalledTimes(1);
+		expect(statuses[statuses.length - 1]).toEqual({ state: 'closed', reason: SHELLS_OFF_REASON });
+		await vi.advanceTimersByTimeAsync(60000);
+		expect(FakeSocket.all).toHaveLength(1);
+	});
+
+	it('keeps retrying when the probe says the shell exists, and probes only once', async () => {
+		const unavailable = vi.fn(async () => false);
+		const { sock } = setup({ unavailable });
+		sock().drop();
+		await vi.advanceTimersByTimeAsync(BACKOFF_MS[0]);
+		sock().drop();
+		await vi.advanceTimersByTimeAsync(BACKOFF_MS[1]);
+		expect(FakeSocket.all.length).toBeGreaterThanOrEqual(3);
+		expect(unavailable).toHaveBeenCalledTimes(1);
+	});
+
+	it('does not probe a connection that opened', async () => {
+		const unavailable = vi.fn(async () => true);
+		const { sock } = setup({ unavailable });
+		sock().open();
+		sock().drop();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(unavailable).not.toHaveBeenCalled();
 	});
 });

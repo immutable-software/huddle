@@ -195,6 +195,11 @@ export function selectedTab(q: URLSearchParams): SessionTab {
 	return t === 'participants' || t === 'files' || t === 'shell' ? t : 'chat';
 }
 
+/** IMM-3489: `tab=shell` falls back to the stream (Chat) where the server runs no session shells. */
+export function availableTab(tab: SessionTab, shellEnabled: boolean): SessionTab {
+	return tab === 'shell' && !shellEnabled ? 'chat' : tab;
+}
+
 /** The folder and file a Files tab URL names (`path`, and `file` as a path from the project's root, as in projectFilesHref). */
 export function filesAt(q: URLSearchParams): { path: string; file: string; volume?: string } {
 	return { path: q.get('path') ?? '', file: q.get('file') ?? '', volume: q.get('volume') ?? undefined };

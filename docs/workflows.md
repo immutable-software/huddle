@@ -191,6 +191,10 @@ An answer is a row with a **stable id**, and the step returns `answers: [{id, la
 
 On create no id is accepted: a new step has no answers yet. It is all one transaction with the other fields. Labels may swap in one write: the unique `(step_id, lower(label))` index cannot be deferred, so the store first parks the step's labels (as their ids) and then sets the new ones.
 
+### Failure answers (IMM-3492)
+
+A workflow has no per-answer failure flag, so the rule is the label: an answer named `Failed`, `Fail`, `Failure` or `Error` (ignoring case and surrounding space) is a failure answer (`isFailureAnswer` in `server/workflow_engine.go`). When a step chooses one and **no link follows it** (the answer ends its branch), the step's row is stored `failed` with the reason `step "<name>" answered <label>`, the answer kept, and the branch fails as any failed step's does: at the root the run ends `failed` (run end notice outcome `failed`, with that reason). A failure answer that a link follows (a retry or a clean-up path) is handled by the workflow: the step stays `finished` and the run goes on. The side menu and the run view already draw `failed` rows and runs with the failed icon, so they need no rule of their own. Runs stored before this keep their stored status. Sub-workflow and for-each steps are not covered. Tests: `server/workflow_failure_answer_test.go`, `ui/src/lib/components/WorkflowRunEntry.test.ts`.
+
 ### Concurrency
 
 Every write of a workflow's step or answer positions (create, patch, delete) runs in a transaction that first takes the workflow's row lock (`SELECT ... FOR UPDATE`, `LockWorkflowForUpdate`) and reads the order inside it. So a move is computed from the order that nothing else can change before it commits: a delete or an append beside it waits its turn, positions stay `0..n-1`, and two appends at once both land. A PATCH reads the step first (outside the lock) for the fields it keeps and writes them back with the changed ones, so two people changing different fields at once is **last write wins** for the fields the later one did not send; the answers and the position are decided under the lock and are not part of that.

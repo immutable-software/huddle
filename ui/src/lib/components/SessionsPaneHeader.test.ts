@@ -85,7 +85,23 @@ describe('the + button', () => {
 		await fireEvent.input(within(form).getByLabelText(/Issue id/), { target: { value: 'IMM-7' } });
 		await fireEvent.click(within(form).getByRole('button', { name: 'Start run' }));
 		await waitFor(() => expect(runs.start).toHaveBeenCalledWith('w-1', { issue: 'IMM-7' }));
-		await waitFor(() => expect(goto).toHaveBeenCalledWith('/projects/web/workflows?run=r-9&org=acme'));
+		await waitFor(() => expect(goto).toHaveBeenCalledWith('/?run=r-9&run_project=p-1'));
+		expect(goto).not.toHaveBeenCalledWith(expect.stringContaining('/projects/'));
+	});
+
+	it('starting a run from a session page shows the run in the dashboard, not Settings', async () => {
+		(page as { url: URL }).url = new URL('https://huddle.test/?session=s-1&label=l-1');
+		runs.start.mockResolvedValue({ id: 'r-9', status: 'pending' });
+		show({ runnable });
+		await fireEvent.click(screen.getByRole('button', { name: 'New' }));
+		await fireEvent.click(screen.getByRole('menuitem', { name: 'Run workflow' }));
+		await fireEvent.click(await screen.findByRole('button', { name: 'Issue flow' }));
+		const form = await screen.findByRole('alertdialog');
+		await fireEvent.input(within(form).getByLabelText(/Issue id/), { target: { value: 'IMM-7' } });
+		await fireEvent.click(within(form).getByRole('button', { name: 'Start run' }));
+		await waitFor(() => expect(goto).toHaveBeenCalledWith('/?run=r-9&run_project=p-1&label=l-1'));
+		expect(goto).toHaveBeenCalledTimes(1);
+		(page as { url: URL }).url = new URL('https://huddle.test/');
 	});
 
 	it('asks for the project only when there are several', async () => {
