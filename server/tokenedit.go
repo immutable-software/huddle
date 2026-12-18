@@ -204,7 +204,7 @@ func editCeilingError(missing []string, err error, where string, internal func(w
 	}
 	details := make([]error, 0, len(missing))
 	for _, m := range missing {
-		details = append(details, &huma.ErrorDetail{Message: "you do not hold this", Location: "body.permissions", Value: m})
+		details = append(details, &huma.ErrorDetail{Message: "you do not hold " + m, Location: "body.permissions", Value: m})
 	}
 	return huma.Error422UnprocessableEntity("you do not hold "+strings.Join(missing, ", ")+where+", so you cannot give it to a token", details...)
 }
