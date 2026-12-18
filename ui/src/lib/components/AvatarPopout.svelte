@@ -4,6 +4,7 @@
 	import { signOut, type Me } from '$lib/api';
 	import { themeStore } from '$lib/theme.svelte';
 	import { onGoToOpening } from '$lib/goTo';
+	import { anchorBelow, showInTopLayer } from '$lib/anchorBelow';
 	import { badgeText, invitationCount } from '$lib/invitations';
 	import type { Theme } from '$lib/theme';
 	import PalettePicker from './PalettePicker.svelte';
@@ -52,6 +53,11 @@
 	async function show() {
 		open = true;
 		await tick();
+		// A top-layer popover (IMM-3497 follow-up): the header row's clip and the rail cannot cut it.
+		if (panel && trigger) {
+			showInTopLayer(panel);
+			anchorBelow(panel, trigger.getBoundingClientRect(), window.innerWidth, window.innerHeight, placement === 'below' ? 'end' : 'start');
+		}
 		panel?.querySelector<HTMLElement>('.theme-choice[aria-pressed="true"]')?.focus();
 	}
 
@@ -141,7 +147,7 @@
 	</button>
 	{#if invitations > 0}<span class="badge" data-testid="invitations-badge" aria-hidden="true">{badgeText(invitations)}</span>{/if}
 	{#if open}
-		<div bind:this={panel} id="avatar-panel" class="panel" class:below={placement === 'below'} class:below-start={placement === 'below-start'} role="dialog" aria-label="Account" data-testid="avatar-panel">
+		<div bind:this={panel} id="avatar-panel" class="panel" popover="manual" class:below={placement === 'below'} class:below-start={placement === 'below-start'} role="dialog" aria-label="Account" data-testid="avatar-panel">
 			<div class="who">
 				<p class="name">{me.name}</p>
 				{#if me.email}<p class="email">{me.email}</p>{/if}
@@ -209,24 +215,11 @@
 		pointer-events: none;
 	}
 
-	/* The collapsed rail's avatar is at the left edge, at the top: open below it and run to the right. */
-	.panel.below-start {
-		top: calc(100% + 0.5rem);
-		bottom: auto;
-	}
-
-	.panel.below {
-		top: calc(100% + 0.5rem);
-		bottom: auto;
-		right: 0;
-		left: auto;
-	}
-
 	.panel {
-		position: absolute;
-		bottom: calc(100% + 0.5rem);
-		left: 0;
-		z-index: 20;
+		/* A popover: top layer, placed from the avatar's rect by anchorBelow (flips above when there is no room below). */
+		position: fixed;
+		inset: auto;
+		margin: 0;
 		display: flex;
 		flex-direction: column;
 		gap: 0.5rem;
@@ -237,6 +230,10 @@
 		border-radius: var(--radius-m);
 		background: var(--surface-raised);
 		color: var(--ink);
+	}
+
+	.panel:not(:popover-open) {
+		display: none;
 	}
 
 	.who {
