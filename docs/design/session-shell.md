@@ -110,7 +110,7 @@ Reattaches are counted on the close, not audited one by one.
 
 ## 6. UI
 
-- **Button:** a terminal glyph in `SessionBarActions` beside Stream and Files (IMM-3358), labelled Shell above phone width. It shows only where `projectAccess(me)` reports `SessionShell: Open` for the project and the caller may write to the session.
+- **Button:** a terminal glyph in `SessionBarActions` beside Stream and Files (IMM-3358), labelled Shell above phone width. It shows only where `projectAccess(me)` reports `SessionShell: Open` for the project and the caller may write to the session. It also needs `GET /api/v1/me` to report `session_shell_enabled: true` (IMM-3489: the server has `sessionShell.enabled`); where it is off or absent the button is hidden, a `tab=shell` URL falls back to the stream, and a client whose first socket closes without opening probes the route once and, on a 404, ends closed with "Shells are not enabled on this server" instead of reconnecting.
 - **Panel:** `tab=shell` in the URL (`selectedTab` gains `shell`), drawn full height in Home's main pane with no breadcrumb, heading or intro (the Home no-chrome rule). The terminal fills it and a one-line status shows starting, connected, reconnecting or closed with the reason.
 - **First open:** connects at once (no acknowledgement). Leaving the tab keeps the socket for the TTL; Close shell deletes the pod.
 - **Phone key bar** above the soft keyboard: Esc, Ctrl (sticky, one key), Tab, the four arrows, `|`, `~` and `/`. The terminal is sized to `visualViewport`, so the keyboard does not cover the prompt.

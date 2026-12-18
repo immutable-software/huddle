@@ -50,3 +50,7 @@ Closed reasons: `exited`, `displaced`, `idle`, `max_age`, `terminated` (SIGTERM)
 ## Logging
 
 Events only: `listening`, `attach`, `detach` (reason and total byte counts), `resize` (debug), `refused` (remote address) and `exit`. Terminal input and output and the token never reach the log at any level; `TestNoTerminalBytesInLogs` pins it.
+
+## Is the feature on? (IMM-3489)
+
+`GET /api/v1/me` carries `session_shell_enabled` (true only when the server built a shell pod manager, that is `sessionShell.enabled`; omitted when off). The route itself answers 404 "session shells are not enabled on this server" when off. The UI reads the flag to hide the Shell button and the `tab=shell` panel.

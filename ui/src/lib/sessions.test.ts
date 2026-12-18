@@ -12,6 +12,7 @@ import {
 	runHref,
 	selectedRun,
 	selectedTab,
+	availableTab,
 	sessionHref,
 	sessionImage,
 	sessionNote,
@@ -368,5 +369,15 @@ describe('the shell tab (IMM-3408)', () => {
 		const { selectedTab, sessionTabHref } = await import('./sessions');
 		expect(selectedTab(new URLSearchParams('session=s1&tab=shell'))).toBe('shell');
 		expect(sessionTabHref('s1', 'shell')).toBe('/?session=s1&tab=shell');
+	});
+});
+
+// IMM-3489: a tab=shell URL falls back to the stream where the server runs no session shells.
+describe('availableTab', () => {
+	it('keeps the shell tab when shells are on and falls back to chat when off', () => {
+		expect(availableTab('shell', true)).toBe('shell');
+		expect(availableTab('shell', false)).toBe('chat');
+		expect(availableTab('files', false)).toBe('files');
+		expect(availableTab('participants', false)).toBe('participants');
 	});
 });

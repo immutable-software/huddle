@@ -306,7 +306,7 @@ func registerRoutes(router *server.Router, d deps) error {
 		Summary:     "Return the signed-in user",
 		Tags:        []string{"auth"},
 		Permission:  server.Authenticated,
-	}, server.NewMe(d.roles, d.orgSlugs, d.log)); err != nil {
+	}, server.NewMeWithShell(d.roles, d.orgSlugs, d.log, shellManager(d.shellPods) != nil)); err != nil {
 		return err
 	}
 	for _, r := range []struct {
