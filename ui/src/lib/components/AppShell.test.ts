@@ -559,17 +559,19 @@ describe('the divider', () => {
 		await waitFor(() => expect(within(screen.getByTestId('shell-rail')).getByRole('link', { name: 'Settings' }).getAttribute('href')).toBe('/settings'));
 	});
 
-	it('puts the avatar at the top of the rail, above New, and Settings at the bottom (IMM-3307, IMM-3446)', async () => {
+	it('stacks New, Go to, the bell, Settings and the avatar in one column at the top of the rail, in that tab order (IMM-3497)', async () => {
 		localStorage.setItem(SHELL_KEY, JSON.stringify({ width: 420, collapsed: true }));
 		render(Shell);
 		const rail = await screen.findByTestId('shell-rail');
 		await waitFor(() => expect(within(rail).getByRole('button', { name: 'Account menu' })).toBeTruthy());
-		const [top, bottom] = Array.from(rail.children) as HTMLElement[];
-		const avatar = within(top).getByRole('button', { name: 'Account menu' });
-		const newLink = within(top).getByRole('link', { name: 'New session' });
-		expect(avatar.compareDocumentPosition(newLink) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-		expect(within(bottom).getByRole('link', { name: 'Settings' })).toBeTruthy();
-		expect(within(bottom).queryByRole('button', { name: 'Account menu' })).toBeNull();
+		// One group, nothing pinned to the bottom.
+		expect(rail.children.length).toBe(1);
+		const group = rail.children[0] as HTMLElement;
+		const named = (el: Element) => el.getAttribute('aria-label') ?? '';
+		const order = Array.from(group.querySelectorAll('a[aria-label], button[aria-label]')).map(named).filter((n) => /^(New|Go to|Notifications|Settings|Account menu)/.test(n));
+		expect(order.map((n) => n.replace(/,.*/, '').replace(/^Notifications.*/, 'Notifications'))).toEqual(['New session', 'Go to...', 'Notifications', 'Settings', 'Account menu']);
+		for (const n of ['Go to...', 'Settings']) expect(within(group).getByRole(n === 'Settings' ? 'link' : 'button', { name: n }).getAttribute('title')).toBeTruthy();
+		expect(within(group).getByTestId('notifications-bell').getAttribute('title')).toBe('Notifications');
 	});
 
 	it('opens the same New menu from the rail, with Run workflow where the viewer may run one (IMM-3307)', async () => {

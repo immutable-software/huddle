@@ -23,7 +23,7 @@ The shell replaced the old sidebar (`AppMenu`, `menuPin`, `menuWidth`). It is tw
 |---|---|
 | default | 420px |
 | maximum | 560px, and never more than 60% of the window |
-| snap | dragged below 240px, the pane becomes a rail of 52px (Sessions, Settings and Account glyphs and an expand chevron) |
+| snap | dragged below 240px, the pane becomes a rail of 52px (the toolbar column, below, and an expand chevron) |
 | out of the rail | drag the divider out, the chevron, or the right arrow key; the pane returns at the width it had |
 
 The width and the rail state are kept per browser in `localStorage` under `huddle.shell` (`{width, collapsed}`). The old keys `huddle.menu.width` and `huddle.menu.pinned` are deleted on load; the old width was the open width of a hover rail, so it is not migrated. The divider is a `separator` (`aria-valuenow` is the width on screen): arrows move it by 16px (48px with Shift), Home collapses, End goes to the maximum.
@@ -80,7 +80,7 @@ Pointer down calls `preventDefault` (no native drag of a link, no selection) and
 
 ## The avatar popout
 
-**Where the avatar is (IMM-3446).** One avatar shows at a time, in an unsurprising place: on a phone, the right end of the shell's top bar on every page (right of the session bar's `...` menu, and the top right of Settings and Account pages); on a desktop with the pane collapsed, the top of the rail (above New, with the invitations badge; it was at the bottom, IMM-3307); on an expanded desktop, the sessions pane header or the footer, as before. The phone bar and the rail draw it through `AccountCorner`, whose `before` snippet is where the notifications bell goes.
+**Where the avatar is (IMM-3446).** One avatar shows at a time, in an unsurprising place: on a phone, the right end of the shell's top bar on every page (right of the session bar's `...` menu, and the top right of Settings and Account pages); on a desktop with the pane collapsed, the last button of the rail's column (below Settings, with the invitations badge, IMM-3497; it was above New, IMM-3446); on an expanded desktop, the sessions pane header or the footer, as before. The phone bar and the rail draw it through `AccountCorner`, whose `before` snippet is where the notifications bell goes.
 
 This is the app's only avatar menu. The home page's top-right avatar menu (`AccountMenu`) was removed in IMM-3063.
 
@@ -150,3 +150,9 @@ The URL keeps the view: `q`, `state`, `organization`, `in` (the project: `projec
 On a phone a tap opens the session full screen (the shell's rule for a changed `session` parameter), and the Menu button, Escape or Back returns to the list. Escape is handled by the page, only on a phone with a session open, and not when the key came from an input, a textarea, a select or a dialog. The old `/sessions` dashboard (activity list, filters, side panel; `routes/sessions/+page.svelte`) was removed, and its list component (`ActivityList`) with it (IMM-2947); `lib/activity*.ts` and `ActivityPanel` remain.
 
 The invitation toast's View (`ShellServices`) calls `shell.showPane('left')` on the home page, so the open session stays selected and a phone shows the list (invitations sit at its top); from any other page it goes to `/`.
+
+### The toolbar when narrow, and on the rail (IMM-3497)
+
+Desktop only; the phone is unchanged. The pane header's tools are one row that never wraps. When the pane is too narrow, the search field gives way first (it can shrink to nothing), then the tools are cropped at the pane's right edge by a horizontal `clip-path` on `.bar` (nothing paints past the divider; the menus that open below the row are not cut). Because the crop is from the right, the order of the tools is their priority, the first staying longest: **New, Go to, Notifications, Filters, View options, Settings, Avatar**. The avatar and Settings go first because both are also on the footer or reachable from the account menu, and the three most used actions stay at the left.
+
+On the collapsed rail the same buttons stack in one column at the top, directly under New and in the same order (Filters and View options are list controls and are not on the rail): **New, Go to, Notifications (with its badge), Settings, Avatar (with the invitations badge)**. Nothing is pinned to the bottom any more. Titles and aria labels are the header's, and the tab order is the visual order.

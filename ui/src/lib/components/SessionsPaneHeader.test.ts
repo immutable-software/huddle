@@ -11,6 +11,7 @@ import { newSessionAsk } from '$lib/sessionsStore.svelte';
 import { registerGoTo } from '$lib/goTo';
 import { workflowRunsRegistry } from '$lib/api/workflowRuns';
 import SessionsPaneHeader from './SessionsPaneHeader.svelte';
+import headerSource from './SessionsPaneHeader.svelte?raw';
 import { SessionLabels } from '$lib/sessionLabels.svelte';
 import { fakeLabelsApi } from '$lib/testing/labelsFixtures';
 
@@ -170,6 +171,28 @@ describe('the header row', () => {
 		expect(within(bar).getByRole('link', { name: 'New session' })).toBeTruthy();
 		expect(within(bar).getByRole('link', { name: 'Settings' }).getAttribute('href')).toBe('/settings');
 		expect(within(bar).getByRole('button', { name: /account|ada/i })).toBeTruthy();
+	});
+
+	// IMM-3497: the tools keep their priority order, and a narrow pane crops them instead of wrapping.
+	it('orders the tools by priority, since a narrow pane crops from the right: New, Go to, bell, Filters, View options, Settings, avatar', () => {
+		show({ me, settingsHref: '/settings' });
+		const row = Array.from(tools().querySelectorAll('a[aria-label], button[aria-label]')).map((e) => e.getAttribute('aria-label') ?? '');
+		const names = row.filter((n) => !n.startsWith('Clear'));
+		expect(names.map((n) => n.replace(/^Notifications.*/, 'Notifications').replace(/^Filters.*/, 'Filters'))).toEqual(['New session', 'Go to...', 'Notifications', 'Filters', 'View options', 'Settings', 'Account menu']);
+	});
+
+	it('keeps the header row on one line and clips what does not fit, with the search giving way first', () => {
+		const rule = (sel: string) => {
+			const at = headerSource.indexOf(`\t${sel} {`);
+			expect(at).toBeGreaterThan(-1);
+			return headerSource.slice(at, headerSource.indexOf('}', at));
+		};
+		const bar = rule('.bar');
+		expect(bar).toContain('flex-wrap: nowrap');
+		expect(bar).toMatch(/clip-path:\s*inset\(/);
+		expect(bar).toContain('min-width: 0');
+		expect(rule('.search')).toContain('min-width: 0');
+		expect(rule('.tools')).toContain('flex: none');
 	});
 
 	it('has Go to... between + and the gear, with the compass glyph, and it opens the switcher (IMM-3325)', async () => {
