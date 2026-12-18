@@ -7983,7 +7983,8 @@
               "soft",
               "rose",
               "amber",
-              "zinc"
+              "zinc",
+              "blush"
             ],
             "type": "string"
           },
@@ -12802,7 +12803,7 @@
             "type": "boolean"
           },
           "palette": {
-            "description": "The palette: colours, type, radius and shadow, one of the 21 in the theme gallery. Independent of theme, which picks the light or dark half. baseline is the app's palette from before the picker. The UI applies it (ui/src/lib/palette.svelte.ts).",
+            "description": "The palette: colours, type, radius and shadow, one of the 22 in the theme gallery. Independent of theme, which picks the light or dark half. baseline is the app's palette from before the picker. The UI applies it (ui/src/lib/palette.svelte.ts).",
             "enum": [
               "baseline",
               "paper",
@@ -12824,7 +12825,8 @@
               "soft",
               "rose",
               "amber",
-              "zinc"
+              "zinc",
+              "blush"
             ],
             "type": "string"
           },

@@ -556,5 +556,31 @@ export const PALETTE_LIST: readonly PaletteInfo[] = [
 			"#09090b",
 			"#fafafa"
 		]
+	},
+	{
+		"id": "blush",
+		"name": "Blush",
+		"description": "Rose-tinted greys, plum accent, soft rounded corners",
+		"fonts": [
+			"Inter",
+			"Nunito",
+			"JetBrains Mono"
+		],
+		"page": [
+			"#fbf7f7",
+			"#171215"
+		],
+		"surface": [
+			"#f2eaea",
+			"#211a1e"
+		],
+		"accent": [
+			"#8c3a63",
+			"#a04a72"
+		],
+		"ink": [
+			"#2c2125",
+			"#f4eaee"
+		]
 	}
 ];
