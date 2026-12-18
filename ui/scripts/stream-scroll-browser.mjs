@@ -221,15 +221,20 @@ const RECORDER = () => {
 	// Every frame: when the page grows or shrinks by more than 150px (a page put in above), how far the entries that
 	// were on screen in the frame before moved in the frame after. 0 means the reader's view did not move.
 	window.__jumps = [];
+	// `momentum` is how far the same entry moved in the frame before (a fling still running): the reader's own motion
+	// carrying on, which the insert frame shows too and is not a jump.
 	let prev = null;
+	let prev2 = null;
 	const frame = () => {
 		if (document.querySelector('.streambox')) {
 			const g = window.__geo();
 			if (prev && Math.abs(g.height - prev.height) > 150) {
 				const now = new Map(g.onScreen.map((a) => [a.key, a.top]));
 				const kept = prev.onScreen.find((a) => now.has(a.key) && a.top >= 0) ?? prev.onScreen.find((a) => now.has(a.key));
-				window.__jumps.push({ t: Date.now(), grown: g.height - prev.height, topBefore: prev.top, topAfter: g.top, drift: kept ? now.get(kept.key) - kept.top : null });
+				const was = kept && prev2 ? prev2.onScreen.find((a) => a.key === kept.key) : null;
+				window.__jumps.push({ t: Date.now(), grown: g.height - prev.height, topBefore: prev.top, topAfter: g.top, drift: kept ? now.get(kept.key) - kept.top : null, momentum: was ? kept.top - was.top : 0 });
 			}
+			prev2 = prev;
 			prev = g;
 		}
 		requestAnimationFrame(frame);
@@ -289,9 +294,17 @@ async function scrollUp(page, how, px) {
 		const y0 = Math.max(60, r.y - 100);
 		const pt = (y) => [{ x: r.x, y, id: 1 }];
 		await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: pt(y0) });
+		// The finger stops once a page has been asked for: the frame the page goes in then holds no drag of the reader's.
+		const asked = await page.evaluate(() => window.__reqGeo.length);
 		for (let d = 25; d <= px; d += 25) {
 			await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: pt(y0 + d) });
 			await sleep(8);
+			if ((await page.evaluate(() => window.__reqGeo.length)) > asked) {
+				// Held still until the page is in (as a reader resting a finger), so no fling runs over the insert.
+				const jumps = await page.evaluate(() => window.__jumps.length);
+				for (let w = 0; w < 100 && (await page.evaluate(() => window.__jumps.length)) === jumps; w++) await sleep(50);
+				break;
+			}
 		}
 		await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
 		await cdp.detach();
@@ -343,15 +356,17 @@ async function runViewport(name) {
 		const reads = hist.length - before;
 		const jumps = await page.evaluate((t) => window.__jumps.filter((j) => j.t >= t), reqs[before]?.t ?? 0);
 		const jump = jumps.find((j) => j.grown > 0);
-		loads.push({ jumpDrift: jump ? jump.drift : 'none', reads, topAt: at.top, topAfter: after.top, grown: after.height - at.height, anchor: at.firstText, anchorTopBefore: at.firstTop, anchorTopAfter: anchorNow, sentinelInView: after.sentinelInView });
+		loads.push({ jumpDrift: jump ? jump.drift : 'none', momentum: jump ? jump.momentum : 0, reads, topAt: at.top, topAfter: after.top, grown: after.height - at.height, anchor: at.firstText, anchorTopBefore: at.firstTop, anchorTopAfter: anchorNow, sentinelInView: after.sentinelInView });
 		console.log(`[${name}] ${how} step ${steps}: ${reads} read(s) at t=${hist[before].t}ms; scrollTop ${g.top} -> ${at.top} (asked) -> ${after.top}; height +${after.height - at.height}; first visible "${at.firstText}" top ${at.firstTop} -> ${anchorNow}; sentinel in view after: ${after.sentinelInView}; at insert: ${JSON.stringify(jump ?? null)}`);
 		if (SHOTS && loads.length === 1) await page.screenshot({ path: path.join(SHOTS, `${name}-after-page.png`) });
 	}
 	const oneEach = loads.length >= 3 && loads.every((l) => l.reads === 1);
 	check(`${name} 3a one page per arrival at the top`, oneEach, `pages ${loads.length}, reads per arrival [${loads.map((l) => l.reads)}]`);
 	// The frame before the page went in against the frame after: the reader's own scrolling in between is not counted.
-	const still = loads.length >= 3 && loads.every((l) => typeof l.jumpDrift === 'number' && Math.abs(l.jumpDrift) <= 4);
-	check(`${name} 3b view does not move`, still, `drift at insert px [${loads.map((l) => l.jumpDrift)}]; from ask to settled [${loads.map((l) => (l.anchorTopAfter === null ? 'gone' : l.anchorTopAfter - l.anchorTopBefore))}]`);
+	// A fling still running moves the view by about as much in the insert frame as in the frame before: only the
+	// difference is the load's.
+	const still = loads.length >= 3 && loads.every((l) => typeof l.jumpDrift === 'number' && Math.abs(l.jumpDrift - l.momentum) <= 4);
+	check(`${name} 3b view does not move`, still, `drift at insert px [${loads.map((l) => l.jumpDrift)}], fling in the frame before [${loads.map((l) => l.momentum)}]; from ask to settled [${loads.map((l) => (l.anchorTopAfter === null ? 'gone' : l.anchorTopAfter - l.anchorTopBefore))}]`);
 	const out = loads.length >= 3 && loads.every((l) => !l.sentinelInView && l.topAfter > 0);
 	check(`${name} 3c sentinel out of view after each page`, out, `scrollTop after [${loads.map((l) => l.topAfter)}], sentinel in view [${loads.map((l) => l.sentinelInView)}]`);
 
