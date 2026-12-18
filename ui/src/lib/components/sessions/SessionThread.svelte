@@ -508,7 +508,7 @@
 		// Held where it is now, not where it was when asked: the reader's own scrolling while the page loaded stays.
 		return grown > 0 && anchor !== null && anchor.isConnected && holdAnchor(anchor, box, anchor.getBoundingClientRect().top);
 	}
-	/** The last entry whose top is above the bottom of the scroller's view (and that is not wholly above it). */
+	/** The last entry whose top is above the bottom of the scroller's view: the lowest on screen, or nearest above it. */
 	function lowestOnScreen(box: HTMLElement): HTMLElement | null {
 		if (!streamBox) return null;
 		const bottom = box === document.scrollingElement ? window.innerHeight : box.getBoundingClientRect().bottom;
@@ -516,7 +516,7 @@
 		for (const el of streamBox.querySelectorAll<HTMLElement>('li.entry')) {
 			const r = el.getBoundingClientRect();
 			if (r.top >= bottom) break;
-			if (r.bottom > 0 && r.height > 0) last = el;
+			if (r.height > 0) last = el;
 		}
 		return last;
 	}
