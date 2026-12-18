@@ -204,3 +204,20 @@ WHERE id = sqlc.arg(id)
 -- the user alone, so this row is what tells it from one the person typed.
 INSERT INTO project_audit_events (id, project_id, actor, kind, action, subject)
 VALUES (sqlc.arg(id), sqlc.arg(project_id), sqlc.arg(actor), 'token', 'message', sqlc.arg(subject));
+
+-- name: UpdateTokenGrant :one
+-- Changes what a token holds (IMM-3494): its role, or its Custom permission
+-- set, and nothing else (the secret, name and expiry are untouched). The
+-- scope and target are repeated so the id alone can never reach another
+-- scope's row, and a revoked or rotated token is not touched (no row). The
+-- table's CHECK keeps role and permissions in agreement: permissions is NULL
+-- for a fixed role and a non-empty set for Custom.
+UPDATE project_tokens
+SET role = sqlc.arg(role), permissions = sqlc.narg(permissions)::text[]
+WHERE id = sqlc.arg(id)
+  AND scope = sqlc.arg(scope)
+  AND project_id IS NOT DISTINCT FROM sqlc.narg(project_id)::uuid
+  AND organization_id IS NOT DISTINCT FROM sqlc.narg(organization_id)::uuid
+  AND revoked_at IS NULL
+  AND rotated_at IS NULL
+RETURNING *;

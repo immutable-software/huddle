@@ -2355,6 +2355,13 @@ type Querier interface {
 	// the prefix of the server's tool names, and rules refer to it.
 	UpdateProjectMCPServer(ctx context.Context, arg UpdateProjectMCPServerParams) (int64, error)
 	UpdateProvider(ctx context.Context, arg UpdateProviderParams) (Provider, error)
+	// Changes what a token holds (IMM-3494): its role, or its Custom permission
+	// set, and nothing else (the secret, name and expiry are untouched). The
+	// scope and target are repeated so the id alone can never reach another
+	// scope's row, and a revoked or rotated token is not touched (no row). The
+	// table's CHECK keeps role and permissions in agreement: permissions is NULL
+	// for a fixed role and a non-empty set for Custom.
+	UpdateTokenGrant(ctx context.Context, arg UpdateTokenGrantParams) (ProjectToken, error)
 	// Keyed by the owner as well as the id.
 	UpdateUserIntegrationConfig(ctx context.Context, arg UpdateUserIntegrationConfigParams) (int64, error)
 	// Sets the name and the description; the caller sends the values to keep. A
