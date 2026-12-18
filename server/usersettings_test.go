@@ -451,7 +451,7 @@ func TestUserSettingsTheme(t *testing.T) {
 
 // TestUserSettingsPalette (IMM-2802): the palette is stored per user on both
 // paths of the upsert, defaults to zinc, is kept when a PATCH leaves it out,
-// is independent of theme, and is refused when it is not one of the 21.
+// is independent of theme, and is refused when it is not one of the 22.
 func TestUserSettingsPalette(t *testing.T) {
 	t.Parallel()
 	rig := newSettingsRig(t)
@@ -466,7 +466,7 @@ func TestUserSettingsPalette(t *testing.T) {
 		t.Errorf("first PATCH palette terminal = %+v, want terminal, system and the display defaults", got)
 	}
 
-	// The update path: every one of the 21 is stored and read back.
+	// The update path: every one of the 22 is stored and read back.
 	for _, p := range Palettes {
 		got = rig.patch(t, setUserA, `{"palette":"`+p+`"}`)
 		if got.Palette != p {
@@ -504,13 +504,13 @@ func TestUserSettingsPalette(t *testing.T) {
 }
 
 // TestPaletteListsAgree (IMM-2802): the Go list, the OpenAPI enum and the UI's
-// generated palette list name the same 21 ids in the same order, the default is
+// generated palette list name the same 22 ids in the same order, the default is
 // one of them, and the migration adds the column with that default and no CHECK.
 // No database needed.
 func TestPaletteListsAgree(t *testing.T) {
 	t.Parallel()
-	if len(Palettes) != 21 {
-		t.Fatalf("Palettes has %d ids, want the 21 of the theme gallery", len(Palettes))
+	if len(Palettes) != 22 {
+		t.Fatalf("Palettes has %d ids, want the 22 of the theme gallery", len(Palettes))
 	}
 	found := false
 	for _, p := range Palettes {
@@ -570,8 +570,8 @@ func TestPaletteListsAgree(t *testing.T) {
 		t.Fatal(err)
 	}
 	blocks := regexp.MustCompile(`(?m)^\.t(\d+) \{\n((?:  .*\n)+)\}`).FindAllStringSubmatch(string(gallery), -1)
-	if len(blocks) != 21 {
-		t.Fatalf("the gallery has %d .tN blocks, want 21", len(blocks))
+	if len(blocks) != 22 {
+		t.Fatalf("the gallery has %d .tN blocks, want 22", len(blocks))
 	}
 	for _, b := range blocks {
 		if b[1] == "1" {

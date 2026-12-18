@@ -58,7 +58,7 @@ describe('the one avatar menu (IMM-3063)', () => {
 		expect(screen.queryByRole('dialog', { name: 'Account' })).toBeNull();
 		expect(avatar.getAttribute('aria-expanded')).toBe('false');
 		expect(screen.getByRole('dialog', { name: 'Theme', hidden: true })).toBeTruthy();
-		expect(screen.getAllByRole('radio', { hidden: true }).length).toBe(21);
+		expect(screen.getAllByRole('radio', { hidden: true }).length).toBe(22);
 	});
 
 	it('closing the picker returns focus to the avatar', async () => {

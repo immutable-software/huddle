@@ -64,8 +64,8 @@ const TEXT_ON_SURFACE: Array<[string, number]> = [
 ];
 
 describe('palette contrast (WCAG AA, both modes)', () => {
-	it('reads the 20 generated blocks, each with every token it is checked on', () => {
-		expect(blocks).toHaveLength(20);
+	it('reads the 21 generated blocks, each with every token it is checked on', () => {
+		expect(blocks).toHaveLength(21);
 		for (const b of blocks) for (const mode of ['light', 'dark'] as Mode[]) for (const t of [...SURFACES, '--accent', '--accent-hover', '--text-on-accent', ...TEXT_ON_SURFACE.map((p) => p[0])]) expect(b.tok[mode][t], `${b.name} ${mode} ${t}`).toMatch(/^#[0-9a-f]{6}$/i);
 	});
 
@@ -90,6 +90,14 @@ describe('palette contrast (WCAG AA, both modes)', () => {
 						if (r < min) bad.push(`${b.name} ${mode} ${t} on ${s}: ${r.toFixed(2)} < ${min}`);
 					}
 		expect(bad).toEqual([]);
+	});
+
+	it('Blush (IMM-3484) keeps body text at 4.5:1 or better on the page, surface and raised surface in both modes', () => {
+		const blush = blocks.find((b) => b.name === 'Blush');
+		expect(blush).toBeDefined();
+		for (const mode of ['light', 'dark'] as Mode[])
+			for (const s of SURFACES)
+				for (const t of ['--ink', '--ink-dim']) expect(ratio(blush!.tok[mode][t], blush!.tok[mode][s]), `${mode} ${t} on ${s}`).toBeGreaterThanOrEqual(4.5);
 	});
 
 	it('can fail: a hover fill darker than a dark label allows is caught', () => {

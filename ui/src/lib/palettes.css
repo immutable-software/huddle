@@ -760,3 +760,41 @@
 	--shadow-card: 0 1px 2px rgba(0,0,0,.05);
 	--edge-width: 1px;
 }
+
+/* Blush */
+:root[data-palette='blush'] {
+	--font-head: 'Nunito', system-ui, sans-serif;
+	--font-body: 'Inter', system-ui, sans-serif;
+	--font-mono: 'JetBrains Mono', ui-monospace, monospace;
+	--page: light-dark(#fbf7f7, #171215);
+	--surface: light-dark(#f2eaea, #211a1e);
+	--surface-raised: light-dark(#ffffff, #2b2227);
+	--ink: light-dark(#2c2125, #f4eaee);
+	--ink-dim: light-dark(#6a5860, #c4b1b9);
+	--border: light-dark(#94828b, #8f7d86);
+	--divider: light-dark(#ebe0e2, #352a30);
+	--hover: rgba(127, 127, 127, 0.15);
+	--selected: rgba(127, 127, 127, 0.2);
+	--accent: light-dark(#8c3a63, #a04a72);
+	--accent-hover: light-dark(#7b3357, #8d4164);
+	--text-on-accent: light-dark(#ffffff, #ffffff);
+	--accent-text: light-dark(#863860, #e79dbd);
+	--focus-ring: light-dark(#863860, #e79dbd);
+	--red: light-dark(#b3261e, #f2918a);
+	--red-solid: #b3261e;
+	--text-on-red: #ffffff;
+	--tone-blue: light-dark(#1d4ed8, #93c5fd);
+	--tone-green: light-dark(#147b3b, #86efac);
+	--tone-amber: light-dark(#916005, #fcd34d);
+	--tone-purple: light-dark(#7e22ce, #d8b4fe);
+	--tone-teal: light-dark(#0f766e, #5eead4);
+	--tone-pink: light-dark(#be185d, #f9a8d4);
+	--tone-gray: light-dark(#4b5563, #cbd5e1);
+	--tone-red: light-dark(#b3261e, #fca5a5);
+	--tone-orange: light-dark(#be400c, #fdba74);
+	--radius-s: 12px;
+	--radius-m: 18px;
+	--radius-l: 22px;
+	--shadow-card: 0 1px 2px rgba(44,33,37,.06), 0 6px 20px rgba(73,41,56,.07);
+	--edge-width: 0px;
+}
