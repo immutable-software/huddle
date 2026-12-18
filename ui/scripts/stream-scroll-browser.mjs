@@ -20,12 +20,16 @@ import { fileURLToPath } from 'node:url';
 
 const ui = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const API = process.env.API || 'http://huddle-go-api.huddle-go-dev.svc.cluster.local';
-const PROJECT = process.env.PROJECT || 'd88a5b78-0196-48de-8fc8-42f8bc959847';
-const SESSION = process.env.SESSION || '5c0e3485-0000-4000-8000-000000003485';
+// REPLAY=<dir>: serve a real session's dumped history (session.json, events.jsonl: one event per line, every kind)
+// from this stub instead of proxying to dev, with the server's paging (see stream-scroll-replay.mjs). No token, no cluster.
+const REPLAY = process.env.REPLAY || '';
+const replayed = REPLAY ? (await import('./stream-scroll-replay.mjs')).loadReplay(REPLAY) : null;
+const PROJECT = process.env.PROJECT || replayed?.project || 'd88a5b78-0196-48de-8fc8-42f8bc959847';
+const SESSION = process.env.SESSION || replayed?.session || '5c0e3485-0000-4000-8000-000000003485';
 const TOKEN = process.env.DEV_HUDDLE_TOKEN;
 const MODE = process.argv[2] || 'check';
 const SHOTS = process.env.SHOTS || '';
-if (!TOKEN) throw new Error('DEV_HUDDLE_TOKEN is not set');
+if (!TOKEN && !REPLAY) throw new Error('DEV_HUDDLE_TOKEN is not set (or set REPLAY=<dir>)');
 
 function loadPlaywright() {
 	for (const b of [process.env.PLAYWRIGHT_CORE, ui, process.cwd()].filter(Boolean)) {
@@ -95,6 +99,16 @@ const proxy = http.createServer((req, res) => {
 	if (STUBS[u.pathname] !== undefined && req.method === 'GET') {
 		res.setHeader('content-type', 'application/json');
 		res.end(JSON.stringify(STUBS[u.pathname]));
+		return;
+	}
+	if (replayed) {
+		// The page makes sure the person has a personal organization (a POST that only reads here).
+		if (u.pathname === '/api/v1/me/personal-organization') {
+			res.setHeader('content-type', 'application/json');
+			res.end(JSON.stringify({ ...ORG, id: '00000000-0000-4000-8000-00000000beef', slug: 'scroll-tester', name: 'Scroll Tester', personal: true }));
+			return;
+		}
+		replayed.serve(req, res, u, proxied);
 		return;
 	}
 	const target = new URL(req.url, API);
@@ -206,6 +220,8 @@ const RECORDER = () => {
 				.filter((r) => r.getBoundingClientRect().bottom > 0 && r.getBoundingClientRect().top < vh)
 				.slice(0, 12)
 				.map((r) => ({ key: r.dataset.key, top: Math.round(r.getBoundingClientRect().top) })),
+			// The first entry in the DOM, whether on screen or not: what an anchor read with querySelector picks.
+			domFirst: rows[0] ? { key: rows[0].dataset.key, top: Math.round(rows[0].getBoundingClientRect().top), text: rows[0].textContent.replace(/\s+/g, ' ').trim().slice(0, 40) } : null,
 			sentinelInView: !!sr && sr.bottom > 0 && sr.top < vh,
 			hasSentinel: !!sent,
 			vh
@@ -418,6 +434,48 @@ if (MODE === 'check') {
 	for (const name of (process.env.VIEWPORTS || 'desktop,phone').split(',')) await runViewport(name);
 	console.log(fail.length ? `FAILED ${fail.length}/${results.length}: ${fail.join('; ')}` : `ALL ${results.length} PASSED`);
 	process.exitCode = fail.length ? 1 : 0;
+}
+
+// Scroll up like a person until the first history page is asked for, then take the hands off for IDLE ms and log
+// every page asked for meanwhile: when, the scroll at the ask, the DOM's first entry and the first one on screen.
+if (MODE === 'runaway') {
+	for (const name of (process.env.VIEWPORTS || 'desktop,phone').split(',')) {
+		const how = VIEWPORTS[name].hasTouch ? 'touch' : 'wheel';
+		const { ctx, page, hist } = await open(name);
+		await settle(hist);
+		const g0 = await geo(page);
+		console.log(`[${name}] open: reads ${hist.length}, scrollTop ${g0.top}/${g0.height - g0.client}, rows ${g0.rows}, DOM first ${JSON.stringify(g0.domFirst)}`);
+		const n0 = hist.length;
+		let steps = 0;
+		while (hist.length === n0 && steps++ < 500) {
+			await scrollUp(page, how, name === 'phone' ? 500 : 400);
+			await sleep(120);
+		}
+		const tStop = Date.now();
+		console.log(`[${name}] first page asked after ${steps} ${how} steps; hands off now`);
+		await sleep(Number(process.env.IDLE || 10000));
+		// NUDGES: then that many more single steps up, each followed by hands off, as a reader reaching the top again.
+		for (let k = 0; k < Number(process.env.NUDGES || 0); k++) {
+			const before = hist.length;
+			const gb = await geo(page);
+			await scrollUp(page, how, name === 'phone' ? 500 : 400);
+			await sleep(Number(process.env.IDLE || 10000));
+			const ga = await geo(page);
+			console.log(`[${name}] nudge ${k + 1}: scrollTop ${gb.top} -> ${ga.top}, ${hist.length - before} page(s) read in ${process.env.IDLE || 10000}ms hands off, sentinel in view ${ga.sentinelInView}`);
+		}
+		const reqs = await page.evaluate(() => window.__reqGeo.slice());
+		const g1 = await geo(page);
+		const jumps = await page.evaluate(() => window.__jumps.slice());
+		for (const [i, r] of reqs.slice(n0).entries()) {
+			const g = r.geo;
+			const j = jumps.find((x) => x.t >= r.t);
+			console.log(`  page ${i + 1} at +${r.t - tStop}ms: scrollTop ${g.top} height ${g.height} sentinel ${g.sentinelInView}; DOM first ${g.domFirst?.key} top ${g.domFirst?.top} "${g.domFirst?.text}"; first on screen ${g.firstKey} top ${g.firstTop} "${g.firstText}"; next insert ${j ? `grown ${j.grown} top ${j.topBefore}->${j.topAfter} drift ${j.drift}` : 'none'}`);
+		}
+		const unseen = await page.evaluate(() => document.querySelector('button.jump, [data-testid="jump-latest"]')?.textContent?.trim() ?? [...document.querySelectorAll('button')].find((b) => /Jump to latest/.test(b.textContent))?.textContent.trim() ?? null);
+		console.log(`[${name}] in ${process.env.IDLE || 10000}ms with no input: ${hist.length - n0} page(s) read; scrollTop now ${g1.top}, height ${g1.height}; jump button "${unseen}"`);
+		if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `runaway-${name}.png`) });
+		await ctx.close();
+	}
 }
 
 if (MODE === 'probe') {

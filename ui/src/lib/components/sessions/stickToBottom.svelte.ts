@@ -46,6 +46,20 @@ export function prependedCount(previousFirstKey: string | undefined, entries: re
 }
 
 /**
+ * How many entries came in after the one that was last (IMM-3485), -1 when it is gone. Older history goes in at the
+ * top but not always above the first entry: rows pinned to the stream's start (repository clones, mounts, a message
+ * in flight from long ago) stay first, and counting from them read a whole older stretch as new arrivals.
+ */
+export function appendedCount(previousLastKey: string | undefined, entries: readonly { key: string; fold?: { parts: readonly { key: string }[] } }[]): number {
+	if (previousLastKey === undefined) return -1;
+	for (let i = entries.length - 1; i >= 0; i--) {
+		const x = entries[i];
+		if (x.key === previousLastKey || (x.fold?.parts.some((p) => p.key === previousLastKey) ?? false)) return entries.length - 1 - i;
+	}
+	return -1;
+}
+
+/**
  * Where to scroll so the reader keeps their place when `grew` px of content are added above them (IMM-2585).
  * The page's own scroll anchoring is off for the stream, so this is the one adjustment.
  */

@@ -31,7 +31,7 @@
 	import StreamFilterDialog from './StreamFilterDialog.svelte';
 	import StreamStatus from './StreamStatus.svelte';
 	import { nextTyping, reducedMotion } from '$lib/typewriter';
-	import { pageScroller, prependedCount, scrollContainerOf, scrollContainerTo, StickToBottom } from './stickToBottom.svelte';
+	import { appendedCount, pageScroller, prependedCount, scrollContainerOf, scrollContainerTo, StickToBottom } from './stickToBottom.svelte';
 
 	/**
 	 * The open session (IMM-2399): its title and status, the stream and the follow-up. Since IMM-2491 the agent tree
@@ -338,6 +338,8 @@
 	});
 
 	let firstKey: string | undefined;
+	let lastKey: string | undefined;
+	let lastCount = 0;
 	// Older history loads only once the thread has been put at its bottom (IMM-2585): before that the top is
 	// what is on screen, and the sentinel there would pull in every stretch.
 	let armed = $state(false);
@@ -346,6 +348,10 @@
 	let stalled = $state(false);
 	// Held from the first read to after `stalled` is decided, so the sentinel is not observed again in between.
 	let paging = $state(false);
+	// One stretch per arrival at the top (IMM-3485): once a stretch is in, the sentinel must leave the view before it
+	// loads another, so a reader who keeps still never pages on, whatever the stretch added. One that added nothing
+	// on screen leaves the sentinel in view: loading more is then the reader's call (the button).
+	let mustLeave = false;
 	$effect(() => {
 		// Other filters may show what was hidden: the automatic loading starts again.
 		void JSON.stringify(ctrl.display);
@@ -355,6 +361,7 @@
 		const count = shown.length;
 		const id = s.id;
 		const first = shown[0]?.key;
+		const last = shown[count - 1]?.key;
 		// Under an agent's tab Main neither follows nor counts: the page's scroll is the tab's. It catches up on return.
 		const away = tabs.active !== null;
 		void tick().then(() => {
@@ -362,14 +369,22 @@
 			if (openedID !== id) {
 				openedID = id;
 				firstKey = first;
+				lastKey = last;
+				lastCount = count;
 				armed = false;
 				stalled = false;
+				mustLeave = false;
 				stick.reset(count);
 				// Armed once the first pin has settled (stick.settled, after layout), not before.
 				armed = true;
 			} else {
-				stick.entries(count, prependedCount(firstKey, shown));
+				// What came in below the last entry is new; the rest went in above (older history), wherever the
+				// first entry is.
+				const appended = appendedCount(lastKey, shown);
+				stick.entries(count, appended >= 0 ? Math.max(0, count - lastCount - appended) : prependedCount(firstKey, shown));
 				firstKey = first;
+				lastKey = last;
+				lastCount = count;
 			}
 		});
 	});
@@ -454,9 +469,12 @@
 	$effect(() => () => stopHold?.());
 	async function keepingPlace(id: string): Promise<boolean> {
 		const box = scrollContainerOf(streamBox ?? null);
-		// The first entry on screen is the anchor: how far it moved is the growth above the reader, which a
-		// measure of the whole height cannot tell from an arrival below them.
-		const anchor = streamBox?.querySelector('li.entry') ?? null;
+		// The lowest entry on screen is the anchor: how far it moved is the growth above the reader, which a measure
+		// of the whole height cannot tell from an arrival below them. Not the first entry: the rows pinned to the
+		// stream's start (repository clones and mounts, a message still in flight from long ago) stay first and do
+		// not move as an older stretch goes in under them, so nothing read as added, the sentinel stayed in view
+		// and the stream paged on by itself (IMM-3485, measured on a real session's history).
+		const anchor = lowestOnScreen(box);
 		const place = () => (anchor && anchor.isConnected ? anchor.getBoundingClientRect().top + box.scrollTop : null);
 		const heightBefore = box.scrollHeight;
 		const anchorBefore = place();
@@ -478,12 +496,34 @@
 		if (shown.length <= shownBefore && s.olderError === null && s.hasOlder) stalled = true;
 		return grown > 0 && anchor !== null && viewTopBefore !== null && holdAnchor(anchor, box, viewTopBefore);
 	}
+	/** The last entry whose top is above the bottom of the scroller's view (and that is not wholly above it). */
+	function lowestOnScreen(box: HTMLElement): HTMLElement | null {
+		if (!streamBox) return null;
+		const bottom = box === document.scrollingElement ? window.innerHeight : box.getBoundingClientRect().bottom;
+		let last: HTMLElement | null = null;
+		for (const el of streamBox.querySelectorAll<HTMLElement>('li.entry')) {
+			const r = el.getBoundingClientRect();
+			if (r.top >= bottom) break;
+			if (r.bottom > 0 && r.height > 0) last = el;
+		}
+		return last;
+	}
 	$effect(() => {
 		const el = sentinel;
 		const ready = armed && stick.settled && s.loaded && !stalled && !paging && !s.loadingOlder && s.olderError === null;
 		if (!el || !ready || typeof IntersectionObserver === 'undefined') return;
 		const io = new IntersectionObserver((hits) => {
-			if (hits.some((h) => h.isIntersecting) ) void loadOlderKeepingPlace();
+			const hit = hits[hits.length - 1];
+			if (!hit?.isIntersecting) {
+				mustLeave = false;
+				return;
+			}
+			if (mustLeave) {
+				stalled = true;
+				return;
+			}
+			mustLeave = true;
+			void loadOlderKeepingPlace();
 		});
 		io.observe(el);
 		return () => io.disconnect();
