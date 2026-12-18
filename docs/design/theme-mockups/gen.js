@@ -13,7 +13,8 @@ function fix(c,bgs,min,toward,label,theme,mode){const o=c;let t=0;
 const TONES={L:{blue:'#1d4ed8',green:'#15803d',amber:'#946205',purple:'#7e22ce',teal:'#0f766e',pink:'#be185d',gray:'#4b5563',red:'#b3261e',orange:'#c2410c'},
  D:{blue:'#93c5fd',green:'#86efac',amber:'#fcd34d',purple:'#d8b4fe',teal:'#5eead4',pink:'#f9a8d4',gray:'#cbd5e1',red:'#fca5a5',orange:'#fdba74'}};
 const F={sys:"system-ui,-apple-system,'Segoe UI',Roboto,sans-serif"};
-// themes: name, desc, fonts[head,body,mono], rad[s,m,l], pad, bw (surface border px), shadow, L[], D[], extras
+// themes: name, desc, fonts[head,body,mono], rad[s,m,l], pad, bw (surface border px), shadow, L[], D[], extras (optional
+// tokens written as they are, after the rest: IMM-3486)
 const T=[
 ['Baseline','Current app palette, system sans, flat',['system-ui','system-ui','ui-monospace'],[8,12,14],7,1,'none',
  ['#ffffff','#f3f4f6','#ffffff','#1f2430','#596273','#848b98','#dfe2e8','#3b5ce0'],['#121212','#23262d','#2b2f38','#e6e6e6','#a7aebb','#7a828f','#3a3f49','#5b7bff','#93a8ff']],
@@ -58,7 +59,28 @@ const T=[
 ['Zinc','Neutral zinc greys, near-black primary, compact',['Geist','Geist','Geist Mono'],[6,8,10],6,1,'0 1px 2px rgba(0,0,0,.05)',
  ['#ffffff','#fafafa','#ffffff','#09090b','#71717a','#8e8e96','#e4e4e7','#18181b','#18181b','#dc2626'],['#09090b','#18181b','#27272a','#fafafa','#a1a1aa','#71717a','#27272a','#fafafa','#fafafa','#f87171']],
 ['Blush','Rose-tinted greys, plum accent, soft rounded corners',['Nunito','Inter','JetBrains Mono'],[12,18,22],8,0,'0 1px 2px rgba(44,33,37,.06), 0 6px 20px rgba(73,41,56,.07)',
- ['#fbf7f7','#f2eaea','#ffffff','#2c2125','#6a5860','#94828b','#ebe0e2','#8c3a63','#863860','#b3261e'],['#171215','#211a1e','#2b2227','#f4eaee','#c4b1b9','#8f7d86','#352a30','#a04a72','#e79dbd','#f2918a']],
+ ['#fbf7f7','#f2eaea','#ffffff','#2c2125','#6a5860','#94828b','#ebe0e2','#8c3a63','#863860','#b3261e'],['#171215','#211a1e','#2b2227','#f4eaee','#c4b1b9','#8f7d86','#352a30','#a04a72','#e79dbd','#f2918a'],
+ // The mockup's signature (IMM-3486): the person's bubble, glass title bar and composer, a quiet glow, the active row and the
+ // wallpaper. Optional tokens: app.css holds a default for each that is the look every other palette keeps.
+ {'--bubble-self':'linear-gradient(135deg, light-dark(#8f3d68, #7d3358), light-dark(#ab5277, #97466d))',
+  '--bubble-self-ink':'light-dark(#ffffff, #ffffff)',
+  '--bubble-self-link':'light-dark(#ffffff, #ffffff)',
+  '--bubble-self-visited':'light-dark(#ffffff, #ffffff)',
+  '--bubble-self-mention':'light-dark(#ffffff, #ffffff)',
+  '--bubble-self-code':'light-dark(rgba(44,33,37,.3), rgba(0,0,0,.3))',
+  '--bubble-self-edge':'light-dark(transparent, rgba(231,157,189,.22))',
+  '--bubble-self-shadow':'inset 0 0 0 1px var(--bubble-self-edge), 0 6px 20px light-dark(rgba(181,88,124,.18), rgba(0,0,0,.35))',
+  '--bubble-self-pad':'0.5rem 0.85rem',
+  '--bubble-self-radius':'var(--radius-xs) var(--radius-l) var(--radius-l) var(--radius-l)',
+  '--bubble-self-width':'fit-content',
+  '--glass':'light-dark(rgba(251,247,247,.93), rgba(23,18,21,.88))',
+  '--glass-solid':'light-dark(#fbf7f7, #171215)',
+  '--glass-blur':'blur(24px) saturate(1.5)',
+  '--glass-edge':'light-dark(rgba(255,255,255,.75), rgba(255,255,255,.06))',
+  '--glow-send':'0 1px 2px rgba(44,33,37,.06), 0 6px 18px light-dark(rgba(140,58,99,.35), rgba(160,74,114,.45))',
+  '--row-active':'light-dark(#f5ebee, #3a2a33)',
+  '--row-active-shadow':'inset 0 0 0 1px light-dark(rgba(140,58,99,.18), rgba(231,157,189,.2)), 0 4px 16px light-dark(rgba(181,88,124,.08), rgba(160,74,114,.18))',
+  '--wallpaper':'radial-gradient(ellipse 70% 55% at 80% 10%, light-dark(rgba(181,88,124,.05), rgba(160,74,114,.1)), transparent 70%) fixed, linear-gradient(180deg, light-dark(#fcf8f7, #1a1418), light-dark(#f9f3f3, #151013)) fixed'}],
 ];
 // per-palette explicit accent-hover, for a palette whose 12% mix is invisible (near-black or near-white accent)
 const AH={Zinc:{light:'#27272a',dark:'#e4e4e7'}};
@@ -66,7 +88,7 @@ const keys=['p','s','r','i','d','b','v','a','at','red'];
 const fams=new Set();
 const out=[];const report=[];
 T.forEach((t,n)=>{
- const [name,desc,fonts,rad,pad,bw,sh,L,D]=t;fonts.forEach(f=>fams.add(f));
+ const [name,desc,fonts,rad,pad,bw,sh,L,D,X={}]=t;fonts.forEach(f=>fams.add(f));
  const toks={};
  for(const [mode,arr] of [['light',L],['dark',D]]){
   const o={};keys.forEach((k,i)=>o[k]=arr[i]);
@@ -94,7 +116,7 @@ T.forEach((t,n)=>{
   o.ah=fix(o.ah,[on],4.5,on=='#ffffff'?'#000000':'#ffffff','accent hover',nm,mode);
   toks[mode]=o;
  }
- out.push({n:n+1,name,desc,fonts,rad,pad,bw,sh,toks});
+ out.push({n:n+1,name,desc,fonts,rad,pad,bw,sh,toks,X});
 });
 const ld=(k)=>o=>`light-dark(${o.light[k]}, ${o.dark[k]})`;
 function tokenCss(t,sel){const g=(k)=>`light-dark(${t.toks.light[k]}, ${t.toks.dark[k]})`;
@@ -125,7 +147,7 @@ ${tn}
   --radius-m: ${t.rad[1]}px;
   --radius-l: ${t.rad[2]}px;
   --shadow-card: ${t.sh};
-  --edge-width: ${t.bw}px;
+  --edge-width: ${t.bw}px;${Object.entries(t.X).map(([k,v])=>`\n  ${k}: ${v};`).join('')}
 }`}
 function ratios(t){return['light','dark'].map(m=>{const o=t.toks[m];const w=Math.min(...Object.values(o.tone).map(c=>Math.min(cr(c,o.p),cr(c,o.s))));
  return `<tr><td>${m}</td><td>${cr(o.i,o.p).toFixed(2)}</td><td>${cr(o.d,o.s).toFixed(2)}</td><td>${cr(o.at,o.p).toFixed(2)}</td><td>${cr(o.on,o.a).toFixed(2)}</td><td>${cr(o.on,o.ah).toFixed(2)}</td><td>${cr(o.i,o.r).toFixed(2)}</td><td>${cr(o.d,o.r).toFixed(2)}</td><td>${cr(o.b,o.p).toFixed(2)}</td><td>${w.toFixed(2)}</td></tr>`}).join('')}

@@ -5,6 +5,7 @@ import workflowRunRow from './WorkflowRunRow.svelte?raw';
 import workflowRunEntry from './WorkflowRunEntry.svelte?raw';
 import sessionsList from './SessionsList.svelte?raw';
 import rowChips from './RowChips.svelte?raw';
+import { readFileSync } from 'node:fs';
 
 // IMM-3338: rows run flush with the side menu panel, and the row text carries no link underline.
 const rule = (css: string, selector: string) => {
@@ -30,7 +31,9 @@ describe('flush rows (IMM-3338)', () => {
 		const srow = rule(sessionRow, '.srow');
 		expect(srow).not.toMatch(/margin|border-radius/);
 		expect(rule(sessionRow, '.row')).not.toMatch(/margin|border-radius/);
-		expect(rule(sessionRow, ".row[aria-current='true']")).toMatch(/inset 3px 0 0 var\(--accent\)/);
+		// Through the palette's active-row tokens (IMM-3486); their app.css default is the accent bar at the panel edge.
+		expect(rule(sessionRow, ".row[aria-current='true']")).toMatch(/box-shadow: var\(--row-active-shadow\)/);
+		expect(readFileSync('src/app.css', 'utf8')).toMatch(/--row-active-shadow: inset 3px 0 0 var\(--accent\);/);
 		expect(rule(sessionRow, '.row')).toMatch(/padding: 0\.4rem 0\.75rem;/);
 	});
 

@@ -114,6 +114,38 @@
 	   palette's corners without every rule choosing a size. */
 	--radius-xs: calc(var(--radius-s) * 0.75);
 	--radius-xxs: calc(var(--radius-s) * 0.5);
+
+	/* A palette's signature look (IMM-3486, docs/theme.md): optional tokens that only Blush sets. Each default is exactly
+	   what the rule painted before the token, so every other palette computes the same values as before
+	   (signature.test.ts). The person's own message: its fill (a colour or a gradient), text, links, edge, lift, padding
+	   and corners. */
+	--bubble-self: transparent;
+	/* currentColor is the colour the text inherits, as before. */
+	--bubble-self-ink: currentColor;
+	/* The browser's own link colours, which a link in a message took before. */
+	--bubble-self-link: LinkText;
+	--bubble-self-visited: VisitedText;
+	/* A mention's text and a code block's fill inside the bubble: what .prose gives them everywhere. */
+	--bubble-self-mention: var(--ink);
+	--bubble-self-code: var(--surface);
+	--bubble-self-edge: transparent;
+	--bubble-self-shadow: none;
+	--bubble-self-pad: 0;
+	--bubble-self-radius: 0;
+	/* `fit-content` makes the bubble as wide as its text, up to the stream's width. */
+	--bubble-self-width: auto;
+	/* The title bar and the composer: a fill that may be translucent, the solid fill used when backdrop-filter is not
+	   supported or reduced transparency is asked for, the backdrop-filter, and the edge toward the stream. */
+	--glass: var(--page);
+	--glass-solid: var(--page);
+	--glass-blur: none;
+	--glass-edge: var(--divider);
+	/* The send button's shadow, and the current session row's fill and shadow. */
+	--glow-send: var(--shadow-card);
+	--row-active: var(--selected);
+	--row-active-shadow: inset 3px 0 0 var(--accent);
+	/* The stream pane's background shorthand (CSS only); `none` paints nothing, as before. */
+	--wallpaper: none;
 }
 
 /* The user's choice (IMM-2710): ui/src/lib/theme.ts sets data-theme="light" or "dark" on <html>; "system" removes

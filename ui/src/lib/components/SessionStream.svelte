@@ -1142,6 +1142,29 @@
 		text-overflow: clip;
 	}
 
+	/* A person's message is a bubble where the palette draws one (IMM-3486, Blush): the --bubble-self-* defaults in
+	   app.css paint nothing, so it reads as plain text everywhere else. Links, a mention and a code block have their own tokens so they stay readable on its fill. */
+	.entry[data-type='user'] > .prose.detail {
+		width: var(--bubble-self-width);
+		padding: var(--bubble-self-pad);
+		border-radius: var(--bubble-self-radius);
+		background: var(--bubble-self);
+		color: var(--bubble-self-ink);
+		box-shadow: var(--bubble-self-shadow);
+	}
+	.entry[data-type='user'] > .prose.detail :global(a:link) {
+		color: var(--bubble-self-link);
+	}
+	.entry[data-type='user'] > .prose.detail :global(a:visited) {
+		color: var(--bubble-self-visited);
+	}
+	.entry[data-type='user'] > .prose.detail :global(.mention) {
+		color: var(--bubble-self-mention);
+	}
+	.entry[data-type='user'] > .prose.detail :global(pre) {
+		background: var(--bubble-self-code);
+	}
+
 	/* A person a message @mentioned (IMM-2608). The span is added after sanitising, so it is styled from here. */
 	/* The block cursor of a reply typing itself out (IMM-2863); no animation, so reduced motion needs nothing more. */
 	.prose :global(.tw-cursor) {

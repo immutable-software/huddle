@@ -310,6 +310,11 @@
 		min-width: 0;
 	}
 
+	/* The stream's quiet wallpaper where the palette has one (IMM-3486): a background shorthand, `none` by default. */
+	.shell.home .main {
+		background: var(--wallpaper);
+	}
+
 	/* Phone width (760px, narrow.svelte.ts): one pane at a time. */
 	.shell.phone {
 		display: block;
@@ -333,8 +338,26 @@
 		align-items: center;
 		gap: 0.25rem;
 		padding: 0.25rem 0.5rem;
-		background: var(--page);
-		border-bottom: 1px solid var(--divider);
+		/* Glass where the palette has it (IMM-3486); the app.css defaults are --page, no filter and the divider. */
+		background: var(--glass);
+		-webkit-backdrop-filter: var(--glass-blur);
+		backdrop-filter: var(--glass-blur);
+		border-bottom: 1px solid var(--glass-edge);
+	}
+
+	/* The glass (IMM-3486): where backdrop-filter is not supported, or reduced transparency is asked for, the bar takes
+	   the palette's solid fill. With the app.css defaults both are --page and the filter is none. */
+	@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+		.shell.phone .phone-bar {
+			background: var(--glass-solid);
+		}
+	}
+	@media (prefers-reduced-transparency: reduce) {
+		.shell.phone .phone-bar {
+			background: var(--glass-solid);
+			-webkit-backdrop-filter: none;
+			backdrop-filter: none;
+		}
 	}
 
 	/* The page's title shares the bar's row with the button and takes the rest of it (IMM-3065); a long one is cut. */
