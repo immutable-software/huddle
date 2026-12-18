@@ -324,7 +324,7 @@ async function runViewport(name) {
 	const loads = [];
 	let steps = 0;
 	const STEP = name === 'phone' ? 500 : 400;
-	while (loads.length < 4 && steps < 400) {
+	while (!process.env.SKIP_PAGES && loads.length < 4 && steps < 400) {
 		steps++;
 		const before = hist.length;
 		const g = await geo(page);
@@ -362,30 +362,27 @@ async function runViewport(name) {
 		await sleep(600);
 		const g = await geo(page);
 		const n = hist.length;
-		await page.evaluate((t) => {
-			const a = [...document.querySelectorAll('a')].find((x) => x.href.includes(`tab=${t}`));
-			if (a) a.click();
-			else history.pushState(null, '', location.pathname + location.search + `&tab=${t}`);
-		}, tab);
+		await page.evaluate(() => (window.__marker = document.querySelector('.streambox')));
+		await page.click(`a[aria-label="${tab === 'files' ? 'Files' : 'Shell'}"]`);
 		await sleep(1200);
-		await page.evaluate(() => {
-			const a = [...document.querySelectorAll('a')].find((x) => /[?&]session=/.test(x.href) && !/[?&]tab=/.test(x.href));
-			a.click();
-		});
+		const away = await page.evaluate(() => ({ top: Math.round(scrollY), height: document.scrollingElement.scrollHeight, url: location.pathname + location.search, chat: !!document.querySelector('[data-testid="session-chat"]') }));
+		if (process.env.VERBOSE) console.log(`[${name}] on ${tab}: ${JSON.stringify(away)}`);
+		await page.click('a[aria-label="Stream"]');
 		await sleep(400);
+		if (process.env.VERBOSE) console.log(`[${name}] back: same stream box ${await page.evaluate(() => window.__marker === document.querySelector('.streambox'))}, url ${await page.evaluate(() => location.pathname + location.search)}`);
 		const back = await geo(page);
 		await settle(hist, 2500, 10000);
 		const later = await geo(page);
 		const moved = Math.abs(back.top - g.top);
-		check(`${name} tab ${tab} return keeps place`, moved <= 4 && hist.length === n && later.top === back.top, `scrollTop ${g.top} -> ${back.top} -> ${later.top}; history reads after return ${hist.length - n}`);
+		check(`${name} tab ${tab} return keeps place`, moved <= 4 && hist.length === n && later.top === back.top, `scrollTop ${g.top} -> ${away.top} on ${tab} (page ${away.height}px) -> ${back.top} back -> ${later.top} settled; history reads after return ${hist.length - n}`);
 	}
 	// And from the bottom (pinned): back at the bottom, nothing read.
 	await page.evaluate(() => window.scrollTo({ top: document.scrollingElement.scrollHeight, behavior: 'instant' }));
 	await sleep(500);
 	const n = hist.length;
-	await page.evaluate(() => [...document.querySelectorAll('a')].find((x) => x.href.includes('tab=files')).click());
+	await page.click('a[aria-label="Files"]');
 	await sleep(1200);
-	await page.evaluate(() => [...document.querySelectorAll('a')].find((x) => /[?&]session=/.test(x.href) && !/[?&]tab=/.test(x.href)).click());
+	await page.click('a[aria-label="Stream"]');
 	await settle(hist, 2500, 10000);
 	const gb = await geo(page);
 	check(`${name} tab files return at bottom`, hist.length === n && gb.height - gb.client - gb.top <= 12, `distance from bottom ${gb.height - gb.client - gb.top}px, history reads ${hist.length - n}`);

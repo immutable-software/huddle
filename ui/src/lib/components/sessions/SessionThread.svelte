@@ -82,14 +82,24 @@
 	const onShell = $derived(inPlace && tab === 'shell' && !!projectFiles?.sessionID);
 	const awayFromChat = $derived(onParticipants || onFiles || onShell);
 	// The stream stays mounted (hidden) under Participants, so its composer draft and filters survive; the page's scroll is
-	// put back when Chat returns.
+	// put back when Chat returns. Read before the DOM hides the chat ($effect.pre): after it the page has collapsed to the
+	// other tab's height and scrollY reads near 0, which put Main back at its top on return (IMM-3485). A reader at the
+	// bottom goes back to the bottom, which may have moved while they were away.
 	let chatScroll = 0;
+	let chatPinned = false;
 	let wasAway = false;
-	$effect(() => {
+	$effect.pre(() => {
 		const away = awayFromChat;
 		untrack(() => {
-			if (away && !wasAway) chatScroll = window.scrollY;
-			else if (!away && wasAway) void tick().then(() => window.scrollTo({ top: chatScroll }));
+			if (away && !wasAway) {
+				chatScroll = window.scrollY;
+				chatPinned = stick.pinned;
+			} else if (!away && wasAway) {
+				void tick().then(() => {
+					const e = document.scrollingElement ?? document.documentElement;
+					window.scrollTo({ top: chatPinned ? e.scrollHeight : chatScroll, behavior: 'instant' });
+				});
+			}
 			wasAway = away;
 		});
 	});
@@ -508,7 +518,8 @@
 	}
 </script>
 
-<svelte:window onscroll={() => showing.scrolled()} onwheel={() => showing.interrupted()} ontouchstart={() => showing.interrupted()} onkeydown={(e) => (e.key === 'ArrowUp' || e.key === 'PageUp' || e.key === 'Home') && showing.interrupted()} />
+<!-- While another tab hides the chat the page's scroll is that tab's: it must not pin or unpin the stream. -->
+<svelte:window onscroll={() => !awayFromChat && showing.scrolled()} onwheel={() => showing.interrupted()} ontouchstart={() => showing.interrupted()} onkeydown={(e) => (e.key === 'ArrowUp' || e.key === 'PageUp' || e.key === 'Home') && showing.interrupted()} />
 
 {#snippet messageActions(x: StreamEntry)}
 	{@const item = x.source === 'message' && x.turn === 'queued' ? ctrl.requestOf(s.id, (x.json as SessionMessage).n) : undefined}
