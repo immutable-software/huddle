@@ -120,10 +120,14 @@
 	   (signature.test.ts). The person's own message: its fill (a colour or a gradient), text, links, edge, lift, padding
 	   and corners. */
 	--bubble-self: transparent;
-	--bubble-self-ink: var(--ink);
+	/* currentColor is the colour the text inherits, as before. */
+	--bubble-self-ink: currentColor;
 	/* The browser's own link colours, which a link in a message took before. */
 	--bubble-self-link: LinkText;
 	--bubble-self-visited: VisitedText;
+	/* A mention's text and a code block's fill inside the bubble: what .prose gives them everywhere. */
+	--bubble-self-mention: var(--ink);
+	--bubble-self-code: var(--surface);
 	--bubble-self-edge: transparent;
 	--bubble-self-shadow: none;
 	--bubble-self-pad: 0;

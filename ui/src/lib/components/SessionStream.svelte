@@ -1143,7 +1143,7 @@
 	}
 
 	/* A person's message is a bubble where the palette draws one (IMM-3486, Blush): the --bubble-self-* defaults in
-	   app.css paint nothing, so it reads as plain text everywhere else. Links, a mention and a code block follow the bubble's ink so they stay readable on its fill. */
+	   app.css paint nothing, so it reads as plain text everywhere else. Links, a mention and a code block have their own tokens so they stay readable on its fill. */
 	.entry[data-type='user'] > .prose.detail {
 		width: var(--bubble-self-width);
 		padding: var(--bubble-self-pad);
@@ -1159,10 +1159,10 @@
 		color: var(--bubble-self-visited);
 	}
 	.entry[data-type='user'] > .prose.detail :global(.mention) {
-		color: var(--bubble-self-ink);
+		color: var(--bubble-self-mention);
 	}
 	.entry[data-type='user'] > .prose.detail :global(pre) {
-		color: var(--ink);
+		background: var(--bubble-self-code);
 	}
 
 	/* A person a message @mentioned (IMM-2608). The span is added after sanitising, so it is styled from here. */
