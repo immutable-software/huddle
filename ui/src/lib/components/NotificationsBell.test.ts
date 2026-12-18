@@ -77,12 +77,13 @@ describe('the notifications bell (IMM-3442)', () => {
 		expect(bells()).toHaveLength(1);
 	});
 
-	it('is at the top of the collapsed rail', async () => {
+	it('is in the collapsed rail\'s column, under New and Go to (IMM-3497)', async () => {
 		localStorage.setItem(SHELL_KEY, JSON.stringify({ width: 420, collapsed: true }));
 		render(Shell);
 		const rail = await screen.findByTestId('shell-rail');
 		const bell = await waitFor(() => within(rail).getByRole('button', { name: 'Notifications' }));
-		expect(within(rail).getByTestId('account-corner').contains(bell)).toBe(true);
+		expect(rail.querySelector('.group')!.contains(bell)).toBe(true);
+		expect(within(rail).queryByTestId('account-corner')).toBeNull();
 		expect(bells()).toHaveLength(1);
 	});
 
