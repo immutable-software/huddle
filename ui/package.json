@@ -14,6 +14,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "test:browser": "node scripts/markdown-browser.mjs",
+    "test:scroll": "node scripts/stream-scroll-browser.mjs check",
     "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --fail-on-warnings",
     "test": "svelte-kit sync && vitest run",
     "generate": "pnpm run generate:spec && pnpm run generate:client",

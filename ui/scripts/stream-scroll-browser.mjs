@@ -8,7 +8,8 @@
 // session (see /workspace/notes/dev-scroll-test-session.md) at desktop 1280x800 and phone 390x844 (touch).
 //
 // Env: DEV_HUDDLE_TOKEN (required, never logged), API (default the dev API service), PROJECT, SESSION, CHROME,
-// PLAYWRIGHT_CORE (a dir with node_modules/playwright-core), SHOTS (a dir for screenshots), VIEWPORTS (desktop,phone).
+// PLAYWRIGHT_CORE (a dir with node_modules/playwright-core), SHOTS (a dir for screenshots), VIEWPORTS (desktop,phone),
+// SKIP_PAGES (skip the scroll-to-top part), VERBOSE. `probe` only opens the session and lists its API reads.
 // Not run in CI: it needs a browser and the dev cluster.
 import { createRequire } from 'node:module';
 import http from 'node:http';
@@ -402,18 +403,6 @@ async function runViewport(name) {
 	const gb = await geo(page);
 	check(`${name} tab files return at bottom`, hist.length === n && gb.height - gb.client - gb.top <= 12, `distance from bottom ${gb.height - gb.client - gb.top}px, history reads ${hist.length - n}`);
 	if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `${name}-tab-return.png`) });
-	await ctx.close();
-}
-
-if (MODE === 'touchprobe') {
-	const { ctx, page, hist } = await open('phone');
-	await settle(hist);
-	for (const d of [300, 300, 300]) {
-		const a = (await geo(page)).top;
-		const t = Date.now();
-		await scrollUp(page, 'touch', d);
-		console.log('touch', d, a, '->', (await geo(page)).top, `${Date.now() - t}ms`);
-	}
 	await ctx.close();
 }
 
