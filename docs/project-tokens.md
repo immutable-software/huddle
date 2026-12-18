@@ -10,7 +10,7 @@ kinds side by side first (a fourth, the personal token of IMM-2871, has its
 own section at the end), then each part in detail: storage and
 authentication (IMM-2149), the management APIs (IMM-2150, IMM-2839,
 IMM-2840), rotation (IMM-2842), editing a token's permissions (IMM-3494),
-custom permission sets (IMM-2468) and the Go client's token option (IMM-2151).
+custom permission sets (IMM-2468), the workflow permissions (IMM-3495) and the Go client's token option (IMM-2151).
 
 ## The three kinds
 
@@ -21,7 +21,7 @@ custom permission sets (IMM-2468) and the Go client's token option (IMM-2151).
 | Mint, list, revoke, rotate, edit | `/api/v1/projects/{projectID}/tokens` | `/api/v1/orgs/{orgID}/tokens` | `/api/v1/admin/tokens` |
 | In the UI | the project's settings, Tokens tab | the organization's Tokens tab (shown when `canManageOrganizationTokens`) | Settings > Tokens (was the Admin page) |
 | Role | `Agent Client` (default), `Project Agent Client`, `Project Files Writer`, or `Custom` | the same three roles and `Custom`, each applied in every project of the organization | never a role: `Custom`, a chosen set, is required |
-| Custom set may hold | the project allow-list (`grantable` in `db/project_tokens.go`) | the project allow-list plus `Projects: Read` and `Projects: Create` (`grantableOrganization`) | six reads only: `Organizations`, `ActivityCounts`, `Users`, `InstallProviders`, `InstallMCPServers`, `HarnessImages` (`grantableInstall`) |
+| Custom set may hold | the project allow-list (`grantable` in `db/project_tokens.go`) | the project allow-list plus `Workflows: Create`, `Patch` and `Delete` and `Projects: Read` and `Create` (`grantableOrganization`) | six reads only: `Organizations`, `ActivityCounts`, `Users`, `InstallProviders`, `InstallMCPServers`, `HarnessImages` (`grantableInstall`) |
 | Expiry | optional | optional; the UI proposes 90 days (`ORGANIZATION_TOKEN_DEFAULT_DAYS`) | required, in the future and at most 365 days (`db.InstallTokenMaxLifetime`; 422 otherwise); the UI proposes 90 (`INSTALL_TOKEN_DEFAULT_DAYS`) |
 | Name is unique in | its project | its organization | the install |
 | `created_by` on what it makes | `token:<name>` | `token:org:<organization id>:<name>` | `token:install:<name>` |
@@ -62,11 +62,15 @@ OpenAPI description says so ("every token (project, organization and install)
 is refused", or which kinds are, where one may pass).
 
 In words: a project token reaches the session, message, request and file
-routes of its project. An organization token reaches the same routes in every
+routes of its project, and, with a Custom set holding them (IMM-3495), its
+project's workflow list and runs. An organization token reaches the same routes in every
 project of its organization, `GET /api/v1/projects` for that organization,
 `GET /api/v1/orgs` for that organization only, the organization's live
 activity (`GET /api/v1/activity`), and, only when a Custom set holds
-`Projects: Create`, `POST /api/v1/orgs/{orgID}/projects`. An install token
+`Projects: Create`, `POST /api/v1/orgs/{orgID}/projects`; a Custom set
+holding the workflow permissions also reaches the workflow lists and runs of
+its projects and its organization's workflow definitions, per verb
+("Workflows and workflow runs" below). An install token
 reaches the operator reads only, on global routes: it reaches no project, no
 organization route, no session and no file, and neither `GET /api/v1/projects`
 nor `GET /api/v1/orgs`. The table under "Routes widened for organization and
@@ -347,8 +351,11 @@ the owner's overridable decisions are in `docs/design/token-permissions.md`.
 - **What may be asked for** is `db.GrantableTokenPermissions`, an allow-list
   and also the OpenAPI enum of the field: `AgentConversations` (Read, ReadOwn,
   Create, Patch, Delete), `AgentMessages` (Read, ReadOwn, Create, CreateOwn,
-  Patch), `Requests` (Read, ReadOwn, Patch, PatchOwn) and `ProjectFiles`
-  (Read, Create, Patch, Delete). Anything else, Secrets, ProjectEgress,
+  Patch), `Requests` (Read, ReadOwn, Patch, PatchOwn), `ProjectFiles`
+  (Read, Create, Patch, Delete), `Workflows` (Read) and `WorkflowRuns` (Read);
+  an organization token's list adds `Workflows` (Create, Patch, Delete) and
+  `Projects` (Read, Create). Anything else, `Workflows: Run`, `WorkflowSteps`
+  and `WorkflowLink` included, Secrets, ProjectEgress,
   RoleBindings, Projects and every organization permission included, is 422,
   whatever the creator holds. An empty list is 422 too, never read as the
   default role. `"permissions": null`, or the field omitted, with no `role`
@@ -375,6 +382,50 @@ the owner's overridable decisions are in `docs/design/token-permissions.md`.
   `permissions`. The presets' sets in `ui/src/lib/api/index.ts` are written by hand, and
   `TestTokenPresetsMatchRoles` (`roles/roles_test.go`) reads them from that
   file and fails when they differ from `roles/roles.go`.
+
+## Workflows and workflow runs (IMM-3495)
+
+A Custom set may hold the workflow permissions, read-only or with the edit
+verbs (owner decision, 2026-12-18), so a backend can read runs and keep
+workflow definitions in step with a repository. No preset role holds them.
+
+| permission | project token | organization token |
+|---|---|---|
+| `Workflows: Read` | `GET .../projects/{projectID}/workflows` (the Run form's list, with each workflow's inputs) | the same in each of its projects, and `GET /api/v1/orgs/{orgID}/workflows`, `.../workflows/{workflowID}` and `.../export` |
+| `Workflows: Create` | not offered | `POST /api/v1/orgs/{orgID}/workflows` and `.../workflows/import` |
+| `Workflows: Patch` | not offered | `PATCH /api/v1/orgs/{orgID}/workflows/{workflowID}` |
+| `Workflows: Delete` | not offered | `DELETE /api/v1/orgs/{orgID}/workflows/{workflowID}` |
+| `WorkflowRuns: Read` | `GET .../projects/{projectID}/workflow-runs` and `.../workflow-runs/{runID}` | the same in each of its projects |
+
+- **Scope of a definition.** A workflow belongs to its organization, not to a
+  project, so its routes are organization routes: only an organization token
+  of that organization reaches them, and a project token is offered none of
+  the definition writes (they would reach nothing). Its project's workflow
+  list is the one definition read a project token has.
+- **Not grantable.** `Workflows: Run` (start, cancel, answer a gate): the
+  engine starts each step's session as the run's starter and re-checks the
+  starter's role bindings at every step (`WorkflowEngine.missingPermission`),
+  which a token has none of, so a token-started run would fail. `WorkflowSteps`
+  and `WorkflowLink` (steps, prompts, links, groups). `WorkflowRuns` Create,
+  Patch and Delete: no route declares them. A run's pin and hide are a
+  person's: the guard passes a token holding `WorkflowRuns: Read` and the
+  handler refuses it (403 `... cannot pin workflow runs`). The organization's
+  run list (`GET /api/v1/workflow-runs`) stays a signed-in person's.
+- **Actor.** A definition an organization token creates, imports or changes
+  records `token:org:<organization id>:<name>` as `created_by` or
+  `updated_by`.
+- **Ceiling.** As for every permission: the creator, or the editor at an
+  edit, must hold each one in the token's scope. A Contributor holds
+  `Workflows: Read` and `WorkflowRuns: Read` in a project; in an organization
+  the writes are a Workflow Manager's or an Organization Owner's.
+- **Security note.** The edit verbs change what agents run. `Workflows: Patch`
+  changes a workflow's inputs, outputs and sections, which feed the prompts
+  every later run gives its agents, and `Workflows: Create` imports a whole
+  workflow file, step prompts included. A run snapshots its workflow when it
+  starts, so an edit reaches every run started after it, whoever starts it.
+  Treat a token with these verbs like a Workflow Manager's credential: give it
+  an expiry, keep it out of logs, and prefer a read-only set where reading is
+  enough.
 
 ## The credential
 
