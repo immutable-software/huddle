@@ -418,6 +418,8 @@
 	// The sentinel above the stream (IMM-2585): reaching it loads the previous stretch, and the reader keeps their
 	// place. A stretch that does not fill the screen leaves the sentinel in view, so it is observed again after each.
 	const HOLD_ANCHOR_MS = 600;
+	// How many entries on screen are measured before an older load, so one that is still there afterwards is found.
+	const ANCHOR_CANDIDATES = 12;
 	let sentinel: HTMLElement | undefined = $state();
 	// The rate limit on older loads (IMM-3485): a safety net whatever keeps the sentinel in view.
 	const older = new OlderPaging();
@@ -495,29 +497,45 @@
 	$effect(() => () => stopHold?.());
 	async function keepingPlace(id: string): Promise<boolean> {
 		const box = scrollContainerOf(streamBox ?? null);
-		// The first entry on screen is the anchor: how far it moved is the growth above the reader, which a
-		// measure of the whole height cannot tell from an arrival below them.
-		const anchor = streamBox?.querySelector('li.entry') ?? null;
-		const place = () => (anchor && anchor.isConnected ? anchor.getBoundingClientRect().top + box.scrollTop : null);
+		// The entries on screen are the anchors: how far one that is still there moved is the growth above the reader,
+		// which a measure of the whole height cannot tell from an arrival below them. Several, not only the first
+		// (IMM-3487): the first is often an "N tools" run, which the older calls join under a new key, so it is replaced.
+		const marks: { el: HTMLElement; view: number; doc: number }[] = [];
+		const entryEls = [...(streamBox?.querySelectorAll<HTMLElement>('li.entry') ?? [])];
+		for (const el of entryEls) {
+			const r = el.getBoundingClientRect();
+			if (r.top + r.height > 0) marks.push({ el, view: r.top, doc: r.top + box.scrollTop });
+			if (marks.length >= ANCHOR_CANDIDATES) break;
+		}
+		// Nothing measured below the top of the view (no layout): the first entry, as before.
+		if (marks.length === 0 && entryEls[0]) {
+			const top = entryEls[0].getBoundingClientRect().top;
+			marks.push({ el: entryEls[0], view: top, doc: top + box.scrollTop });
+		}
 		const heightBefore = box.scrollHeight;
-		const anchorBefore = place();
-		const viewTopBefore = anchor && anchor.isConnected ? anchor.getBoundingClientRect().top : null;
+		// Rows the stream shows, after runs of tool calls are folded into one line: older calls that only join the
+		// first run raise its count and add no row, so a count of events cannot tell that nothing new is on screen.
+		const rows = () => streamBox?.querySelectorAll('ol.stream > li.entry').length ?? shown.length;
+		const rowsBefore = rows();
 		const shownBefore = shown.length;
-		// A stretch can hold nothing the thread displays (state changes, usage, turn markers; the reader's filters):
-		// reading on until a row appears, the history ends or a failure stops it keeps the thread from opening empty
-		// with history behind it (IMM-2830). The cap keeps a session of only hidden kinds from walking its whole past.
+		// Something new is on screen: an entry the filters show, in a row of its own.
+		const showsMore = () => shown.length > shownBefore && rows() > rowsBefore;
+		// A stretch can hold nothing the thread displays (state changes, usage, turn markers; the reader's filters; tool
+		// calls that join the first run): reading on until a row appears, the history ends or a failure stops it keeps
+		// the thread from opening empty with history behind it (IMM-2830), and puts height above the reader so the
+		// sentinel leaves the view (IMM-3487). The cap keeps a session of only hidden kinds from walking its whole past.
 		for (let pages = 1; ; pages++) {
 			await ctrl.loadOlder();
 			await tick();
 			// Another session was opened meanwhile: it starts at its own bottom, and this load is not its.
 			if (s.id !== id) return false;
-			if (shown.length > shownBefore || s.olderError !== null || !s.hasOlder || pages >= HISTORY_AUTO_PAGES) break;
+			if (showsMore() || s.olderError !== null || !s.hasOlder || pages >= HISTORY_AUTO_PAGES) break;
 		}
-		const anchorAfter = place();
-		const grown = anchorBefore !== null && anchorAfter !== null ? anchorAfter - anchorBefore : box.scrollHeight - heightBefore;
+		const anchor = marks.find((m) => m.el.isConnected) ?? null;
+		const grown = anchor ? anchor.el.getBoundingClientRect().top + box.scrollTop - anchor.doc : box.scrollHeight - heightBefore;
 		if (grown > 0) scrollContainerTo(box, box.scrollTop + grown);
-		if (shown.length <= shownBefore && s.olderError === null && s.hasOlder) stalled = true;
-		return grown > 0 && anchor !== null && viewTopBefore !== null && holdAnchor(anchor, box, viewTopBefore);
+		if (!showsMore() && s.olderError === null && s.hasOlder) stalled = true;
+		return grown > 0 && anchor !== null && holdAnchor(anchor.el, box, anchor.view);
 	}
 	// Disarmed while Main is hidden and until its place is restored (IMM-3485).
 	const sentinelReady = $derived(
