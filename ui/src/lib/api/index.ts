@@ -2031,8 +2031,41 @@ export const PROJECT_TOKEN_GRID = [
 			{ verb: 'Patch', label: 'Replace or move' },
 			{ verb: 'Delete', label: 'Delete' }
 		]
+	},
+	// IMM-3495: the organization's workflow list for the Run form, and the
+	// project's runs. Starting a run (Workflows: Run) is never grantable.
+	{
+		resource: 'Workflows',
+		label: 'Workflows',
+		verbs: [{ verb: 'Read', label: 'Read' }]
+	},
+	{
+		resource: 'WorkflowRuns',
+		label: 'Workflow runs',
+		verbs: [{ verb: 'Read', label: 'Read' }]
 	}
 ] as const;
+
+/**
+ * A custom organization token's grid before its Projects group (IMM-3495): the
+ * project grid with the workflow definition writes added, since a workflow
+ * belongs to the organization. Edit (Workflows: Patch) changes a workflow's
+ * name, description, inputs, outputs and sections; Create also imports a
+ * workflow file, prompts included.
+ */
+export const ORGANIZATION_TOKEN_GRID = PROJECT_TOKEN_GRID.map((g) =>
+	g.resource === 'Workflows'
+		? {
+				...g,
+				verbs: [
+					{ verb: 'Read', label: 'Read' },
+					{ verb: 'Create', label: 'Create or import' },
+					{ verb: 'Patch', label: 'Edit' },
+					{ verb: 'Delete', label: 'Delete' }
+				]
+			}
+		: g
+);
 
 /** "Resource: Verb", the form the server stores and checks. */
 export function tokenPermissionKey(resource: string, verb: string): ProjectTokenPermission {
@@ -2120,7 +2153,7 @@ export async function revokeProjectToken(
 export type OrganizationToken = components['schemas']['OrganizationToken'];
 export type CreateOrganizationTokenInput = components['schemas']['CreateOrganizationTokenInputBody'];
 export type OrganizationTokenCreated = components['schemas']['OrganizationTokenCreatedOutputBody'];
-/** One permission a custom organization token may hold: the project grid plus Projects: Read and Create. */
+/** One permission a custom organization token may hold: the project grid plus the workflow writes and Projects: Read and Create. */
 export type OrganizationTokenPermission = NonNullable<CreateOrganizationTokenInput['permissions']>[number];
 
 /** One install token as the list shows it: never its secret. */

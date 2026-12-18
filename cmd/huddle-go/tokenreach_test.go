@@ -152,6 +152,11 @@ func TestTokenReachOverTheRealRouter(t *testing.T) {
 		{"organization project-files-writer", mint(db.OrganizationTokenTarget(uid(orgA)), "o-fw", db.ProjectFilesWriterRole, nil)},
 		{"organization custom (Projects: Create+Read, AgentConversations: Read)", mint(db.OrganizationTokenTarget(uid(orgA)), "o-cu", "", []string{"Projects: Create", "Projects: Read", "AgentConversations: Read"})},
 		{"other organization project-agent-client", mint(db.OrganizationTokenTarget(uid(orgB)), "b-pac", db.ProjectAgentClientRole, nil)},
+		// IMM-3495: the workflow permissions a Custom set may hold.
+		{"project custom (Workflows: Read, WorkflowRuns: Read)", mint(db.ProjectTokenTarget(uid(projA)), "p-wf", "", []string{"Workflows: Read", "WorkflowRuns: Read"})},
+		{"organization custom (Workflows: Read)", mint(db.OrganizationTokenTarget(uid(orgA)), "o-wfr", "", []string{"Workflows: Read"})},
+		{"organization custom (Workflows: Read+Create+Patch+Delete, WorkflowRuns: Read)", mint(db.OrganizationTokenTarget(uid(orgA)), "o-wfe", "", []string{"Workflows: Read", "Workflows: Create", "Workflows: Patch", "Workflows: Delete", "WorkflowRuns: Read"})},
+		{"other organization custom (Workflows: Read+Patch, WorkflowRuns: Read)", mint(db.OrganizationTokenTarget(uid(orgB)), "b-wf", "", []string{"Workflows: Read", "Workflows: Patch", "WorkflowRuns: Read"})},
 		{"install (the six operator reads)", mint(db.InstallTokenTarget(), "i-six", "", six)},
 		{"personal read_sessions", mintPersonal("u-read", db.PersonalScopeReadSessions)},
 		{"personal send_messages", mintPersonal("u-send", db.PersonalScopeSendMessages)},
@@ -197,7 +202,7 @@ func TestTokenReachOverTheRealRouter(t *testing.T) {
 		return !guard && rec.Code != http.StatusUnauthorized
 	}
 	var golden strings.Builder
-	golden.WriteString("# Routes the guard lets a token on to its handler (a handler that answers 401 for a token counts as not reached).\n# Some handlers then refuse a token themselves (project secret names, audit list, instructions, personal MCP, members, participants).\n# Regenerate with: go test ./cmd/huddle-go -run TestTokenReach -update-token-reach\n\n")
+	golden.WriteString("# Routes the guard lets a token on to its handler (a handler that answers 401 for a token counts as not reached).\n# Some handlers then refuse a token themselves (project secret names, audit list, instructions, personal MCP, members, participants, workflow run pins and hides).\n# Regenerate with: go test ./cmd/huddle-go -run TestTokenReach -update-token-reach\n\n")
 	reached := map[string]map[string]bool{}
 	for _, tok := range tokens {
 		var lines []string
@@ -257,21 +262,97 @@ func TestTokenReachOverTheRealRouter(t *testing.T) {
 	must("project project-agent-client", "list-organizations", false)
 	must("project project-agent-client", "create-organization-project", false)
 	must("project project-agent-client", "list-projects", true)
-	// Workflows (IMM-3079): only a personal token with the scope reaches them;
-	// no project, organization or install token does.
+	// Workflows (IMM-3079): a personal token with the scope reaches them. A
+	// project or organization token reaches them only with a Custom set
+	// holding the permission (IMM-3495): a project token its own project's
+	// workflow list and runs, an organization token those of its projects and
+	// its organization's definitions, per verb. Starting, cancelling and
+	// answering need Workflows: Run, and the steps, links and groups their own
+	// resources, which no token's allow-list holds.
+	const (
+		projWF   = "project custom (Workflows: Read, WorkflowRuns: Read)"
+		orgWFR   = "organization custom (Workflows: Read)"
+		orgWFE   = "organization custom (Workflows: Read+Create+Patch+Delete, WorkflowRuns: Read)"
+		otherOrg = "other organization custom (Workflows: Read+Patch, WorkflowRuns: Read)"
+	)
+	for _, op := range []string{"list-workflows", "get-workflow", "export-workflow"} {
+		must(orgWFR, op, true)
+		must(orgWFE, op, true)
+		must(projWF, op, false)
+		must(otherOrg, op, false)
+	}
+	for _, op := range []string{"create-workflow", "patch-workflow", "delete-workflow", "import-workflow"} {
+		must(orgWFR, op, false)
+		must(orgWFE, op, true)
+		must(projWF, op, false)
+		must(otherOrg, op, false)
+	}
+	for _, op := range []string{"list-project-workflows"} {
+		must(projWF, op, true)
+		must(orgWFR, op, true)
+		must(orgWFE, op, true)
+		must(otherOrg, op, false)
+	}
+	for _, op := range []string{"list-workflow-runs", "get-workflow-run"} {
+		must(projWF, op, true)
+		must(orgWFR, op, false)
+		must(orgWFE, op, true)
+		must(otherOrg, op, false)
+	}
 	for _, tok := range tokens {
 		isManage, isRun := tok.name == "personal manage_workflows", tok.name == "personal run_workflows"
-		for _, op := range []string{"list-workflows", "create-workflow", "get-workflow", "patch-workflow", "delete-workflow", "export-workflow", "import-workflow", "list-workflow-steps", "list-workflow-step-options", "create-workflow-step", "get-workflow-step", "patch-workflow-step", "set-workflow-layout", "delete-workflow-step", "list-workflow-links", "create-workflow-link", "delete-workflow-link", "list-workflow-groups", "create-workflow-group", "patch-workflow-group", "delete-workflow-group"} {
+		readsDefs := isManage || tok.name == orgWFR || tok.name == orgWFE
+		editsDefs := isManage || tok.name == orgWFE
+		listsProject := isRun || tok.name == projWF || tok.name == orgWFR || tok.name == orgWFE
+		readsRuns := isRun || tok.name == projWF || tok.name == orgWFE
+		for _, op := range []string{"list-workflows", "get-workflow", "export-workflow"} {
+			must(tok.name, op, readsDefs)
+		}
+		for _, op := range []string{"create-workflow", "patch-workflow", "delete-workflow", "import-workflow"} {
+			must(tok.name, op, editsDefs)
+		}
+		must(tok.name, "list-project-workflows", listsProject)
+		for _, op := range []string{"list-workflow-runs", "get-workflow-run"} {
+			must(tok.name, op, readsRuns)
+		}
+		for _, op := range []string{"list-workflow-steps", "list-workflow-step-options", "create-workflow-step", "get-workflow-step", "patch-workflow-step", "set-workflow-layout", "delete-workflow-step", "list-workflow-links", "create-workflow-link", "delete-workflow-link", "list-workflow-groups", "create-workflow-group", "patch-workflow-group", "delete-workflow-group"} {
 			must(tok.name, op, isManage)
 		}
-		for _, op := range []string{"list-project-workflows", "list-workflow-runs", "start-workflow-run", "get-workflow-run", "cancel-workflow-run", "answer-workflow-gate"} {
+		for _, op := range []string{"start-workflow-run", "cancel-workflow-run", "answer-workflow-gate"} {
 			must(tok.name, op, isRun)
 		}
 		// The organization's run list (IMM-3304) is for signed-in people: no token reaches it.
 		must(tok.name, "list-organization-workflow-runs", false)
-		// Run pins (IMM-3299), hides and archives (IMM-3326) are a person's: no token reaches them, a personal one included.
-		for _, op := range []string{"pin-workflow-run", "unpin-workflow-run", "hide-workflow-run", "unhide-workflow-run", "archive-workflow-run", "unarchive-workflow-run"} {
+		// Run pins (IMM-3299), hides and archives (IMM-3326) are a person's.
+		// The guard passes a pin or hide to a token holding WorkflowRuns: Read
+		// (IMM-3495), and the handler refuses it (checked below); archives
+		// need AgentConversations: Delete, which no token here holds.
+		for _, op := range []string{"archive-workflow-run", "unarchive-workflow-run"} {
 			must(tok.name, op, false)
+		}
+		for _, op := range []string{"pin-workflow-run", "unpin-workflow-run", "hide-workflow-run", "unhide-workflow-run"} {
+			must(tok.name, op, readsRuns && !isRun)
+		}
+	}
+	// The handler refuses every pin and hide by a project or organization
+	// token, whatever it holds: they belong to a signed-in person.
+	for _, tok := range tokens {
+		if tok.name != projWF && tok.name != orgWFE {
+			continue
+		}
+		for _, r := range routes {
+			switch r.OperationID {
+			case "pin-workflow-run", "unpin-workflow-run", "hide-workflow-run", "unhide-workflow-run":
+			default:
+				continue
+			}
+			rec := httptest.NewRecorder()
+			req := httptest.NewRequest(r.Method, pathOf(r.Path), nil)
+			req.Header.Set("Authorization", "Bearer "+tok.secret)
+			h.ServeHTTP(rec, req)
+			if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), " cannot ") {
+				t.Errorf("%s on %s = %d %s, want the handler's 403", tok.name, r.OperationID, rec.Code, rec.Body.String())
+			}
 		}
 	}
 	must(installTok, "list-projects", false)

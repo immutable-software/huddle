@@ -33,8 +33,9 @@ var workflowRunsRead = Permission{Resource: WorkflowRuns, Verb: Read}
 // session id, for the sessions the caller may read runs of: one read for a
 // page. A session whose project does not grant the caller WorkflowRuns: Read
 // has no entry, so it lists as an ordinary session without the workflow's
-// name. A project token never has it (runs are for people, as on the runs
-// routes), and an error in the permission check is a denial.
+// name. A token gets no entries, even one holding WorkflowRuns: Read
+// (IMM-3495): it reads runs on the runs routes. An error in the permission
+// check is a denial.
 func (a *SessionAPI) workflowRunsOf(ctx context.Context, ids []pgtype.UUID) (map[string]*SessionWorkflowRun, error) {
 	if len(ids) == 0 || a.activity.Authorizer == nil {
 		return nil, nil

@@ -112,6 +112,7 @@ type permissionGroup struct {
 // resource, in the order the UI's grid shows them. It is an allow-list on
 // purpose: a resource added to the role graph later is not grantable to a
 // token until someone adds it here. Never in it: Secrets, ProjectEgress,
+// Workflows: Run, WorkflowSteps and WorkflowLink (IMM-3495, below),
 // ProjectMCPServers (a token must not register servers or reconnect a
 // third-party account, IMM-2673) and RoleBindings, the Projects resource (a project's tokens are managed under
 // Projects: Patch, so granting it would let a token mint tokens), and
@@ -122,6 +123,10 @@ var grantable = []permissionGroup{
 	{"AgentMessages", []string{"Read", "ReadOwn", "Create", "CreateOwn", "Patch"}},
 	{"Requests", []string{"Read", "ReadOwn", "Patch", "PatchOwn"}},
 	{"ProjectFiles", []string{"Read", "Create", "Patch", "Delete"}},
+	// Workflows: Read lists the organization's workflows for the project's
+	// Run form, and WorkflowRuns: Read reads the project's runs (IMM-3495).
+	{"Workflows", []string{"Read"}},
+	{"WorkflowRuns", []string{"Read"}},
 }
 
 // grantableOrganization is an organization token's allow-list: the project
@@ -130,8 +135,27 @@ var grantable = []permissionGroup{
 // preset role holds it: only a custom organization token may, decision 3).
 // Projects: Patch and Delete stay out, because a project's tokens and
 // settings are managed under them.
-var grantableOrganization = append(append([]permissionGroup{}, grantable...),
-	permissionGroup{"Projects", []string{"Read", "Create"}})
+//
+// Workflows also gains Create, Patch and Delete here (IMM-3495): a workflow
+// definition belongs to the organization, so only an organization token
+// reaches the routes that change one, and a project token is offered none of
+// them. Workflows: Run stays out of both lists: a run's steps are started and
+// re-checked as its starter (WorkflowEngine.missingPermission), a person's
+// role bindings, which a token has none of. WorkflowSteps and WorkflowLink
+// stay out too, so a token edits no step prompt (an import, under
+// Workflows: Create, is the exception: it writes a new workflow's steps).
+var grantableOrganization = organizationGroups()
+
+func organizationGroups() []permissionGroup {
+	out := make([]permissionGroup, 0, len(grantable)+1)
+	for _, g := range grantable {
+		if g.Resource == "Workflows" {
+			g = permissionGroup{g.Resource, append(append([]string{}, g.Verbs...), "Create", "Patch", "Delete")}
+		}
+		out = append(out, g)
+	}
+	return append(out, permissionGroup{"Projects", []string{"Read", "Create"}})
+}
 
 // grantableInstall is an install token's allow-list: the operator reads the
 // global Admin holds (IMM-2254 made the Admin read no conversation or file

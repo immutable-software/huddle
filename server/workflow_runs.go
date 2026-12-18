@@ -1061,7 +1061,7 @@ func parseRunID(raw string) (pgtype.UUID, error) {
 
 // List is GET /api/v1/projects/{projectID}/workflow-runs.
 func (a *WorkflowRunAPI) List(ctx context.Context, in *WorkflowRunsInput) (*ListWorkflowRunsOutput, error) {
-	if err := refuseToken(ctx, "read workflow runs"); err != nil {
+	if err := refuseTokenExcept(ctx, "read workflow runs", projectAndOrganizationTokens...); err != nil {
 		return nil, err
 	}
 	project, err := a.project(ctx, in.ProjectID)
@@ -1133,7 +1133,7 @@ func (a *WorkflowRunAPI) List(ctx context.Context, in *WorkflowRunsInput) (*List
 
 // Get is GET /api/v1/projects/{projectID}/workflow-runs/{runID}.
 func (a *WorkflowRunAPI) Get(ctx context.Context, in *WorkflowRunInput) (*WorkflowRunOutput, error) {
-	if err := refuseToken(ctx, "read workflow runs"); err != nil {
+	if err := refuseTokenExcept(ctx, "read workflow runs", projectAndOrganizationTokens...); err != nil {
 		return nil, err
 	}
 	project, err := a.project(ctx, in.ProjectID)
@@ -1335,7 +1335,7 @@ type ListProjectWorkflowsOutput struct {
 // the project only (the organization route is reached only by an organization
 // binding).
 func (a *WorkflowRunAPI) ListWorkflows(ctx context.Context, in *ListProjectWorkflowsInput) (*ListProjectWorkflowsOutput, error) {
-	if err := refuseToken(ctx, "read workflows"); err != nil {
+	if err := refuseTokenExcept(ctx, "read workflows", projectAndOrganizationTokens...); err != nil {
 		return nil, err
 	}
 	id, err := parseProjectID(in.ProjectID)

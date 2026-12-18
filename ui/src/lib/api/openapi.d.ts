@@ -2715,13 +2715,13 @@ export interface paths {
         };
         /**
          * List an organization's workflows
-         * @description The organization's workflows, by name. Needs Workflows: Read in the organization (a Workflow Manager, Organization Owner, Organization Manager or Organization Admin); every project, organization and install token is refused (a personal token with manage_workflows is not, and is decided as its user).
+         * @description The organization's workflows, by name. Needs Workflows: Read in the organization (a Workflow Manager, Organization Owner, Organization Manager or Organization Admin). An organization token of that organization reaches it with a Custom set holding that permission (IMM-3495); a project or install token is refused (a personal token with manage_workflows reaches it too, and is decided as its user).
          */
         get: operations["list-workflows"];
         put?: never;
         /**
          * Create a workflow
-         * @description Creates an empty workflow: a name and an optional description. Steps and links are added by their own routes. 422 for a blank or over-long name or description, 409 for a name the organization already has (ignoring case). Needs Workflows: Create in the organization (a Workflow Manager or Organization Owner); every project, organization and install token is refused (a personal token with manage_workflows is not, and is decided as its user).
+         * @description Creates an empty workflow: a name and an optional description. Steps and links are added by their own routes. 422 for a blank or over-long name or description, 409 for a name the organization already has (ignoring case). Needs Workflows: Create in the organization (a Workflow Manager or Organization Owner). An organization token of that organization reaches it with a Custom set holding that permission (IMM-3495), recorded as token:org:<organization id>:<name>; a project or install token is refused (a personal token with manage_workflows reaches it too, and is decided as its user).
          */
         post: operations["create-workflow"];
         delete?: never;
@@ -2741,7 +2741,7 @@ export interface paths {
         put?: never;
         /**
          * Import a workflow from YAML
-         * @description Creates a NEW workflow from a version 1 YAML file (the request body, at most 1 MiB), with its steps, answers, links, inputs and canvas places, in one transaction. A called workflow (sub_workflow, for_each) is found by name in this organization; the file's own name means the new workflow itself. 400 with every problem and its YAML path when the file is not valid, and nothing is written. A name the organization already has gets a suffix: "Name (2)", "Name (3)". Needs Workflows: Create in the organization (a Workflow Manager or Organization Owner); every project, organization and install token is refused (a personal token with manage_workflows is not, and is decided as its user).
+         * @description Creates a NEW workflow from a version 1 YAML file (the request body, at most 1 MiB), with its steps, answers, links, inputs and canvas places, in one transaction. A called workflow (sub_workflow, for_each) is found by name in this organization; the file's own name means the new workflow itself. 400 with every problem and its YAML path when the file is not valid, and nothing is written. A name the organization already has gets a suffix: "Name (2)", "Name (3)". The file carries every step's prompt, so an organization token that may import writes the prompts of the workflow it creates. Needs Workflows: Create in the organization (a Workflow Manager or Organization Owner). An organization token of that organization reaches it with a Custom set holding that permission (IMM-3495), recorded as token:org:<organization id>:<name>; a project or install token is refused (a personal token with manage_workflows reaches it too, and is decided as its user).
          */
         post: operations["import-workflow"];
         delete?: never;
@@ -2759,21 +2759,21 @@ export interface paths {
         };
         /**
          * Read one workflow
-         * @description The workflow. 404 for one that another organization has. Needs Workflows: Read in the organization (a Workflow Manager, Organization Owner, Organization Manager or Organization Admin); every project, organization and install token is refused (a personal token with manage_workflows is not, and is decided as its user).
+         * @description The workflow. 404 for one that another organization has. Needs Workflows: Read in the organization (a Workflow Manager, Organization Owner, Organization Manager or Organization Admin). An organization token of that organization reaches it with a Custom set holding that permission (IMM-3495); a project or install token is refused (a personal token with manage_workflows reaches it too, and is decided as its user).
          */
         get: operations["get-workflow"];
         put?: never;
         post?: never;
         /**
          * Delete a workflow
-         * @description Removes the workflow. 404 as for read. Needs Workflows: Delete in the organization (a Workflow Manager or Organization Owner); every project, organization and install token is refused (a personal token with manage_workflows is not, and is decided as its user).
+         * @description Removes the workflow. 404 as for read. Needs Workflows: Delete in the organization (a Workflow Manager or Organization Owner). An organization token of that organization reaches it with a Custom set holding that permission (IMM-3495), recorded as token:org:<organization id>:<name>; a project or install token is refused (a personal token with manage_workflows reaches it too, and is decided as its user).
          */
         delete: operations["delete-workflow"];
         options?: never;
         head?: never;
         /**
          * Rename a workflow or change its description
-         * @description Changes the name, the description or both; a field left out is kept. 422 and 409 as for create. Needs Workflows: Patch in the organization (a Workflow Manager or Organization Owner); every project, organization and install token is refused (a personal token with manage_workflows is not, and is decided as its user).
+         * @description Changes the name, the description or both; a field left out is kept. 422 and 409 as for create. Needs Workflows: Patch in the organization (a Workflow Manager or Organization Owner). An organization token of that organization reaches it with a Custom set holding that permission (IMM-3495), recorded as token:org:<organization id>:<name>; a project or install token is refused (a personal token with manage_workflows reaches it too, and is decided as its user).
          */
         patch: operations["patch-workflow"];
         trace?: never;
@@ -2787,7 +2787,7 @@ export interface paths {
         };
         /**
          * Export a workflow as YAML
-         * @description The workflow as a version 1 YAML file (application/yaml, Content-Disposition attachment, filename <slug>.yaml): inputs, steps with their kinds and fields, answers, links and canvas places, by step key and never by id. Run history, ids and who changed it are not in the file. 404 as for read. Needs Workflows: Read in the organization (a Workflow Manager, Organization Owner, Organization Manager or Organization Admin); every project, organization and install token is refused (a personal token with manage_workflows is not, and is decided as its user).
+         * @description The workflow as a version 1 YAML file (application/yaml, Content-Disposition attachment, filename <slug>.yaml): inputs, steps with their kinds and fields, answers, links and canvas places, by step key and never by id. Run history, ids and who changed it are not in the file. 404 as for read. Needs Workflows: Read in the organization (a Workflow Manager, Organization Owner, Organization Manager or Organization Admin). An organization token of that organization reaches it with a Custom set holding that permission (IMM-3495); a project or install token is refused (a personal token with manage_workflows reaches it too, and is decided as its user).
          */
         get: operations["export-workflow"];
         put?: never;
@@ -6075,13 +6075,13 @@ export interface paths {
         };
         /**
          * List a project's workflow runs
-         * @description The project's runs, newest first, without their snapshots; workflow_id narrows it to one workflow and status to one status, limit (1 to 200, default 50) bounds it, and before (the next_before of the last page) pages to older runs. Everyone who may read runs in the project sees every run, not only their own. Needs WorkflowRuns: Read in the project (every member: a Contributor and above); every project, organization and install token is refused (a personal token with run_workflows is not, and is decided as its user).
+         * @description The project's runs, newest first, without their snapshots; workflow_id narrows it to one workflow and status to one status, limit (1 to 200, default 50) bounds it, and before (the next_before of the last page) pages to older runs. Everyone who may read runs in the project sees every run, not only their own. Needs WorkflowRuns: Read in the project (every member: a Contributor and above). A project token of the project, or an organization token of its organization, reaches it with a Custom set holding that permission (IMM-3495); an install token is refused (a personal token with run_workflows reaches it too, and is decided as its user).
          */
         get: operations["list-workflow-runs"];
         put?: never;
         /**
          * Start a run of a workflow in the project
-         * @description Stores a pending run of one of the project's organization's workflows, with a snapshot of the workflow as it is now: later edits do not change the run. This does not execute anything yet: the run stays pending until the engine picks it up. 422 for a workflow with a no_exit warning (a loop with no way out) or no steps, with each warning as a detail of the error (location kind:step_id, and the message); an unreachable step does not stop a run. 422 for an input the workflow does not declare and for a required input that is missing or blank. 404 for a workflow another organization has. permission_mode (IMM-3235) starts every step session of the run and of its child runs in ask, accept_edits or auto; omitted, each takes the project's effective default. accept_edits and auto also need PermissionRules: Create in the project (403 otherwise; a personal token may name only ask), checked again as each step session starts, which caps a starter who lost it to ask. Needs Workflows: Run in the project (every member: a Contributor and above); every project, organization and install token is refused (a personal token with run_workflows is not, and is decided as its user).
+         * @description Stores a pending run of one of the project's organization's workflows, with a snapshot of the workflow as it is now: later edits do not change the run. This does not execute anything yet: the run stays pending until the engine picks it up. 422 for a workflow with a no_exit warning (a loop with no way out) or no steps, with each warning as a detail of the error (location kind:step_id, and the message); an unreachable step does not stop a run. 422 for an input the workflow does not declare and for a required input that is missing or blank. 404 for a workflow another organization has. permission_mode (IMM-3235) starts every step session of the run and of its child runs in ask, accept_edits or auto; omitted, each takes the project's effective default. accept_edits and auto also need PermissionRules: Create in the project (403 otherwise; a personal token may name only ask), checked again as each step session starts, which caps a starter who lost it to ask. Needs Workflows: Run in the project (every member: a Contributor and above); every project, organization and install token is refused, as Workflows: Run is in no token allow-list (a personal token with run_workflows is not refused, and is decided as its user).
          */
         post: operations["start-workflow-run"];
         delete?: never;
@@ -6099,7 +6099,7 @@ export interface paths {
         };
         /**
          * Read one workflow run
-         * @description The run with its snapshot and the executions of its steps in the order they ran, each with its answer, structured output and session id. 404 for a run of another project. Needs WorkflowRuns: Read in the project (every member: a Contributor and above); every project, organization and install token is refused (a personal token with run_workflows is not, and is decided as its user).
+         * @description The run with its snapshot and the executions of its steps in the order they ran, each with its answer, structured output and session id. 404 for a run of another project. Needs WorkflowRuns: Read in the project (every member: a Contributor and above). A project token of the project, or an organization token of its organization, reaches it with a Custom set holding that permission (IMM-3495); an install token is refused (a personal token with run_workflows reaches it too, and is decided as its user).
          */
         get: operations["get-workflow-run"];
         put?: never;
@@ -6145,7 +6145,7 @@ export interface paths {
         put?: never;
         /**
          * Cancel a workflow run
-         * @description Marks a pending or running run, and its unfinished step executions, cancelled, and tells the engine to stop the current step. 409 for a run that has already finished, failed or been cancelled. 404 for a run of another project. Needs Workflows: Run in the project (every member: a Contributor and above); every project, organization and install token is refused (a personal token with run_workflows is not, and is decided as its user).
+         * @description Marks a pending or running run, and its unfinished step executions, cancelled, and tells the engine to stop the current step. 409 for a run that has already finished, failed or been cancelled. 404 for a run of another project. Needs Workflows: Run in the project (every member: a Contributor and above); every project, organization and install token is refused, as Workflows: Run is in no token allow-list (a personal token with run_workflows is not refused, and is decided as its user).
          */
         post: operations["cancel-workflow-run"];
         delete?: never;
@@ -6164,7 +6164,7 @@ export interface paths {
         get?: never;
         /**
          * Hide a workflow run for the caller
-         * @description IMM-3326. A hide is the caller's own and private: the run leaves the caller's run lists and nobody else's, and DELETE brings it back. The lists show hidden runs again with hidden=true, each with `hidden`. Idempotent. 200 with {"hidden": true}. 404 for a run of another project. Every project, organization and install token answers 403, and a personal token is not let onto this route: a hide is a person's. Needs WorkflowRuns: Read in the project (every member: a Contributor and above); every project, organization and install token is refused (a personal token with run_workflows is not, and is decided as its user).
+         * @description IMM-3326. A hide is the caller's own and private: the run leaves the caller's run lists and nobody else's, and DELETE brings it back. The lists show hidden runs again with hidden=true, each with `hidden`. Idempotent. 200 with {"hidden": true}. 404 for a run of another project. Every project, organization and install token answers 403, and a personal token is not let onto this route: a hide is a person's. Needs WorkflowRuns: Read in the project (every member: a Contributor and above). A project token of the project, or an organization token of its organization, reaches it with a Custom set holding that permission (IMM-3495); an install token is refused (a personal token with run_workflows reaches it too, and is decided as its user).
          */
         put: operations["hide-workflow-run"];
         post?: never;
@@ -6188,7 +6188,7 @@ export interface paths {
         get?: never;
         /**
          * Pin a workflow run for the caller
-         * @description IMM-3299. A pin is the caller's own and private: nobody else sees it. It shows as `pinned` on the run list and the run read. Idempotent. 200 with {"pinned": true}. 404 for a run of another project. Every project, organization and install token answers 403, and a personal token is not let onto this route: a pin is a person's. Needs WorkflowRuns: Read in the project (every member: a Contributor and above); every project, organization and install token is refused (a personal token with run_workflows is not, and is decided as its user).
+         * @description IMM-3299. A pin is the caller's own and private: nobody else sees it. It shows as `pinned` on the run list and the run read. Idempotent. 200 with {"pinned": true}. 404 for a run of another project. Every project, organization and install token answers 403, and a personal token is not let onto this route: a pin is a person's. Needs WorkflowRuns: Read in the project (every member: a Contributor and above). A project token of the project, or an organization token of its organization, reaches it with a Custom set holding that permission (IMM-3495); an install token is refused (a personal token with run_workflows reaches it too, and is decided as its user).
          */
         put: operations["pin-workflow-run"];
         post?: never;
@@ -6213,7 +6213,7 @@ export interface paths {
         put?: never;
         /**
          * Answer an approval gate of a workflow run
-         * @description Answers a waiting approval gate (step_kind approval, status waiting): answer_id picks one of the gate's declared answers, comment is feedback for the steps after it (at most 10000 characters), and output gives a value for each field the gate declares (a field left out is stored empty). The gate's stored output is {answer, output: {comment, <fields>}, answered_by}, and the branch follows the chosen answer's links. The first answer wins: 409 when the execution is not a waiting gate of a run that is still open, including a second answer. 422 for an answer that is not one of the gate's, a comment over 10000 characters, or a value that does not match its declared field. 404 for a run or execution of another project. Needs Workflows: Run in the project (every member: a Contributor and above); every project, organization and install token is refused (a personal token with run_workflows is not, and is decided as its user).
+         * @description Answers a waiting approval gate (step_kind approval, status waiting): answer_id picks one of the gate's declared answers, comment is feedback for the steps after it (at most 10000 characters), and output gives a value for each field the gate declares (a field left out is stored empty). The gate's stored output is {answer, output: {comment, <fields>}, answered_by}, and the branch follows the chosen answer's links. The first answer wins: 409 when the execution is not a waiting gate of a run that is still open, including a second answer. 422 for an answer that is not one of the gate's, a comment over 10000 characters, or a value that does not match its declared field. 404 for a run or execution of another project. Needs Workflows: Run in the project (every member: a Contributor and above); every project, organization and install token is refused, as Workflows: Run is in no token allow-list (a personal token with run_workflows is not refused, and is decided as its user).
          */
         post: operations["answer-workflow-gate"];
         delete?: never;
@@ -6231,7 +6231,7 @@ export interface paths {
         };
         /**
          * List the workflows a project can run
-         * @description The project's organization's workflows by name, each with its declared inputs and without its steps, for the project's Run form. This is the project-scoped counterpart of the organization's list: a person bound in the project only (a Contributor) reaches this and not that. Needs Workflows: Read in the project (every member: a Contributor and above); every project, organization and install token is refused (a personal token with run_workflows is not, and is decided as its user).
+         * @description The project's organization's workflows by name, each with its declared inputs and without its steps, for the project's Run form. This is the project-scoped counterpart of the organization's list: a person bound in the project only (a Contributor) reaches this and not that. Needs Workflows: Read in the project (every member: a Contributor and above). A project token of the project, or an organization token of its organization, reaches it with a Custom set holding that permission (IMM-3495); an install token is refused (a personal token with run_workflows reaches it too, and is decided as its user).
          */
         get: operations["list-project-workflows"];
         put?: never;
@@ -7363,7 +7363,7 @@ export interface components {
             /** @description 1-64 lowercase letters, digits, '.', '_' or '-', starting and ending with a letter or digit. Unique in the organization, revoked tokens included. */
             name: string;
             /** @description Give the token exactly these permissions instead of a role (send this or role, not both); they apply in every project of the organization. Projects: Create lets it create projects in the organization and only a custom token may hold it. Each must be one the creator holds in the organization (403 otherwise), and none of Secrets, egress, role bindings, Projects: Patch or Delete, token management or anything else organization-wide can be given (422). A later loss of the creator's own rights does not narrow the token. */
-            permissions?: ("AgentConversations: Read" | "AgentConversations: ReadOwn" | "AgentConversations: Create" | "AgentConversations: Patch" | "AgentConversations: Delete" | "AgentMessages: Read" | "AgentMessages: ReadOwn" | "AgentMessages: Create" | "AgentMessages: CreateOwn" | "AgentMessages: Patch" | "Requests: Read" | "Requests: ReadOwn" | "Requests: Patch" | "Requests: PatchOwn" | "ProjectFiles: Read" | "ProjectFiles: Create" | "ProjectFiles: Patch" | "ProjectFiles: Delete" | "Projects: Read" | "Projects: Create")[] | null;
+            permissions?: ("AgentConversations: Read" | "AgentConversations: ReadOwn" | "AgentConversations: Create" | "AgentConversations: Patch" | "AgentConversations: Delete" | "AgentMessages: Read" | "AgentMessages: ReadOwn" | "AgentMessages: Create" | "AgentMessages: CreateOwn" | "AgentMessages: Patch" | "Requests: Read" | "Requests: ReadOwn" | "Requests: Patch" | "Requests: PatchOwn" | "ProjectFiles: Read" | "ProjectFiles: Create" | "ProjectFiles: Patch" | "ProjectFiles: Delete" | "Workflows: Read" | "Workflows: Create" | "Workflows: Patch" | "Workflows: Delete" | "WorkflowRuns: Read" | "Projects: Read" | "Projects: Create")[] | null;
             /**
              * @description Default Agent Client. The role applies in every project of the organization. No role can create projects.
              * @enum {string}
@@ -7466,7 +7466,7 @@ export interface components {
             /** @description 1-64 lowercase letters, digits, '.', '_' or '-', starting and ending with a letter or digit. Unique in the project, revoked tokens included. */
             name: string;
             /** @description Give the token exactly these permissions instead of a role (send this or role, not both). Each must be one the creator holds in this project (403 otherwise), and none of Secrets, egress, role bindings, Projects or anything organization-wide can be given (422). A later loss of the creator's own rights does not narrow the token. */
-            permissions?: ("AgentConversations: Read" | "AgentConversations: ReadOwn" | "AgentConversations: Create" | "AgentConversations: Patch" | "AgentConversations: Delete" | "AgentMessages: Read" | "AgentMessages: ReadOwn" | "AgentMessages: Create" | "AgentMessages: CreateOwn" | "AgentMessages: Patch" | "Requests: Read" | "Requests: ReadOwn" | "Requests: Patch" | "Requests: PatchOwn" | "ProjectFiles: Read" | "ProjectFiles: Create" | "ProjectFiles: Patch" | "ProjectFiles: Delete")[] | null;
+            permissions?: ("AgentConversations: Read" | "AgentConversations: ReadOwn" | "AgentConversations: Create" | "AgentConversations: Patch" | "AgentConversations: Delete" | "AgentMessages: Read" | "AgentMessages: ReadOwn" | "AgentMessages: Create" | "AgentMessages: CreateOwn" | "AgentMessages: Patch" | "Requests: Read" | "Requests: ReadOwn" | "Requests: Patch" | "Requests: PatchOwn" | "ProjectFiles: Read" | "ProjectFiles: Create" | "ProjectFiles: Patch" | "ProjectFiles: Delete" | "Workflows: Read" | "WorkflowRuns: Read")[] | null;
             /**
              * @description Default Agent Client: starts conversations and reaches only the ones it started. Project Agent Client reaches every conversation of the project; Project Files Writer reads, creates, replaces and moves the project's files, nothing else (it holds no Projects permission; the import tool).
              * @enum {string}
@@ -7831,7 +7831,7 @@ export interface components {
         };
         EditOrganizationTokenInputBody: {
             /** @description The exact set the token holds from now on, instead of a role (send this or role, not both). Each must be one you hold in the organization now (422 naming every one you lack), and nothing outside the organization allow-list can be given (422). */
-            permissions?: ("AgentConversations: Read" | "AgentConversations: ReadOwn" | "AgentConversations: Create" | "AgentConversations: Patch" | "AgentConversations: Delete" | "AgentMessages: Read" | "AgentMessages: ReadOwn" | "AgentMessages: Create" | "AgentMessages: CreateOwn" | "AgentMessages: Patch" | "Requests: Read" | "Requests: ReadOwn" | "Requests: Patch" | "Requests: PatchOwn" | "ProjectFiles: Read" | "ProjectFiles: Create" | "ProjectFiles: Patch" | "ProjectFiles: Delete" | "Projects: Read" | "Projects: Create")[] | null;
+            permissions?: ("AgentConversations: Read" | "AgentConversations: ReadOwn" | "AgentConversations: Create" | "AgentConversations: Patch" | "AgentConversations: Delete" | "AgentMessages: Read" | "AgentMessages: ReadOwn" | "AgentMessages: Create" | "AgentMessages: CreateOwn" | "AgentMessages: Patch" | "Requests: Read" | "Requests: ReadOwn" | "Requests: Patch" | "Requests: PatchOwn" | "ProjectFiles: Read" | "ProjectFiles: Create" | "ProjectFiles: Patch" | "ProjectFiles: Delete" | "Workflows: Read" | "Workflows: Create" | "Workflows: Patch" | "Workflows: Delete" | "WorkflowRuns: Read" | "Projects: Read" | "Projects: Create")[] | null;
             /**
              * @description The role the token holds from now on, in every project of the organization (send this or permissions, not both).
              * @enum {string}
@@ -7840,7 +7840,7 @@ export interface components {
         };
         EditProjectTokenInputBody: {
             /** @description The exact set the token holds from now on, instead of a role (send this or role, not both). Each must be one you hold in this project now (422 naming every one you lack), and none of Secrets, egress, role bindings, Projects or anything organization-wide can be given (422). */
-            permissions?: ("AgentConversations: Read" | "AgentConversations: ReadOwn" | "AgentConversations: Create" | "AgentConversations: Patch" | "AgentConversations: Delete" | "AgentMessages: Read" | "AgentMessages: ReadOwn" | "AgentMessages: Create" | "AgentMessages: CreateOwn" | "AgentMessages: Patch" | "Requests: Read" | "Requests: ReadOwn" | "Requests: Patch" | "Requests: PatchOwn" | "ProjectFiles: Read" | "ProjectFiles: Create" | "ProjectFiles: Patch" | "ProjectFiles: Delete")[] | null;
+            permissions?: ("AgentConversations: Read" | "AgentConversations: ReadOwn" | "AgentConversations: Create" | "AgentConversations: Patch" | "AgentConversations: Delete" | "AgentMessages: Read" | "AgentMessages: ReadOwn" | "AgentMessages: Create" | "AgentMessages: CreateOwn" | "AgentMessages: Patch" | "Requests: Read" | "Requests: ReadOwn" | "Requests: Patch" | "Requests: PatchOwn" | "ProjectFiles: Read" | "ProjectFiles: Create" | "ProjectFiles: Patch" | "ProjectFiles: Delete" | "Workflows: Read" | "WorkflowRuns: Read")[] | null;
             /**
              * @description The role the token holds from now on (send this or permissions, not both).
              * @enum {string}
