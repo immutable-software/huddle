@@ -74,15 +74,52 @@ every palette defines both halves of its colours with `light-dark()`, so System,
   points both at its own), set by the app.html script before paint and by `applyPalette` after.
 - **Contrast:** `ui/src/lib/palette.contrast.test.ts` recomputes WCAG ratios for every palette in both modes from
   `palettes.css` (text on accent and on accent-hover, ink, ink-dim, accent-text, border, focus-ring, red and the tones
-  on the page, surface and raised surface), and `docs/design/theme-mockups/gen.js` checks the same set when it
+  on the page, surface and raised surface, and the signature tokens where a palette sets them), and `docs/design/theme-mockups/gen.js` checks the same set when it
   generates them. Hover moves toward the side that keeps the label readable: a dark label on a light accent hovers
   lighter, not darker.
 
 **Blush (IMM-3484)** is the 22nd: rose-tinted greys, a plum accent, 12/18/22px corners, no edges, a soft two-layer card
 shadow; Nunito headings, Inter body. Light is the owner's mockup (`/workspace/mockups/themes/05-blush.html`); dark is its
-partner in the same language (page `#171215`, surface `#211a1e`, accent `#a04a72` muted, accent text `#e79dbd`). The
-mockup's extra tokens (`--sidebar`, `--glass*`, `--bubble-*`, `--glow*`, `--dot-*` and the rest) are not added: the app
-has no consumer for them, so they map to existing tokens (accent, surface, selected) and are dropped.
+partner in the same language (page `#171215`, surface `#211a1e`, accent `#a04a72` muted, accent text `#e79dbd`). Its
+signature look (the person's bubble, glass, glow, active row and wallpaper) is the optional tokens below (IMM-3486); the
+mockup's other extras (`--sidebar`, `--chip`, `--dot-*`, `--sheen`, `--avatar-agent`) are still not added.
+
+## Signature tokens (IMM-3486)
+
+Optional tokens a palette may set for a signature look. Only Blush sets them. Each has a default in `app.css` that is
+exactly what its rule painted before the token, so every other palette computes the same values as before. They are
+written in the gallery: a palette's entry in `docs/design/theme-mockups/gen.js` may end with an object of extra tokens,
+which `gen.js` writes after the rest of its `.tN` block and `gen-palettes.mjs` copies into `palettes.css`.
+
+| token | where | default (today's look) | Blush |
+|---|---|---|---|
+| `--bubble-self` | fill of a person's message (a colour or a gradient), `SessionStream.svelte` | `transparent` | plum gradient, `#8f3d68` to `#ab5277` (dark `#7d3358` to `#97466d`) |
+| `--bubble-self-ink`, `-link`, `-visited`, `-mention` | its text, links and a mention | `currentColor`, `LinkText`, `VisitedText`, `var(--ink)` | white |
+| `--bubble-self-code` | a code block's fill in it | `var(--surface)` | 30% ink (black in dark) over the bubble |
+| `--bubble-self-edge`, `-shadow` | its hairline and lift | `transparent`, `none` | none (light) or a rose hairline (dark), and a soft rose glow |
+| `--bubble-self-pad`, `-radius`, `-width` | its shape | `0`, `0`, `auto` | `0.5rem 0.85rem`, 22px with a small top-left corner, `fit-content` |
+| `--glass`, `--glass-solid` | fill of the title bar (`+page.svelte` `.topbar`, the phone bar in `AppShell.svelte`) and the composer (`FollowUpBox.svelte` `.follow`), and its solid fallback | `var(--page)` | the page at 93% (dark 88%); the page |
+| `--glass-blur` | their `backdrop-filter` | `none` | `blur(24px) saturate(1.5)` |
+| `--glass-edge` | their edge toward the stream | `var(--divider)` | a white hairline (6% in dark) |
+| `--glow-send` | the send button's shadow, `Composer.svelte` | `var(--shadow-card)` | a quiet plum glow |
+| `--row-active`, `--row-active-shadow` | the current session row, `SessionRow.svelte` | `var(--selected)`, `inset 3px 0 0 var(--accent)` | `#f5ebee` (dark `#3a2a33`), a plum hairline and glow |
+| `--wallpaper` | background shorthand of Home's main pane, `AppShell.svelte` | `none` | a 5% rose glow at the top right over a two-stop gradient, fixed to the viewport |
+
+- **Reduced transparency and old browsers.** Under `prefers-reduced-transparency: reduce`, or where `backdrop-filter`
+  is not supported, the title bars and composer take `--glass-solid` and no filter. Nothing here moves, so
+  `prefers-reduced-motion` needs nothing more.
+- **Glass is for the control layer only** (`RESEARCH.md` with the mockups): messages stay on solid fills.
+- **Proof that the rest are unchanged:** `ui/src/lib/signature.test.ts` pins each rule's value from before IMM-3486,
+  substitutes the defaults into today's rule and requires the same value; it fails on a use of a signature token in a
+  rule it does not pin, and if a palette other than Blush sets one.
+- **Contrast at the worst point:** `palette.contrast.test.ts` checks every palette that sets them: bubble text, links and
+  mentions on every point of the gradient and on a mention or code block in it; ink, dim ink, accent text, red and the
+  tones (4.5:1) and the border (3:1) on the glass composited over every fill that can scroll under it (page, surfaces,
+  wallpaper, the bubble; not images) and on the solid fill; every stream text on the wallpaper's stops, the points
+  between them and its glow; ink, dim ink, accent text and the tones on the active row. Blush's worst points, light /
+  dark: bubble 4.87 / 5.75, glass text 4.53 / 7.45, glass border 3.06 / 4.41, wallpaper text 4.59 / 7.37, active row
+  4.58 / 5.90. The mockup's 85% glass took tone amber to 4.38 over the bubble and its `#eadbdf` row took the tones to
+  4.00, so the glass is 93% and the row lighter.
 
 ## The token set
 
