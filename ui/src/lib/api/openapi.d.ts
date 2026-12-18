@@ -989,7 +989,11 @@ export interface paths {
         delete: operations["revoke-install-token"];
         options?: never;
         head?: never;
-        patch?: never;
+        /**
+         * Edit an install token's permissions
+         * @description Changes what the token holds: its role, or its Custom permission set (send one, not both), and nothing else; its secret, name and expiry are unchanged and the client keeps its credential. The change applies from the token's next request. A Custom set is checked against the install allow-list and then against what you hold in the token's scope now, the same ceiling as a mint: a set holding anything you lack is 422 naming every permission you lack. A revoked token, or one already rotated (edit its replacement), is 409. A token that does not belong here is 404. Writes an audit row (action edit) naming the token and its role and set before and after. An install token holds a set of the six operator reads, never a role. Needs InstallTokens: Create globally (the Admin), the right to mint one; any token is refused.
+         */
+        patch: operations["edit-install-token"];
         trace?: never;
     };
     "/api/v1/admin/tokens/{tokenID}/rotate": {
@@ -2655,7 +2659,11 @@ export interface paths {
         delete: operations["revoke-organization-token"];
         options?: never;
         head?: never;
-        patch?: never;
+        /**
+         * Edit an organization token's permissions
+         * @description Changes what the token holds: its role, or its Custom permission set (send one, not both), and nothing else; its secret, name and expiry are unchanged and the client keeps its credential. The change applies from the token's next request. A Custom set is checked against the organization allow-list and then against what you hold in the token's scope now, the same ceiling as a mint: a set holding anything you lack is 422 naming every permission you lack. A revoked token, or one already rotated (edit its replacement), is 409. A token that does not belong here is 404. Writes an audit row (action edit) naming the token and its role and set before and after. Needs Organizations: Patch in the organization; every token (project, organization and install) is refused.
+         */
+        patch: operations["edit-organization-token"];
         trace?: never;
     };
     "/api/v1/orgs/{orgID}/tokens/{tokenID}/rotate": {
@@ -6031,7 +6039,11 @@ export interface paths {
         delete: operations["revoke-project-token"];
         options?: never;
         head?: never;
-        patch?: never;
+        /**
+         * Edit a project token's permissions
+         * @description Changes what the token holds: its role, or its Custom permission set (send one, not both), and nothing else; its secret, name and expiry are unchanged and the client keeps its credential. The change applies from the token's next request. A Custom set is checked against the project allow-list and then against what you hold in the token's scope now, the same ceiling as a mint: a set holding anything you lack is 422 naming every permission you lack. A revoked token, or one already rotated (edit its replacement), is 409. A token that does not belong here is 404. Writes an audit row (action edit) naming the token and its role and set before and after. Needs Projects: Patch in the project; every token (project, organization and install) is refused.
+         */
+        patch: operations["edit-project-token"];
         trace?: never;
     };
     "/api/v1/projects/{projectID}/tokens/{tokenID}/rotate": {
@@ -7813,6 +7825,28 @@ export interface components {
             /** @description Omit to keep. Not null. */
             tool_uses?: boolean;
         };
+        EditInstallTokenInputBody: {
+            /** @description The operator reads the token holds from now on: exactly these, never a role. Each must be one you hold now (422 naming every one you lack). Nothing outside the six reads can be given (422). */
+            permissions: ("Organizations: Read" | "ActivityCounts: Read" | "Users: Read" | "InstallProviders: Read" | "InstallMCPServers: Read" | "HarnessImages: Read")[] | null;
+        };
+        EditOrganizationTokenInputBody: {
+            /** @description The exact set the token holds from now on, instead of a role (send this or role, not both). Each must be one you hold in the organization now (422 naming every one you lack), and nothing outside the organization allow-list can be given (422). */
+            permissions?: ("AgentConversations: Read" | "AgentConversations: ReadOwn" | "AgentConversations: Create" | "AgentConversations: Patch" | "AgentConversations: Delete" | "AgentMessages: Read" | "AgentMessages: ReadOwn" | "AgentMessages: Create" | "AgentMessages: CreateOwn" | "AgentMessages: Patch" | "Requests: Read" | "Requests: ReadOwn" | "Requests: Patch" | "Requests: PatchOwn" | "ProjectFiles: Read" | "ProjectFiles: Create" | "ProjectFiles: Patch" | "ProjectFiles: Delete" | "Projects: Read" | "Projects: Create")[] | null;
+            /**
+             * @description The role the token holds from now on, in every project of the organization (send this or permissions, not both).
+             * @enum {string}
+             */
+            role?: "Agent Client" | "Project Agent Client" | "Project Files Writer";
+        };
+        EditProjectTokenInputBody: {
+            /** @description The exact set the token holds from now on, instead of a role (send this or role, not both). Each must be one you hold in this project now (422 naming every one you lack), and none of Secrets, egress, role bindings, Projects or anything organization-wide can be given (422). */
+            permissions?: ("AgentConversations: Read" | "AgentConversations: ReadOwn" | "AgentConversations: Create" | "AgentConversations: Patch" | "AgentConversations: Delete" | "AgentMessages: Read" | "AgentMessages: ReadOwn" | "AgentMessages: Create" | "AgentMessages: CreateOwn" | "AgentMessages: Patch" | "Requests: Read" | "Requests: ReadOwn" | "Requests: Patch" | "Requests: PatchOwn" | "ProjectFiles: Read" | "ProjectFiles: Create" | "ProjectFiles: Patch" | "ProjectFiles: Delete")[] | null;
+            /**
+             * @description The role the token holds from now on (send this or permissions, not both).
+             * @enum {string}
+             */
+            role?: "Agent Client" | "Project Agent Client" | "Project Files Writer";
+        };
         EffectiveProfile: {
             /** @description The tools the sub-agent may use. null means the launch default; an empty list means no tools. */
             allowed_tools: string[] | null;
@@ -8210,7 +8244,7 @@ export interface components {
             last_used_at: string | null;
             /** @description Unique across the install, revoked tokens included. What the token creates records created_by token:install:<name>. */
             name: string;
-            /** @description The operator reads the token holds, recorded when it was minted and never changed. */
+            /** @description The operator reads the token holds, set when it was minted or by an edit (PATCH, IMM-3494). */
             permissions: string[];
             /**
              * Format: date-time
@@ -8236,6 +8270,10 @@ export interface components {
         InstallTokenCreatedOutputBody: {
             /** @description The token's secret, hgo_ and 43 characters. Shown only in this answer: it is not stored and cannot be read again. Send it as Authorization: Bearer <secret>. */
             secret: string;
+            token: components["schemas"]["InstallToken"];
+        };
+        InstallTokenEditedOutputBody: {
+            /** @description The token with its new permissions. Its secret, name and expiry are unchanged. */
             token: components["schemas"]["InstallToken"];
         };
         InstallTokenRotatedOutputBody: {
@@ -9129,7 +9167,7 @@ export interface components {
             name: string;
             /** Format: uuid */
             organization_id: string;
-            /** @description The permissions a Custom token holds, recorded when it was minted and never changed. Empty for a token holding a fixed role. */
+            /** @description The permissions a Custom token holds, set when it was minted or by an edit (PATCH, IMM-3494). Empty for a token holding a fixed role. */
             permissions: string[];
             /**
              * Format: date-time
@@ -9155,6 +9193,10 @@ export interface components {
         OrganizationTokenCreatedOutputBody: {
             /** @description The token's secret, hgo_ and 43 characters. Shown only in this answer: it is not stored and cannot be read again. Send it as Authorization: Bearer <secret>. */
             secret: string;
+            token: components["schemas"]["OrganizationToken"];
+        };
+        OrganizationTokenEditedOutputBody: {
+            /** @description The token with its new role and permissions. Its secret, name and expiry are unchanged. */
             token: components["schemas"]["OrganizationToken"];
         };
         OrganizationTokenRotatedOutputBody: {
@@ -9662,10 +9704,10 @@ export interface components {
         };
         ProjectAuditEvent: {
             /**
-             * @description For a participant (IMM-2606): invite, join, dismiss (an invitation declined), leave, or remove (a participant removed or an invitation cancelled). For a secret: set (a new name), replace (a new value for a name it had) or delete. For egress: enable (an entry added to the allow-list) or disable (one removed). For an image: enable (allowed), disable (removed) or default (made the default). For instructions: set (new text) or delete (cleared). For a token (IMM-2839): create, revoke or rotate, the subject being the token's name and role; message (IMM-2871) is a message sent with a personal token, the actor being the user it acts as and the subject the token's name, id and the session. For an MCP server (IMM-2673): set (registered), replace (edited, enabled or disabled) or delete.
+             * @description For a participant (IMM-2606): invite, join, dismiss (an invitation declined), leave, or remove (a participant removed or an invitation cancelled). For a secret: set (a new name), replace (a new value for a name it had) or delete. For egress: enable (an entry added to the allow-list) or disable (one removed). For an image: enable (allowed), disable (removed) or default (made the default). For instructions: set (new text) or delete (cleared). For a token (IMM-2839): create, revoke or rotate, the subject being the token's name and role, or edit (IMM-3494), the subject being the token's name and its role and permission set before and after; message (IMM-2871) is a message sent with a personal token, the actor being the user it acts as and the subject the token's name, id and the session. For an MCP server (IMM-2673): set (registered), replace (edited, enabled or disabled) or delete.
              * @enum {string}
              */
-            action: "set" | "replace" | "delete" | "enable" | "disable" | "default" | "invite" | "join" | "dismiss" | "leave" | "remove" | "create" | "revoke" | "rotate" | "message";
+            action: "set" | "replace" | "delete" | "enable" | "disable" | "default" | "invite" | "join" | "dismiss" | "leave" | "remove" | "create" | "revoke" | "rotate" | "edit" | "message";
             /** @description The OIDC subject of the person who made the change. */
             actor: string;
             /** Format: date-time */
@@ -10174,7 +10216,7 @@ export interface components {
             last_used_at: string | null;
             /** @description Unique in the project, revoked tokens included. What the token creates records created_by token:<name>. */
             name: string;
-            /** @description The permissions a Custom token holds, recorded when it was minted and never changed. Empty for a token holding a fixed role. */
+            /** @description The permissions a Custom token holds, set when it was minted or by an edit (PATCH, IMM-3494). Empty for a token holding a fixed role. */
             permissions: string[];
             /**
              * Format: date-time
@@ -10200,6 +10242,10 @@ export interface components {
         ProjectTokenCreatedOutputBody: {
             /** @description The token's secret, hgo_ and 43 characters. Shown only in this answer: it is not stored and cannot be read again. Send it as Authorization: Bearer <secret>. */
             secret: string;
+            token: components["schemas"]["ProjectToken"];
+        };
+        ProjectTokenEditedOutputBody: {
+            /** @description The token with its new role and permissions. Its secret, name and expiry are unchanged. */
             token: components["schemas"]["ProjectToken"];
         };
         ProjectTokenRotatedOutputBody: {
@@ -14100,6 +14146,42 @@ export interface operations {
             };
         };
     };
+    "edit-install-token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Token id. */
+                tokenID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EditInstallTokenInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InstallTokenEditedOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "rotate-install-token": {
         parameters: {
             query?: never;
@@ -17901,6 +17983,44 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "edit-organization-token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The organization's id or its slug. */
+                orgID: string;
+                /** @description Token id. */
+                tokenID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EditOrganizationTokenInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrganizationTokenEditedOutputBody"];
+                };
             };
             /** @description Error */
             default: {
@@ -26425,6 +26545,47 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "edit-project-token": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The organization a project slug in the path is resolved in, by id or slug. Without it, a project token's own organization, else the signed-in caller's only one (400 when there is more than one). A project id works without it; an id outside the named organization is not found. A project token should not send it. */
+                "Huddle-Organization"?: string;
+            };
+            path: {
+                /** @description The project's id or its slug. */
+                projectID: string;
+                /** @description Token id. */
+                tokenID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EditProjectTokenInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectTokenEditedOutputBody"];
+                };
             };
             /** @description Error */
             default: {
