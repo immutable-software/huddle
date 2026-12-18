@@ -10,6 +10,7 @@
 	import { openGoTo } from '$lib/goTo';
 	import { isMacPlatform } from '$lib/commandPalette';
 	import { MenuButton } from '$lib/menuButton.svelte';
+	import { anchorBelow, showInTopLayer } from '$lib/anchorBelow';
 	import AvatarPopout from '$lib/components/AvatarPopout.svelte';
 	import { SESSION_SORTS, SESSION_SORT_LABELS, type SessionSort } from '$lib/sessionSort';
 	import { sessionSort } from '$lib/sessionSortState.svelte';
@@ -201,7 +202,16 @@
 	}
 
 	// ---- View options ----
-	const view = new MenuButton();
+	// A top-layer popover (IMM-3497 follow-up): the row's clip-path cannot cut it.
+	const view = new MenuButton({
+		popover: true,
+		closeOnScroll: true,
+		closeOnResize: true,
+		place: (menu, trigger) => {
+			showInTopLayer(menu);
+			anchorBelow(menu, trigger);
+		}
+	});
 	function chooseSort(s: SessionSort) {
 		sessionSort.choose(s);
 		go({ sort: s });
@@ -280,7 +290,7 @@
 				<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M7 4v16M7 20l-3-3M7 20l3-3M17 20V4M17 4l-3 3M17 4l3 3" /></svg>
 			</button>
 			{#if view.open}
-				<div bind:this={view.menu} class="menu" id="{uid}-view" role="menu" tabindex="-1" aria-label="View options" onkeydown={view.onMenuKey}>
+				<div bind:this={view.menu} class="menu" popover="manual" id="{uid}-view" role="menu" tabindex="-1" aria-label="View options" onkeydown={view.onMenuKey}>
 					<p class="mh" aria-hidden="true">Sort by</p>
 					{#each SESSION_SORTS as s (s)}
 						<button type="button" role="menuitemradio" aria-checked={s === sort} onclick={() => chooseSort(s)}><span class="tick" aria-hidden="true">{s === sort ? '✓' : ''}</span>{SESSION_SORT_LABELS[s]}</button>
@@ -491,17 +501,21 @@
 	}
 
 	.menu {
-		position: absolute;
-		top: calc(100% + 0.25rem);
-		right: 0;
-		z-index: 20;
+		position: fixed;
+		inset: auto;
+		margin: 0;
 		display: grid;
 		min-width: 13rem;
 		padding: 0.25rem;
+		color: var(--ink);
 		background: var(--page);
 		border: 1px solid var(--border);
 		border-radius: 0.5rem;
 		box-shadow: 0 6px 20px var(--shadow);
+	}
+
+	.menu:not(:popover-open) {
+		display: none;
 	}
 
 	.menu button {

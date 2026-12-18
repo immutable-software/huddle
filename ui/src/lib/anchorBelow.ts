@@ -12,12 +12,12 @@
 const GAP = 4;
 const EDGE = 8;
 
-export function anchorBelow(menu: HTMLElement, trigger: DOMRect, vw = window.innerWidth, vh = window.innerHeight): void {
+export function anchorBelow(menu: HTMLElement, trigger: DOMRect, vw = window.innerWidth, vh = window.innerHeight, align: 'end' | 'start' = 'end'): void {
 	const m = menu.getBoundingClientRect();
 	const width = Math.min(m.width, vw - 2 * EDGE);
 	const height = m.height;
-	// Right edges aligned, then shifted to stay inside the viewport.
-	const left = Math.max(EDGE, Math.min(trigger.right - width, vw - EDGE - width));
+	// Right edges aligned (or left edges, for `start`), then shifted to stay inside the viewport.
+	const left = Math.max(EDGE, Math.min((align === 'end' ? trigger.right - width : trigger.left), vw - EDGE - width));
 	const below = vh - trigger.bottom - GAP - EDGE;
 	const above = trigger.top - GAP - EDGE;
 	const flip = height > below && above > below;
@@ -36,4 +36,29 @@ export function anchorBelow(menu: HTMLElement, trigger: DOMRect, vw = window.inn
 		s.setProperty('top', `${Math.round(trigger.bottom + GAP)}px`);
 		s.setProperty('max-height', `${Math.max(120, Math.round(below))}px`);
 	}
+}
+
+/**
+ * Place a top-layer menu beside its trigger (to its right), top-aligned, kept inside the viewport (IMM-3497 follow-up):
+ * the collapsed rail's menus. Same CSSOM rule as `anchorBelow`.
+ */
+export function anchorBeside(menu: HTMLElement, trigger: DOMRect, vw = window.innerWidth, vh = window.innerHeight): void {
+	const m = menu.getBoundingClientRect();
+	const width = Math.min(m.width, vw - 2 * EDGE);
+	const left = Math.max(EDGE, Math.min(trigger.right + 2 * GAP, vw - EDGE - width));
+	const top = Math.max(EDGE, Math.min(trigger.top, vh - EDGE - m.height));
+	const s = menu.style;
+	s.setProperty('position', 'fixed');
+	s.setProperty('margin', '0');
+	s.setProperty('right', 'auto');
+	s.setProperty('bottom', 'auto');
+	s.setProperty('left', `${Math.round(left)}px`);
+	s.setProperty('top', `${Math.round(top)}px`);
+	s.setProperty('max-width', `${vw - 2 * EDGE}px`);
+	s.setProperty('max-height', `${Math.max(120, vh - 2 * EDGE)}px`);
+}
+
+/** Show `menu` in the top layer where the browser has popovers, so no ancestor's clip, filter or stacking context touches it. */
+export function showInTopLayer(menu: HTMLElement): void {
+	if (typeof menu.showPopover === 'function' && !menu.matches(':popover-open')) menu.showPopover();
 }
