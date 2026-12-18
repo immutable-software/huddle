@@ -1,7 +1,8 @@
 // The session stream's scrolling, checked in a REAL Chromium against a REAL API (IMM-3485). jsdom has no layout, so
 // the earlier scroll fixes (#430, #431) passed their unit tests and were still worse in use; this is the check that counts.
 //
-//   DEV_HUDDLE_TOKEN=... node scripts/stream-scroll-browser.mjs [probe|check]
+//   DEV_HUDDLE_TOKEN=... node scripts/stream-scroll-browser.mjs [probe|check|runaway]
+//   REPLAY=/dir/with/session.json+events.jsonl node scripts/stream-scroll-browser.mjs [check|runaway]
 //
 // It starts `vite dev` from this checkout, a proxy on :8080 that forwards /api to the dev API with the project token
 // (and stubs the few user routes a project token is refused), and drives Chromium (playwright-core) on the seeded
@@ -268,7 +269,8 @@ const RECORDER = () => {
 				// paint): the next frame shows what was painted.
 				if (kept) {
 					pending = { j, key: kept.key, top: kept.top };
-					Object.assign(j, { key: kept.key, keyTop: kept.top });
+					// Where it sits in the document in the insert frame: a later change of that is content moving.
+					Object.assign(j, { key: kept.key, keyTop: kept.top, keyDoc: now.get(kept.key) + g.top });
 				}
 			} else if (pending) {
 				const now = window.__topOf(pending.key);
@@ -438,8 +440,13 @@ async function runViewport(name) {
 		const jumps = await page.evaluate((t) => window.__jumps.filter((j) => j.t >= t), reqs[before]?.t ?? 0);
 		const jump = jumps.find((j) => j.grown > 0);
 		// From the frame before the page went in to settled: the load's own effect, without the input that asked for it.
-		const settledDrift = jump?.key ? await page.evaluate((k) => window.__topOf(k), jump.key).then((t) => (t === null ? null : t - jump.keyTop)) : null;
-		loads.push({ settledDrift, painted: jump ? jump.painted : null, stayed: `${stayed.length}/${tops.length}${movedKeys.length ? ` (moved: ${movedKeys.join(',')})` : ''}`, idleReads, jumpDrift: jump ? jump.drift : 'none', momentum: jump ? jump.momentum : 0, reads, topAt: at.top, topAfter: after.top, grown: after.height - at.height, anchor: at.firstText, anchorTopBefore: at.firstTop, anchorTopAfter: anchorNow, sentinelInView: after.sentinelInView });
+		const settledTop = jump?.key ? await page.evaluate((k) => window.__topOf(k), jump.key) : null;
+		const settledDrift = settledTop === null ? null : settledTop - jump.keyTop;
+		// The same entry's move in the document from the insert frame to settled (content above it changing), and the
+		// scroll's own move then: a touch move sent just before the ask can land after the insert (the reader's drag).
+		const docMove = settledTop === null ? null : settledTop + after.top - jump.keyDoc;
+		const readerScroll = jump ? after.top - jump.topAfter : 0;
+		loads.push({ settledDrift, docMove, readerScroll, painted: jump ? jump.painted : null, stayed: `${stayed.length}/${tops.length}${movedKeys.length ? ` (moved: ${movedKeys.join(',')})` : ''}`, idleReads, jumpDrift: jump ? jump.drift : 'none', momentum: jump ? jump.momentum : 0, reads, topAt: at.top, topAfter: after.top, grown: after.height - at.height, anchor: at.firstText, anchorTopBefore: at.firstTop, anchorTopAfter: anchorNow, sentinelInView: after.sentinelInView });
 		console.log(`[${name}] sentinel heights: at the ask ${at.sentinelHeight}, after ${after.sentinelHeight}`);
 		console.log(`[${name}] ${how} step ${steps}: ${reads} read(s) at t=${hist[before].t}ms; scrollTop ${g.top} -> ${at.top} (asked) -> ${after.top}; height +${after.height - at.height}; first visible "${at.firstText}" top ${at.firstTop} -> ${anchorNow}; sentinel in view after: ${after.sentinelInView}; at insert: ${JSON.stringify(jump ?? null)}`);
 		if (SHOTS && loads.length === 1) await page.screenshot({ path: path.join(SHOTS, `${name}-after-page.png`) });
@@ -454,8 +461,10 @@ async function runViewport(name) {
 	// The reader's own motion is not the load's: a drag that stops as the page is asked moves 0 in the insert frame,
 	// a fling still running moves on by about its own speed.
 	const own = (d, m) => Math.abs(d) <= 4 || Math.abs(d - m) <= 4;
-	const still = loads.length >= 3 && loads.every((l) => typeof l.jumpDrift === 'number' && own(l.painted ?? l.jumpDrift, l.momentum) && l.settledDrift !== null && Math.abs(l.settledDrift) <= 4);
-	check(`${name} 3b view does not move`, still, `drift painted px [${loads.map((l) => l.painted ?? '-')}], at the insert rAF [${loads.map((l) => l.jumpDrift)}], insert to settled [${loads.map((l) => l.settledDrift ?? '-')}], fling in the frame before [${loads.map((l) => l.momentum)}]; from ask to settled [${loads.map((l) => (l.anchorTopAfter === null ? 'gone' : l.anchorTopAfter - l.anchorTopBefore))}]; on-screen entries kept in place [${loads.map((l) => l.stayed)}]`);
+	const step = how === 'touch' ? 25 : 0;
+	const settled = (l) => l.settledDrift !== null && (Math.abs(l.settledDrift) <= 4 || (Math.abs(l.docMove) <= 4 && Math.abs(l.readerScroll) <= step));
+	const still = loads.length >= 3 && loads.every((l) => typeof l.jumpDrift === 'number' && own(l.painted ?? l.jumpDrift, l.momentum) && settled(l));
+	check(`${name} 3b view does not move`, still, `drift painted px [${loads.map((l) => l.painted ?? '-')}], at the insert rAF [${loads.map((l) => l.jumpDrift)}], insert to settled [${loads.map((l) => l.settledDrift ?? '-')}] of which content [${loads.map((l) => l.docMove ?? '-')}] and the reader's last drag [${loads.map((l) => l.readerScroll)}], fling in the frame before [${loads.map((l) => l.momentum)}]; from ask to settled [${loads.map((l) => (l.anchorTopAfter === null ? 'gone' : l.anchorTopAfter - l.anchorTopBefore))}]; on-screen entries kept in place [${loads.map((l) => l.stayed)}]`);
 	// A page shorter than the view can leave the sentinel in view at the top: then the scroll must have moved by
 	// what it added (3b) and nothing load until the reader goes up again (3d).
 	const out = loads.length >= 3 && loads.every((l) => (!l.sentinelInView && l.topAfter > 0) || l.grown < VIEWPORTS[name].viewport.height);
