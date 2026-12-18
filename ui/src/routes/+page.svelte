@@ -680,9 +680,27 @@
 		position: sticky;
 		top: var(--menu-bar, 0px);
 		z-index: 8;
-		background: var(--page);
-		box-shadow: 0 1px 0 var(--divider);
+		/* Glass where the palette has it (IMM-3486); the app.css defaults are --page, no filter and the divider. */
+		background: var(--glass);
+		-webkit-backdrop-filter: var(--glass-blur);
+		backdrop-filter: var(--glass-blur);
+		box-shadow: 0 1px 0 var(--glass-edge);
 		container: topbar / inline-size;
+	}
+
+	/* The glass (IMM-3486): where backdrop-filter is not supported, or reduced transparency is asked for, the bar takes
+	   the palette's solid fill. With the app.css defaults both are --page and the filter is none. */
+	@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+		.topbar {
+			background: var(--glass-solid);
+		}
+	}
+	@media (prefers-reduced-transparency: reduce) {
+		.topbar {
+			background: var(--glass-solid);
+			-webkit-backdrop-filter: none;
+			backdrop-filter: none;
+		}
 	}
 
 	.grow {

@@ -125,9 +125,11 @@
 		outline-offset: -2px;
 	}
 
+	/* The current session (IMM-3486): the defaults are the --selected wash and the 3px accent bar; Blush tints it and adds
+	   a quiet glow. */
 	.row[aria-current='true'] {
-		background: var(--selected);
-		box-shadow: inset 3px 0 0 var(--accent);
+		background: var(--row-active);
+		box-shadow: var(--row-active-shadow);
 	}
 
 	.avatars {

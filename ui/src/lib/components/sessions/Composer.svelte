@@ -761,6 +761,11 @@
 		min-width: var(--touch, 44px);
 	}
 
+	/* The send button's quiet glow where the palette has one (IMM-3486); the default is .button.primary's --shadow-card. */
+	.button.primary.send {
+		box-shadow: var(--glow-send);
+	}
+
 	.send-icon {
 		display: none;
 	}

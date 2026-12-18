@@ -797,4 +797,21 @@
 	--radius-l: 22px;
 	--shadow-card: 0 1px 2px rgba(44,33,37,.06), 0 6px 20px rgba(73,41,56,.07);
 	--edge-width: 0px;
+	--bubble-self: linear-gradient(135deg, light-dark(#8f3d68, #7d3358), light-dark(#ab5277, #97466d));
+	--bubble-self-ink: light-dark(#ffffff, #ffffff);
+	--bubble-self-link: light-dark(#ffffff, #ffffff);
+	--bubble-self-visited: light-dark(#ffffff, #ffffff);
+	--bubble-self-edge: light-dark(transparent, rgba(231,157,189,.22));
+	--bubble-self-shadow: inset 0 0 0 1px var(--bubble-self-edge), 0 6px 20px light-dark(rgba(181,88,124,.18), rgba(0,0,0,.35));
+	--bubble-self-pad: 0.5rem 0.85rem;
+	--bubble-self-radius: var(--radius-xs) var(--radius-l) var(--radius-l) var(--radius-l);
+	--bubble-self-width: fit-content;
+	--glass: light-dark(rgba(251,247,247,.92), rgba(23,18,21,.88));
+	--glass-solid: light-dark(#fbf7f7, #171215);
+	--glass-blur: blur(24px) saturate(1.5);
+	--glass-edge: light-dark(rgba(255,255,255,.75), rgba(255,255,255,.06));
+	--glow-send: 0 1px 2px rgba(44,33,37,.06), 0 6px 18px light-dark(rgba(140,58,99,.35), rgba(160,74,114,.45));
+	--row-active: light-dark(#eadbdf, #3a2a33);
+	--row-active-shadow: inset 0 0 0 1px light-dark(rgba(140,58,99,.18), rgba(231,157,189,.2)), 0 4px 16px light-dark(rgba(181,88,124,.08), rgba(160,74,114,.18));
+	--wallpaper: radial-gradient(ellipse 70% 55% at 80% 10%, light-dark(rgba(181,88,124,.05), rgba(160,74,114,.1)), transparent 70%) fixed, linear-gradient(180deg, light-dark(#fcf8f7, #1a1418), light-dark(#f9f3f3, #151013)) fixed;
 }

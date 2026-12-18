@@ -403,9 +403,27 @@
 		z-index: 1;
 		display: grid;
 		gap: 0.5rem;
-		background: var(--page);
+		/* Glass where the palette has it (IMM-3486); the app.css defaults are --page, no filter and the divider. */
+		background: var(--glass);
+		-webkit-backdrop-filter: var(--glass-blur);
+		backdrop-filter: var(--glass-blur);
 		padding: 0.5rem 0 max(0.5rem, env(safe-area-inset-bottom));
-		border-top: 1px solid var(--divider);
+		border-top: 1px solid var(--glass-edge);
+	}
+
+	/* The glass (IMM-3486): where backdrop-filter is not supported, or reduced transparency is asked for, the bar takes
+	   the palette's solid fill. With the app.css defaults both are --page and the filter is none. */
+	@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+		.follow {
+			background: var(--glass-solid);
+		}
+	}
+	@media (prefers-reduced-transparency: reduce) {
+		.follow {
+			background: var(--glass-solid);
+			-webkit-backdrop-filter: none;
+			backdrop-filter: none;
+		}
 	}
 
 	/* The model and image links (IMM-2790, in the status row since IMM-2868): the box has no box of its own, so the two
