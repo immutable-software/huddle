@@ -28,6 +28,12 @@ The shell replaced the old sidebar (`AppMenu`, `menuPin`, `menuWidth`). It is tw
 
 The width and the rail state are kept per browser in `localStorage` under `huddle.shell` (`{width, collapsed}`). The old keys `huddle.menu.width` and `huddle.menu.pinned` are deleted on load; the old width was the open width of a hover rail, so it is not migrated. The divider is a `separator` (`aria-valuenow` is the width on screen): arrows move it by 16px (48px with Shift), Home collapses, End goes to the maximum.
 
+## Home width (IMM-3496, was IMM-3357)
+
+On Home (`/`) at desktop width the grid is the same as everywhere: `var(--left-w) minmax(0, 1fr)`. The left pane is exactly the width the divider sets (240-560px, 420 default, the rail below 240), at every window width. The main pane takes the rest. Inside it (`.shell.home:not(.phone) .main`) is a two-track grid, `minmax(0, var(--session-max-width)) minmax(0, 1fr)`: `.content` sits in track 1, so the session stream, the sticky composer, the jump button, the glass title bar and the other Home views (Files, Participants, the run view) are capped at `--session-max-width` (50rem) and aligned left beside the side menu, collapsed to the rail or not. Track 2 is empty on the right.
+
+**A future right column** is a second child of `.main` (an `<aside>` after `.content` in `AppShell.svelte`, `grid-column: 2`); neither the shell grid nor any page changes. The title bar spans only `.content`, so the column draws its own top edge. Phone: unchanged (one pane, no grid).
+
 ## Phone
 
 At 760px and under (`narrow.svelte.ts`, the app's existing phone width: pages and the Sessions page already switch there, and a 420px pane leaves a main pane of 340px or less below it) one pane shows at a time. `shell.showPane('left' | 'main')` chooses. Both panes stay mounted, the other is `hidden`, so a page keeps its state while the list is open. The main pane has a bar with an `Open menu` button (to the left pane); the left pane has a `Close menu` button at its top right and Escape returns to the page. The first pane is the left one at the bare `/`, and the main one at any other address. Following a link in the left pane shows the main pane, and so does a change of the **path** or of the **`session` query parameter**; any other query change (a filter kept in the URL by the list in the left pane, step F) leaves the pane alone. `showPane` has precedence: the shell's own flip waits a microtask and yields if anything called `showPane` meanwhile, so a page that redirects and then calls `showPane('left')` keeps the left pane.

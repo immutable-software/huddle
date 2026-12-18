@@ -33,7 +33,7 @@
 	let me = $state<Me | null>(null);
 	const phone = $derived(narrow.current);
 	const railed = $derived(!phone && shell.collapsed);
-	// Home (/) caps its main pane at --session-max-width; the side menu takes the rest (IMM-3357).
+	// Home (/) caps its content at --session-max-width, aligned left beside the side menu (IMM-3496, was IMM-3357).
 	const home = $derived(page.url.pathname === '/');
 	// The gear opens the Settings section (IMM-2941) for a global Admin, the only person it admits. Everyone else's
 	// settings are their own appearance, Account > Appearance, so the gear never leads to a page that refuses them.
@@ -223,13 +223,6 @@
 		min-height: 100vh;
 	}
 
-	/* Home (IMM-3357): the main pane stops at --session-max-width and the left pane takes every pixel beyond it. The left
-	   track is minmax(chosen width, 1fr): the chosen width (the divider, 420px by default) is its least, so a narrow
-	   window gives the main pane what is left, down to nothing as before. Collapsed to the rail, the main pane is free. */
-	.shell.home:not(.phone):not(.railed) {
-		grid-template-columns: minmax(var(--left-w), 1fr) minmax(0, var(--session-max-width));
-	}
-
 	/* The left pane is pinned to the viewport while the page scrolls past it (IMM-2550): a column of its content, which
 	   scrolls inside itself, and the footer. */
 	.left {
@@ -308,6 +301,22 @@
 
 	.main {
 		min-width: 0;
+	}
+
+	/* Home (IMM-3496): the left track is exactly the dragged width and the main track is 1fr (the .shell rule above), so
+	   the divider moves the pane at every window width. The main pane's content stops at --session-max-width and sits at
+	   the LEFT, next to the side menu; the space beyond it is empty, on the right.
+	   A FUTURE RIGHT COLUMN goes there: .main is a two-track grid here, the capped column (track 1, holding .content: the
+	   stream, the sticky composer, the jump button and the glass title bar all span only it) and a flexible track 2 that
+	   is empty today. Render the column as a second child of .main (an <aside> after .content, grid-column: 2); no
+	   change to the shell grid or to the pages is needed. Phone: untouched (not a grid, the pane is one column). */
+	.shell.home:not(.phone) .main {
+		display: grid;
+		grid-template-columns: minmax(0, var(--session-max-width)) minmax(0, 1fr);
+	}
+
+	.shell.home:not(.phone) .main > .content {
+		grid-column: 1;
 	}
 
 	/* The stream's quiet wallpaper where the palette has one (IMM-3486): a background shorthand, `none` by default. */
