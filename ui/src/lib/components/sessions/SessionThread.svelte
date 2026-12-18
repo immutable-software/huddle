@@ -31,7 +31,6 @@
 	import StreamFilterDialog from './StreamFilterDialog.svelte';
 	import StreamStatus from './StreamStatus.svelte';
 	import { nextTyping, reducedMotion } from '$lib/typewriter';
-	import { OlderPaging } from './olderPaging';
 	import { pageScroller, prependedCount, scrollContainerOf, scrollContainerTo, StickToBottom } from './stickToBottom.svelte';
 
 	/**
@@ -82,6 +81,19 @@
 	// The shell tab (IMM-3408) keeps the panel mounted only while open: leaving it closes the socket.
 	const onShell = $derived(inPlace && tab === 'shell' && !!projectFiles?.sessionID);
 	const awayFromChat = $derived(onParticipants || onFiles || onShell);
+	// The stream stays mounted (hidden) under Participants, so its composer draft and filters survive; the page's scroll is
+	// put back when Chat returns.
+	let chatScroll = 0;
+	let wasAway = false;
+	$effect(() => {
+		const away = awayFromChat;
+		untrack(() => {
+			if (away && !wasAway) chatScroll = window.scrollY;
+			else if (!away && wasAway) void tick().then(() => window.scrollTo({ top: chatScroll }));
+			wasAway = away;
+		});
+	});
+
 	// Scroll, jump button and live region (IMM-2402). The page scrolls and the composer is sticky in it.
 	const stick = new StickToBottom(pageScroller());
 	// The same behaviour for an agent's tab (IMM-2637). The page is the one scroller, so only the showing tab's
@@ -105,45 +117,14 @@
 	let tabs = $state(MAIN_TABS);
 	let agentOpenedID: string | null = null;
 	const showing = $derived(tabs.active === null ? stick : stickA);
+	// Main's page scroll, kept while an agent's tab shows and put back when Main returns.
+	let mainScroll = 0;
 	function switchTabs(next: typeof tabs) {
+		const was = tabs.active;
+		if (was === null && next.active !== null) mainScroll = window.scrollY;
 		tabs = next;
+		if (was !== null && next.active === null) void tick().then(() => window.scrollTo({ top: mainScroll, behavior: 'instant' }));
 	}
-	// Main's stream is hidden, not unmounted, under Participants, Files, the shell (IMM-2557, IMM-3286, IMM-3408) and an
-	// agent's tab (IMM-2637), so its draft and filters survive. Hiding it shortens the page, which clamps the scroll to
-	// the top: Main's place (or that it was at the bottom) is read before the DOM hides it, hence $effect.pre, and put
-	// back when it shows again. Until then the older-history sentinel is not observed (IMM-3485): at the clamped top
-	// it is in view, and would load page after page.
-	const mainHidden = $derived(awayFromChat || tabs.active !== null);
-	let mainPlace: { top: number; pinned: boolean } | null = null;
-	let restoring = $state(false);
-	let restoreGen = 0;
-	const pageTop = () => (document.scrollingElement ?? document.documentElement).scrollTop;
-	$effect.pre(() => {
-		const hidden = mainHidden;
-		untrack(() => {
-			if (hidden && mainPlace === null) {
-				restoreGen++;
-				mainPlace = { top: pageTop(), pinned: stick.pinned };
-				restoring = true;
-			} else if (!hidden && mainPlace !== null) {
-				const place = mainPlace;
-				mainPlace = null;
-				const gen = ++restoreGen;
-				void tick().then(() => {
-					if (gen !== restoreGen) return;
-					if (place.pinned) stick.repin();
-					else {
-						scrollContainerTo((document.scrollingElement ?? document.documentElement) as HTMLElement, place.top);
-						stick.scrolled();
-					}
-					// Re-armed once the restore has laid out, like the first pin (IMM-3478).
-					setTimeout(() => {
-						if (gen === restoreGen) restoring = false;
-					}, 0);
-				});
-			}
-		});
-	});
 	// A tab of a dispatched sub-agent (IMM-2899) is backed by that session: its own controller reads and streams it.
 	let childCtrls = $state<Record<string, SessionController>>({});
 	// The sub-agents the session dispatched, from the read: they outlive the live view an ended parent has none of.
@@ -363,9 +344,8 @@
 		const count = shown.length;
 		const id = s.id;
 		const first = shown[0]?.key;
-		// Under an agent's tab, Files or the shell Main neither follows nor counts: the page's scroll is not Main's. It
-		// catches up on return.
-		const away = mainHidden;
+		// Under an agent's tab Main neither follows nor counts: the page's scroll is the tab's. It catches up on return.
+		const away = tabs.active !== null;
 		void tick().then(() => {
 			if (away && openedID === id) return;
 			if (openedID !== id) {
@@ -386,7 +366,7 @@
 	// Back at the bottom of Main, the history paged in by scrolling up is out of view: let the trim drop it again
 	// (IMM-3481). Not under an agent's tab, where the page's scroll is the tab's.
 	$effect(() => {
-		if (stick.pinned && !mainHidden) untrack(() => ctrl.readerAtBottom());
+		if (stick.pinned && tabs.active === null) untrack(() => ctrl.readerAtBottom());
 	});
 
 	// The oldest events are dropped as a long session streams (IMM-2823, trimHeld), and the page's own scroll
@@ -399,7 +379,7 @@
 		if (first === preFirst) return;
 		preFirst = first;
 		untrack(() => {
-			if (stick.pinned || mainHidden || !streamBox) return;
+			if (stick.pinned || tabs.active !== null || !streamBox) return;
 			const stays = new Set(entries.map((x) => x.key));
 			const anchor = [...streamBox.querySelectorAll<HTMLElement>('li.entry')].find(
 				(el) => el.getBoundingClientRect().bottom > 0 && stays.has(el.dataset.key ?? '')
@@ -418,52 +398,18 @@
 	// The sentinel above the stream (IMM-2585): reaching it loads the previous stretch, and the reader keeps their
 	// place. A stretch that does not fill the screen leaves the sentinel in view, so it is observed again after each.
 	const HOLD_ANCHOR_MS = 600;
-	// How many entries on screen are measured before an older load, so one that is still there afterwards is found.
-	const ANCHOR_CANDIDATES = 12;
 	let sentinel: HTMLElement | undefined = $state();
-	// The rate limit on older loads (IMM-3485): a safety net whatever keeps the sentinel in view.
-	const older = new OlderPaging();
-	let sentinelInView = false;
-	let olderTimer: ReturnType<typeof setTimeout> | undefined;
-	$effect(() => () => clearTimeout(olderTimer));
-	/** The sentinel came into view: load now, or once the rate limit allows if it is still in view then. */
-	function requestOlder() {
-		if (olderTimer !== undefined || older.inFlight) return;
-		const wait = older.wait();
-		if (wait > 0) {
-			olderTimer = setTimeout(() => {
-				olderTimer = undefined;
-				if (sentinelInView && sentinelReady) requestOlder();
-			}, wait);
-			return;
-		}
-		void loadOlderKeepingPlace();
-	}
-	function sentinelShowing(): boolean {
-		if (!sentinel?.isConnected) return false;
-		const r = sentinel.getBoundingClientRect();
-		return r.bottom >= 0 && r.top <= window.innerHeight;
-	}
 	async function loadOlderKeepingPlace() {
-		if (!older.start()) return;
 		const id = s.id;
-		const topBefore = pageTop();
 		stalled = false;
 		paging = true;
 		let held = false;
 		try {
 			held = await keepingPlace(id);
 		} finally {
-			// Nothing moved and the sentinel still shows: the next load waits longer, not at once.
-			older.done(pageTop() === topBefore && sentinelShowing());
 			// While the anchor is being held (holdAnchor) the sentinel is not observed: it is released with the hold.
 			if (!held) paging = false;
 		}
-	}
-	/** The reader scrolled by hand: the back-off ends. */
-	function readerScrolled() {
-		older.reset();
-		showing.interrupted();
 	}
 	let stopHold: (() => void) | null = null;
 	/**
@@ -497,62 +443,39 @@
 	$effect(() => () => stopHold?.());
 	async function keepingPlace(id: string): Promise<boolean> {
 		const box = scrollContainerOf(streamBox ?? null);
-		// The entries on screen are the anchors: how far one that is still there moved is the growth above the reader,
-		// which a measure of the whole height cannot tell from an arrival below them. Several, not only the first
-		// (IMM-3487): the first is often an "N tools" run, which the older calls join under a new key, so it is replaced.
-		const marks: { el: HTMLElement; view: number; doc: number }[] = [];
-		const entryEls = [...(streamBox?.querySelectorAll<HTMLElement>('li.entry') ?? [])];
-		for (const el of entryEls) {
-			const r = el.getBoundingClientRect();
-			if (r.top + r.height > 0) marks.push({ el, view: r.top, doc: r.top + box.scrollTop });
-			if (marks.length >= ANCHOR_CANDIDATES) break;
-		}
-		// Nothing measured below the top of the view (no layout): the first entry, as before.
-		if (marks.length === 0 && entryEls[0]) {
-			const top = entryEls[0].getBoundingClientRect().top;
-			marks.push({ el: entryEls[0], view: top, doc: top + box.scrollTop });
-		}
+		// The first entry on screen is the anchor: how far it moved is the growth above the reader, which a
+		// measure of the whole height cannot tell from an arrival below them.
+		const anchor = streamBox?.querySelector('li.entry') ?? null;
+		const place = () => (anchor && anchor.isConnected ? anchor.getBoundingClientRect().top + box.scrollTop : null);
 		const heightBefore = box.scrollHeight;
-		// Rows the stream shows, after runs of tool calls are folded into one line: older calls that only join the
-		// first run raise its count and add no row, so a count of events cannot tell that nothing new is on screen.
-		const rows = () => streamBox?.querySelectorAll('ol.stream > li.entry').length ?? shown.length;
-		const rowsBefore = rows();
+		const anchorBefore = place();
+		const viewTopBefore = anchor && anchor.isConnected ? anchor.getBoundingClientRect().top : null;
 		const shownBefore = shown.length;
-		// Something new is on screen: an entry the filters show, in a row of its own.
-		const showsMore = () => shown.length > shownBefore && rows() > rowsBefore;
-		// A stretch can hold nothing the thread displays (state changes, usage, turn markers; the reader's filters; tool
-		// calls that join the first run): reading on until a row appears, the history ends or a failure stops it keeps
-		// the thread from opening empty with history behind it (IMM-2830), and puts height above the reader so the
-		// sentinel leaves the view (IMM-3487). The cap keeps a session of only hidden kinds from walking its whole past.
+		// A stretch can hold nothing the thread displays (state changes, usage, turn markers; the reader's filters):
+		// reading on until a row appears, the history ends or a failure stops it keeps the thread from opening empty
+		// with history behind it (IMM-2830). The cap keeps a session of only hidden kinds from walking its whole past.
 		for (let pages = 1; ; pages++) {
 			await ctrl.loadOlder();
 			await tick();
 			// Another session was opened meanwhile: it starts at its own bottom, and this load is not its.
 			if (s.id !== id) return false;
-			if (showsMore() || s.olderError !== null || !s.hasOlder || pages >= HISTORY_AUTO_PAGES) break;
+			if (shown.length > shownBefore || s.olderError !== null || !s.hasOlder || pages >= HISTORY_AUTO_PAGES) break;
 		}
-		const anchor = marks.find((m) => m.el.isConnected) ?? null;
-		const grown = anchor ? anchor.el.getBoundingClientRect().top + box.scrollTop - anchor.doc : box.scrollHeight - heightBefore;
+		const anchorAfter = place();
+		const grown = anchorBefore !== null && anchorAfter !== null ? anchorAfter - anchorBefore : box.scrollHeight - heightBefore;
 		if (grown > 0) scrollContainerTo(box, box.scrollTop + grown);
-		if (!showsMore() && s.olderError === null && s.hasOlder) stalled = true;
-		return grown > 0 && anchor !== null && holdAnchor(anchor.el, box, anchor.view);
+		if (shown.length <= shownBefore && s.olderError === null && s.hasOlder) stalled = true;
+		return grown > 0 && anchor !== null && viewTopBefore !== null && holdAnchor(anchor, box, viewTopBefore);
 	}
-	// Disarmed while Main is hidden and until its place is restored (IMM-3485).
-	const sentinelReady = $derived(
-		armed && stick.settled && !mainHidden && !restoring && s.loaded && !stalled && !paging && !s.loadingOlder && s.olderError === null
-	);
 	$effect(() => {
 		const el = sentinel;
-		if (!el || !sentinelReady || typeof IntersectionObserver === 'undefined') return;
+		const ready = armed && stick.settled && s.loaded && !stalled && !paging && !s.loadingOlder && s.olderError === null;
+		if (!el || !ready || typeof IntersectionObserver === 'undefined') return;
 		const io = new IntersectionObserver((hits) => {
-			sentinelInView = hits.some((h) => h.isIntersecting);
-			if (sentinelInView) requestOlder();
+			if (hits.some((h) => h.isIntersecting) ) void loadOlderKeepingPlace();
 		});
 		io.observe(el);
-		return () => {
-			io.disconnect();
-			sentinelInView = false;
-		};
+		return () => io.disconnect();
 	});
 
 	$effect(() => {
@@ -585,12 +508,7 @@
 	}
 </script>
 
-<!-- Under Participants, Files or the shell the page's scroll is theirs, not the stream's (IMM-3485). -->
-<svelte:window
-	onscroll={() => !awayFromChat && showing.scrolled()}
-	onwheel={readerScrolled}
-	ontouchstart={readerScrolled}
-	onkeydown={(e) => (e.key === 'ArrowUp' || e.key === 'PageUp' || e.key === 'Home') && readerScrolled()} />
+<svelte:window onscroll={() => showing.scrolled()} onwheel={() => showing.interrupted()} ontouchstart={() => showing.interrupted()} onkeydown={(e) => (e.key === 'ArrowUp' || e.key === 'PageUp' || e.key === 'Home') && showing.interrupted()} />
 
 {#snippet messageActions(x: StreamEntry)}
 	{@const item = x.source === 'message' && x.turn === 'queued' ? ctrl.requestOf(s.id, (x.json as SessionMessage).n) : undefined}

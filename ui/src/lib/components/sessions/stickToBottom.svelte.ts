@@ -250,17 +250,6 @@ export class StickToBottom {
 		this.settling = false;
 	}
 
-	/**
-	 * Main shows again after Files, the shell or an agent's tab, and was at its bottom when it was hidden (IMM-3485):
-	 * back to the real bottom, instantly, and following again.
-	 */
-	repin() {
-		this.pinned = true;
-		this.unseen = 0;
-		this.settling = false;
-		this.follow();
-	}
-
 	/** The "Jump to latest" button. */
 	jump() {
 		this.pinned = true;
