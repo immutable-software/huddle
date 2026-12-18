@@ -81,10 +81,16 @@
 	// The shell tab (IMM-3408) keeps the panel mounted only while open: leaving it closes the socket.
 	const onShell = $derived(inPlace && tab === 'shell' && !!projectFiles?.sessionID);
 	const awayFromChat = $derived(onParticipants || onFiles || onShell);
+	// Scroll, jump button and live region (IMM-2402). The page scrolls and the composer is sticky in it.
+	const stick = new StickToBottom(pageScroller());
+	// The same behaviour for an agent's tab (IMM-2637). The page is the one scroller, so only the showing tab's
+	// instance hears its scrolling; Main's keeps its pinned state and unseen count while a tab shows.
+	const stickA = new StickToBottom(pageScroller());
 	// The stream stays mounted (hidden) under Participants, so its composer draft and filters survive; the page's scroll is
 	// put back when Chat returns. Read before the DOM hides the chat ($effect.pre): after it the page has collapsed to the
 	// other tab's height and scrollY reads near 0, which put Main back at its top on return (IMM-3485). A reader at the
-	// bottom goes back to the bottom, which may have moved while they were away.
+	// bottom goes back to the bottom, which may have moved while they were away. After `stick`: it runs at mount, which
+	// on a Files or Participants URL is already away (IMM-3485 CI: a ReferenceError there).
 	let chatScroll = 0;
 	let chatPinned = false;
 	let wasAway = false;
@@ -104,11 +110,6 @@
 		});
 	});
 
-	// Scroll, jump button and live region (IMM-2402). The page scrolls and the composer is sticky in it.
-	const stick = new StickToBottom(pageScroller());
-	// The same behaviour for an agent's tab (IMM-2637). The page is the one scroller, so only the showing tab's
-	// instance hears its scrolling; Main's keeps its pinned state and unseen count while a tab shows.
-	const stickA = new StickToBottom(pageScroller());
 	const announcer = new Announcer();
 	const all = $derived(sessionStream(shownMessages(s.messages, s.events, s.hasOlder), s.events, live(s)));
 	// What the filters show, before folding: the thread follows and counts this list, since a poll that folds a call
