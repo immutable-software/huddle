@@ -559,7 +559,7 @@ describe('the divider', () => {
 		await waitFor(() => expect(within(screen.getByTestId('shell-rail')).getByRole('link', { name: 'Settings' }).getAttribute('href')).toBe('/settings'));
 	});
 
-	it('stacks New, Go to, the bell, Settings and the avatar in one column at the top of the rail, in that tab order (IMM-3497)', async () => {
+	it('stacks the avatar, New, Go to, the bell and Settings in one column at the top of the rail, in that tab order (IMM-3497)', async () => {
 		localStorage.setItem(SHELL_KEY, JSON.stringify({ width: 420, collapsed: true }));
 		render(Shell);
 		const rail = await screen.findByTestId('shell-rail');
@@ -569,7 +569,7 @@ describe('the divider', () => {
 		const group = rail.children[0] as HTMLElement;
 		const named = (el: Element) => el.getAttribute('aria-label') ?? '';
 		const order = Array.from(group.querySelectorAll('a[aria-label], button[aria-label]')).map(named).filter((n) => /^(New|Go to|Notifications|Settings|Account menu)/.test(n));
-		expect(order.map((n) => n.replace(/,.*/, '').replace(/^Notifications.*/, 'Notifications'))).toEqual(['New session', 'Go to...', 'Notifications', 'Settings', 'Account menu']);
+		expect(order.map((n) => n.replace(/,.*/, '').replace(/^Notifications.*/, 'Notifications'))).toEqual(['Account menu', 'New session', 'Go to...', 'Notifications', 'Settings']);
 		for (const n of ['Go to...', 'Settings']) expect(within(group).getByRole(n === 'Settings' ? 'link' : 'button', { name: n }).getAttribute('title')).toBeTruthy();
 		expect(within(group).getByTestId('notifications-bell').getAttribute('title')).toBe('Notifications');
 	});

@@ -69,14 +69,14 @@ describe('the persistent avatar (IMM-3446)', () => {
 		expect(avatars()).toHaveLength(1);
 	});
 
-	it('is the last button of the collapsed rail\'s column on a desktop, under Settings, and the only one (IMM-3497)', async () => {
+	it('is the first button of the collapsed rail\'s column on a desktop, above New, and the only one (IMM-3497)', async () => {
 		localStorage.setItem(SHELL_KEY, JSON.stringify({ width: 420, collapsed: true }));
 		render(Shell);
 		const rail = await screen.findByTestId('shell-rail');
 		const avatar = await waitFor(() => within(rail).getByRole('button', { name: 'Account menu' }));
 		const first = rail.querySelector('.group')!;
 		expect(first.contains(avatar)).toBe(true);
-		expect(first.lastElementChild?.contains(avatar)).toBe(true);
+		expect(first.firstElementChild?.contains(avatar)).toBe(true);
 		expect(screen.queryByTestId('phone-bar')).toBeNull();
 		expect(avatars()).toHaveLength(1);
 	});
