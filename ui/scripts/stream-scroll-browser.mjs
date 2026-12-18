@@ -197,7 +197,14 @@ const RECORDER = () => {
 	const sc = () => document.scrollingElement;
 	window.__geo = () => {
 		const e = sc();
-		const comp = document.querySelector('[data-testid="composer"]');
+		// The composer's sticky area (status lines and notes over the box are part of it), else the box itself.
+		let comp = document.querySelector('[data-testid="composer"]');
+		for (let el = comp; el && el !== document.body; el = el.parentElement) {
+			if (getComputedStyle(el).position === 'sticky') {
+				comp = el;
+				break;
+			}
+		}
 		const rows = [...document.querySelectorAll('.streambox li.entry')];
 		const last = rows[rows.length - 1];
 		const vh = window.innerHeight;
@@ -212,18 +219,21 @@ const RECORDER = () => {
 			lastTop: last ? Math.round(last.getBoundingClientRect().top) : null,
 			lastBottom: last ? Math.round(last.getBoundingClientRect().bottom) : null,
 			composerTop: comp ? Math.round(comp.getBoundingClientRect().top) : null,
+			// The stream's own bottom: under the newest entry it may hold a status line ("2 background agents running").
+			streamBottom: Math.round(document.querySelector('.streambox')?.getBoundingClientRect().bottom ?? 0),
 			firstKey: first?.dataset.key ?? null,
 			firstTop: first ? Math.round(first.getBoundingClientRect().top) : null,
 			firstText: first ? first.textContent.replace(/\s+/g, ' ').trim().slice(0, 40) : null,
 			// The entries on screen, top down, with where they sit: the anchors a page load must not move.
 			onScreen: rows
 				.filter((r) => r.getBoundingClientRect().bottom > 0 && r.getBoundingClientRect().top < vh)
-				.slice(0, 12)
+				.slice(0, 60)
 				.map((r) => ({ key: r.dataset.key, top: Math.round(r.getBoundingClientRect().top) })),
 			// The first entry in the DOM, whether on screen or not: what an anchor read with querySelector picks.
 			domFirst: rows[0] ? { key: rows[0].dataset.key, top: Math.round(rows[0].getBoundingClientRect().top), text: rows[0].textContent.replace(/\s+/g, ' ').trim().slice(0, 40) } : null,
 			sentinelInView: !!sr && sr.bottom > 0 && sr.top < vh,
 			hasSentinel: !!sent,
+			sentinelHeight: sr ? Math.round(sr.height) : null,
 			vh
 		};
 	};
@@ -242,14 +252,28 @@ const RECORDER = () => {
 	// carrying on, which the insert frame shows too and is not a jump.
 	let prev = null;
 	let prev2 = null;
+	let pending = null;
 	const frame = () => {
 		if (document.querySelector('.streambox')) {
 			const g = window.__geo();
-			if (prev && Math.abs(g.height - prev.height) > 150) {
+			if (prev && Math.abs(g.height - prev.height) > 30) {
 				const now = new Map(g.onScreen.map((a) => [a.key, a.top]));
-				const kept = prev.onScreen.find((a) => now.has(a.key) && a.top >= 0) ?? prev.onScreen.find((a) => now.has(a.key));
+				// The lowest entry on screen that is still there: rows pinned to the stream's start (repository clones,
+				// a message in flight) stay at the top whatever goes in under them, so they cannot tell (IMM-3485).
+				const kept = prev.onScreen.findLast((a) => now.has(a.key));
 				const was = kept && prev2 ? prev2.onScreen.find((a) => a.key === kept.key) : null;
-				window.__jumps.push({ t: Date.now(), grown: g.height - prev.height, topBefore: prev.top, topAfter: g.top, drift: kept ? now.get(kept.key) - kept.top : null, momentum: was ? kept.top - was.top : 0 });
+				const j = { t: Date.now(), grown: g.height - prev.height, topBefore: prev.top, topAfter: g.top, drift: kept ? now.get(kept.key) - kept.top : null, momentum: was ? kept.top - was.top : 0, painted: null };
+				window.__jumps.push(j);
+				// rAF runs before the frame's ResizeObserver callbacks (the component's hold corrects there, before the
+				// paint): the next frame shows what was painted.
+				if (kept) {
+					pending = { j, key: kept.key, top: kept.top };
+					Object.assign(j, { key: kept.key, keyTop: kept.top });
+				}
+			} else if (pending) {
+				const now = window.__topOf(pending.key);
+				pending.j.painted = now === null ? null : now - pending.top;
+				pending = null;
 			}
 			prev2 = prev;
 			prev = g;
@@ -339,6 +363,32 @@ function check(name, ok, detail) {
 	console.log(`${ok ? 'PASS' : 'FAIL'} ${name}: ${detail}`);
 }
 
+// The link to a session tab: Files and Shell are buttons in the bar; Participants is the same URL with its tab.
+async function tabLink(page, tab) {
+	if (tab === 'participants') {
+		const files = await page.getAttribute('a[aria-label="Files"]', 'href').catch(() => null);
+		return files ? files.replace(/([?&]tab=)files\b/, '$1participants') : null;
+	}
+	const a = await page.$(`a[aria-label="${tab === 'files' ? 'Files' : 'Shell'}"]`);
+	return a ? a.getAttribute('href') : null;
+}
+// Open a tab as its link does (a client-side navigation that keeps the scroll), through an anchor of the page's own.
+async function goTab(page, tab) {
+	const href = await tabLink(page, tab);
+	if (!href || !/participants/.test(href) || tab !== 'participants') {
+		await page.click(`a[aria-label="${tab === 'files' ? 'Files' : 'Shell'}"]`);
+		return;
+	}
+	await page.evaluate((h) => {
+		const a = Object.assign(document.createElement('a'), { href: h });
+		a.setAttribute('data-sveltekit-noscroll', '');
+		document.body.append(a);
+		a.click();
+		a.remove();
+	}, href);
+	await page.waitForSelector('[data-testid="participants-panel"]', { timeout: 10000 });
+}
+
 async function runViewport(name) {
 	const how = VIEWPORTS[name].hasTouch ? 'touch' : 'wheel';
 	const { ctx, page, hist } = await open(name);
@@ -346,11 +396,14 @@ async function runViewport(name) {
 	const g0 = await geo(page);
 	console.log(`[${name}] open: history reads ${hist.length} ${JSON.stringify(hist)}; geo ${JSON.stringify(g0)}`);
 	if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `${name}-open.png`) });
+	// What sits between the newest entry and the composer, when anything does.
+	if (process.env.VERBOSE) console.log(`[${name}] between newest and composer: ${JSON.stringify(await page.evaluate(({ a, b }) => { const out = []; for (let y = a + 4; y < b; y += 20) { const el = document.elementFromPoint(innerWidth / 2, y); out.push(`${y}:${el?.tagName}.${(el?.className?.toString() ?? '').slice(0, 40)} "${(el?.textContent ?? '').trim().slice(0, 40)}"`); } return out; }, { a: g0.lastBottom, b: g0.composerTop }))}`);
 	// 1. one page on open.
 	check(`${name} 1 one page on open`, hist.length === 1, `history reads on open: ${hist.length}`);
 	// 2. the newest entry whole, just above the composer.
 	const gap = g0.composerTop - g0.lastBottom;
-	check(`${name} 2 newest entry whole above composer`, g0.lastTop >= 0 && gap >= 0 && gap <= 48, `last entry ${g0.lastTop}..${g0.lastBottom}, composer top ${g0.composerTop}, gap ${gap}px, scrollTop ${g0.top}/${g0.height - g0.client}`);
+	const slack = g0.composerTop - g0.streamBottom;
+	check(`${name} 2 newest entry whole above composer`, g0.lastTop >= 0 && gap >= 0 && slack >= -1 && slack <= 48, `last entry ${g0.lastTop}..${g0.lastBottom}, composer area top ${g0.composerTop} (gap ${gap}px; the stream ends ${slack}px above it${g0.streamBottom - g0.lastBottom > 24 ? `, with ${g0.streamBottom - g0.lastBottom}px of status lines under the entry` : ''}), scrollTop ${g0.top}/${g0.height - g0.client}`);
 
 	// 3. scroll up to the top of what is loaded, step by step; each arrival must load ONE page, keep the view still,
 	// and leave the sentinel out of view until the reader scrolls up again.
@@ -370,13 +423,24 @@ async function runViewport(name) {
 		const at = reqs[before]?.geo ?? g;
 		const after = await geo(page);
 		// The first entry on screen when it was asked that is still there (a fold the page joins is re-keyed).
-		const kept = await page.evaluate((list) => list.map((a) => ({ ...a, now: window.__topOf(a.key) })).find((a) => a.now !== null) ?? null, at.onScreen);
+		const tops = await page.evaluate((list) => list.map((a) => ({ ...a, now: window.__topOf(a.key) })), at.onScreen);
+		const kept = tops.findLast((a) => a.now !== null) ?? null;
+		// Of the entries on screen when the page was asked for, how many sit where they were (within 4px) after it.
+		const stayed = tops.filter((a) => a.now !== null && Math.abs(a.now - a.top) <= 4);
+		const movedKeys = tops.filter((a) => a.now !== null && Math.abs(a.now - a.top) > 4).map((a) => a.key);
 		const anchorNow = kept?.now ?? null;
 		at.firstTop = kept?.top ?? at.firstTop;
 		const reads = hist.length - before;
+		// Then the reader keeps still: no page may be read, ever (the runaway read one every ~300ms).
+		const still0 = hist.length;
+		await sleep(5000);
+		const idleReads = hist.length - still0;
 		const jumps = await page.evaluate((t) => window.__jumps.filter((j) => j.t >= t), reqs[before]?.t ?? 0);
 		const jump = jumps.find((j) => j.grown > 0);
-		loads.push({ jumpDrift: jump ? jump.drift : 'none', momentum: jump ? jump.momentum : 0, reads, topAt: at.top, topAfter: after.top, grown: after.height - at.height, anchor: at.firstText, anchorTopBefore: at.firstTop, anchorTopAfter: anchorNow, sentinelInView: after.sentinelInView });
+		// From the frame before the page went in to settled: the load's own effect, without the input that asked for it.
+		const settledDrift = jump?.key ? await page.evaluate((k) => window.__topOf(k), jump.key).then((t) => (t === null ? null : t - jump.keyTop)) : null;
+		loads.push({ settledDrift, painted: jump ? jump.painted : null, stayed: `${stayed.length}/${tops.length}${movedKeys.length ? ` (moved: ${movedKeys.join(',')})` : ''}`, idleReads, jumpDrift: jump ? jump.drift : 'none', momentum: jump ? jump.momentum : 0, reads, topAt: at.top, topAfter: after.top, grown: after.height - at.height, anchor: at.firstText, anchorTopBefore: at.firstTop, anchorTopAfter: anchorNow, sentinelInView: after.sentinelInView });
+		console.log(`[${name}] sentinel heights: at the ask ${at.sentinelHeight}, after ${after.sentinelHeight}`);
 		console.log(`[${name}] ${how} step ${steps}: ${reads} read(s) at t=${hist[before].t}ms; scrollTop ${g.top} -> ${at.top} (asked) -> ${after.top}; height +${after.height - at.height}; first visible "${at.firstText}" top ${at.firstTop} -> ${anchorNow}; sentinel in view after: ${after.sentinelInView}; at insert: ${JSON.stringify(jump ?? null)}`);
 		if (SHOTS && loads.length === 1) await page.screenshot({ path: path.join(SHOTS, `${name}-after-page.png`) });
 	}
@@ -385,15 +449,22 @@ async function runViewport(name) {
 	// The frame before the page went in against the frame after: the reader's own scrolling in between is not counted.
 	// A fling still running moves the view by about as much in the insert frame as in the frame before: only the
 	// difference is the load's.
-	const still = loads.length >= 3 && loads.every((l) => typeof l.jumpDrift === 'number' && Math.abs(l.jumpDrift - l.momentum) <= 4);
-	check(`${name} 3b view does not move`, still, `drift at insert px [${loads.map((l) => l.jumpDrift)}], fling in the frame before [${loads.map((l) => l.momentum)}]; from ask to settled [${loads.map((l) => (l.anchorTopAfter === null ? 'gone' : l.anchorTopAfter - l.anchorTopBefore))}]`);
-	const out = loads.length >= 3 && loads.every((l) => !l.sentinelInView && l.topAfter > 0);
-	check(`${name} 3c sentinel out of view after each page`, out, `scrollTop after [${loads.map((l) => l.topAfter)}], sentinel in view [${loads.map((l) => l.sentinelInView)}]`);
+	check(`${name} 3d no page while the reader keeps still (5s after each)`, loads.length >= 3 && loads.every((l) => l.idleReads === 0), `reads in the 5s after each page [${loads.map((l) => l.idleReads)}]`);
+	// A page that added under 150px leaves no insert frame to read: its anchor from the ask to settled is the measure.
+	// The reader's own motion is not the load's: a drag that stops as the page is asked moves 0 in the insert frame,
+	// a fling still running moves on by about its own speed.
+	const own = (d, m) => Math.abs(d) <= 4 || Math.abs(d - m) <= 4;
+	const still = loads.length >= 3 && loads.every((l) => typeof l.jumpDrift === 'number' && own(l.painted ?? l.jumpDrift, l.momentum) && l.settledDrift !== null && Math.abs(l.settledDrift) <= 4);
+	check(`${name} 3b view does not move`, still, `drift painted px [${loads.map((l) => l.painted ?? '-')}], at the insert rAF [${loads.map((l) => l.jumpDrift)}], insert to settled [${loads.map((l) => l.settledDrift ?? '-')}], fling in the frame before [${loads.map((l) => l.momentum)}]; from ask to settled [${loads.map((l) => (l.anchorTopAfter === null ? 'gone' : l.anchorTopAfter - l.anchorTopBefore))}]; on-screen entries kept in place [${loads.map((l) => l.stayed)}]`);
+	// A page shorter than the view can leave the sentinel in view at the top: then the scroll must have moved by
+	// what it added (3b) and nothing load until the reader goes up again (3d).
+	const out = loads.length >= 3 && loads.every((l) => (!l.sentinelInView && l.topAfter > 0) || l.grown < VIEWPORTS[name].viewport.height);
+	check(`${name} 3c sentinel out of view after each page of a screen or more`, out, `scrollTop after [${loads.map((l) => l.topAfter)}], sentinel in view [${loads.map((l) => l.sentinelInView)}], page heights [${loads.map((l) => l.grown)}]`);
 
 	// Tab return: from up in the history, to Files and back, then to the shell and back.
-	for (const tab of ['files', 'shell']) {
+	for (const tab of ['files', 'participants', 'shell']) {
 		// The Shell button is hidden where session shells are off (IMM-3489): nothing to return from.
-		if (!(await page.$(`a[aria-label="${tab === 'files' ? 'Files' : 'Shell'}"]`))) {
+		if (!(await tabLink(page, tab))) {
 			console.log(`SKIP ${name} tab ${tab}: no ${tab} button on this deployment`);
 			continue;
 		}
@@ -403,7 +474,7 @@ async function runViewport(name) {
 		const g = await geo(page);
 		const n = hist.length;
 		await page.evaluate(() => (window.__marker = document.querySelector('.streambox')));
-		await page.click(`a[aria-label="${tab === 'files' ? 'Files' : 'Shell'}"]`);
+		await goTab(page, tab);
 		await sleep(1200);
 		const away = await page.evaluate(() => ({ top: Math.round(scrollY), height: document.scrollingElement.scrollHeight, url: location.pathname + location.search, chat: !!document.querySelector('[data-testid="session-chat"]') }));
 		if (process.env.VERBOSE) console.log(`[${name}] on ${tab}: ${JSON.stringify(away)}`);
@@ -417,21 +488,24 @@ async function runViewport(name) {
 		check(`${name} tab ${tab} return keeps place`, moved <= 4 && hist.length === n && later.top === back.top, `scrollTop ${g.top} -> ${away.top} on ${tab} (page ${away.height}px) -> ${back.top} back -> ${later.top} settled; history reads after return ${hist.length - n}`);
 	}
 	// And from the bottom (pinned): back at the bottom, nothing read.
-	await page.evaluate(() => window.scrollTo({ top: document.scrollingElement.scrollHeight, behavior: 'instant' }));
-	await sleep(500);
-	const n = hist.length;
-	await page.click('a[aria-label="Files"]');
-	await sleep(1200);
-	await page.click('a[aria-label="Stream"]');
-	await settle(hist, 2500, 10000);
-	const gb = await geo(page);
-	check(`${name} tab files return at bottom`, hist.length === n && gb.height - gb.client - gb.top <= 12, `distance from bottom ${gb.height - gb.client - gb.top}px, history reads ${hist.length - n}`);
+	for (const tab of ['files', 'participants']) {
+		await page.evaluate(() => window.scrollTo({ top: document.scrollingElement.scrollHeight, behavior: 'instant' }));
+		await sleep(800);
+		const n = hist.length;
+		await goTab(page, tab);
+		await sleep(1200);
+		await page.click('a[aria-label="Stream"]');
+		await settle(hist, 2500, 10000);
+		const gb = await geo(page);
+		check(`${name} tab ${tab} return at bottom`, hist.length === n && gb.height - gb.client - gb.top <= 12, `distance from bottom ${gb.height - gb.client - gb.top}px, history reads ${hist.length - n}`);
+	}
 	if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `${name}-tab-return.png`) });
 	await ctx.close();
 }
 
 if (MODE === 'check') {
 	for (const name of (process.env.VIEWPORTS || 'desktop,phone').split(',')) await runViewport(name);
+	console.log(`\n| result | check | detail |\n|---|---|---|\n${results.map((r) => `| ${r.ok ? 'PASS' : 'FAIL'} | ${r.name} | ${r.detail.replace(/\|/g, '/')} |`).join('\n')}\n`);
 	console.log(fail.length ? `FAILED ${fail.length}/${results.length}: ${fail.join('; ')}` : `ALL ${results.length} PASSED`);
 	process.exitCode = fail.length ? 1 : 0;
 }

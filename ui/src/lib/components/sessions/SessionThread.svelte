@@ -435,7 +435,19 @@
 		} finally {
 			// While the anchor is being held (holdAnchor) the sentinel is not observed: it is released with the hold.
 			if (!held) paging = false;
+			pagedAt = performance.now();
 		}
+	}
+	// A stretch that added little leaves the sentinel in view at the top, where scrolling cannot move: the reader
+	// going up again (wheel, a drag down, the keys) is what loads the next one, one per gesture (IMM-3485).
+	let pagedAt = 0;
+	let touchY: number | null = null;
+	function wentUp() {
+		if (!mustLeave || !sentinel || tabs.active !== null || awayFromChat) return;
+		if (!armed || !stick.settled || !s.loaded || paging || s.loadingOlder || s.olderError !== null) return;
+		if (performance.now() - pagedAt < 500) return;
+		const r = sentinel.getBoundingClientRect();
+		if (r.bottom > 0 && r.top < window.innerHeight) void loadOlderKeepingPlace();
 	}
 	let stopHold: (() => void) | null = null;
 	/**
@@ -478,7 +490,6 @@
 		const place = () => (anchor && anchor.isConnected ? anchor.getBoundingClientRect().top + box.scrollTop : null);
 		const heightBefore = box.scrollHeight;
 		const anchorBefore = place();
-		const viewTopBefore = anchor && anchor.isConnected ? anchor.getBoundingClientRect().top : null;
 		const shownBefore = shown.length;
 		// A stretch can hold nothing the thread displays (state changes, usage, turn markers; the reader's filters):
 		// reading on until a row appears, the history ends or a failure stops it keeps the thread from opening empty
@@ -494,7 +505,8 @@
 		const grown = anchorBefore !== null && anchorAfter !== null ? anchorAfter - anchorBefore : box.scrollHeight - heightBefore;
 		if (grown > 0) scrollContainerTo(box, box.scrollTop + grown);
 		if (shown.length <= shownBefore && s.olderError === null && s.hasOlder) stalled = true;
-		return grown > 0 && anchor !== null && viewTopBefore !== null && holdAnchor(anchor, box, viewTopBefore);
+		// Held where it is now, not where it was when asked: the reader's own scrolling while the page loaded stays.
+		return grown > 0 && anchor !== null && anchor.isConnected && holdAnchor(anchor, box, anchor.getBoundingClientRect().top);
 	}
 	/** The last entry whose top is above the bottom of the scroller's view (and that is not wholly above it). */
 	function lowestOnScreen(box: HTMLElement): HTMLElement | null {
@@ -560,7 +572,28 @@
 </script>
 
 <!-- While another tab hides the chat the page's scroll is that tab's: it must not pin or unpin the stream. -->
-<svelte:window onscroll={() => !awayFromChat && showing.scrolled()} onwheel={() => showing.interrupted()} ontouchstart={() => showing.interrupted()} onkeydown={(e) => (e.key === 'ArrowUp' || e.key === 'PageUp' || e.key === 'Home') && showing.interrupted()} />
+<svelte:window
+	onscroll={() => !awayFromChat && showing.scrolled()}
+	onwheel={(e) => {
+		showing.interrupted();
+		if (e.deltaY < 0) wentUp();
+	}}
+	ontouchstart={(e) => {
+		showing.interrupted();
+		touchY = e.touches[0]?.clientY ?? null;
+	}}
+	ontouchmove={(e) => {
+		const y = e.touches[0]?.clientY;
+		if (touchY !== null && y !== undefined && y - touchY > 24) {
+			touchY = null;
+			wentUp();
+		}
+	}}
+	onkeydown={(e) => {
+		if (e.key !== 'ArrowUp' && e.key !== 'PageUp' && e.key !== 'Home') return;
+		showing.interrupted();
+		wentUp();
+	}} />
 
 {#snippet messageActions(x: StreamEntry)}
 	{@const item = x.source === 'message' && x.turn === 'queued' ? ctrl.requestOf(s.id, (x.json as SessionMessage).n) : undefined}
@@ -769,6 +802,17 @@
 		font-size: var(--text-s, 0.8rem);
 		color: var(--ink-dim);
 		padding: 0.5rem 0;
+	}
+
+	/* One height whatever it says (a note, loading, a button): it sits above the reader, so a change of height there
+	   moved what they were reading after their place was kept (IMM-3485). */
+	.older {
+		box-sizing: border-box;
+		min-height: 3rem;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		gap: 0.5rem;
 	}
 
 	/* Wraps the stream and the composer without a box of its own; hidden under Participants (IMM-2557). */
