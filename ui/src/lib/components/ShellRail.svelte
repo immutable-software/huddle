@@ -12,8 +12,8 @@
 
 	/**
 	 * The collapsed left pane (IMM-2938, IMM-3307, IMM-3497): a narrow rail with one column of the header's toolbar buttons
-	 * at the top, New (+) first, then Go to (the compass, IMM-3325), the notifications bell, Settings (the gear, the same
-	 * target as the header's) and the avatar, in the header's order. The handle on the pane's edge, which opens it again,
+	 * at the top: the avatar first (owner decision, 2026-12-18), then New (+), Go to (the compass, IMM-3325), the
+	 * notifications bell and Settings (the gear, the same target as the header's). The handle on the pane's edge, which opens it again,
 	 * is AppShell's.
 	 */
 	let { me, settingsHref }: { me: Me | null; settingsHref: string } = $props();
@@ -21,9 +21,12 @@
 	const path = $derived(page.url.pathname);
 </script>
 
-<!-- IMM-3497: one column under New, in the header's order and the tab order: New, Go to, Notifications, Settings, Avatar. -->
+<!-- IMM-3497: one column, avatar on top; DOM order is the tab order: Avatar, New, Go to, Notifications, Settings. -->
 <nav class="rail" aria-label="Main (collapsed)" data-testid="shell-rail">
 	<div class="group">
+		{#if me}
+			<AvatarPopout {me} placement="below-start" invitations={shell.invitations} />
+		{/if}
 		<NewMenu runnable={runnableProjects.list} side="beside" />
 		{#if me}
 			<button type="button" class="rail-button" aria-label="Go to..." aria-haspopup="dialog" aria-keyshortcuts={isMacPlatform() ? 'Meta+K' : 'Control+K'} title={isMacPlatform() ? 'Go to... (Cmd+K)' : 'Go to... (Ctrl+K)'} data-testid="go-to" onclick={() => openGoTo()}>
@@ -33,7 +36,6 @@
 			<a class="rail-button" href={settingsHref} aria-label="Settings" title="Settings" aria-current={path.startsWith(settingsHref) ? 'page' : undefined}>
 				<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">{@html MENU_ICONS.Settings}</svg>
 			</a>
-			<AvatarPopout {me} placement="below-start" invitations={shell.invitations} />
 		{/if}
 	</div>
 </nav>
