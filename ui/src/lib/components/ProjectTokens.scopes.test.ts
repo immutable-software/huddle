@@ -156,6 +156,33 @@ describe('organization scope (IMM-2843)', () => {
 		expect(second.permissions).toBeUndefined();
 	});
 
+	it('offers the workflow writes on a custom set only (IMM-3495)', async () => {
+		mount();
+		await screen.findByText('No tokens yet.');
+		await fireEvent.click(screen.getByRole('button', { name: 'Create token...' }));
+		const verbs = () =>
+			within(screen.getByRole('group', { name: 'Workflows' }))
+				.getAllByRole('checkbox')
+				.map((c) => c.closest('label')?.textContent?.trim());
+		// A preset is active: the project grid's Workflows: Read only.
+		expect(verbs()).toEqual(['Read']);
+		fireEvent.click(screen.getByRole('button', { name: 'Custom' }));
+		expect(verbs()).toEqual(['Read', 'Create or import', 'Edit', 'Delete']);
+		fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
+		const group = within(screen.getByRole('group', { name: 'Workflows' }));
+		fireEvent.click(group.getByRole('checkbox', { name: 'Read' }));
+		fireEvent.click(group.getByRole('checkbox', { name: 'Edit' }));
+		fireEvent.click(within(screen.getByRole('group', { name: 'Workflow runs' })).getByRole('checkbox', { name: 'Read' }));
+		name('wf-editor');
+		submit();
+		await waitFor(() => expect(createOrganizationToken).toHaveBeenCalled());
+		expect(vi.mocked(createOrganizationToken).mock.calls[0][2]).toEqual({
+			name: 'wf-editor',
+			permissions: ['Workflows: Read', 'Workflows: Patch', 'WorkflowRuns: Read'],
+			expires_at: expect.any(String)
+		});
+	});
+
 	it('shows the secret once with a copy button and says it will not be seen again', async () => {
 		const writeText = vi.fn().mockResolvedValue(undefined);
 		Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });

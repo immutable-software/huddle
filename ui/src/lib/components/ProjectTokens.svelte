@@ -28,6 +28,7 @@
 		PROJECT_TOKEN_ROLES,
 		PROJECT_TOKEN_GRID,
 		tokenPermissionKey,
+		ORGANIZATION_TOKEN_GRID,
 		ORGANIZATION_TOKEN_PROJECTS_GROUP,
 		ORGANIZATION_TOKEN_DEFAULT_DAYS,
 		INSTALL_TOKEN_PERMISSIONS,
@@ -161,11 +162,12 @@
 	const sameSet = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((x) => b.includes(x));
 	// The preset a picker's grid currently equals, if any.
 	const presetOf = (p: PickerState) => (isInstall ? undefined : PROJECT_TOKEN_ROLES.find((r) => sameSet(r.permissions, p.chosen)));
-	// The Projects group is a custom-only offer: an organization token shows it
-	// once the set is custom, never beside an active preset.
+	// The Projects group and the workflow writes (IMM-3495) are custom-only
+	// offers: an organization token shows them once the set is custom, never
+	// beside an active preset.
 	const showProjectsOf = (p: PickerState) => isOrg && (p.custom || !presetOf(p));
 	const groupsOf = (p: PickerState) =>
-		isInstall ? [] : showProjectsOf(p) ? [...PROJECT_TOKEN_GRID, ORGANIZATION_TOKEN_PROJECTS_GROUP] : PROJECT_TOKEN_GRID;
+		isInstall ? [] : showProjectsOf(p) ? [...ORGANIZATION_TOKEN_GRID, ORGANIZATION_TOKEN_PROJECTS_GROUP] : PROJECT_TOKEN_GRID;
 	// The newest day an install token may be given, for the date input.
 	const maxDay = $derived(maxDays === null ? undefined : dayFromNow(maxDays));
 	const expiryProblem = $derived(isInstall ? installExpiryProblem(expires, INSTALL_TOKEN_MAX_DAYS) : null);

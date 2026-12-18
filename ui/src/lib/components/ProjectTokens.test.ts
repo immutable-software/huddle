@@ -223,8 +223,27 @@ describe('ProjectTokens', () => {
 		await screen.findByText('No tokens yet.');
 		await fireEvent.click(screen.getByRole('button', { name: 'Create token...' }));
 		const groups = screen.getAllByRole('group').map((g) => g.querySelector('legend')?.textContent).filter(Boolean);
-		expect(groups).toEqual(['Permissions', 'Sessions', 'Messages', 'Requests', 'Project files']);
+		expect(groups).toEqual(['Permissions', 'Sessions', 'Messages', 'Requests', 'Project files', 'Workflows', 'Workflow runs']);
 		expect(screen.queryByRole('group', { name: /secret|egress|token|binding/i })).toBeNull();
+	});
+
+	it('offers Workflows: Read and WorkflowRuns: Read, and nothing that edits or starts a workflow (IMM-3495)', async () => {
+		render(ProjectTokens, { props: { projectID: PROJECT, slug: SLUG } });
+		await screen.findByText('No tokens yet.');
+		await fireEvent.click(screen.getByRole('button', { name: 'Create token...' }));
+		for (const g of ['Workflows', 'Workflow runs']) {
+			const labels = within(screen.getByRole('group', { name: g }))
+				.getAllByRole('checkbox')
+				.map((c) => c.closest('label')?.textContent?.trim());
+			expect(labels).toEqual(['Read']);
+		}
+		fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
+		fireEvent.click(box('Workflows', 'Read'));
+		fireEvent.click(box('Workflow runs', 'Read'));
+		fireEvent.input(screen.getByLabelText('Token name'), { target: { value: 'runs' } });
+		fireEvent.click(screen.getByRole('button', { name: 'Create token' }));
+		await waitFor(() => expect(createMock).toHaveBeenCalledTimes(1));
+		expect(createMock.mock.calls[0][2]).toStrictEqual({ name: 'runs', permissions: ['Workflows: Read', 'WorkflowRuns: Read'] });
 	});
 
 	it('shows what a custom token holds', async () => {
