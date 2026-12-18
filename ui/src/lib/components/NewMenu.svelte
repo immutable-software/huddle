@@ -1,6 +1,9 @@
 <script lang="ts">
 	import { tick } from 'svelte';
 	import { goto } from '$app/navigation';
+	import { page } from '$app/state';
+	import { runHref } from '$lib/sessions';
+	import { withFilterParams } from '$lib/sessionFilters';
 	import { newSessionHref } from '$lib/sessions';
 	import { newSessionAsk } from '$lib/sessionsStore.svelte';
 	import { MenuButton } from '$lib/menuButton.svelte';
@@ -41,7 +44,11 @@
 	function started(r: WorkflowRunDetail) {
 		const p = running?.project;
 		running = null;
-		if (p) void goto(projectWorkflowsHref(p, { run: r.id }));
+		if (!p) return;
+		// On the dashboard (a session open or not) the run opens in its main pane, as a run row's arrow does; the
+		// session's page is never left for Settings (IMM-3493). Elsewhere (the rail on another page) it opens the project's Workflows page.
+		if (page.url.pathname === '/') void goto(withFilterParams(runHref(p.id, r.id), page.url.searchParams));
+		else void goto(projectWorkflowsHref(p, { run: r.id }));
 	}
 </script>
 
