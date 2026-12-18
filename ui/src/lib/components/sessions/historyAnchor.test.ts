@@ -180,7 +180,9 @@ describe('earlier history keeps the reader on their message (IMM-3431)', () => {
 		expect(live().length).toBe(0);
 		await vi.advanceTimersByTimeAsync(1000);
 		expect(calls()).toBe(start);
-		// The reader scrolls to the top again.
+		// The page pushed the sentinel out of view, as a real observer reports when it starts (IMM-3485: it must leave
+		// before it loads again); then the reader scrolls to the top again.
+		live().at(-1)!.cb([{ isIntersecting: false }]);
 		scrollTop = 0;
 		beforeMock.mockResolvedValueOnce({ events: evs(11, 20), next_after_seq: 20, has_older: true } as never);
 		live().at(-1)!.cb([{ isIntersecting: true }]);

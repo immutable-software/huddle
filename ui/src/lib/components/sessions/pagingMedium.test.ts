@@ -247,7 +247,9 @@ describe('a filter that hides what loads does not pull the whole history (IMM-25
 		ctrl.destroy();
 	});
 
-	it('keeps chaining while each stretch shows something', async () => {
+	// IMM-3485: chaining page after page while the sentinel stays in view was the runaway on long real sessions. One
+	// page per arrival at the top: still in view after it, the next is the reader's (going up again, or the button).
+	it('loads one stretch while the sentinel stays in view, then leaves the next to the reader', async () => {
 		autoFire = true;
 		const ctrl = await open(conv, 40, evs(31, 40), true);
 		for (let from = 21; from >= 1; from -= 10) {
@@ -255,8 +257,10 @@ describe('a filter that hides what loads does not pull the whole history (IMM-25
 		}
 		await renderThread(ctrl);
 		await vi.advanceTimersByTimeAsync(50);
-		expect(beforeMock).toHaveBeenCalledTimes(4);
-		expect(screen.queryByRole('button', { name: 'Load earlier history' })).toBeNull();
+		expect(beforeMock).toHaveBeenCalledTimes(2);
+		await fireEvent.click(screen.getByRole('button', { name: 'Load earlier history' }));
+		await vi.advanceTimersByTimeAsync(50);
+		expect(beforeMock).toHaveBeenCalledTimes(3);
 		ctrl.destroy();
 	});
 });
@@ -291,7 +295,7 @@ describe('Tool uses off hides tool calls and does not stall the history paging w
 		ctrl.destroy();
 	});
 
-	it('keeps loading while each stretch still shows a reply beside its hidden calls', async () => {
+	it('a stretch that still shows a reply beside its hidden calls is not stalled: one page per arrival (IMM-3485)', async () => {
 		autoFire = true;
 		const ctrl = await open(conv, 40, evs(31, 40), true);
 		ctrl.display = noTools;
@@ -300,8 +304,9 @@ describe('Tool uses off hides tool calls and does not stall the history paging w
 		}
 		await renderThread(ctrl);
 		await vi.advanceTimersByTimeAsync(50);
-		expect(beforeMock).toHaveBeenCalledTimes(4);
-		expect(screen.queryByRole('button', { name: 'Load earlier history' })).toBeNull();
+		// One page, and its reply shows (the hidden calls did not stall it into reading on).
+		expect(beforeMock).toHaveBeenCalledTimes(2);
+		expect(screen.getByText('reply 21')).toBeTruthy();
 		ctrl.destroy();
 	});
 
