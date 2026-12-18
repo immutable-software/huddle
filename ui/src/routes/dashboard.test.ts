@@ -1028,8 +1028,12 @@ describe('the dashboard header at each width (IMM-2551)', () => {
 	it('is opaque and still 44px: the stream scrolls under it, and an edge shadow rather than a border marks it (IMM-2668)', () => {
 		const page = readFileSync('src/routes/+page.svelte', 'utf8');
 		const rule = /\.topbar \{([^}]*)\}/.exec(page)?.[1] ?? '';
-		expect(rule).toContain('background: var(--page);');
-		expect(rule).toContain('box-shadow: 0 1px 0 var(--divider);');
+		// Through the palette's glass tokens (IMM-3486); their app.css defaults are the opaque page and the divider.
+		expect(rule).toContain('background: var(--glass);');
+		expect(rule).toContain('box-shadow: 0 1px 0 var(--glass-edge);');
+		const app = readFileSync('src/app.css', 'utf8');
+		expect(app).toMatch(/--glass: var\(--page\);/);
+		expect(app).toMatch(/--glass-edge: var\(--divider\);/);
 		expect(rule).not.toMatch(/border/);
 	});
 

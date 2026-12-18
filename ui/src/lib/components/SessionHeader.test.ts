@@ -131,7 +131,8 @@ describe('the left pane is pinned beside the scrolling page (IMM-2550, IMM-2938)
 		expect(bar).not.toMatch(/position:\s*relative/);
 		expect(bar).toMatch(/top:\s*0;/);
 		expect(bar).toMatch(/z-index:\s*9;/);
-		expect(bar).toMatch(/background:\s*var\(--page\)/);
+		// Through the palette's glass token (IMM-3486), whose app.css default is the opaque page.
+		expect(bar).toMatch(/background:\s*var\(--glass\)/);
 		expect(shell).toMatch(/--menu-bar:\s*calc\(var\(--touch\)\s*\+\s*0\.5rem\s*\+\s*1px\)/);
 	});
 
