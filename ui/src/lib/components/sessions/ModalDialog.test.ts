@@ -29,16 +29,18 @@ describe('ModalDialog inert page', () => {
 		expect(document.querySelectorAll('[inert]')).toHaveLength(0);
 		await view.rerender({ open: true, display: null });
 		await flush();
-		expect(before.hasAttribute('inert')).toBe(true);
-		// Arrives beside the dialog's own container, and beside the page, while it is open.
+		// The dialog sits under body (IMM-3491), so the page, with all it holds, is what goes inert.
+		expect(page.hasAttribute('inert')).toBe(true);
+		expect(before.closest('[inert]')).toBe(page);
+		// Arrives inside the page, and beside it, while it is open.
 		const lateNear = document.createElement('p');
 		page.append(lateNear);
 		const lateFar = document.createElement('div');
 		document.body.append(lateFar);
 		await flush();
-		expect(lateNear.hasAttribute('inert')).toBe(true);
+		expect(lateNear.closest('[inert]')).toBe(page);
 		expect(lateFar.hasAttribute('inert')).toBe(true);
-		expect(host.closest('[inert]')).toBeNull();
+		expect(document.querySelector('[data-testid="filter-backdrop"]')!.closest('[inert]')).toBeNull();
 		await view.rerender({ open: false, display: null });
 		await flush();
 		expect(document.querySelectorAll('[inert]')).toHaveLength(0);

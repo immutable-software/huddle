@@ -262,3 +262,49 @@ describe('palette contrast (WCAG AA, both modes)', () => {
 		expect(ratio('#111111', '#6a79ee')).toBeGreaterThan(4.5);
 	});
 });
+
+// IMM-3491: every modal, popover and menu paints one of these tokens, and none may let the stream show through. Read raw
+// from the CSS (parse() above keeps only plain hex, so a translucent value would silently drop out of it).
+describe('opaque dialog surfaces (IMM-3491)', () => {
+	const SURFACES = ['--page', '--surface', '--surface-raised'];
+	const raw = css
+		.split('\n/* ')
+		.slice(1)
+		.map((b) => ({ name: b.split(' */')[0], b }));
+
+	// 21 blocks in palettes.css plus the baseline, which is app.css's own :root (checked below), make the 22.
+	const OPAQUE = /^(#[0-9a-f]{6}|light-dark\(#[0-9a-f]{6}, #[0-9a-f]{6}\))$/i;
+	it('covers 21 palette blocks and the baseline', () => {
+		expect(raw.length).toBe(21);
+	});
+
+	it('baseline (app.css): page, surface and raised surface are opaque', () => {
+		const app = readFileSync('src/app.css', 'utf8');
+		for (const t of SURFACES) expect(new RegExp(`\\n\\t${t}:\\s*([^;]+);`).exec(app)![1].trim(), t).toMatch(OPAQUE);
+	});
+
+	for (const { name, b } of raw) {
+		it(`${name}: page, surface and raised surface are opaque hex in light and dark`, () => {
+			for (const t of SURFACES) {
+				const m = new RegExp(`${t}:\\s*([^;]+);`).exec(b);
+				expect(m, `${name} ${t}`).not.toBeNull();
+				expect(m![1].trim(), `${name} ${t}`).toMatch(OPAQUE);
+			}
+		});
+	}
+
+	it('can fail: a translucent value is rejected by the same pattern', () => {
+		expect('light-dark(rgba(251,247,247,.93), #171215)').not.toMatch(OPAQUE);
+	});
+
+	it('the dialogs paint opaque tokens, never --glass', () => {
+		for (const f of ['sessions/ModalDialog', 'ConfirmDialog', 'FileDialog', 'CommandPalette', 'NotificationsPanel', 'RowMenu', 'sessions/ChangeMenu']) {
+			const src = readFileSync(`src/lib/components/${f}.svelte`, 'utf8');
+			expect(src, f).not.toMatch(/background:\s*var\(--glass/);
+		}
+	});
+
+	it('ModalDialog is moved to body, out from under the glass bars that would trap and clip it', () => {
+		expect(readFileSync('src/lib/components/sessions/ModalDialog.svelte', 'utf8')).toMatch(/use:portal/);
+	});
+});
