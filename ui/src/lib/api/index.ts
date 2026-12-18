@@ -3504,6 +3504,53 @@ export async function rotateOrganizationToken(client: ApiClient = createApiClien
 	return data;
 }
 
+// ---- Editing a token's permissions (IMM-3494) ----
+//
+// PATCH .../tokens/{tokenID} changes the token's role or Custom set (one of
+// the two) and answers 200 with the token; its secret, name and expiry are
+// unchanged. A set holding anything the editor lacks is a 422 whose errors
+// name each missing permission (`tokenEditMissing`); a revoked or rotated
+// token is 409, and one the scope does not have 404.
+
+export type EditProjectTokenInput = components['schemas']['EditProjectTokenInputBody'];
+export type EditOrganizationTokenInput = components['schemas']['EditOrganizationTokenInputBody'];
+export type EditInstallTokenInput = components['schemas']['EditInstallTokenInputBody'];
+
+/** Change a project token's role or permission set. */
+export async function editProjectToken(client: ApiClient = createApiClient(), projectID: string, tokenID: string, input: EditProjectTokenInput): Promise<ProjectToken> {
+	const { data, error, response } = await client.PATCH(PROJECT_TOKEN_PATH, { params: { path: { projectID, tokenID } }, body: input });
+	if (!response.ok || !data) throw new ApiError(response.status, `PATCH ${projectTokensPath(projectID)}/${tokenID}`, asProblem(error));
+	return data.token;
+}
+
+/** Change an organization token's role or permission set. */
+export async function editOrganizationToken(client: ApiClient = createApiClient(), orgID: string, tokenID: string, input: EditOrganizationTokenInput): Promise<OrganizationToken> {
+	const { data, error, response } = await client.PATCH(ORGANIZATION_TOKEN_PATH, { params: { path: { orgID, tokenID } }, body: input });
+	if (!response.ok || !data) throw new ApiError(response.status, `PATCH /api/v1/orgs/${orgID}/tokens/${tokenID}`, asProblem(error));
+	return data.token;
+}
+
+/** Change an install token's permission set. */
+export async function editInstallToken(client: ApiClient = createApiClient(), tokenID: string, input: EditInstallTokenInput): Promise<InstallToken> {
+	const { data, error, response } = await client.PATCH(INSTALL_TOKEN_PATH, { params: { path: { tokenID } }, body: input });
+	if (!response.ok || !data) throw new ApiError(response.status, `PATCH /api/v1/admin/tokens/${tokenID}`, asProblem(error));
+	return data.token;
+}
+
+/**
+ * The permissions an edit's 422 says the editor does not hold (each error at
+ * body.permissions carries one as its value), in the server's order. Empty
+ * for any other refusal.
+ */
+export function tokenEditMissing(problem: unknown): string[] {
+	if (!problem || typeof problem !== 'object') return [];
+	const errors = (problem as Problem).errors;
+	if (!Array.isArray(errors)) return [];
+	return errors
+		.filter((e) => e?.location === 'body.permissions' && typeof e.value === 'string')
+		.map((e) => e.value as string);
+}
+
 // ---- Personal API tokens (IMM-2871) ----
 //
 // A personal token acts as the signed-in user, narrowed by the scopes chosen

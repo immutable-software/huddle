@@ -940,6 +940,17 @@ func registerProjectTokens(router *server.Router, a *server.ProjectTokenAPI) err
 	}, a.Revoke); err != nil {
 		return err
 	}
+	if err := server.Register(router, server.Operation{
+		OperationID: "edit-project-token",
+		Method:      http.MethodPatch,
+		Path:        server.ProjectTokenPath,
+		Summary:     "Edit a project token's permissions",
+		Description: editDescription("project") + " Needs Projects: Patch in the project; every token (project, organization and install) is refused.",
+		Tags:        []string{"project-tokens"},
+		Permission:  projectTokensManage,
+	}, a.Edit); err != nil {
+		return err
+	}
 	return server.Register(router, server.Operation{
 		OperationID:   "rotate-project-token",
 		Method:        http.MethodPost,
@@ -950,6 +961,11 @@ func registerProjectTokens(router *server.Router, a *server.ProjectTokenAPI) err
 		Permission:    projectTokensManage,
 		DefaultStatus: http.StatusCreated,
 	}, a.Rotate)
+}
+
+// editDescription is the shared text of the three edit routes (IMM-3494).
+func editDescription(scope string) string {
+	return "Changes what the token holds: its role, or its Custom permission set (send one, not both), and nothing else; its secret, name and expiry are unchanged and the client keeps its credential. The change applies from the token's next request. A Custom set is checked against the " + scope + " allow-list and then against what you hold in the token's scope now, the same ceiling as a mint: a set holding anything you lack is 422 naming every permission you lack. A revoked token, or one already rotated (edit its replacement), is 409. A token that does not belong here is 404. Writes an audit row (action edit) naming the token and its role and set before and after."
 }
 
 // rotateDescription is the shared text of the three rotate routes (IMM-2842).
@@ -1000,6 +1016,17 @@ func registerOrganizationTokens(router *server.Router, a *server.OrganizationTok
 		Tags:        []string{"organization-tokens"},
 		Permission:  organizationTokensManage,
 	}, a.Revoke); err != nil {
+		return err
+	}
+	if err := server.Register(router, server.Operation{
+		OperationID: "edit-organization-token",
+		Method:      http.MethodPatch,
+		Path:        server.OrganizationTokenPath,
+		Summary:     "Edit an organization token's permissions",
+		Description: editDescription("organization") + " Needs Organizations: Patch in the organization; every token (project, organization and install) is refused.",
+		Tags:        []string{"organization-tokens"},
+		Permission:  organizationTokensManage,
+	}, a.Edit); err != nil {
 		return err
 	}
 	return server.Register(router, server.Operation{
@@ -1090,6 +1117,12 @@ func registerInstallTokens(router *server.Router, a *server.InstallTokenAPI) err
 			Description: "Sets revoked_at and answers 204; the token is refused from then on. Idempotent: a revoked token answers 204 again and keeps its first revoked_at. A token that is not an install token is 404. Needs InstallTokens: Delete globally (the Admin); any token is refused.",
 			Permission:  installTokensDelete,
 		}, func(r *server.Router, op server.Operation) error { return server.Register(r, op, a.Revoke) }},
+		{server.Operation{
+			OperationID: "edit-install-token", Method: http.MethodPatch, Path: server.AdminTokenPath,
+			Summary:     "Edit an install token's permissions",
+			Description: editDescription("install") + " An install token holds a set of the six operator reads, never a role. Needs InstallTokens: Create globally (the Admin), the right to mint one; any token is refused.",
+			Permission:  installTokensCreate,
+		}, func(r *server.Router, op server.Operation) error { return server.Register(r, op, a.Edit) }},
 		{server.Operation{
 			OperationID: "rotate-install-token", Method: http.MethodPost, Path: server.AdminTokenRotatePath,
 			Summary:     "Rotate an install token",

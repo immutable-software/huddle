@@ -541,6 +541,7 @@ func TestOrganizationRoutesAreTheInstallGuardedSet(t *testing.T) {
 		"PATCH /api/v1/orgs/{orgID}/mcp-servers/{serverID}",
 		"PATCH /api/v1/orgs/{orgID}/mcp-servers/{serverID}/oauth-client",
 		"PATCH /api/v1/orgs/{orgID}/providers/{providerID}",
+		"PATCH /api/v1/orgs/{orgID}/tokens/{tokenID}",
 		"PATCH /api/v1/orgs/{orgID}/workflows/{workflowID}",
 		"PATCH /api/v1/orgs/{orgID}/workflows/{workflowID}/groups/{groupID}",
 		"PATCH /api/v1/orgs/{orgID}/workflows/{workflowID}/steps/{stepID}",

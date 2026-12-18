@@ -19,6 +19,10 @@
 		rotateProjectToken,
 		rotateOrganizationToken,
 		rotateInstallToken,
+		editProjectToken,
+		editOrganizationToken,
+		editInstallToken,
+		tokenEditMissing,
 		problemText,
 		ApiError,
 		PROJECT_TOKEN_ROLES,
@@ -55,7 +59,12 @@
 	 * - install: no presets, a custom set of the six operator reads only;
 	 *   expiry required, at most 365 days, 90 by default.
 	 *
-	 * `rowActions` is the seam for a per-token action beside Revoke (the Rotate
+	 * Edit (IMM-3494) opens the same permission picker as a create, filled with
+ * what the token holds now, and saves the role or set with PATCH. The secret,
+ * name and expiry are unchanged. A 422 naming permissions the editor lacks is
+ * shown with those permissions listed.
+ *
+ * `rowActions` is the seam for a per-token action beside Revoke (the Rotate
 	 * button of IMM-2842, TokenRotateAction): a snippet given the token and the
 	 * row API, rendered for live tokens. Nothing is rendered when it is not
 	 * given. The row API's `rotate` opens the confirm that lives here, and its
@@ -120,16 +129,18 @@
 	let formOpen = $state(false);
 
 	let name = $state('');
-	// The permissions the grid has ticked (IMM-2468). The presets fill it; a
-	// set that equals a preset is sent as that role, any other as itself.
-	let chosen = $state<string[]>(isInstall ? [] : [...PROJECT_TOKEN_ROLES[0].permissions]);
+	/**
+	 * One permission picker's state (IMM-2468): what the grid has ticked, and,
+	 * for an organization token, whether the user chose Custom. The presets
+	 * fill it; a set that equals a preset is sent as that role, any other as
+	 * itself. The create form and the edit form each have one.
+	 */
+	type PickerState = { chosen: string[]; custom: boolean };
+	let createPick: PickerState = $state({ chosen: isInstall ? [] : [...PROJECT_TOKEN_ROLES[0].permissions], custom: false });
 	// A date (YYYY-MM-DD). Empty is a token that never expires, which only a
 	// project or organization token may be; the default is 90 days out for the
 	// two scopes that have one.
 	let expires = $state(defaultDays === null ? '' : dayFromNow(defaultDays));
-	// Organization tokens: the Projects group is offered only on a custom set
-	// (the Custom button, or any set that is not a preset).
-	let customMode = $state(false);
 
 	// The token just created and its secret, shown once.
 	let revealed: { name: string; secret: string; replaces?: string } | null = $state(null);
@@ -142,27 +153,36 @@
 	});
 	let toRevoke: AnyToken | null = $state(null);
 	let toRotate: AnyToken | null = $state(null);
+	// The token being edited, its picker and the server's refusal of the edit.
+	let toEdit: AnyToken | null = $state(null);
+	let editPick: PickerState = $state({ chosen: [], custom: false });
+	let editError: string | null = $state(null);
 
 	const sameSet = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((x) => b.includes(x));
-	// The preset the grid currently equals, if any.
-	const activePreset = $derived(isInstall ? undefined : PROJECT_TOKEN_ROLES.find((r) => sameSet(r.permissions, chosen)));
+	// The preset a picker's grid currently equals, if any.
+	const presetOf = (p: PickerState) => (isInstall ? undefined : PROJECT_TOKEN_ROLES.find((r) => sameSet(r.permissions, p.chosen)));
 	// The Projects group is a custom-only offer: an organization token shows it
 	// once the set is custom, never beside an active preset.
-	const showProjects = $derived(isOrg && (customMode || !activePreset));
-	const groups = $derived(
-		isInstall ? [] : showProjects ? [...PROJECT_TOKEN_GRID, ORGANIZATION_TOKEN_PROJECTS_GROUP] : PROJECT_TOKEN_GRID
-	);
+	const showProjectsOf = (p: PickerState) => isOrg && (p.custom || !presetOf(p));
+	const groupsOf = (p: PickerState) =>
+		isInstall ? [] : showProjectsOf(p) ? [...PROJECT_TOKEN_GRID, ORGANIZATION_TOKEN_PROJECTS_GROUP] : PROJECT_TOKEN_GRID;
 	// The newest day an install token may be given, for the date input.
 	const maxDay = $derived(maxDays === null ? undefined : dayFromNow(maxDays));
 	const expiryProblem = $derived(isInstall ? installExpiryProblem(expires, INSTALL_TOKEN_MAX_DAYS) : null);
 
-	function fill(permissions: readonly string[]) {
-		customMode = false;
-		chosen = [...permissions];
+	function fill(p: PickerState, permissions: readonly string[]) {
+		p.custom = false;
+		p.chosen = [...permissions];
 	}
 
-	function toggle(key: string, on: boolean) {
-		chosen = on ? [...chosen.filter((k) => k !== key), key] : chosen.filter((k) => k !== key);
+	function toggle(p: PickerState, key: string, on: boolean) {
+		p.chosen = on ? [...p.chosen.filter((k) => k !== key), key] : p.chosen.filter((k) => k !== key);
+	}
+
+	/** What a picker sends: the preset's role when the grid equals one, else the set itself. */
+	function grantOf(p: PickerState): { role: NonNullable<CreateProjectTokenInput['role']> } | { permissions: ProjectTokenPermission[] } {
+		const preset = presetOf(p);
+		return preset ? { role: preset.role } : { permissions: [...p.chosen] as ProjectTokenPermission[] };
 	}
 
 	function describe(e: unknown): string {
@@ -212,21 +232,19 @@
 			if (isInstall) {
 				const input: CreateInstallTokenInput = {
 					name: name.trim(),
-					permissions: chosen as NonNullable<CreateInstallTokenInput['permissions']>,
+					permissions: createPick.chosen as NonNullable<CreateInstallTokenInput['permissions']>,
 					expires_at: expiryISO(expires)
 				};
 				out = await createInstallToken(undefined, input);
 			} else {
-				const input: CreateProjectTokenInput & CreateOrganizationTokenInput = { name: name.trim() };
-				if (activePreset) input.role = activePreset.role;
-				else input.permissions = [...chosen] as ProjectTokenPermission[];
+				const input: CreateProjectTokenInput & CreateOrganizationTokenInput = { name: name.trim(), ...grantOf(createPick) };
 				if (expires !== '') input.expires_at = expiryISO(expires);
 				out = isOrg ? await createOrganizationToken(undefined, organizationID, input) : await createProjectToken(undefined, projectID, input);
 			}
 			revealed = { name: out.token.name, secret: out.secret };
 			copied = false;
 			name = '';
-			fill(isInstall ? [] : PROJECT_TOKEN_ROLES[0].permissions);
+			fill(createPick, isInstall ? [] : PROJECT_TOKEN_ROLES[0].permissions);
 			expires = defaultDays === null ? '' : dayFromNow(defaultDays);
 			formOpen = false;
 			await load();
@@ -308,6 +326,59 @@
 		return describe(e);
 	}
 
+	// Edit (IMM-3494): the picker starts from what the token holds now: its
+	// role's preset, or its Custom set (an organization's in Custom mode, so
+	// the Projects group shows).
+	function openEdit(t: AnyToken) {
+		formOpen = false;
+		toEdit = t;
+		editError = null;
+		const preset = PROJECT_TOKEN_ROLES.find((r) => r.role === t.role);
+		editPick.chosen = preset ? [...preset.permissions] : [...t.permissions];
+		editPick.custom = isOrg && !preset;
+	}
+
+	async function saveEdit(e: SubmitEvent) {
+		e.preventDefault();
+		const target = toEdit;
+		if (!target) return;
+		busy = true;
+		editError = null;
+		try {
+			if (isInstall) {
+				await editInstallToken(undefined, target.id, {
+					permissions: editPick.chosen as NonNullable<CreateInstallTokenInput['permissions']>
+				});
+			} else if (isOrg) {
+				await editOrganizationToken(undefined, organizationID, target.id, grantOf(editPick));
+			} else {
+				await editProjectToken(undefined, projectID, target.id, grantOf(editPick));
+			}
+			toEdit = null;
+			await load();
+		} catch (err) {
+			editError = describeEdit(err);
+			// A 409 means the token was revoked or rotated elsewhere: show the
+			// list as it is now.
+			if (err instanceof ApiError && err.status === 409) await load();
+		} finally {
+			busy = false;
+		}
+	}
+
+	function describeEdit(e: unknown): string {
+		if (e instanceof ApiError) {
+			const missing = tokenEditMissing(e.problem);
+			if (e.status === 422 && missing.length > 0) {
+				const them = missing.length === 1 ? 'it' : 'them';
+				return `You do not hold ${missing.join(', ')} in ${reach}, so you cannot give ${them} to a token. Untick ${them} and save again.`;
+			}
+			if (e.status === 409) return 'That token was revoked or rotated, so it cannot be edited. The list has been reloaded; edit its replacement instead.';
+			if (e.status === 404) return 'That token no longer exists here. Reload the page.';
+		}
+		return describe(e);
+	}
+
 	function when(s: string | null): string {
 		return s === null ? '' : new Date(s).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
 	}
@@ -322,6 +393,88 @@
 				: 'Leave empty for a token that never expires. It stops working at the end of that day.'
 	);
 </script>
+
+{#snippet picker(pick: PickerState)}
+<fieldset class="field">
+	<legend>Permissions</legend>
+	<p class="field-note">
+		{#if isInstall}
+			Tick the operator reads this token may make. You can give a token only what you hold. Nothing else can be given
+			to an install token.
+		{:else}
+			Start from a preset, then tick or untick. You can give a token only what you hold in {isOrg ? 'this organization' : 'this project'}. Secrets,
+			egress, tokens and role bindings can never be given to a token.
+			{#if isOrg}Only a custom token can create projects.{/if}
+		{/if}
+	</p>
+	{#if !isInstall}
+	<div class="presets" role="group" aria-label="Presets">
+		{#each PROJECT_TOKEN_ROLES as r (r.role)}
+			<button
+				type="button"
+				class="button preset"
+				class:primary={presetOf(pick)?.role === r.role}
+				aria-pressed={presetOf(pick)?.role === r.role}
+				title={r.help}
+				onclick={() => fill(pick, r.permissions)}
+			>
+				{r.role}{r.role === PROJECT_TOKEN_ROLES[0].role ? ' (default)' : ''}
+			</button>
+		{/each}
+		{#if isOrg}
+			<button
+				type="button"
+				class="button preset"
+				class:primary={showProjectsOf(pick)}
+				aria-pressed={showProjectsOf(pick)}
+				onclick={() => (pick.custom = true)}
+			>
+				Custom
+			</button>
+		{/if}
+		<button type="button" class="button preset" onclick={() => { fill(pick, []); pick.custom = isOrg; }}>Clear</button>
+	</div>
+	{/if}
+	<p class="field-note preset-help" data-testid="preset-help">
+		{presetOf(pick) ? `${presetOf(pick)?.role}: ${presetOf(pick)?.help}` : pick.chosen.length === 0 ? 'Nothing ticked: tick at least one permission.' : 'A custom set: the token holds exactly what is ticked.'}
+	</p>
+	{#if isInstall}
+		<fieldset class="group">
+			<legend>Operator reads</legend>
+			<div class="verbs">
+				{#each INSTALL_TOKEN_PERMISSIONS as p (p.key)}
+					<label class="check">
+						<input
+							type="checkbox"
+							checked={pick.chosen.includes(p.key)}
+							onchange={(e) => toggle(pick, p.key, (e.currentTarget as HTMLInputElement).checked)}
+						/>
+						<span>{p.label}</span>
+					</label>
+				{/each}
+			</div>
+		</fieldset>
+	{/if}
+	{#each groupsOf(pick) as g (g.resource)}
+		<fieldset class="group">
+			<legend>{g.label}</legend>
+			<div class="verbs">
+				{#each g.verbs as v (v.verb)}
+					{@const key = tokenPermissionKey(g.resource, v.verb)}
+					<label class="check">
+						<input
+							type="checkbox"
+							checked={pick.chosen.includes(key)}
+							onchange={(e) => toggle(pick, key, (e.currentTarget as HTMLInputElement).checked)}
+						/>
+						<span>{v.label}</span>
+					</label>
+				{/each}
+			</div>
+		</fieldset>
+	{/each}
+</fieldset>
+{/snippet}
 
 <section class="tokens" aria-labelledby={heading ? 'tokens-heading' : undefined} aria-label={heading ? undefined : 'Tokens'}>
 	{#if heading}<h2 id="tokens-heading">Tokens</h2>{/if}
@@ -379,7 +532,7 @@
 		</div>
 	{/if}
 
-	<DisclosureForm id="tokens-create" label="Create token..." open={formOpen} onopen={() => (formOpen = true)} onclose={() => (formOpen = false)} disabled={busy}>
+	<DisclosureForm id="tokens-create" label="Create token..." open={formOpen} onopen={() => { formOpen = true; toEdit = null; }} onclose={() => (formOpen = false)} disabled={busy}>
 		{#snippet children(close)}
 	<SettingsForm
 		label="Create a token"
@@ -388,7 +541,7 @@
 		submitLabel="Create token"
 		busyLabel="Working…"
 		submitGlyph="add"
-		submitDisabled={name.trim() === '' || chosen.length === 0 || expiryProblem !== null}
+		submitDisabled={name.trim() === '' || createPick.chosen.length === 0 || expiryProblem !== null}
 		oncancel={close}
 	>
 		<SettingsField
@@ -410,85 +563,7 @@
 				/>
 			{/snippet}
 		</SettingsField>
-		<fieldset class="field">
-			<legend>Permissions</legend>
-			<p class="field-note">
-				{#if isInstall}
-					Tick the operator reads this token may make. You can give a token only what you hold. Nothing else can be given
-					to an install token.
-				{:else}
-					Start from a preset, then tick or untick. You can give a token only what you hold in {isOrg ? 'this organization' : 'this project'}. Secrets,
-					egress, tokens and role bindings can never be given to a token.
-					{#if isOrg}Only a custom token can create projects.{/if}
-				{/if}
-			</p>
-			{#if !isInstall}
-			<div class="presets" role="group" aria-label="Presets">
-				{#each PROJECT_TOKEN_ROLES as r (r.role)}
-					<button
-						type="button"
-						class="button preset"
-						class:primary={activePreset?.role === r.role}
-						aria-pressed={activePreset?.role === r.role}
-						title={r.help}
-						onclick={() => fill(r.permissions)}
-					>
-						{r.role}{r.role === PROJECT_TOKEN_ROLES[0].role ? ' (default)' : ''}
-					</button>
-				{/each}
-				{#if isOrg}
-					<button
-						type="button"
-						class="button preset"
-						class:primary={showProjects}
-						aria-pressed={showProjects}
-						onclick={() => (customMode = true)}
-					>
-						Custom
-					</button>
-				{/if}
-				<button type="button" class="button preset" onclick={() => { fill([]); customMode = isOrg; }}>Clear</button>
-			</div>
-			{/if}
-			<p class="field-note preset-help" data-testid="preset-help">
-				{activePreset ? `${activePreset.role}: ${activePreset.help}` : chosen.length === 0 ? 'Nothing ticked: tick at least one permission.' : 'A custom set: the token holds exactly what is ticked.'}
-			</p>
-			{#if isInstall}
-				<fieldset class="group">
-					<legend>Operator reads</legend>
-					<div class="verbs">
-						{#each INSTALL_TOKEN_PERMISSIONS as p (p.key)}
-							<label class="check">
-								<input
-									type="checkbox"
-									checked={chosen.includes(p.key)}
-									onchange={(e) => toggle(p.key, (e.currentTarget as HTMLInputElement).checked)}
-								/>
-								<span>{p.label}</span>
-							</label>
-						{/each}
-					</div>
-				</fieldset>
-			{/if}
-			{#each groups as g (g.resource)}
-				<fieldset class="group">
-					<legend>{g.label}</legend>
-					<div class="verbs">
-						{#each g.verbs as v (v.verb)}
-							{@const key = tokenPermissionKey(g.resource, v.verb)}
-							<label class="check">
-								<input
-									type="checkbox"
-									checked={chosen.includes(key)}
-									onchange={(e) => toggle(key, (e.currentTarget as HTMLInputElement).checked)}
-								/>
-								<span>{v.label}</span>
-							</label>
-						{/each}
-					</div>
-				</fieldset>
-			{/each}
-		</fieldset>
+		{@render picker(createPick)}
 		<SettingsField id="token-expires" label={isInstall ? 'Expires on' : 'Expires on (optional)'} help={expiresHelp} error={isInstall ? expiryProblem : null} errorTestId="expiry-problem">
 			{#snippet children(described)}
 				<input id="token-expires" type="date" bind:value={expires} required={isInstall} max={maxDay} aria-describedby={described} />
@@ -497,6 +572,30 @@
 	</SettingsForm>
 		{/snippet}
 	</DisclosureForm>
+
+	{#if toEdit}
+		<div class="edit" role="region" aria-label="Edit token permissions">
+			<SettingsForm
+				label="Edit the permissions of “{toEdit.name}”"
+				onsubmit={saveEdit}
+				{busy}
+				submitLabel="Save"
+				submitAriaLabel="Save the permissions of {toEdit.name}"
+				busyLabel="Saving…"
+				submitGlyph="save"
+				submitDisabled={editPick.chosen.length === 0}
+				oncancel={() => { toEdit = null; editError = null; }}
+				error={editError}
+			>
+				<p class="edit-head">Edit “{toEdit.name}”</p>
+				<p class="field-note">
+					What the token holds changes from its next request. Its secret, name and expiry stay the same, so nothing that
+					uses it needs a new secret.
+				</p>
+				{@render picker(editPick)}
+			</SettingsForm>
+		</div>
+	{/if}
 
 	{#if loading}
 		<p role="status">Loading tokens…</p>
@@ -520,6 +619,9 @@
 			{/snippet}
 			{#snippet actions(t)}
 				{#if t.status !== 'revoked'}
+					{#if t.rotated_at === null}
+						<SettingsAction glyph="edit" label="Edit" ariaLabel="Edit the permissions of {t.name}" disabled={busy} onclick={() => openEdit(t)} />
+					{/if}
 					{@render rowActions?.(t, { rotate: (x) => (toRotate = x), busy })}
 					<SettingsAction variant="danger" glyph="remove" label="Revoke" disabled={busy} onclick={() => (toRevoke = t)} />
 				{/if}
@@ -652,6 +754,16 @@
 		width: 1.25rem;
 		height: 1.25rem;
 		flex: none;
+	}
+
+	.edit {
+		display: grid;
+		gap: var(--space-s);
+	}
+
+	.edit-head {
+		margin: 0;
+		font-weight: var(--font-semibold);
 	}
 
 	.token-perms {

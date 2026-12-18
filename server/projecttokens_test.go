@@ -87,6 +87,10 @@ func newTokenRig(t *testing.T) *tokenRig {
 		Register(r, Operation{OperationID: "create-project-token", Method: http.MethodPost, Path: ProjectTokensPath,
 			Permission: tokensPerm, DefaultStatus: http.StatusCreated}, api.Create),
 		Register(r, op(http.MethodDelete, ProjectTokenPath, tokensPerm), api.Revoke),
+		Register(r, op(http.MethodPatch, ProjectTokenPath, tokensPerm), api.Edit),
+		// A route a token reaches only with ProjectFiles: Read, to see an
+		// edit decide the token's next request (IMM-3494).
+		Register(r, op(http.MethodGet, tokenEditProbePath, InProject(Permission{Resource: ProjectFiles, Verb: Read})), okHandler),
 	} {
 		if err != nil {
 			t.Fatal(err)
