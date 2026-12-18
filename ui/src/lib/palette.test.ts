@@ -21,13 +21,13 @@ function freshDoc(): Document {
 const bars = (doc: Document) => Array.from(doc.querySelectorAll('meta[name="theme-color"]')).map((m) => m.getAttribute('content'));
 
 describe('the palette list', () => {
-	it('has the 22 of the gallery, Baseline first and Zinc the default', () => {
+	it('has the 22 of the gallery, Baseline first and Blush the default', () => {
 		expect(PALETTES).toHaveLength(22);
 		expect(new Set(IDS).size).toBe(22);
 		expect(IDS[0]).toBe('baseline');
-		expect(DEFAULT_PALETTE).toBe('zinc');
+		expect(DEFAULT_PALETTE).toBe('blush');
 		expect(IDS).toContain(DEFAULT_PALETTE);
-		expect(paletteInfo('zinc').name).toBe('Zinc');
+		expect(paletteInfo('blush').name).toBe('Blush');
 	});
 
 	it('has a css block for every palette but Baseline, which is app.css as it stands', () => {
@@ -38,10 +38,10 @@ describe('the palette list', () => {
 		expect(palettesCss.match(/^:root\[data-palette=/gm)).toHaveLength(21);
 	});
 
-	it('answers a page with no data-palette with Zinc, and Soft no longer does', () => {
-		expect(palettesCss).toMatch(/:root\[data-palette='zinc'\],\n:root:not\(\[data-palette\]\) \{/);
+	it('answers a page with no data-palette with Blush, and Zinc no longer does', () => {
+		expect(palettesCss).toMatch(/:root\[data-palette='blush'\],\n:root:not\(\[data-palette\]\) \{/);
 		expect(palettesCss.match(/:root:not\(\[data-palette\]\)/g)).toHaveLength(1);
-		expect(palettesCss).toMatch(/:root\[data-palette='soft'\] \{/);
+		expect(palettesCss).toMatch(/:root\[data-palette='zinc'\] \{/);
 	});
 
 	it('gives every block the colour, type and shape tokens, with a light and a dark half for colours', () => {
@@ -79,11 +79,11 @@ describe('the cache', () => {
 	beforeEach(() => localStorage.clear());
 
 	it('round trips a palette and reads the default when empty or not a palette', () => {
-		expect(readCachedPalette()).toBe('zinc');
+		expect(readCachedPalette()).toBe('blush');
 		cachePalette('terminal');
 		expect(readCachedPalette()).toBe('terminal');
 		localStorage.setItem(PALETTE_KEY, 'neon');
-		expect(readCachedPalette()).toBe('zinc');
+		expect(readCachedPalette()).toBe('blush');
 	});
 
 	it('survives a store that throws', () => {
@@ -95,7 +95,7 @@ describe('the cache', () => {
 				throw new Error('blocked');
 			}
 		};
-		expect(readCachedPalette(boom)).toBe('zinc');
+		expect(readCachedPalette(boom)).toBe('blush');
 		expect(() => cachePalette('rose', boom)).not.toThrow();
 	});
 });
@@ -203,7 +203,7 @@ describe('the inline script in app.html', () => {
 		}
 	});
 
-	it('leaves no data-palette (so the page is Zinc) for nothing cached, a throwing store or no store', () => {
+	it('leaves no data-palette (so the page is Blush) for nothing cached, a throwing store or no store', () => {
 		for (const c of [{ getItem: () => null }, { getItem: () => '' }, 'throws', 'missing'] as const) {
 			expect(runInline(c).documentElement.hasAttribute('data-palette'), JSON.stringify(c)).toBe(false);
 		}
@@ -213,8 +213,8 @@ describe('the inline script in app.html', () => {
 		for (const bad of ['neon', 'Soft', '', 'constructor', 'hasOwnProperty', '__proto__', '"><script>']) {
 			const doc = runInline({ getItem: (k) => (k === PALETTE_KEY ? bad : null) });
 			expect(doc.documentElement.hasAttribute('data-palette'), bad).toBe(false);
-			// ...and the bars are Zinc's, the page's palette.
-			expect(bars(doc), bad).toEqual(paletteInfo('zinc').page);
+			// ...and the bars are Blush's, the page's palette.
+			expect(bars(doc), bad).toEqual(paletteInfo('blush').page);
 		}
 	});
 
@@ -263,9 +263,9 @@ describe('paletteStore', () => {
 		return { paletteStore, get: vi.mocked(api.getMySettings), patch: vi.mocked(api.patchMySettings) };
 	}
 
-	it('starts on the cache, or Zinc', async () => {
+	it('starts on the cache, or Blush', async () => {
 		const { paletteStore } = await fresh();
-		expect(paletteStore.current).toBe('zinc');
+		expect(paletteStore.current).toBe('blush');
 		localStorage.setItem(PALETTE_KEY, 'forest');
 		vi.resetModules();
 		expect((await import('./palette.svelte')).paletteStore.current).toBe('forest');
@@ -285,10 +285,10 @@ describe('paletteStore', () => {
 		const { paletteStore, get } = await fresh();
 		get.mockRejectedValue(new Error('offline'));
 		await paletteStore.load();
-		expect(paletteStore.current).toBe('zinc');
+		expect(paletteStore.current).toBe('blush');
 		get.mockResolvedValue({ palette: 'neon' } as never);
 		await paletteStore.load();
-		expect(paletteStore.current).toBe('zinc');
+		expect(paletteStore.current).toBe('blush');
 	});
 
 	it('set applies at once, saves only the palette and caches it', async () => {

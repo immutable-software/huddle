@@ -723,8 +723,7 @@
 }
 
 /* Zinc */
-:root[data-palette='zinc'],
-:root:not([data-palette]) {
+:root[data-palette='zinc'] {
 	--font-head: 'Geist', system-ui, sans-serif;
 	--font-body: 'Inter', 'Geist', system-ui, sans-serif;
 	--font-mono: 'Geist Mono', ui-monospace, monospace;
@@ -762,7 +761,8 @@
 }
 
 /* Blush */
-:root[data-palette='blush'] {
+:root[data-palette='blush'],
+:root:not([data-palette]) {
 	--font-head: 'Nunito', system-ui, sans-serif;
 	--font-body: 'Inter', system-ui, sans-serif;
 	--font-mono: 'JetBrains Mono', ui-monospace, monospace;

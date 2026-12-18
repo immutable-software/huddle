@@ -47,7 +47,7 @@ VALUES (
     COALESCE($6::boolean, false),
     COALESCE($7::boolean, false),
     COALESCE($8::text, 'system'),
-    COALESCE($9::text, 'zinc')
+    COALESCE($9::text, 'blush')
 )
 ON CONFLICT (user_id) DO UPDATE SET
     show_messages  = COALESCE($2::boolean, user_settings.show_messages),
