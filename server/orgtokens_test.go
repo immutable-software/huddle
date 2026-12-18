@@ -156,6 +156,7 @@ func newOrgTokenRig(t *testing.T, perm Permission) *orgTokenRig {
 		Register(r, op(http.MethodDelete, OrganizationTokenPath, perm), rig.api.Revoke),
 		Register(r, Operation{OperationID: "rotate-organization-token", Method: http.MethodPost, Path: OrganizationTokenRotatePath,
 			Permission: perm, DefaultStatus: http.StatusCreated}, rig.api.Rotate),
+		Register(r, op(http.MethodPatch, OrganizationTokenPath, perm), rig.api.Edit),
 	} {
 		if err != nil {
 			t.Fatal(err)

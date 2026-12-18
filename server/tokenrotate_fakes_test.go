@@ -80,6 +80,37 @@ func (t *memProjectTokenTx) EndRotatedToken(_ context.Context, a sqlc.EndRotated
 	return rotShorten(t.rows, a), nil
 }
 
+// editGrant is UpdateTokenGrant (IMM-3494) over rows: the row of the scope
+// and target named, not revoked and not rotated, takes the role and set.
+func editGrant(rows []sqlc.ProjectToken, a sqlc.UpdateTokenGrantParams) (sqlc.ProjectToken, error) {
+	for i, r := range rows {
+		if r.ID == a.ID && rotMatch(r, a.Scope, a.ProjectID, a.OrganizationID) && !r.RevokedAt.Valid && !r.RotatedAt.Valid {
+			rows[i].Role, rows[i].Permissions = a.Role, a.Permissions
+			return rows[i], nil
+		}
+	}
+	return sqlc.ProjectToken{}, pgx.ErrNoRows
+}
+
+func (t *memOrgTokenTx) UpdateTokenGrant(_ context.Context, a sqlc.UpdateTokenGrantParams) (sqlc.ProjectToken, error) {
+	return editGrant(t.rows, a)
+}
+
+func (t *memProjectTokenTx) UpdateTokenGrant(_ context.Context, a sqlc.UpdateTokenGrantParams) (sqlc.ProjectToken, error) {
+	return editGrant(t.rows, a)
+}
+
+func (m *memInstallTokens) UpdateTokenGrant(_ context.Context, a sqlc.UpdateTokenGrantParams) (sqlc.ProjectToken, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	rows, keys := m.rotSlice()
+	row, err := editGrant(rows, a)
+	for i, r := range rows {
+		m.rows[keys[i]] = r
+	}
+	return row, err
+}
+
 // memTokens keeps rows by secret hash; these view them as a slice and write
 // a changed row back.
 func (m *memTokens) rotSlice() ([]sqlc.ProjectToken, []string) {

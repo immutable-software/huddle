@@ -17,7 +17,8 @@ type organizationAuditSink interface {
 // token's create and revoke to organization_audit_events under the reserved
 // install organization (db.InstallOrganizationID), as kind token with the
 // subject `name (role)`, the same as an organization token's rows (IMM-2839,
-// decision 6 of IMM-2836). Never the permission set.
+// decision 6 of IMM-2836). Never the permission set, except on an edit
+// (IMM-3494), whose subject names the set before and after.
 type InstallTokenAuditWriter struct {
 	sink organizationAuditSink
 }
@@ -42,6 +43,9 @@ func (w *InstallTokenAuditWriter) RecordInstallToken(ctx context.Context, e Inst
 	subject := tokenAuditSubject(e.Name, e.Role)
 	if e.Action == "rotate" && e.NewName != "" {
 		subject = tokenRotateAuditSubject(e.Name, e.Role, e.NewName)
+	}
+	if e.Subject != "" {
+		subject = e.Subject
 	}
 	return w.sink.InsertOrganizationAuditEvent(ctx, sqlc.InsertOrganizationAuditEventParams{ID: id, OrganizationID: org, Actor: e.Actor,
 		Kind: tokenAuditKind, Action: e.Action, Subject: subject})

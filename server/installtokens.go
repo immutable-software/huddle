@@ -44,6 +44,7 @@ type InstallTokenStore interface {
 	ListInstallTokens(ctx context.Context) ([]sqlc.ListInstallTokensRow, error)
 	GetInstallToken(ctx context.Context, id pgtype.UUID) (sqlc.GetInstallTokenRow, error)
 	RevokeInstallToken(ctx context.Context, id pgtype.UUID) (int64, error)
+	UpdateTokenGrant(ctx context.Context, arg sqlc.UpdateTokenGrantParams) (sqlc.ProjectToken, error)
 }
 
 var _ InstallTokenStore = (*sqlc.Queries)(nil)
@@ -52,7 +53,7 @@ var _ InstallTokenStore = (*sqlc.Queries)(nil)
 // who did it, and the token's name and role. Never its permission set, its
 // secret or its hash (decision 6 of the epic).
 type InstallTokenAuditEvent struct {
-	// Action is "create", "revoke" or "rotate".
+	// Action is "create", "revoke", "rotate" or "edit".
 	Action string
 	// Actor is the OIDC subject of the Admin who did it.
 	Actor string
@@ -62,6 +63,9 @@ type InstallTokenAuditEvent struct {
 	Role string
 	// NewName is a rotation's replacement, empty for create and revoke.
 	NewName string
+	// Subject, when set, is the audit row's subject as given: an edit's
+	// (IMM-3494) names the set before and after.
+	Subject string
 }
 
 // InstallTokenAuditor records an InstallTokenAuditEvent. It is the seam
@@ -79,7 +83,7 @@ type InstallToken struct {
 	ID          string     `json:"id" format:"uuid"`
 	Name        string     `json:"name" doc:"Unique across the install, revoked tokens included. What the token creates records created_by token:install:<name>."`
 	Role        string     `json:"role" enum:"Custom" doc:"Always Custom: an install token holds exactly the permissions listed, never a role."`
-	Permissions []string   `json:"permissions" nullable:"false" doc:"The operator reads the token holds, recorded when it was minted and never changed."`
+	Permissions []string   `json:"permissions" nullable:"false" doc:"The operator reads the token holds, set when it was minted or by an edit (PATCH, IMM-3494)."`
 	Status      string     `json:"status" enum:"active,expired,revoked" doc:"revoked once revoked (whatever its expiry), expired once expires_at has passed, active otherwise."`
 	CreatedBy   string     `json:"created_by" doc:"The OIDC subject of the Admin who created it."`
 	CreatedAt   time.Time  `json:"created_at"`
@@ -424,4 +428,78 @@ func (a *InstallTokenAPI) writeError(ctx context.Context, err error) error {
 func (a *InstallTokenAPI) internal(ctx context.Context, what string, err error) error {
 	a.log.Warn(what+" failed", zap.String("request_id", RequestIDFromContext(ctx)), zap.Error(err))
 	return huma.Error500InternalServerError("the token store failed; try again")
+}
+
+// EditInstallTokenInput is the request of PATCH /api/v1/admin/tokens/{tokenID}.
+type EditInstallTokenInput struct {
+	TokenID string `path:"tokenID" format:"uuid" doc:"Token id."`
+	Body    struct {
+		Permissions []string `json:"permissions" minItems:"1" enum:"Organizations: Read,ActivityCounts: Read,Users: Read,InstallProviders: Read,InstallMCPServers: Read,HarnessImages: Read" doc:"The operator reads the token holds from now on: exactly these, never a role. Each must be one you hold now (422 naming every one you lack). Nothing outside the six reads can be given (422)."`
+	}
+}
+
+// InstallTokenEditedOutput is the response of PATCH /api/v1/admin/tokens/{tokenID}.
+type InstallTokenEditedOutput struct {
+	Body struct {
+		Token InstallToken `json:"token" doc:"The token with its new permissions. Its secret, name and expiry are unchanged."`
+	}
+}
+
+// Edit is PATCH /api/v1/admin/tokens/{tokenID} (IMM-3494, tokenedit.go): it
+// changes the token's set within the six operator reads. The change is one
+// transaction (with WithPool); the audit row (action edit, before and after)
+// is recorded after it, like a create's. A token that is not an install token
+// is 404, a revoked or rotated one 409, and a set holding a read the editing
+// Admin lacks now 422.
+func (a *InstallTokenAPI) Edit(ctx context.Context, in *EditInstallTokenInput) (*InstallTokenEditedOutput, error) {
+	s, err := signedIn(ctx)
+	if err != nil {
+		return nil, err
+	}
+	// Editing is minting's right: the route's guard asks for it, and this
+	// asks again so a route whose permission changed still holds.
+	if held, err := a.holds(s.UserID, Create); err != nil {
+		return nil, huma.Error500InternalServerError("the permission check failed; try again")
+	} else if !held {
+		return nil, huma.Error403Forbidden("editing an install token needs InstallTokens: Create")
+	}
+	var id pgtype.UUID
+	if err := id.Scan(in.TokenID); err != nil || !id.Valid {
+		return nil, errNoSuchToken()
+	}
+	inTx := a.inTx
+	if inTx == nil {
+		inTx = func(ctx context.Context, fn func(InstallTokenStore) error) error { return fn(a.store) }
+	}
+	perms := in.Body.Permissions
+	if perms == nil {
+		// Never a role: an install token's edit always names its set, and an
+		// empty one is refused.
+		perms = []string{}
+	}
+	var e *tokenEdit
+	err = inTx(ctx, func(q InstallTokenStore) error {
+		var err error
+		e, err = editToken(ctx, q, db.InstallTokenTarget(), id, "", perms, func(norm []string) error {
+			missing, err := TokenCeilingMissingAll(a.authorizer, s.UserID, db.InstallTokenTarget(), pgtype.UUID{}, norm)
+			return editCeilingError(missing, err, "", func(what string, err error) error { return a.internal(ctx, what, err) })
+		})
+		return err
+	})
+	if err != nil {
+		if mapped, ok := editErrorStatus(err); ok {
+			return nil, mapped
+		}
+		return nil, a.internal(ctx, "edit install token", err)
+	}
+	if e.Changed {
+		a.record(ctx, InstallTokenAuditEvent{Action: tokenAuditEdit, Actor: s.UserID, Name: e.New.Name, Role: e.New.Role,
+			Subject: tokenEditAuditSubject(e.New.Name, e)})
+	}
+	out := &InstallTokenEditedOutput{}
+	out.Body.Token = installTokenOut(e.New, a.now())
+	a.log.Info("install token edited",
+		zap.String("request_id", RequestIDFromContext(ctx)), zap.String("token", uuidString(id)),
+		zap.Strings("from_permissions", e.OldPermissions), zap.Strings("permissions", e.New.Permissions), zap.String("by", s.UserID))
+	return out, nil
 }
