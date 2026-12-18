@@ -1,5 +1,5 @@
 # Routes the guard lets a token on to its handler (a handler that answers 401 for a token counts as not reached).
-# Some handlers then refuse a token themselves (project secret names, audit list, instructions, personal MCP, members, participants).
+# Some handlers then refuse a token themselves (project secret names, audit list, instructions, personal MCP, members, participants, workflow run pins and hides).
 # Regenerate with: go test ./cmd/huddle-go -run TestTokenReach -update-token-reach
 
 ## project agent-client (82)
@@ -398,6 +398,46 @@ PUT /api/v1/projects/{projectID}/sessions/{sessionID}/read
 
 ## other organization project-agent-client (3)
 GET /api/v1/activity
+GET /api/v1/orgs
+GET /api/v1/projects
+
+## project custom (Workflows: Read, WorkflowRuns: Read) (8)
+DELETE /api/v1/projects/{projectID}/workflow-runs/{runID}/hide
+DELETE /api/v1/projects/{projectID}/workflow-runs/{runID}/pin
+GET /api/v1/projects
+GET /api/v1/projects/{projectID}/workflow-runs
+GET /api/v1/projects/{projectID}/workflow-runs/{runID}
+GET /api/v1/projects/{projectID}/workflows
+PUT /api/v1/projects/{projectID}/workflow-runs/{runID}/hide
+PUT /api/v1/projects/{projectID}/workflow-runs/{runID}/pin
+
+## organization custom (Workflows: Read) (6)
+GET /api/v1/orgs
+GET /api/v1/orgs/{orgID}/workflows
+GET /api/v1/orgs/{orgID}/workflows/{workflowID}
+GET /api/v1/orgs/{orgID}/workflows/{workflowID}/export
+GET /api/v1/projects
+GET /api/v1/projects/{projectID}/workflows
+
+## organization custom (Workflows: Read+Create+Patch+Delete, WorkflowRuns: Read) (16)
+DELETE /api/v1/orgs/{orgID}/workflows/{workflowID}
+DELETE /api/v1/projects/{projectID}/workflow-runs/{runID}/hide
+DELETE /api/v1/projects/{projectID}/workflow-runs/{runID}/pin
+GET /api/v1/orgs
+GET /api/v1/orgs/{orgID}/workflows
+GET /api/v1/orgs/{orgID}/workflows/{workflowID}
+GET /api/v1/orgs/{orgID}/workflows/{workflowID}/export
+GET /api/v1/projects
+GET /api/v1/projects/{projectID}/workflow-runs
+GET /api/v1/projects/{projectID}/workflow-runs/{runID}
+GET /api/v1/projects/{projectID}/workflows
+PATCH /api/v1/orgs/{orgID}/workflows/{workflowID}
+POST /api/v1/orgs/{orgID}/workflows
+POST /api/v1/orgs/{orgID}/workflows/import
+PUT /api/v1/projects/{projectID}/workflow-runs/{runID}/hide
+PUT /api/v1/projects/{projectID}/workflow-runs/{runID}/pin
+
+## other organization custom (Workflows: Read+Patch, WorkflowRuns: Read) (2)
 GET /api/v1/orgs
 GET /api/v1/projects
 

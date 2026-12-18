@@ -20,8 +20,8 @@ var (
 )
 
 const (
-	workflowRunReadNeeds = " in the project (every member: a Contributor and above); every project, organization and install token is refused (a personal token with run_workflows is not, and is decided as its user)."
-	workflowRunNeeds     = " in the project (every member: a Contributor and above); every project, organization and install token is refused (a personal token with run_workflows is not, and is decided as its user)."
+	workflowRunReadNeeds = " in the project (every member: a Contributor and above). A project token of the project, or an organization token of its organization, reaches it with a Custom set holding that permission (IMM-3495); an install token is refused (a personal token with run_workflows reaches it too, and is decided as its user)."
+	workflowRunNeeds     = " in the project (every member: a Contributor and above); every project, organization and install token is refused, as Workflows: Run is in no token allow-list (a personal token with run_workflows is not refused, and is decided as its user)."
 )
 
 // registerWorkflowRuns registers the workflow run routes.
