@@ -76,7 +76,9 @@ settings page, an admin page, anything reached outside Home) keeps its breadcrum
 ## The session view's width
 
 On a desktop the session view has a maximum width, `--session-max-width` (50rem, about 100 characters of stream text
-a line; IMM-3357). A wider window gives the extra width to the side menu, not to the session view.
+a line; IMM-3357). The side menu is exactly the width the divider sets, at every window width (IMM-3496). The session
+view's content is capped at that width and aligned to the LEFT, next to the side menu; a wider window leaves the extra
+space empty on the right, kept for a future right column (see `docs/app-shell.md`, Home width).
 
 ## Settings pages: tables and forms (IMM-3390)
 
