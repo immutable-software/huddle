@@ -254,7 +254,8 @@ describe('a filter that hides what loads does not pull the whole history (IMM-25
 			beforeMock.mockResolvedValueOnce({ events: evs(from, from + 9), next_after_seq: 40, has_older: from > 1 } as never);
 		}
 		await renderThread(ctrl);
-		await vi.advanceTimersByTimeAsync(50);
+		// Chained under the rate limit (IMM-3485): nothing moves on this page, so the waits grow (1 s, then 2 s).
+		await vi.advanceTimersByTimeAsync(4000);
 		expect(beforeMock).toHaveBeenCalledTimes(4);
 		expect(screen.queryByRole('button', { name: 'Load earlier history' })).toBeNull();
 		ctrl.destroy();
@@ -299,7 +300,8 @@ describe('Tool uses off hides tool calls and does not stall the history paging w
 			beforeMock.mockResolvedValueOnce({ events: [reply(from), ...call(from + 1, `${from}`)], next_after_seq: 40, has_older: from > 1 } as never);
 		}
 		await renderThread(ctrl);
-		await vi.advanceTimersByTimeAsync(50);
+		// Chained under the rate limit (IMM-3485): nothing moves on this page, so the waits grow (1 s, then 2 s).
+		await vi.advanceTimersByTimeAsync(4000);
 		expect(beforeMock).toHaveBeenCalledTimes(4);
 		expect(screen.queryByRole('button', { name: 'Load earlier history' })).toBeNull();
 		ctrl.destroy();
