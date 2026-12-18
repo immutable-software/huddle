@@ -6,37 +6,36 @@
 	import { openGoTo } from '$lib/goTo';
 	import { isMacPlatform } from '$lib/commandPalette';
 	import { MENU_ICONS } from '$lib/menuIcons';
-	import AccountCorner from './AccountCorner.svelte';
+	import AvatarPopout from './AvatarPopout.svelte';
 	import NotificationsBell from './NotificationsBell.svelte';
 	import NewMenu from './NewMenu.svelte';
 
 	/**
-	 * The collapsed left pane (IMM-2938, IMM-3307): a narrow rail with the avatar (IMM-3446, was at the bottom) and New (+) at the
-	 * top, and at the bottom Go to (the compass, IMM-3325) and Settings (the gear, the same target as the header's). The handle on the pane's
-	 * edge, which opens it again, is AppShell's.
+	 * The collapsed left pane (IMM-2938, IMM-3307, IMM-3497): a narrow rail with one column of the header's toolbar buttons
+	 * at the top, New (+) first, then Go to (the compass, IMM-3325), the notifications bell, Settings (the gear, the same
+	 * target as the header's) and the avatar, in the header's order. The handle on the pane's edge, which opens it again,
+	 * is AppShell's.
 	 */
 	let { me, settingsHref }: { me: Me | null; settingsHref: string } = $props();
 
 	const path = $derived(page.url.pathname);
 </script>
 
-{#snippet bell()}<NotificationsBell />{/snippet}
-
+<!-- IMM-3497: one column under New, in the header's order and the tab order: New, Go to, Notifications, Settings, Avatar. -->
 <nav class="rail" aria-label="Main (collapsed)" data-testid="shell-rail">
 	<div class="group">
-		{#if me}<AccountCorner {me} placement="below-start" before={bell} />{/if}
 		<NewMenu runnable={runnableProjects.list} side="beside" />
-	</div>
-	{#if me}
-		<div class="group">
+		{#if me}
 			<button type="button" class="rail-button" aria-label="Go to..." aria-haspopup="dialog" aria-keyshortcuts={isMacPlatform() ? 'Meta+K' : 'Control+K'} title={isMacPlatform() ? 'Go to... (Cmd+K)' : 'Go to... (Ctrl+K)'} data-testid="go-to" onclick={() => openGoTo()}>
 				<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">{@html MENU_ICONS['Go to']}</svg>
 			</button>
+			<NotificationsBell />
 			<a class="rail-button" href={settingsHref} aria-label="Settings" title="Settings" aria-current={path.startsWith(settingsHref) ? 'page' : undefined}>
 				<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">{@html MENU_ICONS.Settings}</svg>
 			</a>
-		</div>
-	{/if}
+			<AvatarPopout {me} placement="below-start" invitations={shell.invitations} />
+		{/if}
+	</div>
 </nav>
 
 <style>
@@ -44,7 +43,7 @@
 		display: flex;
 		flex-direction: column;
 		align-items: center;
-		justify-content: space-between;
+		justify-content: flex-start;
 		height: 100%;
 		padding: 0.5rem 0;
 	}

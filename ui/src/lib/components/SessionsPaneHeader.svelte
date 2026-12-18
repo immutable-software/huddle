@@ -237,6 +237,13 @@
 		</label>
 
 		<div class="tools" data-testid="header-tools">
+		<NewMenu {runnable} initialProject={projectID} />
+
+		<button type="button" class="icon" aria-label="Go to..." aria-haspopup="dialog" aria-keyshortcuts={isMacPlatform() ? 'Meta+K' : 'Control+K'} title={isMacPlatform() ? 'Go to... (Cmd+K)' : 'Go to... (Ctrl+K)'} data-testid="go-to" onclick={() => openGoTo()}>
+			<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">{@html MENU_ICONS['Go to']}</svg>
+		</button>
+
+		{#if me}<NotificationsBell />{/if}
 		<div class="filter" class:active={count > 0}>
 			<button
 				type="button"
@@ -291,16 +298,10 @@
 			{/if}
 		</div>
 
-		<NewMenu {runnable} initialProject={projectID} />
-
-		<button type="button" class="icon" aria-label="Go to..." aria-haspopup="dialog" aria-keyshortcuts={isMacPlatform() ? 'Meta+K' : 'Control+K'} title={isMacPlatform() ? 'Go to... (Cmd+K)' : 'Go to... (Ctrl+K)'} data-testid="go-to" onclick={() => openGoTo()}>
-			<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">{@html MENU_ICONS['Go to']}</svg>
-		</button>
-
 		<a class="icon" href={settingsHref} aria-label="Settings" title="Settings">
 			<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">{@html MENU_ICONS.Settings}</svg>
 		</a>
-		{#if me}<NotificationsBell /><AvatarPopout {me} placement="below" />{/if}
+		{#if me}<AvatarPopout {me} placement="below" />{/if}
 		</div>
 	</div>
 
@@ -360,10 +361,17 @@
 		border-bottom: 1px solid var(--divider);
 	}
 
+	/* IMM-3497: one row that never wraps; whatever does not fit is cropped at the pane's edge (clipped, nothing paints past
+	   the divider). The search gives way first (min-width 0), then the tools are cut from the right, so the order of the
+	   tools in the markup is the order they survive in: New, Go to, Notifications, Filters, View options, Settings, Avatar. */
 	.bar {
 		display: flex;
+		flex-wrap: nowrap;
 		align-items: center;
 		gap: 0.25rem;
+		min-width: 0;
+		/* A horizontal-only clip: overflow would also cut off the menus that open below the row. */
+		clip-path: inset(-100vmax 0 -100vmax 0);
 	}
 
 	.search {
