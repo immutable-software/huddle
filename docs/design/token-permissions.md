@@ -14,6 +14,14 @@
 > never the set), and "anything organization-scoped" is out of a project
 > token's allow-list only (an organization token may hold `Projects: Read`
 > and `Projects: Create`).
+>
+> **Edits (IMM-3494, 2026-12-18).** A token's role or set is no longer fixed
+> at mint: a person who may mint that kind can edit it (`PATCH
+> .../tokens/{tokenID}`), checked against the allow-list and against what the
+> editor holds at edit time, and audited with the set before and after
+> (migration 000150 widened the subject to 2000 characters for it). Decision 2
+> of IMM-2836 stands: a creator losing rights still does not narrow a token
+> by itself. See `docs/project-tokens.md`, "Editing a token".
 
 Owner request, 2026-11-19: choose a project token's permissions per resource
 and verb when minting it (for example `AgentConversations` Read and Create,
@@ -31,9 +39,9 @@ body's "Decisions taken", so the build could go ahead.
 | Custom rules or any project-scope role? | Custom: a token holds a chosen set of (resource, verb) pairs, scoped to its one project. The three fixed roles stay as presets that fill the grid. |
 | What can a token never hold? | Secrets, ProjectEgress, RoleBindings, the Projects resource (a project's tokens are managed under `Projects: Patch`, so granting it would let a token mint tokens) and everything organization-scoped. Implemented as an **allow-list** (`db.GrantableTokenPermissions`), not a deny-list: a resource added to the role graph later is not grantable until someone adds it. Today it is `AgentConversations`, `AgentMessages`, `Requests` and `ProjectFiles`, each with the verbs a route declares plus the Own variants. |
 | Ceiling | Checked at mint: every permission in the set must be one the creator holds in that project (`ceilingMissing`, through `Authorizer.Authorize` in the project's scope), and an Own verb counts as held when the creator holds the full verb, since no user role grants an Own verb. A creator who does not hold one gets 403 naming it. |
-| Later loss of the creator's rights | The token keeps its set. Documented, not enforced. Narrowing or revoking on loss is a follow-up. (A **blocked** creator already stops their tokens, IMM-2256, and that still applies.) |
+| Later loss of the creator's rights | The token keeps its set. Documented, not enforced. Narrowing or revoking on loss is a follow-up. (A **blocked** creator already stops their tokens, IMM-2256, and that still applies.) Since IMM-3494 a person may edit the set by hand, checked against their own rights at that time; nothing narrows it automatically. |
 | Storage | A `project_tokens.permissions text[]` column plus the role value `Custom`, not casbin `p` rules per token subject (below). |
-| Audit | The set is recorded at mint on the token's row, which is never updated and is kept when the token is revoked, and in the `project token created` log line. The set is still never in an audit row (that table's `subject` is capped at 200 characters and a full grid is longer); since IMM-2839 create, revoke and rotate each write a `project_audit_events` row, kind `token`, carrying the name and role only. |
+| Audit | The set is recorded at mint on the token's row, which only an edit (IMM-3494) changes and is kept when the token is revoked, and in the `project token created` log line. The set is still never in an audit row (that table's `subject` is capped at 200 characters and a full grid is longer); since IMM-2839 create, revoke and rotate each write a `project_audit_events` row, kind `token`, carrying the name and role only. An edit (IMM-3494) writes action `edit` with the set before and after, in a subject now allowed 2000 characters. |
 | UI | The Tokens tab shows a checkbox grid, one group per resource and a tick per verb with 44px targets, and the fixed roles as one-tap presets that fill it. A set that equals a preset is sent as that role, any other as `permissions`. Theme tokens only. |
 
 ## Why a column, not casbin rules

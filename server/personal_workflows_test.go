@@ -88,9 +88,9 @@ func TestWorkflowHandlersLetAPersonalTokenPastTheTokenRefusal(t *testing.T) {
 	personal := noteRequestSession(context.WithValue(context.Background(), personalTokenKey{}, &PersonalToken{ID: "p1", Name: "agent", User: testSub, Scopes: []string{db.PersonalScopeRunWorkflows}}), user)
 	tokens := map[string]context.Context{}
 	for name, tok := range map[string]*Token{
-		"project":      {ID: "t1", Name: "bot", ProjectID: "p1"},
-		"organization": {ID: "t2", Name: "bot", OrganizationID: "o1"},
-		"install":      {ID: "t3", Name: "bot"},
+		"project":      {ID: "t1", Name: "bot", Scope: db.TokenScopeProject, ProjectID: "p1"},
+		"organization": {ID: "t2", Name: "bot", Scope: db.TokenScopeOrganization, OrganizationID: "o1"},
+		"install":      {ID: "t3", Name: "bot", Scope: db.TokenScopeInstall},
 	} {
 		tokens[name] = noteRequestSession(context.WithValue(context.Background(), tokenKey{}, tok), user)
 	}
@@ -123,10 +123,29 @@ func TestWorkflowHandlersLetAPersonalTokenPastTheTokenRefusal(t *testing.T) {
 			t.Errorf("%s with a personal token was refused (403)", name)
 		}
 		for kind, ctx := range tokens {
-			if got := wrStatus(call(ctx)); got != http.StatusForbidden {
-				t.Errorf("%s with a %s token = %d, want 403", name, kind, got)
+			// IMM-3495: the reads serve a project or organization token the
+			// guard passed (here the broken store answers); the rest refuse.
+			read := name == "list" || name == "get" || name == "list workflows"
+			want403 := !read || kind == "install"
+			if got := wrStatus(call(ctx)); (got == http.StatusForbidden) != want403 {
+				t.Errorf("%s with a %s token = %d, want 403: %v", name, kind, got, want403)
 			}
 		}
+	}
+	// The definition writes (IMM-3495): an organization token as its actor,
+	// every other token refused.
+	for kind, ctx := range tokens {
+		actor, err := workflowEditor(ctx, "change workflows")
+		if kind == "organization" {
+			if err != nil || actor != db.TokenActor(db.TokenScopeOrganization, "o1", "bot") {
+				t.Errorf("workflowEditor(organization token) = %q, %v", actor, err)
+			}
+		} else if wrStatus(err) != http.StatusForbidden {
+			t.Errorf("workflowEditor(%s token) = %v, want 403", kind, err)
+		}
+	}
+	if actor, err := workflowEditor(personal, "change workflows"); err != nil || actor != testSub {
+		t.Errorf("workflowEditor(personal) = %q, %v, want %q", actor, err, testSub)
 	}
 	// Organization workflow routes: the actor helper that every write goes
 	// through names the user for a personal token and refuses the others.

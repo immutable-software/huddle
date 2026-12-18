@@ -56,7 +56,7 @@ type OrganizationToken struct {
 	OrganizationID string     `json:"organization_id" format:"uuid"`
 	Name           string     `json:"name" doc:"Unique in the organization, revoked tokens included. What the token creates records created_by token:org:<organization id>:<name>."`
 	Role           string     `json:"role" enum:"Agent Client,Project Agent Client,Project Files Writer,Custom" doc:"Agent Client reaches only the conversations the token started; Project Agent Client every conversation; Project Files Writer reads, creates, replaces and moves files only; each in every project of the organization. Custom holds exactly the permissions listed."`
-	Permissions    []string   `json:"permissions" nullable:"false" doc:"The permissions a Custom token holds, recorded when it was minted and never changed. Empty for a token holding a fixed role."`
+	Permissions    []string   `json:"permissions" nullable:"false" doc:"The permissions a Custom token holds, set when it was minted or by an edit (PATCH, IMM-3494). Empty for a token holding a fixed role."`
 	Status         string     `json:"status" enum:"active,expired,revoked" doc:"revoked once revoked (whatever its expiry), expired once expires_at has passed, active otherwise."`
 	CreatedBy      string     `json:"created_by" doc:"The OIDC subject of the user who created it."`
 	CreatedAt      time.Time  `json:"created_at"`
@@ -85,7 +85,7 @@ type CreateOrganizationTokenInput struct {
 		// The name pattern is the migration's CHECK expression.
 		Name        string     `json:"name" minLength:"1" maxLength:"64" pattern:"^[a-z0-9]([a-z0-9._-]{0,62}[a-z0-9])?$" doc:"1-64 lowercase letters, digits, '.', '_' or '-', starting and ending with a letter or digit. Unique in the organization, revoked tokens included."`
 		Role        string     `json:"role,omitempty" required:"false" enum:"Agent Client,Project Agent Client,Project Files Writer" doc:"Default Agent Client. The role applies in every project of the organization. No role can create projects."`
-		Permissions []string   `json:"permissions,omitempty" required:"false" enum:"AgentConversations: Read,AgentConversations: ReadOwn,AgentConversations: Create,AgentConversations: Patch,AgentConversations: Delete,AgentMessages: Read,AgentMessages: ReadOwn,AgentMessages: Create,AgentMessages: CreateOwn,AgentMessages: Patch,Requests: Read,Requests: ReadOwn,Requests: Patch,Requests: PatchOwn,ProjectFiles: Read,ProjectFiles: Create,ProjectFiles: Patch,ProjectFiles: Delete,Projects: Read,Projects: Create" doc:"Give the token exactly these permissions instead of a role (send this or role, not both); they apply in every project of the organization. Projects: Create lets it create projects in the organization and only a custom token may hold it. Each must be one the creator holds in the organization (403 otherwise), and none of Secrets, egress, role bindings, Projects: Patch or Delete, token management or anything else organization-wide can be given (422). A later loss of the creator's own rights does not narrow the token."`
+		Permissions []string   `json:"permissions,omitempty" required:"false" enum:"AgentConversations: Read,AgentConversations: ReadOwn,AgentConversations: Create,AgentConversations: Patch,AgentConversations: Delete,AgentMessages: Read,AgentMessages: ReadOwn,AgentMessages: Create,AgentMessages: CreateOwn,AgentMessages: Patch,Requests: Read,Requests: ReadOwn,Requests: Patch,Requests: PatchOwn,ProjectFiles: Read,ProjectFiles: Create,ProjectFiles: Patch,ProjectFiles: Delete,Workflows: Read,Workflows: Create,Workflows: Patch,Workflows: Delete,WorkflowRuns: Read,Projects: Read,Projects: Create" doc:"Give the token exactly these permissions instead of a role (send this or role, not both); they apply in every project of the organization. Projects: Create lets it create projects in the organization and only a custom token may hold it. Each must be one the creator holds in the organization (403 otherwise), and none of Secrets, egress, role bindings, Projects: Patch or Delete, token management or anything else organization-wide can be given (422). A later loss of the creator's own rights does not narrow the token."`
 		ExpiresAt   *time.Time `json:"expires_at,omitempty" required:"false" doc:"Omit for a token that never expires. Must be in the future."`
 	}
 }
@@ -121,6 +121,7 @@ type organizationTokenTx interface {
 	tokenRotateQueries
 	GetOrganizationToken(ctx context.Context, arg sqlc.GetOrganizationTokenParams) (sqlc.GetOrganizationTokenRow, error)
 	RevokeOrganizationToken(ctx context.Context, arg sqlc.RevokeOrganizationTokenParams) (int64, error)
+	UpdateTokenGrant(ctx context.Context, arg sqlc.UpdateTokenGrantParams) (sqlc.ProjectToken, error)
 	InsertOrganizationAuditEvent(ctx context.Context, arg sqlc.InsertOrganizationAuditEventParams) error
 }
 
@@ -482,4 +483,71 @@ func (a *OrganizationTokenAPI) writeError(ctx context.Context, err error) error 
 		}
 	}
 	return a.internal(ctx, "create organization token", err)
+}
+
+// EditOrganizationTokenInput is the request of PATCH .../tokens/{tokenID}.
+type EditOrganizationTokenInput struct {
+	OrgID   string `path:"orgID" doc:"The organization's id or its slug."`
+	TokenID string `path:"tokenID" format:"uuid" doc:"Token id."`
+	Body    struct {
+		Role        string   `json:"role,omitempty" required:"false" enum:"Agent Client,Project Agent Client,Project Files Writer" doc:"The role the token holds from now on, in every project of the organization (send this or permissions, not both)."`
+		Permissions []string `json:"permissions,omitempty" required:"false" enum:"AgentConversations: Read,AgentConversations: ReadOwn,AgentConversations: Create,AgentConversations: Patch,AgentConversations: Delete,AgentMessages: Read,AgentMessages: ReadOwn,AgentMessages: Create,AgentMessages: CreateOwn,AgentMessages: Patch,Requests: Read,Requests: ReadOwn,Requests: Patch,Requests: PatchOwn,ProjectFiles: Read,ProjectFiles: Create,ProjectFiles: Patch,ProjectFiles: Delete,Workflows: Read,Workflows: Create,Workflows: Patch,Workflows: Delete,WorkflowRuns: Read,Projects: Read,Projects: Create" doc:"The exact set the token holds from now on, instead of a role (send this or role, not both). Each must be one you hold in the organization now (422 naming every one you lack), and nothing outside the organization allow-list can be given (422)."`
+	}
+}
+
+// OrganizationTokenEditedOutput is the response of PATCH .../tokens/{tokenID}.
+type OrganizationTokenEditedOutput struct {
+	Body struct {
+		Token OrganizationToken `json:"token" doc:"The token with its new role and permissions. Its secret, name and expiry are unchanged."`
+	}
+}
+
+// Edit is PATCH /api/v1/orgs/{orgID}/tokens/{tokenID} (IMM-3494,
+// tokenedit.go): the change and its audit row (action edit, before and
+// after) are one transaction. A token the organization does not have,
+// another organization's or a project's included, is 404; a revoked or
+// rotated one 409; a set outside the allow-list, or holding a permission the
+// editor lacks in the organization now, 422.
+func (a *OrganizationTokenAPI) Edit(ctx context.Context, in *EditOrganizationTokenInput) (*OrganizationTokenEditedOutput, error) {
+	if _, ok := PersonalTokenFromContext(ctx); ok {
+		return nil, huma.Error403Forbidden("only a signed-in user can manage organization tokens")
+	}
+	s, err := a.signedIn(ctx)
+	if err != nil {
+		return nil, err
+	}
+	org, err := a.organization(ctx, in.OrgID)
+	if err != nil {
+		return nil, err
+	}
+	var token pgtype.UUID
+	if err := token.Scan(in.TokenID); err != nil || !token.Valid {
+		return nil, errNoSuchOrganizationToken()
+	}
+	target := db.OrganizationTokenTarget(org)
+	var e *tokenEdit
+	err = a.store.inTx(ctx, func(tx organizationTokenTx) error {
+		var err error
+		e, err = editToken(ctx, tx, target, token, in.Body.Role, in.Body.Permissions, func(norm []string) error {
+			missing, err := TokenCeilingMissingAll(a.authorizer, s.UserID, target, pgtype.UUID{}, norm)
+			return editCeilingError(missing, err, " in this organization", func(what string, err error) error { return a.internal(ctx, what, err) })
+		})
+		if err != nil || !e.Changed {
+			return err
+		}
+		return a.auditSubject(ctx, tx, org, s.UserID, tokenAuditEdit, tokenEditAuditSubject(e.New.Name, e))
+	})
+	if err != nil {
+		if mapped, ok := editErrorStatus(err); ok {
+			return nil, mapped
+		}
+		return nil, a.internal(ctx, "edit organization token", err)
+	}
+	out := &OrganizationTokenEditedOutput{}
+	out.Body.Token = organizationTokenOut(e.New, a.now())
+	a.log.Info("organization token edited",
+		zap.String("request_id", RequestIDFromContext(ctx)), zap.String("organization", uuidString(org)),
+		zap.String("token", uuidString(token)), zap.String("from_role", e.OldRole), zap.Strings("from_permissions", e.OldPermissions),
+		zap.String("role", e.New.Role), zap.Strings("permissions", e.New.Permissions), zap.String("by", s.UserID))
+	return out, nil
 }

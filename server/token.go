@@ -184,6 +184,21 @@ func refuseToken(ctx context.Context, what string) error {
 	return nil
 }
 
+// refuseTokenExcept is refuseToken for a handler a token of one of scopes may
+// run (IMM-3495: the workflow and run reads). The guard has already decided
+// the token's scope and its role or set; this keeps every other kind out of
+// the handler even if a route's permission were later widened.
+func refuseTokenExcept(ctx context.Context, what string, scopes ...db.TokenScope) error {
+	if t, ok := TokenFromContext(ctx); ok && !slices.Contains(scopes, t.Scope) {
+		return huma.Error403Forbidden(tokenArticle(t) + " cannot " + what)
+	}
+	return nil
+}
+
+// projectAndOrganizationTokens are the token kinds a project route that
+// reads workflows or runs serves (IMM-3495).
+var projectAndOrganizationTokens = []db.TokenScope{db.TokenScopeProject, db.TokenScopeOrganization}
+
 // bearerSecret returns the secret of an `Authorization: Bearer <secret>`
 // header, or "" for anything else: no header, two headers, another scheme
 // or no secret. The scheme is case-insensitive (RFC 9110).

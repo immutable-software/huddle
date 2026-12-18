@@ -1,6 +1,7 @@
 package main
 
 import (
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -189,17 +190,29 @@ func workflowMatrix(t *testing.T, family string) {
 	}
 }
 
-// No token allow-list, for any kind of token, holds a workflow permission
-// (IMM-2028): the workflow handlers refuse a token, and no allow-list could
-// grant one.
-func TestNoTokenAllowListHoldsAWorkflowPermission(t *testing.T) {
+// The workflow permissions a token allow-list holds (IMM-3495, which widened
+// IMM-2028's "none"): a project token Workflows: Read and WorkflowRuns: Read,
+// an organization token those and the definition writes, an install token
+// none. No list holds Workflows: Run (a run is started and re-checked as a
+// person), WorkflowSteps or WorkflowLink (the step prompts and links).
+func TestTokenAllowListWorkflowPermissions(t *testing.T) {
+	want := map[db.TokenScope][]string{
+		db.TokenScopeProject:      {"Workflows: Read", "WorkflowRuns: Read"},
+		db.TokenScopeOrganization: {"Workflows: Read", "Workflows: Create", "Workflows: Patch", "Workflows: Delete", "WorkflowRuns: Read"},
+		db.TokenScopeInstall:      nil,
+		db.TokenScopeUser:         nil,
+	}
 	n := 0
-	for _, scope := range []db.TokenScope{db.TokenScopeProject, db.TokenScopeOrganization, db.TokenScopeInstall, db.TokenScopeUser} {
+	for scope, w := range want {
+		var got []string
 		for _, p := range db.GrantableTokenPermissionsFor(scope) {
 			n++
 			if strings.Contains(p, "Workflow") {
-				t.Errorf("the %s token allow-list holds %s", scope, p)
+				got = append(got, p)
 			}
+		}
+		if !slices.Equal(got, w) {
+			t.Errorf("the %s token allow-list's workflow permissions = %v, want %v", scope, got, w)
 		}
 	}
 	if n < 20 {

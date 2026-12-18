@@ -2031,8 +2031,41 @@ export const PROJECT_TOKEN_GRID = [
 			{ verb: 'Patch', label: 'Replace or move' },
 			{ verb: 'Delete', label: 'Delete' }
 		]
+	},
+	// IMM-3495: the organization's workflow list for the Run form, and the
+	// project's runs. Starting a run (Workflows: Run) is never grantable.
+	{
+		resource: 'Workflows',
+		label: 'Workflows',
+		verbs: [{ verb: 'Read', label: 'Read' }]
+	},
+	{
+		resource: 'WorkflowRuns',
+		label: 'Workflow runs',
+		verbs: [{ verb: 'Read', label: 'Read' }]
 	}
 ] as const;
+
+/**
+ * A custom organization token's grid before its Projects group (IMM-3495): the
+ * project grid with the workflow definition writes added, since a workflow
+ * belongs to the organization. Edit (Workflows: Patch) changes a workflow's
+ * name, description, inputs, outputs and sections; Create also imports a
+ * workflow file, prompts included.
+ */
+export const ORGANIZATION_TOKEN_GRID = PROJECT_TOKEN_GRID.map((g) =>
+	g.resource === 'Workflows'
+		? {
+				...g,
+				verbs: [
+					{ verb: 'Read', label: 'Read' },
+					{ verb: 'Create', label: 'Create or import' },
+					{ verb: 'Patch', label: 'Edit' },
+					{ verb: 'Delete', label: 'Delete' }
+				]
+			}
+		: g
+);
 
 /** "Resource: Verb", the form the server stores and checks. */
 export function tokenPermissionKey(resource: string, verb: string): ProjectTokenPermission {
@@ -2120,7 +2153,7 @@ export async function revokeProjectToken(
 export type OrganizationToken = components['schemas']['OrganizationToken'];
 export type CreateOrganizationTokenInput = components['schemas']['CreateOrganizationTokenInputBody'];
 export type OrganizationTokenCreated = components['schemas']['OrganizationTokenCreatedOutputBody'];
-/** One permission a custom organization token may hold: the project grid plus Projects: Read and Create. */
+/** One permission a custom organization token may hold: the project grid plus the workflow writes and Projects: Read and Create. */
 export type OrganizationTokenPermission = NonNullable<CreateOrganizationTokenInput['permissions']>[number];
 
 /** One install token as the list shows it: never its secret. */
@@ -3502,6 +3535,53 @@ export async function rotateOrganizationToken(client: ApiClient = createApiClien
 	const { data, error, response } = await client.POST(ORGANIZATION_TOKEN_ROTATE_PATH, { params: { path: { orgID, tokenID } } });
 	if (!response.ok || !data) throw new ApiError(response.status, `POST /api/v1/orgs/${orgID}/tokens/${tokenID}/rotate`, asProblem(error));
 	return data;
+}
+
+// ---- Editing a token's permissions (IMM-3494) ----
+//
+// PATCH .../tokens/{tokenID} changes the token's role or Custom set (one of
+// the two) and answers 200 with the token; its secret, name and expiry are
+// unchanged. A set holding anything the editor lacks is a 422 whose errors
+// name each missing permission (`tokenEditMissing`); a revoked or rotated
+// token is 409, and one the scope does not have 404.
+
+export type EditProjectTokenInput = components['schemas']['EditProjectTokenInputBody'];
+export type EditOrganizationTokenInput = components['schemas']['EditOrganizationTokenInputBody'];
+export type EditInstallTokenInput = components['schemas']['EditInstallTokenInputBody'];
+
+/** Change a project token's role or permission set. */
+export async function editProjectToken(client: ApiClient = createApiClient(), projectID: string, tokenID: string, input: EditProjectTokenInput): Promise<ProjectToken> {
+	const { data, error, response } = await client.PATCH(PROJECT_TOKEN_PATH, { params: { path: { projectID, tokenID } }, body: input });
+	if (!response.ok || !data) throw new ApiError(response.status, `PATCH ${projectTokensPath(projectID)}/${tokenID}`, asProblem(error));
+	return data.token;
+}
+
+/** Change an organization token's role or permission set. */
+export async function editOrganizationToken(client: ApiClient = createApiClient(), orgID: string, tokenID: string, input: EditOrganizationTokenInput): Promise<OrganizationToken> {
+	const { data, error, response } = await client.PATCH(ORGANIZATION_TOKEN_PATH, { params: { path: { orgID, tokenID } }, body: input });
+	if (!response.ok || !data) throw new ApiError(response.status, `PATCH /api/v1/orgs/${orgID}/tokens/${tokenID}`, asProblem(error));
+	return data.token;
+}
+
+/** Change an install token's permission set. */
+export async function editInstallToken(client: ApiClient = createApiClient(), tokenID: string, input: EditInstallTokenInput): Promise<InstallToken> {
+	const { data, error, response } = await client.PATCH(INSTALL_TOKEN_PATH, { params: { path: { tokenID } }, body: input });
+	if (!response.ok || !data) throw new ApiError(response.status, `PATCH /api/v1/admin/tokens/${tokenID}`, asProblem(error));
+	return data.token;
+}
+
+/**
+ * The permissions an edit's 422 says the editor does not hold (each error at
+ * body.permissions carries one as its value), in the server's order. Empty
+ * for any other refusal.
+ */
+export function tokenEditMissing(problem: unknown): string[] {
+	if (!problem || typeof problem !== 'object') return [];
+	const errors = (problem as Problem).errors;
+	if (!Array.isArray(errors)) return [];
+	return errors
+		.filter((e) => e?.location === 'body.permissions' && typeof e.value === 'string')
+		.map((e) => e.value as string);
 }
 
 // ---- Personal API tokens (IMM-2871) ----

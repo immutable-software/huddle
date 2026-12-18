@@ -9,6 +9,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgtype"
 
+	"github.com/andrewmyhre/huddle/db"
 	"github.com/andrewmyhre/huddle/db/sqlc"
 )
 
@@ -75,7 +76,9 @@ func TestWorkflowRunHandlersRefuseATokenAndNeedASession(t *testing.T) {
 	// through ends in a 500 the assertions see, not in a nil dereference.
 	api.store = brokenRunStore{}
 	// The token has a session too, so only the token check can refuse it.
-	tok := noteRequestSession(context.WithValue(context.Background(), tokenKey{}, &Token{ID: "t1", Name: "bot", ProjectID: "p1"}), &Session{UserID: testSub})
+	// It is an install token: a project or organization token may read runs
+	// (IMM-3495, TestWorkflowHandlersLetAPersonalTokenPastTheTokenRefusal).
+	tok := noteRequestSession(context.WithValue(context.Background(), tokenKey{}, &Token{ID: "t1", Name: "bot", Scope: db.TokenScopeInstall}), &Session{UserID: testSub})
 	noSession := context.Background()
 	p := "a0000000-0000-4000-8000-000000000001"
 	calls := map[string]func(ctx context.Context) error{

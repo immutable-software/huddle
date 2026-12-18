@@ -341,6 +341,23 @@ func workflowActor(ctx context.Context, what string) (string, error) {
 	return s.UserID, nil
 }
 
+// workflowEditor is workflowActor for the routes that change a workflow
+// itself (create, import, patch, delete; IMM-3495): an organization token
+// that holds the verb may call them too, recorded as its actor
+// (token:org:<organization id>:<name>). Any other token is refused: a
+// definition belongs to the organization, and the guard reaches an
+// organization route only for a token of that organization. The step, link
+// and group routes keep workflowActor, so a token writes no step prompt there.
+func workflowEditor(ctx context.Context, what string) (string, error) {
+	if t, ok := TokenFromContext(ctx); ok {
+		if t.Scope != db.TokenScopeOrganization {
+			return "", huma.Error403Forbidden(tokenArticle(t) + " cannot " + what)
+		}
+		return t.Actor(), nil
+	}
+	return workflowActor(ctx, what)
+}
+
 // hasNULChar reports a NUL character, which a Postgres text value cannot hold:
 // it would be a 500 from the driver, so it is the caller's 422.
 func hasNULChar(s string) bool { return strings.ContainsRune(s, 0) }
@@ -385,7 +402,7 @@ func (a *WorkflowAPI) storeErr(ctx context.Context, what string, err error) erro
 
 // List is GET /api/v1/orgs/{orgID}/workflows.
 func (a *WorkflowAPI) List(ctx context.Context, in *WorkflowsInput) (*ListWorkflowsOutput, error) {
-	if err := refuseToken(ctx, "read workflows"); err != nil {
+	if err := refuseTokenExcept(ctx, "read workflows", db.TokenScopeOrganization); err != nil {
 		return nil, err
 	}
 	org, err := a.workflowOrg(ctx, in.OrgID)
@@ -412,7 +429,7 @@ func (a *WorkflowAPI) List(ctx context.Context, in *WorkflowsInput) (*ListWorkfl
 
 // Get is GET /api/v1/orgs/{orgID}/workflows/{workflowID}.
 func (a *WorkflowAPI) Get(ctx context.Context, in *WorkflowInput) (*WorkflowOutput, error) {
-	if err := refuseToken(ctx, "read workflows"); err != nil {
+	if err := refuseTokenExcept(ctx, "read workflows", db.TokenScopeOrganization); err != nil {
 		return nil, err
 	}
 	org, err := a.workflowOrg(ctx, in.OrgID)
@@ -439,7 +456,7 @@ func (a *WorkflowAPI) Get(ctx context.Context, in *WorkflowInput) (*WorkflowOutp
 
 // Create is POST /api/v1/orgs/{orgID}/workflows.
 func (a *WorkflowAPI) Create(ctx context.Context, in *CreateWorkflowInput) (*WorkflowOutput, error) {
-	actor, err := workflowActor(ctx, "create workflows")
+	actor, err := workflowEditor(ctx, "create workflows")
 	if err != nil {
 		return nil, err
 	}
@@ -477,7 +494,7 @@ func (a *WorkflowAPI) Create(ctx context.Context, in *CreateWorkflowInput) (*Wor
 // description, the inputs, the outputs and the sections (IMM-3258), each kept
 // when omitted.
 func (a *WorkflowAPI) Patch(ctx context.Context, in *PatchWorkflowInput) (*WorkflowOutput, error) {
-	actor, err := workflowActor(ctx, "change workflows")
+	actor, err := workflowEditor(ctx, "change workflows")
 	if err != nil {
 		return nil, err
 	}
@@ -590,7 +607,7 @@ func (a *WorkflowAPI) Patch(ctx context.Context, in *PatchWorkflowInput) (*Workf
 
 // Delete is DELETE /api/v1/orgs/{orgID}/workflows/{workflowID}.
 func (a *WorkflowAPI) Delete(ctx context.Context, in *WorkflowInput) (*struct{}, error) {
-	actor, err := workflowActor(ctx, "delete workflows")
+	actor, err := workflowEditor(ctx, "delete workflows")
 	if err != nil {
 		return nil, err
 	}

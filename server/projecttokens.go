@@ -41,7 +41,7 @@ type ProjectToken struct {
 	ID          string     `json:"id" format:"uuid"`
 	Name        string     `json:"name" doc:"Unique in the project, revoked tokens included. What the token creates records created_by token:<name>."`
 	Role        string     `json:"role" enum:"Agent Client,Project Agent Client,Project Files Writer,Custom" doc:"Agent Client reaches only the conversations the token started; Project Agent Client every conversation of the project; Project Files Writer reads, creates, replaces and moves the project's files, nothing else (it holds no Projects permission; the import tool); Custom holds exactly the permissions listed (IMM-2468)."`
-	Permissions []string   `json:"permissions" nullable:"false" doc:"The permissions a Custom token holds, recorded when it was minted and never changed. Empty for a token holding a fixed role." `
+	Permissions []string   `json:"permissions" nullable:"false" doc:"The permissions a Custom token holds, set when it was minted or by an edit (PATCH, IMM-3494). Empty for a token holding a fixed role." `
 	Status      string     `json:"status" enum:"active,expired,revoked" doc:"revoked once revoked (whatever its expiry), expired once expires_at has passed, active otherwise."`
 	CreatedBy   string     `json:"created_by" doc:"The OIDC subject of the user who created it."`
 	CreatedAt   time.Time  `json:"created_at"`
@@ -70,7 +70,7 @@ type CreateProjectTokenInput struct {
 		// The name pattern is the migration's CHECK expression.
 		Name        string     `json:"name" minLength:"1" maxLength:"64" pattern:"^[a-z0-9]([a-z0-9._-]{0,62}[a-z0-9])?$" doc:"1-64 lowercase letters, digits, '.', '_' or '-', starting and ending with a letter or digit. Unique in the project, revoked tokens included."`
 		Role        string     `json:"role,omitempty" required:"false" enum:"Agent Client,Project Agent Client,Project Files Writer" doc:"Default Agent Client: starts conversations and reaches only the ones it started. Project Agent Client reaches every conversation of the project; Project Files Writer reads, creates, replaces and moves the project's files, nothing else (it holds no Projects permission; the import tool)."`
-		Permissions []string   `json:"permissions,omitempty" required:"false" enum:"AgentConversations: Read,AgentConversations: ReadOwn,AgentConversations: Create,AgentConversations: Patch,AgentConversations: Delete,AgentMessages: Read,AgentMessages: ReadOwn,AgentMessages: Create,AgentMessages: CreateOwn,AgentMessages: Patch,Requests: Read,Requests: ReadOwn,Requests: Patch,Requests: PatchOwn,ProjectFiles: Read,ProjectFiles: Create,ProjectFiles: Patch,ProjectFiles: Delete" doc:"Give the token exactly these permissions instead of a role (send this or role, not both). Each must be one the creator holds in this project (403 otherwise), and none of Secrets, egress, role bindings, Projects or anything organization-wide can be given (422). A later loss of the creator's own rights does not narrow the token." `
+		Permissions []string   `json:"permissions,omitempty" required:"false" enum:"AgentConversations: Read,AgentConversations: ReadOwn,AgentConversations: Create,AgentConversations: Patch,AgentConversations: Delete,AgentMessages: Read,AgentMessages: ReadOwn,AgentMessages: Create,AgentMessages: CreateOwn,AgentMessages: Patch,Requests: Read,Requests: ReadOwn,Requests: Patch,Requests: PatchOwn,ProjectFiles: Read,ProjectFiles: Create,ProjectFiles: Patch,ProjectFiles: Delete,Workflows: Read,WorkflowRuns: Read" doc:"Give the token exactly these permissions instead of a role (send this or role, not both). Each must be one the creator holds in this project (403 otherwise), and none of Secrets, egress, role bindings, Projects or anything organization-wide can be given (422). A later loss of the creator's own rights does not narrow the token." `
 		ExpiresAt   *time.Time `json:"expires_at,omitempty" required:"false" doc:"Omit for a token that never expires. Must be in the future."`
 	}
 }
@@ -98,6 +98,7 @@ type projectTokenTx interface {
 	tokenRotateQueries
 	GetProjectTokenInProject(ctx context.Context, arg sqlc.GetProjectTokenInProjectParams) (sqlc.GetProjectTokenInProjectRow, error)
 	RevokeProjectToken(ctx context.Context, arg sqlc.RevokeProjectTokenParams) (int64, error)
+	UpdateTokenGrant(ctx context.Context, arg sqlc.UpdateTokenGrantParams) (sqlc.ProjectToken, error)
 	InsertProjectAuditEvent(ctx context.Context, arg sqlc.InsertProjectAuditEventParams) error
 }
 
@@ -292,11 +293,7 @@ func (a *ProjectTokenAPI) checkCeiling(ctx context.Context, creator string, proj
 // Own verb counts as held when the creator holds the full verb.
 func ceilingMissing(authz Authorizer, creator string, scope db.Scope, perms []string) (string, error) {
 	for _, perm := range perms {
-		resource, verb, _ := db.SplitTokenPermission(perm)
-		held, err := authz.Authorize(creator, scope, resource, verb)
-		if err == nil && !held && strings.HasSuffix(verb, "Own") {
-			held, err = authz.Authorize(creator, scope, resource, strings.TrimSuffix(verb, "Own"))
-		}
+		held, err := ceilingHolds(authz, creator, scope, perm)
 		if err != nil {
 			return "", err
 		}
@@ -305,6 +302,18 @@ func ceilingMissing(authz Authorizer, creator string, scope db.Scope, perms []st
 		}
 	}
 	return "", nil
+}
+
+// ceilingHolds reports whether holder holds perm ("Resource: Verb", already
+// validated) in scope. An Own verb counts as held when the holder holds the
+// full verb, since no user role grants an Own verb.
+func ceilingHolds(authz Authorizer, holder string, scope db.Scope, perm string) (bool, error) {
+	resource, verb, _ := db.SplitTokenPermission(perm)
+	held, err := authz.Authorize(holder, scope, resource, verb)
+	if err == nil && !held && strings.HasSuffix(verb, "Own") {
+		held, err = authz.Authorize(holder, scope, resource, strings.TrimSuffix(verb, "Own"))
+	}
+	return held, err
 }
 
 // Revoke is DELETE /api/v1/projects/{projectID}/tokens/{tokenID}: it sets
@@ -501,4 +510,83 @@ func (a *ProjectTokenAPI) auditSubject(ctx context.Context, tx projectTokenTx, p
 func (a *ProjectTokenAPI) internal(ctx context.Context, what string, err error) error {
 	a.log.Warn(what+" failed", zap.String("request_id", RequestIDFromContext(ctx)), zap.Error(err))
 	return huma.Error500InternalServerError("the token store failed; try again")
+}
+
+// EditProjectTokenInput is the request of PATCH .../tokens/{tokenID}.
+type EditProjectTokenInput struct {
+	ProjectID string `path:"projectID" doc:"The project's id or its slug."`
+	TokenID   string `path:"tokenID" format:"uuid" doc:"Token id."`
+	Body      struct {
+		Role        string   `json:"role,omitempty" required:"false" enum:"Agent Client,Project Agent Client,Project Files Writer" doc:"The role the token holds from now on (send this or permissions, not both)."`
+		Permissions []string `json:"permissions,omitempty" required:"false" enum:"AgentConversations: Read,AgentConversations: ReadOwn,AgentConversations: Create,AgentConversations: Patch,AgentConversations: Delete,AgentMessages: Read,AgentMessages: ReadOwn,AgentMessages: Create,AgentMessages: CreateOwn,AgentMessages: Patch,Requests: Read,Requests: ReadOwn,Requests: Patch,Requests: PatchOwn,ProjectFiles: Read,ProjectFiles: Create,ProjectFiles: Patch,ProjectFiles: Delete,Workflows: Read,WorkflowRuns: Read" doc:"The exact set the token holds from now on, instead of a role (send this or role, not both). Each must be one you hold in this project now (422 naming every one you lack), and none of Secrets, egress, role bindings, Projects or anything organization-wide can be given (422)."`
+	}
+}
+
+// ProjectTokenEditedOutput is the response of PATCH .../tokens/{tokenID}.
+type ProjectTokenEditedOutput struct {
+	Body struct {
+		Token ProjectToken `json:"token" doc:"The token with its new role and permissions. Its secret, name and expiry are unchanged."`
+	}
+}
+
+// Edit is PATCH /api/v1/projects/{projectID}/tokens/{tokenID} (IMM-3494,
+// tokenedit.go): it changes the token's role or Custom set, and writes the
+// audit row (action edit, before and after) in the same transaction. A token
+// the project does not have is 404; a revoked or rotated one 409; a set
+// outside the allow-list, or holding a permission the editor lacks in the
+// project now, 422.
+func (a *ProjectTokenAPI) Edit(ctx context.Context, in *EditProjectTokenInput) (*ProjectTokenEditedOutput, error) {
+	s, err := signedIn(ctx)
+	if err != nil {
+		return nil, err
+	}
+	project, err := parseProjectID(in.ProjectID)
+	if err != nil {
+		return nil, err
+	}
+	var token pgtype.UUID
+	if err := token.Scan(in.TokenID); err != nil || !token.Valid {
+		return nil, errNoSuchToken()
+	}
+	var e *tokenEdit
+	err = a.inTx(ctx, func(tx projectTokenTx) error {
+		var err error
+		e, err = editToken(ctx, tx, db.ProjectTokenTarget(project), token, in.Body.Role, in.Body.Permissions, func(norm []string) error {
+			return a.checkEditCeiling(ctx, s.UserID, project, norm)
+		})
+		if err != nil || !e.Changed {
+			return err
+		}
+		return a.auditSubject(ctx, tx, project, s.UserID, tokenAuditEdit, tokenEditAuditSubject(e.New.Name, e))
+	})
+	if err != nil {
+		if mapped, ok := editErrorStatus(err); ok {
+			return nil, mapped
+		}
+		return nil, a.internal(ctx, "edit project token", err)
+	}
+	out := &ProjectTokenEditedOutput{}
+	out.Body.Token = projectTokenOut(e.New, a.now())
+	a.log.Info("project token edited",
+		zap.String("request_id", RequestIDFromContext(ctx)), zap.String("project", uuidString(project)),
+		zap.String("token", uuidString(token)), zap.String("from_role", e.OldRole), zap.Strings("from_permissions", e.OldPermissions),
+		zap.String("role", e.New.Role), zap.Strings("permissions", e.New.Permissions), zap.String("by", s.UserID))
+	return out, nil
+}
+
+// checkEditCeiling refuses a set holding anything the editor does not hold
+// in the project now, naming every such permission (422).
+func (a *ProjectTokenAPI) checkEditCeiling(ctx context.Context, editor string, project pgtype.UUID, perms []string) error {
+	getProject := a.getProject
+	if getProject == nil {
+		getProject = sqlc.New(a.pool).GetProject
+	}
+	p, err := getProject(ctx, project)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return errNoSuchProject()
+	} else if err != nil {
+		return a.internal(ctx, "read project", err)
+	}
+	missing, err := TokenCeilingMissingAll(a.authorizer, editor, db.ProjectTokenTarget(project), p.OrganizationID, perms)
+	return editCeilingError(missing, err, " in this project", func(what string, err error) error { return a.internal(ctx, what, err) })
 }

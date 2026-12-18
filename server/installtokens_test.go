@@ -181,6 +181,7 @@ func newItRig(t *testing.T) *itRig {
 		{http.MethodPost, AdminTokensPath, Permission{Resource: InstallTokens, Verb: Create}, nil},
 		{http.MethodDelete, AdminTokenPath, Permission{Resource: InstallTokens, Verb: Delete}, nil},
 		{http.MethodPost, AdminTokenRotatePath, Permission{Resource: InstallTokens, Verb: Create}, nil},
+		{http.MethodPatch, AdminTokenPath, Permission{Resource: InstallTokens, Verb: Create}, nil},
 	} {
 		o := op(x.method, x.path, x.perm)
 		var err error
@@ -194,6 +195,8 @@ func newItRig(t *testing.T) *itRig {
 			} else {
 				err = Register(r, o, api.Create)
 			}
+		case http.MethodPatch:
+			err = Register(r, o, api.Edit)
 		default:
 			err = Register(r, o, api.Revoke)
 		}

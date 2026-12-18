@@ -781,3 +781,60 @@ func (q *Queries) TouchProjectToken(ctx context.Context, id pgtype.UUID) (int64,
 	}
 	return result.RowsAffected(), nil
 }
+
+const updateTokenGrant = `-- name: UpdateTokenGrant :one
+UPDATE project_tokens
+SET role = $1, permissions = $2::text[]
+WHERE id = $3
+  AND scope = $4
+  AND project_id IS NOT DISTINCT FROM $5::uuid
+  AND organization_id IS NOT DISTINCT FROM $6::uuid
+  AND revoked_at IS NULL
+  AND rotated_at IS NULL
+RETURNING id, project_id, name, secret_sha256, role, created_by, created_at, last_used_at, expires_at, revoked_at, permissions, scope, organization_id, rotated_at, replaced_by
+`
+
+type UpdateTokenGrantParams struct {
+	Role           string
+	Permissions    []string
+	ID             pgtype.UUID
+	Scope          string
+	ProjectID      pgtype.UUID
+	OrganizationID pgtype.UUID
+}
+
+// Changes what a token holds (IMM-3494): its role, or its Custom permission
+// set, and nothing else (the secret, name and expiry are untouched). The
+// scope and target are repeated so the id alone can never reach another
+// scope's row, and a revoked or rotated token is not touched (no row). The
+// table's CHECK keeps role and permissions in agreement: permissions is NULL
+// for a fixed role and a non-empty set for Custom.
+func (q *Queries) UpdateTokenGrant(ctx context.Context, arg UpdateTokenGrantParams) (ProjectToken, error) {
+	row := q.db.QueryRow(ctx, updateTokenGrant,
+		arg.Role,
+		arg.Permissions,
+		arg.ID,
+		arg.Scope,
+		arg.ProjectID,
+		arg.OrganizationID,
+	)
+	var i ProjectToken
+	err := row.Scan(
+		&i.ID,
+		&i.ProjectID,
+		&i.Name,
+		&i.SecretSha256,
+		&i.Role,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.LastUsedAt,
+		&i.ExpiresAt,
+		&i.RevokedAt,
+		&i.Permissions,
+		&i.Scope,
+		&i.OrganizationID,
+		&i.RotatedAt,
+		&i.ReplacedBy,
+	)
+	return i, err
+}

@@ -101,9 +101,25 @@ func TestGrantableTokenPermissionsPerScope(t *testing.T) {
 			t.Errorf("a project token may be given %s", p)
 		}
 	}
+	wantProject := []string{
+		"AgentConversations: Read", "AgentConversations: ReadOwn", "AgentConversations: Create", "AgentConversations: Patch", "AgentConversations: Delete",
+		"AgentMessages: Read", "AgentMessages: ReadOwn", "AgentMessages: Create", "AgentMessages: CreateOwn", "AgentMessages: Patch",
+		"Requests: Read", "Requests: ReadOwn", "Requests: Patch", "Requests: PatchOwn",
+		"ProjectFiles: Read", "ProjectFiles: Create", "ProjectFiles: Patch", "ProjectFiles: Delete",
+		"Workflows: Read", "WorkflowRuns: Read",
+	}
+	if !reflect.DeepEqual(project, wantProject) {
+		t.Errorf("project allow-list = %v, want %v", project, wantProject)
+	}
+	// IMM-3495: an organization token may also change workflow definitions,
+	// which belong to the organization; a project token may only read them.
 	org := GrantableTokenPermissionsFor(TokenScopeOrganization)
-	if want := append(append([]string{}, project...), "Projects: Read", "Projects: Create"); !reflect.DeepEqual(org, want) {
-		t.Errorf("organization allow-list = %v, want the project list plus Projects: Read and Create", org)
+	wantOrg := append(append([]string{}, wantProject[:19]...), "Workflows: Create", "Workflows: Patch", "Workflows: Delete", "WorkflowRuns: Read", "Projects: Read", "Projects: Create")
+	if !reflect.DeepEqual(org, wantOrg) {
+		t.Errorf("organization allow-list = %v, want %v", org, wantOrg)
+	}
+	if grantable[4].Resource != "Workflows" || len(grantable[4].Verbs) != 1 {
+		t.Errorf("building the organization list changed the project list's Workflows group: %v", grantable[4])
 	}
 	install := GrantableTokenPermissionsFor(TokenScopeInstall)
 	wantInstall := []string{"Organizations: Read", "ActivityCounts: Read", "Users: Read", "InstallProviders: Read", "InstallMCPServers: Read", "HarnessImages: Read"}
@@ -127,6 +143,11 @@ func TestNoScopeGrantsTheNeverList(t *testing.T) {
 				if res == n {
 					t.Errorf("%s allow-list holds %s", scope, p)
 				}
+			}
+			// Workflows: Run starts agents as the run's starter, and steps and
+			// links hold the prompts (IMM-3495).
+			if p == "Workflows: Run" || res == "WorkflowSteps" || res == "WorkflowLink" {
+				t.Errorf("%s allow-list holds %s", scope, p)
 			}
 			if (p == "Organizations: Delete" || p == "Users: Delete" || p == "Projects: Patch" || p == "Projects: Delete") || (res == "Projects" && verb != "Read" && verb != "Create") {
 				t.Errorf("%s allow-list holds %s", scope, p)

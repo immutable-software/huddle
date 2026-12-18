@@ -17,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"go.uber.org/zap"
 
+	"github.com/andrewmyhre/huddle/db"
 	"github.com/andrewmyhre/huddle/db/sqlc"
 )
 
@@ -208,7 +209,7 @@ func exportFilename(name string) string {
 
 // Export is GET .../workflows/{workflowID}/export.
 func (a *WorkflowAPI) Export(ctx context.Context, in *ExportWorkflowInput) (*ExportWorkflowOutput, error) {
-	if err := refuseToken(ctx, "export workflows"); err != nil {
+	if err := refuseTokenExcept(ctx, "export workflows", db.TokenScopeOrganization); err != nil {
 		return nil, err
 	}
 	org, err := a.workflowOrg(ctx, in.OrgID)
@@ -522,7 +523,7 @@ func checkImportSchemas(ctx context.Context, plan *importPlan) ([]Problem, error
 
 // Import is POST .../workflows/import.
 func (a *WorkflowAPI) Import(ctx context.Context, in *ImportWorkflowInput) (*WorkflowOutput, error) {
-	actor, err := workflowActor(ctx, "import workflows")
+	actor, err := workflowEditor(ctx, "import workflows")
 	if err != nil {
 		return nil, err
 	}

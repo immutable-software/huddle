@@ -9,8 +9,8 @@ kind a row is (`db.TokenScope`, migration 000057). This page covers the three
 kinds side by side first (a fourth, the personal token of IMM-2871, has its
 own section at the end), then each part in detail: storage and
 authentication (IMM-2149), the management APIs (IMM-2150, IMM-2839,
-IMM-2840), rotation (IMM-2842), custom permission sets (IMM-2468) and the Go
-client's token option (IMM-2151).
+IMM-2840), rotation (IMM-2842), editing a token's permissions (IMM-3494),
+custom permission sets (IMM-2468), the workflow permissions (IMM-3495) and the Go client's token option (IMM-2151).
 
 ## The three kinds
 
@@ -18,10 +18,10 @@ client's token option (IMM-2151).
 |---|---|---|---|
 | Use it for | one project's sessions or files (a backend, an import) | every project of one organization (a platform that creates projects, a fleet runner) | install-wide operator reads (a dashboard or monitor) |
 | Who mints it | a person with `Projects: Patch` in the project: an Organization Manager, Organization Admin or Owner | a person with `Organizations: Patch` in the organization: an Organization Admin or Owner | the global Admin only, through `InstallTokens: Create` |
-| Mint, list, revoke, rotate | `/api/v1/projects/{projectID}/tokens` | `/api/v1/orgs/{orgID}/tokens` | `/api/v1/admin/tokens` |
+| Mint, list, revoke, rotate, edit | `/api/v1/projects/{projectID}/tokens` | `/api/v1/orgs/{orgID}/tokens` | `/api/v1/admin/tokens` |
 | In the UI | the project's settings, Tokens tab | the organization's Tokens tab (shown when `canManageOrganizationTokens`) | Settings > Tokens (was the Admin page) |
 | Role | `Agent Client` (default), `Project Agent Client`, `Project Files Writer`, or `Custom` | the same three roles and `Custom`, each applied in every project of the organization | never a role: `Custom`, a chosen set, is required |
-| Custom set may hold | the project allow-list (`grantable` in `db/project_tokens.go`) | the project allow-list plus `Projects: Read` and `Projects: Create` (`grantableOrganization`) | six reads only: `Organizations`, `ActivityCounts`, `Users`, `InstallProviders`, `InstallMCPServers`, `HarnessImages` (`grantableInstall`) |
+| Custom set may hold | the project allow-list (`grantable` in `db/project_tokens.go`) | the project allow-list plus `Workflows: Create`, `Patch` and `Delete` and `Projects: Read` and `Create` (`grantableOrganization`) | six reads only: `Organizations`, `ActivityCounts`, `Users`, `InstallProviders`, `InstallMCPServers`, `HarnessImages` (`grantableInstall`) |
 | Expiry | optional | optional; the UI proposes 90 days (`ORGANIZATION_TOKEN_DEFAULT_DAYS`) | required, in the future and at most 365 days (`db.InstallTokenMaxLifetime`; 422 otherwise); the UI proposes 90 (`INSTALL_TOKEN_DEFAULT_DAYS`) |
 | Name is unique in | its project | its organization | the install |
 | `created_by` on what it makes | `token:<name>` | `token:org:<organization id>:<name>` | `token:install:<name>` |
@@ -32,10 +32,15 @@ never reused, revoked tokens included; `last_used_at` is written at most once
 a minute; a token never mints, lists, revokes or rotates a token (every
 management handler wants a signed-in person); a creator who is blocked stops
 every token they minted (403, IMM-2256) until unblocked; and a token keeps the
-set it was minted with when its creator later loses rights (decision 2 of
-IMM-2836). The ceiling, which is that the creator must hold each permission
-in the token's own scope (the project, the organization, or globally), is
-checked once at mint (`TokenCeilingMissing`, `server/tokenceiling.go`; `ceilingMissing` for a project).
+set it holds when its creator later loses rights (decision 2 of IMM-2836:
+nothing narrows a token on its own). What a token holds is no longer fixed at
+mint, though: a person with the right to mint that kind can edit its role or
+Custom set (IMM-3494, "Editing a token" below). The ceiling, which is that the
+person must hold each permission in the token's own scope (the project, the
+organization, or globally), is checked at mint against the creator and at
+each edit against the editor (`TokenCeilingMissing` and
+`TokenCeilingMissingAll`, `server/tokenceiling.go` and
+`server/tokenedit.go`; `ceilingMissing` for a project).
 
 ### What each kind reaches
 
@@ -57,11 +62,15 @@ OpenAPI description says so ("every token (project, organization and install)
 is refused", or which kinds are, where one may pass).
 
 In words: a project token reaches the session, message, request and file
-routes of its project. An organization token reaches the same routes in every
+routes of its project, and, with a Custom set holding them (IMM-3495), its
+project's workflow list and runs. An organization token reaches the same routes in every
 project of its organization, `GET /api/v1/projects` for that organization,
 `GET /api/v1/orgs` for that organization only, the organization's live
 activity (`GET /api/v1/activity`), and, only when a Custom set holds
-`Projects: Create`, `POST /api/v1/orgs/{orgID}/projects`. An install token
+`Projects: Create`, `POST /api/v1/orgs/{orgID}/projects`; a Custom set
+holding the workflow permissions also reaches the workflow lists and runs of
+its projects and its organization's workflow definitions, per verb
+("Workflows and workflow runs" below). An install token
 reaches the operator reads only, on global routes: it reaches no project, no
 organization route, no session and no file, and neither `GET /api/v1/projects`
 nor `GET /api/v1/orgs`. The table under "Routes widened for organization and
@@ -87,7 +96,11 @@ install tokens (IMM-2841)" below gives the per-route reasons.
 Create, revoke and rotate each write one audit row, kind `token`, action
 `create`, `revoke` or `rotate`, actor the signed-in person, subject `name
 (role)` (a rotation: `name (role) -> replacement name`), never the permission
-set and never a secret. Project tokens write `project_audit_events`
+set and never a secret. An edit (IMM-3494) writes action `edit`, and its
+subject does carry the sets, before and after: `ci: Agent Client -> Custom
+[AgentConversations: Read, ProjectFiles: Read]`. Migration 000150 adds the
+action and lets a subject run to 2000 characters (it was 200), so a full grid
+on both sides fits. Project tokens write `project_audit_events`
 (`GET /api/v1/projects/{projectID}/audit-events?kind=token`); organization
 tokens write `organization_audit_events` under the organization; install
 tokens write the same table under the reserved install organization
@@ -194,8 +207,8 @@ over the API (`server/orgtokens.go`, registered in `cmd/huddle-go`):
   against the organization allow-list, which is the project list plus
   `Projects: Read` and `Projects: Create` (422 for anything else), and then
   against what the creator holds in the organization (403): the ceiling,
-  checked once at mint. Only a custom token may hold `Projects: Create`; no
-  preset role includes it.
+  checked at mint and at each edit (IMM-3494). Only a custom token may hold
+  `Projects: Create`; no preset role includes it.
 - **Revoke** is idempotent (a second revoke is 204 and keeps the first
   `revoked_at`); a token the organization does not have, another
   organization's or a project's included, is 404, the same text as an id that
@@ -275,6 +288,60 @@ every rotation, including a rotation of a replacement, needs a person.
   and revoke): the subject is the old token's `name (role) -> replacement name`, never its set.
   A failed audit write rolls the replacement and the grace back.
 
+## Editing a token (IMM-3494)
+
+A token's role or Custom permission set can be changed after it is minted,
+without a new secret. Owner request 2026-12-18; the motivating case was a
+project token that needed more permissions while its client kept running.
+
+| Route | Answers |
+| -- | -- |
+| `PATCH /api/v1/projects/{projectID}/tokens/{tokenID}` | 200 `{token}` |
+| `PATCH /api/v1/orgs/{orgID}/tokens/{tokenID}` | 200 `{token}` |
+| `PATCH /api/v1/admin/tokens/{tokenID}` | 200 `{token}` |
+
+- **What changes.** The body is `role` or `permissions`, exactly one (both,
+  or neither, is 422). Only the role and the set change: the secret, the name
+  and the expiry stay, so the client keeps its credential. An install token
+  takes `permissions` only, drawn from its six reads (a role is 422).
+  Personal tokens are not edited (their scopes are fixed at issue).
+- **Who.** Whoever may mint that kind: `Projects: Patch` in the project,
+  `Organizations: Patch` in the organization, `InstallTokens: Create`
+  globally. A signed-in person only: every token, a personal one included, is
+  refused, by the guard (no token holds those permissions; the golden's
+  sections list none of the three routes) and again by the handler.
+- **The ceiling, at edit time.** A Custom set is checked against the scope's
+  allow-list first (422 for anything outside `grantable`,
+  `grantableOrganization` or the six install reads), then against what the
+  **editor** holds in the token's scope now, as a mint checks the creator.
+  Unlike a mint, which names the first missing permission with 403, an edit
+  answers 422 naming every permission the editor lacks, in the detail and as
+  one `errors` entry each (`location` `body.permissions`, `value` the
+  permission), so the UI can list them. A preset role is not checked against
+  the editor, as at mint.
+- **Refusals.** A revoked token is 409. A token in its rotation grace is 409
+  too: edit its replacement, the credential its client is moving to. A token
+  of another scope or target (another project's, another organization's, a
+  project token on an organization route) or one that does not exist is 404,
+  one text. An expired token can be edited; it stays expired.
+- **When it applies.** On the token's next request, on every API replica:
+  `bearerMiddleware` reads the token's row from Postgres on each request and
+  nothing caches it (a fixed role's rules are read from the role definitions,
+  which an edit does not touch), the same reason a revoke applies at once.
+- **Atomic.** The change (`UpdateTokenGrant`, under the row lock of
+  `GetTokenForRotation`) and its audit row are one transaction for a project
+  or organization token; a failed audit write rolls the edit back. The
+  install row is recorded after the commit, like its create. An edit that
+  asks for what the token already holds changes nothing and writes no row.
+- **Logs.** One `api` line (`project token edited`, `organization token
+  edited`, `install token edited`) with the editor, the token id and the role
+  and set before and after. Never the secret.
+- **The UI.** Each Tokens tab offers Edit beside Rotate and Revoke on a token
+  that is not revoked or rotated. It opens the create form's permission
+  picker (presets and grid; the six reads for an install token) filled with
+  what the token holds, with Save and Cancel. A ceiling refusal is shown with
+  the missing permissions named; a 409 reloads the list.
+
 ## Custom permission sets (IMM-2468)
 
 Instead of a role, a token can be minted with `permissions`: a list of
@@ -284,21 +351,25 @@ the owner's overridable decisions are in `docs/design/token-permissions.md`.
 - **What may be asked for** is `db.GrantableTokenPermissions`, an allow-list
   and also the OpenAPI enum of the field: `AgentConversations` (Read, ReadOwn,
   Create, Patch, Delete), `AgentMessages` (Read, ReadOwn, Create, CreateOwn,
-  Patch), `Requests` (Read, ReadOwn, Patch, PatchOwn) and `ProjectFiles`
-  (Read, Create, Patch, Delete). Anything else, Secrets, ProjectEgress,
+  Patch), `Requests` (Read, ReadOwn, Patch, PatchOwn), `ProjectFiles`
+  (Read, Create, Patch, Delete), `Workflows` (Read) and `WorkflowRuns` (Read);
+  an organization token's list adds `Workflows` (Create, Patch, Delete) and
+  `Projects` (Read, Create). Anything else, `Workflows: Run`, `WorkflowSteps`
+  and `WorkflowLink` included, Secrets, ProjectEgress,
   RoleBindings, Projects and every organization permission included, is 422,
   whatever the creator holds. An empty list is 422 too, never read as the
   default role. `"permissions": null`, or the field omitted, with no `role`
   mints the default Agent Client. The set is stored sorted and de-duplicated.
 - **The ceiling.** Each permission must be one the creator holds in this
   project, else 403 naming it; an Own verb needs the creator to hold the
-  full verb. The check is made once, at mint. A later loss of the creator's
-  rights does not change the token (a blocked creator still stops it,
-  IMM-2256).
+  full verb. The check is made at mint, and at each edit against the editor
+  (IMM-3494). A later loss of the creator's rights does not change the token
+  (a blocked creator still stops it, IMM-2256).
 - **Storage.** `project_tokens.permissions` (migration `000031`) and the role
   `Custom`; a CHECK makes the two agree. The row is the record of what the
-  token was minted with: it is never updated and is kept after a revoke, the
-  list shows it, and the `project token created` log line carries it.
+  token holds: an edit (IMM-3494) is the only thing that changes it, and it is
+  kept after a revoke; the list shows it, and the `project token created` and
+  `project token edited` log lines carry it.
 - **Enforcement.** `Token.Allows` (`server/token.go`) is what the guard and
   the project-files check ask: a `Custom` token holds exactly its stored set,
   any other reads its role's Casbin rules as before. The guard's fallback
@@ -311,6 +382,50 @@ the owner's overridable decisions are in `docs/design/token-permissions.md`.
   `permissions`. The presets' sets in `ui/src/lib/api/index.ts` are written by hand, and
   `TestTokenPresetsMatchRoles` (`roles/roles_test.go`) reads them from that
   file and fails when they differ from `roles/roles.go`.
+
+## Workflows and workflow runs (IMM-3495)
+
+A Custom set may hold the workflow permissions, read-only or with the edit
+verbs (owner decision, 2026-12-18), so a backend can read runs and keep
+workflow definitions in step with a repository. No preset role holds them.
+
+| permission | project token | organization token |
+|---|---|---|
+| `Workflows: Read` | `GET .../projects/{projectID}/workflows` (the Run form's list, with each workflow's inputs) | the same in each of its projects, and `GET /api/v1/orgs/{orgID}/workflows`, `.../workflows/{workflowID}` and `.../export` |
+| `Workflows: Create` | not offered | `POST /api/v1/orgs/{orgID}/workflows` and `.../workflows/import` |
+| `Workflows: Patch` | not offered | `PATCH /api/v1/orgs/{orgID}/workflows/{workflowID}` |
+| `Workflows: Delete` | not offered | `DELETE /api/v1/orgs/{orgID}/workflows/{workflowID}` |
+| `WorkflowRuns: Read` | `GET .../projects/{projectID}/workflow-runs` and `.../workflow-runs/{runID}` | the same in each of its projects |
+
+- **Scope of a definition.** A workflow belongs to its organization, not to a
+  project, so its routes are organization routes: only an organization token
+  of that organization reaches them, and a project token is offered none of
+  the definition writes (they would reach nothing). Its project's workflow
+  list is the one definition read a project token has.
+- **Not grantable.** `Workflows: Run` (start, cancel, answer a gate): the
+  engine starts each step's session as the run's starter and re-checks the
+  starter's role bindings at every step (`WorkflowEngine.missingPermission`),
+  which a token has none of, so a token-started run would fail. `WorkflowSteps`
+  and `WorkflowLink` (steps, prompts, links, groups). `WorkflowRuns` Create,
+  Patch and Delete: no route declares them. A run's pin and hide are a
+  person's: the guard passes a token holding `WorkflowRuns: Read` and the
+  handler refuses it (403 `... cannot pin workflow runs`). The organization's
+  run list (`GET /api/v1/workflow-runs`) stays a signed-in person's.
+- **Actor.** A definition an organization token creates, imports or changes
+  records `token:org:<organization id>:<name>` as `created_by` or
+  `updated_by`.
+- **Ceiling.** As for every permission: the creator, or the editor at an
+  edit, must hold each one in the token's scope. A Contributor holds
+  `Workflows: Read` and `WorkflowRuns: Read` in a project; in an organization
+  the writes are a Workflow Manager's or an Organization Owner's.
+- **Security note.** The edit verbs change what agents run. `Workflows: Patch`
+  changes a workflow's inputs, outputs and sections, which feed the prompts
+  every later run gives its agents, and `Workflows: Create` imports a whole
+  workflow file, step prompts included. A run snapshots its workflow when it
+  starts, so an edit reaches every run started after it, whoever starts it.
+  Treat a token with these verbs like a Workflow Manager's credential: give it
+  an expiry, keep it out of logs, and prefer a read-only set where reading is
+  enough.
 
 ## The credential
 
@@ -454,7 +569,9 @@ the caller must hold (403), so no session or file content can be granted (422).
 `expires_at` is required, in the future and at most 365 days away (422); a
 repeated name, a revoked token's included, is 409. The answer to the create is
 the only place the secret appears. Revoke is idempotent and 404 for a token of
-another scope. Every insert goes through `db.MintTokenWith`.
+another scope. Every insert goes through `db.MintTokenWith`. `PATCH
+/api/v1/admin/tokens/{tokenID}` edits the set within the six reads (needs
+`InstallTokens: Create`, the right to mint one; "Editing a token" above).
 
 Audit: create, revoke and rotate hand an `InstallTokenAuditor` (name, role and
 actor, never the set) the event; `InstallTokenAuditWriter`, wired in
