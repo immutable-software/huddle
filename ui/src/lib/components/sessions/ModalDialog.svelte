@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { tick, type Snippet } from 'svelte';
 	import { inertOutside } from '$lib/inertOutside';
+	import { portal } from '$lib/portal';
 
 	/**
 	 * The session page's modal (IMM-2490, shared since IMM-2491 by the
@@ -81,7 +82,7 @@
 	}
 </script>
 
-<div class="backdrop" hidden={!open} data-testid={testid} bind:this={backdrop}>
+<div class="backdrop" hidden={!open} data-testid={testid} bind:this={backdrop} use:portal>
 	<!-- A tap on the backdrop closes, as Escape does; the keyboard has Escape and Done. -->
 	<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 	<div class="scrim" onclick={close}></div>
