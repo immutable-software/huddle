@@ -343,7 +343,12 @@ func (w *runWalk) replay(rows []sqlc.WorkflowRunStep) error {
 			// cancels, so in seq order each loser's branch fails first and then the
 			// join's row closes the split (IMM-3193).
 			b.execs = append(b.execs, r)
-			w.failBranch(b, fmt.Sprintf("step %q ended %s: %s", r.StepName, r.Status, r.Error))
+			if r.Status == RunFailed && r.Answer != "" && isFailureAnswer(r.Answer) {
+				// A failure answer that ended the branch (IMM-3492): its reason is whole.
+				w.failBranch(b, r.Error)
+			} else {
+				w.failBranch(b, fmt.Sprintf("step %q ended %s: %s", r.StepName, r.Status, r.Error))
+			}
 		}
 	}
 	return nil
@@ -717,6 +722,9 @@ func (w *runWalk) finished(ctx context.Context, o stepOutcome) error {
 	}
 	x := o.exec
 	x.Status, x.AnswerID = RunFinished, o.answer
+	if endsOnFailure(w.snap, step, o.answer, x.Answer) {
+		x.Status, x.Error = RunFailed, failureAnswerReason(step, x.Answer)
+	}
 	b.execs = append(b.execs, x)
 	b.exec = nil
 	var next []*RunSnapshotStep
@@ -729,6 +737,10 @@ func (w *runWalk) finished(ctx context.Context, o stepOutcome) error {
 		}
 	}
 	w.e.notice(ctx, x.SessionID, branchAnsweredNotice(w.snap, step, x.Answer, next, b.path))
+	if x.Status == RunFailed {
+		w.failBranch(b, x.Error)
+		return nil
+	}
 	w.advance(b, step, x)
 	return nil
 }

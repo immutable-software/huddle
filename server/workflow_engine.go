@@ -790,8 +790,14 @@ func (e *WorkflowEngine) runStep(ctx context.Context, run sqlc.WorkflowRun, snap
 			return fail(fmt.Sprintf("its structured output is %d bytes, over the %d byte limit", size, maxStepOutputBytes))
 		}
 	}
+	status, errText := RunFinished, ""
+	if endsOnFailure(snap, step, answerID, label) {
+		// IMM-3492: the step ran and answered, but the answer is a failure that
+		// ends the branch, so the row is failed and carries the reason.
+		status, errText = RunFailed, failureAnswerReason(step, label)
+	}
 	if n, err := e.q.FinishWorkflowRunStep(context.WithoutCancel(ctx), sqlc.FinishWorkflowRunStepParams{
-		ID: exec.ID, Status: RunFinished, AnswerID: answerID, Answer: label, Output: output,
+		ID: exec.ID, Status: status, Error: errText, AnswerID: answerID, Answer: label, Output: output,
 	}); err != nil {
 		return pgtype.UUID{}, fmt.Errorf("record the step's answer: %w", err)
 	} else if n == 0 {
@@ -799,6 +805,28 @@ func (e *WorkflowEngine) runStep(ctx context.Context, run sqlc.WorkflowRun, snap
 	}
 	exec.Answer, exec.Output = label, output
 	return answerID, nil
+}
+
+// isFailureAnswer reports whether an answer label names a failure. A workflow
+// has no per-answer flag, so the rule is the label: Failed, Fail, Failure or
+// Error, ignoring case and surrounding space (IMM-3492).
+func isFailureAnswer(label string) bool {
+	switch strings.ToLower(strings.TrimSpace(label)) {
+	case "failed", "fail", "failure", "error":
+		return true
+	}
+	return false
+}
+
+// endsOnFailure: the answer is a failure and no link follows it, so the
+// branch (and, at the root, the run) ends failed. A failure answer that a link
+// follows is a path the workflow handles, such as a retry, and stays finished.
+func endsOnFailure(snap WorkflowRunSnapshot, step *RunSnapshotStep, answerID pgtype.UUID, label string) bool {
+	return isFailureAnswer(label) && len(outputTargets(snap, step.ID, uuidString(answerID))) == 0
+}
+
+func failureAnswerReason(step *RunSnapshotStep, label string) string {
+	return fmt.Sprintf("step %q answered %s", step.Name, label)
 }
 
 func declaredInputs(s WorkflowRunSnapshot) []WorkflowDeclaredInput { return s.Inputs }
