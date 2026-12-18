@@ -155,3 +155,23 @@ func TestMeCountExcludesPersonalOrganizations(t *testing.T) {
 		}
 	}
 }
+
+// IMM-3489: GET /api/v1/me reports whether session shells are enabled, so the
+// UI hides the Shell button where the route answers 404.
+func TestMeSessionShellEnabled(t *testing.T) {
+	t.Parallel()
+	for _, enabled := range []bool{false, true} {
+		out, err := NewMeWithShell(nil, nil, nil, enabled)(noteRequestSession(context.Background(), &Session{UserID: "u"}), &struct{}{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if out.Body.SessionShellEnabled != enabled {
+			t.Fatalf("enabled=%v: session_shell_enabled = %v", enabled, out.Body.SessionShellEnabled)
+		}
+	}
+	// NewMe is the off case.
+	out, err := NewMe(nil, nil, nil)(noteRequestSession(context.Background(), &Session{UserID: "u"}), &struct{}{})
+	if err != nil || out.Body.SessionShellEnabled {
+		t.Fatalf("NewMe: %v, %v; want off", out, err)
+	}
+}

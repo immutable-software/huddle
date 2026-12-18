@@ -8884,6 +8884,8 @@ export interface components {
             name: string;
             /** @description Every role the user is bound to, in every domain, read from the role bindings. Sorted by domain, then role. */
             roles: components["schemas"]["MeRole"][];
+            /** @description Whether this server runs session shells (sessionShell.enabled). When false or absent the session shell route answers 404 and the UI hides the Shell button. It says nothing about the caller's permission. */
+            session_shell_enabled?: boolean;
         };
         MeRole: {
             /** @description Where the binding applies: global, an organization (org: and its ID), or a project ID. */

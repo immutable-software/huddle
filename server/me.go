@@ -28,6 +28,9 @@ type MeOutput struct {
 		// with several. It says only whether there is more than one, not
 		// which or how many.
 		MultipleOrganizations bool `json:"multiple_organizations" doc:"Whether the instance has more than one organization (every one, not only those the user is in; personal organizations do not count). The UI puts the organization in project paths exactly when it is true."`
+		// IMM-3489: the shell route answers 404 where the feature is off, so
+		// the UI hides the Shell button instead of offering a dead tab.
+		SessionShellEnabled bool `json:"session_shell_enabled,omitempty" doc:"Whether this server runs session shells (sessionShell.enabled). When false or absent the session shell route answers 404 and the UI hides the Shell button. It says nothing about the caller's permission."`
 	}
 }
 
@@ -47,6 +50,12 @@ type OrganizationLister interface {
 // roles is a 503, never an empty list, so an outage never reads as "no
 // roles".
 func NewMe(roles RoleReader, orgs OrganizationLister, log *zap.Logger) func(context.Context, *struct{}) (*MeOutput, error) {
+	return NewMeWithShell(roles, orgs, log, false)
+}
+
+// NewMeWithShell is NewMe that also reports whether session shells are
+// enabled on this server (IMM-3489), as session_shell_enabled.
+func NewMeWithShell(roles RoleReader, orgs OrganizationLister, log *zap.Logger, shellEnabled bool) func(context.Context, *struct{}) (*MeOutput, error) {
 	if log == nil {
 		log = zap.NewNop()
 	}
@@ -56,6 +65,7 @@ func NewMe(roles RoleReader, orgs OrganizationLister, log *zap.Logger) func(cont
 			return nil, huma.Error401Unauthorized("not signed in")
 		}
 		out := &MeOutput{}
+		out.Body.SessionShellEnabled = shellEnabled
 		out.Body.ID = s.UserID
 		out.Body.Name = s.Name
 		out.Body.Email = s.Email

@@ -105,6 +105,11 @@ export type ProjectAccess = {
 	canCreatePermissionRules: (projectID: string, organizationID?: string) => boolean;
 };
 
+/** Whether the server runs session shells (IMM-3489): `/me`'s session_shell_enabled; absent (an older server) is off. */
+export function sessionShellEnabled(me: Pick<Me, 'session_shell_enabled'> | null | undefined): boolean {
+	return me?.session_shell_enabled === true;
+}
+
 /**
  * Read a /me answer as project access, for hiding the buttons the caller may
  * not use. The API still enforces everything (a stale /me or a revoked binding
@@ -161,6 +166,8 @@ export function projectAccess(me: Me | null): ProjectAccess {
 			return readers.has(projectID) || (organizationID !== undefined && readers.has(organizationDomain(organizationID)));
 		},
 		canOpenShell: (projectID, organizationID) => {
+			// IMM-3489: where the server runs no session shells the route answers 404, so there is no button to show.
+			if (!sessionShellEnabled(me)) return false;
 			const openers = domainsWith(me, PROJECT_SHELL_OPEN_ROLES);
 			return openers.has(projectID) || (organizationID !== undefined && openers.has(organizationDomain(organizationID)));
 		},

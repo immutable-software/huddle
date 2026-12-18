@@ -6594,6 +6594,10 @@
               "$ref": "#/components/schemas/MeRole"
             },
             "type": "array"
+          },
+          "session_shell_enabled": {
+            "description": "Whether this server runs session shells (sessionShell.enabled). When false or absent the session shell route answers 404 and the UI hides the Shell button. It says nothing about the caller's permission.",
+            "type": "boolean"
           }
         },
         "required": [

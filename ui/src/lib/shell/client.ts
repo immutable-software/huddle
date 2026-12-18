@@ -49,7 +49,17 @@ export interface ShellOptions {
 	highWater?: number;
 	lowWater?: number;
 	pingMs?: number;
+	/**
+	 * IMM-3489: asked once, after the first socket closes without ever opening (a pre-upgrade HTTP error reaches the
+	 * browser as close 1006 with no detail). True means the server answered that shells are not enabled; the default is a
+	 * plain GET of the same path (the route answers 404 before any upgrade, and a request without Upgrade headers never
+	 * reaches the shell).
+	 */
+	unavailable?: () => Promise<boolean>;
 }
+
+/** The reason shown when the server has session shells off. */
+export const SHELLS_OFF_REASON = 'Shells are not enabled on this server';
 
 export const BACKOFF_MS = [1000, 2000, 4000, 8000, 15000];
 export const HIGH_WATER = 256 * 1024;
@@ -59,7 +69,7 @@ export const MAX_INPUT_FRAME = 64 * 1024;
 const OPEN = 1;
 
 export class ShellClient {
-	private opts: Required<Omit<ShellOptions, 'createSocket'>> & { createSocket: (url: string) => SocketLike };
+	private opts: Required<Omit<ShellOptions, 'createSocket' | 'unavailable'>> & { createSocket: (url: string) => SocketLike };
 	private sock: SocketLike | null = null;
 	private timer: ReturnType<typeof setTimeout> | null = null;
 	private pinger: ReturnType<typeof setInterval> | null = null;
@@ -67,12 +77,21 @@ export class ShellClient {
 	private pending = 0;
 	private paused = false;
 	private ready = false;
+	private opened = false;
+	private probed = false;
 	private done = false;
 	private size: { cols: number; rows: number } | null = null;
 	private enc = new TextEncoder();
+	private unavailableCheck: () => Promise<boolean>;
 	status: ShellStatus = { state: 'connecting' };
 
 	constructor(o: ShellOptions) {
+		this.unavailableCheck = o.unavailable ?? (async () => {
+			const u = new URL(o.url);
+			u.protocol = u.protocol === 'wss:' ? 'https:' : 'http:';
+			const r = await fetch(u.toString(), { credentials: 'same-origin' });
+			return r.status === 404;
+		});
 		this.opts = {
 			backoff: BACKOFF_MS,
 			maxAttempts: 30,
@@ -81,7 +100,7 @@ export class ShellClient {
 			pingMs: 25000,
 			createSocket: (url) => new WebSocket(url) as unknown as SocketLike,
 			...o
-		};
+		} as typeof this.opts;
 	}
 
 	connect(): void {
@@ -94,6 +113,7 @@ export class ShellClient {
 		this.set({ state: this.attempts > 0 ? 'reconnecting' : 'connecting' });
 		s.onopen = () => {
 			if (this.sock !== s) return;
+			this.opened = true;
 			this.pinger = setInterval(() => this.control({ type: 'ping' }), this.opts.pingMs);
 			this.set({ state: 'starting' });
 		};
@@ -136,6 +156,8 @@ export class ShellClient {
 		this.sock = null;
 		this.done = false;
 		this.attempts = 0;
+		this.opened = false;
+		this.probed = false;
 		this.connect();
 	}
 
@@ -195,6 +217,30 @@ export class ShellClient {
 			this.set({ state: 'closed', reason: e.reason || 'refused' });
 			return;
 		}
+		if (!this.opened && !this.probed && this.attempts === 0) {
+			// Never opened: ask once, alongside the first retry, whether the server has shells at all.
+			this.probed = true;
+			void this.probe();
+		}
+		this.retry();
+	}
+
+	private async probe(): Promise<void> {
+		let off = false;
+		try {
+			off = await this.unavailableCheck();
+		} catch {
+			// Unreachable: an ordinary dropped connection, the retries go on.
+		}
+		if (!off || this.done || this.status.state === 'ready') return;
+		this.done = true;
+		this.teardown();
+		this.sock?.close(1000, 'unavailable');
+		this.sock = null;
+		this.set({ state: 'closed', reason: SHELLS_OFF_REASON });
+	}
+
+	private retry(): void {
 		this.attempts++;
 		if (this.attempts > this.opts.maxAttempts) {
 			this.done = true;
