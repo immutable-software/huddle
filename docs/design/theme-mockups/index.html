@@ -769,6 +769,42 @@ body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.4 system-ui,sans-
   --shadow-card: 0 1px 2px rgba(0,0,0,.05);
   --edge-width: 1px;
 }
+.t22 {
+  --font-head: 'Nunito', system-ui, sans-serif;
+  --font-body: 'Inter', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+  --page: light-dark(#fbf7f7, #171215);
+  --surface: light-dark(#f2eaea, #211a1e);
+  --surface-raised: light-dark(#ffffff, #2b2227);
+  --ink: light-dark(#2c2125, #f4eaee);
+  --ink-dim: light-dark(#6a5860, #c4b1b9);
+  --border: light-dark(#94828b, #8f7d86);
+  --divider: light-dark(#ebe0e2, #352a30);
+  --hover: rgba(127, 127, 127, 0.15);
+  --selected: rgba(127, 127, 127, 0.2);
+  --accent: light-dark(#8c3a63, #a04a72);
+  --accent-hover: light-dark(#7b3357, #8d4164);
+  --text-on-accent: light-dark(#ffffff, #ffffff);
+  --accent-text: light-dark(#863860, #e79dbd);
+  --focus-ring: light-dark(#863860, #e79dbd);
+  --red: light-dark(#b3261e, #f2918a);
+  --red-solid: #b3261e;
+  --text-on-red: #ffffff;
+  --tone-blue: light-dark(#1d4ed8, #93c5fd);
+  --tone-green: light-dark(#147b3b, #86efac);
+  --tone-amber: light-dark(#916005, #fcd34d);
+  --tone-purple: light-dark(#7e22ce, #d8b4fe);
+  --tone-teal: light-dark(#0f766e, #5eead4);
+  --tone-pink: light-dark(#be185d, #f9a8d4);
+  --tone-gray: light-dark(#4b5563, #cbd5e1);
+  --tone-red: light-dark(#b3261e, #fca5a5);
+  --tone-orange: light-dark(#be400c, #fdba74);
+  --radius-s: 12px;
+  --radius-m: 18px;
+  --radius-l: 22px;
+  --shadow-card: 0 1px 2px rgba(44,33,37,.06), 0 6px 20px rgba(73,41,56,.07);
+  --edge-width: 0px;
+}
 .meta h2{font:600 17px var(--font-head);margin:0 0 2px}.num{color:var(--accent-text)}
 .meta p{margin:0;font-size:13px;color:var(--ink-dim)}.meta .fonts{font:11px var(--font-mono);margin:2px 0 8px}
 .screen{display:grid;grid-template-columns:92px minmax(0,1fr);background:var(--surface);border:var(--edge-width) solid var(--border);border-radius:var(--radius-m);box-shadow:var(--shadow-card);overflow:hidden;font-size:12px;min-height:340px}
@@ -801,7 +837,7 @@ table{border-collapse:collapse;width:100%;font-size:10.5px;margin:6px 0}th,td{bo
 .code{max-height:220px;overflow:auto;background:var(--surface);color:var(--ink);padding:8px;border-radius:var(--radius-s);font:10.5px/1.4 ui-monospace,monospace;user-select:all}
 @media(max-width:420px){.grid{padding:12px}}
 </style></head><body>
-<div class="top"><div><h1>huddle-go theme mockups</h1><p>21 themes, each with light and dark. Token names match ui/src/app.css.</p></div><button id="tg" type="button">Mode: system (tap to change)</button></div>
+<div class="top"><div><h1>huddle-go theme mockups</h1><p>22 themes, each with light and dark. Token names match ui/src/app.css.</p></div><button id="tg" type="button">Mode: system (tap to change)</button></div>
 <main class="grid">
 <article class="card t1">
 <header class="meta"><h2><span class="num">1</span> Baseline</h2><p>Current app palette, system sans, flat</p><p class="fonts">Fonts: system-ui, ui-monospace | radius 12px | 1px edges</p></header>
@@ -1977,6 +2013,62 @@ ok  auth  0.4s</pre></section>
   --radius-l: 10px;
   --shadow-card: 0 1px 2px rgba(0,0,0,.05);
   --edge-width: 1px;
+}</pre></details>
+</article>
+<article class="card t22">
+<header class="meta"><h2><span class="num">22</span> Blush</h2><p>Rose-tinted greys, plum accent, soft rounded corners</p><p class="fonts">Fonts: Nunito, Inter, JetBrains Mono | radius 18px | shadow</p></header>
+<div class="screen" style="--pad:8px">
+<nav class="side"><b>Acme</b><span class="grp">Projects</span><a>huddle-go</a><a>docs-site</a><span class="grp">Sessions</span><a class="sel">Fix login</a><a>Add tests</a><a>Refactor db</a></nav>
+<div class="main">
+<section class="act"><h3>Activity</h3>
+<div class="row"><span>Fix login bug</span><span class="chip" style="--tone:var(--tone-blue)"><i></i>running</span></div>
+<div class="row"><span>Add tests</span><span class="chip" style="--tone:var(--tone-gray)"><i></i>queued</span></div>
+<div class="row"><span>Update docs</span><span class="chip" style="--tone:var(--tone-green)"><i></i>done</span></div>
+<div class="row"><span>Migrate db</span><span class="chip" style="--tone:var(--tone-red)"><i></i>failed</span></div></section>
+<section class="thread"><h3>Fix login bug</h3>
+<p class="msg user">Why does login return 500?</p>
+<p class="msg agent">Checking the handler. The session cookie is nil.</p>
+<pre class="tool">$ go test ./auth/...
+ok  auth  0.4s</pre></section>
+<div class="bar"><input placeholder="Message the agent" aria-label="Message"><button class="primary">Send</button><button class="danger">Stop</button></div>
+</div></div>
+<details><summary>Tokens and contrast</summary>
+<table><thead><tr><th>mode</th><th>ink/page</th><th>dim/surf</th><th>acc-text/page</th><th>on-acc/acc</th><th>on-acc/hover</th><th>ink/raised</th><th>dim/raised</th><th>border/page</th><th>tones min</th></tr></thead><tbody><tr><td>light</td><td>14.61</td><td>5.58</td><td>7.19</td><td>7.24</td><td>8.56</td><td>15.54</td><td>6.61</td><td>3.39</td><td>4.51</td></tr><tr><td>dark</td><td>15.74</td><td>8.40</td><td>8.78</td><td>5.65</td><td>6.83</td><td>13.12</td><td>7.60</td><td>4.80</td><td>8.99</td></tr></tbody></table>
+<pre class="code">:root {
+  --font-head: 'Nunito', system-ui, sans-serif;
+  --font-body: 'Inter', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+  --page: light-dark(#fbf7f7, #171215);
+  --surface: light-dark(#f2eaea, #211a1e);
+  --surface-raised: light-dark(#ffffff, #2b2227);
+  --ink: light-dark(#2c2125, #f4eaee);
+  --ink-dim: light-dark(#6a5860, #c4b1b9);
+  --border: light-dark(#94828b, #8f7d86);
+  --divider: light-dark(#ebe0e2, #352a30);
+  --hover: rgba(127, 127, 127, 0.15);
+  --selected: rgba(127, 127, 127, 0.2);
+  --accent: light-dark(#8c3a63, #a04a72);
+  --accent-hover: light-dark(#7b3357, #8d4164);
+  --text-on-accent: light-dark(#ffffff, #ffffff);
+  --accent-text: light-dark(#863860, #e79dbd);
+  --focus-ring: light-dark(#863860, #e79dbd);
+  --red: light-dark(#b3261e, #f2918a);
+  --red-solid: #b3261e;
+  --text-on-red: #ffffff;
+  --tone-blue: light-dark(#1d4ed8, #93c5fd);
+  --tone-green: light-dark(#147b3b, #86efac);
+  --tone-amber: light-dark(#916005, #fcd34d);
+  --tone-purple: light-dark(#7e22ce, #d8b4fe);
+  --tone-teal: light-dark(#0f766e, #5eead4);
+  --tone-pink: light-dark(#be185d, #f9a8d4);
+  --tone-gray: light-dark(#4b5563, #cbd5e1);
+  --tone-red: light-dark(#b3261e, #fca5a5);
+  --tone-orange: light-dark(#be400c, #fdba74);
+  --radius-s: 12px;
+  --radius-m: 18px;
+  --radius-l: 22px;
+  --shadow-card: 0 1px 2px rgba(44,33,37,.06), 0 6px 20px rgba(73,41,56,.07);
+  --edge-width: 0px;
 }</pre></details>
 </article>
 </main>

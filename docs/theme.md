@@ -30,7 +30,7 @@ Text size, compact control and row sizes, glyphs and page chrome are in
 
 ## The palette picker (IMM-2802)
 
-A second, independent choice: the **palette** (colours, type, radius, edge and shadow), one of the 21 in the theme gallery
+A second, independent choice: the **palette** (colours, type, radius, edge and shadow), one of the 22 in the theme gallery
 (`docs/design/theme-mockups/index.html`, contrast checked by its `gen.js`). A person picks a palette AND a mode, and
 every palette defines both halves of its colours with `light-dark()`, so System, Light and Dark work under each.
 
@@ -56,7 +56,7 @@ every palette defines both halves of its colours with `light-dark()`, so System,
   stylesheet arrives (`display=swap`); the colours never flash.
 - **The control** is the **Theme** item in the avatar menu in the side menu footer (`ui/src/lib/components/AvatarPopout.svelte`,
   the app's only avatar menu since IMM-3063), which closes the popout and opens `PalettePicker.svelte`: a modal
-  radio group, name, description and a four-colour swatch for each of the 21, 44px rows.
+  radio group, name, description and a four-colour swatch for each of the 22, 44px rows.
 - **What the app uses:** `--font-body` on `body`, `--font-head` on `h1`-`h6`, `--font-mono` on `code`, `pre`, `kbd`
   and `samp` and everywhere a rule already read it, and the colour tokens above. The shape tokens are in every rule
   that draws a box, so a palette's corners, edges and lift show on the main screens as in the gallery:
@@ -77,6 +77,12 @@ every palette defines both halves of its colours with `light-dark()`, so System,
   on the page, surface and raised surface), and `docs/design/theme-mockups/gen.js` checks the same set when it
   generates them. Hover moves toward the side that keeps the label readable: a dark label on a light accent hovers
   lighter, not darker.
+
+**Blush (IMM-3484)** is the 22nd: rose-tinted greys, a plum accent, 12/18/22px corners, no edges, a soft two-layer card
+shadow; Nunito headings, Inter body. Light is the owner's mockup (`/workspace/mockups/themes/05-blush.html`); dark is its
+partner in the same language (page `#171215`, surface `#211a1e`, accent `#a04a72` muted, accent text `#e79dbd`). The
+mockup's extra tokens (`--sidebar`, `--glass*`, `--bubble-*`, `--glow*`, `--dot-*` and the rest) are not added: the app
+has no consumer for them, so they map to existing tokens (accent, surface, selected) and are dropped.
 
 ## The token set
 
