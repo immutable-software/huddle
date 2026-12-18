@@ -307,6 +307,9 @@ async function scrollUp(page, how, px) {
 				break;
 			}
 		}
+		// Rested before lifting, so no fling carries on into the next step: a page asked for by a fling would go in
+		// while the view still moves on its own (measured at up to 6px past the fling's own motion; see IMM-3485).
+		await sleep(150);
 		await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
 		await cdp.detach();
 	}
@@ -373,6 +376,11 @@ async function runViewport(name) {
 
 	// Tab return: from up in the history, to Files and back, then to the shell and back.
 	for (const tab of ['files', 'shell']) {
+		// The Shell button is hidden where session shells are off (IMM-3489): nothing to return from.
+		if (!(await page.$(`a[aria-label="${tab === 'files' ? 'Files' : 'Shell'}"]`))) {
+			console.log(`SKIP ${name} tab ${tab}: no ${tab} button on this deployment`);
+			continue;
+		}
 		// Somewhere in the middle of what is loaded, well away from the top and the bottom.
 		await page.evaluate(() => window.scrollTo({ top: Math.round((document.scrollingElement.scrollHeight - innerHeight) / 2), behavior: 'instant' }));
 		await sleep(600);
