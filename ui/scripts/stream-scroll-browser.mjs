@@ -1,4 +1,4 @@
-// The session stream's scrolling, checked in a REAL Chromium against a REAL API (IMM-3485). jsdom has no layout, so
+// The session stream's scrolling, checked in a REAL Chromium against a REAL API (IMM-3485, IMM-3499). jsdom has no layout, so
 // the earlier scroll fixes (#430, #431) passed their unit tests and were still worse in use; this is the check that counts.
 //
 //   DEV_HUDDLE_TOKEN=... node scripts/stream-scroll-browser.mjs [probe|check|runaway]
@@ -10,7 +10,9 @@
 //
 // Env: DEV_HUDDLE_TOKEN (required, never logged), API (default the dev API service), PROJECT, SESSION, CHROME,
 // PLAYWRIGHT_CORE (a dir with node_modules/playwright-core), SHOTS (a dir for screenshots), VIEWPORTS (desktop,phone),
-// SKIP_PAGES (skip the scroll-to-top part), VERBOSE. `probe` only opens the session and lists its API reads.
+// SKIP_PAGES (skip the scroll-to-top part), VERBOSE. `probe` only opens the session and lists its API reads. `pin`
+// (IMM-3499) opens it from its URL and from Home at CPU slowdowns (CPU=1,4,8) and checks it settles at 100%, also
+// through simulated late layout.
 // Not run in CI: it needs a browser and the dev cluster.
 import { createRequire } from 'node:module';
 import http from 'node:http';
@@ -249,6 +251,9 @@ const RECORDER = () => {
 	// Every frame: when the page grows or shrinks by more than 150px (a page put in above), how far the entries that
 	// were on screen in the frame before moved in the frame after. 0 means the reader's view did not move.
 	window.__jumps = [];
+	// IMM-3499: every frame from load, how far the page sits from its bottom and how tall it is (the pin on open).
+	window.__pinLog = [];
+	const t0 = Date.now();
 	// `momentum` is how far the same entry moved in the frame before (a fling still running): the reader's own motion
 	// carrying on, which the insert frame shows too and is not a jump.
 	let prev = null;
@@ -257,6 +262,7 @@ const RECORDER = () => {
 	const frame = () => {
 		if (document.querySelector('.streambox')) {
 			const g = window.__geo();
+			if (window.__pinLog.length < 4000) window.__pinLog.push({ t: Date.now() - t0, dist: g.height - g.client - g.top, height: g.height, rows: g.rows });
 			if (prev && Math.abs(g.height - prev.height) > 30) {
 				const now = new Map(g.onScreen.map((a) => [a.key, a.top]));
 				// The lowest entry on screen that is still there: rows pinned to the stream's start (repository clones,
@@ -357,6 +363,93 @@ async function scrollUp(page, how, px) {
 	}
 }
 
+// IMM-3499: the jump control. On origin/main before the change it was a text button shown only with unseen entries.
+const JUMP = '[data-testid="jump-latest"], button.jump:not([data-testid="agent-jump"])';
+const jumpState = (page) =>
+	page.evaluate((sel) => {
+		const b = document.querySelector(sel);
+		const r = b?.getBoundingClientRect();
+		const shown = !!b && r.height > 0 && r.bottom > 0 && r.top < innerHeight && getComputedStyle(b).visibility !== 'hidden';
+		let comp = document.querySelector('[data-testid="composer"]');
+		for (let el = comp; el && el !== document.body; el = el.parentElement) {
+			if (getComputedStyle(el).position === 'sticky') {
+				comp = el;
+				break;
+			}
+		}
+		const box = document.querySelector('.streambox')?.getBoundingClientRect();
+		const e = document.scrollingElement;
+		return {
+			shown,
+			label: b?.getAttribute('aria-label') ?? null,
+			title: b?.getAttribute('title') ?? null,
+			text: b?.textContent.replace(/\s+/g, ' ').trim() ?? null,
+			glyph: !!b?.querySelector('svg'),
+			w: r ? Math.round(r.width) : null,
+			h: r ? Math.round(r.height) : null,
+			right: r && box ? Math.round(box.right - r.right) : null,
+			aboveComposer: r && comp ? Math.round(comp.getBoundingClientRect().top - r.bottom) : null,
+			dist: e.scrollHeight - e.clientHeight - e.scrollTop
+		};
+	}, JUMP);
+// The button's background (must be opaque) and its glyph/text contrast, in every palette and both modes.
+const jumpColours = (page) =>
+	page.evaluate((sel) => {
+		const b = document.querySelector(sel);
+		if (!b) return null;
+		const rgb = (c) => {
+			const m = c.match(/rgba?\(([^)]+)\)/);
+			if (m) {
+				const p = m[1].split(/[ ,/]+/).filter(Boolean).map(Number);
+				return [p[0], p[1], p[2], p[3] ?? 1];
+			}
+			// color(srgb r g b / a) and other spaces: resolve through a canvas.
+			const cx = document.createElement('canvas').getContext('2d');
+			cx.fillStyle = c;
+			cx.fillRect(0, 0, 1, 1);
+			const d = cx.getImageData(0, 0, 1, 1).data;
+			return [d[0], d[1], d[2], d[3] / 255];
+		};
+		const lum = ([r, g, bb]) => {
+			const f = (v) => ((v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+			return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(bb);
+		};
+		const ids = new Set();
+		for (const ss of document.styleSheets) {
+			let rules = [];
+			try {
+				rules = [...ss.cssRules];
+			} catch {}
+			const walk = (list) => {
+				for (const r of list) {
+					if (r.cssRules) walk([...r.cssRules]);
+					const m = r.selectorText?.match(/data-palette=['"]?([\w-]+)/);
+					if (m) ids.add(m[1]);
+				}
+			};
+			walk(rules);
+		}
+		const root = document.documentElement;
+		const keep = [root.getAttribute('data-palette'), root.getAttribute('data-theme')];
+		const out = [];
+		for (const id of [...ids].sort()) {
+			for (const theme of ['light', 'dark']) {
+				root.setAttribute('data-palette', id);
+				root.setAttribute('data-theme', theme);
+				root.style.colorScheme = theme;
+				const cs = getComputedStyle(b);
+				const bg = rgb(cs.backgroundColor);
+				const fg = rgb(cs.color);
+				const [l1, l2] = [lum(fg), lum(bg)].sort((x, y) => y - x);
+				out.push({ id, theme, alpha: bg[3], ratio: Math.round(((l1 + 0.05) / (l2 + 0.05)) * 100) / 100 });
+			}
+		}
+		keep[0] === null ? root.removeAttribute('data-palette') : root.setAttribute('data-palette', keep[0]);
+		keep[1] === null ? root.removeAttribute('data-theme') : root.setAttribute('data-theme', keep[1]);
+		root.style.colorScheme = '';
+		return out;
+	}, JUMP);
+
 const results = [];
 const fail = [];
 function check(name, ok, detail) {
@@ -405,7 +498,71 @@ async function runViewport(name) {
 	// 2. the newest entry whole, just above the composer.
 	const gap = g0.composerTop - g0.lastBottom;
 	const slack = g0.composerTop - g0.streamBottom;
-	check(`${name} 2 newest entry whole above composer`, g0.lastTop >= 0 && gap >= 0 && slack >= -1 && slack <= 48, `last entry ${g0.lastTop}..${g0.lastBottom}, composer area top ${g0.composerTop} (gap ${gap}px; the stream ends ${slack}px above it${g0.streamBottom - g0.lastBottom > 24 ? `, with ${g0.streamBottom - g0.lastBottom}px of status lines under the entry` : ''}), scrollTop ${g0.top}/${g0.height - g0.client}`);
+	// An entry that with the status lines under it is taller than the view cannot be whole at the bottom (IMM-3499 holds
+	// the scroll at 100%): then its end must sit above the composer.
+	const tall = g0.streamBottom - g0.lastTop > g0.composerTop;
+	check(`${name} 2 newest entry whole above composer`, (g0.lastTop >= 0 || tall) && gap >= 0 && slack >= -1 && slack <= 48, `last entry ${g0.lastTop}..${g0.lastBottom}, composer area top ${g0.composerTop} (gap ${gap}px; the stream ends ${slack}px above it${g0.streamBottom - g0.lastBottom > 24 ? `, with ${g0.streamBottom - g0.lastBottom}px of status lines under the entry` : ''}), scrollTop ${g0.top}/${g0.height - g0.client}`);
+
+	// P (IMM-3499): pinned at 100% once layout has settled, with no input: wait for the height to hold still for 1.5s.
+	{
+		let last = await page.evaluate(() => document.scrollingElement.scrollHeight);
+		let since = Date.now();
+		for (const start = Date.now(); Date.now() - start < 15000 && Date.now() - since < 1500; ) {
+			await sleep(100);
+			const h = await page.evaluate(() => document.scrollingElement.scrollHeight);
+			if (h !== last) {
+				last = h;
+				since = Date.now();
+			}
+		}
+		const log = await page.evaluate(() => window.__pinLog.slice());
+		const end = log[log.length - 1];
+		// Frames, once the first entries were in, that sat more than 1px short (a rAF sample: before that frame's own
+		// ResizeObserver correction, so an upper bound on what was painted).
+		const firstRows = log.findIndex((l) => l.rows > 0);
+		const short = log.slice(firstRows).filter((l) => l.dist > 1);
+		const lastChange = log.reduce((t, l, i) => (i && l.height !== log[i - 1].height ? l.t : t), 0);
+		check(`${name} P pinned at 100% after open`, end.dist <= 1, `settled distance from bottom ${end.dist}px (scrollHeight ${end.height}); last height change at ${lastChange}ms; frames short >1px after first rows ${short.length}/${log.length - firstRows} (worst ${short.reduce((m, l) => Math.max(m, l.dist), 0)}px, last at ${short.length ? short[short.length - 1].t : '-'}ms)`);
+	}
+
+	// J (IMM-3499): the jump control. Hidden at the bottom; after scrolling up past the newest entry a glyph button at the
+	// bottom right above the composer, labelled "Jump to latest"; a click lands at the bottom and hides it.
+	{
+		const j0 = await jumpState(page);
+		check(`${name} J1 jump hidden at bottom`, !j0.shown, `shown ${j0.shown} at ${j0.dist}px from bottom`);
+		for (let k = 0; k < 12; k++) {
+			const g = await geo(page);
+			if (g.lastTop > g.composerTop + 4 && g.height - g.client - g.top > g.client) break;
+			await scrollUp(page, how, 200);
+			await sleep(150);
+		}
+		await sleep(700);
+		const g = await geo(page);
+		const j1 = await jumpState(page);
+		const placed = j1.shown && j1.right !== null && j1.right >= -1 && j1.right <= 48 && j1.aboveComposer >= 0 && j1.aboveComposer <= 48;
+		check(`${name} J2 arrow when newest out of view`, g.lastTop > g.composerTop && j1.shown && j1.glyph && /^Jump to latest( \(\d+ new\))?$/.test(j1.label ?? '') && j1.title === 'Jump to latest' && placed && j1.h <= 44, `newest entry top ${g.lastTop} vs composer ${g.composerTop}; shown ${j1.shown}, glyph ${j1.glyph}, label "${j1.label}", title "${j1.title}", text "${j1.text}", ${j1.w}x${j1.h}px, ${j1.right}px from the stream's right, ${j1.aboveComposer}px above the composer`);
+		const cols = j1.shown ? await jumpColours(page) : null;
+		const bad = (cols ?? []).filter((c) => c.alpha < 1 || c.ratio < 4.5);
+		check(`${name} J3 opaque, AA in every palette`, !!cols && cols.length >= 2 && bad.length === 0, cols ? `${cols.length} palette x mode; min contrast ${Math.min(...cols.map((c) => c.ratio))}, min alpha ${Math.min(...cols.map((c) => c.alpha))}${bad.length ? `; failing ${bad.map((c) => `${c.id}/${c.theme} ${c.ratio}:${c.alpha}`).join(', ')}` : ''}` : 'no control');
+		if (SHOTS && j1.shown) {
+			const r = await page.evaluate((sel) => document.querySelector(sel).getBoundingClientRect().toJSON(), JUMP);
+			const vw = VIEWPORTS[name].viewport.width;
+			const w = Math.min(vw, 360);
+			await page.screenshot({ path: path.join(SHOTS, `${name}-arrow.png`), clip: { x: vw - w, y: Math.max(0, r.top - 120), width: w, height: 200 } });
+		}
+		if (j1.shown) {
+			if (how === 'touch') await page.tap(JUMP);
+			else await page.click(JUMP);
+		}
+		let j2 = await jumpState(page);
+		for (let w = 0; w < 30 && (j2.dist > 1 || j2.shown); w++) {
+			await sleep(100);
+			j2 = await jumpState(page);
+		}
+		await sleep(1000);
+		const j3 = await jumpState(page);
+		check(`${name} J4 click lands at bottom, arrow hides`, j1.shown && j3.dist <= 1 && !j3.shown, `after click ${j2.dist}px from bottom, 1s later ${j3.dist}px; shown ${j3.shown}`);
+	}
 
 	// 3. scroll up to the top of what is loaded, step by step; each arrival must load ONE page, keep the view still,
 	// and leave the sentinel out of view until the reader scrolls up again.
@@ -559,6 +716,75 @@ if (MODE === 'runaway') {
 		if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `runaway-${name}.png`) });
 		await ctx.close();
 	}
+}
+
+// IMM-3499: open the session several ways (straight to its URL, or from Home by its link) at several CPU slowdowns (a
+// phone is 4-6x slower than this pod), with no input, and report where the page settles against its bottom.
+if (MODE === 'pin') {
+	for (const name of (process.env.VIEWPORTS || 'desktop,phone').split(',')) {
+		for (const rate of (process.env.CPU || '1,4,8').split(',').map(Number)) {
+			for (const via of ['url', 'home']) {
+				const ctx = await browser.newContext({ ...VIEWPORTS[name], deviceScaleFactor: 1 });
+				const page = await ctx.newPage();
+				await page.addInitScript(RECORDER);
+				const cdp = await ctx.newCDPSession(page);
+				await cdp.send('Emulation.setCPUThrottlingRate', { rate });
+				if (via === 'url') await page.goto(`${BASE}/?session=${SESSION}`);
+				else {
+					await page.goto(`${BASE}/`);
+					const a = page.locator(`a[href*="${SESSION}"]`).first();
+					await a.waitFor({ timeout: 60000 });
+					await a.click();
+				}
+				await page.waitForSelector('.streambox li.entry', { timeout: 90000 });
+				let last = -1;
+				let since = Date.now();
+				for (const start = Date.now(); Date.now() - start < 30000 && Date.now() - since < 2500; ) {
+					await sleep(150);
+					const h = await page.evaluate(() => document.scrollingElement.scrollHeight);
+					if (h !== last) {
+						last = h;
+						since = Date.now();
+					}
+				}
+				const log = await page.evaluate(() => window.__pinLog.slice());
+				const end = await page.evaluate(() => {
+					const e = document.scrollingElement;
+					return { dist: e.scrollHeight - e.clientHeight - e.scrollTop, height: e.scrollHeight };
+				});
+				const firstRows = log.findIndex((l) => l.rows > 0);
+				const short = log.slice(firstRows).filter((l) => l.dist > 1);
+				check(`${name} cpu ${rate}x via ${via} pinned`, end.dist <= 1, `settled ${end.dist}px from bottom (height ${end.height}); frames short ${short.length}/${log.length - firstRows}, worst ${short.reduce((m, l) => Math.max(m, l.dist), 0)}px`);
+				// Late layout, as images, code blocks and folds settle in real use: the newest entry grows in many small
+				// steps from timers (between frames, so growth can land after a follow and before its scroll event).
+				await page.evaluate(
+					() =>
+						new Promise((done) => {
+							const rows = document.querySelectorAll('.streambox li.entry');
+							const host = rows[rows.length - 1];
+							const t0 = performance.now();
+							const grow = () => {
+								const d = document.createElement('div');
+								d.style.height = `${4 + Math.round(Math.random() * 40)}px`;
+								d.className = 'late-layout';
+								host.append(d);
+								if (performance.now() - t0 < 2000) setTimeout(grow, Math.round(Math.random() * 12));
+								else done();
+							};
+							grow();
+						})
+				);
+				await sleep(1500);
+				const late = await page.evaluate(() => {
+					const e = document.scrollingElement;
+					return { dist: e.scrollHeight - e.clientHeight - e.scrollTop, height: e.scrollHeight, added: document.querySelectorAll('.late-layout').length };
+				});
+				check(`${name} cpu ${rate}x via ${via} pinned through late layout`, late.dist <= 1, `${late.added} late growths, then ${late.dist}px from bottom (height ${late.height})`);
+				await ctx.close();
+			}
+		}
+	}
+	console.log(fail.length ? `FAILED ${fail.length}/${results.length}: ${fail.join('; ')}` : `ALL ${results.length} PASSED`);
 }
 
 if (MODE === 'probe') {

@@ -77,7 +77,8 @@ describe('phone layout (IMM-2405)', () => {
 	it('drops the thread box on a phone and stacks its head', () => {
 		expect(phone(`${CONV}SessionThread.svelte`, 'section')).toMatch(/border:\s*none/);
 		expect(phone(`${CONV}SessionThread.svelte`, '.session-head')).toContain('flex-direction: column');
-		expect(phone(`${CONV}SessionThread.svelte`, '.jump')).toContain('min-height: var(--touch, 44px)');
+		// The jump arrow is a compact control (IMM-3499: --control-h, 36px on touch) that keeps the page's gutter.
+		expect(phone(`${CONV}SessionThread.svelte`, '.jump')).toContain('right: var(--space-m, 1rem)');
 	});
 
 	it('keeps the composer reachable: capped height that scrolls inside (the chat has no option fields since IMM-3360)', () => {

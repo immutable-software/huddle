@@ -250,6 +250,13 @@ export class StickToBottom {
 			return;
 		}
 		const near = nearBottom(m);
+		// Opening, before the reader acts: a scroll that did not go up but sits short of the bottom is the page growing
+		// between our scroll and its event (markdown, code, images laying out), not the reader. Unpinning there left the
+		// first open short of the bottom for good (IMM-3499): follow again instead.
+		if (this.opening && this.pinned && !near) {
+			this.follow();
+			return;
+		}
 		if (this.settling) {
 			if (near) this.settling = false;
 			else return;
