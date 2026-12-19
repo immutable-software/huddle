@@ -7,6 +7,7 @@
 	import { newSessionHref } from '$lib/sessions';
 	import { newSessionAsk } from '$lib/sessionsStore.svelte';
 	import { MenuButton } from '$lib/menuButton.svelte';
+	import { anchorBelow, anchorBeside, showInTopLayer } from '$lib/anchorBelow';
 	import type { ProjectWorkflow, WorkflowRunDetail } from '$lib/api/workflowRuns';
 	import { projectWorkflowsHref } from '$lib/routing';
 	import RunWorkflowDialog, { type RunnableProject } from '$lib/components/RunWorkflowDialog.svelte';
@@ -25,7 +26,18 @@
 
 	const uid = $props.id();
 
-	const add = new MenuButton();
+	// IMM-3497 follow-up: the menu is a top-layer popover placed from the button's rect, so the header row's clip (and the
+	// rail) cannot cut it and the list cannot paint over it.
+	const add = new MenuButton({
+		popover: true,
+		closeOnScroll: true,
+		closeOnResize: true,
+		place: (menu, trigger) => {
+			showInTopLayer(menu);
+			if (side === 'beside') anchorBeside(menu, trigger);
+			else anchorBelow(menu, trigger);
+		}
+	});
 	let picking = $state(false);
 	let running = $state<{ project: RunnableProject; workflow: ProjectWorkflow } | null>(null);
 	function newSession() {
@@ -73,7 +85,7 @@
 			<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 5v14M5 12h14" /></svg>
 		</button>
 		{#if add.open}
-			<div bind:this={add.menu} class="menu" class:beside={side === 'beside'} id="{uid}-add" role="menu" tabindex="-1" aria-label="New" onkeydown={add.onMenuKey}>
+			<div bind:this={add.menu} class="menu" popover="manual" id="{uid}-add" role="menu" tabindex="-1" aria-label="New" onkeydown={add.onMenuKey}>
 				<a role="menuitem" href={newSessionHref()} onclick={newSession}>New session</a>
 				<button type="button" role="menuitem" onclick={runWorkflow}>Run workflow</button>
 			</div>
@@ -123,23 +135,22 @@
 	}
 
 	.menu {
-		position: absolute;
-		top: calc(100% + 0.25rem);
-		right: 0;
-		z-index: 20;
+		/* A popover: top layer, placed from the button's rect by anchorBelow / anchorBeside. */
+		position: fixed;
+		inset: auto;
+		margin: 0;
 		display: grid;
 		min-width: 13rem;
 		padding: 0.25rem;
+		color: var(--ink);
 		background: var(--page);
 		border: 1px solid var(--border);
 		border-radius: 0.5rem;
 		box-shadow: 0 6px 20px var(--shadow);
 	}
 
-	.menu.beside {
-		top: 0;
-		right: auto;
-		left: calc(100% + 0.5rem);
+	.menu:not(:popover-open) {
+		display: none;
 	}
 
 	.menu button,
