@@ -506,7 +506,8 @@ describe('the thread loads older history on scroll (IMM-2585)', () => {
 		await vi.advanceTimersByTimeAsync(0);
 		expect(keys()[0]).toBe('e21');
 		expect(screen.getByTestId('thread-live').textContent).toBe('');
-		expect(screen.queryByRole('button', { name: /Jump to latest/ })).toBeNull();
+		// The reader is up in the history, so the jump arrow shows (IMM-3499), but with no "new" count.
+		expect(screen.queryByRole('button', { name: /new\)/ })).toBeNull();
 		ctrl.destroy();
 	});
 });

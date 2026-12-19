@@ -595,6 +595,20 @@
 		wentUp();
 	}} />
 
+<!-- Jump to latest (IMM-3499): whenever the reader is away from the bottom, a down arrow at the bottom right of the
+     stream, just above the composer, with the count of entries that came in meanwhile. A zero-height sticky dock at the
+     box's end holds it, so showing and hiding it never moves the page. -->
+{#snippet jumpToLatest(st: StickToBottom, testid: string)}
+	{#if !st.pinned}
+		<div class="jumpdock" style:bottom={followHeight > 0 ? `calc(${followHeight}px + var(--space-s, 0.5rem))` : undefined}>
+			<button type="button" class="jump" data-testid={testid} title="Jump to latest" aria-label={st.unseen > 0 ? `Jump to latest (${st.unseen} new)` : 'Jump to latest'} onclick={() => st.jump()}>
+				<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M6 13l6 6 6-6" /></svg>
+				{#if st.unseen > 0}<span>{st.unseen} new</span>{/if}
+			</button>
+		</div>
+	{/if}
+{/snippet}
+
 {#snippet messageActions(x: StreamEntry)}
 	{@const item = x.source === 'message' && x.turn === 'queued' ? ctrl.requestOf(s.id, (x.json as SessionMessage).n) : undefined}
 	{#if item}<MessageActions {item} client={ctrl.apiClient} changed={ctrl.reloadRequests} announce={(t) => announcer.say(t)} {focusFallback} />{/if}
@@ -667,6 +681,7 @@
 			{:else}
 				<StreamStatus {s} agentID={tabs.active} />
 			{/if}
+			{@render jumpToLatest(stickA, 'agent-jump')}
 		</div>
 	{/if}
 	<div bind:this={streamBox} class="streambox" hidden={tabs.active !== null}>
@@ -712,27 +727,9 @@
 		{#if projectFiles}
 			<BackgroundAgents {kids} events={s.events} clockOffset={s.clockOffset} projectID={projectFiles.projectID} client={ctrl.apiClient} onopenchild={(id) => switchTabs(openTab(tabs, id, s.view))} />
 		{/if}
+		{#if tabs.active === null}{@render jumpToLatest(stick, 'jump-latest')}{/if}
 	</div>
 
-	{#if tabs.active !== null && !stickA.pinned && stickA.unseen > 0}
-		<button
-			type="button"
-			class="jump"
-			data-testid="agent-jump"
-			style:bottom={followHeight > 0 ? `calc(${followHeight}px + var(--space-s, 0.5rem))` : undefined}
-			onclick={() => stickA.jump()}>
-			Jump to latest ({stickA.unseen} new)
-		</button>
-	{/if}
-	{#if tabs.active === null && !stick.pinned && stick.unseen > 0}
-		<button
-			type="button"
-			class="jump"
-			style:bottom={followHeight > 0 ? `calc(${followHeight}px + var(--space-s, 0.5rem))` : undefined}
-			onclick={() => stick.jump()}>
-			Jump to latest ({stick.unseen} new)
-		</button>
-	{/if}
 	<!-- The box belongs to the session on show (IMM-3101): a dispatched sub-agent's tab writes to that session, never to the parent. A child still loading has no box. -->
 	{#if tabs.active !== null && !tabConv && !tabCtrl?.openError && sessionIDOfTab(s.view, tabs.active, kids)}
 		<p role="status" data-testid="sub-agent-loading">Loading the sub-agent…</p>
@@ -833,20 +830,40 @@
 		margin-top: 0.5rem;
 	}
 
-	/* Floats just above the sticky composer. */
-	.jump {
+	/* Floats at the stream's bottom right, just above the sticky composer. The dock has no height (the button is out of
+	   flow), so it takes no room and showing it moves nothing. */
+	.jumpdock {
 		position: sticky;
 		/* Until the follow-up area is measured (IMM-2491 review: then an inline bottom from its height wins). */
 		bottom: 9rem;
 		z-index: 2;
-		justify-self: center;
+		height: 0;
+	}
+
+	.jump {
+		position: absolute;
+		right: 0;
+		bottom: 0;
+		display: inline-flex;
+		align-items: center;
+		gap: 0.3rem;
+		min-height: var(--control-h);
+		min-width: var(--control-h);
+		justify-content: center;
+		padding: 0 var(--control-pad-y);
 		font: inherit;
-		padding: 0.35rem 0.9rem;
+		font-size: var(--text-ui);
+		white-space: nowrap;
 		border: var(--edge-control) solid var(--border);
 		border-radius: 999px;
-		background: var(--surface);
-		color: inherit;
+		background: var(--surface-raised);
+		color: var(--ink);
+		box-shadow: var(--shadow-card);
 		cursor: pointer;
+	}
+
+	.jump > span {
+		padding-inline-end: 0.3rem;
 	}
 
 	section {
@@ -892,11 +909,14 @@
 			gap: var(--space-s, 0.5rem);
 		}
 
-		.jump {
-			min-height: var(--touch, 44px);
-			padding: 0 var(--space-m, 1rem);
+		.jumpdock {
 			/* The unmeasured fallback on a phone; the measured height wins once known. */
 			bottom: 10.5rem;
+		}
+
+		/* The stream runs to the screen's edge on a phone: the arrow keeps the page's gutter. */
+		.jump {
+			right: var(--space-m, 1rem);
 		}
 
 	}

@@ -133,12 +133,12 @@ describe('the thread follows its stream (IMM-2402)', () => {
 			await fireEvent.scroll(window);
 			await arrive(ctrl, [reply(2, 'One.')], 2);
 			const btn = () => screen.getByRole('button', { name: /Jump to latest/ });
-			expect(btn().style.bottom).toBe('calc(180px + var(--space-s, 0.5rem))');
+			expect(btn().parentElement!.style.bottom).toBe('calc(180px + var(--space-s, 0.5rem))');
 			// An error line (or Cancel) makes the area taller: the button moves up with it.
 			followH = 236;
 			for (const fire of observers) fire();
 			await vi.advanceTimersByTimeAsync(0);
-			expect(btn().style.bottom).toBe('calc(236px + var(--space-s, 0.5rem))');
+			expect(btn().parentElement!.style.bottom).toBe('calc(236px + var(--space-s, 0.5rem))');
 			ctrl.destroy();
 		} finally {
 			vi.unstubAllGlobals();
@@ -216,11 +216,19 @@ describe('the thread follows its stream (IMM-2402)', () => {
 		ctrl.destroy();
 	});
 
-	it('offers no jump button to a reader who scrolled up when nothing new has come', async () => {
+	it('offers the jump arrow, with no count, to a reader who scrolled up when nothing new has come (IMM-3499)', async () => {
 		const ctrl = await open([reply(1, 'Old reply.')]);
 		scrollTop = 100;
 		await fireEvent.scroll(window);
 		await arrive(ctrl, [], 1);
+		const btn = screen.getByRole('button', { name: 'Jump to latest' });
+		expect(btn.getAttribute('title')).toBe('Jump to latest');
+		expect(btn.querySelector('svg')).not.toBeNull();
+		expect(btn.textContent?.trim()).toBe('');
+		scrollTo.mockClear();
+		await fireEvent.click(btn);
+		expect(scrollTo).toHaveBeenCalledTimes(1);
+		await vi.advanceTimersByTimeAsync(0);
 		expect(screen.queryByRole('button', { name: /Jump to latest/ })).toBeNull();
 		ctrl.destroy();
 	});

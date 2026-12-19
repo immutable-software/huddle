@@ -332,6 +332,24 @@ describe('StickToBottom opening and following to the real end (IMM-3478)', () =>
 		expect(f.state.calls).toEqual([]);
 	});
 
+	it('stays pinned on open when the page grows between its scroll and the scroll event, until the reader acts (IMM-3499)', () => {
+		const f = fake({ top: 0, client: 100, height: 1000 });
+		const s = new StickToBottom(f.scroller);
+		s.reset(5);
+		f.state.calls.length = 0;
+		// Our scroll to the bottom (900) lands after the page grew 80px: not up, but short of the bottom.
+		f.state.m = { top: 900, client: 100, height: 1080 };
+		s.scrolled();
+		expect(s.pinned).toBe(true);
+		expect(f.state.calls).toEqual(['auto']);
+		expect(f.state.m.top).toBe(980);
+		// Once the reader has acted (a wheel, a touch, a key), the same scroll is judged by distance as before.
+		s.interrupted();
+		f.state.m = { top: 980, client: 100, height: 1200 };
+		s.scrolled();
+		expect(s.pinned).toBe(false);
+	});
+
 	it('is settled only after the layout callback, not on reset', () => {
 		const cbs: (() => void)[] = [];
 		const f = fake({ top: 0, client: 100, height: 1000 });
