@@ -1,12 +1,11 @@
 <script lang="ts">
-	import { goto } from '$app/navigation';
 	import { onDestroy, onMount, untrack } from 'svelte';
 	import type { WorkflowRunDetail } from '$lib/api/workflowRuns';
 	import { narrow } from '$lib/narrow.svelte';
 	import { sessionHref } from '$lib/sessions';
 	import { deriveRunGraph, stateLabel } from '$lib/workflowRunState';
 	import FlowGraph, { type GraphRun } from './workflowEditor/FlowGraph.svelte';
-	import RunStepMenu, { type GateAnswer } from './workflowEditor/RunStepMenu.svelte';
+	import type { GateAnswer } from './workflowEditor/RunStepMenu.svelte';
 	import RunStepPanel from './workflowEditor/RunStepPanel.svelte';
 	import RunPill from './workflowEditor/RunPill.svelte';
 	import type { StepRunState } from '$lib/workflowRunState';
@@ -20,8 +19,8 @@
 	 * mode, read-only) through fromSnapshot, each card in its state in the run (runGraph.ts), with the editor's item
 	 * strips, output nodes, taken routes and hover menus. Nothing here reads the live workflow: editing it never changes
 	 * a run's picture. A for-each body is drawn from its selected item's child run, read and polled (ChildRuns, shared
-	 * with the editor page) through `read`; without `read` the bodies show the snapshot's own. A step's hover menu has
-	 * its output, its error and a link to its session; a gate is answered in the page's gate cards (WorkflowGateCard,
+	 * with the editor page) through `read`; without `read` the bodies show the snapshot's own. A step's details (IMM-3549:
+	 * RunStepPanel, was a hover menu) have its output, its error and its session; a gate is answered in the page's gate cards (WorkflowGateCard,
 	 * which hold the Workflows: Run gating).
 	 *
 	 * IMM-3549: the cards are compact (type, state, title, outputs on one line) and the graph fills its pane, scrolling
@@ -117,7 +116,6 @@
 			? {
 					graph: shown,
 					now,
-					menu: stepMenu,
 					open: openStep,
 					opened: opened ? { step: opened.step.id, run: opened.run } : undefined,
 					compact: true,
@@ -176,16 +174,6 @@
 	</ul>
 {/snippet}
 
-{#snippet stepMenu(step: StepNode, card: CardRun, close: () => void)}
-	<RunStepMenu
-		title={step.title || UNTITLED}
-		{card}
-		{now}
-		onstream={(_e, sid) => {
-			close();
-			void goto(sessionHrefOf(sid));
-		}} />
-{/snippet}
 
 {#if states.running.length > 1}
 	<p class="parallel" role="status" data-testid="run-parallel">{states.running.length} steps running in parallel: {states.running.map((id) => snapSteps.find((x) => x.id === id)?.name ?? 'a step').join(', ')}.</p>

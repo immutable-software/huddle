@@ -187,7 +187,7 @@ describe('the run view', () => {
 		await fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Cancel run' }));
 		await waitFor(() => expect(runs.cancel).toHaveBeenCalledWith('r-1'));
 		await waitFor(() => expect(screen.queryByRole('button', { name: 'Cancel run' })).toBeNull());
-		expect(screen.getByText('cancelled')).toBeTruthy();
+		expect(screen.getByTestId('run-status').textContent?.trim()).toBe('Cancelled');
 	});
 
 	it('offers no Cancel to a reader, nor on a final run', async () => {
@@ -264,7 +264,7 @@ describe('the run view under concurrency (IMM-3036 review)', () => {
 		await vi.advanceTimersByTimeAsync(0);
 		slow.resolve(done('running'));
 		await vi.advanceTimersByTimeAsync(0);
-		expect(screen.getByText('finished')).toBeTruthy();
+		expect(screen.getByTestId('run-status').textContent?.trim()).toBe('Finished');
 		expect(screen.queryByText('running')).toBeNull();
 	});
 
@@ -280,7 +280,7 @@ describe('the run view under concurrency (IMM-3036 review)', () => {
 		await vi.advanceTimersByTimeAsync(0);
 		slow.resolve(done('running'));
 		await vi.advanceTimersByTimeAsync(0);
-		expect(screen.getByText('cancelled')).toBeTruthy();
+		expect(screen.getByTestId('run-status').textContent?.trim()).toBe('Cancelled');
 		expect(screen.queryByText('running')).toBeNull();
 	});
 
@@ -315,6 +315,8 @@ describe('a gate waiting in a child run (IMM-3179)', () => {
 		runs.get.mockImplementation(async (id: string) => (id === 'c-1' ? child : top));
 		runs.answerGate.mockResolvedValue(child);
 		render(WorkflowRunView, { props: { projectID: 'p-1', runID: 'r-1', back: '/b', canRun: true, pollMs: 100000 } });
+		// IMM-3549: the gate opens from "Answer gate (1)" by the run's status, not inline above the graph.
+		await fireEvent.click(await screen.findByRole('button', { name: 'Answer gate (1)' }));
 		expect(await screen.findByText(/Waiting for you: Review \(in Child flow\)/)).toBeTruthy();
 		await fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
 		await waitFor(() => expect(runs.answerGate).toHaveBeenCalledWith('c-1', 'e-g', expect.objectContaining({ answer_id: 'a1' })));

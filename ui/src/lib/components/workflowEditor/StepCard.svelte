@@ -12,7 +12,6 @@
 	import KindLabel from './KindLabel.svelte';
 	import CollapseToggle from './CollapseToggle.svelte';
 	import RunPill from './RunPill.svelte';
-	import './runCard.css';
 	import { COLLAPSE, type CollapseState } from './collapse.svelte';
 	import { settingsSummary } from './settings';
 	import { routeKey } from './branches';
@@ -1418,7 +1417,7 @@
 		outline-offset: 3px;
 	}
 
-	/* IMM-3213, IMM-3549: run mode's edges, the running sweep and the state pill are runCard.css, shared with the Workflow card. */
+	/* IMM-3213, IMM-3549: run mode's edges, the running sweep and the state pill are RunPill's global rules, shared with the Workflow card. */
 	.run-menu {
 		position: absolute;
 		top: 0;

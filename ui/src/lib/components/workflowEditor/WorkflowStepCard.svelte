@@ -16,7 +16,6 @@
 	import CollapseToggle from './CollapseToggle.svelte';
 	import RunPill from './RunPill.svelte';
 	import { elapsed, type CardRun } from './runGraph';
-	import './runCard.css';
 	import { CALLEE_NAME, COLLAPSE, type CollapseState } from './collapse.svelte';
 
 	/**

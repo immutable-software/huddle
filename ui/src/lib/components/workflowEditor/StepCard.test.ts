@@ -6,6 +6,7 @@ import { stateLabel } from '$lib/workflowRunState';
 import { narrow } from '$lib/narrow.svelte';
 import type { CardRun } from './runGraph';
 import source from './StepCard.svelte?raw';
+import runCss from './RunPill.svelte?raw';
 import StepCard from './StepCard.svelte';
 import type { StepNode } from './flow';
 import { PROMPT_HELP, type PromptHelp } from './prompts';
@@ -430,7 +431,7 @@ describe('StepCard in run mode (IMM-3213)', () => {
 		cleanup();
 		render(StepCard, { step, onchange: vi.fn(), ondelete: vi.fn(), readonly: true, run: runOf('pending'), runMenu: menu });
 		expect(screen.queryByTestId('run-glyph-skipped')).toBeNull();
-		expect(source).toMatch(/\.card\[data-run-state='skipped'\] \{\s*border-style: dashed;/);
+		expect(runCss).toMatch(/\:global\(\.run-card\[data-run-state='skipped'\]\) \{\s*border-style: dashed;/);
 	});
 
 	it('hangs the run menu to the left of a card near the right edge, and to the right otherwise', async () => {
@@ -456,8 +457,9 @@ describe('StepCard in run mode (IMM-3213)', () => {
 		}
 	});
 
-	it('spins its progress ring and pulses a waiting gate only without reduced motion', () => {
-		expect(source).toMatch(/@media \(prefers-reduced-motion: reduce\) \{\s*\.run-badge \.ring,\s*\.card\[data-run-state='waiting'\] \{\s*animation: none;/);
+	it('sweeps a running card and pulses a waiting gate only without reduced motion (IMM-3549)', () => {
+		expect(runCss).toMatch(/:global\(\.run-card\[data-run-state='running'\]::before\)[\s\S]*?animation: run-card-sweep/);
+		expect(runCss).toMatch(/@media \(prefers-reduced-motion: reduce\) \{\s*:global\(\.run-card\[data-run-state='running'\]::before\),\s*:global\(\.run-frame\[data-run-state='running'\]::before\) \{\s*animation: none;\s*background: var\(--tone-blue\);\s*\}\s*:global\(\.run-card\[data-run-state='waiting'\]\) \{\s*animation: none;/);
 	});
 });
 

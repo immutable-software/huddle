@@ -335,7 +335,7 @@ describe('container pills in run mode (IMM-3213)', () => {
 		const children = [0, 1, 2].map((i) => ({ id: `child-${i}`, parent_step_execution_id: fe.id, item_index: i, status: ['finished', 'failed', 'running'][i], workflow_name: 'Each', error: '' }));
 		const { pills } = show('running', [exec('a', 'finished'), fe], children);
 		const items = pills.find((p) => p.textContent?.includes('items done'))!;
-		expect(items.textContent?.replace(/\s+/g, ' ').trim()).toBe('1 of 3 items done·1 failed');
+		expect(items.textContent?.replace(/\s+/g, ' ').trim()).toBe('Running · 1 of 3 items done·1 failed');
 		expect(items.dataset.runState).toBe('running');
 		expect(screen.queryByTestId('frame-run-waiting')).toBeNull();
 		cleanup();
@@ -353,7 +353,7 @@ describe('container pills in run mode (IMM-3213)', () => {
 		const children = [0, 1].map((i) => ({ id: `child-${i}`, parent_step_execution_id: fe.id, item_index: i, status: 'finished', workflow_name: 'Each', error: '' }));
 		const { pills } = show('running', [exec('a', 'finished'), fe], children);
 		const items = pills.find((p) => p.textContent?.includes('items done'))!;
-		expect(items.textContent?.replace(/\s+/g, ' ').trim()).toBe('2 of 2 items done·3 yields');
+		expect(items.textContent?.replace(/\s+/g, ' ').trim()).toBe('Done · 2 of 2 items done·3 yields');
 		expect(screen.getByTestId('frame-run-yields').textContent).toBe('3 yields');
 		cleanup();
 

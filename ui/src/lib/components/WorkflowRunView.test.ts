@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, within } from '@testing-library/svelte';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/svelte';
 import { workflowRunsRegistry } from '$lib/api/workflowRuns';
 import WorkflowRunView from './WorkflowRunView.svelte';
 
@@ -144,5 +144,54 @@ describe('the run page chrome (IMM-3350)', () => {
 		expect(screen.queryByRole('link', { name: 'Back to runs' })).toBeNull();
 		await new Promise((r) => setTimeout(r, 20));
 		expect(screen.queryByRole('navigation', { name: 'Run ancestry' })).toBeNull();
+	});
+});
+
+describe('the run view’s layout (IMM-3549)', () => {
+	const gateSnap = {
+		name: 'x', description: '', workflow_id: 'w',
+		inputs: [{ name: 'epic', label: 'Epic', type: 'text' }, { name: 'ok', label: 'Merge', type: 'yes_no' }],
+		steps: [{ id: 'g', name: 'Sign off', kind: 'approval', position: 0, prompt: 'Ship it?', answers: [{ id: 'a1', label: 'Approve', condition: '' }] }],
+		links: []
+	};
+	const waiting = { ...base, id: 'top', workflow_name: 'Deliver', status: 'waiting', waiting_gates: 1, inputs: { epic: 'IMM-1', ok: 'true' }, snapshot: gateSnap, steps: [{ id: 'e-g', step_id: 'g', step_name: 'Sign off', status: 'waiting', step_kind: 'approval', seq: 1, answer: '', error: '' }] };
+
+	it('puts gates behind an "Answer gate (N)" button by the status, which opens them', async () => {
+		get.mockResolvedValue(waiting);
+		show('top', { canRun: true });
+		const button = await screen.findByRole('button', { name: 'Answer gate (1)' });
+		expect(button.getAttribute('aria-expanded')).toBe('false');
+		// Nothing about the gate sits between the header and the graph until it is opened.
+		expect(screen.queryByRole('region', { name: 'Gates waiting for an answer' })).toBeNull();
+		expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
+		await fireEvent.click(button);
+		const gates = screen.getByRole('region', { name: 'Gates waiting for an answer' });
+		expect(within(gates).getByRole('button', { name: 'Approve' })).toBeTruthy();
+		expect(button.getAttribute('aria-expanded')).toBe('true');
+		await fireEvent.click(within(gates).getByRole('button', { name: 'Close' }));
+		expect(screen.queryByRole('region', { name: 'Gates waiting for an answer' })).toBeNull();
+	});
+
+	it('shows no gate button when nothing waits', async () => {
+		get.mockResolvedValue({ ...base, id: 'top', workflow_name: 'Deliver' });
+		show('top');
+		await screen.findByRole('heading', { name: 'Deliver' });
+		expect(screen.queryByRole('button', { name: /Answer gate/ })).toBeNull();
+	});
+
+	it('keeps the inputs in a collapsed toggle in the header, and starts the graph right under it', async () => {
+		get.mockResolvedValue(waiting);
+		show('top', { canRun: true });
+		const toggle = await screen.findByRole('button', { name: 'Inputs (2)' });
+		expect(toggle.getAttribute('aria-expanded')).toBe('false');
+		expect(toggle.closest('header')).toBeTruthy();
+		// No inputs list in the page's flow; the graph is the header's next sibling but for error lines.
+		expect(screen.queryByRole('heading', { name: 'Inputs' })).toBeNull();
+		const header = toggle.closest('header') as HTMLElement;
+		const graph = await screen.findByTestId('run-graph');
+		expect(header.compareDocumentPosition(graph) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+		const steps = screen.getByRole('heading', { name: 'Steps' });
+		expect(graph.compareDocumentPosition(steps) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+		expect(screen.getByTestId('run-status').textContent?.trim()).toBe('Waiting for approval');
 	});
 });
