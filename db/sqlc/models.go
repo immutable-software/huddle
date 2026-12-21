@@ -1061,6 +1061,7 @@ type WorkflowStep struct {
 	Yield          bool
 	StopAnswer     string
 	MaxRuns        int16
+	TimeLimit      pgtype.Int4
 }
 
 type WorkflowStepAnswer struct {
