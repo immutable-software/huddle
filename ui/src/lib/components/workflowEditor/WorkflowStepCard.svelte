@@ -322,6 +322,7 @@
 	}
 
 	.run-line {
+		min-width: 0;
 		margin: 0;
 		padding: 0 var(--space-xxs);
 		color: var(--ink-dim);
