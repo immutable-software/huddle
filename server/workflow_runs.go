@@ -95,7 +95,12 @@ type RunSnapshotStep struct {
 	Name    string `json:"name"`
 	Prompt  string `json:"prompt" doc:"With its {{name}} placeholders unsubstituted."`
 	Skill   string `json:"skill"`
-	Profile string `json:"profile"`
+	Profile string `json:"profile" doc:"A name, or a template rendered when the step runs (IMM-3527)."`
+	// Provider and Model are the step's agent beside its profile (IMM-3527),
+	// each a name or a template, absent when unset so a run stored before them
+	// and a step without them read the same, byte for byte.
+	Provider string `json:"provider,omitempty"`
+	Model    string `json:"model,omitempty"`
 	// The step's pod limits (IMM-3094), empty when unset.
 	MemoryLimit   string       `json:"memory_limit,omitempty"`
 	MemoryRequest string       `json:"memory_request,omitempty"`
@@ -462,7 +467,7 @@ func snapshotOf(w sqlc.Workflow, g workflowGraph) WorkflowRunSnapshot {
 		}
 		scope[s.ID] = parent
 		rs := RunSnapshotStep{
-			ID: out.ID, Name: out.Name, Prompt: out.Prompt, Skill: out.Skill, Profile: out.Profile, MemoryLimit: out.MemoryLimit, MemoryRequest: out.MemoryRequest, CPULimit: out.CPULimit, Position: out.Position, Answers: out.Answers,
+			ID: out.ID, Name: out.Name, Prompt: out.Prompt, Skill: out.Skill, Profile: out.Profile, Provider: out.Provider, Model: out.Model, MemoryLimit: out.MemoryLimit, MemoryRequest: out.MemoryRequest, CPULimit: out.CPULimit, Position: out.Position, Answers: out.Answers,
 			Kind: out.Kind, ListPath: out.ListPath, CanvasX: out.CanvasX, CanvasY: out.CanvasY,
 		}
 		if out.CallWorkflowID != nil {
@@ -602,7 +607,7 @@ func snapshotWarningsIn(s WorkflowRunSnapshot, called map[string]WorkflowRunSnap
 	pos := map[string]int{}
 	eachSnapshotStep(s.Steps, "", func(st *RunSnapshotStep, parent string) {
 		pos[st.ID] = st.Position
-		gs := graphStep{ID: st.ID, Name: st.Name, Kind: st.Kind, CallWorkflow: st.CallWorkflowID, InputMap: st.InputMap, ListPath: st.ListPath, OutputFields: graphFields(st.Kind, st.OutputFields), Prompt: st.Prompt, ShowOutputs: st.ShowOutputs, Parent: parent}
+		gs := graphStep{ID: st.ID, Name: st.Name, Kind: st.Kind, CallWorkflow: st.CallWorkflowID, InputMap: st.InputMap, ListPath: st.ListPath, OutputFields: graphFields(st.Kind, st.OutputFields), Prompt: st.Prompt, ShowOutputs: st.ShowOutputs, Agent: agentTemplates(stepAgent{Profile: st.Profile, Provider: st.Provider, Model: st.Model}), Parent: parent}
 		if c, ok := called[st.CallWorkflowID]; ok && st.CallWorkflowID != "" {
 			gs.Callee = &graphCallee{Name: c.Name, Inputs: c.Inputs, Outputs: c.Outputs}
 		}

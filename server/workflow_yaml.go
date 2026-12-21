@@ -118,10 +118,10 @@ type DocStep struct {
 	Name string `yaml:"name"`
 	// Kind is prompt, join, sub_workflow, for_each or approval; absent is prompt. An
 	// approval step's prompt is its message.
-	Kind    string     `yaml:"kind,omitempty"`
-	Prompt  string     `yaml:"prompt,omitempty"`
-	Skill   string     `yaml:"skill,omitempty"`
-	Profile string     `yaml:"profile,omitempty"`
+	Kind    string `yaml:"kind,omitempty"`
+	Prompt  string `yaml:"prompt,omitempty"`
+	Skill   string `yaml:"skill,omitempty"`
+	Profile string `yaml:"profile,omitempty"`
 	// Provider and Model are a prompt step's agent beside its profile
 	// (IMM-3527); each, and the profile, a name or a template such as
 	// '{{implementer_model}}', kept as written.

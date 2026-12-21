@@ -2,6 +2,7 @@ package server
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 	"unicode"
 
@@ -235,4 +236,81 @@ func agentTemplates(a stepAgent) map[string]string {
 		}
 	}
 	return m
+}
+
+// agentTemplateList is the step's templated agent values in field order.
+func agentTemplateList(a stepAgent) []string {
+	return sortedValues(agentTemplates(a))
+}
+
+// sortedValues are m's values ordered by key.
+func sortedValues(m map[string]string) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	out := make([]string, 0, len(keys))
+	for _, k := range keys {
+		out = append(out, m[k])
+	}
+	return out
+}
+
+// agentWarnings are the reference warnings of a prompt step's templated agent
+// (IMM-3527), the checks an approval gate's message gets (gateWarnings): a field
+// a step does not declare (unknown_field), a step that is not there, ambiguous
+// or out of sight (unknown_step_ref, ambiguous_step_ref, body_step_ref,
+// read_before_run), and item.<path> or item_index outside a body
+// (item_outside_body). A bare name that is neither an input nor a variable is
+// unknown_variable, and a variable not upstream variable_not_upstream, from the
+// variable check (templateNames reads the agent too). Each is advice: the run
+// renders what it can, and a value that is then unusable fails the step.
+func agentWarnings(steps []graphStep, sc graphScopes) []GraphWarning {
+	var out []GraphWarning
+	for _, s := range steps {
+		if len(s.Agent) == 0 {
+			continue
+		}
+		names := make([]string, 0, len(s.Agent))
+		for n := range s.Agent {
+			names = append(names, n)
+		}
+		sort.Strings(names)
+		var refs []templateRef
+		for _, n := range names {
+			if rs, err := templateRefs(s.Agent[n]); err == nil {
+				refs = append(refs, rs...)
+			}
+		}
+		out = append(out, fieldWarnings(graphStep{ID: s.ID, Name: s.Name, Kind: s.Kind, InputMap: s.Agent, Parent: s.Parent}, sc, names)...)
+		seen := map[string]bool{}
+		for _, r := range refs {
+			if r.Kind != refStep || seen[r.Name] {
+				continue
+			}
+			seen[r.Name] = true
+			if w, ok := sc.refWarning(s, r.Name); ok {
+				out = append(out, w)
+			}
+		}
+		if s.Parent != "" {
+			continue
+		}
+		for _, r := range refs {
+			expr := ""
+			switch {
+			case r.Kind == refItemIndex:
+				expr = "{{item_index}}"
+			case r.Kind == refItem && len(r.Path) > 0:
+				expr = "{{item." + strings.Join(r.Path, ".") + "}}"
+			}
+			if expr != "" {
+				out = append(out, GraphWarning{Kind: warnItemOutsideBody, StepID: s.ID,
+					Message: "step " + quote(s.Name) + " chooses its agent with " + quote(expr) + ", but it is not in a for-each body, so the value is empty"})
+				break
+			}
+		}
+	}
+	return out
 }

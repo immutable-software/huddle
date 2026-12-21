@@ -81,24 +81,22 @@ func (s *SessionStepRunner) StartStep(ctx context.Context, l StepLaunch) error {
 	if name := strings.TrimSpace(l.Profile); name != "" {
 		row, err := a.resolveProfile(ctx, project.ID, name)
 		if err != nil {
-			return err
+			return stepAgentError(l, "profile", err)
 		}
 		prof = &row
 	}
-	var choice sessionChoice
-	switch {
-	case prof != nil && prof.Model.Valid:
-		if !prof.ProviderID.Valid {
-			return fmt.Errorf("profile %q (%s tier) names model %q but its provider has been deleted", prof.Name, prof.Tier, prof.Model.String)
-		}
-		choice = sessionChoice{provider: uuidString(prof.ProviderID), model: prof.Model.String, profile: prof.Name, profileTier: prof.Tier}
-	default:
-		if choice, err = a.resolveChoice(ctx, project, "", "", "", l.StartedBy); err != nil {
-			return err
-		}
+	choice, err := a.stepChoice(ctx, project, l, prof)
+	if err != nil {
+		return err
 	}
 	p, image, imageID, err := a.createPlan(ctx, project, LabHarnessClaude, choice, nil, "", mcpLaunch{starter: l.StartedBy})
 	if err != nil {
+		if choice.profile == "" && (l.Provider != "" || l.Model != "") && isRefusedChoice(err) {
+			// The step named the provider or model (IMM-3527) and the project
+			// refused it: say which, and where it came from. A profile's own
+			// choice is named by explain.
+			return stepAgentError(l, "", err)
+		}
 		return err
 	}
 	if skill := strings.TrimSpace(l.Skill); skill != "" {
@@ -347,4 +345,69 @@ func (s *SessionStepRunner) StopStep(ctx context.Context, session pgtype.UUID) e
 		}
 	}
 	return nil
+}
+
+// stepChoice is the provider and model of a step's session (IMM-3527), with
+// the precedence a dispatched child's has (dispatchChoice): the step's own
+// provider and model win over its profile's, which win over the project
+// default. Only a model: the profile's provider when it names one, else the
+// project default's provider (resolveChoice). A provider needs a model. The
+// choice then passes through createPlan, so the provider must be one the
+// project may use and the model one it allows, as for a session created by
+// the run's starter.
+func (a *SessionAPI) stepChoice(ctx context.Context, project sqlc.Project, l StepLaunch, prof *sqlc.ListEffectiveProfilesRow) (sessionChoice, error) {
+	provider, model := strings.TrimSpace(l.Provider), strings.TrimSpace(l.Model)
+	if prof != nil && prof.Model.Valid && (provider == "" || model == "") {
+		if !prof.ProviderID.Valid {
+			return sessionChoice{}, fmt.Errorf("profile %q (%s tier) names model %q but its provider has been deleted", prof.Name, prof.Tier, prof.Model.String)
+		}
+		switch {
+		case provider == "" && model == "":
+			return sessionChoice{provider: uuidString(prof.ProviderID), model: prof.Model.String, profile: prof.Name, profileTier: prof.Tier}, nil
+		case provider == "":
+			return sessionChoice{provider: uuidString(prof.ProviderID), model: model}, nil
+		}
+	}
+	if provider != "" && model == "" {
+		return sessionChoice{}, stepAgentError(l, "provider", errors.New("a provider needs a model, and the step has none"))
+	}
+	c, err := a.resolveChoice(ctx, project, provider, model, "", l.StartedBy)
+	if err != nil && (provider != "" || model != "") {
+		return sessionChoice{}, stepAgentError(l, "", err)
+	}
+	return c, err
+}
+
+// stepAgentError is a refusal of a step's agent, naming the value and where it
+// came from: `model "x" (from run input "implementer_model") is not usable in
+// this project: ...`. field "" names what the step set of provider and model.
+// A literal is named too, without a source.
+func stepAgentError(l StepLaunch, field string, err error) error {
+	var what []string
+	add := func(f string, v stepAgentValue, raw string) {
+		if v.Value == "" && raw != "" {
+			v.Value = raw
+		}
+		if v.Value != "" {
+			what = append(what, v.describe(f))
+		}
+	}
+	switch field {
+	case "profile":
+		add("profile", l.Agent.Profile, l.Profile)
+	case "provider":
+		add("provider", l.Agent.Provider, l.Provider)
+	default:
+		add("provider", l.Agent.Provider, l.Provider)
+		add("model", l.Agent.Model, l.Model)
+	}
+	if len(what) == 0 {
+		return err
+	}
+	verb := "is"
+	if len(what) > 1 {
+		verb = "are"
+	}
+	msg := strings.TrimPrefix(err.Error(), "dispatch refused: ")
+	return fmt.Errorf("the step's %s %s not usable in this project: %s", strings.Join(what, " and "), verb, msg)
 }
