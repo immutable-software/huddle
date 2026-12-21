@@ -981,6 +981,8 @@ export function fromServer(
 				stepId: r.source.step.id,
 				fieldId: savedFieldId(r.source.step.id, r.source.field.name),
 				concurrency: s.concurrency || 1,
+				// IMM-3525: the answer that stops it, when it has one.
+				...(s.stop_answer ? { stopAnswer: s.stop_answer } : {}),
 				workflowId: s.call_workflow_id ?? null,
 				inputMap: { ...(s.input_map ?? {}) },
 				name: s.name,
@@ -1190,6 +1192,7 @@ type Body = Partial<
 		| 'input_map'
 		| 'list_path'
 		| 'concurrency'
+		| 'stop_answer'
 		| 'join_rule'
 		| 'skill'
 		| 'profile'
@@ -1815,6 +1818,8 @@ export function planSave(flow: Flow, saved: Saved, ids: Ids, restore?: Map<strin
 				const body: Body & { name: string } = { name, kind: 'for_each', list_path: want.list_path, concurrency: fe.concurrency, ...(record?.kind === 'for_each' ? hiddenOf(record) : {}) };
 				if (fe.workflowId) body.call_workflow_id = fe.workflowId;
 				if (Object.keys(feMap).length > 0) body.input_map = feMap;
+				// IMM-3525: sent only when set.
+				if (fe.stopAnswer?.trim()) body.stop_answer = fe.stopAnswer.trim();
 				// IMM-3228: a nested for-each that yields.
 				if (wantYield(it)) body.yield = true;
 				creates.push({ op: 'create', stepId: it.id, body, fieldNames: [], ...parentOfItem(it) });
@@ -1824,6 +1829,7 @@ export function planSave(flow: Flow, saved: Saved, ids: Ids, restore?: Map<strin
 			if (name !== before.name) body.name = name;
 			if (want.list_path !== (before.list_path ?? '')) body.list_path = want.list_path;
 			if (fe.concurrency !== (before.concurrency || 1)) body.concurrency = fe.concurrency;
+			if ((fe.stopAnswer?.trim() ?? '') !== (before.stop_answer ?? '')) body.stop_answer = fe.stopAnswer?.trim() ?? '';
 			const call: Body = {};
 			if (fe.workflowId !== (before.call_workflow_id ?? null)) call.call_workflow_id = fe.workflowId;
 			if (!sameMap(feMap, before.input_map ?? {})) call.input_map = feMap;

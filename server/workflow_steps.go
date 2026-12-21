@@ -167,6 +167,9 @@ type stepKindFields struct {
 	// ListPath and Concurrency are the for_each's. Concurrency 0 means 1.
 	ListPath    string
 	Concurrency int
+	// StopAnswer is a for_each's stop answer (IMM-3525), "" for none: an item
+	// whose run ends on it, ignoring case, stops the items not yet started.
+	StopAnswer string
 	// JoinRule is a join's fan-in rule (IMM-3193); "" means all_succeed.
 	JoinRule string
 	// OutputFields are the structured output a prompt step declares (IMM-3176),
@@ -522,7 +525,7 @@ func (s pgWorkflowStepStore) Create(ctx context.Context, in createStepIn) (stepR
 		ml, mr, cl := resourceText(in.Resources)
 		st, err := q.InsertWorkflowStep(ctx, sqlc.InsertWorkflowStepParams{ID: in.ID, WorkflowID: in.Workflow, OrganizationID: in.Organization,
 			Kind: in.Kind, Name: in.Name, Prompt: in.Prompt, SkillName: in.Skill, ProfileName: in.Profile, MemoryLimit: ml, MemoryRequest: mr, CpuLimit: cl,
-			CallWorkflowID: in.CallWorkflow, InputMap: inputMapJSON(in.InputMap), ListPath: in.ListPath, Concurrency: concurrencyOf(in.Concurrency), JoinRule: joinRuleOf(in.JoinRule), OutputFields: outputFieldsJSON(in.OutputFields), ShowOutputs: showOutputsJSON(in.ShowOutputs), ParentStepID: in.Parent, Yield: in.Yield, CreatedBy: in.Actor})
+			CallWorkflowID: in.CallWorkflow, InputMap: inputMapJSON(in.InputMap), ListPath: in.ListPath, Concurrency: concurrencyOf(in.Concurrency), StopAnswer: in.StopAnswer, JoinRule: joinRuleOf(in.JoinRule), OutputFields: outputFieldsJSON(in.OutputFields), ShowOutputs: showOutputsJSON(in.ShowOutputs), ParentStepID: in.Parent, Yield: in.Yield, CreatedBy: in.Actor})
 		if err != nil {
 			return err
 		}
@@ -678,7 +681,7 @@ func (s pgWorkflowStepStore) Update(ctx context.Context, in changeStepIn) (stepR
 		ml, mr, cl := resourceText(in.Resources)
 		if _, err := q.UpdateWorkflowStep(ctx, sqlc.UpdateWorkflowStepParams{ID: in.ID, WorkflowID: in.Workflow, OrganizationID: in.Organization,
 			Name: in.Name, Prompt: in.Prompt, SkillName: in.Skill, ProfileName: in.Profile, MemoryLimit: ml, MemoryRequest: mr, CpuLimit: cl, GroupID: group,
-			CallWorkflowID: in.CallWorkflow, InputMap: inputMapJSON(in.InputMap), ListPath: in.ListPath, Concurrency: concurrencyOf(in.Concurrency), JoinRule: joinRuleOf(in.JoinRule), OutputFields: outputFieldsJSON(in.OutputFields), ShowOutputs: showOutputsJSON(in.ShowOutputs), ParentStepID: parent, Yield: in.Yield, UpdatedBy: in.Actor}); err != nil {
+			CallWorkflowID: in.CallWorkflow, InputMap: inputMapJSON(in.InputMap), ListPath: in.ListPath, Concurrency: concurrencyOf(in.Concurrency), StopAnswer: in.StopAnswer, JoinRule: joinRuleOf(in.JoinRule), OutputFields: outputFieldsJSON(in.OutputFields), ShowOutputs: showOutputsJSON(in.ShowOutputs), ParentStepID: parent, Yield: in.Yield, UpdatedBy: in.Actor}); err != nil {
 			return err
 		}
 		if parent != cur.ParentStepID {
@@ -959,6 +962,7 @@ type WorkflowStep struct {
 	InputMap       map[string]string `json:"input_map" doc:"For sub_workflow and for_each: each input name of the called workflow mapped to a template, text with {{input}}, {{steps.<step>.<path>}}, and in a for_each {{item}}, {{item.<path>}} and {{item_index}} expressions. Empty on the other kinds."`
 	ListPath       string            `json:"list_path" doc:"For for_each: the bare path of the list to run over, such as steps.split.output.children, or a variable's name (IMM-3233); empty on the other kinds."`
 	Concurrency    int               `json:"concurrency" doc:"For for_each: how many items run at once, 1 to 4 (1 runs them in list order); 1 on the other kinds."`
+	StopAnswer     string            `json:"stop_answer" doc:"For for_each: the stop answer (IMM-3525), or empty for none. When an item's run ends on this answer (compared ignoring case) no further item starts, the running ones finish, the rest are skipped, and the step finishes normally. Empty on the other kinds."`
 	JoinRule       string            `json:"join_rule" enum:"all_succeed,all_finish,first" doc:"For join: when it releases (IMM-3193). all_succeed waits for every branch of the split and fails the run if any failed; all_finish waits for every branch and carries on even if some failed; first carries on as soon as one branch reaches the join and cancels the branches still running. all_succeed on the other kinds."`
 	ShowOutputs    []string          `json:"show_outputs" doc:"For approval steps: up to 10 bare paths to earlier outputs (steps.<step>.output, or one field of it), or a variable's name (IMM-3233), shown to the person beside the message. Empty on the other kinds."`
 	OutputFields   []OutputField     `json:"output_fields" doc:"For prompt steps: the structured output the step declares, in order. Empty means free output: the agent may return any object. With fields, the engine asks the agent for exactly these, checks the reply and fails the step naming the field that is missing or of the wrong type. For an approval step: the values the person may fill in when answering (the output also holds their comment). Always empty on the other kinds."`
@@ -1015,7 +1019,7 @@ func workflowStepOut(s stepRow) WorkflowStep {
 	}
 	return WorkflowStep{
 		GroupID: gid, ParentStepID: parent, Yield: s.Yield, CanvasX: cx, CanvasY: cy,
-		Kind: s.Kind, CallWorkflowID: callee, InputMap: inputMapOf(s.InputMap), ListPath: s.ListPath, Concurrency: int(s.Concurrency), JoinRule: joinRuleOf(s.JoinRule), OutputFields: outputFieldsOf(s.OutputFields), ShowOutputs: showOutputsOf(s.ShowOutputs),
+		Kind: s.Kind, CallWorkflowID: callee, InputMap: inputMapOf(s.InputMap), ListPath: s.ListPath, Concurrency: int(s.Concurrency), StopAnswer: s.StopAnswer, JoinRule: joinRuleOf(s.JoinRule), OutputFields: outputFieldsOf(s.OutputFields), ShowOutputs: showOutputsOf(s.ShowOutputs),
 		ID: uuidString(s.ID), WorkflowID: uuidString(s.WorkflowID), Name: s.Name, Prompt: s.Prompt, Answers: answers,
 		Skill: s.SkillName, Profile: s.ProfileName, MemoryLimit: s.MemoryLimit.String, MemoryRequest: s.MemoryRequest.String, CPULimit: s.CpuLimit.String, Position: int(s.Position), CreatedBy: s.CreatedBy, UpdatedBy: s.UpdatedBy,
 		CreatedAt: s.CreatedAt.Time, UpdatedAt: s.UpdatedAt.Time,
@@ -1068,6 +1072,7 @@ type CreateWorkflowStepInput struct {
 		InputMap       map[string]string `json:"input_map,omitempty" required:"false" doc:"sub_workflow and for_each only: at most 20 entries, each key an input name (a lowercase letter, then lowercase letters, digits and underscores), each value a template of at most 2000 characters. 422 for a template that is not well formed."`
 		ListPath       string            `json:"list_path,omitempty" required:"false" maxLength:"500" doc:"for_each only: the bare path of the list, steps.<step>.<path> with the step named as a slug (Assess size is assess_size), or a variable's name (IMM-3233), no braces."`
 		Concurrency    int               `json:"concurrency,omitempty" required:"false" minimum:"1" maximum:"4" doc:"for_each only: how many items run at once, 1 to 4. Omitted is 1."`
+		StopAnswer     string            `json:"stop_answer,omitempty" required:"false" doc:"for_each only (422 on the other kinds): the stop answer (IMM-3525), 1 to 50 characters once trimmed, not Any, no NUL. When an item's run ends on it, ignoring case, the items not yet started are skipped and the step finishes normally. Omitted or empty is none."`
 		JoinRule       string            `json:"join_rule,omitempty" required:"false" doc:"join only (422 on the other kinds, unless all_succeed): all_succeed, all_finish or first (IMM-3193); 422 for another value. Omitted is all_succeed."`
 		OutputFields   []OutputField     `json:"output_fields,omitempty" required:"false" doc:"Prompt and approval steps only (422 on the other kinds): the structured output the step declares, or the values a person fills in at the gate, at most 20 fields; see the field's own rules. A gate may not declare a field named comment (its output has one already). Omitted is none, which keeps the free output."`
 		ShowOutputs    []string          `json:"show_outputs,omitempty" required:"false" doc:"Approval steps only (422 on the other kinds): at most 10 bare paths to earlier outputs, steps.<step>.output or one field of it, or a variable's name (IMM-3233), shown beside the message."`
@@ -1095,6 +1100,7 @@ type PatchWorkflowStepInput struct {
 		InputMap       Omittable[map[string]string] `json:"input_map,omitempty" required:"false" doc:"Omit to keep. Not null; the whole new mapping. Otherwise as on create."`
 		ListPath       OmittableNullable[string]    `json:"list_path,omitempty" required:"false" maxLength:"500" doc:"Omit to keep. Null or an empty string clears it. Otherwise as on create."`
 		Concurrency    Omittable[int]               `json:"concurrency,omitempty" required:"false" minimum:"1" maximum:"4" doc:"Omit to keep. Not null. Otherwise as on create."`
+		StopAnswer     OmittableNullable[string]    `json:"stop_answer,omitempty" required:"false" doc:"Omit to keep. Null or an empty string clears it. Otherwise as on create. It applies to runs started afterwards."`
 		JoinRule       Omittable[string]            `json:"join_rule,omitempty" required:"false" doc:"Omit to keep. Not null. Otherwise as on create. It applies to runs started afterwards."`
 		OutputFields   Omittable[[]OutputField]     `json:"output_fields,omitempty" required:"false" doc:"Omit to keep. Not null; the whole new declaration, in order (an empty list goes back to free output). Otherwise as on create. It applies to runs started afterwards."`
 		ShowOutputs    Omittable[[]string]          `json:"show_outputs,omitempty" required:"false" doc:"Omit to keep. Not null; the whole new list. Approval steps only. Otherwise as on create."`
@@ -1344,6 +1350,24 @@ func cleanListPath(p string) (string, error) {
 	return p, nil
 }
 
+// cleanStopAnswer is a for_each's stop answer (IMM-3525), trimmed: empty is
+// none, otherwise an answer label's rules (at most 50 characters, no NUL, never
+// Any, which every item would end on).
+func cleanStopAnswer(raw string) (string, error) {
+	a := strings.TrimSpace(raw)
+	switch {
+	case a == "":
+		return "", nil
+	case utf8.RuneCountInString(a) > maxStepAnswerLen:
+		return "", huma.Error422UnprocessableEntity("stop_answer must be at most 50 characters")
+	case hasNULChar(a):
+		return "", huma.Error422UnprocessableEntity("stop_answer must not contain a NUL character")
+	case strings.EqualFold(a, anyAnswer):
+		return "", huma.Error422UnprocessableEntity("stop_answer cannot be Any: an item that chose no answer ends on Any, so every item would stop the for-each")
+	}
+	return a, nil
+}
+
 // checkKindFields refuses a field the kind does not have, naming both: only a
 // prompt step has a prompt, skill, profile or pod limits; only sub_workflow and
 // for_each have a called workflow or a mapping; only for_each has a list path
@@ -1390,6 +1414,8 @@ func checkKindFields(kind, prompt, skill, profile string, res runtime.Resources,
 			return bad("list_path")
 		case f.Concurrency > 1:
 			return bad("concurrency")
+		case f.StopAnswer != "":
+			return bad("stop_answer")
 		}
 	}
 	if kind != kindJoin && f.JoinRule != "" && f.JoinRule != joinAllSucceed {
@@ -1511,6 +1537,9 @@ func (a *WorkflowStepAPI) Create(ctx context.Context, in *CreateWorkflowStepInpu
 	if kf.Concurrency = in.Body.Concurrency; kf.Concurrency != 0 && (kf.Concurrency < 1 || kf.Concurrency > maxConcurrency) {
 		return nil, huma.Error422UnprocessableEntity("concurrency must be from 1 to 4")
 	}
+	if kf.StopAnswer, err = cleanStopAnswer(in.Body.StopAnswer); err != nil {
+		return nil, err
+	}
 	if kf.JoinRule, err = cleanJoinRule(in.Body.JoinRule); err != nil {
 		return nil, err
 	}
@@ -1583,7 +1612,7 @@ func (a *WorkflowStepAPI) Patch(ctx context.Context, in *PatchWorkflowStepInput)
 	}
 	c := changeStepIn{ID: id, Workflow: wf, Organization: org, Name: cur.Name, Prompt: cur.Prompt, Skill: cur.SkillName, Profile: cur.ProfileName, Actor: actor, Yield: cur.Yield,
 		Resources:      resourcesOf(cur.MemoryLimit, cur.MemoryRequest, cur.CpuLimit),
-		stepKindFields: stepKindFields{CallWorkflow: cur.CallWorkflowID, InputMap: inputMapOf(cur.InputMap), ListPath: cur.ListPath, Concurrency: int(cur.Concurrency), JoinRule: joinRuleOf(cur.JoinRule), OutputFields: outputFieldsOf(cur.OutputFields), ShowOutputs: showOutputsOf(cur.ShowOutputs)}}
+		stepKindFields: stepKindFields{CallWorkflow: cur.CallWorkflowID, InputMap: inputMapOf(cur.InputMap), ListPath: cur.ListPath, Concurrency: int(cur.Concurrency), StopAnswer: cur.StopAnswer, JoinRule: joinRuleOf(cur.JoinRule), OutputFields: outputFieldsOf(cur.OutputFields), ShowOutputs: showOutputsOf(cur.ShowOutputs)}}
 	if in.Body.Kind.Sent && in.Body.Kind.Value != cur.Kind {
 		return nil, huma.Error422UnprocessableEntity("a step's kind cannot change (it is " + cur.Kind + "): delete the step and add a new one")
 	}
@@ -1690,6 +1719,15 @@ func (a *WorkflowStepAPI) Patch(ctx context.Context, in *PatchWorkflowStepInput)
 	if in.Body.Concurrency.Sent {
 		if c.Concurrency = in.Body.Concurrency.Value; c.Concurrency < 1 || c.Concurrency > maxConcurrency {
 			return nil, huma.Error422UnprocessableEntity("concurrency must be from 1 to 4")
+		}
+	}
+	if in.Body.StopAnswer.Sent {
+		v := in.Body.StopAnswer.Value
+		if in.Body.StopAnswer.Null {
+			v = ""
+		}
+		if c.StopAnswer, err = cleanStopAnswer(v); err != nil {
+			return nil, err
 		}
 	}
 	if in.Body.JoinRule.Sent {
