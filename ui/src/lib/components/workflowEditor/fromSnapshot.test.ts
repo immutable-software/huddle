@@ -43,6 +43,8 @@ function liveSteps(specs: Spec[], parent: string | null = null): WorkflowStep[] 
 			prompt: `do ${s.id}`,
 			skill: '',
 			profile: '',
+			provider: '',
+			model: '',
 			memory_limit: '',
 			memory_request: '',
 			cpu_limit: '',

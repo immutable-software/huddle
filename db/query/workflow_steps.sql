@@ -27,8 +27,8 @@ WHERE s.id = sqlc.arg(id) AND s.workflow_id = sqlc.arg(workflow_id)
 -- for top level; the caller has checked it under the workflow's lock.
 -- yield (IMM-3222) is set only on a body step; the caller has checked that too.
 -- max_runs (IMM-3526) is how many times the step may run in one run, 1 to 20.
-INSERT INTO workflow_steps (id, workflow_id, kind, name, prompt, skill_name, profile_name, memory_limit, memory_request, cpu_limit, call_workflow_id, input_map, list_path, concurrency, stop_answer, join_rule, output_fields, show_outputs, group_id, parent_step_id, yield, max_runs, position, created_by, updated_by)
-SELECT sqlc.arg(id), w.id, sqlc.arg(kind), sqlc.arg(name), sqlc.arg(prompt), sqlc.arg(skill_name), sqlc.arg(profile_name),
+INSERT INTO workflow_steps (id, workflow_id, kind, name, prompt, skill_name, profile_name, provider_name, model, memory_limit, memory_request, cpu_limit, call_workflow_id, input_map, list_path, concurrency, stop_answer, join_rule, output_fields, show_outputs, group_id, parent_step_id, yield, max_runs, position, created_by, updated_by)
+SELECT sqlc.arg(id), w.id, sqlc.arg(kind), sqlc.arg(name), sqlc.arg(prompt), sqlc.arg(skill_name), sqlc.arg(profile_name), sqlc.arg(provider_name), sqlc.arg(model),
     sqlc.narg(memory_limit), sqlc.narg(memory_request), sqlc.narg(cpu_limit),
     sqlc.narg(call_workflow_id)::uuid, sqlc.arg(input_map)::jsonb, sqlc.arg(list_path), sqlc.arg(concurrency)::smallint, sqlc.arg(stop_answer)::text, sqlc.arg(join_rule)::text, sqlc.arg(output_fields)::jsonb, sqlc.arg(show_outputs)::jsonb, sqlc.narg(group_id)::uuid, sqlc.narg(parent_step_id)::uuid, sqlc.arg(yield)::boolean, sqlc.arg(max_runs)::smallint,
     coalesce((SELECT max(s.position) + 1 FROM workflow_steps s WHERE s.workflow_id = w.id), 0),
@@ -38,12 +38,13 @@ WHERE w.id = sqlc.arg(workflow_id) AND w.organization_id = sqlc.arg(organization
 RETURNING *;
 
 -- name: UpdateWorkflowStep :one
--- Sets the name, the prompt and the skill; the caller sends the
+-- Sets the name, the prompt, the skill and the agent (IMM-3527: profile,
+-- provider and model, each a name or a template); the caller sends the
 -- values to keep. The position is not here: ReorderWorkflowSteps moves a step.
 -- parent_step_id (IMM-3217) and yield (IMM-3222) are checked by the caller
 -- under the workflow's lock.
 UPDATE workflow_steps s SET name = sqlc.arg(name), prompt = sqlc.arg(prompt), parent_step_id = sqlc.narg(parent_step_id)::uuid, yield = sqlc.arg(yield)::boolean,
-    skill_name = sqlc.arg(skill_name), profile_name = sqlc.arg(profile_name),
+    skill_name = sqlc.arg(skill_name), profile_name = sqlc.arg(profile_name), provider_name = sqlc.arg(provider_name), model = sqlc.arg(model),
     memory_limit = sqlc.narg(memory_limit), memory_request = sqlc.narg(memory_request), cpu_limit = sqlc.narg(cpu_limit), group_id = sqlc.narg(group_id),
     call_workflow_id = sqlc.narg(call_workflow_id)::uuid, input_map = sqlc.arg(input_map)::jsonb, list_path = sqlc.arg(list_path), concurrency = sqlc.arg(concurrency)::smallint, stop_answer = sqlc.arg(stop_answer)::text, join_rule = sqlc.arg(join_rule)::text, output_fields = sqlc.arg(output_fields)::jsonb, show_outputs = sqlc.arg(show_outputs)::jsonb, max_runs = sqlc.arg(max_runs)::smallint, updated_by = sqlc.arg(updated_by), updated_at = now()
 WHERE s.id = sqlc.arg(id) AND s.workflow_id = sqlc.arg(workflow_id)

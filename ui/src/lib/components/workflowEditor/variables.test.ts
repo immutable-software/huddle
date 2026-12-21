@@ -104,7 +104,7 @@ describe('workflow variables in the model (IMM-3234)', () => {
 
 	it('refuses a clash in the server’s words: reserved, an input, another step’s variable (bodies included), and a yielding step', () => {
 		const flow = flowWithBody();
-		expect(variableProblem(flow, ['issue'], 'check', 'item')).toBe('output field "item" cannot be a variable: item, item_index and steps are reserved names');
+		expect(variableProblem(flow, ['issue'], 'check', 'item')).toBe('output field "item" cannot be a variable: item, item_index, steps and run are reserved names');
 		expect(variableProblem(flow, ['issue'], 'check', 'steps')).toMatch(/reserved names/);
 		expect(variableProblem(flow, ['issue'], 'check', 'issue')).toBe('output field "issue" cannot be a variable: the workflow has an input named "issue"');
 		expect(variableProblem(flow, [], 'ship', 'note')).toBe('output field "note" cannot be a variable: step "Draft" already promotes a variable named "note"');
@@ -263,7 +263,7 @@ describe('variables in templates, by scope (IMM-3234)', () => {
 	it('puts variables after the inputs (and the item), labelled with their step, and an input hides a variable of its name', () => {
 		const flow = flowWithBody();
 		const values = stepValues(flow, 'check', [input('issue')]);
-		expect(values.map((v) => v.source).slice(0, 6)).toEqual(['input', 'item', 'item', 'variable', 'variable', 'step']);
+		expect(values.map((v) => v.source).slice(0, 10)).toEqual(['input', 'run', 'run', 'run', 'run', 'item', 'item', 'variable', 'variable', 'step']);
 		expect(values.find((v) => v.path === 'note')).toMatchObject({
 			group: 'Variables',
 			label: 'Note (from Draft)',
@@ -620,7 +620,7 @@ describe('loading and saving variables (IMM-3234)', () => {
 			})
 		).rejects.toMatchObject({
 			problem: {
-				detail: 'output field "item" cannot be a variable: item, item_index and steps are reserved names'
+				detail: 'output field "item" cannot be a variable: item, item_index, steps and run are reserved names'
 			}
 		});
 		await expect(

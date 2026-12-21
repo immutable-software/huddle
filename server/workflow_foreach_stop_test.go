@@ -290,11 +290,11 @@ func TestCleanStopAnswer(t *testing.T) {
 		if kind == kindApproval {
 			answers = 1
 		}
-		if err := checkKindFields(kind, "", "", "", runtime.Resources{}, stepKindFields{StopAnswer: "Done"}, answers); err == nil || !strings.Contains(err.Error(), "stop_answer") {
+		if err := checkKindFields(kind, "", "", stepAgent{}, runtime.Resources{}, stepKindFields{StopAnswer: "Done"}, answers); err == nil || !strings.Contains(err.Error(), "stop_answer") {
 			t.Errorf("a %s step with a stop answer: %v", kind, err)
 		}
 	}
-	if err := checkKindFields(kindForEach, "", "", "", runtime.Resources{}, stepKindFields{StopAnswer: "Done"}, 0); err != nil {
+	if err := checkKindFields(kindForEach, "", "", stepAgent{}, runtime.Resources{}, stepKindFields{StopAnswer: "Done"}, 0); err != nil {
 		t.Errorf("a for_each with a stop answer: %v", err)
 	}
 }

@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
@@ -25,6 +26,9 @@ import (
 //	                               which is {answer, output}
 //	{{item}}, {{item.<path>}}      in a for-each: the current item, a path into it
 //	{{item_index}}                 in a for-each: the item's index from 0
+//	{{run.id}}, {{run.url}}        the current run's id and its page in the UI
+//	{{run.root_id}}, {{run.root_url}}  the same for the top run of the tree
+//	                               (IMM-3529; in a child run, run is the child)
 //
 // Typed validation (is the field declared, is it a list) is IMM-3176's. Here a
 // template is only checked to be well formed.
@@ -64,7 +68,37 @@ const (
 	refStep      = "step"
 	refItem      = "item"
 	refItemIndex = "item_index"
+	refRun       = "run"
 )
+
+// templateRunFields are the names after run. a template may read (IMM-3529).
+var templateRunFields = map[string]bool{"id": true, "url": true, "root_id": true, "root_url": true}
+
+// templateRun is what {{run.*}} reads: the run being walked and the top run of
+// its tree (the same run when it is the top). A URL is the run's page in the
+// UI, with the deployment's public address in front when it has one.
+type templateRun struct {
+	ID, URL, RootID, RootURL string
+}
+
+func (r templateRun) field(name string) string {
+	switch name {
+	case "id":
+		return r.ID
+	case "url":
+		return r.URL
+	case "root_id":
+		return r.RootID
+	case "root_url":
+		return r.RootURL
+	}
+	return ""
+}
+
+// runPageURL is a run's page in the UI: the dashboard's /?run=<id>&run_project=<project id>.
+func runPageURL(publicURL, runID, projectID string) string {
+	return strings.TrimRight(strings.TrimSpace(publicURL), "/") + "/?run=" + url.QueryEscape(runID) + "&run_project=" + url.QueryEscape(projectID)
+}
 
 // templateRef is one {{ ... }} expression.
 type templateRef struct {
@@ -108,6 +142,12 @@ func parseExpression(expr string) (*templateRef, error) {
 			return nil, fmt.Errorf("{{%s}}: %w", expr, err)
 		}
 		return &templateRef{Kind: refItem, Path: path}, nil
+	case strings.HasPrefix(expr, "run."):
+		field := expr[len("run."):]
+		if !templateRunFields[field] {
+			return nil, fmt.Errorf("{{%s}}: run has id, url, root_id and root_url", expr)
+		}
+		return &templateRef{Kind: refRun, Name: field}, nil
 	case strings.HasPrefix(expr, "steps."):
 		// The slug segment follows the stepSlug rule, which allows a leading
 		// digit ("2. Review" is 2_review); only what follows it is a path.
@@ -126,7 +166,7 @@ func parseExpression(expr string) (*templateRef, error) {
 	case workflowInputName.MatchString(expr) && len(expr) <= maxWorkflowInputName:
 		return &templateRef{Kind: refInput, Name: expr}, nil
 	}
-	return nil, fmt.Errorf("{{%s}} is not an input name, steps.<step>.<path>, item, item.<path> or item_index", expr)
+	return nil, fmt.Errorf("{{%s}} is not an input name, steps.<step>.<path>, item, item.<path>, item_index or run.id, run.url, run.root_id, run.root_url", expr)
 }
 
 // parseTemplate splits a template into literal text and references. An
@@ -247,6 +287,8 @@ type templateScope struct {
 	HasItem   bool
 	Item      any
 	ItemIndex int
+	// Run is the run's own id and page (IMM-3529); nil reads as empty.
+	Run *templateRun
 }
 
 // renderValue is how a resolved value is written into text: a string as it is,
@@ -275,6 +317,11 @@ func (sc templateScope) resolveRef(r templateRef) (any, bool) {
 		}
 		v, ok, _ := sc.Vars(r.Name)
 		return v, ok
+	case refRun:
+		if sc.Run == nil {
+			return nil, false
+		}
+		return sc.Run.field(r.Name), true
 	case refItemIndex:
 		return sc.ItemIndex, sc.HasItem
 	case refItem:

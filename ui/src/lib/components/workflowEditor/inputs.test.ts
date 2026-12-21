@@ -38,6 +38,7 @@ describe('workflow inputs in the new editor (IMM-3199)', () => {
 		const list = [input('issue')];
 		expect(nameProblem(list, list[0].id, 'repo', placeholders(flow))).toBe('Prompts already use {{repo}}');
 		expect(nameProblem(list, list[0].id, 'issue', placeholders(flow))).toBe('');
+		expect(nameProblem(list, list[0].id, 'run', placeholders(flow))).toMatch(/reserved/);
 		expect(nameProblem(list, list[0].id, 'repo')).toBe('');
 	});
 

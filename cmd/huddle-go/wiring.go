@@ -555,7 +555,7 @@ func (w *wiring) buildStores(d *deps, cd app.Deps, cfg settings.Config, box *sec
 	d.workflowSteps = server.NewWorkflowStepAPI(pool, log)
 	// The engine (IMM-3035) executes the runs; hub.go begins it once sessions run.
 	stepRunner := server.NewSessionStepRunner(d.sessionAPI, pool)
-	d.workflowEngine = server.NewWorkflowEngine(pool, stepRunner, stepRunner.MayHold, log)
+	d.workflowEngine = server.NewWorkflowEngine(pool, stepRunner, stepRunner.MayHold, log).WithPublicURL(cfg.PublicURL)
 	d.workflowRuns = server.NewWorkflowRunAPI(pool, log).WithRunner(d.workflowEngine).WithPermissionCheck(stepRunner.MayHold)
 	d.tierRules = server.NewTierPermissionRuleAPI(pool, log).WithRuleDelivery(d.sessionAPI)
 	d.tierPermissionMode = server.NewTierPermissionModeAPI(pool, log)

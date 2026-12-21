@@ -165,7 +165,7 @@ export interface StepNode {
 	 */
 	then?: Then;
 	/**
-	 * IMM-3243: a prompt step's skill, profile and pod limits (the server's `skill`, `profile`, `memory_limit`,
+	 * IMM-3243: a prompt step's skill, profile and pod limits (the server's `skill`, `profile`, `provider`, `model` (IMM-3527), `memory_limit`,
 	 * `memory_request`, `cpu_limit`), edited in its Settings panel. Unset is none of them; a field cleared is ''.
 	 */
 	settings?: StepSettings;
@@ -179,13 +179,16 @@ export interface StepNode {
 /** IMM-3243: a prompt step's settings; '' is unset (the project default, inherited limits). */
 export interface StepSettings {
 	skill: string;
+	/** IMM-3527: the profile, provider and model, each a name or a template such as `{{implementer_model}}`. */
 	profile: string;
+	provider: string;
+	model: string;
 	memory_limit: string;
 	memory_request: string;
 	cpu_limit: string;
 }
 
-export const NO_SETTINGS: StepSettings = { skill: '', profile: '', memory_limit: '', memory_request: '', cpu_limit: '' };
+export const NO_SETTINGS: StepSettings = { skill: '', profile: '', provider: '', model: '', memory_limit: '', memory_request: '', cpu_limit: '' };
 
 /** IMM-3243: a step's settings, every field present. */
 export const settingsOf = (step: StepNode): StepSettings => ({ ...NO_SETTINGS, ...(step.settings ?? {}) });

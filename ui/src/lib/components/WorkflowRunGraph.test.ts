@@ -176,4 +176,29 @@ describe('WorkflowRunGraph fallback list (IMM-3248)', () => {
 		show('finished', [], { ...snapshot, steps: [], links: [] });
 		expect(screen.getByTestId('run-steps-fallback').textContent).toContain('no steps');
 	});
+	describe('collapsed Workflow step label (IMM-3548)', () => {
+		const CALLEE = '11111111-1111-4111-8111-111111111111';
+		const snap = (called: unknown, stepName?: string) => ({
+			...snapshot,
+			steps: [{ id: 'w1', name: 'Call fix', kind: 'sub_workflow', position: 0, prompt: '', profile: '', skill: '', answers: [], call_workflow_id: CALLEE, call_workflow_name: stepName }],
+			links: [],
+			called
+		});
+		const label = async (snapshotIn: unknown, extra: Record<string, unknown> = {}) => {
+			localStorage.setItem('huddle.workflowCollapse.wf-run', JSON.stringify(['w1']));
+			show('finished', [], snapshotIn, { workflow_id: 'wf-run', ...extra });
+			const c = await screen.findByTestId('workflow-step-card');
+			return c.textContent ?? '';
+		};
+		afterEach(() => localStorage.clear());
+
+		it("names the callee from the snapshot's called map", async () => {
+			expect(await label(snap({ [CALLEE]: { name: 'Fix one issue' } }))).toContain('Run workflow: Fix one issue');
+		});
+		it("falls back to a child run's workflow name, then to (none)", async () => {
+			expect(await label(snap({}), { children: [{ id: 'k', workflow_id: CALLEE, workflow_name: 'Child name', status: 'finished', item_index: 0, parent_step_execution_id: 'x' }] })).toContain('Run workflow: Child name');
+			cleanup();
+			expect(await label(snap({}))).toContain('Run workflow: (none)');
+		});
+	});
 });

@@ -7571,6 +7571,8 @@ export interface components {
             memory_limit?: string;
             /** @description Optional memory request of the step's pod, a Kubernetes quantity no more than the memory limit (the driver's default, 2Gi, when none is set on the step). */
             memory_request?: string;
+            /** @description The model the step runs on (at most 200 characters), or a template of at most 500 such as {{implementer_model}} (IMM-3527). Omitted is the profile's, else the project default. A model tag (tag:<name>) is refused until model tags exist (IMM-3520). */
+            model?: string;
             /** @description The step's name: 1 to 100 characters once trimmed. 409 if the workflow already has a step of that name, ignoring case. */
             name: string;
             /** @description Prompt and approval steps only (422 on the other kinds): the structured output the step declares, or the values a person fills in at the gate, at most 20 fields; see the field's own rules. A gate may not declare a field named comment (its output has one already). Omitted is none, which keeps the free output. */
@@ -7580,10 +7582,12 @@ export interface components {
              * @description The for_each step whose inline body the step joins (IMM-3217, ADR 0006). Omitted is top level. 422 if it is not a step of this workflow, not a for_each, or a for_each that calls a workflow (call_workflow_id set), and 422 if the step would be nested more than 4 bodies deep (IMM-3240). The step goes last in the workflow's order, like any new step.
              */
             parent_step_id?: string;
-            /** @description The name of the profile the step runs on: lowercase letters, digits and single hyphens, at most 64 characters. Omitted is the project default. */
+            /** @description The name of the profile the step runs on: lowercase letters, digits and single hyphens, at most 64 characters, or a template of at most 500 characters such as {{reviewer_profile}} (IMM-3527; 422 if it is not well formed). Omitted is the project default. */
             profile?: string;
             /** @description At most 20000 characters. Omitted is empty. */
             prompt?: string;
+            /** @description The provider the step runs on, by name or id (at most 100 characters), or a template of at most 500 (IMM-3527). It needs a model. Omitted is the profile's, else the project default. */
+            provider?: string;
             /** @description Approval steps only (422 on the other kinds): at most 10 bare paths to earlier outputs, steps.<step>.output or one field of it, or a variable's name (IMM-3233), shown beside the message. */
             show_outputs?: string[] | null;
             /** @description The name of a skill the step invokes: lowercase letters, digits and single hyphens, at most 64 characters. Omitted is none. */
@@ -9528,6 +9532,8 @@ export interface components {
             memory_limit?: string | null;
             /** @description Omit to keep. Null or an empty string clears it. */
             memory_request?: string | null;
+            /** @description Omit to keep. Null or an empty string clears it. Otherwise as on create. */
+            model?: string | null;
             /** @description Omit to keep. Not null; the same rules as on create. */
             name?: string;
             /** @description Omit to keep. Not null; the whole new declaration, in order (an empty list goes back to free output). Otherwise as on create. It applies to runs started afterwards. */
@@ -9542,10 +9548,12 @@ export interface components {
              * @description Omit to keep. Moves the step to this place in the list (0 is first); the steps it passes shift by one. 422 if it is not one of the workflow's places.
              */
             position?: number;
-            /** @description Omit to keep. Null or an empty string clears it (the project default). */
+            /** @description Omit to keep. Null or an empty string clears it (the project default). Otherwise as on create. */
             profile?: string | null;
             /** @description Omit to keep. Null or an empty string clears it. */
             prompt?: string | null;
+            /** @description Omit to keep. Null or an empty string clears it. Otherwise as on create. */
+            provider?: string | null;
             /** @description Turn a for_each's body into a call in one transaction (IMM-3239). true deletes the for_each's body steps (their nested bodies, answers and links go with them, as on delete) and sets call_workflow_id, and whatever else the patch sends, under the workflow's lock; it fails or succeeds whole. 422 unless the step is a for_each and the patch sends a non-null call_workflow_id and expect_body. 409, with nothing changed, if the body under the lock is not expect_body. A for_each with no body is changed as without it, so a retry is safe. A position in the same patch is a place in the list without the body. Omitted or false keeps the rule that a for_each with body steps cannot call a workflow (422). */
             replace_body?: boolean;
             /** @description Omit to keep. Not null; the whole new list. Approval steps only. Otherwise as on create. */
@@ -10540,14 +10548,17 @@ export interface components {
             max_runs?: number;
             memory_limit?: string;
             memory_request?: string;
+            model?: string;
             name: string;
             /** @description The structured output a prompt step declared when the run started; absent for free output, and in a run stored before declared outputs. */
             output_fields?: components["schemas"]["OutputField"][] | null;
             /** Format: int64 */
             position: number;
+            /** @description A name, or a template rendered when the step runs (IMM-3527). */
             profile: string;
             /** @description With its {{name}} placeholders unsubstituted. */
             prompt: string;
+            provider?: string;
             /** @description An approval step's shown outputs: bare paths to earlier outputs. */
             show_outputs?: string[] | null;
             skill: string;
@@ -11891,6 +11902,8 @@ export interface components {
             memory_limit: string;
             /** @description The memory request of the step's pod. Empty means the profile's, else the image's (or the driver's default). */
             memory_request: string;
+            /** @description The model the step runs on, or empty for the profile's, else the project default (IMM-3527). It may be a template such as {{implementer_model}}, rendered when the step runs. With no provider it runs on the profile's provider, else the project default's. The project must allow the model when the step runs. */
+            model: string;
             /** @description The step's name: 1 to 100 characters, no leading or trailing space. Unique in the workflow, ignoring case. */
             name: string;
             /** @description For prompt steps: the structured output the step declares, in order. Empty means free output: the agent may return any object. With fields, the engine asks the agent for exactly these, checks the reply and fails the step naming the field that is missing or of the wrong type. For an approval step: the values the person may fill in when answering (the output also holds their comment). Always empty on the other kinds. */
@@ -11905,10 +11918,12 @@ export interface components {
              * @description The step's place in the workflow, counting from 0 with no gaps, across every scope. Each scope starts at its lowest-positioned step: a run starts at the lowest top-level step.
              */
             position: number;
-            /** @description The name of the profile the step runs on, or empty for the project default. Resolved when the workflow runs, through the running project's profiles (project, then organization, then install); the server does not check that it exists. */
+            /** @description The name of the profile the step runs on, or empty for the project default. Resolved when the workflow runs, through the running project's profiles (project, then organization, then install); the server does not check that it exists. It may be a template such as {{reviewer_profile}} (IMM-3527), rendered from the run's inputs and earlier outputs when the step runs and then checked as a name. */
             profile: string;
             /** @description The prompt the step sends to the agent harness, at most 20000 characters; empty while the step is a draft. */
             prompt: string;
+            /** @description The provider the step runs on, by name or id, or empty for the profile's, else the project default (IMM-3527). It may be a template, rendered when the step runs. The project must allow the provider when the step runs, as for a session created by hand. */
+            provider: string;
             /** @description For approval steps: up to 10 bare paths to earlier outputs (steps.<step>.output, or one field of it), or a variable's name (IMM-3233), shown to the person beside the message. Empty on the other kinds. */
             show_outputs: string[] | null;
             /** @description The name of a skill the step's prompt invokes, or empty for none. Resolved when the workflow runs, against the running project's skills (project, then organization, then install); the server does not check that it exists. */

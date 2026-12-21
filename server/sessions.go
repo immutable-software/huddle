@@ -992,6 +992,11 @@ type sessionChoice struct {
 	// came from (IMM-2892), so a refusal says which profile was refused.
 	// Empty when the choice is the request's own or the parent's.
 	profile, profileTier string
+	// step names a workflow step's own provider or model (IMM-3527) as a
+	// refusal prefix, such as `the step's model "x" (from run input "m") is
+	// not usable in this project: `, so a refusal says which value and where
+	// it came from. Empty otherwise.
+	step string
 	// subscription is the Claude subscription the choice runs on (IMM-2958),
 	// owned by owner; provider is then empty.
 	subscription, owner string
@@ -1134,16 +1139,18 @@ func (c sessionChoice) explain(err error) error {
 		// have been the one to pick it (an organization or install profile).
 		return prefixError(fmt.Sprintf("profile %q (%s tier) is not usable in this project: ", c.profile, c.profileTier), err)
 	}
+	if c.step != "" {
+		// A workflow step's own choice (IMM-3527): name it, and the default
+		// provider when only the model was the step's.
+		if c.defaultProvider && isRefusedChoice(err) {
+			err = prefixError("on "+c.tierOwner()+" default provider: ", err)
+		}
+		return prefixError(c.step, err)
+	}
 	if !isRefusedChoice(err) {
 		return err
 	}
-	owner := "the project's"
-	switch c.tier {
-	case tierOrganization:
-		owner = "the organization's"
-	case tierInstall:
-		owner = "the install's"
-	}
+	owner := c.tierOwner()
 	switch {
 	case c.defaultModel:
 		return prefixError(owner+" default provider and model are no longer allowed: ", err)
@@ -1151,6 +1158,17 @@ func (c sessionChoice) explain(err error) error {
 		return prefixError("using "+owner+" default provider: ", err)
 	}
 	return err
+}
+
+// tierOwner is whose default the choice's tier is, for a refusal.
+func (c sessionChoice) tierOwner() string {
+	switch c.tier {
+	case tierOrganization:
+		return "the organization's"
+	case tierInstall:
+		return "the install's"
+	}
+	return "the project's"
 }
 
 // launchPlan is p with the provider's own addresses, for a path that launches.
