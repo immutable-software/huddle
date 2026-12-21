@@ -301,10 +301,15 @@ describe('workflow editor page: load and save (IMM-3189)', () => {
 		expect(stepTitles()[0]).toContain('Plan');
 		expect(stepTitles()[0]).toContain('Summary');
 		// No way in to edit: no buttons in the graph (titles, prompts, outputs, actions, ghosts, Add step) but the output
-		// nodes (IMM-3250), focusable, with no menu and no target claimed, since the editor can't tell where they go.
+		// nodes (IMM-3250), focusable, with no menu and no target claimed, since the editor can't tell where they go, and
+		// each card's collapse toggle (IMM-3548), which only changes the view.
 		const list = screen.getByRole('list', { name: 'Workflow steps' });
 		expect(within(list).queryAllByRole('button').map((b) => [b.getAttribute('aria-label'), b.getAttribute('aria-haspopup')])).toEqual([
+			['Collapse step Plan', null],
 			['Output of Plan', null],
+			['Collapse step Build', null],
+			['Output of Build', null],
+			['Collapse step Check', null],
 			['Output of Build', null],
 			['Output of Check', null]
 		]);
