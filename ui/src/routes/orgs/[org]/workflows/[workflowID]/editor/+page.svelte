@@ -1312,6 +1312,7 @@
 					{sections}
 					sectionOps={view.editable && !runMode ? sectionOps : undefined}
 					{sectionFocus}
+					collapseKey={page.params.workflowID}
 					readonly={!view.editable || runMode}
 					run={graphRun}
 					phone={narrow.current}

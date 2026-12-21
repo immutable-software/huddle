@@ -31,7 +31,7 @@
 		pollMs = 3000,
 		sessionHrefOf = sessionHref
 	}: {
-		run: Pick<WorkflowRunDetail, 'status' | 'snapshot' | 'steps'> & { id?: string; children?: WorkflowRunDetail['children'] };
+		run: Pick<WorkflowRunDetail, 'status' | 'snapshot' | 'steps'> & { workflow_id?: string } & { id?: string; children?: WorkflowRunDetail['children'] };
 		runHref?: (runID: string) => string;
 		/** Reads a child run (a for-each item's) for its body; unset, none is read. */
 		read?: (runID: string) => Promise<WorkflowRunDetail>;
@@ -95,6 +95,7 @@
 		<FlowGraph
 			flow={built.flow}
 			readonly
+			collapseKey={run.workflow_id}
 			run={graphRun}
 			phone={narrow.current}
 			onchange={noop}

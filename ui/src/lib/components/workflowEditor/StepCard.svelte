@@ -9,6 +9,9 @@
 	import YieldToggle from './YieldToggle.svelte';
 	import StepSettingsPanel from './StepSettings.svelte';
 	import StepKindMenu from './StepKindMenu.svelte';
+	import KindLabel from './KindLabel.svelte';
+	import CollapseToggle from './CollapseToggle.svelte';
+	import { COLLAPSE, type CollapseState } from './collapse.svelte';
 	import { settingsSummary } from './settings';
 	import { routeKey } from './branches';
 	import type { Unnamed } from './history';
@@ -119,6 +122,10 @@
 		/** IMM-3252: switch the step to another kind, from the type selector at its top left; unset (no selector) when read-only or in run mode. */
 		onkind?: (kind: CardKind) => void;
 	} = $props();
+
+	/** IMM-3548: collapsed to its type and title (the graph's CollapseState, shared with the run view); the actions, prompt and extras show again once expanded. */
+	const collapse = getContext<CollapseState | undefined>(COLLAPSE);
+	const collapsed = $derived(collapse?.has(step.id) ?? false);
 
 	let editing: 'title' | 'prompt' | null = $state(null);
 	let draft = $state('');
@@ -543,7 +550,7 @@
 	onfocusout={runMenu ? focusOut : undefined}
 	onkeydown={runMenu ? runKey : undefined}>
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="card" class:empty class:gate class:joined={hasOutputs} data-kind={gate ? 'approval' : 'prompt'} class:active={selected || editing !== null || menuOpen} class:in-run={run !== undefined} class:streaming={streaming && run !== undefined} data-streaming={streaming && run !== undefined ? '' : undefined} data-run-state={run?.state} data-testid="step-card" onkeydown={menuKey} onpointerdown={press}>
+<div class="card" class:collapsed class:has-collapse={collapse !== undefined} class:empty class:gate class:joined={hasOutputs} data-kind={gate ? 'approval' : 'prompt'} class:active={selected || editing !== null || menuOpen} class:in-run={run !== undefined} class:streaming={streaming && run !== undefined} data-streaming={streaming && run !== undefined ? '' : undefined} data-run-state={run?.state} data-testid="step-card" onkeydown={menuKey} onpointerdown={press}>
 	{#if run}
 		<!-- IMM-3213: the step's state in the run; a button, so a keyboard reaches the run menu too. -->
 		<button
@@ -574,7 +581,10 @@
 			{#if run.rounds > 1}<span class="rounds" data-testid="run-rounds">×{run.rounds}</span>{/if}
 		</button>
 	{/if}
-	{#if !readonly}
+	{#if collapse}
+		<span class="collapse-slot"><CollapseToggle expanded={!collapsed} name={step.title || UNTITLED} onclick={() => collapse.toggle(step.id)} /></span>
+	{/if}
+	{#if !readonly && !collapsed}
 	<div class="actions" data-testid="step-actions">
 		{#if ondragstart}
 			<button type="button" class="icon grip" aria-label="Drag {step.title} to group or move it" onpointerdown={ondragstart}>
@@ -633,6 +643,9 @@
 			<StepKindMenu kind={gate ? 'approval' : 'prompt'} name={step.title || UNTITLED} stepId={step.id} onpick={onkind} />
 			{#if step.yield}<YieldMark />{/if}
 		</div>
+	{:else if collapsed}
+		<!-- IMM-3548: no selector to show: the type as text. -->
+		<p class="kind-line"><KindLabel kind={gate ? 'approval' : 'prompt'} />{#if step.yield}<YieldMark />{/if}</p>
 	{:else if gate}
 		<!-- IMM-3230: the gate's kind, so it reads apart from a prompt step at a glance. -->
 		<p class="kind" data-testid="step-kind">
@@ -644,9 +657,9 @@
 		<!-- IMM-3228: a prompt step that yields. -->
 		<p class="yield-line"><YieldMark /></p>
 	{/if}
-	{#if readonly}
-	<p class="title text">{step.title || UNTITLED}</p>
-	<p class="prompt text" class:placeholder={empty}><span class="clamp" data-testid="prompt-text">{#if empty}No {promptWord}{:else}{@render promptParts()}{/if}</span></p>
+	{#if readonly || collapsed}
+	<p class="title text" data-testid={collapsed ? 'collapsed-title' : undefined}>{step.title || UNTITLED}</p>
+	{#if !collapsed}<p class="prompt text" class:placeholder={empty}><span class="clamp" data-testid="prompt-text">{#if empty}No {promptWord}{:else}{@render promptParts()}{/if}</span></p>{/if}
 	{:else}
 	{#if editing === 'title'}
 		<input bind:this={titleInput} bind:value={draft} class="title field" aria-label="Step title" onkeydown={titleKey} onblur={commit} />
@@ -703,6 +716,7 @@
 	{/if}
 	{/if}
 
+	{#if !collapsed}
 	{#if !gate && settingsOpen && !readonly}
 		<StepSettingsPanel id={step.id} settings={step.settings} stepTitle={step.title || UNTITLED} onchange={(settings) => onchange({ settings })} onclose={closeSettings} />
 	{:else if summary && readonly}
@@ -756,6 +770,7 @@
 		<div class="ghost-wrap">
 			<button type="button" class="ghost-output" onpointerdown={keepFocus} aria-label="Add a field to {step.title}" onclick={addField}>+ Field</button>
 		</div>
+	{/if}
 	{/if}
 	{#if !hasOutputs}
 		<!-- IMM-3250: the implicit output: the step's own (Any) route, unlabelled, on the card's bottom edge. -->
@@ -889,6 +904,33 @@
 	}
 
 	/* IMM-3252: the type selector over the title, clear of the hover actions on the right. */
+	/* IMM-3548: the chevron inside the card's top right corner (the actions and the run badge float over its top edge). */
+	.collapse-slot {
+		position: absolute;
+		top: 0.1875rem;
+		right: 0.1875rem;
+		z-index: 1;
+		display: flex;
+	}
+
+	.card.has-collapse > .title {
+		padding-right: 1.5rem;
+	}
+
+	.kind-line {
+		display: flex;
+		align-items: center;
+		gap: var(--space-xxs);
+		margin: 0;
+		padding-right: 1.5rem;
+	}
+
+	.card.collapsed {
+		gap: 0.125rem;
+		padding-top: 0.375rem;
+		padding-bottom: 0.375rem;
+	}
+
 	.kind-row {
 		display: flex;
 		align-items: center;
