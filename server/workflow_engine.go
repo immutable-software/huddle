@@ -165,10 +165,13 @@ type engineStore interface {
 
 // WorkflowEngine runs workflow runs.
 type WorkflowEngine struct {
-	q     engineStore
-	steps StepSessions
-	may   PermissionCheck
-	log   *zap.Logger
+	// publicURL is the deployment's address, the front of {{run.url}}
+	// (IMM-3529); empty gives the path alone.
+	publicURL string
+	q         engineStore
+	steps     StepSessions
+	may       PermissionCheck
+	log       *zap.Logger
 
 	// Limits that tests lower; zero is the default (maxRunSessions,
 	// maxRunBranches, seqRetryDelay).
@@ -221,6 +224,13 @@ func NewWorkflowEngine(pool *pgxpool.Pool, steps StepSessions, may PermissionChe
 		active:  map[pgtype.UUID]context.CancelCauseFunc{},
 		noticed: map[pgtype.UUID]struct{}{},
 	}
+}
+
+// WithPublicURL sets the deployment's address, which {{run.url}} and
+// {{run.root_url}} start with (HUDDLE_PUBLIC_URL, IMM-3529).
+func (e *WorkflowEngine) WithPublicURL(u string) *WorkflowEngine {
+	e.publicURL = strings.TrimRight(strings.TrimSpace(u), "/")
+	return e
 }
 
 // Begin gives the engine its lifetime (runs stop when base ends, and are
@@ -914,7 +924,7 @@ var placeholder = regexp.MustCompile(`\{\{\s*([a-z][a-z0-9_]*)\s*\}\}`)
 // promptPlaceholder is a placeholder of a prompt: an input or variable name (IMM-3233), or a path into
 // an earlier step's stored output, {{steps.<step>.output.<field>}} (IMM-3178),
 // or in a for-each body a path into the item, {{item.<path>}} (IMM-3221).
-var promptPlaceholder = regexp.MustCompile(`\{\{\s*([a-z][a-z0-9_]*|steps\.[A-Za-z0-9_.-]+|item\.[A-Za-z0-9_.-]+)\s*\}\}`)
+var promptPlaceholder = regexp.MustCompile(`\{\{\s*([a-z][a-z0-9_]*|run\.[a-z_]+|steps\.[A-Za-z0-9_.-]+|item\.[A-Za-z0-9_.-]+)\s*\}\}`)
 
 // maxPromptStepValue caps one {{steps...}} value written into a prompt, so an
 // earlier step's long output cannot swamp the prompt.
@@ -961,6 +971,13 @@ func substitute(prompt string, declared []WorkflowDeclaredInput, values map[stri
 			if strings.HasPrefix(name, "item.") {
 				return m
 			}
+		}
+		if strings.HasPrefix(name, "run.") {
+			ref, err := parseExpression(name)
+			if err != nil {
+				return m
+			}
+			return renderValue(sc.resolveRef(*ref))
 		}
 		if strings.HasPrefix(name, "steps.") {
 			ref, err := parseListPath(name)

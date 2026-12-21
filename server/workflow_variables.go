@@ -47,8 +47,8 @@ import (
 // Outside its body a variable is empty; the graph check warns (body_step_ref).
 
 // reservedVariableNames cannot be variables: item and item_index are a
-// for-each's, and steps starts a step path.
-var reservedVariableNames = map[string]bool{"item": true, "item_index": true, "steps": true}
+// for-each's, steps starts a step path and run starts {{run.id}} (IMM-3529).
+var reservedVariableNames = map[string]bool{"item": true, "item_index": true, "steps": true, "run": true}
 
 // frozenVarPrefix keys a variable in a body's frozen scope (IMM-3233). A step
 // slug never holds ':', so it cannot clash with a step's entry.
@@ -89,7 +89,7 @@ func checkFieldVariables(fields []OutputField, yield bool) error {
 		case yield:
 			return huma.Error422UnprocessableEntity("output field " + quote(n) + " cannot be a variable: a step that yields cannot promote its output fields (turn yield off, or the variable)")
 		case reservedVariableNames[n]:
-			return huma.Error422UnprocessableEntity("output field " + quote(n) + " cannot be a variable: item, item_index and steps are reserved names")
+			return huma.Error422UnprocessableEntity("output field " + quote(n) + " cannot be a variable: item, item_index, steps and run are reserved names")
 		}
 	}
 	return nil
@@ -477,7 +477,7 @@ func checkDocVariables(d *WorkflowDoc, p *problems) {
 				case s.Yield:
 					p.add(fat, "output field "+quote(n)+" cannot be a variable: a step that yields cannot promote its output fields")
 				case reservedVariableNames[n]:
-					p.add(fat, "output field "+quote(n)+" cannot be a variable: item, item_index and steps are reserved names")
+					p.add(fat, "output field "+quote(n)+" cannot be a variable: item, item_index, steps and run are reserved names")
 				case input[n]:
 					p.add(fat, "output field "+quote(n)+" cannot be a variable: the workflow has an input named "+quote(n))
 				case dup:

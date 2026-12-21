@@ -70,7 +70,7 @@ func TestWorkflowVariablePromoteAndRefuse(t *testing.T) {
 		t.Fatalf("re-saving the promoting step: %d %s", r.code, r.body)
 	}
 	// Reserved names, whatever the step.
-	for _, n := range []string{"item", "item_index", "steps"} {
+	for _, n := range []string{"item", "item_index", "steps", "run"} {
 		rig.wantDetail(rig.patch(rig.flowA, other.ID, map[string]any{"output_fields": []any{map[string]any{"name": n, "label": "X", "type": "text", "variable": true}}}), http.StatusUnprocessableEntity, "reserved")
 	}
 	// Unpromoted, a field may still be called item.
