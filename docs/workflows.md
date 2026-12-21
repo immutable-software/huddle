@@ -430,7 +430,20 @@ Tests: `server/workflow_variables_test.go` (in memory: the rules over the step a
 
 ## Step profile (IMM-3034)
 
-A step may choose the **profile** it runs on (owner decision, 2026-12-04), such as `coder` or `reviewer`; empty is the project default. It is stored **by name** in `workflow_steps.profile_name`, exactly like `skill`: the name rule is the same (`skills.ValidateName`: lowercase letters, digits and single hyphens, at most 64), there is no foreign key, and the name is resolved when the run executes the step, through the running project's profile tiers (project, then organization, then install, as dispatch does). The server does not check that it exists. The step routes take and return `profile` as they do `skill` (omit to keep on `PATCH`, null or empty clears), and the step editor has a *Profile (optional)* field.
+A step may choose the **profile** it runs on (owner decision, 2026-12-04), such as `coder` or `reviewer`; empty is the project default. It is stored **by name** in `workflow_steps.profile_name`, exactly like `skill`: the name rule is the same (`skills.ValidateName`: lowercase letters, digits and single hyphens, at most 64), there is no foreign key, and the name is resolved when the run executes the step, through the running project's profile tiers (project, then organization, then install, as dispatch does). The server does not check that it exists. The step routes take and return `profile` as they do `skill` (omit to keep on `PATCH`, null or empty clears), and the step editor has a *Profile (optional)* field. Since IMM-3527 the profile may be a template, and a step may also set its provider and model (*Step agent*, below).
+
+## Step agent: profile, provider and model from the run (IMM-3527)
+
+A prompt step chooses its agent with three fields: `profile`, `provider` and `model` (migration 000153 adds `workflow_steps.provider_name` and `model`; empty is not set). Each is a literal or a **template** over the run's inputs, earlier outputs and variables, the forms an input mapping takes (`{{implementer_model}}`, `{{steps.plan.output.model}}`, `{{item.model}}` in a body), so the person who starts a run can choose the agent for each role (the motivating case: `/workspace/designs/epic-flow/README.md`). A literal works as before.
+
+- **At save** (step routes, YAML import, `server/workflow_step_agent.go` `cleanStepAgent`): a value holding `{{` is a template, at most 500 characters, and must be well formed (422 otherwise). A literal profile follows the name rule above; a provider is a name or id of at most 100 characters; a model at most 200; neither has control characters. A provider needs a model (422). Only a prompt step has any of them (the kind-fields CHECK). What a template reads is checked by the graph check as a mapping's is: `unknown_variable`, `variable_not_upstream`, `unknown_step_ref`, `ambiguous_step_ref`, `unknown_field`, `body_step_ref`, `read_before_run` and `item_outside_body`; each is advice, never a gate.
+- **At the run** (`renderStepAgent`): each template is rendered in the step's scope and trimmed. A template that renders empty (an optional input left blank) is not set. The rendered value is then checked as a literal is, and the session layer checks the rest exactly as for a literal (`SessionStepRunner.StartStep`, `stepChoice`): the profile through the project's profiles, the provider among those the project may use, the model among those it allows. Precedence is a dispatched child's: the step's provider and model win over its profile's, which win over the project default; a model alone runs on the profile's provider, else the default's.
+- **Failure reasons** name the value and its source, and fail the step: `profile "Big Coder" (from run input "implementer_profile") is not usable: profile must be a profile name: ...`; `the step's model "gpt-x" (from run input "implementer_model") is not usable in this project: on the project's default provider: model not allowed ...`; `the step's provider "Nope" and model "m" are not usable in this project: no such provider`; `the step's profile "ghost" (from run input "p") is not usable in this project: unknown profile "ghost"; the available profiles are ...`. A template that is not one input reads `(rendered from {{...}})`.
+- **Model tags (IMM-3520), the seam**: a model value `tag:<name>` is parsed by `parseStepModel` into a tag reference, and `resolveStepModel` is the one place a tag will become a model (and may choose the provider). Until tags exist a tag is refused at save (a literal) and at the run (rendered), saying so. A tag needs no schema change: it is a model value.
+- The run snapshot carries `provider` and `model` (absent when unset, so older runs read the same) and the templates as written; the YAML step has `provider` and `model` beside `profile`, kept as written.
+- **Editor**: the step's Settings panel has Profile, Provider and Model; *From a value* turns each into a template field with the prompt's chips, `{{` list and Insert value; *Name* turns it back and clears it.
+
+Tests: `server/workflow_step_agent_test.go` (rules, rendering, the engine over the in-memory store, `StartStep` over the no-Postgres session rig, routes, graph warnings, YAML round trip, snapshot JSON), `db/workflow_step_agent_migration_test.go` (Postgres, CI), `ui/src/lib/components/workflowEditor/stepAgent.test.ts`.
 
 ## Step resource limits (IMM-3094)
 
@@ -720,7 +733,9 @@ steps:
     name: Assess size
     prompt: ...
     skill: issue-flow            # optional, by name
-    profile: coder               # optional, by name
+    profile: coder               # optional, by name or a template (IMM-3527)
+    provider: Local GPU          # optional (IMM-3527): name, id or template; needs a model
+    model: '{{implementer_model}}'  # optional (IMM-3527): name or template
     canvas: {x: 120, y: 80}      # optional; both numbers
     answers:
       - key: split
