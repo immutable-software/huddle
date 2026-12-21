@@ -26,6 +26,7 @@
 
 <script lang="ts">
 	import OutlineTab from './OutlineTab.svelte';
+	import type { ForEachCalls } from './calls';
 	import OverviewTab from './OverviewTab.svelte';
 	import type { RunGraph } from './runGraph';
 	import type { Flow } from './flow';
@@ -35,7 +36,7 @@
 	 * IMM-3257 (owner 2026-12-12): the editor's navigator, below the floating Inputs panel, desktop only (the page leaves it
 	 * out when narrow). `scroller` is the graph's scrolling box.
 	 */
-	let { flow, sections, scroller, run }: { flow: Flow; sections: SectionDraft[]; scroller: HTMLElement | undefined; run?: RunGraph | null } = $props();
+	let { flow, sections, scroller, run, calls }: { flow: Flow; sections: SectionDraft[]; scroller: HTMLElement | undefined; run?: RunGraph | null; calls?: ForEachCalls } = $props();
 
 	let tab = $state<NavTab>(readTab());
 	let collapsed = $state(storage()?.getItem(NAV_COLLAPSED_KEY) === '1');
@@ -81,7 +82,7 @@
 			{#if tab === 'overview'}
 				<OverviewTab {flow} {sections} {scroller} {run} />
 			{:else if tab === 'outline'}
-				<OutlineTab {flow} {sections} {scroller} />
+				<OutlineTab {flow} {sections} {scroller} {calls} />
 			{/if}
 		</div>
 	{/if}

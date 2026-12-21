@@ -1356,7 +1356,7 @@
 				<InputsPanel {inputs} {used} placeholders={prompted} note={renameHint} readonly={!view.editable || runMode} phone={narrow.current} onchange={editInputs} variables={variableRows} onlocate={locate} outputs={outputsHelp} />
 				<!-- IMM-3257: the navigator, below the inputs; desktop only. -->
 				{#if !narrow.current}
-					<Navigator {flow} {sections} scroller={graphAreaEl} run={shownRun} />
+					<Navigator {flow} {sections} scroller={graphAreaEl} run={shownRun} {calls} />
 				{/if}
 			</div>
 			{#if stream}
