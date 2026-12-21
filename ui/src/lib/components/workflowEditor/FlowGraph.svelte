@@ -31,6 +31,7 @@
 	import { flip } from 'svelte/animate';
 	import StepCard from './StepCard.svelte';
 	import WorkflowStepCard from './WorkflowStepCard.svelte';
+	import TimeLimitField from './TimeLimitField.svelte';
 	import ForEachBody, { type ForEachCalls } from './ForEachBody.svelte';
 	import CollapseToggle from './CollapseToggle.svelte';
 	import { CALLEE_NAME, COLLAPSE, CollapseState, type CalleeNameOf } from './collapse.svelte';
@@ -1209,6 +1210,8 @@
 					</select>
 					<!-- IMM-3525: the answer that ends the for-each early, picked from what an item can end on. -->
 					<StopAnswerPicker forEach={callFormView({ ...row, forEach: fe }).forEach} {calls} {readonly} onchange={(stopAnswer) => onrowchange(row.id, { forEach: { ...fe, stopAnswer } })} />
+					<!-- IMM-3530: how long the whole fan-out may run; past it the open items are cancelled. -->
+					<TimeLimitField id="fe-{row.id}-time-limit" compact value={fe.timeLimit} name={fe.name.trim() || 'For each'} {readonly} onchange={(timeLimit) => onrowchange(row.id, { forEach: { ...fe, timeLimit } })} />
 					{#if scope !== null}
 						<!-- IMM-3228: a nested for-each may yield its own output to the for-each around it. -->
 						{#if !readonly && onrowyield}

@@ -117,6 +117,7 @@ type RunSnapshotStep struct {
 	Concurrency      int               `json:"concurrency,omitempty" required:"false" doc:"A for_each step's concurrency, 1 to 4."`
 	JoinRule         string            `json:"join_rule,omitempty" required:"false" enum:"all_succeed,all_finish,first" doc:"A join step's fan-in rule (IMM-3193); absent is all_succeed, as in a run stored before join rules."`
 	MaxRuns          int               `json:"max_runs,omitempty" required:"false" doc:"How many times the step may run in this run (IMM-3526), when not the default; absent is 3, as in a run stored before the setting."`
+	TimeLimit        int               `json:"time_limit,omitempty" required:"false" doc:"How long one execution of the step may run, in seconds (IMM-3530); absent is no limit, as in a run stored before the setting. Each execution's deadline is its started_at plus this."`
 	StopAnswer       string            `json:"stop_answer,omitempty" required:"false" doc:"A for_each step's stop answer (IMM-3525): an item whose run ends on it, ignoring case, stops the remaining items. Absent when none, and in a run stored before stop answers."`
 	OutputFields     []OutputField     `json:"output_fields,omitempty" required:"false" doc:"The structured output a prompt step declared when the run started; absent for free output, and in a run stored before declared outputs."`
 	// The step card's place on the canvas when the run started (IMM-3164), so
@@ -490,6 +491,9 @@ func snapshotOf(w sqlc.Workflow, g workflowGraph) WorkflowRunSnapshot {
 		}
 		if out.MaxRuns != defaultMaxRuns {
 			rs.MaxRuns = out.MaxRuns
+		}
+		if out.TimeLimit != nil && timeLimited(rs.Kind) {
+			rs.TimeLimit = *out.TimeLimit
 		}
 		if rs.Kind == kindJoin && out.JoinRule != joinAllSucceed {
 			rs.JoinRule = out.JoinRule

@@ -678,11 +678,15 @@ func (w *runWalk) spawn(b *runBranch, exec sqlc.WorkflowRunStep) {
 	// and in a for-each body the item and the frozen outer scope (IMM-3221).
 	sc := w.scopeOf(b)
 	ctx, cancel := w.stepCtx(b)
+	// The step's time limit (IMM-3530), from its row's started_at: the same
+	// deadline after a restart.
+	tctx, untime := e.withTimeLimit(ctx, step, exec)
 	w.inflight++
 	w.wg.Add(1)
 	go func() {
 		defer w.wg.Done()
 		defer cancel(nil)
+		defer untime()
 		// The slot taken for this step goes back when it ends, whoever reads the result.
 		defer func() {
 			if e.slots == nil {
@@ -693,7 +697,9 @@ func (w *runWalk) spawn(b *runBranch, exec sqlc.WorkflowRunStep) {
 			}
 		}()
 		x := exec
-		answer, err := e.runStep(ctx, w.run, w.snap, w.inputs, step, &x, prior, sc)
+		answer, err := e.runStep(tctx, w.run, w.snap, w.inputs, step, &x, prior, sc)
+		// Past its time limit: the session is stopped and the step fails.
+		answer, err = w.timeLimitAnswer(answer, err, tctx, ctx, x)
 		if errors.Is(context.Cause(ctx), errBranchCancelled) {
 			// A session started while the branch was being cancelled is
 			// stopped here, once nothing can start it any more (IMM-3193).

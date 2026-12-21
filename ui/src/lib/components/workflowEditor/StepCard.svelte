@@ -15,7 +15,7 @@
 	import { settingsSummary } from './settings';
 	import { routeKey } from './branches';
 	import type { Unnamed } from './history';
-	import { addField as withField, addOutcome as withOutcome, fieldsOf, GATE_COMMENT, isGate, maxRunsOf, MAX_SHOW_OUTPUTS, promotes, showOutputProblem, YIELD_HINT, UNTITLED, type CardKind, type Outcome, type StepChange, type RepeatRoute, type StepNode, type Then, type ThenChoice } from './flow';
+	import { addField as withField, addOutcome as withOutcome, fieldsOf, GATE_COMMENT, isGate, maxRunsOf, MAX_SHOW_OUTPUTS, promotes, showOutputProblem, timeLimitLabel, YIELD_HINT, UNTITLED, type CardKind, type Outcome, type StepChange, type RepeatRoute, type StepNode, type Then, type ThenChoice } from './flow';
 	import { fieldNames, PROMOTE_YIELD_HINT, renamedName, YIELD_PROMOTE_HINT } from './variables';
 	import { previewNames } from '$lib/api/outputFields';
 	import { MAX_INPUTS } from './inputs';
@@ -464,7 +464,7 @@
 	// IMM-3243: the Settings panel, open under the prompt; a prompt step's only.
 	let settingsOpen = $state(false);
 	// IMM-3526: a run cap the step sets joins the summary.
-	const summary = $derived(gate ? '' : [settingsSummary(step.settings), runsSetting && step.maxRuns !== undefined ? `runs at most ${step.maxRuns} times` : ''].filter((x) => !!x).join(' · '));
+	const summary = $derived(gate ? '' : [settingsSummary(step.settings), runsSetting && step.maxRuns !== undefined ? `runs at most ${step.maxRuns} times` : '', step.timeLimit !== undefined ? `time limit ${timeLimitLabel(step.timeLimit)}` : ''].filter((x) => !!x).join(' · '));
 	let settingsToggle: HTMLButtonElement | undefined = $state();
 
 	async function openSettings() {
@@ -725,7 +725,7 @@
 
 	{#if !collapsed}
 	{#if !gate && settingsOpen && !readonly}
-		<StepSettingsPanel id={step.id} settings={step.settings} stepTitle={step.title || UNTITLED} maxRuns={runsSetting ? maxRunsOf(step) : undefined} onmaxruns={(maxRuns) => onchange({ maxRuns })} onchange={(settings) => onchange({ settings })} onclose={closeSettings} />
+		<StepSettingsPanel id={step.id} settings={step.settings} stepTitle={step.title || UNTITLED} maxRuns={runsSetting ? maxRunsOf(step) : undefined} onmaxruns={(maxRuns) => onchange({ maxRuns })} timeLimit={step.timeLimit} ontimelimit={(timeLimit) => onchange({ timeLimit })} onchange={(settings) => onchange({ settings })} onclose={closeSettings} />
 	{:else if summary && readonly}
 		<p class="settings-summary text" data-testid="settings-summary">{summary}</p>
 	{:else if summary}

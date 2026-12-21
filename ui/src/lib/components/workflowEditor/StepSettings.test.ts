@@ -241,3 +241,38 @@ describe('a looped step’s run cap (IMM-3526)', () => {
 		expect(within(panel).queryByLabelText('Runs at most')).toBeNull();
 	});
 });
+
+describe('a step’s time limit (IMM-3530)', () => {
+	afterEach(cleanup);
+
+	it('saves minutes as seconds, shows it in the summary, and blank as none', async () => {
+		const { onchange } = setup();
+		const panel = await open();
+		const field = within(panel).getByLabelText('Time limit of Plan, in minutes') as HTMLInputElement;
+		expect(field.value).toBe('');
+		await fireEvent.input(field, { target: { value: '30' } });
+		await fireEvent.change(field);
+		expect(onchange).toHaveBeenLastCalledWith({ timeLimit: 1800 });
+		cleanup();
+		const again = setup({ ...plan, timeLimit: 5400 });
+		expect(screen.getByTestId('settings-summary').textContent).toContain('time limit 1 h 30 min');
+		const p2 = await open();
+		const f2 = within(p2).getByLabelText('Time limit of Plan, in minutes') as HTMLInputElement;
+		expect(f2.value).toBe('90');
+		await fireEvent.input(f2, { target: { value: '' } });
+		await fireEvent.change(f2);
+		expect(again.onchange).toHaveBeenLastCalledWith({ timeLimit: undefined });
+	});
+
+	it('refuses under a minute or over a day without saving', async () => {
+		const { onchange } = setup();
+		const panel = await open();
+		const field = within(panel).getByLabelText('Time limit of Plan, in minutes');
+		for (const v of ['0.5', '1441', 'soon']) {
+			await fireEvent.input(field, { target: { value: v } });
+			await fireEvent.change(field);
+			expect(within(panel).getByTestId('time-limit-error')).toBeTruthy();
+		}
+		expect(onchange).not.toHaveBeenCalled();
+	});
+});

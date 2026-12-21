@@ -1934,6 +1934,29 @@ describe('Repeat containers (IMM-3194)', () => {
 		expect(runsOf()).toEqual([3, 3, 3, 3]);
 	});
 
+	it('saves a step’s time limit, loads it back, and removes it with null (IMM-3530)', async () => {
+		const server = serverN(3);
+		const { flow, ids, saved } = reload(server);
+		const limitsOf = () => server.state().steps.map((s) => s.time_limit ?? null);
+		expect(opsOf(updateStep(flow, 'b', { timeLimit: 1800 }), saved, ids).filter((o) => o.op === 'patch').map((o) => (o as { body: object }).body)).toEqual([{ time_limit: 1800 }]);
+		const back = await roundTrip(updateStep(flow, 'b', { timeLimit: 1800 }), saved, ids, server);
+		expect(limitsOf()).toEqual([null, 1800, null]);
+		expect(back.flow.rows[1].steps[0].timeLimit).toBe(1800);
+		expect('timeLimit' in back.flow.rows[0].steps[0]).toBe(false);
+		// A load and save with no edit writes nothing.
+		expect(opsOf(back.flow, back.saved, back.ids).filter((o) => o.op === 'patch')).toEqual([]);
+		const cleared = updateStep(back.flow, 'b', { timeLimit: undefined });
+		expect(opsOf(cleared, back.saved, back.ids).filter((o) => o.op === 'patch').map((o) => (o as { body: object }).body)).toEqual([{ time_limit: null }]);
+		await roundTrip(cleared, back.saved, back.ids, server);
+		expect(limitsOf()).toEqual([null, null, null]);
+	});
+
+	it('pauses saving a time limit the server would refuse (IMM-3530)', () => {
+		const { flow, ids, saved } = loaded();
+		expect(planSave(updateStep(flow, 'b', { timeLimit: 59 }), saved, ids)).toEqual({ problem: '“B”: a time limit must be from 1 minute to 24 hours' });
+		expect(planSave(updateStep(flow, 'b', { timeLimit: 86401 }), saved, ids)).toEqual({ problem: '“B”: a time limit must be from 1 minute to 24 hours' });
+	});
+
 	it('pauses saving a run cap the server would refuse (IMM-3526)', () => {
 		const { flow, ids, saved } = loaded();
 		expect(planSave(updateStep(flow, 'b', { maxRuns: 21 }), saved, ids)).toEqual({ problem: '“B”: runs at most 1 to 20 times' });

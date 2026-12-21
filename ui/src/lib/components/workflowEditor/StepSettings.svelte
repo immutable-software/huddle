@@ -6,6 +6,7 @@
 	import { PROMPT_HELP, type PromptHelp } from './prompts';
 	import { isAgentTemplate, NO_NAMES, settingsProblem, SKILL_AND_PROFILE, STEP_OPTIONS, trimSettings, type StepOptions } from './settings';
 	import TemplateField from './TemplateField.svelte';
+	import TimeLimitField from './TimeLimitField.svelte';
 
 	/**
 	 * IMM-3243: a prompt step's Settings, opened inline on its card from the card's menu: its skill and profile (picked
@@ -25,6 +26,8 @@
 		stepTitle,
 		maxRuns,
 		onmaxruns,
+		timeLimit,
+		ontimelimit,
 		onchange,
 		onclose
 	}: {
@@ -38,6 +41,9 @@
 		 */
 		maxRuns?: number;
 		onmaxruns?: (next: number | undefined) => void;
+		/** IMM-3530: the step's time limit in seconds, undefined for none; a change goes to ontimelimit. Shown with ontimelimit. */
+		timeLimit?: number;
+		ontimelimit?: (next: number | undefined) => void;
 		onchange: (next: StepSettings) => void;
 		onclose: () => void;
 	} = $props();
@@ -196,6 +202,10 @@
 		</div>
 		<p class="note" id="{pid}-runs-note">Times in one run, 1 to {MAX_MAX_RUNS} (default {DEFAULT_MAX_RUNS}): a link loops back here, and one time more fails the run.</p>
 		{#if runsProblem}<p class="error" role="alert" data-testid="settings-runs-error">Not saved: {runsProblem}</p>{/if}
+	{/if}
+	{#if ontimelimit}
+		<!-- IMM-3530: past it the step fails and its session is stopped. -->
+		<TimeLimitField id="{pid}-time-limit" value={timeLimit} name={stepTitle} onchange={ontimelimit} />
 	{/if}
 	<p class="note" id="{pid}-note">Empty inherits from the profile, then the image. {limitsNote} The request may not be over the limit.</p>
 	{#if problem}<p class="error" id="{pid}-error" role="alert" data-testid="settings-error">Not saved: {problem}</p>{/if}

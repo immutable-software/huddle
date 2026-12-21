@@ -7594,6 +7594,11 @@ export interface components {
             skill?: string;
             /** @description for_each only (422 on the other kinds): the stop answer (IMM-3525), 1 to 50 characters once trimmed, not Any, no NUL. When an item's run ends on it, ignoring case, the items not yet started are skipped and the step finishes normally. Omitted or empty is none. */
             stop_answer?: string;
+            /**
+             * Format: int64
+             * @description How long one execution of the step may run, in seconds (IMM-3530): 60 to 86400 (one minute to 24 hours; 422 otherwise). Prompt, sub_workflow and for_each steps only (422 on approval and join). Omitted or null is no limit.
+             */
+            time_limit?: number | null;
             /** @description Mark the step yield (IMM-3222): each finished execution appends an entry to its for_each's yields. Any kind may yield. 422 without parent_step_id: only a step inside a for-each body can yield. Omitted is false. */
             yield?: boolean;
         };
@@ -9562,6 +9567,11 @@ export interface components {
             skill?: string | null;
             /** @description Omit to keep. Null or an empty string clears it. Otherwise as on create. It applies to runs started afterwards. */
             stop_answer?: string | null;
+            /**
+             * Format: int64
+             * @description Omit to keep. Null removes the limit; otherwise seconds as on create (60 to 86400, 422 otherwise; 422 on approval and join). It applies to runs started afterwards.
+             */
+            time_limit?: number | null;
             /** @description Omit to keep. Not null. true marks the step yield (IMM-3222); 422 if the step is not in a for-each body, including a move to the top level in this patch that does not also send yield false. */
             yield?: boolean;
         };
@@ -10564,6 +10574,11 @@ export interface components {
             skill: string;
             /** @description A for_each step's stop answer (IMM-3525): an item whose run ends on it, ignoring case, stops the remaining items. Absent when none, and in a run stored before stop answers. */
             stop_answer?: string;
+            /**
+             * Format: int64
+             * @description How long one execution of the step may run, in seconds (IMM-3530); absent is no limit, as in a run stored before the setting. Each execution's deadline is its started_at plus this.
+             */
+            time_limit?: number;
             /** @description A body step that yields: each finished execution appends an entry to its for_each's yields. Absent when false, and in a run stored before yields. */
             yield?: boolean;
         };
@@ -11930,6 +11945,11 @@ export interface components {
             skill: string;
             /** @description For for_each: the stop answer (IMM-3525), or empty for none. When an item's run ends on this answer (compared ignoring case) no further item starts, the running ones finish, the rest are skipped, and the step finishes normally. Empty on the other kinds. */
             stop_answer: string;
+            /**
+             * Format: int64
+             * @description How long one execution of the step may run, in seconds (IMM-3530), 60 to 86400, or null for no limit. Prompt, sub_workflow and for_each steps only (always null on the others). An execution that runs past it fails: a prompt step's session is stopped, a sub_workflow or for_each step's open child runs are cancelled, and the run fails as on any failed step.
+             */
+            time_limit: number | null;
             /** Format: date-time */
             updated_at: string;
             /** @description The OIDC subject of the person who last changed it. */

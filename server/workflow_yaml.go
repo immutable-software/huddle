@@ -173,6 +173,10 @@ type DocStep struct {
 	// MaxRuns is how many times the step may run in one run (IMM-3526), 1 to
 	// 20; absent is 3, the default, on any kind.
 	MaxRuns *int `yaml:"max_runs,omitempty"`
+	// TimeLimit is how long one execution of the step may run, in seconds
+	// (IMM-3530), 60 to 86400; absent is no limit. Prompt, sub_workflow and
+	// for_each steps only.
+	TimeLimit *int `yaml:"time_limit,omitempty"`
 	// Yield marks a body step whose finished executions append to the
 	// for-each's yields (ADR 0006 section 3.5, IMM-3222). Only a body step can
 	// yield: the import refuses it at the top level, as the step routes do.
@@ -485,6 +489,10 @@ func exportWorkflowYAML(w sqlc.Workflow, steps []stepRow, links []sqlc.WorkflowS
 		}
 		if m := int(s.MaxRuns); m != defaultMaxRuns && m > 0 {
 			d.MaxRuns = &m
+		}
+		if s.TimeLimit.Valid {
+			tl := int(s.TimeLimit.Int32)
+			d.TimeLimit = &tl
 		}
 		if s.Kind == kindForEach {
 			d.List = s.ListPath
@@ -878,7 +886,7 @@ func validateDocInputs(d *WorkflowDoc, p *problems) {
 var kindFieldPaths = []struct{ what, field string }{
 	{"has no prompt", "prompt"}, {"has no skill", "skill"}, {"has no profile", "profile"}, {"has no provider", "provider"}, {"has no model", "model"},
 	{"has no called workflow", "workflow"}, {"has no input_map", "inputs"},
-	{"has no output_fields", "output_fields"}, {"has no show_outputs", "show"}, {"has no list_path", "list"}, {"has no concurrency", "concurrency"}, {"has no stop_answer", "stop_answer"}, {"has no join_rule", "join_rule"}, {"has no answers", "answers"},
+	{"has no output_fields", "output_fields"}, {"has no show_outputs", "show"}, {"has no list_path", "list"}, {"has no concurrency", "concurrency"}, {"has no stop_answer", "stop_answer"}, {"has no join_rule", "join_rule"}, {"has no time_limit", "time_limit"}, {"has no answers", "answers"},
 }
 
 // validateDocStep checks one step; keys are those of its own scope, and
@@ -982,6 +990,13 @@ func validateDocStep(s *DocStep, at string, keys, groups map[string]int, elsewhe
 			s.MaxRuns = nil
 		} else {
 			kf.MaxRuns = *m
+		}
+	}
+	if tl := s.TimeLimit; tl != nil {
+		if err := checkTimeLimit(*tl); err != nil {
+			p.addErr(at+".time_limit", err)
+		} else {
+			kf.TimeLimit = *tl
 		}
 	}
 	if a, err := cleanStopAnswer(s.StopAnswer); err != nil {

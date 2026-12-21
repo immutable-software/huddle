@@ -1063,6 +1063,7 @@ type WorkflowStep struct {
 	MaxRuns        int16
 	ProviderName   string
 	Model          string
+	TimeLimit      pgtype.Int4
 }
 
 type WorkflowStepAnswer struct {

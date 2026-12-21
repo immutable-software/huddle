@@ -427,18 +427,23 @@ func (w *runWalk) startForEach(b *runBranch, exec sqlc.WorkflowRunStep, plan for
 	step, e := b.step, w.e
 	// Cancelled when a first join releases without b (IMM-3193).
 	ctx, cancel := w.stepCtx(b)
+	// The step's time limit (IMM-3530), from its row's started_at.
+	tctx, untime := e.withTimeLimit(ctx, step, exec)
 	w.inflight++
 	w.wg.Add(1)
 	go func() {
 		defer w.wg.Done()
 		defer cancel(nil)
+		defer untime()
 		x := exec
 		var answer pgtype.UUID
 		var err error
 		if reason != "" {
 			err = e.failSubExecution(w.wctx, step, &x, reason)
 		} else {
-			err = e.runForEach(ctx, w.run, step, &x, plan)
+			err = e.runForEach(tctx, w.run, step, &x, plan)
+			// Past its time limit: the open item runs are cancelled and the step fails.
+			_, err = w.timeLimitAnswer(answer, err, tctx, ctx, x)
 		}
 		w.cancelOrphans(ctx, x)
 		select {

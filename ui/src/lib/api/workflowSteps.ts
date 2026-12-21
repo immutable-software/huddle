@@ -56,6 +56,11 @@ export interface StepFields {
 	join_rule: WorkflowStep['join_rule'];
 	/** Any kind: how many times the step may run in one run (IMM-3526), 1 to 20, 3 when omitted. Not null. */
 	max_runs: number;
+	/**
+	 * prompt, sub_workflow and for_each: how long one execution may run, in seconds (IMM-3530), 60 to 86400; null is no
+	 * limit. A patch's null removes it.
+	 */
+	time_limit: number | null;
 	prompt: string;
 	answers: AnswerInput[];
 	skill: string;

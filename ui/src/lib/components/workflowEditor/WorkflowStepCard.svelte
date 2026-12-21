@@ -5,6 +5,7 @@
 	import type { Unnamed } from './history';
 	import { PROMPT_HELP, type PromptHelp } from './prompts';
 	import CallPanel from './CallPanel.svelte';
+	import TimeLimitField from './TimeLimitField.svelte';
 	import OutputNode from './OutputNode.svelte';
 	import YieldMark from './YieldMark.svelte';
 	import YieldToggle from './YieldToggle.svelte';
@@ -153,6 +154,10 @@
 			{readonly}
 			onchange={(c) => onchange({ callWorkflowId: c.workflowId, inputMap: c.inputMap })}
 			oncreate={() => calls?.create(step.id) ?? Promise.resolve(null)} />
+		{#if !readonly || step.timeLimit !== undefined}
+			<!-- IMM-3530: past it the step fails and the run it called is cancelled. -->
+			<TimeLimitField id="wf-{step.id}-time-limit" value={step.timeLimit} name={step.title || UNTITLED} {readonly} onchange={(timeLimit) => onchange({ timeLimit })} />
+		{/if}
 	</div>
 	{/if}
 	{#if collapsed}

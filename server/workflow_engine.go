@@ -204,6 +204,9 @@ type WorkflowEngine struct {
 	// recoverEvery is how often orphaned runs are looked for; zero is
 	// orphanSweepEvery.
 	recoverEvery time.Duration
+	// clock is the time steps' time limits are measured in (IMM-3530); nil
+	// is the wall clock. Tests give a fake one.
+	clock stepClock
 
 	mu     sync.Mutex
 	base   context.Context
