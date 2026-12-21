@@ -310,7 +310,6 @@ describe('workflow editor page: load and save (IMM-3189)', () => {
 			['Collapse step Build', null],
 			['Output of Build', null],
 			['Collapse step Check', null],
-			['Output of Build', null],
 			['Output of Check', null]
 		]);
 		expect(screen.queryByTestId('step-actions')).toBeNull();
