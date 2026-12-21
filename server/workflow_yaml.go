@@ -136,9 +136,14 @@ type DocStep struct {
 	// List is the for_each's list_path; Concurrency its 1 to 4 (0 is absent).
 	List        string `yaml:"list,omitempty"`
 	Concurrency *int   `yaml:"concurrency,omitempty"`
+	// StopAnswer is the for_each's stop answer (IMM-3525); absent is none.
+	StopAnswer string `yaml:"stop_answer,omitempty"`
 	// JoinRule is a join's fan-in rule (IMM-3193): all_finish or first; absent
 	// is all_succeed.
 	JoinRule string `yaml:"join_rule,omitempty"`
+	// MaxRuns is how many times the step may run in one run (IMM-3526), 1 to
+	// 20; absent is 3, the default, on any kind.
+	MaxRuns *int `yaml:"max_runs,omitempty"`
 	// Yield marks a body step whose finished executions append to the
 	// for-each's yields (ADR 0006 section 3.5, IMM-3222). Only a body step can
 	// yield: the import refuses it at the top level, as the step routes do.
@@ -449,11 +454,15 @@ func exportWorkflowYAML(w sqlc.Workflow, steps []stepRow, links []sqlc.WorkflowS
 		if s.Kind == kindJoin && s.JoinRule != joinAllSucceed {
 			d.JoinRule = s.JoinRule
 		}
+		if m := int(s.MaxRuns); m != defaultMaxRuns && m > 0 {
+			d.MaxRuns = &m
+		}
 		if s.Kind == kindForEach {
 			d.List = s.ListPath
 			if c := int(s.Concurrency); c > 1 {
 				d.Concurrency = &c
 			}
+			d.StopAnswer = s.StopAnswer
 		}
 		akeys := map[string]bool{}
 		for _, a := range s.Answers {
@@ -543,6 +552,9 @@ func omitDefaults(steps []DocStep) []DocStep {
 		}
 		if c := steps[i].Concurrency; c != nil && *c == 1 {
 			steps[i].Concurrency = nil
+		}
+		if m := steps[i].MaxRuns; m != nil && *m == defaultMaxRuns {
+			steps[i].MaxRuns = nil
 		}
 		steps[i].Steps = omitDefaults(steps[i].Steps)
 	}
@@ -837,7 +849,7 @@ func validateDocInputs(d *WorkflowDoc, p *problems) {
 var kindFieldPaths = []struct{ what, field string }{
 	{"has no prompt", "prompt"}, {"has no skill", "skill"}, {"has no profile", "profile"},
 	{"has no called workflow", "workflow"}, {"has no input_map", "inputs"},
-	{"has no output_fields", "output_fields"}, {"has no show_outputs", "show"}, {"has no list_path", "list"}, {"has no concurrency", "concurrency"}, {"has no join_rule", "join_rule"}, {"has no answers", "answers"},
+	{"has no output_fields", "output_fields"}, {"has no show_outputs", "show"}, {"has no list_path", "list"}, {"has no concurrency", "concurrency"}, {"has no stop_answer", "stop_answer"}, {"has no join_rule", "join_rule"}, {"has no answers", "answers"},
 }
 
 // validateDocStep checks one step; keys are those of its own scope, and
@@ -920,6 +932,21 @@ func validateDocStep(s *DocStep, at string, keys, groups map[string]int, elsewhe
 		} else {
 			kf.Concurrency = *c
 		}
+	}
+	if m := s.MaxRuns; m != nil {
+		if err := checkMaxRuns(*m); err != nil {
+			p.addErr(at+".max_runs", err)
+		} else if *m == defaultMaxRuns {
+			// 3 is the default, so it is left out like a concurrency of 1.
+			s.MaxRuns = nil
+		} else {
+			kf.MaxRuns = *m
+		}
+	}
+	if a, err := cleanStopAnswer(s.StopAnswer); err != nil {
+		p.addErr(at+".stop_answer", err)
+	} else {
+		s.StopAnswer, kf.StopAnswer = a, a
 	}
 	if r, err := cleanJoinRule(strings.TrimSpace(s.JoinRule)); err != nil {
 		p.addErr(at+".join_rule", err)

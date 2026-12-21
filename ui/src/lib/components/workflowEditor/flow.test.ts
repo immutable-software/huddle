@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { addRepeat, addStep, canRepeat, deleteStep, emptyFlow, giveRepeatOutcomes, moveStep, newField, newOutcome, steps, unrepeat, untilOf, updateRow, updateStep, type Flow } from './flow';
+import { addRepeat, addStep, canRepeat, DEFAULT_MAX_RUNS, MAX_MAX_RUNS, maxRunsOf, repeatRounds, setRepeatRounds, deleteStep, emptyFlow, giveRepeatOutcomes, moveStep, newField, newOutcome, steps, unrepeat, untilOf, updateRow, updateStep, type Flow } from './flow';
 
 /** A flow from rows of step ids: [['a'], ['b', 'c']] is a, then b and c grouped. */
 function flowOf(rows: string[][]): Flow {
@@ -290,5 +290,30 @@ describe('Repeat containers (IMM-3194)', () => {
 		const out = updateRow(two, 'row-1', unrepeat(two.rows[0])).rows[0];
 		expect(out.repeat).toBeUndefined();
 		expect(out.mode).toBe('sequential');
+	});
+});
+
+describe('a Repeat’s round limit (IMM-3526)', () => {
+	const node = (id: string, maxRuns?: number) => ({ id, title: id, prompt: '', outcomes: [], ...(maxRuns !== undefined ? { maxRuns } : {}) });
+	const f = (): Flow => ({ rows: [{ id: 'row-1', steps: [node('a')] }, { id: 'row-2', steps: [node('b', 5), node('c')], repeat: { untilOutcomeId: null } }] });
+
+	it('is the lowest run cap of its steps, 3 when none sets one', () => {
+		expect(repeatRounds(f().rows[1])).toBe(3);
+		expect(repeatRounds({ id: 'r', steps: [node('x', 9), node('y', 4)], repeat: { untilOutcomeId: null } })).toBe(4);
+		expect(maxRunsOf(node('z'))).toBe(DEFAULT_MAX_RUNS);
+	});
+
+	it('sets every step of the Repeat, clamped to 1 to 20, the default as none', () => {
+		const set = setRepeatRounds(f(), 'row-2', 10);
+		expect(set.rows[1].steps.map((s) => s.maxRuns)).toEqual([10, 10]);
+		expect('maxRuns' in set.rows[0].steps[0]).toBe(false);
+		expect(setRepeatRounds(f(), 'row-2', 50).rows[1].steps.map((s) => s.maxRuns)).toEqual([MAX_MAX_RUNS, MAX_MAX_RUNS]);
+		expect(setRepeatRounds(f(), 'row-2', 0).rows[1].steps.map((s) => s.maxRuns)).toEqual([1, 1]);
+		expect(setRepeatRounds(f(), 'row-2', 3).rows[1].steps.some((s) => 'maxRuns' in s)).toBe(false);
+	});
+
+	it('leaves a row that is no Repeat as it is', () => {
+		const flow = f();
+		expect(setRepeatRounds(flow, 'row-1', 9)).toBe(flow);
 	});
 });
