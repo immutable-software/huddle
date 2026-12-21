@@ -66,8 +66,9 @@ func checkAgentsRole(t *testing.T, e deployEnv) {
 		{APIGroups: []string{"networking.k8s.io"}, Resources: []string{"networkpolicies"}, Verbs: []string{"create", "get", "update", "delete"}},
 		{APIGroups: []string{""}, Resources: []string{"persistentvolumeclaims"}, Verbs: []string{"create", "get", "list", "delete"}},
 		// IMM-2763: a project's own ServiceAccount, made and deleted, never
-		// read, edited or given a token or a role.
-		{APIGroups: []string{""}, Resources: []string{"serviceaccounts"}, Verbs: []string{"create", "delete"}},
+		// read, rewritten or given a token or a role. patch (IMM-3546) only
+		// sets the two slug labels, which admission enforces.
+		{APIGroups: []string{""}, Resources: []string{"serviceaccounts"}, Verbs: []string{"create", "patch", "delete"}},
 	}
 	if !reflect.DeepEqual(rules, want) {
 		t.Errorf("rules = %+v, want exactly %+v", rules, want)
@@ -145,7 +146,7 @@ func checkAgentsPolicy(t *testing.T, e deployEnv) {
 		e.policy + "harness-pods":           {"CREATE"},
 		e.policy + "agents-claims":          {"CREATE", "DELETE"},
 		e.policy + "harness-netpols":        {"CREATE", "UPDATE", "DELETE"},
-		e.policy + "agents-serviceaccounts": {"CREATE", "DELETE"},
+		e.policy + "agents-serviceaccounts": {"CREATE", "UPDATE", "DELETE"},
 		e.policy + "agents-secrets":         {"CREATE"},
 		e.agentsNS + "-files-guard":         {"CREATE"},
 	}
