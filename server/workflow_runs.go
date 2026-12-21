@@ -445,7 +445,7 @@ func childItemLabel(raw []byte) *string {
 // the workflow's order.
 func snapshotOf(w sqlc.Workflow, g workflowGraph) WorkflowRunSnapshot {
 	snap := WorkflowRunSnapshot{
-		WorkflowID: uuidString(w.ID), Name: w.Name, Description: w.Description, Inputs: inputsOf(w.Inputs), Outputs: outputsOfOrNil(w.Outputs),
+		WorkflowID: uuidString(w.ID), Name: w.Name, Description: w.Description, Inputs: snapshotInputsOf(w.Inputs), Outputs: outputsOfOrNil(w.Outputs),
 	}
 	known := make(map[pgtype.UUID]bool, len(g.Steps))
 	for _, s := range g.Steps {

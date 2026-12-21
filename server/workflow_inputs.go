@@ -137,6 +137,20 @@ func inputsOf(raw []byte) []WorkflowDeclaredInput {
 	return out
 }
 
+// snapshotInputsOf is the inputs as a run's snapshot keeps them: text, the
+// default type, is left out (IMM-3528), so a workflow with only text inputs
+// snapshots exactly as it did before types. A snapshot reader treats an
+// empty type as text.
+func snapshotInputsOf(raw []byte) []WorkflowDeclaredInput {
+	out := inputsOf(raw)
+	for i := range out {
+		if out[i].Type == inputTypeText {
+			out[i].Type = ""
+		}
+	}
+	return out
+}
+
 // cleanInputType checks and normalises the type fields of one input
 // (IMM-3528): an empty type is text, the options belong to a choice and the
 // bounds to a number, and a default must be a valid value of the type.
