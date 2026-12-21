@@ -48,7 +48,7 @@ import type { WorkflowDeclaredInputIn } from '$lib/api/workflows';
  * last step's Any links back to the first, so every outcome but one goes round again. The outcome it repeats until is
  * one of the last step's answers, with a link of its own (ADR 0005 4.2: an answer with links follows only those) to
  * the next row, or an explicit End when it is the last row (unlinked, it would follow Any round the loop). A load
- * knows it by that shape. The engine runs a step at most 3 times a run (ADR 0005 5.6).
+ * knows it by that shape. The engine runs a step at most its max_runs times a run, 3 by default (ADR 0005 5.6, IMM-3526).
  *
  * The pure parts: `fromServer` (server state to a flow, or a read-only flow
  * when it is not one the editor builds) and `planSave` (a flow and the last

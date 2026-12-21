@@ -201,6 +201,8 @@ An insert that loses on `(run_id, seq)` means another engine is walking the run 
 
 ### 5.6 The 3-execution loop cap with branches
 
+> IMM-3526 (2026-12-21): the cap is now each step's `max_runs`, 1 to 20, 3 by default; every existing step and run snapshot keeps 3. The rule below is otherwise unchanged: read "3" as the step's `max_runs`. See docs/workflows.md (*Steps*, `max_runs`).
+
 An execution can **see** the executions of its own branch and its ancestors, and those of branches already joined into them; not those of a sibling still running. The cap counts the step's **visible** executions: a step about to run with 3 visible executions fails its branch. The same visibility decides which earlier outputs a prompt step gets as context and which execution a `steps.<step>` path reads. Each child run has its own cap. A side effect, accepted: a step on both sides of a split (a diamond) counts twice after the join.
 
 ## 6. Mapping, fan-out and recursion (c)
