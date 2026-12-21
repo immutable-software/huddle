@@ -338,7 +338,7 @@ func (a *WorkflowStepAPI) linkErr(ctx context.Context, what string, err error) e
 func graphOf(g workflowGraph, callees map[string]*graphCallee) ([]graphStep, []graphLink) {
 	steps := make([]graphStep, 0, len(g.Steps))
 	for _, s := range g.Steps {
-		gs := graphStep{ID: uuidString(s.ID), Name: s.Name, Kind: s.Kind, ListPath: s.ListPath, StopAnswer: s.StopAnswer, InputMap: inputMapOf(s.InputMap), OutputFields: graphFields(s.Kind, outputFieldsOf(s.OutputFields)), Prompt: s.Prompt, ShowOutputs: showOutputsOf(s.ShowOutputs), Parent: uuidString(s.ParentStepID)}
+		gs := graphStep{ID: uuidString(s.ID), Name: s.Name, Kind: s.Kind, ListPath: s.ListPath, StopAnswer: s.StopAnswer, InputMap: inputMapOf(s.InputMap), OutputFields: graphFields(s.Kind, outputFieldsOf(s.OutputFields)), Prompt: s.Prompt, ShowOutputs: showOutputsOf(s.ShowOutputs), Agent: agentTemplates(stepAgent{Profile: s.ProfileName, Provider: s.ProviderName, Model: s.Model}), Parent: uuidString(s.ParentStepID)}
 		if s.CallWorkflowID.Valid {
 			gs.CallWorkflow = uuidString(s.CallWorkflowID)
 			gs.Callee = callees[gs.CallWorkflow]

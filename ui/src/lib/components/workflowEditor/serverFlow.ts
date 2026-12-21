@@ -1134,6 +1134,8 @@ function hiddenOf(record: WorkflowStep): Body {
 	const body: Body = {};
 	if (record.skill) body.skill = record.skill;
 	if (record.profile) body.profile = record.profile;
+	if (record.provider) body.provider = record.provider;
+	if (record.model) body.model = record.model;
 	if (record.memory_limit) body.memory_limit = record.memory_limit;
 	if (record.memory_request) body.memory_request = record.memory_request;
 	if (record.cpu_limit) body.cpu_limit = record.cpu_limit;
@@ -1178,6 +1180,8 @@ function timeLimitBody(want: number | undefined, before: WorkflowStep | undefine
 const settingsOfRecord = (s: WorkflowStep): StepSettings => ({
 	skill: s.skill ?? '',
 	profile: s.profile ?? '',
+	provider: s.provider ?? '',
+	model: s.model ?? '',
 	memory_limit: s.memory_limit ?? '',
 	memory_request: s.memory_request ?? '',
 	cpu_limit: s.cpu_limit ?? ''
@@ -1196,7 +1200,7 @@ function settingsBody(step: StepNode, before: WorkflowStep | undefined, name: st
 	if (why) return { problem: `“${name || UNTITLED}”: ${why}` };
 	const had = before ? settingsOfRecord(before) : NO_SETTINGS;
 	const body: Body = {};
-	for (const k of ['skill', 'profile'] as const) if (want[k] !== had[k]) body[k] = want[k];
+	for (const k of ['skill', 'profile', 'provider', 'model'] as const) if (want[k] !== had[k]) body[k] = want[k];
 	for (const k of ['memory_limit', 'memory_request', 'cpu_limit'] as const) if (want[k] !== had[k]) body[k] = want[k] === '' ? null : want[k];
 	return body;
 }
@@ -1231,6 +1235,8 @@ type Body = Partial<
 		| 'join_rule'
 		| 'skill'
 		| 'profile'
+		| 'provider'
+		| 'model'
 		| 'memory_limit'
 		| 'memory_request'
 		| 'cpu_limit'
@@ -2010,7 +2016,7 @@ export function planSave(flow: Flow, saved: Saved, ids: Ids, restore?: Map<strin
 			if ('problem' in set) return set;
 			// IMM-3243: settings the step holds win over its deleted record's; a field it cleared is not sent.
 			const hidden: Body = back ? hiddenOf(back) : {};
-			if (s.settings) for (const k of ['skill', 'profile', 'memory_limit', 'memory_request', 'cpu_limit'] as const) delete hidden[k];
+			if (s.settings) for (const k of ['skill', 'profile', 'provider', 'model', 'memory_limit', 'memory_request', 'cpu_limit'] as const) delete hidden[k];
 			const body: Body & { name: string } = {
 				name,
 				kind: 'prompt',

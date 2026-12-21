@@ -129,7 +129,7 @@ func (q *Queries) DeleteWorkflowStepLinksAcrossScopes(ctx context.Context, arg D
 }
 
 const getWorkflowStep = `-- name: GetWorkflowStep :one
-SELECT s.id, s.workflow_id, s.name, s.prompt, s.skill_name, s.position, s.created_by, s.updated_by, s.created_at, s.updated_at, s.canvas_x, s.canvas_y, s.profile_name, s.memory_limit, s.memory_request, s.cpu_limit, s.kind, s.call_workflow_id, s.input_map, s.list_path, s.concurrency, s.output_fields, s.group_id, s.show_outputs, s.join_rule, s.parent_step_id, s.yield, s.stop_answer, s.max_runs, s.time_limit FROM workflow_steps s
+SELECT s.id, s.workflow_id, s.name, s.prompt, s.skill_name, s.position, s.created_by, s.updated_by, s.created_at, s.updated_at, s.canvas_x, s.canvas_y, s.profile_name, s.memory_limit, s.memory_request, s.cpu_limit, s.kind, s.call_workflow_id, s.input_map, s.list_path, s.concurrency, s.output_fields, s.group_id, s.show_outputs, s.join_rule, s.parent_step_id, s.yield, s.stop_answer, s.max_runs, s.provider_name, s.model, s.time_limit FROM workflow_steps s
 WHERE s.id = $1 AND s.workflow_id = $2
   AND s.workflow_id IN (SELECT w.id FROM workflows w WHERE w.id = $2 AND w.organization_id = $3)
 `
@@ -173,21 +173,23 @@ func (q *Queries) GetWorkflowStep(ctx context.Context, arg GetWorkflowStepParams
 		&i.Yield,
 		&i.StopAnswer,
 		&i.MaxRuns,
+		&i.ProviderName,
+		&i.Model,
 		&i.TimeLimit,
 	)
 	return i, err
 }
 
 const insertWorkflowStep = `-- name: InsertWorkflowStep :one
-INSERT INTO workflow_steps (id, workflow_id, kind, name, prompt, skill_name, profile_name, memory_limit, memory_request, cpu_limit, call_workflow_id, input_map, list_path, concurrency, stop_answer, join_rule, output_fields, show_outputs, group_id, parent_step_id, yield, max_runs, time_limit, position, created_by, updated_by)
-SELECT $1, w.id, $2, $3, $4, $5, $6,
-    $7, $8, $9,
-    $10::uuid, $11::jsonb, $12, $13::smallint, $14::text, $15::text, $16::jsonb, $17::jsonb, $18::uuid, $19::uuid, $20::boolean, $21::smallint, $22::integer,
+INSERT INTO workflow_steps (id, workflow_id, kind, name, prompt, skill_name, profile_name, provider_name, model, memory_limit, memory_request, cpu_limit, call_workflow_id, input_map, list_path, concurrency, stop_answer, join_rule, output_fields, show_outputs, group_id, parent_step_id, yield, max_runs, time_limit, position, created_by, updated_by)
+SELECT $1, w.id, $2, $3, $4, $5, $6, $7, $8,
+    $9, $10, $11,
+    $12::uuid, $13::jsonb, $14, $15::smallint, $16::text, $17::text, $18::jsonb, $19::jsonb, $20::uuid, $21::uuid, $22::boolean, $23::smallint, $24::integer,
     coalesce((SELECT max(s.position) + 1 FROM workflow_steps s WHERE s.workflow_id = w.id), 0),
-    $23, $23
+    $25, $25
 FROM workflows w
-WHERE w.id = $24 AND w.organization_id = $25
-RETURNING id, workflow_id, name, prompt, skill_name, position, created_by, updated_by, created_at, updated_at, canvas_x, canvas_y, profile_name, memory_limit, memory_request, cpu_limit, kind, call_workflow_id, input_map, list_path, concurrency, output_fields, group_id, show_outputs, join_rule, parent_step_id, yield, stop_answer, max_runs, time_limit
+WHERE w.id = $26 AND w.organization_id = $27
+RETURNING id, workflow_id, name, prompt, skill_name, position, created_by, updated_by, created_at, updated_at, canvas_x, canvas_y, profile_name, memory_limit, memory_request, cpu_limit, kind, call_workflow_id, input_map, list_path, concurrency, output_fields, group_id, show_outputs, join_rule, parent_step_id, yield, stop_answer, max_runs, provider_name, model, time_limit
 `
 
 type InsertWorkflowStepParams struct {
@@ -197,6 +199,8 @@ type InsertWorkflowStepParams struct {
 	Prompt         string
 	SkillName      string
 	ProfileName    string
+	ProviderName   string
+	Model          string
 	MemoryLimit    pgtype.Text
 	MemoryRequest  pgtype.Text
 	CpuLimit       pgtype.Text
@@ -237,6 +241,8 @@ func (q *Queries) InsertWorkflowStep(ctx context.Context, arg InsertWorkflowStep
 		arg.Prompt,
 		arg.SkillName,
 		arg.ProfileName,
+		arg.ProviderName,
+		arg.Model,
 		arg.MemoryLimit,
 		arg.MemoryRequest,
 		arg.CpuLimit,
@@ -288,6 +294,8 @@ func (q *Queries) InsertWorkflowStep(ctx context.Context, arg InsertWorkflowStep
 		&i.Yield,
 		&i.StopAnswer,
 		&i.MaxRuns,
+		&i.ProviderName,
+		&i.Model,
 		&i.TimeLimit,
 	)
 	return i, err
@@ -376,7 +384,7 @@ func (q *Queries) ListWorkflowStepAnswers(ctx context.Context, arg ListWorkflowS
 
 const listWorkflowSteps = `-- name: ListWorkflowSteps :many
 
-SELECT s.id, s.workflow_id, s.name, s.prompt, s.skill_name, s.position, s.created_by, s.updated_by, s.created_at, s.updated_at, s.canvas_x, s.canvas_y, s.profile_name, s.memory_limit, s.memory_request, s.cpu_limit, s.kind, s.call_workflow_id, s.input_map, s.list_path, s.concurrency, s.output_fields, s.group_id, s.show_outputs, s.join_rule, s.parent_step_id, s.yield, s.stop_answer, s.max_runs, s.time_limit FROM workflow_steps s
+SELECT s.id, s.workflow_id, s.name, s.prompt, s.skill_name, s.position, s.created_by, s.updated_by, s.created_at, s.updated_at, s.canvas_x, s.canvas_y, s.profile_name, s.memory_limit, s.memory_request, s.cpu_limit, s.kind, s.call_workflow_id, s.input_map, s.list_path, s.concurrency, s.output_fields, s.group_id, s.show_outputs, s.join_rule, s.parent_step_id, s.yield, s.stop_answer, s.max_runs, s.provider_name, s.model, s.time_limit FROM workflow_steps s
 WHERE s.workflow_id = $1
   AND s.workflow_id IN (SELECT w.id FROM workflows w WHERE w.id = $1 AND w.organization_id = $2)
 ORDER BY s.position, s.id
@@ -432,6 +440,8 @@ func (q *Queries) ListWorkflowSteps(ctx context.Context, arg ListWorkflowStepsPa
 			&i.Yield,
 			&i.StopAnswer,
 			&i.MaxRuns,
+			&i.ProviderName,
+			&i.Model,
 			&i.TimeLimit,
 		); err != nil {
 			return nil, err
@@ -610,12 +620,12 @@ func (q *Queries) TouchWorkflow(ctx context.Context, arg TouchWorkflowParams) er
 
 const updateWorkflowStep = `-- name: UpdateWorkflowStep :one
 UPDATE workflow_steps s SET name = $1, prompt = $2, parent_step_id = $3::uuid, yield = $4::boolean,
-    skill_name = $5, profile_name = $6,
-    memory_limit = $7, memory_request = $8, cpu_limit = $9, group_id = $10,
-    call_workflow_id = $11::uuid, input_map = $12::jsonb, list_path = $13, concurrency = $14::smallint, stop_answer = $15::text, join_rule = $16::text, output_fields = $17::jsonb, show_outputs = $18::jsonb, max_runs = $19::smallint, time_limit = $20::integer, updated_by = $21, updated_at = now()
-WHERE s.id = $22 AND s.workflow_id = $23
-  AND s.workflow_id IN (SELECT w.id FROM workflows w WHERE w.id = $23 AND w.organization_id = $24)
-RETURNING id, workflow_id, name, prompt, skill_name, position, created_by, updated_by, created_at, updated_at, canvas_x, canvas_y, profile_name, memory_limit, memory_request, cpu_limit, kind, call_workflow_id, input_map, list_path, concurrency, output_fields, group_id, show_outputs, join_rule, parent_step_id, yield, stop_answer, max_runs, time_limit
+    skill_name = $5, profile_name = $6, provider_name = $7, model = $8,
+    memory_limit = $9, memory_request = $10, cpu_limit = $11, group_id = $12,
+    call_workflow_id = $13::uuid, input_map = $14::jsonb, list_path = $15, concurrency = $16::smallint, stop_answer = $17::text, join_rule = $18::text, output_fields = $19::jsonb, show_outputs = $20::jsonb, max_runs = $21::smallint, time_limit = $22::integer, updated_by = $23, updated_at = now()
+WHERE s.id = $24 AND s.workflow_id = $25
+  AND s.workflow_id IN (SELECT w.id FROM workflows w WHERE w.id = $25 AND w.organization_id = $26)
+RETURNING id, workflow_id, name, prompt, skill_name, position, created_by, updated_by, created_at, updated_at, canvas_x, canvas_y, profile_name, memory_limit, memory_request, cpu_limit, kind, call_workflow_id, input_map, list_path, concurrency, output_fields, group_id, show_outputs, join_rule, parent_step_id, yield, stop_answer, max_runs, provider_name, model, time_limit
 `
 
 type UpdateWorkflowStepParams struct {
@@ -625,6 +635,8 @@ type UpdateWorkflowStepParams struct {
 	Yield          bool
 	SkillName      string
 	ProfileName    string
+	ProviderName   string
+	Model          string
 	MemoryLimit    pgtype.Text
 	MemoryRequest  pgtype.Text
 	CpuLimit       pgtype.Text
@@ -645,7 +657,8 @@ type UpdateWorkflowStepParams struct {
 	OrganizationID pgtype.UUID
 }
 
-// Sets the name, the prompt and the skill; the caller sends the
+// Sets the name, the prompt, the skill and the agent (IMM-3527: profile,
+// provider and model, each a name or a template); the caller sends the
 // values to keep. The position is not here: ReorderWorkflowSteps moves a step.
 // parent_step_id (IMM-3217) and yield (IMM-3222) are checked by the caller
 // under the workflow's lock.
@@ -657,6 +670,8 @@ func (q *Queries) UpdateWorkflowStep(ctx context.Context, arg UpdateWorkflowStep
 		arg.Yield,
 		arg.SkillName,
 		arg.ProfileName,
+		arg.ProviderName,
+		arg.Model,
 		arg.MemoryLimit,
 		arg.MemoryRequest,
 		arg.CpuLimit,
@@ -707,6 +722,8 @@ func (q *Queries) UpdateWorkflowStep(ctx context.Context, arg UpdateWorkflowStep
 		&i.Yield,
 		&i.StopAnswer,
 		&i.MaxRuns,
+		&i.ProviderName,
+		&i.Model,
 		&i.TimeLimit,
 	)
 	return i, err

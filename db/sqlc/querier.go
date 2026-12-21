@@ -2371,7 +2371,8 @@ type Querier interface {
 	// rename may clash with another workflow in the organization. No rows: no such
 	// workflow in the organization.
 	UpdateWorkflow(ctx context.Context, arg UpdateWorkflowParams) (Workflow, error)
-	// Sets the name, the prompt and the skill; the caller sends the
+	// Sets the name, the prompt, the skill and the agent (IMM-3527: profile,
+	// provider and model, each a name or a template); the caller sends the
 	// values to keep. The position is not here: ReorderWorkflowSteps moves a step.
 	// parent_step_id (IMM-3217) and yield (IMM-3222) are checked by the caller
 	// under the workflow's lock.

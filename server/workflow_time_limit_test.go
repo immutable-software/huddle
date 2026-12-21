@@ -455,12 +455,12 @@ func TestTimeLimitBoundsAndKinds(t *testing.T) {
 	}
 	for _, k := range []string{kindPrompt, kindSubWorkflow, kindForEach} {
 		answers := 0
-		if err := checkKindFields(k, "", "", "", runtime.Resources{}, stepKindFields{TimeLimit: 60}, answers); err != nil {
+		if err := checkKindFields(k, "", "", stepAgent{}, runtime.Resources{}, stepKindFields{TimeLimit: 60}, answers); err != nil {
 			t.Errorf("%s with a time limit: %v", k, err)
 		}
 	}
 	for k, answers := range map[string]int{kindApproval: 1, kindJoin: 0} {
-		if err := checkKindFields(k, "", "", "", runtime.Resources{}, stepKindFields{TimeLimit: 60}, answers); err == nil || !strings.Contains(err.Error(), "has no time_limit") {
+		if err := checkKindFields(k, "", "", stepAgent{}, runtime.Resources{}, stepKindFields{TimeLimit: 60}, answers); err == nil || !strings.Contains(err.Error(), "has no time_limit") {
 			t.Errorf("%s with a time limit: %v, want 422", k, err)
 		}
 	}

@@ -240,7 +240,18 @@ func (w *runWalk) stepOutputs(b *runBranch) func(string) (json.RawMessage, bool)
 // body's item run, the item (IMM-3221). Inside a body the item hides an input
 // named item.
 func (w *runWalk) scopeOf(b *runBranch) templateScope {
-	return templateScope{Inputs: w.inputs, Steps: w.stepOutputs(b), Vars: w.variables(b), HasItem: w.hasItem, Item: w.item, ItemIndex: w.itemIndex}
+	return templateScope{Inputs: w.inputs, Steps: w.stepOutputs(b), Vars: w.variables(b), HasItem: w.hasItem, Item: w.item, ItemIndex: w.itemIndex, Run: w.templateRun()}
+}
+
+// templateRun is {{run.*}} for this run: its own id and page, and the top
+// run's (the same when this is the top run). IMM-3529.
+func (w *runWalk) templateRun() *templateRun {
+	id, pid := uuidString(w.run.ID), uuidString(w.run.ProjectID)
+	root := id
+	if w.run.RootRunID.Valid {
+		root = uuidString(w.run.RootRunID)
+	}
+	return &templateRun{ID: id, URL: runPageURL(w.e.publicURL, id, pid), RootID: root, RootURL: runPageURL(w.e.publicURL, root, pid)}
 }
 
 // latestStepOutput reads the stored output of the latest finished execution of

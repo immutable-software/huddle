@@ -11,7 +11,7 @@ import { bodyOf, fieldsOf, isGate, steps as flowSteps, UNTITLED, type Flow, type
  */
 
 /** The server's reserved names (reservedVariableNames): never a variable. */
-export const RESERVED_VARIABLES = ['item', 'item_index', 'steps'];
+export const RESERVED_VARIABLES = ['item', 'item_index', 'steps', 'run'];
 
 /** The name a field is saved under on the server, if it has been saved (ids.fields). */
 export type SavedName = (fieldId: string) => string | undefined;
@@ -110,7 +110,7 @@ export function variableProblem(flow: Flow, inputs: Iterable<string>, stepId: st
 	if (name === '') return 'Name this field first: a variable takes its name.';
 	const step = flowSteps(flow).find((s) => s.id === stepId);
 	if (step?.yield) return yieldsWords(name);
-	if (RESERVED_VARIABLES.includes(name)) return `output field ${quote(name)} cannot be a variable: item, item_index and steps are reserved names`;
+	if (RESERVED_VARIABLES.includes(name)) return `output field ${quote(name)} cannot be a variable: item, item_index, steps and run are reserved names`;
 	if (new Set(inputs).has(name)) return `output field ${quote(name)} cannot be a variable: the workflow has an input named ${quote(name)}`;
 	const other = variablesOf(flow, savedName).find((v) => v.stepId !== stepId && v.name === name);
 	if (other) return `output field ${quote(name)} cannot be a variable: step ${quote(other.stepTitle)} already promotes a variable named ${quote(name)}`;

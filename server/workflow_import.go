@@ -138,7 +138,7 @@ func (s pgWorkflowStore) Import(ctx context.Context, p importPlan) (sqlc.Workflo
 		in := st.In
 		ml, mr, cl := resourceText(in.Resources)
 		if _, err := q.InsertWorkflowStep(ctx, sqlc.InsertWorkflowStepParams{ID: in.ID, WorkflowID: wf, OrganizationID: org,
-			Kind: in.Kind, Name: in.Name, Prompt: in.Prompt, SkillName: in.Skill, ProfileName: in.Profile, MemoryLimit: ml, MemoryRequest: mr, CpuLimit: cl,
+			Kind: in.Kind, Name: in.Name, Prompt: in.Prompt, SkillName: in.Skill, ProfileName: in.Profile, ProviderName: in.Provider, Model: in.Model, MemoryLimit: ml, MemoryRequest: mr, CpuLimit: cl,
 			CallWorkflowID: in.CallWorkflow, InputMap: inputMapJSON(in.InputMap), ListPath: in.ListPath, Concurrency: concurrencyOf(in.Concurrency), StopAnswer: in.StopAnswer, JoinRule: joinRuleOf(in.JoinRule), OutputFields: outputFieldsJSON(in.OutputFields), ShowOutputs: showOutputsJSON(in.ShowOutputs), GroupID: st.Group, ParentStepID: in.Parent, Yield: in.Yield, MaxRuns: maxRunsOf(in.MaxRuns), TimeLimit: timeLimitOf(in.TimeLimit), CreatedBy: p.Actor}); err != nil {
 			if isUniqueViolation(err) {
 				return out, errStepNameTaken
@@ -350,7 +350,7 @@ func planImport(doc *WorkflowDoc, org pgtype.UUID, actor string, existing map[st
 	}
 	for _, f := range flat {
 		s := *f.step
-		in := createStepIn{ID: stepIDs[s.Key], Organization: org, Workflow: wfID, Kind: s.Kind, Name: s.Name, Prompt: s.Prompt, Skill: s.Skill, Profile: s.Profile, Actor: actor}
+		in := createStepIn{ID: stepIDs[s.Key], Organization: org, Workflow: wfID, Kind: s.Kind, Name: s.Name, Prompt: s.Prompt, Skill: s.Skill, Profile: s.Profile, Provider: s.Provider, Model: s.Model, Actor: actor}
 		if f.parent != "" {
 			in.Parent = stepIDs[f.parent]
 		}

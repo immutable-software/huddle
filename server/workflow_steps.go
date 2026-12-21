@@ -208,6 +208,9 @@ type createStepIn struct {
 	ID, Organization, Workflow          pgtype.UUID
 	Kind                                string
 	Name, Prompt, Skill, Profile, Actor string
+	// Provider and Model are the step's agent beside Profile (IMM-3527): each a
+	// name or a template, empty for not set.
+	Provider, Model string
 	stepKindFields
 	// Resources are the step's pod limits (IMM-3094), empty fields unset.
 	Resources runtime.Resources
@@ -223,6 +226,7 @@ type createStepIn struct {
 type changeStepIn struct {
 	ID, Organization, Workflow          pgtype.UUID
 	Name, Prompt, Skill, Profile, Actor string
+	Provider, Model                     string
 	Resources                           runtime.Resources
 	stepKindFields
 	// SetAnswers replaces the answers with Answers; false keeps them.
@@ -548,7 +552,7 @@ func (s pgWorkflowStepStore) Create(ctx context.Context, in createStepIn) (stepR
 		}
 		ml, mr, cl := resourceText(in.Resources)
 		st, err := q.InsertWorkflowStep(ctx, sqlc.InsertWorkflowStepParams{ID: in.ID, WorkflowID: in.Workflow, OrganizationID: in.Organization,
-			Kind: in.Kind, Name: in.Name, Prompt: in.Prompt, SkillName: in.Skill, ProfileName: in.Profile, MemoryLimit: ml, MemoryRequest: mr, CpuLimit: cl,
+			Kind: in.Kind, Name: in.Name, Prompt: in.Prompt, SkillName: in.Skill, ProfileName: in.Profile, ProviderName: in.Provider, Model: in.Model, MemoryLimit: ml, MemoryRequest: mr, CpuLimit: cl,
 			CallWorkflowID: in.CallWorkflow, InputMap: inputMapJSON(in.InputMap), ListPath: in.ListPath, Concurrency: concurrencyOf(in.Concurrency), StopAnswer: in.StopAnswer, JoinRule: joinRuleOf(in.JoinRule), OutputFields: outputFieldsJSON(in.OutputFields), ShowOutputs: showOutputsJSON(in.ShowOutputs), ParentStepID: in.Parent, Yield: in.Yield, MaxRuns: maxRunsOf(in.MaxRuns), TimeLimit: timeLimitOf(in.TimeLimit), CreatedBy: in.Actor})
 		if err != nil {
 			return err
@@ -753,7 +757,7 @@ func (s pgWorkflowStepStore) Update(ctx context.Context, in changeStepIn) (stepR
 		}
 		ml, mr, cl := resourceText(in.Resources)
 		if _, err := q.UpdateWorkflowStep(ctx, sqlc.UpdateWorkflowStepParams{ID: in.ID, WorkflowID: in.Workflow, OrganizationID: in.Organization,
-			Name: in.Name, Prompt: in.Prompt, SkillName: in.Skill, ProfileName: in.Profile, MemoryLimit: ml, MemoryRequest: mr, CpuLimit: cl, GroupID: group,
+			Name: in.Name, Prompt: in.Prompt, SkillName: in.Skill, ProfileName: in.Profile, ProviderName: in.Provider, Model: in.Model, MemoryLimit: ml, MemoryRequest: mr, CpuLimit: cl, GroupID: group,
 			CallWorkflowID: in.CallWorkflow, InputMap: inputMapJSON(in.InputMap), ListPath: in.ListPath, Concurrency: concurrencyOf(in.Concurrency), StopAnswer: in.StopAnswer, JoinRule: joinRuleOf(in.JoinRule), OutputFields: outputFieldsJSON(in.OutputFields), ShowOutputs: showOutputsJSON(in.ShowOutputs), ParentStepID: parent, Yield: in.Yield, MaxRuns: maxRunsOf(in.MaxRuns), TimeLimit: timeLimitOf(in.TimeLimit), UpdatedBy: in.Actor}); err != nil {
 			return err
 		}
@@ -1027,7 +1031,9 @@ type WorkflowStep struct {
 	Prompt         string            `json:"prompt" doc:"The prompt the step sends to the agent harness, at most 20000 characters; empty while the step is a draft."`
 	Answers        []StepAnswer      `json:"answers" doc:"The answers the step declares, in order. Every step also has an implicit Any output, the fall-through when no declared answer is chosen; it is not listed here and may not be declared."`
 	Skill          string            `json:"skill" doc:"The name of a skill the step's prompt invokes, or empty for none. Resolved when the workflow runs, against the running project's skills (project, then organization, then install); the server does not check that it exists."`
-	Profile        string            `json:"profile" doc:"The name of the profile the step runs on, or empty for the project default. Resolved when the workflow runs, through the running project's profiles (project, then organization, then install); the server does not check that it exists."`
+	Profile        string            `json:"profile" doc:"The name of the profile the step runs on, or empty for the project default. Resolved when the workflow runs, through the running project's profiles (project, then organization, then install); the server does not check that it exists. It may be a template such as {{reviewer_profile}} (IMM-3527), rendered from the run's inputs and earlier outputs when the step runs and then checked as a name."`
+	Provider       string            `json:"provider" doc:"The provider the step runs on, by name or id, or empty for the profile's, else the project default (IMM-3527). It may be a template, rendered when the step runs. The project must allow the provider when the step runs, as for a session created by hand."`
+	Model          string            `json:"model" doc:"The model the step runs on, or empty for the profile's, else the project default (IMM-3527). It may be a template such as {{implementer_model}}, rendered when the step runs. With no provider it runs on the profile's provider, else the project default's. The project must allow the model when the step runs."`
 	MemoryLimit    string            `json:"memory_limit" doc:"The memory limit of the step's pod, a Kubernetes quantity such as 6Gi. Empty means the profile's, else the image's (or the driver's default)."`
 	MemoryRequest  string            `json:"memory_request" doc:"The memory request of the step's pod. Empty means the profile's, else the image's (or the driver's default)."`
 	CPULimit       string            `json:"cpu_limit" doc:"The cpu limit of the step's pod, a Kubernetes quantity such as 2 or 1500m. Empty means the profile's, else the image's (or the driver's default)."`
@@ -1096,7 +1102,7 @@ func workflowStepOut(s stepRow) WorkflowStep {
 		GroupID: gid, ParentStepID: parent, Yield: s.Yield, CanvasX: cx, CanvasY: cy,
 		Kind: s.Kind, CallWorkflowID: callee, InputMap: inputMapOf(s.InputMap), ListPath: s.ListPath, Concurrency: int(s.Concurrency), StopAnswer: s.StopAnswer, JoinRule: joinRuleOf(s.JoinRule), OutputFields: outputFieldsOf(s.OutputFields), ShowOutputs: showOutputsOf(s.ShowOutputs), MaxRuns: int(s.MaxRuns), TimeLimit: timeLimitOut(s.TimeLimit),
 		ID: uuidString(s.ID), WorkflowID: uuidString(s.WorkflowID), Name: s.Name, Prompt: s.Prompt, Answers: answers,
-		Skill: s.SkillName, Profile: s.ProfileName, MemoryLimit: s.MemoryLimit.String, MemoryRequest: s.MemoryRequest.String, CPULimit: s.CpuLimit.String, Position: int(s.Position), CreatedBy: s.CreatedBy, UpdatedBy: s.UpdatedBy,
+		Skill: s.SkillName, Profile: s.ProfileName, Provider: s.ProviderName, Model: s.Model, MemoryLimit: s.MemoryLimit.String, MemoryRequest: s.MemoryRequest.String, CPULimit: s.CpuLimit.String, Position: int(s.Position), CreatedBy: s.CreatedBy, UpdatedBy: s.UpdatedBy,
 		CreatedAt: s.CreatedAt.Time, UpdatedAt: s.UpdatedAt.Time,
 	}
 }
@@ -1139,7 +1145,9 @@ type CreateWorkflowStepInput struct {
 		Prompt         string            `json:"prompt,omitempty" required:"false" doc:"At most 20000 characters. Omitted is empty."`
 		Answers        []AnswerInput     `json:"answers,omitempty" required:"false" doc:"The answers the step declares, in order: at most 20, each a new answer (an id is 422 on a new step), none named Any (any case), no two alike ignoring case. Omitted is none."`
 		Skill          string            `json:"skill,omitempty" required:"false" doc:"The name of a skill the step invokes: lowercase letters, digits and single hyphens, at most 64 characters. Omitted is none."`
-		Profile        string            `json:"profile,omitempty" required:"false" doc:"The name of the profile the step runs on: lowercase letters, digits and single hyphens, at most 64 characters. Omitted is the project default."`
+		Profile        string            `json:"profile,omitempty" required:"false" doc:"The name of the profile the step runs on: lowercase letters, digits and single hyphens, at most 64 characters, or a template of at most 500 characters such as {{reviewer_profile}} (IMM-3527; 422 if it is not well formed). Omitted is the project default."`
+		Provider       string            `json:"provider,omitempty" required:"false" doc:"The provider the step runs on, by name or id (at most 100 characters), or a template of at most 500 (IMM-3527). It needs a model. Omitted is the profile's, else the project default."`
+		Model          string            `json:"model,omitempty" required:"false" doc:"The model the step runs on (at most 200 characters), or a template of at most 500 such as {{implementer_model}} (IMM-3527). Omitted is the profile's, else the project default. A model tag (tag:<name>) is refused until model tags exist (IMM-3520)."`
 		MemoryLimit    string            `json:"memory_limit,omitempty" required:"false" maxLength:"32" doc:"Optional memory limit of the step's pod, a Kubernetes quantity at most 8Gi (IMM-3094). It overrides the profile's, which overrides the image's. Omitted keeps those."`
 		MemoryRequest  string            `json:"memory_request,omitempty" required:"false" maxLength:"32" doc:"Optional memory request of the step's pod, a Kubernetes quantity no more than the memory limit (the driver's default, 2Gi, when none is set on the step)."`
 		CPULimit       string            `json:"cpu_limit,omitempty" required:"false" maxLength:"32" doc:"Optional cpu limit of the step's pod, a Kubernetes quantity at most 4."`
@@ -1169,7 +1177,9 @@ type PatchWorkflowStepInput struct {
 		Prompt         OmittableNullable[string]    `json:"prompt,omitempty" required:"false" doc:"Omit to keep. Null or an empty string clears it."`
 		Answers        Omittable[[]AnswerInput]     `json:"answers,omitempty" required:"false" doc:"Omit to keep. Not null; the whole new list, in order. An entry with an id keeps that answer (a rename or a move keeps its id), one without is added, and an answer of the step left out is removed. An id that is not one of the step's, or listed twice, is 422. An empty list removes every answer. Otherwise the rules are those of create."`
 		Skill          OmittableNullable[string]    `json:"skill,omitempty" required:"false" doc:"Omit to keep. Null or an empty string clears it."`
-		Profile        OmittableNullable[string]    `json:"profile,omitempty" required:"false" doc:"Omit to keep. Null or an empty string clears it (the project default)."`
+		Profile        OmittableNullable[string]    `json:"profile,omitempty" required:"false" doc:"Omit to keep. Null or an empty string clears it (the project default). Otherwise as on create."`
+		Provider       OmittableNullable[string]    `json:"provider,omitempty" required:"false" doc:"Omit to keep. Null or an empty string clears it. Otherwise as on create."`
+		Model          OmittableNullable[string]    `json:"model,omitempty" required:"false" doc:"Omit to keep. Null or an empty string clears it. Otherwise as on create."`
 		MemoryLimit    OmittableNullable[string]    `json:"memory_limit,omitempty" required:"false" maxLength:"32" doc:"Omit to keep. Null or an empty string clears it (the profile's, else the image's). Otherwise as on create. It applies to runs started afterwards."`
 		MemoryRequest  OmittableNullable[string]    `json:"memory_request,omitempty" required:"false" maxLength:"32" doc:"Omit to keep. Null or an empty string clears it."`
 		CPULimit       OmittableNullable[string]    `json:"cpu_limit,omitempty" required:"false" maxLength:"32" doc:"Omit to keep. Null or an empty string clears it."`
@@ -1357,16 +1367,6 @@ func cleanStepAnswers(raw []AnswerInput, allowIDs bool) ([]answerIn, error) {
 	return out, nil
 }
 
-// cleanStepProfile is cleanStepSkill for the profile name (IMM-3034): the same
-// name rule, resolved by name when the workflow runs.
-func cleanStepProfile(s string) (string, error) {
-	s = strings.TrimSpace(s)
-	if s != "" && skills.ValidateName(s) != nil {
-		return "", huma.Error422UnprocessableEntity("profile must be a profile name: 1 to 64 lowercase letters, digits and single hyphens, or empty for the project default")
-	}
-	return s, nil
-}
-
 // cleanStepSkill trims the skill name and refuses one that is not a skill name.
 func cleanStepSkill(s string) (string, error) {
 	s = strings.TrimSpace(s)
@@ -1451,7 +1451,7 @@ func cleanStopAnswer(raw string) (string, error) {
 // prompt step has a prompt, skill, profile or pod limits; only sub_workflow and
 // for_each have a called workflow or a mapping; only for_each has a list path
 // or a concurrency other than 1. answers is the number of answers it would have.
-func checkKindFields(kind, prompt, skill, profile string, res runtime.Resources, f stepKindFields, answers int) error {
+func checkKindFields(kind, prompt, skill string, agent stepAgent, res runtime.Resources, f stepKindFields, answers int) error {
 	bad := func(what string) error {
 		return huma.Error422UnprocessableEntity("a " + kind + " step has no " + what)
 	}
@@ -1462,8 +1462,12 @@ func checkKindFields(kind, prompt, skill, profile string, res runtime.Resources,
 		switch {
 		case skill != "":
 			return bad("skill")
-		case profile != "":
+		case agent.Profile != "":
 			return bad("profile")
+		case agent.Provider != "":
+			return bad("provider")
+		case agent.Model != "":
+			return bad("model")
 		case res != (runtime.Resources{}):
 			return bad("pod limits")
 		}
@@ -1598,7 +1602,7 @@ func (a *WorkflowStepAPI) Create(ctx context.Context, in *CreateWorkflowStepInpu
 	if err != nil {
 		return nil, a.internal(ctx, "mint workflow step id", err)
 	}
-	profile, err := cleanStepProfile(in.Body.Profile)
+	agent, err := cleanStepAgent(stepAgent{Profile: in.Body.Profile, Provider: in.Body.Provider, Model: in.Body.Model})
 	if err != nil {
 		return nil, err
 	}
@@ -1647,7 +1651,7 @@ func (a *WorkflowStepAPI) Create(ctx context.Context, in *CreateWorkflowStepInpu
 	if err := checkMessage(kind, prompt); err != nil {
 		return nil, err
 	}
-	if err := checkKindFields(kind, prompt, skill, profile, res, kf, len(answers)); err != nil {
+	if err := checkKindFields(kind, prompt, skill, agent, res, kf, len(answers)); err != nil {
 		return nil, err
 	}
 	// A new step's answers get their ids when it is stored, so no field can
@@ -1668,7 +1672,7 @@ func (a *WorkflowStepAPI) Create(ctx context.Context, in *CreateWorkflowStepInpu
 	if err != nil {
 		return nil, err
 	}
-	s, err := a.store.Create(ctx, createStepIn{ID: id, Organization: org, Workflow: wf, Kind: kind, Name: name, Prompt: prompt, Skill: skill, Profile: profile, Resources: res, Answers: answers, stepKindFields: kf, Parent: parent, Yield: in.Body.Yield, Actor: actor})
+	s, err := a.store.Create(ctx, createStepIn{ID: id, Organization: org, Workflow: wf, Kind: kind, Name: name, Prompt: prompt, Skill: skill, Profile: agent.Profile, Provider: agent.Provider, Model: agent.Model, Resources: res, Answers: answers, stepKindFields: kf, Parent: parent, Yield: in.Body.Yield, Actor: actor})
 	if err != nil {
 		return nil, a.storeErr(ctx, "store workflow step", err)
 	}
@@ -1705,7 +1709,7 @@ func (a *WorkflowStepAPI) Patch(ctx context.Context, in *PatchWorkflowStepInput)
 	if err != nil {
 		return nil, a.storeErr(ctx, "read workflow step", err)
 	}
-	c := changeStepIn{ID: id, Workflow: wf, Organization: org, Name: cur.Name, Prompt: cur.Prompt, Skill: cur.SkillName, Profile: cur.ProfileName, Actor: actor, Yield: cur.Yield,
+	c := changeStepIn{ID: id, Workflow: wf, Organization: org, Name: cur.Name, Prompt: cur.Prompt, Skill: cur.SkillName, Profile: cur.ProfileName, Provider: cur.ProviderName, Model: cur.Model, Actor: actor, Yield: cur.Yield,
 		Resources:      resourcesOf(cur.MemoryLimit, cur.MemoryRequest, cur.CpuLimit),
 		stepKindFields: stepKindFields{CallWorkflow: cur.CallWorkflowID, InputMap: inputMapOf(cur.InputMap), ListPath: cur.ListPath, Concurrency: int(cur.Concurrency), StopAnswer: cur.StopAnswer, JoinRule: joinRuleOf(cur.JoinRule), OutputFields: outputFieldsOf(cur.OutputFields), ShowOutputs: showOutputsOf(cur.ShowOutputs), MaxRuns: int(cur.MaxRuns), TimeLimit: timeLimitValue(cur.TimeLimit)}}
 	if in.Body.Kind.Sent && in.Body.Kind.Value != cur.Kind {
@@ -1761,14 +1765,27 @@ func (a *WorkflowStepAPI) Patch(ctx context.Context, in *PatchWorkflowStepInput)
 			return nil, err
 		}
 	}
-	if in.Body.Profile.Sent {
-		v := in.Body.Profile.Value
-		if in.Body.Profile.Null {
-			v = ""
+	// The agent (IMM-3527): each field sent replaces the stored one, and the
+	// three are then checked together (a provider needs a model).
+	agentSent := false
+	for _, f := range []struct {
+		in  OmittableNullable[string]
+		dst *string
+	}{{in.Body.Profile, &c.Profile}, {in.Body.Provider, &c.Provider}, {in.Body.Model, &c.Model}} {
+		if f.in.Sent {
+			agentSent = true
+			*f.dst = ""
+			if !f.in.Null {
+				*f.dst = f.in.Value
+			}
 		}
-		if c.Profile, err = cleanStepProfile(v); err != nil {
+	}
+	if agentSent {
+		agent, err := cleanStepAgent(stepAgent{Profile: c.Profile, Provider: c.Provider, Model: c.Model})
+		if err != nil {
 			return nil, err
 		}
+		c.Profile, c.Provider, c.Model = agent.Profile, agent.Provider, agent.Model
 	}
 	for _, f := range []struct {
 		in  OmittableNullable[string]
@@ -1861,7 +1878,7 @@ func (a *WorkflowStepAPI) Patch(ctx context.Context, in *PatchWorkflowStepInput)
 	if c.SetAnswers {
 		answerCount = len(c.Answers)
 	}
-	if err := checkKindFields(cur.Kind, c.Prompt, c.Skill, c.Profile, c.Resources, c.stepKindFields, answerCount); err != nil {
+	if err := checkKindFields(cur.Kind, c.Prompt, c.Skill, stepAgent{Profile: c.Profile, Provider: c.Provider, Model: c.Model}, c.Resources, c.stepKindFields, answerCount); err != nil {
 		return nil, err
 	}
 	// Fields that belong to an answer (IMM-3195) name one the step keeps: a

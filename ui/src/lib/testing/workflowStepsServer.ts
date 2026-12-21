@@ -1,6 +1,7 @@
 import { ApiError } from '$lib/api';
 import { MAX_BODY_DEPTH } from '$lib/components/workflowEditor/flow';
 import { conditionProblem, DECLARATION_TOO_LARGE, goJSONBytes, MAX_DECLARATION_BYTES } from '$lib/components/workflowEditor/fieldRules';
+import { templateProblem } from '$lib/components/workflowEditor/prompts';
 import { splitType, type OutputField } from '$lib/api/outputFields';
 import { overrideBounds, parseQuantity, type ResourceLimits } from '$lib/api/resourceLimits';
 import type { AnswerInput, StepFields, WorkflowStep, WorkflowStepsRegistry } from '$lib/api/workflowSteps';
@@ -232,7 +233,7 @@ export function workflowStepsServer(
 		const names = fields.filter((f) => f.variable).map((f) => f.name);
 		for (const n of names) {
 			if (yields) throw refuse(`output field "${n}" cannot be a variable: a step that yields cannot promote its output fields (turn yield off, or the variable)`);
-			if (RESERVED_VARIABLES.includes(n)) throw refuse(`output field "${n}" cannot be a variable: item, item_index and steps are reserved names`);
+			if (RESERVED_VARIABLES.includes(n)) throw refuse(`output field "${n}" cannot be a variable: item, item_index, steps and run are reserved names`);
 		}
 		const inputs = new Set((workflow?.inputs ?? []).map((i) => i.name));
 		const other = new Map<string, string>();
@@ -300,7 +301,12 @@ export function workflowStepsServer(
 		// IMM-3243: skill, profile and pod limits as the server's cleanStepSkill, cleanStepProfile and checkResources
 		// take them: trimmed, null or empty clears, a bad name or quantity a 422 in its words.
 		if (body.skill !== undefined) next.skill = cleanStepName(body.skill ?? '', 'skill must be a skill name: 1 to 64 lowercase letters, digits and single hyphens, or empty for none', refuse);
-		if (body.profile !== undefined) next.profile = cleanStepName(body.profile ?? '', 'profile must be a profile name: 1 to 64 lowercase letters, digits and single hyphens, or empty for the project default', refuse);
+		// IMM-3527: the profile, provider and model, each a name or a template, as cleanStepAgent takes them.
+		if (body.profile !== undefined) next.profile = cleanAgentValue('profile', body.profile ?? '', refuse);
+		if (body.provider !== undefined) next.provider = cleanAgentValue('provider', body.provider ?? '', refuse);
+		if (body.model !== undefined) next.model = cleanAgentValue('model', body.model ?? '', refuse);
+		if ((body.profile !== undefined || body.provider !== undefined || body.model !== undefined) && next.provider && !next.model)
+			throw refuse('model is required when provider is given: a model on one provider says nothing about another');
 		if (body.memory_limit !== undefined) next.memory_limit = (body.memory_limit ?? '').trim();
 		if (body.memory_request !== undefined) next.memory_request = (body.memory_request ?? '').trim();
 		if (body.cpu_limit !== undefined) next.cpu_limit = (body.cpu_limit ?? '').trim();
@@ -1056,6 +1062,8 @@ function checkKindFields(s: WorkflowStep, refuse: (d: string) => ApiError): void
 	if (kind !== 'prompt') {
 		if (s.skill) throw bad('skill');
 		if (s.profile) throw bad('profile');
+		if (s.provider) throw bad('provider');
+		if (s.model) throw bad('model');
 		if (s.memory_limit || s.memory_request || s.cpu_limit) throw bad('pod limits');
 	}
 	if ((kind === 'join' || kind === 'for_each') && (s.answers ?? []).length > 0) throw refuse(`a ${kind} step has no answers: it has only the implicit Any output`);
@@ -1087,6 +1095,24 @@ function checkKindFields(s: WorkflowStep, refuse: (d: string) => ApiError): void
 }
 
 /** IMM-3243: the server's cleanStepSkill and cleanStepProfile: trimmed, empty or skills.ValidateName, else `rule` as a 422. */
+/** IMM-3527: the server's checkAgentValue, in its words: a template (it holds {{) of at most 500 characters, well formed; else a literal by its rule. */
+function cleanAgentValue(field: 'profile' | 'provider' | 'model', raw: string, refuse: (d: string) => ApiError): string {
+	const v = raw.trim();
+	if (v === '') return v;
+	if (v.includes('{{')) {
+		if (Array.from(v).length > 500) throw refuse(`${field} is a template of more than 500 characters`);
+		const why = templateProblem(v);
+		if (why) throw refuse(`${field} is not a well-formed template: ${why}`);
+		return v;
+	}
+	if (field === 'profile') return cleanStepName(v, 'profile must be a profile name: 1 to 64 lowercase letters, digits and single hyphens, or empty for the project default', refuse);
+	if (field === 'model' && v.startsWith('tag:')) throw refuse(`model "${v}" names a model tag, and model tags are not available yet (IMM-3520): name a model`);
+	const max = field === 'provider' ? 100 : 200;
+	// eslint-disable-next-line no-control-regex
+	if (Array.from(v).length > max || /[\u0000-\u001f\u007f]/.test(v)) throw refuse(`${field} must be a ${field === 'provider' ? "provider's name or id" : 'model name'}: at most ${max} characters, no control characters`);
+	return v;
+}
+
 function cleanStepName(raw: string, rule: string, refuse: (d: string) => ApiError): string {
 	const v = raw.trim();
 	if (v !== '' && (v.length > 64 || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(v))) throw refuse(rule);
