@@ -1,6 +1,7 @@
 package huddle
 
 import (
+	"strings"
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
@@ -276,6 +277,7 @@ func TestServiceAccountPolicyRefusesMutants(t *testing.T) {
 		"not part of huddle-go":   func(s *corev1.ServiceAccount) { s.Labels[kube.PartOfLabel] = "other" },
 		"names a secret":          func(s *corev1.ServiceAccount) { s.Secrets = []corev1.ObjectReference{{Name: "x"}} },
 		"names an image pull one": func(s *corev1.ServiceAccount) { s.ImagePullSecrets = []corev1.LocalObjectReference{{Name: "x"}} },
+		"malformed slug label":    func(s *corev1.ServiceAccount) { s.Labels["huddle-go/project-slug"] = "Not_A_Slug" },
 	} {
 		sa := kubeSA(t)
 		mut(sa)
@@ -288,6 +290,93 @@ func TestServiceAccountPolicyRefusesMutants(t *testing.T) {
 		sa.Name = n
 		mustRefuse(t, "delete "+n, sas.eval(t, "DELETE", celAPIUser, nil, sa))
 	}
+}
+
+// TestServiceAccountPolicyLimitsUpdateToSlugLabels (IMM-3546): a patch arrives
+// as UPDATE and may only add or change the two slug labels, with slug values.
+func TestServiceAccountPolicyLimitsUpdateToSlugLabels(t *testing.T) {
+	t.Parallel()
+	forEachEnv(t, func(t *testing.T, e deployEnv) {
+		sas := loadPolicies(t, e.dir+"/agents-policy.yaml")[e.policy+"agents-serviceaccounts"]
+		const projSlug, orgSlug = "huddle-go/project-slug", "huddle-go/org-slug"
+		upd := func(mut func(*corev1.ServiceAccount)) verdict {
+			old := kubeSA(t)
+			n := old.DeepCopy()
+			mut(n)
+			return sas.eval(t, "UPDATE", e.apiUser(), n, old)
+		}
+		mustAllow(t, "no change", upd(func(*corev1.ServiceAccount) {}))
+		mustAllow(t, "add both slugs", upd(func(s *corev1.ServiceAccount) {
+			s.Labels[projSlug], s.Labels[orgSlug] = "media", "acme-co"
+		}))
+		mustAllow(t, "single-character slugs", upd(func(s *corev1.ServiceAccount) {
+			s.Labels[projSlug], s.Labels[orgSlug] = "a", "b"
+		}))
+		mustAllow(t, "forty-character slug", upd(func(s *corev1.ServiceAccount) {
+			s.Labels[projSlug] = "a" + strings.Repeat("b", 38) + "c"
+		}))
+		// Changing an existing slug label.
+		old := kubeSA(t)
+		old.Labels[projSlug] = "media"
+		n := old.DeepCopy()
+		n.Labels[projSlug] = "tv"
+		mustAllow(t, "change a slug", sas.eval(t, "UPDATE", e.apiUser(), n, old))
+
+		for name, mut := range map[string]func(*corev1.ServiceAccount){
+			"another label added":       func(s *corev1.ServiceAccount) { s.Labels["extra"] = "x" },
+			"project label changed":     func(s *corev1.ServiceAccount) { s.Labels[kube.ProjectLabel] = celOther },
+			"part-of changed":           func(s *corev1.ServiceAccount) { s.Labels[kube.PartOfLabel] = "other" },
+			"project label removed":     func(s *corev1.ServiceAccount) { delete(s.Labels, kube.ProjectLabel) },
+			"annotation added":          func(s *corev1.ServiceAccount) { s.Annotations = map[string]string{"a": "b"} },
+			"name changed":              func(s *corev1.ServiceAccount) { s.Name = "proj-" + celOther },
+			"secret named":              func(s *corev1.ServiceAccount) { s.Secrets = []corev1.ObjectReference{{Name: "x"}} },
+			"image pull secret named":   func(s *corev1.ServiceAccount) { s.ImagePullSecrets = []corev1.LocalObjectReference{{Name: "x"}} },
+			"upper-case slug":           func(s *corev1.ServiceAccount) { s.Labels[projSlug] = "Media" },
+			"slug with a leading dash":  func(s *corev1.ServiceAccount) { s.Labels[orgSlug] = "-acme" },
+			"slug with a trailing dash": func(s *corev1.ServiceAccount) { s.Labels[orgSlug] = "acme-" },
+			"empty slug":                func(s *corev1.ServiceAccount) { s.Labels[projSlug] = "" },
+			"slug over forty":           func(s *corev1.ServiceAccount) { s.Labels[projSlug] = "a" + strings.Repeat("b", 39) + "c" },
+			"slug with a dot":           func(s *corev1.ServiceAccount) { s.Labels[projSlug] = "a.b" },
+			"finalizer added":           func(s *corev1.ServiceAccount) { s.Finalizers = []string{"example.com/block"} },
+			"owner reference added": func(s *corev1.ServiceAccount) {
+				s.OwnerReferences = []metav1.OwnerReference{{APIVersion: "v1", Kind: "ConfigMap", Name: "x", UID: "u"}}
+			},
+			"automount enabled":  func(s *corev1.ServiceAccount) { tr := true; s.AutomountServiceAccountToken = &tr },
+			"automount disabled": func(s *corev1.ServiceAccount) { f := false; s.AutomountServiceAccountToken = &f },
+		} {
+			mustRefuse(t, "update: "+name, upd(mut))
+		}
+		// Removing a slug label is allowed; an old account lacking annotations,
+		// secrets and automount (as the driver creates it) is allowed too.
+		old = kubeSA(t)
+		old.Labels[projSlug] = "media"
+		old.Annotations, old.Secrets, old.ImagePullSecrets, old.AutomountServiceAccountToken = nil, nil, nil, nil
+		n = old.DeepCopy()
+		delete(n.Labels, projSlug)
+		mustAllow(t, "remove a slug label", sas.eval(t, "UPDATE", e.apiUser(), n, old))
+		n = old.DeepCopy()
+		n.Labels[orgSlug] = "acme"
+		mustAllow(t, "old account lacking annotations and secrets", sas.eval(t, "UPDATE", e.apiUser(), n, old))
+		// A finalizer or automount flag already on the old object may stay, not change.
+		old = kubeSA(t)
+		old.Finalizers = []string{"a"}
+		n = old.DeepCopy()
+		n.Finalizers = nil
+		mustRefuse(t, "finalizer removed", sas.eval(t, "UPDATE", e.apiUser(), n, old))
+		// An existing annotation or other label cannot be removed either.
+		old = kubeSA(t)
+		old.Annotations = map[string]string{"a": "b"}
+		old.Labels["extra"] = "x"
+		n = old.DeepCopy()
+		n.Annotations = nil
+		mustRefuse(t, "annotation removed", sas.eval(t, "UPDATE", e.apiUser(), n, old))
+		n = old.DeepCopy()
+		delete(n.Labels, "extra")
+		mustRefuse(t, "other label removed", sas.eval(t, "UPDATE", e.apiUser(), n, old))
+		if v := sas.eval(t, "UPDATE", "system:serviceaccount:default:other", kubeSA(t), kubeSA(t)); v.matched {
+			t.Error("the ServiceAccount policy matched someone other than the API on UPDATE")
+		}
+	})
 }
 
 func TestAPICannotMakeAServiceAccountTokenSecret(t *testing.T) {
