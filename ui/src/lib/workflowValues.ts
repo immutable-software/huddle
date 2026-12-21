@@ -39,7 +39,7 @@ export interface ValueOption {
 	label: string;
 	type: ValueType;
 	/** Where it comes from: an input of this workflow, a step, the current for-each item, or (IMM-3234) a workflow variable. */
-	source: 'input' | 'step' | 'item' | 'variable';
+	source: 'input' | 'step' | 'item' | 'variable' | 'run';
 	/** For a list of objects: the fields each item has, which the for-each's item offers. */
 	itemFields?: { name: string; label: string; type: ValueType }[];
 	/** True for a step's whole output, which is only offered where a field is not required. */
@@ -51,6 +51,16 @@ export const templateOf = (o: Pick<ValueOption, 'path'>): string => `{{${o.path}
 
 export const INPUTS_GROUP = 'Workflow inputs';
 export const ITEM_GROUP = 'Current item';
+export const RUN_GROUP = 'This run';
+
+/**
+ * IMM-3529: the run's own values, offered after the inputs in every template: `run.id` and `run.url` (this run: a child
+ * run in a sub-workflow or for-each body is its own run) and `run.root_id` and `run.root_url` (the top run of the tree).
+ */
+export function runValues(): ValueOption[] {
+	const add = (path: string, label: string): ValueOption => ({ path, group: RUN_GROUP, label, type: 'text', source: 'run' });
+	return [add('run.id', 'The id of this run'), add('run.url', 'The link to this run’s page'), add('run.root_id', 'The id of the top run of the tree'), add('run.root_url', 'The link to the top run’s page')];
+}
 
 /**
  * `slug`, when given, is the step's name as the server reads it in a path (IMM-3200: the new editor passes Go's

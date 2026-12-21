@@ -1,8 +1,11 @@
 import { describe, it, expect } from 'vitest';
 import type { Flow, StepNode } from './flow';
 import { labelFromName, MAX_INPUTS, newInput, type InputDraft } from './inputs';
-import { classify, isInputName, parsePrompt, replaceToken, slugName, stepValues, withPromptInputs, type PromptScope } from './prompts';
+import { classify, isInputName, parsePrompt, replaceToken, slugName, stepValues as allStepValues, templateProblem, withPromptInputs, type PromptScope } from './prompts';
+import { suggestionsOf } from '$lib/workflowValues';
 
+/** The older tests read the steps and item only; IMM-3529's run values are checked in their own test. */
+const stepValues = (...a: Parameters<typeof allStepValues>) => allStepValues(...a).filter((v) => v.source !== 'run');
 const input = (name: string): InputDraft => ({ ...newInput(), name, label: labelFromName(name) });
 const tokens = (text: string) => parsePrompt(text).flatMap((p) => ('raw' in p ? [p.token] : []));
 
@@ -150,6 +153,21 @@ describe('prompt placeholders in the new editor (IMM-3200)', () => {
 		expect(classify('item', { inputs: [], values })).toBe('step');
 		expect(classify('item_index', { inputs: [], values })).toBe('step');
 		expect(classify('item', { inputs: [], values: stepValues(flow, 'f', []) })).toBe('new');
+	});
+
+	it('offers {{run.id}}, {{run.url}}, {{run.root_id}} and {{run.root_url}} after the inputs, in a body too (IMM-3529)', () => {
+		const flow: Flow = { rows: [{ id: 'r1', steps: [{ id: 'a', title: 'Plan', prompt: '', outcomes: [] }] }, { id: 'r2', steps: [{ id: 'b', title: 'Next', prompt: '', outcomes: [] }] }] };
+		const runs = ['run.id', 'run.url', 'run.root_id', 'run.root_url'];
+		const values = allStepValues(flow, 'b', [{ ...newInput(), name: 'issue' }]);
+		expect(values.map((v) => v.path).slice(0, 5)).toEqual(['issue', ...runs]);
+		expect(values.find((v) => v.path === 'run.url')).toMatchObject({ source: 'run', group: 'This run', type: 'text' });
+		for (const r of runs) expect(classify(r, { inputs: [], values })).toBe('step');
+		expect(classify('run.nope', { inputs: [], values })).toBe('invalid');
+		expect(templateProblem('See {{run.url}} and {{ run.root_id }}')).toBe('');
+		expect(templateProblem('See {{run.nope}}')).not.toBe('');
+		// run is never made an input.
+		expect(withPromptInputs([], '{{run}} {{run.id}} {{owner}}').map((i) => i.name)).toEqual(['owner']);
+		expect(suggestionsOf(values).filter((x) => x.name.startsWith('run.')).map((x) => x.name)).toEqual(runs);
 	});
 
 	it('in a body, {{item}} and {{item_index}} are not made inputs (IMM-3224)', () => {

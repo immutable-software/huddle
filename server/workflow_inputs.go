@@ -65,6 +65,8 @@ func cleanWorkflowInputs(in []WorkflowDeclaredInputIn) ([]WorkflowDeclaredInput,
 			return nil, huma.Error422UnprocessableEntity(where + "must not contain a NUL character")
 		case len(name) > maxWorkflowInputName || !workflowInputName.MatchString(name):
 			return nil, huma.Error422UnprocessableEntity(where + "name must be a lowercase letter then lowercase letters, digits or underscores, at most 40 characters")
+		case name == "run":
+			return nil, huma.Error422UnprocessableEntity(where + "name " + quote(name) + " is reserved: {{run.id}} and {{run.url}} read the run")
 		case seen[name]:
 			return nil, huma.Error422UnprocessableEntity(where + "name " + quote(name) + " is declared twice")
 		case utf8.RuneCountInString(label) < 1 || utf8.RuneCountInString(label) > maxWorkflowInputLabel:
