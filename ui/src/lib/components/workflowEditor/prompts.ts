@@ -1,4 +1,4 @@
-import { availableValues, itemValues, valueTypeOf, type ValueOption, type ValueType } from '$lib/workflowValues';
+import { availableValues, itemValues, runValues, valueTypeOf, type ValueOption, type ValueType } from '$lib/workflowValues';
 import { previewNames } from '$lib/api/outputFields';
 import { labelFromName, MAX_INPUT_NAME, MAX_INPUTS, newInput, type InputDraft } from './inputs';
 import { allRows, bodyOf, fieldsOf, forEachSource, modeOf, rowEntry, rowsIn, scopeOfRow, scopeOfStep, UNTITLED, updateRow, type Flow, type OutputFieldDraft, type OutputType, type Row, type SubFieldType, type Scope } from './flow';
@@ -50,11 +50,14 @@ export function parsePrompt(text: string): PromptPart[] {
 const GO_SPACE = /^[\t\n\v\f\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+|[\t\n\v\f\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+$/g;
 const PATH_SEGMENT = /^(?:[A-Za-z_][A-Za-z0-9_-]*|[0-9]+)$/;
 const STEP_SLUG = /^[a-z0-9_]+$/;
+/** IMM-3529: what follows `run.` in a template (server templateRunFields). */
+const RUN_FIELDS = ['id', 'url', 'root_id', 'root_url'];
 const pathOk = (p: string) => p.split('.').every((seg) => PATH_SEGMENT.test(seg));
 
 /** Whether one expression is one of the server's forms (server parseExpression): an input name, item, item_index, item.<path> or steps.<step>.<path>. */
 function expressionOk(e: string): boolean {
 	if (e === 'item' || e === 'item_index') return true;
+	if (e.startsWith('run.')) return RUN_FIELDS.includes(e.slice('run.'.length));
 	if (e.startsWith('item.')) return pathOk(e.slice('item.'.length));
 	if (e.startsWith('steps.')) {
 		const rest = e.slice('steps.'.length);
@@ -103,6 +106,8 @@ export function classify(token: string, scope: PromptScope): PlaceholderKind {
 	// IMM-3234: an input wins over a variable (the server's precedence); one the step can't read is unknown.
 	if (scope.values.some((v) => v.source === 'variable' && v.path === token)) return 'variable';
 	if (new Set(scope.variables ?? []).has(token)) return 'unknown';
+	// IMM-3529: {{run.id}} and its kin are offered in every template.
+	if (scope.values.some((v) => v.source === 'run' && v.path === token)) return 'step';
 	if (token.startsWith('steps.')) {
 		const known = scope.values.some((v) => v.source === 'step' && (token === v.path || token.startsWith(`${v.path}.`)));
 		return known ? 'step' : 'unknown';
@@ -143,7 +148,7 @@ export function replaceToken(text: string, from: string, to: string): string {
  * and `item_index` are the item's values, not inputs. IMM-3234: nor is a workflow variable's name (`variables`).
  */
 export function withPromptInputs(inputs: InputDraft[], prompt: string, inBody = false, variables: Iterable<string> = []): InputDraft[] {
-	const have = new Set([...inputs.map((i) => i.name), ...(inBody ? ['item', 'item_index'] : []), ...variables]);
+	const have = new Set([...inputs.map((i) => i.name), 'run', ...(inBody ? ['item', 'item_index'] : []), ...variables]);
 	const add: InputDraft[] = [];
 	for (const p of parsePrompt(prompt)) {
 		if (!('raw' in p) || !isInputName(p.token) || have.has(p.token)) continue;
@@ -267,13 +272,13 @@ export function stepValues(flow: Flow, stepId: string, inputs: InputDraft[], sav
 	const isInput = (o: ValueOption) => o.source === 'input';
 	// IMM-3234: an input wins over a variable of the same name, so that variable is not offered.
 	const shown = variables.filter((v) => !options.some((o) => isInput(o) && o.path === v.path));
-	if (scope === null) return [...options.filter(isInput), ...shown, ...options.filter((o) => !isInput(o))];
+	if (scope === null) return [...options.filter(isInput), ...runValues(), ...shown, ...options.filter((o) => !isInput(o))];
 	// IMM-3224: the innermost for-each's item, after the inputs; an inner item hides an outer one.
 	const row = rowsIn(flow.rows, scopeOfRow(flow, scope) ?? null)?.find((r) => r.id === scope);
 	const source = row && forEachSource(flow, row);
 	const field = source && fieldNames.get(source.field.id);
 	const listPath = source && field ? `steps.${slugOf(source.step.title.trim() || UNTITLED)}.output.${field}` : '';
-	return [...options.filter(isInput), ...itemValues(options, listPath), ...shown, ...options.filter((o) => !isInput(o))];
+	return [...options.filter(isInput), ...runValues(), ...itemValues(options, listPath), ...shown, ...options.filter((o) => !isInput(o))];
 }
 
 /**

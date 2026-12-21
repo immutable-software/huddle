@@ -60,6 +60,7 @@ export function labelFromName(name: string): string {
 export function nameProblem(inputs: InputDraft[], id: string, name: string, prompts?: Set<string>): string {
 	if (name.length > MAX_INPUT_NAME) return `A name is at most ${MAX_INPUT_NAME} characters`;
 	if (!NAME.test(name)) return 'A name starts with a lowercase letter, then lowercase letters, digits or underscores';
+	if (name === 'run') return 'run is reserved: {{run.id}} and {{run.url}} read the run';
 	if (inputs.some((i) => i.id !== id && i.name === name)) return 'Another input is called that';
 	if (prompts?.has(name) && !inputs.some((i) => i.name === name)) return `Prompts already use {{${name}}}`;
 	return '';

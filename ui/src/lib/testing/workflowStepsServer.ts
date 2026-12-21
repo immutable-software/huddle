@@ -230,7 +230,7 @@ export function workflowStepsServer(
 		const names = fields.filter((f) => f.variable).map((f) => f.name);
 		for (const n of names) {
 			if (yields) throw refuse(`output field "${n}" cannot be a variable: a step that yields cannot promote its output fields (turn yield off, or the variable)`);
-			if (RESERVED_VARIABLES.includes(n)) throw refuse(`output field "${n}" cannot be a variable: item, item_index and steps are reserved names`);
+			if (RESERVED_VARIABLES.includes(n)) throw refuse(`output field "${n}" cannot be a variable: item, item_index, steps and run are reserved names`);
 		}
 		const inputs = new Set((workflow?.inputs ?? []).map((i) => i.name));
 		const other = new Map<string, string>();
