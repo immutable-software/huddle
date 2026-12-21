@@ -160,7 +160,7 @@ func (m *memStepStore) Create(_ context.Context, in createStepIn) (stepRow, erro
 	m.now = m.now.Add(time.Minute)
 	ts := pgtype.Timestamptz{Time: m.now, Valid: true}
 	s := stepRow{WorkflowStep: sqlc.WorkflowStep{ID: in.ID, WorkflowID: in.Workflow, Kind: in.Kind, Name: in.Name, Prompt: in.Prompt, SkillName: in.Skill,
-		CallWorkflowID: in.CallWorkflow, InputMap: inputMapJSON(in.InputMap), ListPath: in.ListPath, Concurrency: concurrencyOf(in.Concurrency), StopAnswer: in.StopAnswer, JoinRule: joinRuleOf(in.JoinRule), MaxRuns: maxRunsOf(in.MaxRuns), OutputFields: outputFieldsJSON(in.OutputFields),
+		CallWorkflowID: in.CallWorkflow, InputMap: inputMapJSON(in.InputMap), ListPath: in.ListPath, Concurrency: concurrencyOf(in.Concurrency), StopAnswer: in.StopAnswer, JoinRule: joinRuleOf(in.JoinRule), MaxRuns: maxRunsOf(in.MaxRuns), TimeLimit: timeLimitOf(in.TimeLimit), OutputFields: outputFieldsJSON(in.OutputFields),
 		ParentStepID: in.Parent, Yield: in.Yield, Position: int32(len(m.sorted(in.Workflow))), CreatedBy: in.Actor, UpdatedBy: in.Actor, CreatedAt: ts, UpdatedAt: ts}}
 	s.Answers = m.answers(s.ID, nil, in.Answers)
 	m.rows = append(m.rows, s)
@@ -268,6 +268,7 @@ func (m *memStepStore) Update(_ context.Context, in changeStepIn) (out stepRow, 
 		s.Name, s.Prompt, s.SkillName, s.UpdatedBy = in.Name, in.Prompt, in.Skill, in.Actor
 		s.CallWorkflowID, s.InputMap, s.ListPath, s.Concurrency = in.CallWorkflow, inputMapJSON(in.InputMap), in.ListPath, concurrencyOf(in.Concurrency)
 		s.JoinRule, s.MaxRuns = joinRuleOf(in.JoinRule), maxRunsOf(in.MaxRuns)
+		s.TimeLimit = timeLimitOf(in.TimeLimit)
 		s.StopAnswer = in.StopAnswer
 		s.OutputFields = outputFieldsJSON(in.OutputFields)
 		s.UpdatedAt = pgtype.Timestamptz{Time: m.now, Valid: true}

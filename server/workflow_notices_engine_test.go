@@ -41,6 +41,9 @@ type memEngineStore struct {
 	// InsertChildWorkflowRun's, with no row made: a test seam for a crash
 	// right after a for-each's execution began (IMM-3241).
 	failChild func(sqlc.InsertChildWorkflowRunParams) error
+	// now, when set, is the started_at InsertWorkflowRunStep stamps, as the
+	// SQL's now() does: a test seam for a step's time limit (IMM-3530).
+	now func() time.Time
 }
 
 func newMemEngineStore() *memEngineStore {
@@ -153,7 +156,11 @@ func (m *memEngineStore) InsertWorkflowRunStep(_ context.Context, a sqlc.InsertW
 	if kind == "" {
 		kind = kindPrompt
 	}
-	row := sqlc.WorkflowRunStep{ID: a.ID, RunID: a.RunID, Seq: a.Seq, StepID: a.StepID, StepName: a.StepName, SessionID: a.SessionID, Status: RunRunning, Branch: a.Branch, StepKind: kind, Scope: a.Scope}
+	started := memNow()
+	if m.now != nil {
+		started = pgtype.Timestamptz{Time: m.now(), Valid: true}
+	}
+	row := sqlc.WorkflowRunStep{ID: a.ID, RunID: a.RunID, Seq: a.Seq, StepID: a.StepID, StepName: a.StepName, SessionID: a.SessionID, Status: RunRunning, Branch: a.Branch, StepKind: kind, Scope: a.Scope, StartedAt: started}
 	m.steps[a.RunID] = append(m.steps[a.RunID], row)
 	return row, nil
 }
