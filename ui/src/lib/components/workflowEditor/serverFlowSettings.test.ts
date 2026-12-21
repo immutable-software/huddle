@@ -16,7 +16,7 @@ function step(id: string, position: number, extra: Partial<WorkflowStep> = {}): 
 }
 const link = (id: string, from: string, to: string | null) => ({ id, from_step_id: from, to_step_id: to, answer_id: null }) as WorkflowStepLink;
 
-const set = { skill: 'review', profile: '', memory_limit: '4Gi', memory_request: '', cpu_limit: '2' };
+const set = { skill: 'review', profile: '', provider: '', model: '', memory_limit: '4Gi', memory_request: '', cpu_limit: '2' };
 const ab = () => [step('a', 0, set), step('b', 1)];
 const chain = [link('l1', 'a', 'b')];
 

@@ -3,7 +3,9 @@
 	import NamePicker from '$lib/components/NamePicker.svelte';
 	import { DRIVER_DEFAULTS, overrideBounds } from '$lib/api/resourceLimits';
 	import { NO_SETTINGS, type StepSettings } from './flow';
-	import { NO_NAMES, settingsProblem, SKILL_AND_PROFILE, STEP_OPTIONS, trimSettings, type StepOptions } from './settings';
+	import { PROMPT_HELP, type PromptHelp } from './prompts';
+	import { isAgentTemplate, NO_NAMES, settingsProblem, SKILL_AND_PROFILE, STEP_OPTIONS, trimSettings, type StepOptions } from './settings';
+	import TemplateField from './TemplateField.svelte';
 
 	/**
 	 * IMM-3243: a prompt step's Settings, opened inline on its card from the card's menu: its skill and profile (picked
@@ -12,6 +14,10 @@
 	 * Enter), each as one undo step; a value the server would refuse is said here and not saved. Esc closes it, leaving
 	 * an unsaved value behind. A skill beside a
 	 * profile is a warning: it saves, but the run fails, as on the server.
+	 *
+	 * IMM-3527: the profile, provider and model may each come from a value of the run instead of a name: From a value
+	 * turns the field into a template (the step prompt's chips and its `{{` list and Insert value), such as
+	 * `{{implementer_model}}`, rendered when the step runs and then checked as a name would be. Name turns it back.
 	 */
 	let {
 		id,
@@ -29,6 +35,24 @@
 	} = $props();
 
 	const options = getContext<StepOptions | undefined>(STEP_OPTIONS);
+	// IMM-3527: the values the step can read (inputs, earlier steps' outputs, variables), as its prompt offers them.
+	const help = getContext<PromptHelp | undefined>(PROMPT_HELP);
+	const values = $derived(help?.values(id) ?? []);
+	type AgentField = 'profile' | 'provider' | 'model';
+	// A field switched to a template before anything is typed in it; one holding a template is one already.
+	let fromValue: Record<AgentField, boolean> = $state({ profile: false, provider: false, model: false });
+	const templated = (f: AgentField) => fromValue[f] || isAgentTemplate(draft[f]);
+	function useValue(f: AgentField, on: boolean) {
+		fromValue[f] = on;
+		if (!on && isAgentTemplate(draft[f])) {
+			draft[f] = '';
+			commit();
+		}
+	}
+	function setAgent(f: AgentField, v: string) {
+		draft[f] = v;
+		commit();
+	}
 	onMount(() => options?.load());
 	const skills = $derived(options?.skills() ?? NO_NAMES);
 	const profiles = $derived(options?.profiles() ?? NO_NAMES);
@@ -89,10 +113,43 @@
 		<label for="{pid}-skill">Skill</label>
 		<NamePicker id="{pid}-skill" label="Skill" bind:value={draft.skill} names={skills.names} status={skills.status} complete={skills.complete} resetKey={id} describedby={namesDescribed} />
 	</div>
+	{#snippet agentHead(f: AgentField, label: string)}
+		<div class="agent-head">
+			<label for="{pid}-{f}">{label}</label>
+			{#if templated(f)}
+				<button type="button" class="mode" data-testid="settings-{f}-name" onclick={() => useValue(f, false)}><span aria-hidden="true">Aa</span> Name</button>
+			{:else}
+				<button type="button" class="mode" data-testid="settings-{f}-value" aria-label="{label}: from a value of the run" onclick={() => useValue(f, true)}><span aria-hidden="true">{'{{'}</span> From a value</button>
+			{/if}
+		</div>
+	{/snippet}
 	<div class="field">
-		<label for="{pid}-profile">Profile</label>
-		<NamePicker id="{pid}-profile" label="Profile" bind:value={draft.profile} names={profiles.names} status={profiles.status} complete={profiles.complete} resetKey={id} describedby={namesDescribed} />
+		{@render agentHead('profile', 'Profile')}
+		{#if templated('profile')}
+			<TemplateField id="{pid}-profile" label="Profile" value={draft.profile} {values} placeholder="Not set: the project default" onchange={(v) => setAgent('profile', v)} />
+		{:else}
+			<NamePicker id="{pid}-profile" label="Profile" bind:value={draft.profile} names={profiles.names} status={profiles.status} complete={profiles.complete} resetKey={id} describedby={namesDescribed} />
+		{/if}
 	</div>
+	<div class="agent">
+		<div class="field">
+			{@render agentHead('provider', 'Provider')}
+			{#if templated('provider')}
+				<TemplateField id="{pid}-provider" label="Provider" value={draft.provider} {values} placeholder="Not set" onchange={(v) => setAgent('provider', v)} />
+			{:else}
+				<input id="{pid}-provider" type="text" bind:value={draft.provider} placeholder="The profile’s, else the default" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="{pid}-agent-note" />
+			{/if}
+		</div>
+		<div class="field">
+			{@render agentHead('model', 'Model')}
+			{#if templated('model')}
+				<TemplateField id="{pid}-model" label="Model" value={draft.model} {values} placeholder="Not set" onchange={(v) => setAgent('model', v)} />
+			{:else}
+				<input id="{pid}-model" type="text" bind:value={draft.model} placeholder="The profile’s, else the default" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="{pid}-agent-note" />
+			{/if}
+		</div>
+	</div>
+	<p class="note" id="{pid}-agent-note">Empty is the profile’s, else the project default. A provider needs a model. A value of the run is checked when the step runs: one the project does not allow fails the step.</p>
 	{#if both}<p class="warning" id="{pid}-both" role="alert" data-testid="settings-both">{SKILL_AND_PROFILE}</p>{/if}
 	<div class="limits">
 		<div class="field">
@@ -143,6 +200,34 @@
 		font-family: var(--font-mono);
 	}
 
+	.agent-head {
+		display: flex;
+		align-items: baseline;
+		justify-content: space-between;
+		gap: var(--space-xxs);
+	}
+
+	.mode {
+		padding: 0 0.375rem;
+		border: 1px solid var(--divider);
+		border-radius: var(--radius-xs);
+		background: var(--page);
+		color: var(--ink-dim);
+		font: inherit;
+		cursor: pointer;
+	}
+
+	.mode span {
+		font-family: var(--font-mono);
+	}
+
+	.mode:hover,
+	.mode:focus-visible {
+		background: var(--hover);
+		color: var(--ink);
+	}
+
+	.agent,
 	.limits {
 		display: grid;
 		grid-template-columns: repeat(auto-fit, minmax(6rem, 1fr));

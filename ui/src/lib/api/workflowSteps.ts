@@ -55,8 +55,12 @@ export interface StepFields {
 	prompt: string;
 	answers: AnswerInput[];
 	skill: string;
-	/** The profile the step runs on, by name; empty is the project default. */
+	/** The profile the step runs on, by name; empty is the project default. IMM-3527: or a template such as `{{reviewer_profile}}`. */
 	profile: string;
+	/** IMM-3527: the provider the step runs on, by name or id, or a template; it needs a model. Empty is the profile's, else the default. */
+	provider: string;
+	/** IMM-3527: the model the step runs on, or a template such as `{{implementer_model}}`. Empty is the profile's, else the default. */
+	model: string;
 	/** Optional pod limits (IMM-3094), Kubernetes quantities. On create omit to inherit; on patch omit keeps, null or empty clears. */
 	memory_limit: string | null;
 	memory_request: string | null;

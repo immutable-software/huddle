@@ -6,7 +6,7 @@ import { GATE_ANSWERS, newField, newOutcome, steps, switchKind, type Flow, type 
 const field = (label: string, extra = {}) => ({ ...newField(), label, ...extra });
 const pass = { ...newOutcome('Pass'), fields: [field('Score', { type: 'number' as const, variable: true, name: 'score' })], then: { loop: 'a' } as const };
 const fail = { ...newOutcome('Fail'), fields: [field('Reason')] };
-const prompt: StepNode = { id: 'b', title: 'Review', prompt: 'Check it', outcomes: [pass, fail], settings: { skill: 'review', profile: '', memory_limit: '', memory_request: '', cpu_limit: '' } };
+const prompt: StepNode = { id: 'b', title: 'Review', prompt: 'Check it', outcomes: [pass, fail], settings: { skill: 'review', profile: '', provider: '', model: '', memory_limit: '', memory_request: '', cpu_limit: '' } };
 const flowOf = (b: StepNode, extra: Partial<Flow['rows'][number]> = {}): Flow => ({
 	rows: [{ id: 'row-1', steps: [{ id: 'a', title: 'Plan', prompt: '', outcomes: [] }] }, { id: 'row-2', steps: [b], ...extra }, { id: 'row-3', steps: [{ id: 'c', title: 'Ship', prompt: '', outcomes: [] }] }]
 });
