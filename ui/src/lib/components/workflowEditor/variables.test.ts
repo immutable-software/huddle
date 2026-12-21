@@ -29,7 +29,13 @@ const input = (name: string): InputDraft => ({
 	name,
 	label: name,
 	required: true,
-	description: ''
+	description: '',
+	type: 'text',
+	options: [],
+	min: null,
+	max: null,
+	integer: false,
+	default: ''
 });
 
 /** Plan (summary promoted), then a for-each over Find's items whose body is Draft (note promoted) then Check, then Ship. */

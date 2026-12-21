@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { Flow } from './flow';
-import { addRename, fromServerInputs, labelFromName, mentions, nameProblem, newInput, pendingRenames, placeholders, renameInFlow, renameInText, toServerInputs, usedInputs, type InputDraft } from './inputs';
+import { addRename, defaultProblem, fromServerInputs, parseOptions, typeProblem, withType, labelFromName, mentions, nameProblem, newInput, pendingRenames, placeholders, renameInFlow, renameInText, toServerInputs, usedInputs, type InputDraft } from './inputs';
 import { storedRenames } from './serverFlow';
 
 const input = (name: string, extra: Partial<InputDraft> = {}): InputDraft => ({ ...newInput(), name, label: labelFromName(name), ...extra });
@@ -70,7 +70,7 @@ describe('workflow inputs in the new editor (IMM-3199)', () => {
 			{ name: 'customer_name', label: 'Customer name', required: true, description: '' }
 		]);
 		const back = fromServerInputs([{ name: 'issue', label: 'Issue', required: true, description: '' }]);
-		expect(back).toEqual([{ id: expect.any(String), name: 'issue', label: 'Issue', required: true, description: '' }]);
+		expect(back).toEqual([{ id: expect.any(String), name: 'issue', label: 'Issue', required: true, description: '', type: 'text', options: [], min: null, max: null, integer: false, default: '' }]);
 		expect(fromServerInputs(null)).toEqual([]);
 	});
 
@@ -142,5 +142,50 @@ describe('inputs in for-each bodies (IMM-3224)', () => {
 		const onlyBody = renameInFlow(f, 'branch', 'ref');
 		expect(onlyBody.rows[0]).toBe(f.rows[0]);
 		expect(onlyBody.rows[1].forEach!.body![0].steps[0].prompt).toBe('In {{ref}} of {{repo}}');
+	});
+});
+
+describe('typed inputs (IMM-3528)', () => {
+	it('sends text as before and the typed fields only for their type', () => {
+		expect(toServerInputs([input('a')])).toEqual([{ name: 'a', label: 'A', required: true, description: '' }]);
+		const choice = input('sev', { type: 'choice', options: ['blocker', 'nit'], default: 'nit' });
+		const number = input('n', { type: 'number', min: 1, max: 5, integer: true, default: '2' });
+		expect(toServerInputs([choice, number, input('d', { type: 'yes_no', default: 'true' })])).toEqual([
+			{ name: 'sev', label: 'Sev', required: true, description: '', type: 'choice', options: ['blocker', 'nit'], default: 'nit' },
+			{ name: 'n', label: 'N', required: true, description: '', type: 'number', min: 1, max: 5, integer: true, default: '2' },
+			{ name: 'd', label: 'D', required: true, description: '', type: 'yes_no', default: 'true' }
+		]);
+		// Fields of another type are not sent.
+		expect(toServerInputs([input('x', { options: ['stale'], min: 3 })])[0]).not.toHaveProperty('options');
+	});
+
+	it('reads the server’s typed inputs back to what it sent', () => {
+		const sent = toServerInputs([input('n', { type: 'number', min: 1, integer: true, default: '2' })]);
+		const back = fromServerInputs(sent.map((i) => ({ ...i, required: i.required ?? false, description: i.description ?? '', type: i.type ?? 'text' })));
+		expect(back[0]).toMatchObject({ type: 'number', min: 1, max: null, integer: true, default: '2' });
+		expect(toServerInputs(back)).toEqual(sent);
+		// A workflow saved before types has none.
+		expect(fromServerInputs([{ name: 'a', label: 'A', required: true, description: '' }])[0]).toMatchObject({ type: 'text', options: [], default: '' });
+	});
+
+	it('finds the problems the server refuses', () => {
+		const choice = (o: string[], d = '') => input('c', { type: 'choice', options: o, default: d });
+		expect(typeProblem(choice([]))).toContain('1 to 50');
+		expect(typeProblem(choice(['a', 'a']))).toContain('twice');
+		expect(typeProblem(choice(['a'], 'b'))).toContain('one of the options');
+		expect(typeProblem(choice(['a'], 'a'))).toBe('');
+		expect(typeProblem(input('n', { type: 'number', min: 3, max: 1 }))).toContain('above the maximum');
+		expect(defaultProblem(input('n', { type: 'number', integer: true }), '1.5')).toContain('whole');
+		expect(defaultProblem(input('n', { type: 'number' }), 'x')).toContain('number');
+		expect(defaultProblem(input('d', { type: 'yes_no' }), 'maybe')).toContain('Yes or No');
+		expect(defaultProblem(input('t'), 'anything')).toBe('');
+	});
+
+	it('parses options one per line or comma separated, and resets settings on a type change', () => {
+		expect(parseOptions('a\n b ,c,, \n')).toEqual(['a', 'b', 'c']);
+		const n = withType(input('x', { type: 'choice', options: ['a'], default: 'a' }), 'number');
+		expect(n).toMatchObject({ type: 'number', options: [], default: '' });
+		expect(withType(input('x', { type: 'number', default: '3' }), 'number').default).toBe('3');
+		expect(withType(input('x'), 'choice').options).toEqual(['Option 1']);
 	});
 });

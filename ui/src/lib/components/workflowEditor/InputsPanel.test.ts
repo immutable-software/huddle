@@ -4,7 +4,7 @@ import InputsPanel, { COLLAPSED_KEY } from './InputsPanel.svelte';
 import source from './InputsPanel.svelte?raw';
 import { MAX_INPUTS, type InputDraft } from './inputs';
 
-const input = (id: string, name: string, extra: Partial<InputDraft> = {}): InputDraft => ({ id, name, label: name ? name[0].toUpperCase() + name.slice(1).replace(/_/g, ' ') : '', required: true, description: '', ...extra });
+const input = (id: string, name: string, extra: Partial<InputDraft> = {}): InputDraft => ({ id, name, label: name ? name[0].toUpperCase() + name.slice(1).replace(/_/g, ' ') : '', required: true, description: '', type: 'text', options: [], min: null, max: null, integer: false, default: '', ...extra });
 
 /** Renders the panel with a parent that keeps what it changes, as the editor page does. */
 function live(inputs: InputDraft[], extra: { used?: Set<string>; readonly?: boolean; startCollapsed?: boolean; phone?: boolean; placeholders?: Set<string> } = {}) {
@@ -34,7 +34,7 @@ describe('the inputs panel of the new editor (IMM-3199)', () => {
 		await fireEvent.input(name, { target: { value: 'customer_name' } });
 		await fireEvent.keyDown(name, { key: 'Enter' });
 		const last = onchange.mock.lastCall!;
-		expect(last[0]).toEqual([{ id: expect.any(String), name: 'customer_name', label: 'Customer name', required: true, description: '' }]);
+		expect(last[0]).toEqual([{ id: expect.any(String), name: 'customer_name', label: 'Customer name', required: true, description: '', type: 'text', options: [], min: null, max: null, integer: false, default: '' }]);
 		// A new input is no rename: nothing to rewrite.
 		expect(last[1]).toBeUndefined();
 		expect(last[2]).toBeUndefined();
@@ -98,7 +98,7 @@ describe('the inputs panel of the new editor (IMM-3199)', () => {
 		const box = await screen.findByRole('textbox', { name: 'Input name' });
 		await fireEvent.input(box, { target: { value: typed } });
 		await fireEvent.keyDown(box, { key: 'Enter' });
-		expect(onchange.mock.lastCall![0][1]).toEqual({ id: expect.any(String), name, label, required: true, description: '' });
+		expect(onchange.mock.lastCall![0][1]).toEqual({ id: expect.any(String), name, label, required: true, description: '', type: 'text', options: [], min: null, max: null, integer: false, default: '' });
 		expect(screen.getByRole('button', { name: `Edit input name: ${name}` })).toBeTruthy();
 	});
 
@@ -387,5 +387,71 @@ describe('the inputs panel of the new editor (IMM-3199)', () => {
 		expect(hooked()).toEqual(['issue']);
 		// The look is one rule, not a font set separately per view.
 		expect(source.match(/font-family: var\(--font-mono\)/g)).toHaveLength(1);
+	});
+
+	// IMM-3528: typed inputs.
+	describe('type, options, bounds and default (IMM-3528)', () => {
+		it('sets the type: a choice starts with one option and the typed controls follow', async () => {
+			const onchange = live([input('a', 'severity')]);
+			await fireEvent.change(screen.getByRole('combobox', { name: 'Type of severity' }), { target: { value: 'choice' } });
+			expect(onchange.mock.lastCall![0][0]).toMatchObject({ type: 'choice', options: ['Option 1'], default: '' });
+			expect(screen.getByRole('textbox', { name: 'Options of severity, one per line' })).toBeTruthy();
+			expect(screen.getByRole('combobox', { name: 'Default of severity' })).toBeTruthy();
+		});
+
+		it('edits the options and picks a default among them; a default that stops being an option goes', async () => {
+			const onchange = live([input('a', 'severity', { type: 'choice', options: ['blocker', 'major'], default: 'major' })]);
+			const box = screen.getByRole('textbox', { name: 'Options of severity, one per line' });
+			await fireEvent.input(box, { target: { value: 'blocker\nmajor\nminor, nit' } });
+			await fireEvent.change(box);
+			expect(onchange.mock.lastCall![0][0]).toMatchObject({ options: ['blocker', 'major', 'minor', 'nit'], default: 'major' });
+			await fireEvent.change(screen.getByRole('combobox', { name: 'Default of severity' }), { target: { value: 'nit' } });
+			expect(onchange.mock.lastCall![0][0].default).toBe('nit');
+			await fireEvent.input(box, { target: { value: 'blocker\nmajor' } });
+			await fireEvent.change(box);
+			expect(onchange.mock.lastCall![0][0]).toMatchObject({ options: ['blocker', 'major'], default: '' });
+		});
+
+		it('refuses options the server would refuse, in place, and sends nothing', async () => {
+			const onchange = live([input('a', 'severity', { type: 'choice', options: ['a'] })]);
+			const box = screen.getByRole('textbox', { name: 'Options of severity, one per line' });
+			await fireEvent.input(box, { target: { value: 'a\na' } });
+			await fireEvent.change(box);
+			expect(onchange).not.toHaveBeenCalled();
+			expect((await screen.findByTestId('input-type-problem')).textContent).toBe('An option is listed twice');
+			await fireEvent.input(box, { target: { value: '' } });
+			await fireEvent.change(box);
+			expect(screen.getByTestId('input-type-problem').textContent).toContain('1 to 50 options');
+			expect(onchange).not.toHaveBeenCalled();
+		});
+
+		it('sets min, max, whole numbers and a default for a number, refusing a minimum above the maximum or a default outside', async () => {
+			const onchange = live([input('a', 'passes', { type: 'number' })]);
+			await fireEvent.change(screen.getByRole('spinbutton', { name: 'Minimum of passes' }), { target: { value: '1' } });
+			await fireEvent.change(screen.getByRole('spinbutton', { name: 'Maximum of passes' }), { target: { value: '5' } });
+			await fireEvent.click(screen.getByRole('checkbox', { name: 'Whole numbers only: passes' }));
+			await fireEvent.change(screen.getByRole('spinbutton', { name: 'Default of passes' }), { target: { value: '3' } });
+			expect(onchange.mock.lastCall![0][0]).toMatchObject({ type: 'number', min: 1, max: 5, integer: true, default: '3' });
+			const calls = onchange.mock.calls.length;
+			await fireEvent.change(screen.getByRole('spinbutton', { name: 'Default of passes' }), { target: { value: '9' } });
+			expect(screen.getByTestId('input-type-problem').textContent).toBe('The default is above the maximum 5');
+			await fireEvent.change(screen.getByRole('spinbutton', { name: 'Minimum of passes' }), { target: { value: '7' } });
+			expect(screen.getByTestId('input-type-problem').textContent).toBe('The minimum is above the maximum');
+			expect(onchange.mock.calls.length).toBe(calls);
+		});
+
+		it('sets a yes/no default, and a type change drops the settings of the old type', async () => {
+			const onchange = live([input('a', 'dry', { type: 'yes_no' })]);
+			await fireEvent.change(screen.getByRole('combobox', { name: 'Default of dry' }), { target: { value: 'false' } });
+			expect(onchange.mock.lastCall![0][0]).toMatchObject({ type: 'yes_no', default: 'false' });
+			await fireEvent.change(screen.getByRole('combobox', { name: 'Type of dry' }), { target: { value: 'text' } });
+			expect(onchange.mock.lastCall![0][0]).toMatchObject({ type: 'text', default: '' });
+		});
+
+		it('shows a typed input read-only as its type and default', () => {
+			live([input('a', 'severity', { type: 'choice', options: ['blocker', 'nit'], default: 'nit' })], { readonly: true });
+			expect(rows()[0].textContent).toContain('Choice: blocker, nit · default nit');
+			expect(screen.queryByTestId('input-typed')).toBeNull();
+		});
 	});
 });

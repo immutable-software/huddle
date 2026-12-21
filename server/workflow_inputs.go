@@ -52,7 +52,7 @@ type WorkflowDeclaredInput struct {
 	Label       string   `json:"label" doc:"What the person starting a run sees: 1 to 100 characters once trimmed."`
 	Required    bool     `json:"required" doc:"A run cannot start without a value for a required input."`
 	Description string   `json:"description" doc:"Help for the person filling it in, at most 500 characters; empty when none."`
-	Type        string   `json:"type" enum:"text,choice,number,yes_no" doc:"What the value is (IMM-3528): text (the default), choice (one of options), number (min, max, integer) or yes_no (the value is true or false). A run still hands every value to a template as text."`
+	Type        string   `json:"type,omitempty" required:"false" enum:"text,choice,number,yes_no" doc:"What the value is (IMM-3528): text (the default), choice (one of options), number (min, max, integer) or yes_no (the value is true or false). A run still hands every value to a template as text."`
 	Options     []string `json:"options,omitempty" doc:"The choices of a choice input, 1 to 50 distinct strings of at most 100 characters."`
 	Min         *float64 `json:"min,omitempty" doc:"A number input's smallest value."`
 	Max         *float64 `json:"max,omitempty" doc:"A number input's largest value."`

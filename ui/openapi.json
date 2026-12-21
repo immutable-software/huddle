@@ -13216,8 +13216,7 @@
           "name",
           "label",
           "required",
-          "description",
-          "type"
+          "description"
         ],
         "type": "object"
       },

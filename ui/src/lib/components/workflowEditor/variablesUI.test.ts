@@ -231,7 +231,13 @@ const input = (id: string, name: string): InputDraft => ({
 	name,
 	label: name,
 	required: true,
-	description: ''
+	description: '',
+	type: 'text',
+	options: [],
+	min: null,
+	max: null,
+	integer: false,
+	default: ''
 });
 const variables: VariableRow[] = [
 	{

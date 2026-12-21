@@ -110,3 +110,69 @@ describe('the run form’s Permission mode (IMM-3236)', () => {
 		expect((await screen.findByRole('alert')).textContent).toBe('You do not have permission to start workflow runs in this project.');
 	});
 });
+
+// IMM-3528: a control for each input type, prefilled with the default; errors inline.
+describe('the run form’s typed inputs (IMM-3528)', () => {
+	const typedFlow: ProjectWorkflow = {
+		id: 'w-2',
+		name: 'Epic flow',
+		description: '',
+		inputs: [
+			{ name: 'agent', label: 'Agent', required: true, description: '', type: 'choice', options: ['same', 'opus', 'sonnet'], default: 'sonnet' },
+			{ name: 'passes', label: 'Max passes', required: true, description: 'How many rounds', type: 'number', min: 1, max: 5, integer: true, default: '3' },
+			{ name: 'dry', label: 'Dry run', required: false, description: '', type: 'yes_no' },
+			{ name: 'note', label: 'Note', required: false, description: '' }
+		]
+	};
+	beforeEach(() => {
+		vi.clearAllMocks();
+		vi.mocked(workflowRunsRegistry).mockReturnValue(runs as unknown as WorkflowRunsRegistry);
+		runs.start.mockResolvedValue(started);
+	});
+	const showTyped = () => {
+		render(WorkflowRunForm, { props: { projectID: 'p-1', workflow: typedFlow, onstarted: vi.fn(), oncancel: vi.fn(), requireInputs: true } });
+	};
+	const startButton = () => screen.getByRole('button', { name: 'Start run' }) as HTMLButtonElement;
+
+	it('draws a select, a number field and a checkbox, prefilled with the defaults', () => {
+		showTyped();
+		const agent = screen.getByLabelText(/Agent/) as HTMLSelectElement;
+		expect(agent.tagName).toBe('SELECT');
+		expect(agent.value).toBe('sonnet');
+		expect([...agent.options].map((o) => o.value)).toEqual(['same', 'opus', 'sonnet']);
+		const passes = screen.getByLabelText(/Max passes/) as HTMLInputElement;
+		expect(passes.type).toBe('number');
+		expect(passes.value).toBe('3');
+		expect(passes.min).toBe('1');
+		expect(passes.max).toBe('5');
+		expect((screen.getByRole('checkbox', { name: 'Dry run' }) as HTMLInputElement).checked).toBe(false);
+		expect((screen.getByLabelText('Note') as HTMLInputElement).type).toBe('text');
+		expect(startButton().disabled).toBe(false);
+	});
+
+	it('sends the defaults and what was changed, as text', async () => {
+		showTyped();
+		await fireEvent.change(screen.getByLabelText(/Agent/), { target: { value: 'opus' } });
+		await fireEvent.click(screen.getByRole('checkbox', { name: 'Dry run' }));
+		await fireEvent.click(startButton());
+		await waitFor(() => expect(runs.start).toHaveBeenCalledWith('w-2', { agent: 'opus', passes: '3', dry: 'true' }));
+	});
+
+	it('shows a number outside its range inline and will not start', async () => {
+		showTyped();
+		await fireEvent.input(screen.getByLabelText(/Max passes/), { target: { value: '9' } });
+		expect((await screen.findByText('At most 5')).getAttribute('role')).toBe('alert');
+		expect(startButton().disabled).toBe(true);
+		await fireEvent.input(screen.getByLabelText(/Max passes/), { target: { value: '2.5' } });
+		expect(await screen.findByText('Enter a whole number')).toBeTruthy();
+		await fireEvent.input(screen.getByLabelText(/Max passes/), { target: { value: '4' } });
+		await waitFor(() => expect(startButton().disabled).toBe(false));
+	});
+
+	it('shows the server’s refusal of one input beside it', async () => {
+		runs.start.mockRejectedValue(new ApiError(422, 'POST', { detail: 'input "agent": "gpt" is not one of the options (same, opus, sonnet)' } as ConstructorParameters<typeof ApiError>[2]));
+		showTyped();
+		await fireEvent.click(startButton());
+		expect((await screen.findAllByRole('alert')).map((a) => a.textContent)).toContain('"gpt" is not one of the options (same, opus, sonnet)');
+	});
+});

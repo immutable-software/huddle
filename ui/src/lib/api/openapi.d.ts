@@ -11387,7 +11387,7 @@ export interface components {
              * @description What the value is (IMM-3528): text (the default), choice (one of options), number (min, max, integer) or yes_no (the value is true or false). A run still hands every value to a template as text.
              * @enum {string}
              */
-            type: "text" | "choice" | "number" | "yes_no";
+            type?: "text" | "choice" | "number" | "yes_no";
         };
         WorkflowDeclaredInputIn: {
             /** @description Omitted or empty is no default. Otherwise valid for the type; it fills the input when a run gives none, required or not. */
