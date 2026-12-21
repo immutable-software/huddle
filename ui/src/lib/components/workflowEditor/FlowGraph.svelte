@@ -185,7 +185,8 @@
 		sectionOps,
 		sectionFocus,
 		collapseKey,
-		calleeName
+		calleeName,
+		barStart
 	}: {
 		flow: Flow;
 		/** IMM-3201: `unnamed` as StepCard's. */
@@ -251,6 +252,8 @@
 		collapseKey?: string;
 		/** IMM-3548: run view only: a callee's name as the run recorded it, for a collapsed Workflow step's label. */
 		calleeName?: CalleeNameOf;
+		/** IMM-3549: what the page shows at the start of the Collapse all bar (the run view's legend of states). */
+		barStart?: Snippet;
 	} = $props();
 
 	/** IMM-3548: which cards are collapsed to their type and title; the cards read it from the context. */
@@ -1226,6 +1229,10 @@
 					{@render rowGrip(row)}{@render rowCollapse(row)}
 					<span>For each</span>
 					<span class="fe-list" title={source ? `${source.field.label}, from ${source.step.title || UNTITLED}` : 'The list this ran over is gone, or is no longer a list'}>{source?.field.label || 'missing list'}</span>
+					{#if run?.compact}
+						<!-- IMM-3549: the run view's compact header says its settings; the details are in the editor. -->
+						<span class="fe-at" data-testid="foreach-at">{fe.concurrency} at a time</span>
+					{:else}
 					<select aria-label="Items at a time" value={fe.concurrency} disabled={readonly} onchange={(e) => onrowchange(row.id, { forEach: { ...fe, concurrency: Number(e.currentTarget.value) } })}>
 						{#each Array.from({ length: MAX_CONCURRENCY }, (_, i) => i + 1) as n (n)}<option value={n}>{n} at a time</option>{/each}
 					</select>
@@ -1233,6 +1240,7 @@
 					<StopAnswerPicker forEach={callFormView({ ...row, forEach: fe }).forEach} {calls} {readonly} onchange={(stopAnswer) => onrowchange(row.id, { forEach: { ...fe, stopAnswer } })} />
 					<!-- IMM-3530: how long the whole fan-out may run; past it the open items are cancelled. -->
 					<TimeLimitField id="fe-{row.id}-time-limit" compact value={fe.timeLimit} name={fe.name.trim() || 'For each'} {readonly} onchange={(timeLimit) => onrowchange(row.id, { forEach: { ...fe, timeLimit } })} />
+					{/if}
 					{#if scope !== null}
 						<!-- IMM-3228: a nested for-each may yield its own output to the for-each around it. -->
 						{#if !readonly && onrowyield}
@@ -1255,6 +1263,7 @@
 				{@const yielded = yieldNames(view.forEach)}
 				<!-- IMM-3191: the engine's only fan-in for a for-each (ADR 0005 D7), so no picker. IMM-3228: a body's output is
 				     its yields, so what yields is said here (a call form's output is its items). -->
+				{#if !run?.compact}
 				<p class="join-label">
 					<span title="After an item fails no more start, and the for-each fails">Continue when all succeed</span>
 					{#if !callForm}
@@ -1266,6 +1275,7 @@
 						{/if}
 					{/if}
 				</p>
+				{/if}
 				<!-- IMM-3224: the body as a nested flow; the call form (IMM-3191) shows as its one Workflow card (ADR 0006 3.6). -->
 				<div class="body" data-body={row.id} data-depth={depth + 1} data-testid="foreach-body-flow" style:padding-left={lanePad(bodyLanes.get(row.id)?.left, bodyLanes.get(row.id)?.leftLabel)} style:padding-right={lanePad(bodyLanes.get(row.id)?.right, bodyLanes.get(row.id)?.rightLabel)}>
 					<ol class="flow nested" aria-label="Steps of {fe.name}, run for each item of {listName}">
@@ -1394,7 +1404,9 @@
 
 {#if stepIds.length > 0}
 	<!-- IMM-3548: every card at once. -->
-	<div class="collapse-bar" role="group" aria-label="Collapse steps">
+	<div class="collapse-bar" class:has-start={barStart !== undefined}>
+		{#if barStart}{@render barStart()}{/if}
+		<div class="collapse-buttons" role="group" aria-label="Collapse steps">
 		<button type="button" class="collapse-all" data-testid="collapse-all" disabled={allCollapsed} title="Collapse all steps to their type and title" onclick={() => collapse.set(stepIds, true)}>
 			<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M4 3.5l4 3.5 4-3.5M4 12.5L8 9l4 3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /></svg>
 			Collapse all
@@ -1403,6 +1415,7 @@
 			<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M4 7l4-3.5L12 7M4 9l4 3.5L12 9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /></svg>
 			Expand all
 		</button>
+		</div>
 	</div>
 {/if}
 <div class="graph" bind:this={wrap} data-branches-cramped={cramped ? '' : undefined} data-run-shown={run ? '' : undefined}>
@@ -1501,11 +1514,31 @@
 
 <style>
 	/* IMM-3238: the graph with its branches drawn over it. */
+	/* IMM-3549: it stays in view while a graph wider than its area scrolls sideways. */
 	.collapse-bar {
+		position: sticky;
+		left: 0;
+		z-index: 3;
 		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
 		justify-content: flex-end;
 		gap: var(--space-xs);
 		padding: 0 0 var(--space-xxs);
+	}
+
+	.collapse-bar.has-start {
+		justify-content: space-between;
+	}
+
+	.fe-at {
+		color: var(--ink-dim);
+		font-weight: normal;
+	}
+
+	.collapse-buttons {
+		display: flex;
+		gap: var(--space-xs);
 	}
 
 	.collapse-all {

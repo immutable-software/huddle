@@ -1419,10 +1419,6 @@
 	}
 
 	/* IMM-3213, IMM-3549: run mode's edges, the running sweep and the state pill are runCard.css, shared with the Workflow card. */
-	.kind-line .run-badge {
-		margin-left: auto;
-	}
-
 	.run-menu {
 		position: absolute;
 		top: 0;

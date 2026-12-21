@@ -47,11 +47,15 @@
 		strip?.querySelectorAll<HTMLButtonElement>('[role="option"]')[next]?.focus();
 	}
 
-	// The selected pill stays in view as the selection moves (jsdom has no scrollIntoView).
+	// The selected pill stays in view as the selection moves. IMM-3549: by scrolling the strip itself, never the page or
+	// the graph around it (scrollIntoView moved the run view down to the strip, and the graph sideways, on load).
 	$effect(() => {
 		const at = focusAt;
 		const pill = strip?.querySelectorAll<HTMLElement>('[role="option"]')[at];
-		pill?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+		if (!strip || !pill) return;
+		const left = pill.getBoundingClientRect().left - strip.getBoundingClientRect().left + strip.scrollLeft;
+		if (left < strip.scrollLeft) strip.scrollLeft = left;
+		else if (left + pill.offsetWidth > strip.scrollLeft + strip.clientWidth) strip.scrollLeft = left + pill.offsetWidth - strip.clientWidth;
 	});
 </script>
 

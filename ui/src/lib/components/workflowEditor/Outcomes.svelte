@@ -852,7 +852,8 @@
 		column-gap: 0.1875rem;
 	}
 
-	:global(.step:has(.outcomes > .cols.wide)) {
+	:global(.step:has(.outcomes > .cols.wide)),
+	:global(.step:has(.outcomes.compact)) {
 		max-width: none;
 	}
 

@@ -10,6 +10,9 @@
 	import WorkflowRunBreadcrumb from './WorkflowRunBreadcrumb.svelte';
 	import WorkflowRunItems from './WorkflowRunItems.svelte';
 	import RunModeChip from './RunModeChip.svelte';
+	import RunInputsPanel from './RunInputsPanel.svelte';
+	import RunPill from './workflowEditor/RunPill.svelte';
+	import { tick } from 'svelte';
 
 	/**
 	 * One run (IMM-3036): its status, the inputs it was given, and each step execution in the order it ran, with
@@ -17,6 +20,11 @@
 	 * is pending or running the view re-reads it every few seconds, stops once it is final and stops on destroy.
 	 * The run's graph (IMM-3174, on the new editor's graph by IMM-3248) is drawn from its snapshot with each step's
 	 * state and the path taken; the executions list stays below it. Cancel (confirmed) is for someone who may run workflows.
+	 *
+	 * IMM-3549: the header is one status line (the run's state as a glyph and word, "Answer gate (N)" while gates wait,
+	 * Cancel run) and "Started by ..."; the inputs are a collapsed "Inputs (N)" toggle at the top right whose panel floats
+	 * over the graph; the graph starts right under the header and spans the pane. "Answer gate" opens the gate cards in a
+	 * panel under the header. Outputs and the step list follow the graph.
 	 */
 	let {
 		projectID,
@@ -182,6 +190,23 @@
 		return (((run as WorkflowRunDetail | null)?.snapshot?.outputs ?? []).length > 0) && out?.truncated === true;
 	});
 	const shown = (v: unknown) => (v === null || v === undefined ? 'No value: its step did not run' : typeof v === 'string' ? v : JSON.stringify(v, null, 2));
+
+	/** IMM-3549: the gates waiting anywhere under the run: its own, its children's read so far, and those not read. */
+	const gateCount = $derived(gates.length + childGates.length + unread.length);
+	let gatesOpen = $state(false);
+	let gateButton: HTMLButtonElement | undefined = $state();
+	$effect(() => {
+		if (gateCount === 0) gatesOpen = false;
+	});
+	function closeGates() {
+		gatesOpen = false;
+		void tick().then(() => gateButton?.focus());
+	}
+	/** The run's own state as the graph's pill shows a step's. */
+	const runState = $derived.by(() => {
+		const st = (run as WorkflowRunDetail | null)?.status;
+		return st === 'running' ? 'running' : st === 'waiting' ? 'waiting' : st === 'finished' ? 'finished' : st === 'failed' ? 'failed' : st === 'cancelled' ? 'cancelled' : 'pending';
+	});
 </script>
 
 <section class="run" aria-labelledby="run-heading" data-slot="workflow-run">
@@ -194,33 +219,56 @@
 	{:else if !run}
 		<p role="status">Loading run…</p>
 	{:else}
-		<h2 id="run-heading" class:visually-hidden={!chrome}>{run.workflow_name}</h2>
-		<p>
-			Status: <strong class="status" data-status={run.status}>{run.status === 'waiting' ? 'waiting for approval' : run.status}</strong>
-			<!-- IMM-3236: a run in Auto-accept edits or Auto says so. -->
-			<RunModeChip mode={run.permission_mode} />
-			{#if canRun && live}<button type="button" class="button" onclick={() => ((cancelError = null), (confirming = true))}>Cancel run</button>{/if}
-		</p>
-		<p class="meta">Started by {run.started_by} on {when(run.created_at)}{run.finished_at ? `, ended ${when(run.finished_at)}` : ''}</p>
+		<header class="head">
+			<div class="row">
+				<h2 id="run-heading" class:visually-hidden={!chrome}>{run.workflow_name}</h2>
+				<span class="status" data-status={run.status} data-testid="run-status">
+					<RunPill state={runState} glyphOnly /><span class="status-word">{run.status === 'waiting' ? 'Waiting for approval' : run.status === 'pending' ? 'Pending' : run.status.charAt(0).toUpperCase() + run.status.slice(1)}</span>
+				</span>
+				<!-- IMM-3236: a run in Auto-accept edits or Auto says so. -->
+				<RunModeChip mode={run.permission_mode} />
+				{#if gateCount > 0}
+					<!-- IMM-3549: the gates waiting under this run open in a panel, so the graph starts right under the header. -->
+					<button bind:this={gateButton} type="button" class="button gate-button" data-testid="answer-gates" aria-expanded={gatesOpen} aria-controls="run-gates" onclick={() => (gatesOpen = !gatesOpen)}>
+						<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M2.5 14V3M13.5 14V3M2.5 5.5h11M2.5 10h11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" /></svg>
+						Answer gate <span class="n">({gateCount})</span>
+					</button>
+				{/if}
+				{#if canRun && live}
+					<button type="button" class="button quiet" onclick={() => ((cancelError = null), (confirming = true))}>
+						<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><rect x="3.5" y="3.5" width="9" height="9" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.6" /></svg>
+						Cancel run
+					</button>
+				{/if}
+				{#if Object.keys(run.inputs ?? {}).length > 0}
+					<span class="inputs-slot"><RunInputsPanel inputs={run.inputs} declared={run.snapshot?.inputs ?? []} /></span>
+				{/if}
+			</div>
+			<p class="meta">Started by {run.started_by} on {when(run.created_at)}{run.finished_at ? `, ended ${when(run.finished_at)}` : ''}</p>
+			{#if gatesOpen && gateCount > 0}
+				<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+				<div id="run-gates" class="gates" role="region" aria-label="Gates waiting for an answer" data-testid="run-gates" onkeydown={(e) => e.key === 'Escape' && closeGates()}>
+					<div class="gates-head">
+						<strong>Waiting for an answer</strong>
+						<button type="button" class="button" onclick={closeGates}>Close</button>
+					</div>
+					{#each gates as g (g.id)}
+						<WorkflowGateCard gate={g} step={(run.snapshot?.steps ?? []).find((x) => x.id === g.step_id)} canAnswer={canRun} busy={gateBusy} error={gateError} onanswer={(a, c, o) => answer(g.id, a, c, o)} />
+					{/each}
+					{#each childGates as cg (cg.gate.id)}
+						<WorkflowGateCard gate={cg.gate} step={(cg.run.snapshot?.steps ?? []).find((x) => x.id === cg.gate.step_id)} where={cg.run.workflow_name} canAnswer={canRun} busy={gateBusy} error={gateError} onanswer={(a, c, o) => answer(cg.gate.id, a, c, o, cg.run.id)} />
+					{/each}
+					{#each unread as u (u.id)}
+						<p class="error" role="status" data-testid="gate-unread">A gate is waiting in {u.name}. <a href={runLink(u.id)}>Open that run</a> to answer it.</p>
+					{/each}
+				</div>
+			{/if}
+		</header>
 		{#if error}<p class="error" role="alert">{error}</p>{/if}
-		{#each gates as g (g.id)}
-			<WorkflowGateCard gate={g} step={(run.snapshot?.steps ?? []).find((x) => x.id === g.step_id)} canAnswer={canRun} busy={gateBusy} error={gateError} onanswer={(a, c, o) => answer(g.id, a, c, o)} />
-		{/each}
-		{#each childGates as cg (cg.gate.id)}
-			<WorkflowGateCard gate={cg.gate} step={(cg.run.snapshot?.steps ?? []).find((x) => x.id === cg.gate.step_id)} where={cg.run.workflow_name} canAnswer={canRun} busy={gateBusy} error={gateError} onanswer={(a, c, o) => answer(cg.gate.id, a, c, o, cg.run.id)} />
-		{/each}
-		{#each unread as u (u.id)}
-			<p class="error" role="status" data-testid="gate-unread">A gate is waiting in {u.name}. <a href={runLink(u.id)}>Open that run</a> to answer it.</p>
-		{/each}
 		{#if run.error}<p class="error" role="alert">{run.error}</p>{/if}
-		{#if Object.keys(run.inputs ?? {}).length > 0}
-			<h3>Inputs</h3>
-			<dl>
-				{#each Object.entries(run.inputs) as [name, value] (name)}
-					<dt>{(run.snapshot?.inputs ?? []).find((i) => i.name === name)?.label ?? name}</dt>
-					<dd>{value}</dd>
-				{/each}
-			</dl>
+		{#if (run.snapshot?.steps ?? []).length > 0}
+			<h3 class="visually-hidden">Graph</h3>
+			<WorkflowRunGraph {run} {runHref} {sessionHrefOf} {projectID} read={(id) => reg.get(id)} {pollMs} answer={canRun ? (rid, eid, a, c, o) => answer(eid, a, c, o, rid) : undefined} {gateBusy} {gateError} />
 		{/if}
 		{#if tooLarge}
 			<h3>Outputs</h3>
@@ -233,10 +281,6 @@
 					<dd><pre class="value" class:none={o.value === null || o.value === undefined}>{shown(o.value)}</pre></dd>
 				{/each}
 			</dl>
-		{/if}
-		{#if (run.snapshot?.steps ?? []).length > 0}
-			<h3>Graph</h3>
-			<WorkflowRunGraph {run} {runHref} {sessionHrefOf} read={(id) => reg.get(id)} {pollMs} />
 		{/if}
 		<h3>Steps</h3>
 		{#if (run.steps ?? []).length === 0}
@@ -297,8 +341,85 @@
 		min-height: 44px;
 	}
 	.button {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.3125rem;
 		min-height: var(--control-h);
 		min-width: 44px;
+	}
+
+	.button .n {
+		color: var(--ink-dim);
+		font-variant-numeric: tabular-nums;
+	}
+
+	/* IMM-3549: the header: one status line and the meta line, the inputs toggle at its right end. */
+	.head {
+		position: relative;
+		display: grid;
+		gap: 0.1875rem;
+		min-width: 0;
+	}
+
+	.row {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.5rem;
+		min-width: 0;
+	}
+
+	.status {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.25rem;
+		font-weight: var(--font-semibold);
+	}
+
+	.status[data-status='waiting'] {
+		color: var(--tone-amber);
+	}
+
+	.status[data-status='running'] {
+		color: var(--tone-blue);
+	}
+
+	/* At the header's top right, whatever wraps beside it; its panel floats over the graph. */
+	.head > .row:first-child {
+		padding-right: 7rem;
+	}
+
+	.inputs-slot {
+		position: absolute;
+		top: 0;
+		right: 0;
+		z-index: 26;
+	}
+
+	/* The gates under the header, over the graph, as a panel that scrolls on its own. */
+	.gates {
+		position: absolute;
+		top: 100%;
+		left: 0;
+		z-index: 25;
+		display: grid;
+		gap: var(--space-s, 0.5rem);
+		width: min(40rem, 100%);
+		max-height: 70vh;
+		overflow: auto;
+		margin-top: 0.25rem;
+		padding: 0.625rem;
+		border: 1px solid var(--divider);
+		border-radius: var(--radius-s, var(--radius-xs));
+		background: var(--surface-raised);
+		box-shadow: 0 2px 12px var(--shadow);
+	}
+
+	.gates-head {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.5rem;
 	}
 	.meta {
 		color: var(--ink-dim);
@@ -318,6 +439,15 @@
 	}
 	.status[data-status='failed'] {
 		color: var(--tone-red);
+	}
+
+	.visually-hidden {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+		clip-path: inset(50%);
+		white-space: nowrap;
 	}
 	ol {
 		list-style: none;
