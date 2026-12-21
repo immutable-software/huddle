@@ -599,6 +599,15 @@ func (w *runWalk) sessionCap() int {
 	return maxRunSessions
 }
 
+// stepRunCap is how many times a step may run in one run (IMM-3526): its
+// snapshot's max_runs, or maxStepExecutions when the snapshot has none.
+func stepRunCap(step *RunSnapshotStep) int {
+	if step.MaxRuns > 0 {
+		return step.MaxRuns
+	}
+	return maxStepExecutions
+}
+
 // begin starts the step a ready branch is at.
 func (w *runWalk) begin(ctx context.Context, b *runBranch) error {
 	e, step := w.e, b.step
@@ -608,8 +617,8 @@ func (w *runWalk) begin(ctx context.Context, b *runBranch) error {
 			seen++
 		}
 	}
-	if seen >= maxStepExecutions {
-		w.failBranch(b, fmt.Sprintf("step %q would run a %s time: a step may run %d times in a run, so the run stops here (a loop that never ends)", step.Name, ordinal(seen+1), maxStepExecutions))
+	if limit := stepRunCap(step); seen >= limit {
+		w.failBranch(b, fmt.Sprintf("step %q would run a %s time: a step may run %d times in a run, so the run stops here (a loop that never ends)", step.Name, ordinal(seen+1), limit))
 		return nil
 	}
 	switch step.Kind {

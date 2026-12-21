@@ -15,6 +15,8 @@ export interface ForEachCalls {
 	workflows(): Promise<CalledWorkflow[]>;
 	/** A workflow's step names, in order. */
 	steps(workflowId: string): Promise<string[]>;
+	/** IMM-3525: the answers a workflow's top-level steps declare, which a call-form for-each may stop on. */
+	answers?(workflowId: string): Promise<string[]>;
 	/** A called workflow's editor, opened with this workflow as its parent. */
 	href(workflowId: string): string;
 	/** Saves this workflow, then opens a called workflow's editor. */

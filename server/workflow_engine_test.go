@@ -130,6 +130,8 @@ type flowSpec struct {
 	kinds map[string]string
 	// joinRules is a join's rule by name when it is not all_succeed (IMM-3193).
 	joinRules map[string]string
+	// maxRuns is a step's max_runs by name when not the default (IMM-3526).
+	maxRuns map[string]int
 }
 
 func (f *engineFix) snapshot(spec flowSpec) WorkflowRunSnapshot {
@@ -139,7 +141,7 @@ func (f *engineFix) snapshot(spec flowSpec) WorkflowRunSnapshot {
 	for i, n := range spec.names {
 		id, _ := newUUID()
 		ids[n] = uuidString(id)
-		st := RunSnapshotStep{ID: ids[n], Name: n, Prompt: spec.prompts[n], Position: i, Answers: []StepAnswer{}, Kind: spec.kinds[n], JoinRule: spec.joinRules[n]}
+		st := RunSnapshotStep{ID: ids[n], Name: n, Prompt: spec.prompts[n], Position: i, Answers: []StepAnswer{}, Kind: spec.kinds[n], JoinRule: spec.joinRules[n], MaxRuns: spec.maxRuns[n]}
 		for _, l := range spec.answers[n] {
 			aid, _ := newUUID()
 			st.Answers = append(st.Answers, StepAnswer{ID: uuidString(aid), Label: l})
@@ -391,6 +393,32 @@ func TestWorkflowEngineLoopCap(t *testing.T) {
 	defer f.fake.mu.Unlock()
 	if strings.Count(f.fake.launches[2].Prompt, "### A (answered: Again)") != 2 {
 		t.Fatalf("third round prompt: %s", f.fake.launches[2].Prompt)
+	}
+}
+
+// TestWorkflowEngineStepMaxRuns: a step's own max_runs is its cap (IMM-3526).
+// At 5 a self loop runs five times and the sixth fails the run with the same
+// message as the default cap; at 1 a step that would run twice fails at the
+// second.
+func TestWorkflowEngineStepMaxRuns(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		max  int
+		word string
+	}{{5, "6th"}, {1, "second"}} {
+		f := newEngineFix(t, always("Again"))
+		snap := f.snapshot(flowSpec{names: []string{"A"}, answers: map[string][]string{"A": {"Again"}}, links: []string{"A:Again>A"}, maxRuns: map[string]int{"A": c.max}})
+		id := f.insertRun(snap, nil, RunPending)
+		f.run(id)
+		r := f.get(id)
+		okRun(t, r, RunFailed)
+		want := fmt.Sprintf(`step "A" would run a %s time: a step may run %d times in a run, so the run stops here (a loop that never ends)`, c.word, c.max)
+		if !strings.Contains(r.Error, want) {
+			t.Fatalf("max %d: error %q, want %q", c.max, r.Error, want)
+		}
+		if got := len(f.trail(id)); got != c.max || f.fake.launchCount() != c.max {
+			t.Fatalf("max %d: %d executions, %d sessions", c.max, got, f.fake.launchCount())
+		}
 	}
 }
 

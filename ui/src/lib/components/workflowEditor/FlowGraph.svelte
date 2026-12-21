@@ -34,6 +34,7 @@
 	import ForEachBody, { type ForEachCalls } from './ForEachBody.svelte';
 	import CollapseToggle from './CollapseToggle.svelte';
 	import { CALLEE_NAME, COLLAPSE, CollapseState, type CalleeNameOf } from './collapse.svelte';
+	import StopAnswerPicker from './StopAnswerPicker.svelte';
 	import ItemStrip from './ItemStrip.svelte';
 	import YieldMark from './YieldMark.svelte';
 	import YieldToggle from './YieldToggle.svelte';
@@ -64,7 +65,8 @@
 		forEachWarning,
 		giveRepeatOutcomes,
 		MAX_CONCURRENCY,
-		MAX_REPEATS,
+		MAX_MAX_RUNS,
+		repeatRounds,
 		modeOf,
 		moveStep,
 		repeatLast,
@@ -158,6 +160,7 @@
 		onremoveforeach,
 		onrepeat,
 		ongiveoutcomes,
+		onrepeatrounds,
 		onthen,
 		onyield,
 		onrowyield,
@@ -195,6 +198,8 @@
 		onrepeat?: (stepId: string) => void;
 		/** Give a Repeat's last step the outcomes Done and Try again and pick Done, as one edit (IMM-3194, giveRepeatOutcomes). */
 		ongiveoutcomes: (rowId: string) => void;
+		/** IMM-3526: set a Repeat's round limit on every one of its steps (setRepeatRounds); unset shows it read-only. */
+		onrepeatrounds?: (rowId: string, rounds: number) => void;
 		/**
 		 * IMM-3237: a target picked for a step's named outcome, or (null) its own output. IMM-3250: with it each output
 		 * node says where it goes and (unless `readonly`) has a target menu; unset (a flow the editor can't build), its
@@ -273,6 +278,15 @@
 	const branchView = new BranchView();
 	setContext(BRANCHES, branchView);
 	let wrap: HTMLDivElement | undefined = $state();
+
+	/** IMM-3526: the steps a link loops back to (a `loop` target of a step's or an outcome's), which may run again. */
+	const loopTargets = $derived(
+		new Set(
+			flowSteps(flow).flatMap((s) =>
+				[s.then, ...s.outcomes.map((o) => o.then)].flatMap((t) => (t !== undefined && typeof t !== 'string' && 'loop' in t ? [t.loop] : []))
+			)
+		)
+	);
 
 	/** IMM-3238: the branches to draw, none without `onthen`. */
 	const branchList = $derived(onthen ? branchesOf(flow) : []);
@@ -1137,6 +1151,7 @@
 		{@const until = rp ? untilOf(row) : null}
 		{@const choices = rp ? untilChoices(row) : []}
 		{@const lastTitle = (rp && repeatLast(row)?.title) || UNTITLED}
+		{@const rounds = rp ? repeatRounds(row) : 0}
 		{@const loopRoute = rp && row.steps.length > 0 ? { first: row.steps[0].id, name: row.steps[0].title.trim() || UNTITLED, until: until?.id ?? null } : undefined}
 		{@const mode = modeOf(row)}
 		{@const source = fe ? forEachSource(shown, row) : null}
@@ -1180,7 +1195,7 @@
 						{#if rowRun.items && rowRun.items.total > 0}{rowRun.items.finished} of {rowRun.items.total} items done{#if rowRun.items.failed > 0}<span class="frame-sep" aria-hidden="true">·</span>{rowRun.items.failed} failed{/if}{:else}{rowRun.card.label}{/if}{#if rowRun.items?.yields !== undefined}<span class="frame-sep" aria-hidden="true">·</span><span data-testid="frame-run-yields">{rowRun.items.yields} {rowRun.items.yields === 1 ? 'yield' : 'yields'}</span>{/if}{#if rowRun.waiting}<span class="frame-sep" aria-hidden="true">·</span>{#if run?.runHref}<a class="frame-link" href={run.runHref(rowRun.waiting.runID)} data-testid="frame-run-waiting">Item {rowRun.waiting.index + 1} needs an answer</a>{:else}<span data-testid="frame-run-waiting">Item {rowRun.waiting.index + 1} needs an answer</span>{/if}{/if}
 					</span>
 				{:else if rowRun.kind === 'repeat' && rowRun.rounds > 0}
-					<span class="frame-run" data-run-state={rowRun.state ?? 'running'} data-testid="frame-run">Round {rowRun.rounds} of at most {MAX_REPEATS}</span>
+					<span class="frame-run" data-run-state={rowRun.state ?? 'running'} data-testid="frame-run">Round {rowRun.rounds} of at most {repeatRounds(row)}</span>
 				{/if}
 			{/if}
 			{#if fe}
@@ -1192,6 +1207,8 @@
 					<select aria-label="Items at a time" value={fe.concurrency} disabled={readonly} onchange={(e) => onrowchange(row.id, { forEach: { ...fe, concurrency: Number(e.currentTarget.value) } })}>
 						{#each Array.from({ length: MAX_CONCURRENCY }, (_, i) => i + 1) as n (n)}<option value={n}>{n} at a time</option>{/each}
 					</select>
+					<!-- IMM-3525: the answer that ends the for-each early, picked from what an item can end on. -->
+					<StopAnswerPicker forEach={callFormView({ ...row, forEach: fe }).forEach} {calls} {readonly} onchange={(stopAnswer) => onrowchange(row.id, { forEach: { ...fe, stopAnswer } })} />
 					{#if scope !== null}
 						<!-- IMM-3228: a nested for-each may yield its own output to the for-each around it. -->
 						{#if !readonly && onrowyield}
@@ -1281,7 +1298,14 @@
 							<button type="button" class="rp-give" aria-label="Give {lastTitle} the outputs Done and Try again" onclick={() => giveOutcomes(row)}>Add outputs</button>
 						{/if}
 					{/if}
-					<span class="rp-cap" title="A step runs at most {MAX_REPEATS} times in one run: a fourth time fails the run">· at most {MAX_REPEATS} times</span>
+					<!-- IMM-3526: the round limit, set on every step of the Repeat (the lowest of theirs bounds it). -->
+					{#if !readonly && onrepeatrounds}
+						<span class="rp-cap">· at most</span>
+						<input class="rp-rounds" type="number" min="1" max={MAX_MAX_RUNS} step="1" value={rounds} aria-label="Repeat at most, times (1 to {MAX_MAX_RUNS})" title="Each step here runs at most this many times in one run: one time more fails the run" onchange={(e) => { const n = Number(e.currentTarget.value); if (Number.isInteger(n) && n >= 1 && n <= MAX_MAX_RUNS) onrepeatrounds(row.id, n); else e.currentTarget.value = String(rounds); }} />
+						<span class="rp-cap">times</span>
+					{:else}
+						<span class="rp-cap" title="Each step here runs at most {rounds} times in one run: one time more fails the run">· at most {rounds} times</span>
+					{/if}
 					{#if !readonly}
 						<button type="button" class="fe-remove" aria-label={row.steps.length > 1 ? `Stop repeating these ${row.steps.length} steps` : `Stop repeating ${lastTitle}`} onclick={() => onrowchange(row.id, unrepeat(row))}>
 							<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" fill="none" /></svg>
@@ -1290,7 +1314,7 @@
 				</div>
 				<!-- The way back: from the last step to the first, along the bottom (IMM-3194). -->
 				<span class="return" aria-hidden="true"></span>
-				<p class="join-label rp-note">A fourth time fails the run</p>
+				<p class="join-label rp-note">Round {rounds + 1} fails the run</p>
 			{/if}
 			{#if group}
 				<div class="group-label" role="group" aria-label="How this group runs" data-search={searchMark(rowKey(row.id), false)} data-search-key={search ? rowKey(row.id) : undefined}>
@@ -1333,7 +1357,7 @@
 								<!-- IMM-3227: a Workflow step: picker, preview, input mapping and answers. -->
 								<WorkflowStepCard {step} {readonly} {calls} inBody={scope !== null} callForm={scope !== null && step.id === callKey(scope)} onyield={onyield && scope !== null ? (on) => onyield(step.id, on) : undefined} onkind={onkind && !readonly ? (k) => onkind(step.id, k) : undefined} onchange={(c, unnamed) => onchange(step.id, c, unnamed)} ondelete={() => ondelete(step.id)} ondragstart={(e) => gripDown(e, step.id)} thens={onthen ? thenChoices(flow, step.id) : undefined} ownThens={onthen ? (canRouteAny(flow, step.id) ? thenChoices(flow, step.id) : []) : undefined} repeatRoute={repeatLast(row)?.id === step.id ? loopRoute : undefined} onthen={onthen ? (o, t) => onthen(step.id, o, t) : undefined} />
 							{:else}
-							<StepCard {step} {readonly} onkind={onkind && !readonly && !run ? (k) => onkind(step.id, k) : undefined} run={run?.graph.cards[step.id]} now={run?.now} runMenu={run?.menu} streaming={run?.streaming !== undefined && run.streaming === step.id && run.graph.cards[step.id]?.runID === run.streamingRun} onchange={(c, unnamed) => onchange(step.id, c, unnamed)} ondelete={() => ondelete(step.id)} ondragstart={(e) => gripDown(e, step.id)} onforeach={canAddForEach(flow, step.id) ? (fieldId) => onforeach(step.id, fieldId) : undefined} onrepeat={onrepeat && canRepeat(flow, step.id) ? () => onrepeat(step.id) : undefined} sectionItems={scope === null ? sectionItemsOf(row.id) : undefined} onyield={onyield && scope !== null ? (on) => onyield(step.id, on) : undefined} repeats={rp !== undefined && repeatLast(row)?.id === step.id} thens={onthen ? thenChoices(flow, step.id) : undefined} ownThens={onthen ? (canRouteAny(flow, step.id) ? thenChoices(flow, step.id) : []) : undefined} repeatRoute={repeatLast(row)?.id === step.id ? loopRoute : undefined} onthen={onthen ? (o, t) => onthen(step.id, o, t) : undefined} />
+							<StepCard {step} {readonly} onkind={onkind && !readonly && !run ? (k) => onkind(step.id, k) : undefined} run={run?.graph.cards[step.id]} now={run?.now} runMenu={run?.menu} streaming={run?.streaming !== undefined && run.streaming === step.id && run.graph.cards[step.id]?.runID === run.streamingRun} onchange={(c, unnamed) => onchange(step.id, c, unnamed)} ondelete={() => ondelete(step.id)} ondragstart={(e) => gripDown(e, step.id)} onforeach={canAddForEach(flow, step.id) ? (fieldId) => onforeach(step.id, fieldId) : undefined} onrepeat={onrepeat && canRepeat(flow, step.id) ? () => onrepeat(step.id) : undefined} sectionItems={scope === null ? sectionItemsOf(row.id) : undefined} onyield={onyield && scope !== null ? (on) => onyield(step.id, on) : undefined} repeats={rp !== undefined && repeatLast(row)?.id === step.id} runsSetting={rp === undefined && (loopTargets.has(step.id) || step.maxRuns !== undefined)} thens={onthen ? thenChoices(flow, step.id) : undefined} ownThens={onthen ? (canRouteAny(flow, step.id) ? thenChoices(flow, step.id) : []) : undefined} repeatRoute={repeatLast(row)?.id === step.id ? loopRoute : undefined} onthen={onthen ? (o, t) => onthen(step.id, o, t) : undefined} />
 							{/if}
 						</div>
 					{/if}
@@ -1983,6 +2007,12 @@
 	.rp-cap {
 		font-weight: normal;
 		cursor: help;
+	}
+
+	.rp-rounds {
+		width: 3.25rem;
+		font: inherit;
+		font-weight: normal;
 	}
 
 	.rp-give {

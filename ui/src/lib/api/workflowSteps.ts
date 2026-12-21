@@ -50,8 +50,12 @@ export interface StepFields {
 	list_path: string;
 	/** for_each: how many items run at once, 1 to 4. */
 	concurrency: number;
+	/** for_each: the stop answer (IMM-3525); on patch null or '' clears it. */
+	stop_answer: string | null;
 	/** join: its fan-in rule (IMM-3193), all_succeed when omitted. Not null; another kind takes only all_succeed. */
 	join_rule: WorkflowStep['join_rule'];
+	/** Any kind: how many times the step may run in one run (IMM-3526), 1 to 20, 3 when omitted. Not null. */
+	max_runs: number;
 	prompt: string;
 	answers: AnswerInput[];
 	skill: string;

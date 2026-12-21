@@ -375,14 +375,14 @@ func TestForEachBodyOutputCap(t *testing.T) {
 		}
 		return out
 	}
-	if out, reason := forEachBodyOutput(e, ctx, items, entries(2, `{"a":1}`)); reason != "" || strings.Contains(string(out), "truncated") || !strings.Contains(string(out), `"output":{"a":1}`) {
+	if out, reason := forEachBodyOutput(e, ctx, items, entries(2, `{"a":1}`), nil); reason != "" || strings.Contains(string(out), "truncated") || !strings.Contains(string(out), `"output":{"a":1}`) {
 		t.Fatalf("small: %s %q", out, reason)
 	}
 	big := `{"text":"` + strings.Repeat("x", 40000) + `"}`
-	if out, reason := forEachBodyOutput(e, ctx, items, entries(2, big)); reason != "" || !strings.Contains(string(out), `"truncated":true`) || strings.Contains(string(out), "xxx") {
+	if out, reason := forEachBodyOutput(e, ctx, items, entries(2, big), nil); reason != "" || !strings.Contains(string(out), `"truncated":true`) || strings.Contains(string(out), "xxx") {
 		t.Fatalf("truncated: %.200s %q", out, reason)
 	}
-	if out, reason := forEachBodyOutput(e, ctx, items, entries(2000, `{}`)); out != nil || !strings.Contains(reason, "its 2000 yields take") {
+	if out, reason := forEachBodyOutput(e, ctx, items, entries(2000, `{}`), nil); out != nil || !strings.Contains(reason, "its 2000 yields take") {
 		t.Fatalf("over: %d bytes, %q", len(out), reason)
 	}
 }

@@ -43,7 +43,8 @@ type Body = Partial<StepFields> & { position?: number; group_id?: string | null;
  * steps.<slug>.<path>, at most 500 characters, empty a draft) and `concurrency` other than 1 (1 to 4). A patch may not
  * send null for input_map or concurrency; null call_workflow_id or list_path clears it. Step names are unique ignoring
  * case (409). A join's `join_rule` (IMM-3193) is all_succeed, all_finish or first, empty the default; null, another
- * value, or a rule other than all_succeed on another kind is a 422.
+ * value, or a rule other than all_succeed on another kind is a 422. IMM-3526: `max_runs` on any kind is 1 to 20, 3 the
+ * default; null or another value is a 422.
  *
  * IMM-3199: with `opts.workflow`, the workflow itself, read and patched (`workflow`): a PATCH's `inputs` is the whole new
  * list, checked as server/workflow_inputs.go does (at most 20; a name `[a-z][a-z0-9_]*` of at most 40, unique; a label
@@ -321,12 +322,24 @@ export function workflowStepsServer(
 			if (body.concurrency === null || body.concurrency < 1 || body.concurrency > 4) throw refuse('concurrency must be from 1 to 4');
 			next.concurrency = body.concurrency;
 		}
+		// IMM-3525: a for-each's stop answer, as cleanStopAnswer: trimmed, null or '' clears it, never Any.
+		if (body.stop_answer !== undefined) {
+			const a = (body.stop_answer ?? '').trim();
+			if (Array.from(a).length > 50 || a.includes('\u0000') || a.toLowerCase() === 'any') throw refuse('stop_answer ' + a);
+			next.stop_answer = a;
+		}
 		// IMM-3193: a join's fan-in rule, as cleanJoinRule: not null, one of the three, empty the default.
 		if (body.join_rule !== undefined) {
 			const rule: unknown = body.join_rule;
 			if (rule === null) throw refuse('join_rule may be left out but not null');
 			if (rule !== '' && !JOIN_RULES.includes(rule as string)) throw refuse('join_rule must be one of all_succeed, all_finish, first');
 			next.join_rule = (rule || 'all_succeed') as WorkflowStep['join_rule'];
+		}
+		// IMM-3526: the step's run cap, as checkMaxRuns: not null, a whole number from 1 to 20.
+		if (body.max_runs !== undefined) {
+			const runs: unknown = body.max_runs;
+			if (typeof runs !== 'number' || !Number.isInteger(runs) || runs < 1 || runs > 20) throw refuse('max_runs must be from 1 to 20');
+			next.max_runs = runs;
 		}
 		// IMM-3230: the server's checkMessage: a gate's message must be a well-formed template, on every create and patch.
 		if (next.kind === 'approval' && !templateOk(next.prompt ?? '')) throw refuse(`prompt (the gate's message): ${templateError(next.prompt ?? '')}`);
@@ -408,7 +421,9 @@ export function workflowStepsServer(
 				input_map: {},
 				list_path: '',
 				concurrency: 1,
+				stop_answer: '',
 				join_rule: 'all_succeed',
+				max_runs: 3,
 				parent_step_id: null,
 				yield: false
 			} as unknown as WorkflowStep;
@@ -1044,6 +1059,7 @@ function checkKindFields(s: WorkflowStep, refuse: (d: string) => ApiError): void
 	if (kind !== 'for_each') {
 		if (s.list_path) throw bad('list_path');
 		if ((s.concurrency ?? 1) > 1) throw bad('concurrency');
+		if (s.stop_answer) throw bad('stop_answer');
 	}
 	// IMM-3193: only a join has a rule other than all_succeed.
 	if (kind !== 'join' && (s.join_rule ?? 'all_succeed') !== 'all_succeed') throw bad('join_rule');

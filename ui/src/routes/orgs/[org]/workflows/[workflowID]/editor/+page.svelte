@@ -34,7 +34,8 @@
 	import { addRename, firstInputs, fromServerInputs, pendingRenames, resumeInputs, placeholders, renameInFlow, toServerInputs, usedInputs, type InputDraft } from '$lib/components/workflowEditor/inputs';
 	import { bodyValues, PROMPT_HELP, stepValues, withPromptInputs, type PromptHelp } from '$lib/components/workflowEditor/prompts';
 	import type { ForEachCalls } from '$lib/components/workflowEditor/ForEachBody.svelte';
-	import { addForEach, addRepeat, addStep, allRows, deleteStep, emptyFlow, forEachSource, giveRepeatOutcomes, isWorkflowStep, ITEM, moveRow, moveStep, removeForEach, scopeOfStep, setRowYield, setThen, setYield, switchKind, fixTargets, unyieldCall, steps as flowSteps, UNTITLED, updateRow, updateStep, type DropTarget, type Flow, type StepChange, type StepNode } from '$lib/components/workflowEditor/flow';
+	import { addForEach, addRepeat, addStep, allRows, deleteStep, emptyFlow, forEachSource, giveRepeatOutcomes, isWorkflowStep, ITEM, moveRow, moveStep, removeForEach, scopeOfStep, setRepeatRounds, setRowYield, setThen, setYield, switchKind, fixTargets, unyieldCall, steps as flowSteps, UNTITLED, updateRow, updateStep, type DropTarget, type Flow, type StepChange, type StepNode } from '$lib/components/workflowEditor/flow';
+	import { calleeAnswers } from '$lib/components/workflowEditor/stopAnswer';
 	import { keepMap } from '$lib/components/workflowEditor/inputMap';
 	import { fromServerOutputs, outputProblems, outputsKey, outputSources, renameOutputSources, toServerOutputs, type OutputDraft } from '$lib/components/workflowEditor/outputs';
 	import { renameVariableInFlow, settleVariables, variableProblem, variablesOf } from '$lib/components/workflowEditor/variables';
@@ -845,6 +846,8 @@
 		return {
 			workflows: async () => (await allWorkflows()).filter((w) => w.id !== workflow.id),
 			steps: async (id) => [...(await workflowStepsRegistry(orgId, id).list())].sort((a, b) => a.position - b.position).map((s) => s.name),
+			// IMM-3525: what a call-form for-each may stop on.
+			answers: async (id) => calleeAnswers([...(await workflowStepsRegistry(orgId, id).list())].sort((a, b) => a.position - b.position)),
 			href,
 			async open(id) {
 				finishNaming();
@@ -1328,6 +1331,7 @@
 					onremoveforeach={(id) => graphEdit(() => removeForEach(flow, id))}
 					onrepeat={(id) => graphEdit(() => addRepeat(flow, id))}
 					ongiveoutcomes={(id) => graphEdit(() => giveRepeatOutcomes(flow, id))}
+					onrepeatrounds={(id, n) => graphEdit(() => setRepeatRounds(flow, id, n))}
 					onthen={view.editable ? (stepId, outcomeId, then) => graphEdit(() => setThen(flow, stepId, outcomeId, then)) : undefined}
 					onyield={(id, on) => graphEdit(() => setYield(flow, id, on))}
 					onrowyield={(id, on) => graphEdit(() => setRowYield(flow, id, on))}

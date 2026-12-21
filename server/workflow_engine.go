@@ -35,10 +35,12 @@ import (
 // Start was lost and resumes a running one after a restart.
 
 const (
-	// maxStepExecutions is how many times one step may execute in one run. A
-	// step about to execute a fourth time fails the run: a review loop that
-	// never converges ends instead of spending without limit.
-	maxStepExecutions = 3
+	// maxStepExecutions is how many times one step may execute in one run
+	// when its snapshot sets no max_runs (IMM-3526): every run stored before
+	// the setting, and every step left at the default. A step about to
+	// execute once more than its cap fails the run: a review loop that never
+	// converges ends instead of spending without limit.
+	maxStepExecutions = defaultMaxRuns
 	// maxStepOutputBytes is the cap workflow_run_steps_output_check enforces,
 	// by pg_column_size of the jsonb value. The engine checks the same
 	// measure first so an over-cap output fails the step readably.
@@ -659,6 +661,16 @@ func ordinal(n int) string {
 		return "third"
 	case 4:
 		return "fourth"
+	}
+	// Up to max_runs+1, 21 (IMM-3526): 11th to 13th take th.
+	switch {
+	case n%100 >= 11 && n%100 <= 13:
+	case n%10 == 1:
+		return fmt.Sprintf("%dst", n)
+	case n%10 == 2:
+		return fmt.Sprintf("%dnd", n)
+	case n%10 == 3:
+		return fmt.Sprintf("%drd", n)
 	}
 	return fmt.Sprintf("%dth", n)
 }
