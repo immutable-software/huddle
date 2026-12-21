@@ -69,6 +69,15 @@
 	const graphRun = $derived<GraphRun | undefined>(
 		shown ? { graph: shown, now, menu: stepMenu, runHref, childErrors: kids.errors, answerOf: (id) => built.ids.answers.get(id), onitem: (key, index) => (picks = { ...picks, [key]: index }) } : undefined
 	);
+	/**
+	 * IMM-3548: a callee's name as this run recorded it, never a live lookup: the snapshot's `called` map (the top run's,
+	 * D6), then the step's own recorded name, then a child run's workflow name from the run read; unknown reads "(none)".
+	 */
+	const calleeName = (id: string): string | undefined =>
+		run.snapshot?.called?.[id]?.name ||
+		snapSteps.find((s) => s.call_workflow_id === id && s.call_workflow_name)?.call_workflow_name ||
+		(run.children ?? []).find((c) => c.workflow_id === id)?.workflow_name ||
+		undefined;
 	const noop = () => {};
 
 	/** The steps in snapshot order with their state, for the list that stands in when the graph can't be drawn. */
@@ -96,6 +105,7 @@
 			flow={built.flow}
 			readonly
 			collapseKey={run.workflow_id}
+			{calleeName}
 			run={graphRun}
 			phone={narrow.current}
 			onchange={noop}

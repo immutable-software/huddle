@@ -6,6 +6,10 @@
  */
 export const COLLAPSE = Symbol('workflow-collapse');
 
+/** IMM-3548: the run view's callee names, `(workflowId) => name`, from the run itself (never a live lookup); unset in the editor. */
+export const CALLEE_NAME = Symbol('workflow-callee-name');
+export type CalleeNameOf = (workflowId: string) => string | undefined;
+
 export const collapseStorageKey = (workflowId: string): string => `huddle.workflowCollapse.${workflowId}`;
 
 function read(workflowId: string): string[] {

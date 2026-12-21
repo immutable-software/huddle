@@ -33,7 +33,7 @@
 	import WorkflowStepCard from './WorkflowStepCard.svelte';
 	import ForEachBody, { type ForEachCalls } from './ForEachBody.svelte';
 	import CollapseToggle from './CollapseToggle.svelte';
-	import { COLLAPSE, CollapseState } from './collapse.svelte';
+	import { CALLEE_NAME, COLLAPSE, CollapseState, type CalleeNameOf } from './collapse.svelte';
 	import ItemStrip from './ItemStrip.svelte';
 	import YieldMark from './YieldMark.svelte';
 	import YieldToggle from './YieldToggle.svelte';
@@ -170,7 +170,8 @@
 		sections = [],
 		sectionOps,
 		sectionFocus,
-		collapseKey
+		collapseKey,
+		calleeName
 	}: {
 		flow: Flow;
 		/** IMM-3201: `unnamed` as StepCard's. */
@@ -232,11 +233,14 @@
 		 * (`huddle.workflowCollapse.<id>`), shared by the editor and the run view. Unset, it holds for this page only.
 		 */
 		collapseKey?: string;
+		/** IMM-3548: run view only: a callee's name as the run recorded it, for a collapsed Workflow step's label. */
+		calleeName?: CalleeNameOf;
 	} = $props();
 
 	/** IMM-3548: which cards are collapsed to their type and title; the cards read it from the context. */
 	const collapse = new CollapseState(untrack(() => collapseKey));
 	setContext(COLLAPSE, collapse);
+	setContext(CALLEE_NAME, { get: (id: string) => calleeName?.(id), on: () => calleeName !== undefined });
 	$effect.pre(() => collapse.use(collapseKey));
 	/** Every step at every depth. */
 	const stepIds = $derived(allRows(flow.rows).flatMap((r) => r.steps.map((x) => x.id)));

@@ -13,7 +13,7 @@
 	import StepKindMenu from './StepKindMenu.svelte';
 	import KindLabel from './KindLabel.svelte';
 	import CollapseToggle from './CollapseToggle.svelte';
-	import { COLLAPSE, type CollapseState } from './collapse.svelte';
+	import { CALLEE_NAME, COLLAPSE, type CollapseState } from './collapse.svelte';
 
 	/**
 	 * A Workflow step (the server's sub_workflow), IMM-3224's card made usable anywhere by IMM-3227: in the same frame as
@@ -73,6 +73,7 @@
 	/** IMM-3548: collapsed to its type and title, and "Run workflow: <name>" (the name as the call panel gets it, `calls.workflows()`). */
 	const collapse = getContext<CollapseState | undefined>(COLLAPSE);
 	const collapsed = $derived(collapse?.has(step.id) ?? false);
+	const callee = getContext<{ get: (id: string) => string | undefined; on: () => boolean } | undefined>(CALLEE_NAME);
 	let names = $state<Map<string, string> | null>(null);
 	$effect(() => {
 		const c = calls;
@@ -86,6 +87,8 @@
 	});
 	const runLabel = $derived.by(() => {
 		if (!step.callWorkflowId) return 'No workflow picked';
+		// The run view: the name the run recorded (snapshot, then child run), else "(none)"; never a live lookup.
+		if (callee?.on()) return `Run workflow: ${callee.get(step.callWorkflowId)?.trim() || '(none)'}`;
 		const name = names?.get(step.callWorkflowId);
 		return name ? `Run workflow: ${name}` : names ? 'Run workflow: a workflow not in the list' : calls ? 'Run workflow: …' : 'Run workflow';
 	});
