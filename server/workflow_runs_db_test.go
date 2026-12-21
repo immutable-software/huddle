@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -536,7 +537,7 @@ func TestWorkflowInputsAndStepProfileOverPostgres(t *testing.T) {
 	}
 	id := w.Body.Workflow.ID
 	got := w.Body.Workflow.Inputs
-	if len(got) != 2 || got[0] != (WorkflowDeclaredInput{Name: "issue", Label: "Issue", Required: true, Description: "the id"}) || got[1].Required {
+	if len(got) != 2 || !reflect.DeepEqual(got[0], WorkflowDeclaredInput{Name: "issue", Label: "Issue", Required: true, Description: "the id", Type: "text"}) || got[1].Required {
 		t.Fatalf("created inputs = %+v", got)
 	}
 	// A workflow created without inputs reads back an empty list, not null.

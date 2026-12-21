@@ -13207,13 +13207,31 @@
       "WorkflowDeclaredInput": {
         "additionalProperties": false,
         "properties": {
+          "default": {
+            "description": "The value used when a run gives none or a blank one, valid for the type (a choice's option, a number in range, true or false); empty when there is none. It fills a required input too.",
+            "type": "string"
+          },
           "description": {
             "description": "Help for the person filling it in, at most 500 characters; empty when none.",
             "type": "string"
           },
+          "integer": {
+            "description": "A number input takes whole numbers only.",
+            "type": "boolean"
+          },
           "label": {
             "description": "What the person starting a run sees: 1 to 100 characters once trimmed.",
             "type": "string"
+          },
+          "max": {
+            "description": "A number input's largest value.",
+            "format": "double",
+            "type": "number"
+          },
+          "min": {
+            "description": "A number input's smallest value.",
+            "format": "double",
+            "type": "number"
           },
           "name": {
             "description": "The placeholder name: a prompt writes {{name}}. A lowercase letter, then lowercase letters, digits and underscores, at most 40 characters. Unique in the workflow.",
@@ -13221,9 +13239,29 @@
             "pattern": "^[a-z][a-z0-9_]*$",
             "type": "string"
           },
+          "options": {
+            "description": "The choices of a choice input, 1 to 50 distinct strings of at most 100 characters.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "required": {
             "description": "A run cannot start without a value for a required input.",
             "type": "boolean"
+          },
+          "type": {
+            "description": "What the value is (IMM-3528): text (the default), choice (one of options), number (min, max, integer) or yes_no (the value is true or false). A run still hands every value to a template as text.",
+            "enum": [
+              "text",
+              "choice",
+              "number",
+              "yes_no"
+            ],
+            "type": "string"
           }
         },
         "required": [
@@ -13237,21 +13275,59 @@
       "WorkflowDeclaredInputIn": {
         "additionalProperties": false,
         "properties": {
+          "default": {
+            "description": "Omitted or empty is no default. Otherwise valid for the type; it fills the input when a run gives none, required or not.",
+            "type": "string"
+          },
           "description": {
             "description": "At most 500 characters. Omitted is empty.",
             "type": "string"
+          },
+          "integer": {
+            "description": "Number only: whole numbers.",
+            "type": "boolean"
           },
           "label": {
             "description": "What the person starting a run sees: 1 to 100 characters once trimmed.",
             "type": "string"
           },
+          "max": {
+            "description": "Number only: the largest value, not below min.",
+            "format": "double",
+            "type": "number"
+          },
+          "min": {
+            "description": "Number only: the smallest value.",
+            "format": "double",
+            "type": "number"
+          },
           "name": {
             "description": "The placeholder name: a lowercase letter, then lowercase letters, digits and underscores, at most 40 characters. Unique in the workflow.",
             "type": "string"
           },
+          "options": {
+            "description": "Choice only: 1 to 50 distinct strings of at most 100 characters. 422 on another type.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "required": {
             "description": "Omitted is false.",
             "type": "boolean"
+          },
+          "type": {
+            "description": "Omitted is text (IMM-3528).",
+            "enum": [
+              "text",
+              "choice",
+              "number",
+              "yes_no"
+            ],
+            "type": "string"
           }
         },
         "required": [

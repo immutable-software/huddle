@@ -71,7 +71,7 @@ describe('input mapping (IMM-3227)', () => {
 		const after = f.rows.at(-1)!.steps[0].id;
 		f = updateStep(f, after, { title: 'After' });
 		const fe = f.rows.find((r) => r.forEach)!;
-		const paths = bodyValues(f, fe.id, [{ id: 'i', name: 'topic', label: 'Topic', required: false, description: '' }]).map((v) => v.path);
+		const paths = bodyValues(f, fe.id, [{ id: 'i', name: 'topic', label: 'Topic', required: false, description: '', type: 'text', options: [], min: null, max: null, integer: false, default: '' }]).map((v) => v.path);
 		expect(paths).toContain('topic');
 		expect(paths).toContain('item');
 		expect(paths).toContain('item_index');

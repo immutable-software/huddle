@@ -394,6 +394,21 @@ Each input is `{name, label, required, description}`:
 - `label`: 1 to 100 characters once trimmed. `description`: at most 500, empty allowed. `required` defaults to false.
 - At most 20 inputs. A NUL character anywhere is 422, as elsewhere. The table repeats the shape and the cap as a CHECK; the handler decides the rest.
 
+**Typed inputs and defaults (IMM-3528, epic IMM-3524).** An input also takes an optional `type` and `default`, stored in the same jsonb (no migration; an input stored before types reads back as `text` with no default, and behaves as it did):
+
+| field | meaning |
+| --- | --- |
+| `type` | `text` (the default), `choice`, `number` or `yes_no`. |
+| `options` | a `choice` only (422 on another type, and 422 for none): 1 to 50 distinct strings of 1 to 100 characters once trimmed. |
+| `min`, `max`, `integer` | a `number` only (422 on another type): bounds, `min` not above `max`, and whole numbers only. |
+| `default` | empty or omitted is none. Otherwise it must be valid for the type (an option, a number in range, `true` or `false`; `yes`, `no`, `on`, `off`, `1` and `0` are taken and stored as `true` or `false`), else 422 on save. |
+
+A value always reaches a template as text: a choice as the option, a number as written (trimmed), a yes/no as `true` or `false`. Types are checked in `cleanWorkflowInputs` (save, YAML import and `POST`/`PATCH`) and, for a run, in `cleanRunInputs` (`server/workflow_runs.go`), which a started run, a sub-workflow's child run and a for-each's item runs all pass through, so a template that maps an out-of-range value into a typed input fails that child run. At start, in order: a missing or blank value takes the **default** (a required input with a default is satisfied by it); a required input still blank is 422; a typed value that is not an option, not a number, not whole, outside `min` and `max` or not yes/no is 422 naming the input (`input "agent": "gpt" is not one of the options ...`); a blank optional typed input with no default is left out of the run's inputs. A text default is plain text and is not further checked.
+
+In a YAML file an input has `type` (left out for text), `options`, `min`, `max`, `integer` and `default` beside `name`, `label`, `required` and `description`; export and import round-trip them and a bad one is a problem at `inputs[N]`.
+
+**The run form (`WorkflowRunForm.svelte`)** draws a control for each type, prefilled with the default: a select for a choice (an empty first option when it is optional), a number field with `min`, `max` and whole-number steps, a checkbox for a yes/no (unticked sends `false`) and a text field otherwise. A number out of range is shown inline under its field and holds Start back; the server's `input "name": ...` refusal is shown under that input too. The pure rules are in `ui/src/lib/workflowInputValues.ts`. **The editor's Inputs panel** has, under each input's description, a type select, a minimum, maximum and *Whole* for a number, an options box (one per line or comma separated) for a choice and a default control for each type; a change the server would refuse (no options, a repeat, a minimum above the maximum, a default that does not fit) is not sent, and its reason shows under the input (`inputs.ts`: `typeProblem`, `withType`). Changing the type drops the old type's settings, and removing an option drops a default that named it.
+
 **Writing placeholders (IMM-3180).** In both editors the prompt box (`PromptField.svelte`) opens a list of the declared inputs when `{{` is typed: type to filter, arrow keys, Enter or Tab (or a tap) to insert `{{name}}`, Escape to close just the list. A `}}` already after the caret is reused, never doubled. The list is built from the same model as the pickers ("Pickers for wiring values"), so it also offers earlier steps' fields. A `{{name}}` that names no declared input is listed as a warning under the field (the engine would leave it as written); it uses the same placeholder rule as the engine. The caret logic is pure code in `ui/src/lib/promptPlaceholders.ts`. No API change.
 
 **The new editor's inputs panel (IMM-3199).** The new workflow editor lists the inputs in a slim *Inputs* panel on the right of the graph (collapsible to a rail, remembered per browser in `localStorage` key `huddle.workflowEditor.inputsCollapsed`, best effort); on a phone an *Inputs* button in the title bar opens it as a sheet. Each input looks and works like a step's output field: the name is edited in place and refused in place when it breaks the name rule or another input has it, and a toolbar sets the label (defaulted from the name: `customer_name` is *Customer name*), *Required* (on for a new input) and the description, or removes it. *+ Input* adds one, up to 20. An input no step prompt mentions is dimmed as *unused* but never removed (a calling for-each may pass it). Renaming an input rewrites `{{old}}` (spaces inside the braces kept, whole tokens only) to `{{new}}` in this workflow's step prompts, not in calling workflows' input maps. Inputs save with the editor's auto-save, as the whole list on the workflow `PATCH`, before the step writes of the same save. Code: `ui/src/lib/components/workflowEditor/InputsPanel.svelte` and `inputs.ts`.
@@ -478,7 +493,7 @@ A run is one execution of an organization's workflow **in a project**. The route
 
 - a workflow with a `no_exit` warning (a loop with no way out), or with no steps (`no_steps`), or with a `missing_workflow`, `no_list_path`, `missing_input`, `undeclared_input`, `gate_without_answers`, `cross_scope_link`, `empty_body` or `body_and_call` warning, in any scope of the workflow or of any workflow it can call (the message then says `in workflow "X"`): the warnings come back as details of the error, with location `kind:step_id`. An `unreachable` step does not stop a run (see *Links*);
 - an input the workflow does not declare;
-- a required input that is missing or blank;
+- a required input that is missing or blank and has no default (a default fills it first, IMM-3528), or a typed value that does not fit its type (*Typed inputs and defaults* above);
 - a value over 10000 characters, or a NUL character;
 - a `permission_mode` other than `ask`, `accept_edits` or `auto`.
 
@@ -740,7 +755,7 @@ version: 1
 name: Issue flow
 description: ...
 inputs:                          # the declared inputs, same fields as the API
-  - {name: issue, label: Issue, required: true, description: ...}
+  - {name: issue, label: Issue, required: true, description: ...}  # also type (choice, number, yes_no), options, min, max, integer, default (IMM-3528)
 sections:                        # optional (IMM-3258); see Sections
   - {name: Gather data, color: blue, from: assess_size}
 steps:

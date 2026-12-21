@@ -15,7 +15,25 @@ export interface InputDraft {
 	label: string;
 	required: boolean;
 	description: string;
+	/** IMM-3528: text unless set; options only for a choice; min, max and integer only for a number. */
+	type: InputType;
+	options: string[];
+	min: number | null;
+	max: number | null;
+	integer: boolean;
+	/** '' is no default. */
+	default: string;
 }
+
+export type InputType = 'text' | 'choice' | 'number' | 'yes_no';
+export const INPUT_TYPES: { value: InputType; label: string }[] = [
+	{ value: 'text', label: 'Text' },
+	{ value: 'choice', label: 'Choice' },
+	{ value: 'number', label: 'Number' },
+	{ value: 'yes_no', label: 'Yes/no' }
+];
+export const MAX_INPUT_OPTIONS = 50;
+export const MAX_INPUT_OPTION = 100;
 
 export const MAX_INPUTS = 20;
 export const MAX_INPUT_NAME = 40;
@@ -33,8 +51,11 @@ export const newInput = (): InputDraft => ({
 	name: '',
 	label: '',
 	required: true,
-	description: ''
+	description: '',
+	...typeless
 });
+
+const typeless = { type: 'text' as InputType, options: [] as string[], min: null, max: null, integer: false, default: '' };
 
 /** The server's inputs as drafts, each with an editor id. */
 export const fromServerInputs = (list: WorkflowDeclaredInput[] | null | undefined): InputDraft[] =>
@@ -43,7 +64,13 @@ export const fromServerInputs = (list: WorkflowDeclaredInput[] | null | undefine
 		name: i.name,
 		label: i.label,
 		required: i.required,
-		description: i.description ?? ''
+		description: i.description ?? '',
+		type: i.type ?? 'text',
+		options: [...(i.options ?? [])],
+		min: i.min ?? null,
+		max: i.max ?? null,
+		integer: i.integer ?? false,
+		default: i.default ?? ''
 	}));
 
 /** The label a name gives when none is set: `customer_name` is "Customer name". */
@@ -74,8 +101,65 @@ export const toServerInputs = (inputs: InputDraft[]): WorkflowDeclaredInputIn[] 
 			name: i.name,
 			label: i.label.trim() || labelFromName(i.name),
 			required: i.required,
-			description: i.description
+			description: i.description,
+			// Text is left out, as a workflow saved before types has it; the typed fields only for their type.
+			...(i.type !== 'text' ? { type: i.type } : {}),
+			...(i.type === 'choice' ? { options: [...i.options] } : {}),
+			...(i.type === 'number' && i.min !== null ? { min: i.min } : {}),
+			...(i.type === 'number' && i.max !== null ? { max: i.max } : {}),
+			...(i.type === 'number' && i.integer ? { integer: true } : {}),
+			...(i.default !== '' ? { default: i.default } : {})
 		}));
+
+/** The text a yes/no default holds: 'true' or 'false', or '' for none. */
+const YES_NO = ['true', 'false'];
+
+/** Why a value is not a valid default (or value) for the input's type, or ''. Mirrors server/workflow_inputs.go. */
+export function defaultProblem(i: InputDraft, value: string): string {
+	const v = value.trim();
+	if (v === '') return '';
+	switch (i.type) {
+		case 'choice':
+			return i.options.includes(v) ? '' : 'The default must be one of the options';
+		case 'yes_no':
+			return YES_NO.includes(v) ? '' : 'The default is Yes or No';
+		case 'number': {
+			const n = Number(v);
+			if (!Number.isFinite(n)) return 'The default must be a number';
+			if (i.integer && !Number.isInteger(n)) return 'The default must be a whole number';
+			if (i.min !== null && n < i.min) return `The default is below the minimum ${i.min}`;
+			if (i.max !== null && n > i.max) return `The default is above the maximum ${i.max}`;
+			return '';
+		}
+	}
+	return '';
+}
+
+/** Why an input's type settings cannot be saved, or '' when they can: the server's 422s for options, bounds and the default. */
+export function typeProblem(i: InputDraft): string {
+	if (i.type === 'choice') {
+		if (i.options.length < 1 || i.options.length > MAX_INPUT_OPTIONS) return `A choice takes 1 to ${MAX_INPUT_OPTIONS} options`;
+		if (i.options.some((o) => o.trim() === '' || [...o].length > MAX_INPUT_OPTION)) return `Each option is 1 to ${MAX_INPUT_OPTION} characters`;
+		if (new Set(i.options).size !== i.options.length) return 'An option is listed twice';
+	}
+	if (i.type === 'number' && i.min !== null && i.max !== null && i.min > i.max) return 'The minimum is above the maximum';
+	return defaultProblem(i, i.default);
+}
+
+/** Options typed one per line or comma separated: trimmed, blanks dropped, repeats kept so the problem shows. */
+export const parseOptions = (text: string): string[] =>
+	text
+		.split(/[\n,]/)
+		.map((o) => o.trim())
+		.filter((o) => o !== '');
+
+/** The draft after its type changes: the fields of the old type go, a choice starts with one option, a default that no longer fits goes. */
+export function withType(i: InputDraft, type: InputType): InputDraft {
+	if (type === i.type) return i;
+	const next: InputDraft = { ...i, ...typeless, type, options: type === 'choice' ? ['Option 1'] : [] };
+	if (type === 'yes_no' || type === 'number') next.default = defaultProblem(next, i.default) === '' ? i.default : '';
+	return next;
+}
 
 /** IMM-3199: the spaces the engine allows inside the braces: Go's `\s` (server/workflow_engine.go), not JavaScript's, which also takes NBSP and other Unicode spaces. */
 const SPACE = '[\\t\\n\\f\\r ]*';
