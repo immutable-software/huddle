@@ -604,7 +604,7 @@ func snapshotWarningsIn(s WorkflowRunSnapshot, called map[string]WorkflowRunSnap
 	pos := map[string]int{}
 	eachSnapshotStep(s.Steps, "", func(st *RunSnapshotStep, parent string) {
 		pos[st.ID] = st.Position
-		gs := graphStep{ID: st.ID, Name: st.Name, Kind: st.Kind, CallWorkflow: st.CallWorkflowID, InputMap: st.InputMap, ListPath: st.ListPath, OutputFields: graphFields(st.Kind, st.OutputFields), Prompt: st.Prompt, ShowOutputs: st.ShowOutputs, Parent: parent}
+		gs := graphStep{ID: st.ID, Name: st.Name, Kind: st.Kind, CallWorkflow: st.CallWorkflowID, InputMap: st.InputMap, ListPath: st.ListPath, StopAnswer: st.StopAnswer, OutputFields: graphFields(st.Kind, st.OutputFields), Prompt: st.Prompt, ShowOutputs: st.ShowOutputs, Parent: parent}
 		if c, ok := called[st.CallWorkflowID]; ok && st.CallWorkflowID != "" {
 			gs.Callee = &graphCallee{Name: c.Name, Inputs: c.Inputs, Outputs: c.Outputs}
 		}

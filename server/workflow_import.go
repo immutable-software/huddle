@@ -371,6 +371,7 @@ func planImport(doc *WorkflowDoc, org pgtype.UUID, actor string, existing map[st
 		in.OutputFields = outputFieldsOfDoc(s.OutputFields)
 		in.ShowOutputs = s.Show
 		in.JoinRule = s.JoinRule
+		in.StopAnswer = s.StopAnswer
 		if s.Concurrency != nil {
 			in.Concurrency = *s.Concurrency
 		}

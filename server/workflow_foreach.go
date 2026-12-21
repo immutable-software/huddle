@@ -46,6 +46,16 @@ import (
 // marked yield are read back, by item index and then seq, failed and cancelled
 // items included, and the step stores {yields, count, finished, failed,
 // skipped}. They are read from the rows, so a restart rebuilds them the same.
+//
+// A stop answer (IMM-3525) ends the fan-out early without failing it: when an
+// item's run finishes on the step's stop_answer (ignoring case) no further item
+// starts, the running ones finish, the rest are recorded skipped, and the step
+// finishes with stopped and stopped_at in its output. An item's final answer is
+// its run's stored answer: the answer of its last finished execution by seq,
+// which for a body is the last body step that finished in that item (Any when
+// it chose none), and for a call the callee run's final answer. A stop never
+// hides a failure: if any item that ran failed or was cancelled, before or
+// after the stop, the step fails as D7 says, with the stop still in its output.
 
 // maxForEachItems is how many items one for-each may run over (D14).
 const maxForEachItems = 50
@@ -365,9 +375,9 @@ func (w *runWalk) beginForEach(ctx context.Context, b *runBranch) error {
 		var out json.RawMessage
 		if plan.body {
 			// No yields, so it is never over the cap.
-			out, _ = forEachBodyOutput(e, ctx, nil, nil)
+			out, _ = forEachBodyOutput(e, ctx, nil, nil, nil)
 		} else {
-			out = forEachOutput(e, ctx, nil)
+			out = forEachOutput(e, ctx, nil, nil)
 		}
 		x, err := e.insertSettledKind(ctx, w, b.path, step, kindForEach, RunFinished, anyAnswer, out, "")
 		if err != nil {
@@ -438,6 +448,19 @@ func (w *runWalk) startForEach(b *runBranch, exec sqlc.WorkflowRunStep, plan for
 	}()
 }
 
+// runAnswer is a finished run's final answer: the answer of its stored output,
+// Any when it has none (IMM-3525). It is what an item's result carries.
+func runAnswer(r sqlc.WorkflowRun) string {
+	var final struct {
+		Answer string `json:"answer"`
+	}
+	_ = json.Unmarshal(r.Output, &final)
+	if final.Answer == "" {
+		return anyAnswer
+	}
+	return final.Answer
+}
+
 // forEachItem is one item's result in the step's output (6.4).
 type forEachItem struct {
 	Index  int             `json:"index"`
@@ -457,11 +480,27 @@ const (
 	itemSkipped   = "skipped"
 )
 
+// forEachStop is where a for-each stopped on its stop answer (IMM-3525): the
+// lowest index of an item whose run ended on it, and that item's answer as the
+// item gave it. nil when the for-each did not stop.
+type forEachStop struct {
+	At     int
+	Answer string
+}
+
+// add puts the stop into a for-each's output object.
+func (s *forEachStop) add(out map[string]any) {
+	if s != nil {
+		out["stopped"], out["stopped_at"], out["stopped_on"] = true, s.At, s.Answer
+	}
+}
+
 // forEachOutput is the step's stored output, {answer, output: {items, count,
-// finished, failed, skipped}}. Over the output cap the per-item outputs are
-// dropped and truncated is set, rather than failing a run whose work all
-// succeeded.
-func forEachOutput(e *WorkflowEngine, ctx context.Context, items []forEachItem) json.RawMessage {
+// finished, failed, skipped}}, with stopped, stopped_at and stopped_on when it
+// stopped on its stop answer (IMM-3525). Over the output cap the per-item
+// outputs are dropped and truncated is set, rather than failing a run whose
+// work all succeeded.
+func forEachOutput(e *WorkflowEngine, ctx context.Context, items []forEachItem, stop *forEachStop) json.RawMessage {
 	build := func(withOutput bool) json.RawMessage {
 		list := make([]forEachItem, len(items))
 		copy(list, items)
@@ -476,6 +515,7 @@ func forEachOutput(e *WorkflowEngine, ctx context.Context, items []forEachItem) 
 			"items": list, "count": len(list), "finished": counts[itemFinished],
 			"failed": counts[itemFailed] + counts[itemCancelled], "skipped": counts[itemSkipped],
 		}
+		stop.add(out)
 		if !withOutput {
 			out["truncated"] = true
 		}
@@ -557,7 +597,9 @@ func (e *WorkflowEngine) itemYields(ctx context.Context, index int, run pgtype.U
 // and no output, and the step fails with it, rather than the write failing on
 // the output CHECK. The entries are not capped: a later step that reads the
 // yields would get some of them with nothing to say which are gone.
-func forEachBodyOutput(e *WorkflowEngine, ctx context.Context, items []forEachItem, yields []forEachYield) (json.RawMessage, string) {
+//
+// A stop (IMM-3525) adds stopped, stopped_at and stopped_on, as on the call form.
+func forEachBodyOutput(e *WorkflowEngine, ctx context.Context, items []forEachItem, yields []forEachYield, stop *forEachStop) (json.RawMessage, string) {
 	counts := map[string]int{}
 	for i := range items {
 		counts[items[i].Status]++
@@ -574,6 +616,7 @@ func forEachBodyOutput(e *WorkflowEngine, ctx context.Context, items []forEachIt
 			"yields": list, "count": len(items), "finished": counts[itemFinished],
 			"failed": counts[itemFailed] + counts[itemCancelled], "skipped": counts[itemSkipped],
 		}
+		stop.add(out)
 		if !withOutput {
 			out["truncated"] = true
 		}
@@ -600,7 +643,11 @@ func (e *WorkflowEngine) runForEach(ctx context.Context, run sqlc.WorkflowRun, s
 	}
 	children := make([]*sqlc.WorkflowRun, n)
 	open := map[int]bool{}
+	// stopped is a failure (D7); stop is the stop answer (IMM-3525). Either
+	// starts no further item.
 	stopped := false
+	var stop *forEachStop
+	stopAnswer := strings.TrimSpace(step.StopAnswer)
 	next := 0
 	// A restart finds the children it made; the launch order is list order, so
 	// the ones missing are a suffix.
@@ -637,9 +684,13 @@ func (e *WorkflowEngine) runForEach(ctx context.Context, run sqlc.WorkflowRun, s
 			delete(open, i)
 			if r.Status != RunFinished {
 				stopped = true
+			} else if a := runAnswer(r); stopAnswer != "" && strings.EqualFold(a, stopAnswer) && (stop == nil || i < stop.At) {
+				// The lowest such index, so a restart, which reads every
+				// child again, finds the same one.
+				stop = &forEachStop{At: i, Answer: a}
 			}
 		}
-		for !stopped && next < n && len(open) < plan.concurrency {
+		for !stopped && stop == nil && next < n && len(open) < plan.concurrency {
 			c, err := e.childRunAt(ctx, run, exec, plan.specs[next], int32(next))
 			if err != nil {
 				if ctx.Err() != nil {
@@ -660,7 +711,7 @@ func (e *WorkflowEngine) runForEach(ctx context.Context, run sqlc.WorkflowRun, s
 			}
 			next++
 		}
-		if len(open) == 0 && (stopped || next >= n) {
+		if len(open) == 0 && (stopped || stop != nil || next >= n) {
 			break
 		}
 		timer := time.NewTimer(poll)
@@ -733,16 +784,19 @@ func (e *WorkflowEngine) runForEach(ctx context.Context, run sqlc.WorkflowRun, s
 			yields = append(yields, ys...)
 		}
 		var tooBig string
-		if output, tooBig = forEachBodyOutput(e, ctx, items, yields); tooBig != "" {
+		if output, tooBig = forEachBodyOutput(e, ctx, items, yields, stop); tooBig != "" {
 			problems = append(problems, tooBig)
 		}
 	} else {
-		output = forEachOutput(e, ctx, items)
+		output = forEachOutput(e, ctx, items, stop)
 	}
 	if len(problems) > 0 {
 		reason := strings.Join(problems, "; ")
 		if skipped > 0 {
 			reason += fmt.Sprintf("; %d later item(s) were skipped", skipped)
+		}
+		if stop != nil {
+			reason += fmt.Sprintf(" (item %d had ended on the stop answer %q)", stop.At, stop.Answer)
 		}
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -760,6 +814,10 @@ func (e *WorkflowEngine) runForEach(ctx context.Context, run sqlc.WorkflowRun, s
 		return errRunClosed
 	}
 	exec.Answer, exec.Output = anyAnswer, output
-	e.log.Info("workflow for-each finished", zap.String("run", uuidString(run.ID)), zap.Int("items", n), zap.Bool("body", plan.body))
+	fields := []zap.Field{zap.String("run", uuidString(run.ID)), zap.Int("items", n), zap.Bool("body", plan.body)}
+	if stop != nil {
+		fields = append(fields, zap.Int("stopped_at", stop.At), zap.Int("skipped", skipped))
+	}
+	e.log.Info("workflow for-each finished", fields...)
 	return nil
 }
