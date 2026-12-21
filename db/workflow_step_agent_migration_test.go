@@ -33,7 +33,7 @@ func TestWorkflowStepAgentMigration(t *testing.T) {
 			values = ", 'p', 'm'"
 		}
 		_, err := pool.Exec(ctx, `INSERT INTO workflow_steps (id, workflow_id, kind, name, profile_name, position, created_by, updated_by`+extra+`)
-			VALUES ($1, $2, $3, $1::text, $4, $5, 'u1', 'u1'`+values+`)`, id, wf, kind, profile, pos)
+			VALUES ($1, $2, $3, $6, $4, $5, 'u1', 'u1'`+values+`)`, id, wf, kind, profile, pos, "step "+id)
 		return err
 	}
 	if err := insert("53000000-0000-4000-8000-0000000000a0", "prompt", "{{reviewer_profile}}", ""); err == nil {
