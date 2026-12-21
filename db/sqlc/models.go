@@ -1060,6 +1060,7 @@ type WorkflowStep struct {
 	ParentStepID   pgtype.UUID
 	Yield          bool
 	StopAnswer     string
+	MaxRuns        int16
 }
 
 type WorkflowStepAnswer struct {

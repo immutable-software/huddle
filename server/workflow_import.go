@@ -139,7 +139,7 @@ func (s pgWorkflowStore) Import(ctx context.Context, p importPlan) (sqlc.Workflo
 		ml, mr, cl := resourceText(in.Resources)
 		if _, err := q.InsertWorkflowStep(ctx, sqlc.InsertWorkflowStepParams{ID: in.ID, WorkflowID: wf, OrganizationID: org,
 			Kind: in.Kind, Name: in.Name, Prompt: in.Prompt, SkillName: in.Skill, ProfileName: in.Profile, MemoryLimit: ml, MemoryRequest: mr, CpuLimit: cl,
-			CallWorkflowID: in.CallWorkflow, InputMap: inputMapJSON(in.InputMap), ListPath: in.ListPath, Concurrency: concurrencyOf(in.Concurrency), StopAnswer: in.StopAnswer, JoinRule: joinRuleOf(in.JoinRule), OutputFields: outputFieldsJSON(in.OutputFields), ShowOutputs: showOutputsJSON(in.ShowOutputs), GroupID: st.Group, ParentStepID: in.Parent, Yield: in.Yield, CreatedBy: p.Actor}); err != nil {
+			CallWorkflowID: in.CallWorkflow, InputMap: inputMapJSON(in.InputMap), ListPath: in.ListPath, Concurrency: concurrencyOf(in.Concurrency), StopAnswer: in.StopAnswer, JoinRule: joinRuleOf(in.JoinRule), OutputFields: outputFieldsJSON(in.OutputFields), ShowOutputs: showOutputsJSON(in.ShowOutputs), GroupID: st.Group, ParentStepID: in.Parent, Yield: in.Yield, MaxRuns: maxRunsOf(in.MaxRuns), CreatedBy: p.Actor}); err != nil {
 			if isUniqueViolation(err) {
 				return out, errStepNameTaken
 			}
@@ -374,6 +374,9 @@ func planImport(doc *WorkflowDoc, org pgtype.UUID, actor string, existing map[st
 		in.StopAnswer = s.StopAnswer
 		if s.Concurrency != nil {
 			in.Concurrency = *s.Concurrency
+		}
+		if s.MaxRuns != nil {
+			in.MaxRuns = *s.MaxRuns
 		}
 		st := importStep{In: in, Group: groupIDs[s.Group], Path: f.path}
 		answerIDs := map[string]pgtype.UUID{}

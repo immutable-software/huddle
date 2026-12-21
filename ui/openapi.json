@@ -2855,6 +2855,13 @@
             "maxLength": 500,
             "type": "string"
           },
+          "max_runs": {
+            "description": "How many times the step may run in one run (IMM-3526), 1 to 20 (422 otherwise), on any kind. Omitted is 3.",
+            "format": "int64",
+            "maximum": 20,
+            "minimum": 1,
+            "type": "integer"
+          },
           "memory_limit": {
             "description": "Optional memory limit of the step's pod, a Kubernetes quantity at most 8Gi (IMM-3094). It overrides the profile's, which overrides the image's. Omitted keeps those.",
             "maxLength": 32,
@@ -8311,6 +8318,13 @@
               "null"
             ]
           },
+          "max_runs": {
+            "description": "Omit to keep. Not null. Otherwise as on create. It applies to runs started afterwards.",
+            "format": "int64",
+            "maximum": 20,
+            "minimum": 1,
+            "type": "integer"
+          },
           "memory_limit": {
             "description": "Omit to keep. Null or an empty string clears it (the profile's, else the image's). Otherwise as on create. It applies to runs started afterwards.",
             "maxLength": 32,
@@ -10997,6 +11011,11 @@
           "list_path": {
             "description": "A for_each step's list path.",
             "type": "string"
+          },
+          "max_runs": {
+            "description": "How many times the step may run in this run (IMM-3526), when not the default; absent is 3, as in a run stored before the setting.",
+            "format": "int64",
+            "type": "integer"
           },
           "memory_limit": {
             "type": "string"
@@ -14193,6 +14212,11 @@
             "description": "For for_each: the bare path of the list to run over, such as steps.split.output.children, or a variable's name (IMM-3233); empty on the other kinds.",
             "type": "string"
           },
+          "max_runs": {
+            "description": "How many times the step may run in one run (IMM-3526), 1 to 20, default 3: in one item run of a for-each body, in one child run. A step about to run once more fails the run, so a loop through the step goes round at most this many times. Any kind.",
+            "format": "int64",
+            "type": "integer"
+          },
           "memory_limit": {
             "description": "The memory limit of the step's pod, a Kubernetes quantity such as 6Gi. Empty means the profile's, else the image's (or the driver's default).",
             "type": "string"
@@ -14294,6 +14318,7 @@
           "output_fields",
           "group_id",
           "parent_step_id",
+          "max_runs",
           "yield",
           "position",
           "canvas_x",

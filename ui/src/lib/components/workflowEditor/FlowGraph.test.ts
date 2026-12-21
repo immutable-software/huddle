@@ -227,7 +227,7 @@ describe('Repeat containers (IMM-3194)', () => {
 		expect(box.classList.contains('sequential')).toBe(true);
 		expect(box.querySelector('.return')).toBeTruthy();
 		expect(box.textContent).toContain('at most 3 times');
-		expect(box.textContent).toContain('A fourth time fails the run');
+		expect(box.textContent).toContain('Round 4 fails the run');
 		const picker = within(box).getByRole('combobox', { name: 'Repeat until' }) as HTMLSelectElement;
 		expect([...picker.options].map((o) => o.textContent)).toEqual(['Done', 'Again']);
 		await fireEvent.change(picker, { target: { value: 'b-o1' } });
@@ -263,10 +263,29 @@ describe('Repeat containers (IMM-3194)', () => {
 		}
 	});
 
+	it('edits a Repeat’s round limit, the lowest of its steps’ run caps (IMM-3526)', async () => {
+		const onrepeatrounds = vi.fn();
+		const f: Flow = { rows: [{ id: 'row-1', steps: [{ ...step('a'), maxRuns: 9 }, { ...named('b', ['Done']), maxRuns: 6 }], repeat: { untilOutcomeId: 'b-o0' } }] };
+		render(FlowGraph, { flow: f, onchange: vi.fn(), ondelete: vi.fn(), onmove: vi.fn(), onadd: vi.fn(), onrowchange: vi.fn(), onforeach: vi.fn(), onremoveforeach: vi.fn(), ongiveoutcomes: vi.fn(), onrepeatrounds });
+		const box = screen.getByRole('listitem', { name: 'Repeat of 2 steps until Done, then back to a' });
+		const rounds = within(box).getByRole('spinbutton', { name: 'Repeat at most, times (1 to 20)' }) as HTMLInputElement;
+		expect(rounds.value).toBe('6');
+		expect(box.textContent).toContain('Round 7 fails the run');
+		await fireEvent.change(rounds, { target: { value: '12' } });
+		expect(onrepeatrounds).toHaveBeenCalledExactlyOnceWith('row-1', 12);
+		// Out of range is put back, not sent.
+		for (const v of ['0', '21', '2.5']) await fireEvent.change(rounds, { target: { value: v } });
+		expect(onrepeatrounds).toHaveBeenCalledOnce();
+		expect(rounds.value).toBe('6');
+	});
+
 	it('shows a Repeat read-only: the picker disabled, no buttons', () => {
 		setupR({ rows: [{ id: 'row-1', steps: [named('a', ['Done'])], repeat: { untilOutcomeId: 'a-o0' } }] }, true);
 		const box = screen.getByRole('listitem', { name: 'Repeat of 1 step until Done, then back to a' });
 		expect((within(box).getByRole('combobox', { name: 'Repeat until' }) as HTMLSelectElement).disabled).toBe(true);
+		// IMM-3526: the round limit as text.
+		expect(within(box).queryByRole('spinbutton')).toBeNull();
+		expect(box.textContent).toContain('at most 3 times');
 		expect(within(box).queryByRole('button', { name: /Stop repeating|Give/ })).toBeNull();
 	});
 });

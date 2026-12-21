@@ -3,7 +3,7 @@ import { ApiError } from '$lib/api';
 import type { OutputField } from '$lib/api/outputFields';
 import type { WorkflowStep, WorkflowStepsRegistry } from '$lib/api/workflowSteps';
 import type { WorkflowLinksRegistry, WorkflowStepLink } from '$lib/api/workflowLinks';
-import { addForEach, addOutcome, addRepeat, addStep, addWorkflowStep, deleteStep, giveRepeatOutcomes, modeOf, moveStep, newField, newOutcome, pickWorkflow, steps, tidyOutcomes, untilOf, updateRow, updateStep, waitForOf, type Flow, type Outcome } from './flow';
+import { addForEach, addOutcome, addRepeat, addStep, addWorkflowStep, deleteStep, giveRepeatOutcomes, modeOf, moveStep, newField, newOutcome, pickWorkflow, repeatRounds, setRepeatRounds, steps, tidyOutcomes, untilOf, updateRow, updateStep, waitForOf, type Flow, type Outcome } from './flow';
 import { workflowStepsServer } from '$lib/testing/workflowStepsServer';
 import { applyPlan, asCallForm, callKey, chainOf, forgetGone, fromServer, goneRecords, hiddenName, joinKey, markSaved, planSave, SaveFailed, slugOf, startKey, storedJournal, type Ids, type Op, type Saved } from './serverFlow';
 
@@ -1907,6 +1907,36 @@ describe('Repeat containers (IMM-3194)', () => {
 		expect(shape(next)).toEqual(['A', { repeat: ['B', 'C'], until: 'Done' }, 'D']);
 		await roundTrip(next, saved, ids, server);
 		expect(held(server)).toEqual({ steps: ['A', 'B', 'C', 'D'], links: ['A > B', 'B > C', 'C > B', 'C [Done] > D'] });
+	});
+
+	it('sets a Repeat’s round limit on every step, saves it and loads it back exactly (IMM-3526)', async () => {
+		const server = serverN(4);
+		const { flow, ids, saved } = reload(server);
+		let next = moveStep(addRepeat(flow, 'b'), 'c', { kind: 'beside', stepId: 'b', side: 'after' });
+		next = giveRepeatOutcomes(next, 'row-2');
+		expect(repeatRounds(next.rows[1])).toBe(3);
+		next = setRepeatRounds(next, 'row-2', 7);
+		expect(next.rows[1].steps.map((s) => s.maxRuns)).toEqual([7, 7]);
+		const runsOf = () => server.state().steps.map((s) => s.max_runs ?? 3);
+		const back = await roundTrip(next, saved, ids, server);
+		expect(runsOf()).toEqual([3, 7, 7, 3]);
+		expect(repeatRounds(back.flow.rows[1])).toBe(7);
+		expect('maxRuns' in back.flow.rows[0].steps[0]).toBe(false);
+		// Steps that differ load as they are, the Repeat showing the lowest; a save changes nothing.
+		const mixed = await roundTrip(updateStep(back.flow, 'c', { maxRuns: 12 }), back.saved, back.ids, server);
+		expect(runsOf()).toEqual([3, 7, 12, 3]);
+		expect(repeatRounds(mixed.flow.rows[1])).toBe(7);
+		// Back to the default: each step is patched to 3 and holds none.
+		const reset = setRepeatRounds(mixed.flow, 'row-2', 3);
+		expect(reset.rows[1].steps.some((s) => 'maxRuns' in s)).toBe(false);
+		expect(opsOf(reset, mixed.saved, mixed.ids).filter((o) => o.op === 'patch').map((o) => (o as { body: object }).body)).toEqual([{ max_runs: 3 }, { max_runs: 3 }]);
+		await roundTrip(reset, mixed.saved, mixed.ids, server);
+		expect(runsOf()).toEqual([3, 3, 3, 3]);
+	});
+
+	it('pauses saving a run cap the server would refuse (IMM-3526)', () => {
+		const { flow, ids, saved } = loaded();
+		expect(planSave(updateStep(flow, 'b', { maxRuns: 21 }), saved, ids)).toEqual({ problem: '“B”: runs at most 1 to 20 times' });
 	});
 
 	it('ends the run by an explicit End link from the until of a Repeat that is the last row, and starts one as the first row', async () => {
