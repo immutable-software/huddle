@@ -115,6 +115,9 @@ type graphStep struct {
 	// Prompt and ShowOutputs are an approval gate's message and shown outputs (IMM-3179).
 	Prompt      string
 	ShowOutputs []string
+	// Agent are a prompt step's templated profile, provider and model, keyed
+	// by field (IMM-3527); a literal is not here, as it reads nothing.
+	Agent map[string]string
 	// Parent is the id of the for-each whose body the step is in, "" for top
 	// level (IMM-3217). The run starts at the first top-level step.
 	Parent string
@@ -179,6 +182,7 @@ func validateGraph(steps []graphStep, links []graphLink, inputs []WorkflowDeclar
 	warnings = append(warnings, bodyWarnings(steps, links, sc)...)
 	warnings = append(warnings, kindWarnings(steps, sc)...)
 	warnings = append(warnings, gateWarnings(steps, sc)...)
+	warnings = append(warnings, agentWarnings(steps, sc)...)
 	warnings = append(warnings, variableWarnings(steps, links, sc, inputs)...)
 	warnings = append(warnings, joins...)
 	return warnings

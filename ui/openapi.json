@@ -2872,6 +2872,10 @@
             "maxLength": 32,
             "type": "string"
           },
+          "model": {
+            "description": "The model the step runs on (at most 200 characters), or a template of at most 500 such as {{implementer_model}} (IMM-3527). Omitted is the profile's, else the project default. A model tag (tag:\u003cname\u003e) is refused until model tags exist (IMM-3520).",
+            "type": "string"
+          },
           "name": {
             "description": "The step's name: 1 to 100 characters once trimmed. 409 if the workflow already has a step of that name, ignoring case.",
             "type": "string"
@@ -2892,11 +2896,15 @@
             "type": "string"
           },
           "profile": {
-            "description": "The name of the profile the step runs on: lowercase letters, digits and single hyphens, at most 64 characters. Omitted is the project default.",
+            "description": "The name of the profile the step runs on: lowercase letters, digits and single hyphens, at most 64 characters, or a template of at most 500 characters such as {{reviewer_profile}} (IMM-3527; 422 if it is not well formed). Omitted is the project default.",
             "type": "string"
           },
           "prompt": {
             "description": "At most 20000 characters. Omitted is empty.",
+            "type": "string"
+          },
+          "provider": {
+            "description": "The provider the step runs on, by name or id (at most 100 characters), or a template of at most 500 (IMM-3527). It needs a model. Omitted is the profile's, else the project default.",
             "type": "string"
           },
           "show_outputs": {
@@ -8341,6 +8349,13 @@
               "null"
             ]
           },
+          "model": {
+            "description": "Omit to keep. Null or an empty string clears it. Otherwise as on create.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "name": {
             "description": "Omit to keep. Not null; the same rules as on create.",
             "type": "string"
@@ -8369,7 +8384,7 @@
             "type": "integer"
           },
           "profile": {
-            "description": "Omit to keep. Null or an empty string clears it (the project default).",
+            "description": "Omit to keep. Null or an empty string clears it (the project default). Otherwise as on create.",
             "type": [
               "string",
               "null"
@@ -8377,6 +8392,13 @@
           },
           "prompt": {
             "description": "Omit to keep. Null or an empty string clears it.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "provider": {
+            "description": "Omit to keep. Null or an empty string clears it. Otherwise as on create.",
             "type": [
               "string",
               "null"
@@ -11023,6 +11045,9 @@
           "memory_request": {
             "type": "string"
           },
+          "model": {
+            "type": "string"
+          },
           "name": {
             "type": "string"
           },
@@ -11041,10 +11066,14 @@
             "type": "integer"
           },
           "profile": {
+            "description": "A name, or a template rendered when the step runs (IMM-3527).",
             "type": "string"
           },
           "prompt": {
             "description": "With its {{name}} placeholders unsubstituted.",
+            "type": "string"
+          },
+          "provider": {
             "type": "string"
           },
           "show_outputs": {
@@ -14225,6 +14254,10 @@
             "description": "The memory request of the step's pod. Empty means the profile's, else the image's (or the driver's default).",
             "type": "string"
           },
+          "model": {
+            "description": "The model the step runs on, or empty for the profile's, else the project default (IMM-3527). It may be a template such as {{implementer_model}}, rendered when the step runs. With no provider it runs on the profile's provider, else the project default's. The project must allow the model when the step runs.",
+            "type": "string"
+          },
           "name": {
             "description": "The step's name: 1 to 100 characters, no leading or trailing space. Unique in the workflow, ignoring case.",
             "type": "string"
@@ -14253,11 +14286,15 @@
             "type": "integer"
           },
           "profile": {
-            "description": "The name of the profile the step runs on, or empty for the project default. Resolved when the workflow runs, through the running project's profiles (project, then organization, then install); the server does not check that it exists.",
+            "description": "The name of the profile the step runs on, or empty for the project default. Resolved when the workflow runs, through the running project's profiles (project, then organization, then install); the server does not check that it exists. It may be a template such as {{reviewer_profile}} (IMM-3527), rendered from the run's inputs and earlier outputs when the step runs and then checked as a name.",
             "type": "string"
           },
           "prompt": {
             "description": "The prompt the step sends to the agent harness, at most 20000 characters; empty while the step is a draft.",
+            "type": "string"
+          },
+          "provider": {
+            "description": "The provider the step runs on, by name or id, or empty for the profile's, else the project default (IMM-3527). It may be a template, rendered when the step runs. The project must allow the provider when the step runs, as for a session created by hand.",
             "type": "string"
           },
           "show_outputs": {
@@ -14305,6 +14342,8 @@
           "answers",
           "skill",
           "profile",
+          "provider",
+          "model",
           "memory_limit",
           "memory_request",
           "cpu_limit",

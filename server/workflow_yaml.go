@@ -118,11 +118,16 @@ type DocStep struct {
 	Name string `yaml:"name"`
 	// Kind is prompt, join, sub_workflow, for_each or approval; absent is prompt. An
 	// approval step's prompt is its message.
-	Kind    string     `yaml:"kind,omitempty"`
-	Prompt  string     `yaml:"prompt,omitempty"`
-	Skill   string     `yaml:"skill,omitempty"`
-	Profile string     `yaml:"profile,omitempty"`
-	Canvas  *DocCanvas `yaml:"canvas,omitempty"`
+	Kind    string `yaml:"kind,omitempty"`
+	Prompt  string `yaml:"prompt,omitempty"`
+	Skill   string `yaml:"skill,omitempty"`
+	Profile string `yaml:"profile,omitempty"`
+	// Provider and Model are a prompt step's agent beside its profile
+	// (IMM-3527); each, and the profile, a name or a template such as
+	// '{{implementer_model}}', kept as written.
+	Provider string     `yaml:"provider,omitempty"`
+	Model    string     `yaml:"model,omitempty"`
+	Canvas   *DocCanvas `yaml:"canvas,omitempty"`
 	// Group is the key of the step's group, absent for none.
 	Group string `yaml:"group,omitempty"`
 	// OutputFields are the structured output a prompt step declares (IMM-3176).
@@ -422,7 +427,7 @@ func exportWorkflowYAML(w sqlc.Workflow, steps []stepRow, links []sqlc.WorkflowS
 
 	var scopeSteps func(parent pgtype.UUID) []DocStep
 	stepDoc := func(s stepRow) DocStep {
-		d := DocStep{Key: keys[s.ID], Name: s.Name, Prompt: s.Prompt, Skill: s.SkillName, Profile: s.ProfileName}
+		d := DocStep{Key: keys[s.ID], Name: s.Name, Prompt: s.Prompt, Skill: s.SkillName, Profile: s.ProfileName, Provider: s.ProviderName, Model: s.Model}
 		// Only a body step yields (IMM-3222); the CHECK keeps it off the top.
 		d.Yield = s.Yield && s.ParentStepID.Valid
 		if s.Kind != "" && s.Kind != kindPrompt {
@@ -847,7 +852,7 @@ func validateDocInputs(d *WorkflowDoc, p *problems) {
 
 // kindFieldPaths maps what checkKindFields says a kind lacks to its YAML field.
 var kindFieldPaths = []struct{ what, field string }{
-	{"has no prompt", "prompt"}, {"has no skill", "skill"}, {"has no profile", "profile"},
+	{"has no prompt", "prompt"}, {"has no skill", "skill"}, {"has no profile", "profile"}, {"has no provider", "provider"}, {"has no model", "model"},
 	{"has no called workflow", "workflow"}, {"has no input_map", "inputs"},
 	{"has no output_fields", "output_fields"}, {"has no show_outputs", "show"}, {"has no list_path", "list"}, {"has no concurrency", "concurrency"}, {"has no stop_answer", "stop_answer"}, {"has no join_rule", "join_rule"}, {"has no answers", "answers"},
 }
@@ -879,10 +884,22 @@ func validateDocStep(s *DocStep, at string, keys, groups map[string]int, elsewhe
 	} else {
 		s.Skill = v
 	}
-	if v, err := cleanStepProfile(s.Profile); err != nil {
-		p.addErr(at+".profile", err)
-	} else {
-		s.Profile = v
+	// The agent (IMM-3527): each value by its rule, then the three together.
+	agentOK := true
+	for _, f := range []struct {
+		field string
+		v     *string
+	}{{"profile", &s.Profile}, {"provider", &s.Provider}, {"model", &s.Model}} {
+		*f.v = strings.TrimSpace(*f.v)
+		if err := checkAgentValue(f.field, *f.v); err != nil {
+			agentOK = false
+			p.add(at+"."+f.field, err.Error())
+		}
+	}
+	if agentOK {
+		if _, err := cleanStepAgent(stepAgent{Profile: s.Profile, Provider: s.Provider, Model: s.Model}); err != nil {
+			p.addErr(at+".model", err)
+		}
 	}
 	if g := s.Group; g != "" {
 		if _, ok := groups[g]; !ok {
@@ -982,7 +999,7 @@ func validateDocStep(s *DocStep, at string, keys, groups map[string]int, elsewhe
 		}
 		checkDocFieldAnswers(s, kind, at, p)
 	}
-	if err := checkKindFields(kind, s.Prompt, s.Skill, s.Profile, runtime.Resources{}, kf, len(s.Answers)); err != nil {
+	if err := checkKindFields(kind, s.Prompt, s.Skill, stepAgent{Profile: s.Profile, Provider: s.Provider, Model: s.Model}, runtime.Resources{}, kf, len(s.Answers)); err != nil {
 		msg, path := err.Error(), at
 		for _, f := range kindFieldPaths {
 			if strings.Contains(msg, f.what) {

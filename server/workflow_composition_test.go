@@ -322,7 +322,7 @@ func TestCheckKindFields(t *testing.T) {
 		{"a for-each with answers", kindForEach, "", "", none, stepKindFields{}, 1, "no answers"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			err := checkKindFields(c.kind, c.prompt, c.skill, "", c.res, c.f, c.answers)
+			err := checkKindFields(c.kind, c.prompt, c.skill, stepAgent{}, c.res, c.f, c.answers)
 			switch {
 			case c.wantErr == "" && err != nil:
 				t.Errorf("unexpected error: %v", err)

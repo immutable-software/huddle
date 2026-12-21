@@ -52,19 +52,19 @@ func TestJoinRuleOnlyOnAJoin(t *testing.T) {
 		if kind == kindApproval {
 			answers = 1
 		}
-		err := checkKindFields(kind, "", "", "", runtime.Resources{}, stepKindFields{JoinRule: joinFirst}, answers)
+		err := checkKindFields(kind, "", "", stepAgent{}, runtime.Resources{}, stepKindFields{JoinRule: joinFirst}, answers)
 		if err == nil || !strings.Contains(err.Error(), "join_rule") {
 			t.Errorf("a %s step with join_rule first: %v", kind, err)
 		}
 		// all_succeed is every step's stored value, so it is no error anywhere.
 		if kind == kindPrompt {
-			if err := checkKindFields(kind, "", "", "", runtime.Resources{}, stepKindFields{JoinRule: joinAllSucceed}, 0); err != nil {
+			if err := checkKindFields(kind, "", "", stepAgent{}, runtime.Resources{}, stepKindFields{JoinRule: joinAllSucceed}, 0); err != nil {
 				t.Errorf("a prompt step with join_rule all_succeed: %v", err)
 			}
 		}
 	}
 	for _, r := range []string{joinAllSucceed, joinAllFinish, joinFirst} {
-		if err := checkKindFields(kindJoin, "", "", "", runtime.Resources{}, stepKindFields{JoinRule: r}, 0); err != nil {
+		if err := checkKindFields(kindJoin, "", "", stepAgent{}, runtime.Resources{}, stepKindFields{JoinRule: r}, 0); err != nil {
 			t.Errorf("a join with %s: %v", r, err)
 		}
 	}

@@ -1061,6 +1061,8 @@ type WorkflowStep struct {
 	Yield          bool
 	StopAnswer     string
 	MaxRuns        int16
+	ProviderName   string
+	Model          string
 }
 
 type WorkflowStepAnswer struct {

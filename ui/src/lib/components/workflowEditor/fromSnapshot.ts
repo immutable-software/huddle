@@ -44,6 +44,8 @@ function stepOf(s: StepIn, parent: string | null, workflowId: string, n: number)
 		prompt: s.prompt ?? '',
 		skill: s.skill ?? '',
 		profile: s.profile ?? '',
+		provider: s.provider ?? '',
+		model: s.model ?? '',
 		memory_limit: s.memory_limit ?? '',
 		memory_request: s.memory_request ?? '',
 		cpu_limit: s.cpu_limit ?? '',

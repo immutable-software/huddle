@@ -292,7 +292,7 @@ func (w *runWalk) freezeVariables(b *runBranch, body []RunSnapshotStep, frozen m
 func bodyVarRefs(steps []RunSnapshotStep, into map[string]bool) {
 	for i := range steps {
 		s := &steps[i]
-		for _, n := range templateNames(s.Prompt, s.InputMap, s.ListPath, s.ShowOutputs) {
+		for _, n := range templateNames(s.Prompt, s.InputMap, s.ListPath, s.ShowOutputs, agentTemplateList(stepAgent{Profile: s.Profile, Provider: s.Provider, Model: s.Model})...) {
 			into[n] = true
 		}
 		if s.Body != nil {
@@ -303,9 +303,9 @@ func bodyVarRefs(steps []RunSnapshotStep, into map[string]bool) {
 
 // templateNames lists the bare names ({{name}}) a step's templates read, each
 // once in a stable order: its prompt (as a prompt substitutes it and as a
-// gate's message parses it), its input map, its list path and its shown
-// outputs.
-func templateNames(prompt string, inputMap map[string]string, listPath string, show []string) []string {
+// gate's message parses it), its input map, its list path, its shown outputs
+// and its other templates (a prompt step's agent, IMM-3527).
+func templateNames(prompt string, inputMap map[string]string, listPath string, show []string, extra ...string) []string {
 	var out []string
 	seen := map[string]bool{}
 	add := func(r templateRef) {
@@ -328,6 +328,7 @@ func templateNames(prompt string, inputMap map[string]string, listPath string, s
 	for _, k := range keys {
 		texts = append(texts, inputMap[k])
 	}
+	texts = append(texts, extra...)
 	for _, t := range texts {
 		refs, _ := templateRefs(t)
 		for _, r := range refs {
@@ -406,7 +407,7 @@ func variableWarnings(steps []graphStep, links []graphLink, sc graphScopes, inpu
 	}
 	var out []GraphWarning
 	for _, s := range steps {
-		for _, n := range templateNames(s.Prompt, s.InputMap, s.ListPath, s.ShowOutputs) {
+		for _, n := range templateNames(s.Prompt, s.InputMap, s.ListPath, s.ShowOutputs, sortedValues(s.Agent)...) {
 			d, ok := defs[n]
 			if !ok {
 				isList := s.Kind == kindForEach && strings.TrimSpace(s.ListPath) == n
