@@ -12,7 +12,16 @@
 	export type GraphRun = {
 		graph: RunGraph;
 		now: number;
-		menu: Snippet<[Step, CardRun, () => void]>;
+		/** The hover menu (the editor's run mode); unused when `open` is set. */
+		menu?: Snippet<[Step, CardRun, () => void]>;
+		/**
+		 * IMM-3549: the run view: a press on a card opens its details in the page's panel, in place of the hover menu.
+		 * `opened` is the open card's step id and run (CardRun `runID`), outlined.
+		 */
+		open?: (step: Step, card: CardRun) => void;
+		opened?: { step: string; run?: string };
+		/** IMM-3549: compact cards (type, state, title and outputs only). */
+		compact?: boolean;
 		runHref?: (runID: string) => string;
 		streaming?: string;
 		/** IMM-3229: the run the open stream's execution is of (CardRun `runID`): a body card is highlighted only on that item. */
@@ -39,6 +48,7 @@
 	import ItemStrip from './ItemStrip.svelte';
 	import YieldMark from './YieldMark.svelte';
 	import YieldToggle from './YieldToggle.svelte';
+	import RunPill from './RunPill.svelte';
 	import { clampLabelBottom, targetAt, type Box, type Snapshot } from './dropZones';
 	import { callFormView, callKey } from './serverFlow';
 	import { NAMING, type Naming, type Unnamed } from './history';
@@ -175,7 +185,8 @@
 		sectionOps,
 		sectionFocus,
 		collapseKey,
-		calleeName
+		calleeName,
+		barStart
 	}: {
 		flow: Flow;
 		/** IMM-3201: `unnamed` as StepCard's. */
@@ -241,12 +252,21 @@
 		collapseKey?: string;
 		/** IMM-3548: run view only: a callee's name as the run recorded it, for a collapsed Workflow step's label. */
 		calleeName?: CalleeNameOf;
+		/** IMM-3549: what the page shows at the start of the Collapse all bar (the run view's legend of states). */
+		barStart?: Snippet;
 	} = $props();
 
 	/** IMM-3548: which cards are collapsed to their type and title; the cards read it from the context. */
 	const collapse = new CollapseState(untrack(() => collapseKey));
 	setContext(COLLAPSE, collapse);
 	setContext(CALLEE_NAME, { get: (id: string) => calleeName?.(id), on: () => calleeName !== undefined });
+	/** IMM-3549: the run view's opener for a card that has a state in the run; none elsewhere (the hover menu, or nothing). */
+	const openOf = (step: Step) => {
+		const open = run?.open;
+		const card = run?.graph.cards[step.id];
+		return open && card ? () => open(step, card) : undefined;
+	};
+	const isOpened = (id: string) => run?.opened !== undefined && run.opened.step === id && run.graph.cards[id]?.runID === run.opened.run;
 	$effect.pre(() => collapse.use(collapseKey));
 	/** Every step at every depth. */
 	const stepIds = $derived(allRows(flow.rows).flatMap((r) => r.steps.map((x) => x.id)));
@@ -1163,6 +1183,8 @@
 			class="row"
 			class:group={group || !!fe || !!rp}
 			class:foreach={!!fe}
+			class:run-frame={!!fe && rowRun?.kind === 'foreach'}
+			data-run-state={fe && rowRun?.kind === 'foreach' ? rowRun.card?.state : undefined}
 			class:repeat={!!rp}
 			class:parallel={group && mode === 'parallel'}
 			class:sequential={(group && mode === 'sequential') || !!rp}
@@ -1193,6 +1215,8 @@
 					</span>
 				{:else if rowRun.kind === 'foreach' && rowRun.card}
 					<span class="frame-run" data-run-state={rowRun.card.state} data-testid="frame-run" title={rowRun.items ? itemsProgress(rowRun.items) : undefined}>
+						<!-- IMM-3549: its state's glyph and word first, so a for-each whose items run says Running. -->
+						<RunPill state={rowRun.card.state} /><span class="frame-sep" aria-hidden="true">·</span>
 						{#if rowRun.items && rowRun.items.total > 0}{rowRun.items.finished} of {rowRun.items.total} items done{#if rowRun.items.failed > 0}<span class="frame-sep" aria-hidden="true">·</span>{rowRun.items.failed} failed{/if}{:else}{rowRun.card.label}{/if}{#if rowRun.items?.yields !== undefined}<span class="frame-sep" aria-hidden="true">·</span><span data-testid="frame-run-yields">{rowRun.items.yields} {rowRun.items.yields === 1 ? 'yield' : 'yields'}</span>{/if}{#if rowRun.waiting}<span class="frame-sep" aria-hidden="true">·</span>{#if run?.runHref}<a class="frame-link" href={run.runHref(rowRun.waiting.runID)} data-testid="frame-run-waiting">Item {rowRun.waiting.index + 1} needs an answer</a>{:else}<span data-testid="frame-run-waiting">Item {rowRun.waiting.index + 1} needs an answer</span>{/if}{/if}
 					</span>
 				{:else if rowRun.kind === 'repeat' && rowRun.rounds > 0}
@@ -1205,6 +1229,10 @@
 					{@render rowGrip(row)}{@render rowCollapse(row)}
 					<span>For each</span>
 					<span class="fe-list" title={source ? `${source.field.label}, from ${source.step.title || UNTITLED}` : 'The list this ran over is gone, or is no longer a list'}>{source?.field.label || 'missing list'}</span>
+					{#if run?.compact}
+						<!-- IMM-3549: the run view's compact header says its settings; the details are in the editor. -->
+						<span class="fe-at" data-testid="foreach-at">{fe.concurrency} at a time</span>
+					{:else}
 					<select aria-label="Items at a time" value={fe.concurrency} disabled={readonly} onchange={(e) => onrowchange(row.id, { forEach: { ...fe, concurrency: Number(e.currentTarget.value) } })}>
 						{#each Array.from({ length: MAX_CONCURRENCY }, (_, i) => i + 1) as n (n)}<option value={n}>{n} at a time</option>{/each}
 					</select>
@@ -1212,6 +1240,7 @@
 					<StopAnswerPicker forEach={callFormView({ ...row, forEach: fe }).forEach} {calls} {readonly} onchange={(stopAnswer) => onrowchange(row.id, { forEach: { ...fe, stopAnswer } })} />
 					<!-- IMM-3530: how long the whole fan-out may run; past it the open items are cancelled. -->
 					<TimeLimitField id="fe-{row.id}-time-limit" compact value={fe.timeLimit} name={fe.name.trim() || 'For each'} {readonly} onchange={(timeLimit) => onrowchange(row.id, { forEach: { ...fe, timeLimit } })} />
+					{/if}
 					{#if scope !== null}
 						<!-- IMM-3228: a nested for-each may yield its own output to the for-each around it. -->
 						{#if !readonly && onrowyield}
@@ -1234,6 +1263,7 @@
 				{@const yielded = yieldNames(view.forEach)}
 				<!-- IMM-3191: the engine's only fan-in for a for-each (ADR 0005 D7), so no picker. IMM-3228: a body's output is
 				     its yields, so what yields is said here (a call form's output is its items). -->
+				{#if !run?.compact}
 				<p class="join-label">
 					<span title="After an item fails no more start, and the for-each fails">Continue when all succeed</span>
 					{#if !callForm}
@@ -1245,6 +1275,7 @@
 						{/if}
 					{/if}
 				</p>
+				{/if}
 				<!-- IMM-3224: the body as a nested flow; the call form (IMM-3191) shows as its one Workflow card (ADR 0006 3.6). -->
 				<div class="body" data-body={row.id} data-depth={depth + 1} data-testid="foreach-body-flow" style:padding-left={lanePad(bodyLanes.get(row.id)?.left, bodyLanes.get(row.id)?.leftLabel)} style:padding-right={lanePad(bodyLanes.get(row.id)?.right, bodyLanes.get(row.id)?.rightLabel)}>
 					<ol class="flow nested" aria-label="Steps of {fe.name}, run for each item of {listName}">
@@ -1358,9 +1389,9 @@
 						<div class="card-wrap" class:lifted>
 							{#if isWorkflowStep(step)}
 								<!-- IMM-3227: a Workflow step: picker, preview, input mapping and answers. -->
-								<WorkflowStepCard {step} {readonly} {calls} inBody={scope !== null} callForm={scope !== null && step.id === callKey(scope)} onyield={onyield && scope !== null ? (on) => onyield(step.id, on) : undefined} onkind={onkind && !readonly ? (k) => onkind(step.id, k) : undefined} onchange={(c, unnamed) => onchange(step.id, c, unnamed)} ondelete={() => ondelete(step.id)} ondragstart={(e) => gripDown(e, step.id)} thens={onthen ? thenChoices(flow, step.id) : undefined} ownThens={onthen ? (canRouteAny(flow, step.id) ? thenChoices(flow, step.id) : []) : undefined} repeatRoute={repeatLast(row)?.id === step.id ? loopRoute : undefined} onthen={onthen ? (o, t) => onthen(step.id, o, t) : undefined} />
+								<WorkflowStepCard {step} {readonly} {calls} run={run?.graph.cards[step.id]} now={run?.now} onopen={openOf(step)} compact={run?.compact === true && run.graph.cards[step.id] !== undefined} opened={isOpened(step.id)} inBody={scope !== null} callForm={scope !== null && step.id === callKey(scope)} onyield={onyield && scope !== null ? (on) => onyield(step.id, on) : undefined} onkind={onkind && !readonly ? (k) => onkind(step.id, k) : undefined} onchange={(c, unnamed) => onchange(step.id, c, unnamed)} ondelete={() => ondelete(step.id)} ondragstart={(e) => gripDown(e, step.id)} thens={onthen ? thenChoices(flow, step.id) : undefined} ownThens={onthen ? (canRouteAny(flow, step.id) ? thenChoices(flow, step.id) : []) : undefined} repeatRoute={repeatLast(row)?.id === step.id ? loopRoute : undefined} onthen={onthen ? (o, t) => onthen(step.id, o, t) : undefined} />
 							{:else}
-							<StepCard {step} {readonly} onkind={onkind && !readonly && !run ? (k) => onkind(step.id, k) : undefined} run={run?.graph.cards[step.id]} now={run?.now} runMenu={run?.menu} streaming={run?.streaming !== undefined && run.streaming === step.id && run.graph.cards[step.id]?.runID === run.streamingRun} onchange={(c, unnamed) => onchange(step.id, c, unnamed)} ondelete={() => ondelete(step.id)} ondragstart={(e) => gripDown(e, step.id)} onforeach={canAddForEach(flow, step.id) ? (fieldId) => onforeach(step.id, fieldId) : undefined} onrepeat={onrepeat && canRepeat(flow, step.id) ? () => onrepeat(step.id) : undefined} sectionItems={scope === null ? sectionItemsOf(row.id) : undefined} onyield={onyield && scope !== null ? (on) => onyield(step.id, on) : undefined} repeats={rp !== undefined && repeatLast(row)?.id === step.id} runsSetting={rp === undefined && (loopTargets.has(step.id) || step.maxRuns !== undefined)} thens={onthen ? thenChoices(flow, step.id) : undefined} ownThens={onthen ? (canRouteAny(flow, step.id) ? thenChoices(flow, step.id) : []) : undefined} repeatRoute={repeatLast(row)?.id === step.id ? loopRoute : undefined} onthen={onthen ? (o, t) => onthen(step.id, o, t) : undefined} />
+							<StepCard {step} {readonly} onkind={onkind && !readonly && !run ? (k) => onkind(step.id, k) : undefined} run={run?.graph.cards[step.id]} now={run?.now} runMenu={run?.open ? undefined : run?.menu} onopen={openOf(step)} compact={run?.compact === true && run.graph.cards[step.id] !== undefined} opened={isOpened(step.id)} streaming={run?.streaming !== undefined && run.streaming === step.id && run.graph.cards[step.id]?.runID === run.streamingRun} onchange={(c, unnamed) => onchange(step.id, c, unnamed)} ondelete={() => ondelete(step.id)} ondragstart={(e) => gripDown(e, step.id)} onforeach={canAddForEach(flow, step.id) ? (fieldId) => onforeach(step.id, fieldId) : undefined} onrepeat={onrepeat && canRepeat(flow, step.id) ? () => onrepeat(step.id) : undefined} sectionItems={scope === null ? sectionItemsOf(row.id) : undefined} onyield={onyield && scope !== null ? (on) => onyield(step.id, on) : undefined} repeats={rp !== undefined && repeatLast(row)?.id === step.id} runsSetting={rp === undefined && (loopTargets.has(step.id) || step.maxRuns !== undefined)} thens={onthen ? thenChoices(flow, step.id) : undefined} ownThens={onthen ? (canRouteAny(flow, step.id) ? thenChoices(flow, step.id) : []) : undefined} repeatRoute={repeatLast(row)?.id === step.id ? loopRoute : undefined} onthen={onthen ? (o, t) => onthen(step.id, o, t) : undefined} />
 							{/if}
 						</div>
 					{/if}
@@ -1373,7 +1404,9 @@
 
 {#if stepIds.length > 0}
 	<!-- IMM-3548: every card at once. -->
-	<div class="collapse-bar" role="group" aria-label="Collapse steps">
+	<div class="collapse-bar" class:has-start={barStart !== undefined}>
+		{#if barStart}{@render barStart()}{/if}
+		<div class="collapse-buttons" role="group" aria-label="Collapse steps">
 		<button type="button" class="collapse-all" data-testid="collapse-all" disabled={allCollapsed} title="Collapse all steps to their type and title" onclick={() => collapse.set(stepIds, true)}>
 			<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M4 3.5l4 3.5 4-3.5M4 12.5L8 9l4 3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /></svg>
 			Collapse all
@@ -1382,6 +1415,7 @@
 			<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M4 7l4-3.5L12 7M4 9l4 3.5L12 9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /></svg>
 			Expand all
 		</button>
+		</div>
 	</div>
 {/if}
 <div class="graph" bind:this={wrap} data-branches-cramped={cramped ? '' : undefined} data-run-shown={run ? '' : undefined}>
@@ -1480,11 +1514,31 @@
 
 <style>
 	/* IMM-3238: the graph with its branches drawn over it. */
+	/* IMM-3549: it stays in view while a graph wider than its area scrolls sideways. */
 	.collapse-bar {
+		position: sticky;
+		left: 0;
+		z-index: 3;
 		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
 		justify-content: flex-end;
 		gap: var(--space-xs);
 		padding: 0 0 var(--space-xxs);
+	}
+
+	.collapse-bar.has-start {
+		justify-content: space-between;
+	}
+
+	.fe-at {
+		color: var(--ink-dim);
+		font-weight: normal;
+	}
+
+	.collapse-buttons {
+		display: flex;
+		gap: var(--space-xs);
 	}
 
 	.collapse-all {
@@ -1517,9 +1571,16 @@
 		}
 	}
 
+	/* IMM-3549: the graph is as wide as its widest row, at least its area's width, so a card wider than the page
+	   scrolls into view from its left edge too. Its type is smaller than the page's (the editor's as well as the run's). */
 	.graph {
 		position: relative;
 		isolation: isolate;
+		box-sizing: border-box;
+		width: max-content;
+		min-width: 100%;
+		--text-s: 0.75rem;
+		font-size: 0.78rem;
 	}
 
 	/* IMM-3259: the section bands sit behind the rows (negative z-index inside the graph's own stacking context), edge to edge. */

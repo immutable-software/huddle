@@ -492,13 +492,14 @@ describe('outputs as nodes (IMM-3250)', () => {
 		render(Outcomes, { stepTitle: 'Triage', stepId: 't', outcomes: [named('o1', 'Approved', field('s', 'Summary')), named('o2', 'Rejected')], onchange: vi.fn(), own: true, ownThen: 'end', ownThens: choices, thens: choices, onthen: vi.fn() });
 		const row = document.querySelector<HTMLElement>('.cols')!;
 		expect([...row.children].map((c) => c.getAttribute('aria-label'))).toEqual(['Output Approved', 'Output Rejected', 'Other output of Triage']);
-		// The row runs across and wraps; each column stacks and centres, its node pushed to the foot on the bottom edge.
-		expect(source).toMatch(/\.cols \{[^}]*display: flex;[^}]*flex-wrap: wrap;[^}]*justify-content: center;/);
+		// IMM-3549: the row runs across and never wraps; each column stacks and centres, its node pushed to the foot on the bottom edge.
+		expect(source).toMatch(/\.cols \{[^}]*display: flex;[^}]*flex-wrap: nowrap;[^}]*justify-content: center;/);
 		expect(source).toMatch(/\.outcome \{[^}]*flex: 1 1 0;[^}]*flex-direction: column;[^}]*align-items: center;/);
 		expect(source).toMatch(/\.node-row \{[^}]*margin-top: auto;/);
-		// Three columns keep the card's usual width; a fourth lets it grow, so 4 to 6 outputs stay on one row.
+		// Three columns keep the card's usual width; a fourth lets it grow as wide as the row needs (IMM-3549: no cap).
 		expect(row.classList.contains('wide')).toBe(false);
-		expect(source).toMatch(/:global\(\.step:has\(\.outcomes > \.cols\.wide\)\) \{\s*max-width: max\(var\(--node-max, 24rem\), 44rem\);/);
+		expect(source).toMatch(/:global\(\.step:has\(\.outcomes > \.cols\.wide\)\),\s*:global\(\.step:has\(\.outcomes\.compact\)\) \{\s*max-width: none;/);
+		expect(source).toMatch(/\.outcome \{\s*flex-shrink: 0;/);
 		cleanup();
 		render(Outcomes, { stepTitle: 'Triage', outcomes: ['a', 'b', 'c', 'd'].map((x) => named(x, x.toUpperCase())), onchange: vi.fn() });
 		expect(document.querySelector('.cols')!.classList.contains('wide')).toBe(true);
@@ -653,5 +654,37 @@ describe('field panel position (IMM-3270)', () => {
 		stub(host, rect(100, 300));
 		await fireEvent(window, new Event('resize'));
 		expect(tools.style.left).toBe('-6px');
+	});
+});
+
+describe('one-line outputs and the compact card (IMM-3549)', () => {
+	afterEach(cleanup);
+
+	it('shows the own output’s fields as chips on one line, with no descriptions', () => {
+		const described = { ...field('p', 'Passes', 'list'), description: 'One per pass' };
+		render(Outcomes, { stepTitle: 'Prepare', stepId: 's', readonly: true, compact: true, outcomes: implicit(described, field('t', 'Run tag'), field('n', 'Pass count', 'number')), onchange: vi.fn(), own: true });
+		const section = screen.getByTestId('outcomes');
+		expect(section.classList.contains('compact')).toBe(true);
+		expect(screen.getAllByTestId('output-field').map((f) => f.querySelector('.name')?.textContent)).toEqual(['Passes', 'Run tag', 'Pass count']);
+		expect(screen.queryByTestId('field-more')).toBeNull();
+		expect(section.textContent).not.toContain('One per pass');
+		expect(source).toMatch(/\.compact \.fields \{[^}]*display: flex;[^}]*flex-wrap: nowrap;/);
+		expect(source).toMatch(/\.compact \.field \{[^}]*white-space: nowrap;/);
+	});
+
+	it('shows a named output as its label and node only, without its fields or condition', () => {
+		const withCond = { ...named('o1', 'Implement', field('n', 'Notes')), condition: 'the pass needs code' };
+		render(Outcomes, { stepTitle: 'Observe', stepId: 's', readonly: true, compact: true, outcomes: [withCond, named('o2', 'Split')], onchange: vi.fn(), own: true, ownThens: [], thens: [] });
+		expect(screen.getAllByTestId('outcome').map((o) => o.getAttribute('aria-label'))).toEqual(['Output Implement', 'Output Split']);
+		expect(screen.queryByTestId('output-field')).toBeNull();
+		expect(screen.queryByTestId('condition')).toBeNull();
+		expect(screen.getAllByTestId('output-port').length).toBeGreaterThanOrEqual(2);
+	});
+
+	it('keeps the editor’s full outputs (fields, descriptions) while not compact', () => {
+		const described = { ...field('p', 'Passes', 'list'), description: 'One per pass' };
+		render(Outcomes, { stepTitle: 'Prepare', stepId: 's', readonly: true, outcomes: implicit(described), onchange: vi.fn(), own: true });
+		expect(screen.getByTestId('outcomes').classList.contains('compact')).toBe(false);
+		expect(screen.getByTestId('field-more').textContent).toContain('One per pass');
 	});
 });

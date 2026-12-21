@@ -11,6 +11,7 @@
 	import StepKindMenu from './StepKindMenu.svelte';
 	import KindLabel from './KindLabel.svelte';
 	import CollapseToggle from './CollapseToggle.svelte';
+	import RunPill from './RunPill.svelte';
 	import { COLLAPSE, type CollapseState } from './collapse.svelte';
 	import { settingsSummary } from './settings';
 	import { routeKey } from './branches';
@@ -81,7 +82,10 @@
 		ownThens,
 		repeatRoute,
 		onthen,
-		onkind
+		onkind,
+		onopen,
+		compact = false,
+		opened = false
 	}: {
 		step: StepNode;
 		/** IMM-3201: `unnamed` marks an output added and not yet named, or its undoing (one undo entry with its name). */
@@ -127,6 +131,15 @@
 		onthen?: (outcomeId: string | null, then: Then) => void;
 		/** IMM-3252: switch the step to another kind, from the type selector at its top left; unset (no selector) when read-only or in run mode. */
 		onkind?: (kind: CardKind) => void;
+		/**
+		 * IMM-3549: the run view: a press on the card (or its state pill) opens the step's details in the page's panel, in
+		 * place of the hover menu.
+		 */
+		onopen?: () => void;
+		/** IMM-3549: the run view's compact card: its type, state, title and outputs only (the prompt and the rest are in the details). */
+		compact?: boolean;
+		/** IMM-3549: its details are open in the page's panel: the card is outlined. */
+		opened?: boolean;
 	} = $props();
 
 	/** IMM-3548: collapsed to its type and title (the graph's CollapseState, shared with the run view); the actions, prompt and extras show again once expanded. */
@@ -257,6 +270,12 @@
 	 * A press selects the card, except on the run badge (IMM-3213): its click toggles the menu, so a press that selected
 	 * first would have the click close what it just opened. The press still reaches the window, closing other cards.
 	 */
+	/** IMM-3549: a click on the compact card's face (not on one of its own buttons or links) opens its details. */
+	function openFrom(e: MouseEvent) {
+		if (!onopen || !(e.target instanceof Element) || e.target.closest('button, a, input, select, textarea, summary')) return;
+		onopen();
+	}
+
 	function press(e: PointerEvent) {
 		if (e.target instanceof Element && e.target.closest('.run-badge')) return;
 		selected = true;
@@ -264,7 +283,7 @@
 
 	// IMM-3213: the phone sheet takes focus on its Close button when it opens, and gives it back to the badge when it
 	// closes (unless focus has since moved somewhere else on purpose).
-	let badge: HTMLButtonElement | undefined = $state();
+	let badgeEl: HTMLButtonElement | undefined = $state();
 	let sheetEl: HTMLDivElement | undefined = $state();
 	let closeButton: HTMLButtonElement | undefined = $state();
 	$effect(() => {
@@ -272,7 +291,7 @@
 		void tick().then(() => closeButton?.focus());
 		return () => {
 			const at = document.activeElement;
-			if (!at || at === document.body || sheetEl?.contains(at)) badge?.focus();
+			if (!at || at === document.body || sheetEl?.contains(at)) badgeEl?.focus();
 		};
 	});
 
@@ -545,6 +564,23 @@
 
 <svelte:window onpointerdown={outside} />
 
+{#snippet badge(inline: boolean)}
+	{#if run}
+		<!-- IMM-3213: the step's state in the run; a button, so a keyboard reaches the run menu (IMM-3549: the details) too. -->
+		<button
+			bind:this={badgeEl}
+			type="button"
+			class="run-badge {run.state}"
+			class:inline
+			data-testid="run-badge"
+			aria-label="{step.title || UNTITLED}: {run.label}{run.rounds > 1 ? `, round ${run.rounds}` : ''}. Show run details"
+			aria-expanded={onopen ? opened : runMenu ? showMenu || sheet : undefined}
+			onclick={() => (onopen ? onopen() : (selected = !selected))}>
+			<RunPill state={run.state} detail={run.state === 'running' ? elapsed(run.last?.started_at, undefined, now) : ''} rounds={run.rounds} />
+		</button>
+	{/if}
+{/snippet}
+
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
 	class="step"
@@ -557,37 +593,8 @@
 	onfocusout={runMenu ? focusOut : undefined}
 	onkeydown={runMenu ? runKey : undefined}>
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="card" class:collapsed class:has-collapse={collapse !== undefined} class:empty class:gate class:joined={hasOutputs} data-kind={gate ? 'approval' : 'prompt'} class:active={selected || editing !== null || menuOpen} class:in-run={run !== undefined} class:streaming={streaming && run !== undefined} data-streaming={streaming && run !== undefined ? '' : undefined} data-run-state={run?.state} data-testid="step-card" onkeydown={menuKey} onpointerdown={press}>
-	{#if run}
-		<!-- IMM-3213: the step's state in the run; a button, so a keyboard reaches the run menu too. -->
-		<button
-			bind:this={badge}
-			type="button"
-			class="run-badge {run.state}"
-			data-testid="run-badge"
-			aria-label="{step.title || UNTITLED}: {run.label}{run.rounds > 1 ? `, round ${run.rounds}` : ''}. Show run details"
-			aria-expanded={runMenu ? showMenu || sheet : undefined}
-			onclick={() => (selected = !selected)}>
-			{#if run.state === 'running'}
-				<svg class="ring" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-opacity="0.25" stroke-width="2" /><path d="M8 2a6 6 0 0 1 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg>
-				<span class="run-time">{elapsed(run.last?.started_at, undefined, now)}</span>
-			{:else if run.state === 'finished'}
-				<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg>
-			{:else if run.state === 'failed'}
-				<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><circle cx="8" cy="8" r="6.5" fill="currentColor" /><path class="mark" d="M8 4.5v4.25M8 11v.25" stroke-width="1.8" stroke-linecap="round" /></svg>
-			{:else if run.state === 'cancelled'}
-				<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.6" /><path d="M4 12l8-8" stroke="currentColor" stroke-width="1.6" /></svg>
-			{:else if run.state === 'waiting'}
-				<span class="needs">Needs answer</span>
-			{:else if run.state === 'skipped'}
-				<!-- Not reached: an arrow passing over, unlike not started's dotted ring. -->
-				<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" data-testid="run-glyph-skipped"><path d="M2.5 11a5.5 5.5 0 0 1 10-3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" /><path d="M13 4.5V8.5H9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /><path d="M2.5 13.5h11" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-dasharray="1.5 2" /></svg>
-			{:else}
-				<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><circle cx="8" cy="8" r="5.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-dasharray="2 2.5" /></svg>
-			{/if}
-			{#if run.rounds > 1}<span class="rounds" data-testid="run-rounds">×{run.rounds}</span>{/if}
-		</button>
-	{/if}
+<div class="card" class:collapsed class:has-collapse={collapse !== undefined} class:empty class:gate class:joined={hasOutputs} data-kind={gate ? 'approval' : 'prompt'} class:active={selected || editing !== null || menuOpen} class:in-run={run !== undefined} class:run-card={run !== undefined} class:compact class:opens={onopen !== undefined} class:opened class:streaming={streaming && run !== undefined} data-streaming={streaming && run !== undefined ? '' : undefined} data-run-state={run?.state} data-testid="step-card" onkeydown={menuKey} onpointerdown={press} onclick={openFrom}>
+	{#if run && !compact}{@render badge(false)}{/if}
 	{#if collapse}
 		<span class="collapse-slot"><CollapseToggle expanded={!collapsed} name={step.title || UNTITLED} onclick={() => collapse.toggle(step.id)} /></span>
 	{/if}
@@ -644,7 +651,10 @@
 	</div>
 	{/if}
 
-	{#if onkind && !readonly}
+	{#if compact}
+		<!-- IMM-3549: the compact card's top line: its type, then its state. -->
+		<p class="kind-line"><KindLabel kind={gate ? 'approval' : 'prompt'} />{#if step.yield}<YieldMark />{/if}{@render badge(true)}</p>
+	{:else if onkind && !readonly}
 		<!-- IMM-3252: the type selector, in place of the kind label. -->
 		<div class="kind-row">
 			<StepKindMenu kind={gate ? 'approval' : 'prompt'} name={step.title || UNTITLED} stepId={step.id} onpick={onkind} />
@@ -666,7 +676,7 @@
 	{/if}
 	{#if readonly || collapsed}
 	<p class="title text" data-testid={collapsed ? 'collapsed-title' : undefined}>{step.title || UNTITLED}</p>
-	{#if !collapsed}<p class="prompt text" class:placeholder={empty}><span class="clamp" data-testid="prompt-text">{#if empty}No {promptWord}{:else}{@render promptParts()}{/if}</span></p>{/if}
+	{#if !collapsed && !compact}<p class="prompt text" class:placeholder={empty}><span class="clamp" data-testid="prompt-text">{#if empty}No {promptWord}{:else}{@render promptParts()}{/if}</span></p>{/if}
 	{:else}
 	{#if editing === 'title'}
 		<input bind:this={titleInput} bind:value={draft} class="title field" aria-label="Step title" onkeydown={titleKey} onblur={commit} />
@@ -723,7 +733,7 @@
 	{/if}
 	{/if}
 
-	{#if !collapsed}
+	{#if !collapsed && !compact}
 	{#if !gate && settingsOpen && !readonly}
 		<StepSettingsPanel id={step.id} settings={step.settings} stepTitle={step.title || UNTITLED} maxRuns={runsSetting ? maxRunsOf(step) : undefined} onmaxruns={(maxRuns) => onchange({ maxRuns })} timeLimit={step.timeLimit} ontimelimit={(timeLimit) => onchange({ timeLimit })} onchange={(settings) => onchange({ settings })} onclose={closeSettings} />
 	{:else if summary && readonly}
@@ -790,16 +800,16 @@
 {#if gate}
 	<!-- IMM-3230: a gate's shared fields, then its answers as its exits. -->
 	{#if gateFieldOutcomes.length > 0}
-		<Outcomes bind:this={gateOutputs} {readonly} mode="fields" {reserved} {variables} stepTitle={step.title} outcomes={gateFieldOutcomes} onchange={gateFieldsChange} />
+		<Outcomes bind:this={gateOutputs} {readonly} {compact} mode="fields" {reserved} {variables} stepTitle={step.title} outcomes={gateFieldOutcomes} onchange={gateFieldsChange} />
 	{/if}
-	<Outcomes bind:this={outputs} {readonly} mode="answers" stepTitle={step.title} outcomes={step.outcomes} onchange={(outcomes, unnamed) => onchange({ outcomes }, unnamed)} {thens} stepId={step.id} {onthen} {repeatRoute} />
-	{#if !repeats && !thens?.length}
+	<Outcomes bind:this={outputs} {readonly} {compact} mode="answers" stepTitle={step.title} outcomes={step.outcomes} onchange={(outcomes, unnamed) => onchange({ outcomes }, unnamed)} {thens} stepId={step.id} {onthen} {repeatRoute} />
+	{#if !repeats && !thens?.length && !compact}
 		<!-- IMM-3230: outside a Repeat's until the answer is recorded and the run goes on to the next step whatever it is. IMM-3237: unless each answer says where it goes. -->
 		<p class="gate-note" data-testid="gate-continues">Every answer continues to the next step</p>
 	{/if}
 {:else if hasOutputs}
 	<!-- IMM-3237, IMM-3250: the step's own (Any) route is a node here too: the implicit output's, or "other". -->
-	<Outcomes bind:this={outputs} {readonly} {reserved} {variables} stepTitle={step.title} outcomes={step.outcomes} onchange={(outcomes, unnamed) => onchange({ outcomes }, unnamed)} {onforeach} {thens} stepId={step.id} {onthen} own ownThen={step.then} {ownThens} {repeatRoute} />
+	<Outcomes bind:this={outputs} {readonly} {compact} {reserved} {variables} stepTitle={step.title} outcomes={step.outcomes} onchange={(outcomes, unnamed) => onchange({ outcomes }, unnamed)} {onforeach} {thens} stepId={step.id} {onthen} own ownThen={step.then} {ownThens} {repeatRoute} />
 {/if}
 {#if showMenu && runMenu && run}
 	<!-- IMM-3213: the run menu hangs beside the card; a bridge of padding keeps the hover while the pointer crosses. -->
@@ -1407,124 +1417,7 @@
 		outline-offset: 3px;
 	}
 
-	/* IMM-3213: run mode. The card takes its state's tone down its left edge; the badge sits in its top-right corner. */
-	.card.in-run {
-		--run-tone: var(--ink-dim);
-		transition: opacity 160ms ease, border-color 160ms ease;
-	}
-
-	.card[data-run-state='running'] {
-		--run-tone: var(--tone-blue);
-		border-left-color: var(--run-tone);
-		box-shadow: 0 0 0 1px color-mix(in srgb, var(--run-tone) 35%, transparent), 0 1px 2px var(--shadow);
-	}
-
-	.card[data-run-state='finished'] {
-		--run-tone: var(--tone-green);
-		border-left-color: var(--run-tone);
-	}
-
-	.card[data-run-state='failed'] {
-		--run-tone: var(--red);
-		border-color: color-mix(in srgb, var(--run-tone) 55%, transparent);
-		border-left-color: var(--run-tone);
-		background: color-mix(in srgb, var(--run-tone) 6%, var(--surface-raised));
-	}
-
-	.card[data-run-state='cancelled'] {
-		border-left-color: var(--ink-dim);
-		color: var(--ink-dim);
-		opacity: 0.75;
-	}
-
-	.card[data-run-state='waiting'] {
-		--run-tone: var(--tone-amber);
-		border-color: color-mix(in srgb, var(--run-tone) 55%, transparent);
-		border-left-color: var(--run-tone);
-		animation: run-pulse 1.6s ease-in-out infinite;
-	}
-
-	.card[data-run-state='pending'],
-	.card[data-run-state='skipped'] {
-		border-left-color: var(--divider);
-		box-shadow: none;
-		opacity: 0.55;
-	}
-
-	/* Not reached (the flow went another way), set apart from not started: a dashed outline, fainter still. */
-	.card[data-run-state='skipped'] {
-		border-style: dashed;
-		opacity: 0.45;
-	}
-
-	/* On the card's top edge, as the actions are while editing, so it never covers the title. */
-	.run-badge {
-		position: absolute;
-		top: 0;
-		right: 0.5rem;
-		z-index: 1;
-		transform: translateY(-50%);
-		display: inline-flex;
-		align-items: center;
-		gap: 0.1875rem;
-		min-height: 1.5rem;
-		padding: 0.125rem 0.375rem;
-		border: 1px solid color-mix(in srgb, var(--run-tone) 40%, transparent);
-		border-radius: var(--radius-xs);
-		background: color-mix(in srgb, var(--run-tone) 9%, var(--surface-raised));
-		color: var(--run-tone);
-		font: inherit;
-		font-size: var(--text-s);
-		font-weight: var(--font-semibold);
-		white-space: nowrap;
-		cursor: pointer;
-	}
-
-	.run-badge:hover,
-	.run-badge:focus-visible {
-		background: color-mix(in srgb, var(--run-tone) 22%, var(--surface-raised));
-	}
-
-	.run-badge .mark {
-		stroke: var(--surface-raised);
-	}
-
-	.run-badge .ring {
-		animation: run-spin 900ms linear infinite;
-	}
-
-	.run-time {
-		font-variant-numeric: tabular-nums;
-	}
-
-	.rounds {
-		padding-left: 0.1875rem;
-		border-left: 1px solid color-mix(in srgb, var(--run-tone) 35%, transparent);
-	}
-
-	@keyframes run-spin {
-		to {
-			transform: rotate(360deg);
-		}
-	}
-
-	@keyframes run-pulse {
-		0%,
-		100% {
-			box-shadow: 0 0 0 0 color-mix(in srgb, var(--run-tone) 40%, transparent);
-		}
-		50% {
-			box-shadow: 0 0 0 6px color-mix(in srgb, var(--run-tone) 0%, transparent);
-		}
-	}
-
-	@media (prefers-reduced-motion: reduce) {
-		.run-badge .ring,
-		.card[data-run-state='waiting'] {
-			animation: none;
-		}
-	}
-
+	/* IMM-3213, IMM-3549: run mode's edges, the running sweep and the state pill are RunPill's global rules, shared with the Workflow card. */
 	.run-menu {
 		position: absolute;
 		top: 0;

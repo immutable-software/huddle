@@ -69,7 +69,8 @@
 		ownThen,
 		ownThens,
 		repeatRoute,
-		variables
+		variables,
+		compact = false
 	}: {
 		stepTitle: string;
 		outcomes: Outcome[];
@@ -104,6 +105,11 @@
 		 * the step's may ('' unless it yields), and whether a field has been saved. No toggle when unset.
 		 */
 		variables?: { name: (fieldId: string) => string; problem: (fieldId: string) => string; blocked: string; saved?: (fieldId: string) => boolean };
+		/**
+		 * IMM-3549: the run view's compact card: a named output is its label and node only, and the fields of the step's
+		 * own output are chips on one line (name and type mark); conditions, descriptions and sub-fields are in the details.
+		 */
+		compact?: boolean;
 	} = $props();
 
 	/** IMM-3234: a promotion just refused, with the server's words, shown under its field until the next edit. */
@@ -606,8 +612,8 @@
 
 <svelte:window onpointerdown={outside} onresize={placeSelected} />
 
-<section class="outcomes" class:answers={mode === 'answers'} aria-label="{mode === 'answers' ? 'Answers' : mode === 'fields' ? 'Values to fill in' : 'Outputs'} of {stepTitle}" data-testid={mode === 'outcomes' ? 'outcomes' : `gate-${mode}`} bind:this={root}>
-	{#if mode === 'fields'}<p class="caption">The person fills in</p>{/if}
+<section class="outcomes" class:answers={mode === 'answers'} class:compact aria-label="{mode === 'answers' ? 'Answers' : mode === 'fields' ? 'Values to fill in' : 'Outputs'} of {stepTitle}" data-testid={mode === 'outcomes' ? 'outcomes' : `gate-${mode}`} bind:this={root}>
+	{#if mode === 'fields' && !compact}<p class="caption">The person fills in</p>{/if}
 	<!-- IMM-3250: the outputs side by side along the card's bottom edge, each its label, its fields, then its node. -->
 	<div class="cols" class:wide={cols > 3}>
 		{#each outcomes as o (o.id)}
@@ -637,7 +643,7 @@
 							</span>
 						{/if}
 					</div>
-					{#if conditions && (o.condition || isEditing('condition', o.id))}
+					{#if conditions && !compact && (o.condition || isEditing('condition', o.id))}
 						<!-- IMM-3244: the output's condition, a small "if ..." line under its label. -->
 						{#if isEditing('condition', o.id)}
 							{@const bad = conditionProblem(draft)}
@@ -654,7 +660,7 @@
 						{/if}
 					{/if}
 				{/if}
-				{#if o.fields.length > 0}
+				{#if o.fields.length > 0 && !(compact && o.label !== null)}
 					<ul class="fields" aria-label="Fields">
 						{#each o.fields as f (f.id)}
 							<li class="field" class:selected={selected === f.id} data-testid="output-field" data-type={f.type} onpointerenter={placeTools} onfocusin={placeTools} onpointerdown={(e) => { selected = f.id; placeTools(e); }}>
@@ -713,7 +719,7 @@
 									</div>
 								{/if}
 							</li>
-							{#if f.description || isEditing('description', f.id) || (f.type === 'object' && isOpen(f.id))}
+							{#if !compact && (f.description || isEditing('description', f.id) || (f.type === 'object' && isOpen(f.id)))}
 								<!-- IMM-3245: under the field, its description and a list of objects' fields, when shown. -->
 								<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 								<li class="more" id="{uid}-more-{f.id}" data-testid="field-more" aria-label="More of {nameOf(f)}" onpointerdown={() => (selected = null)}>
@@ -835,19 +841,20 @@
 		box-shadow: 0 1px 2px var(--shadow);
 	}
 
-	/* IMM-3250: the outputs side by side, spread across the card and centred as a group. A card with more than three
-	   columns may grow wider than the graph's usual maximum, so 4 to 6 outputs stay on one row with every node on the
-	   bottom edge; past that the row wraps. On a phone the card keeps the maximum and the columns narrow instead. */
+	/* IMM-3250: the outputs side by side, spread across the card and centred as a group. IMM-3549: always on one line,
+	   never wrapping: a card with many outputs grows as wide as they need, past the graph's usual maximum and the page,
+	   and the graph scrolls sideways. */
 	.cols {
 		display: flex;
-		flex-wrap: wrap;
+		flex-wrap: nowrap;
 		justify-content: center;
 		align-items: stretch;
 		column-gap: 0.1875rem;
 	}
 
-	:global(.step:has(.outcomes > .cols.wide)) {
-		max-width: max(var(--node-max, 24rem), 44rem);
+	:global(.step:has(.outcomes > .cols.wide)),
+	:global(.step:has(.outcomes.compact)) {
+		max-width: none;
 	}
 
 	/* IMM-3250: one output's column: its label, its fields and its node, stacked and centred. The node is pushed to the
@@ -863,15 +870,55 @@
 		padding: 0.1875rem 0.1875rem 0;
 	}
 
-	/* On a phone the columns are narrower, so 6 outputs still fit one row on a 390px screen. */
+	/* On a phone the columns are narrower, so more fit the screen before the graph scrolls. */
 	@media (max-width: 40rem) {
-		:global(.step:has(.outcomes > .cols.wide)) {
-			max-width: var(--node-max, 24rem);
-		}
-
 		.outcome {
 			min-width: 3.5rem;
 		}
+	}
+
+	/* IMM-3549: a column never narrows below its label, so the row grows instead of wrapping a name. */
+	.outcome {
+		flex-shrink: 0;
+	}
+
+	.head .label {
+		white-space: nowrap;
+	}
+
+	/* IMM-3549: the compact card's outputs: smaller columns, and the own output's fields as chips on one line. */
+	.compact .outcome {
+		min-width: 0;
+		padding: 0.1875rem 0.375rem 0;
+	}
+
+	.compact .fields {
+		display: flex;
+		flex-wrap: nowrap;
+		gap: 0.25rem;
+		width: max-content;
+		max-width: none;
+	}
+
+	.compact .field {
+		display: inline-flex;
+		align-items: baseline;
+		gap: 0.25rem;
+		padding: 0.0625rem 0.4375rem;
+		border-radius: 0.375rem;
+		background: var(--surface);
+		white-space: nowrap;
+	}
+
+	.compact .field > .name {
+		max-width: none;
+		overflow: visible;
+	}
+
+	.compact .field > .sep,
+	.compact .var-mark,
+	.compact .subs-toggle {
+		display: none;
 	}
 
 	/* IMM-3230: a gate's answers have no + field under them, so each keeps its own bottom space. */

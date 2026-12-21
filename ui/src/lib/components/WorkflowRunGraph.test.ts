@@ -47,15 +47,21 @@ describe('WorkflowRunGraph', () => {
 		expect(card('c').dataset.runState).toBe('skipped');
 	});
 
-	it('shows a failed step, and links its hover menu to the session', async () => {
+	it('shows a failed step, and opens its details with the error and its session on a press (IMM-3549)', async () => {
 		show('failed', [ex('a', 'failed', { error: 'harness died', session_id: 'sess-9' })]);
 		expect(card('a').dataset.runState).toBe('failed');
+		// No hover menu in the run view: a press on the card opens the details panel.
 		await fireEvent.pointerEnter(card('a'));
-		await fireEvent.focusIn(card('a'));
-		const menu = await screen.findByTestId('run-step-menu');
-		expect(menu.textContent).toContain('harness died');
-		await fireEvent.click(within(menu).getByRole('button', { name: /agent stream/i }));
-		expect(goto).toHaveBeenCalledWith(expect.stringContaining('sess-9'));
+		expect(screen.queryByTestId('run-step-menu')).toBeNull();
+		await fireEvent.click(card('a'));
+		const panel = await screen.findByTestId('run-step-panel');
+		expect(within(panel).getByTestId('run-step-panel-error').textContent).toContain('harness died');
+		expect(within(panel).getByRole('link', { name: 'Open session' }).getAttribute('href')).toContain('sess-9');
+		expect(within(panel).getByRole('tab', { name: 'Details' }).getAttribute('aria-selected')).toBe('true');
+		// The prompt, which the compact card leaves out, is in the details.
+		expect(within(panel).getByTestId('run-step-panel-prompt').textContent).toBe('write it');
+		await fireEvent.keyDown(panel, { key: 'Escape' });
+		expect(screen.queryByTestId('run-step-panel')).toBeNull();
 	});
 
 	it('marks the running step, and the others pending', () => {
@@ -200,5 +206,84 @@ describe('WorkflowRunGraph fallback list (IMM-3248)', () => {
 			cleanup();
 			expect(await label(snap({}))).toContain('Run workflow: (none)');
 		});
+	});
+});
+
+describe('the run view’s compact graph (IMM-3549)', () => {
+	it('shows a card’s type, state and title, and leaves the prompt to its details', async () => {
+		show('running', [ex('a', 'finished', { started_at: '2026-12-21T10:00:00Z', finished_at: '2026-12-21T10:01:00Z' }), ex('b', 'running')]);
+		await screen.findByText('Code');
+		const a = card('a');
+		expect(a.classList.contains('compact')).toBe(true);
+		expect(within(a).getByTestId('collapsed-kind').textContent?.trim()).toBe('Step');
+		expect(within(a).getByTestId('run-pill').textContent).toContain('Done');
+		expect(within(card('b')).getByTestId('run-pill').textContent).toContain('Running');
+		expect(within(card('c')).getByTestId('run-pill').textContent).toContain('Not started');
+		expect(within(a).queryByTestId('prompt-text')).toBeNull();
+		expect(a.textContent).not.toContain('write it');
+		// Its outputs are still drawn, named, with their nodes.
+		expect(within(document.querySelector('[data-step-id="a"]') as HTMLElement).getByText('ok')).toBeTruthy();
+	});
+
+	it('titles a Workflow step "Run workflow: <name>" from the run, and its step name moves to the details', async () => {
+		const CALLEE = '22222222-2222-4222-8222-222222222222';
+		const snap = { ...snapshot, steps: [{ id: 'w', name: 'Call fix', kind: 'sub_workflow', position: 0, prompt: '', answers: [], call_workflow_id: CALLEE, call_workflow_name: 'Fix one issue' }], links: [] };
+		show('running', [ex('w', 'running', { step_kind: 'sub_workflow' })], snap);
+		const c = await screen.findByTestId('workflow-step-card');
+		expect(within(c).getByTestId('workflow-run-title').textContent).toBe('Run workflow: Fix one issue');
+		expect(c.textContent).not.toContain('Call fix');
+		expect(c.dataset.runState).toBe('running');
+		expect(within(c).getByTestId('run-pill').textContent).toContain('Running');
+		await fireEvent.click(within(c).getByTestId('run-badge'));
+		const panel = await screen.findByTestId('run-step-panel');
+		expect(within(panel).getByRole('heading', { name: 'Run workflow: Fix one issue' })).toBeTruthy();
+		expect(panel.textContent).toContain('Step: Call fix');
+	});
+
+	it('opens the details from the state pill with the keyboard, and gives focus back on close', async () => {
+		show('finished', [ex('a', 'finished')]);
+		await screen.findByText('Code');
+		const badge = within(card('a')).getByTestId('run-badge');
+		badge.focus();
+		await fireEvent.click(badge);
+		expect(badge.getAttribute('aria-expanded')).toBe('true');
+		const panel = await screen.findByTestId('run-step-panel');
+		expect(panel.getAttribute('role')).toBe('dialog');
+		await fireEvent.click(within(panel).getByRole('button', { name: /Close/ }));
+		expect(screen.queryByTestId('run-step-panel')).toBeNull();
+		expect(document.activeElement).toBe(badge);
+	});
+
+	it('marks a for-each whose items run as running, with its glyph and word', async () => {
+		const snap = {
+			...snapshot,
+			steps: [
+				{ id: 'plan', name: 'Plan', position: 0, prompt: 'plan', answers: [], output_fields: [{ name: 'items', label: 'Items', type: 'text_list' }] },
+				{ id: 'each', name: 'Burn down', kind: 'for_each', position: 1, prompt: '', answers: [], call_workflow_id: null, list_path: 'steps.plan.output.items', body: { steps: [{ id: 'in', name: 'Inner', kind: 'prompt', position: 2, prompt: 'go', answers: [] }], links: [] } }
+			],
+			links: [{ from_step_id: 'plan', to_step_id: 'each' }]
+		};
+		show('running', [ex('plan', 'finished'), ex('each', 'running', { id: 'e1', step_kind: 'for_each' })], snap, { children: [{ id: 'c1', parent_step_execution_id: 'e1', item_index: 0, status: 'running', workflow_name: 'Body', error: '' }] });
+		const frame = (await screen.findByTestId('frame-run')).closest('li') as HTMLElement;
+		expect(frame.classList.contains('run-frame')).toBe(true);
+		expect(frame.dataset.runState).toBe('running');
+		expect(screen.getByTestId('frame-run').textContent).toContain('Running');
+		// The compact header says its settings rather than offering them.
+		expect(screen.getByTestId('foreach-at').textContent).toMatch(/at a time/);
+		expect(screen.queryByRole('combobox', { name: 'Items at a time' })).toBeNull();
+	});
+
+	it('spans its pane with no frame or height cap and scrolls sideways, with a legend of the states', async () => {
+		const src = (await import('./WorkflowRunGraph.svelte?raw')).default;
+		expect(src).toMatch(/\.viewport \{[^}]*overflow-x: auto;/);
+		expect(src).not.toMatch(/\.viewport \{[^}]*max-height/);
+		const graph = (await import('./workflowEditor/FlowGraph.svelte?raw')).default;
+		expect(graph).toMatch(/\.graph \{[^}]*width: max-content;[^}]*min-width: 100%;/);
+		// The graph's own smaller type, the editor's as well as the run's.
+		expect(graph).toMatch(/\.graph \{[^}]*--text-s: 0\.75rem;/);
+		show('running', [ex('a', 'running')]);
+		await screen.findByText('Code');
+		const legend = screen.getByRole('list', { name: 'States' });
+		expect(within(legend).getAllByTestId('run-pill').map((p) => p.textContent?.trim())).toEqual(['Running', 'Needs answer', 'Done', 'Failed', 'Skipped', 'Not started']);
 	});
 });

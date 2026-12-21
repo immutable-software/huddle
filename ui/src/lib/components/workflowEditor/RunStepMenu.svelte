@@ -31,7 +31,8 @@
 		card,
 		now,
 		gate,
-		onstream
+		onstream,
+		showError = true
 	}: {
 		title: string;
 		card: CardRun;
@@ -40,6 +41,8 @@
 		gate?: GateAnswer;
 		/** Opens the step's agent stream; shown when the latest execution has a session. */
 		onstream?: (execution: WorkflowRunStep, sessionID: string) => void;
+		/** IMM-3549: off where the page shows the error already (the run view's details panel, above its tabs). */
+		showError?: boolean;
 	} = $props();
 
 	const last = $derived(card.last);
@@ -64,7 +67,9 @@
 			{#if card.rounds > 1}<dt>Round</dt><dd>{card.rounds}</dd>{/if}
 			{#if last.answer}<dt>Output</dt><dd>{last.answer}</dd>{/if}
 		</dl>
-		{#if last.error}
+		{#if last.error && !showError}
+			<!-- IMM-3549: said above, by the page. -->
+		{:else if last.error}
 			<p class="error" data-testid="run-step-error">{last.error}</p>
 		{:else if shown}
 			{#if long}
