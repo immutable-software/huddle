@@ -11,6 +11,9 @@
 	import { routeKey } from './branches';
 	import Outcomes from './Outcomes.svelte';
 	import StepKindMenu from './StepKindMenu.svelte';
+	import KindLabel from './KindLabel.svelte';
+	import CollapseToggle from './CollapseToggle.svelte';
+	import { CALLEE_NAME, COLLAPSE, type CollapseState } from './collapse.svelte';
 
 	/**
 	 * A Workflow step (the server's sub_workflow), IMM-3224's card made usable anywhere by IMM-3227: in the same frame as
@@ -66,12 +69,38 @@
 	const values = $derived(help ? help.values(step.id) : []);
 	const answers = $derived(step.outcomes.filter((o) => o.label !== null));
 	const showOutcomes = $derived(step.outcomes.length > 0);
+
+	/** IMM-3548: collapsed to its type and title, and "Run workflow: <name>" (the name as the call panel gets it, `calls.workflows()`). */
+	const collapse = getContext<CollapseState | undefined>(COLLAPSE);
+	const collapsed = $derived(collapse?.has(step.id) ?? false);
+	const callee = getContext<{ get: (id: string) => string | undefined; on: () => boolean } | undefined>(CALLEE_NAME);
+	let names = $state<Map<string, string> | null>(null);
+	$effect(() => {
+		const c = calls;
+		if (!c || !collapsed || !step.callWorkflowId) return;
+		let live = true;
+		c.workflows().then(
+			(ws) => live && (names = new Map(ws.map((w) => [w.id, w.name]))),
+			() => live && (names = new Map())
+		);
+		return () => (live = false);
+	});
+	const runLabel = $derived.by(() => {
+		if (!step.callWorkflowId) return 'No workflow picked';
+		// The run view: the name the run recorded (snapshot, then child run), else "(none)"; never a live lookup.
+		if (callee?.on()) return `Run workflow: ${callee.get(step.callWorkflowId)?.trim() || '(none)'}`;
+		const name = names?.get(step.callWorkflowId);
+		return name ? `Run workflow: ${name}` : names ? 'Run workflow: a workflow not in the list' : calls ? 'Run workflow: …' : 'Run workflow';
+	});
 </script>
 
 <!-- The outcomes' ghosts show with the card's hover, as a prompt step's (Outcomes styles them under .step). -->
 <div class="step">
-<div class="card" class:empty={!step.callWorkflowId} class:joined={showOutcomes} data-kind="workflow" data-testid="workflow-step-card">
-	{#if !readonly}
+<div class="card" class:collapsed class:has-collapse={collapse !== undefined} class:empty={!step.callWorkflowId} class:joined={showOutcomes} data-kind="workflow" data-testid="workflow-step-card">
+	{#if collapse}
+		<span class="collapse-slot"><CollapseToggle expanded={!collapsed} name={step.title || UNTITLED} onclick={() => collapse.toggle(step.id)} /></span>
+	{/if}
+	{#if !readonly && !collapsed}
 		<div class="actions">
 			{#if ondragstart}
 				<button type="button" class="icon grip" aria-label="Drag {step.title} to group or move it" onpointerdown={ondragstart}>
@@ -93,6 +122,8 @@
 			<StepKindMenu kind="workflow" name={step.title || UNTITLED} stepId={step.id} onpick={onkind} />
 			{#if step.yield}<YieldMark />{/if}
 		</div>
+	{:else if collapsed}
+	<p class="kind kind-line"><KindLabel kind="workflow" />{#if step.yield}<YieldMark />{/if}</p>
 	{:else}
 	<p class="kind">
 		<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><rect x="2" y="2.5" width="8" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.6" /><rect x="6" y="6.5" width="8" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.6" /></svg>
@@ -100,11 +131,14 @@
 		{#if step.yield}<YieldMark />{/if}
 	</p>
 	{/if}
-	{#if callForm && !step.yield}
+	{#if callForm && !step.yield && !collapsed}
 		<!-- IMM-3228 (ADR 0006 3.6): the call form always collects its callee's output, so without yield it is a body. -->
 		<p class="dim call-note" data-testid="call-form-note">Not yielding, so this saves as a body step, not the for-each's call. Undo or turn Yield back on to keep the call.</p>
 	{/if}
-	<p class="title">{step.title || UNTITLED}</p>
+	<p class="title" data-testid={collapsed ? 'collapsed-title' : undefined}>{step.title || UNTITLED}</p>
+	{#if collapsed}
+	<p class="run-line" data-testid="collapsed-run-workflow" title={runLabel}>{runLabel}</p>
+	{:else}
 	<div class="body">
 		<CallPanel
 			idPrefix="wf-{step.id}"
@@ -120,7 +154,10 @@
 			onchange={(c) => onchange({ callWorkflowId: c.workflowId, inputMap: c.inputMap })}
 			oncreate={() => calls?.create(step.id) ?? Promise.resolve(null)} />
 	</div>
-	{#if answers.length > 0}
+	{/if}
+	{#if collapsed}
+		<!-- IMM-3548: its answers still draw below. -->
+	{:else if answers.length > 0}
 		<p class="dim answers-note">Goes by the answer it finishes with; any other answer follows Any.</p>
 	{:else if !readonly}
 		<!-- As a prompt step's first outcome (StepCard): added unnamed, then named in the outcomes below. -->
@@ -270,6 +307,38 @@
 	}
 
 	/* IMM-3252: the selector brings its own inset. */
+	/* IMM-3548 */
+	.collapse-slot {
+		position: absolute;
+		top: 0.1875rem;
+		right: 0.1875rem;
+		z-index: 1;
+		display: flex;
+	}
+
+	.card.has-collapse > .title {
+		padding-right: 1.5rem;
+	}
+
+	.kind-line {
+		padding-right: 1.5rem;
+	}
+
+	.run-line {
+		min-width: 0;
+		margin: 0;
+		padding: 0 var(--space-xxs);
+		color: var(--ink-dim);
+		font-size: var(--text-s);
+		overflow-wrap: anywhere;
+	}
+
+	.card.collapsed {
+		gap: 0.125rem;
+		padding-top: 0.375rem;
+		padding-bottom: 0.375rem;
+	}
+
 	.kind-row {
 		padding-left: 0;
 	}

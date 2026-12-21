@@ -32,6 +32,8 @@
 	import StepCard from './StepCard.svelte';
 	import WorkflowStepCard from './WorkflowStepCard.svelte';
 	import ForEachBody, { type ForEachCalls } from './ForEachBody.svelte';
+	import CollapseToggle from './CollapseToggle.svelte';
+	import { CALLEE_NAME, COLLAPSE, CollapseState, type CalleeNameOf } from './collapse.svelte';
 	import StopAnswerPicker from './StopAnswerPicker.svelte';
 	import ItemStrip from './ItemStrip.svelte';
 	import YieldMark from './YieldMark.svelte';
@@ -170,7 +172,9 @@
 		search,
 		sections = [],
 		sectionOps,
-		sectionFocus
+		sectionFocus,
+		collapseKey,
+		calleeName
 	}: {
 		flow: Flow;
 		/** IMM-3201: `unnamed` as StepCard's. */
@@ -229,7 +233,24 @@
 		sections?: SectionDraft[];
 		sectionOps?: SectionOps;
 		sectionFocus?: string | null;
+		/**
+		 * IMM-3548: the workflow's id, which its cards' collapsed state is remembered under in this browser
+		 * (`huddle.workflowCollapse.<id>`), shared by the editor and the run view. Unset, it holds for this page only.
+		 */
+		collapseKey?: string;
+		/** IMM-3548: run view only: a callee's name as the run recorded it, for a collapsed Workflow step's label. */
+		calleeName?: CalleeNameOf;
 	} = $props();
+
+	/** IMM-3548: which cards are collapsed to their type and title; the cards read it from the context. */
+	const collapse = new CollapseState(untrack(() => collapseKey));
+	setContext(COLLAPSE, collapse);
+	setContext(CALLEE_NAME, { get: (id: string) => calleeName?.(id), on: () => calleeName !== undefined });
+	$effect.pre(() => collapse.use(collapseKey));
+	/** Every step at every depth. */
+	const stepIds = $derived(allRows(flow.rows).flatMap((r) => r.steps.map((x) => x.id)));
+	const allCollapsed = $derived(collapse.all(stepIds));
+	const rowStepIds = (row: Row): string[] => (row.forEach ? allRows(bodyOf(row.forEach)).flatMap((r) => r.steps.map((x) => x.id)) : row.steps.map((x) => x.id));
 
 	/** IMM-3256: how the search marks a card or label: the current match, another match, dimmed (a card only), or not at all. */
 	function searchMark(key: string, card: boolean): 'current' | 'match' | 'dim' | undefined {
@@ -1078,6 +1099,14 @@
 
 <svelte:window onpointermove={move} onpointerup={(e) => end(true, e)} onpointercancel={(e) => end(false, e)} onblur={blur} onkeydown={key} onclickcapture={click} />
 
+{#snippet rowCollapse(row: Row)}
+	<!-- IMM-3548: collapses (or expands) every card the container holds. -->
+	{@const ids = rowStepIds(row)}
+	{#if ids.length > 0}
+		<CollapseToggle expanded={!collapse.all(ids)} name={containerName(row)} what="the steps in" onclick={() => collapse.set(ids, !collapse.all(ids))} />
+	{/if}
+{/snippet}
+
 {#snippet rowGrip(row: Row)}
 	<!-- IMM-3224: drags the whole container, into a body or out of one. -->
 	{#if !readonly && onmoverow}
@@ -1172,7 +1201,7 @@
 			{#if fe}
 				<div class="group-label foreach-label" class:missing={!source} role="group" aria-label="For each settings" data-search={searchMark(rowKey(row.id), false)} data-search-key={search ? rowKey(row.id) : undefined}>
 					<span class="fe-glyph" aria-hidden="true">⟳</span>
-					{@render rowGrip(row)}
+					{@render rowGrip(row)}{@render rowCollapse(row)}
 					<span>For each</span>
 					<span class="fe-list" title={source ? `${source.field.label}, from ${source.step.title || UNTITLED}` : 'The list this ran over is gone, or is no longer a list'}>{source?.field.label || 'missing list'}</span>
 					<select aria-label="Items at a time" value={fe.concurrency} disabled={readonly} onchange={(e) => onrowchange(row.id, { forEach: { ...fe, concurrency: Number(e.currentTarget.value) } })}>
@@ -1255,7 +1284,7 @@
 			{#if rp}
 				<!-- IMM-3194: what the loop stops on, one of its last step's outcomes; the engine's cap is fixed. -->
 				<div class="group-label repeat-label" class:missing={!until} role="group" aria-label="Repeat settings" data-search={searchMark(rowKey(row.id), false)} data-search-key={search ? rowKey(row.id) : undefined}>
-					{@render rowGrip(row)}
+					{@render rowGrip(row)}{@render rowCollapse(row)}
 					<span class="rp-glyph" aria-hidden="true">↻</span>
 					<span>Repeat until</span>
 					{#if choices.length > 0}
@@ -1289,7 +1318,7 @@
 			{/if}
 			{#if group}
 				<div class="group-label" role="group" aria-label="How this group runs" data-search={searchMark(rowKey(row.id), false)} data-search-key={search ? rowKey(row.id) : undefined}>
-					{@render rowGrip(row)}
+					{@render rowGrip(row)}{@render rowCollapse(row)}
 					<button type="button" class="mode" aria-pressed={mode === 'parallel'} aria-label="Parallel" disabled={readonly} title="Parallel: run these steps at the same time" onclick={() => onrowchange(row.id, { mode: 'parallel' })}>⇉</button>
 					<!-- IMM-3193: a sequential group has no fan-in, so it drops the rule. -->
 					<button type="button" class="mode" aria-pressed={mode === 'sequential'} aria-label="Sequential" disabled={readonly} title="Sequential: run these steps one after another, left to right" onclick={() => onrowchange(row.id, { mode: 'sequential', waitFor: undefined, joinYield: undefined })}>→</button>
@@ -1339,6 +1368,19 @@
 	{/each}
 {/snippet}
 
+{#if stepIds.length > 0}
+	<!-- IMM-3548: every card at once. -->
+	<div class="collapse-bar" role="group" aria-label="Collapse steps">
+		<button type="button" class="collapse-all" data-testid="collapse-all" disabled={allCollapsed} title="Collapse all steps to their type and title" onclick={() => collapse.set(stepIds, true)}>
+			<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M4 3.5l4 3.5 4-3.5M4 12.5L8 9l4 3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /></svg>
+			Collapse all
+		</button>
+		<button type="button" class="collapse-all" data-testid="expand-all" disabled={!stepIds.some((id) => collapse.has(id))} title="Expand all steps" onclick={() => collapse.set(stepIds, false)}>
+			<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M4 7l4-3.5L12 7M4 9l4 3.5L12 9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /></svg>
+			Expand all
+		</button>
+	</div>
+{/if}
 <div class="graph" bind:this={wrap} data-branches-cramped={cramped ? '' : undefined} data-run-shown={run ? '' : undefined}>
 	<!-- IMM-3259: the sections: a full-width band behind the rows from its boundary line to the next one, and its name over them. -->
 	<div class="bands" aria-hidden="true">
@@ -1435,6 +1477,43 @@
 
 <style>
 	/* IMM-3238: the graph with its branches drawn over it. */
+	.collapse-bar {
+		display: flex;
+		justify-content: flex-end;
+		gap: var(--space-xs);
+		padding: 0 0 var(--space-xxs);
+	}
+
+	.collapse-all {
+		display: inline-flex;
+		align-items: center;
+		gap: var(--space-xxs);
+		min-height: 1.5rem;
+		padding: 0 var(--space-xs);
+		border: 1px solid var(--divider);
+		border-radius: var(--radius-xs);
+		background: var(--surface-raised);
+		color: var(--ink-dim);
+		font: inherit;
+		font-size: var(--text-s);
+		cursor: pointer;
+	}
+
+	.collapse-all:hover:not(:disabled) {
+		color: var(--ink);
+	}
+
+	.collapse-all:disabled {
+		opacity: 0.5;
+		cursor: default;
+	}
+
+	@media (pointer: coarse) {
+		.collapse-all {
+			min-height: 2.25rem;
+		}
+	}
+
 	.graph {
 		position: relative;
 		isolation: isolate;
