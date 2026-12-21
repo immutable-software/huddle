@@ -2,15 +2,32 @@
 	import { flatten, outlineOf, type OutlineItem } from './outline';
 	import type { Flow } from './flow';
 	import type { SectionDraft } from './sections';
+	import type { ForEachCalls } from './calls';
 
 	/**
 	 * IMM-3257: the navigator's Outline tab: the sections and, under each, its groups, for-each and Repeat containers as a
 	 * tree (arrow keys move, Right and Left open and close, Enter goes there). `scroller` is the graph's scrolling box; the
 	 * item in view is marked as it scrolls, and a pressed item scrolls the graph to it and outlines it for a moment.
 	 */
-	let { flow, sections, scroller }: { flow: Flow; sections: SectionDraft[]; scroller: HTMLElement | undefined } = $props();
+	let { flow, sections, scroller, calls }: { flow: Flow; sections: SectionDraft[]; scroller: HTMLElement | undefined; calls?: ForEachCalls } = $props();
 
-	const items = $derived(outlineOf(flow, sections));
+	/** IMM-3522: the called workflows' names, as the call panel gets them (`calls.workflows()`); null until loaded. */
+	let names = $state<Map<string, string> | null>(null);
+	$effect(() => {
+		const c = calls;
+		if (!c) {
+			names = null;
+			return;
+		}
+		let live = true;
+		c.workflows().then(
+			(ws) => live && (names = new Map(ws.map((w) => [w.id, w.name]))),
+			() => live && (names = new Map())
+		);
+		return () => (live = false);
+	});
+
+	const items = $derived(outlineOf(flow, sections, (id) => (calls && !names ? undefined : (names?.get(id) ?? null))));
 	let closed = $state<Set<string>>(new Set());
 
 	interface Line {
@@ -61,6 +78,7 @@
 
 	const esc = (s: string) => CSS.escape(s);
 	function targetOf(root: HTMLElement, item: OutlineItem): HTMLElement | null {
+		if (item.stepId) return root.querySelector<HTMLElement>(`[data-step-id="${esc(item.stepId)}"]`) ?? (item.rowId ? root.querySelector<HTMLElement>(`[data-row-id="${esc(item.rowId)}"]`) : null);
 		if (item.sectionKey) return root.querySelector<HTMLElement>(`[data-section="${esc(item.sectionKey)}"]`);
 		return item.rowId ? root.querySelector<HTMLElement>(`[data-row-id="${esc(item.rowId)}"]`) : null;
 	}
@@ -222,6 +240,10 @@
 					<svg class="glyph fe" viewBox="0 0 12 12" aria-hidden="true"><rect x="1.5" y="1.5" width="9" height="9" rx="2" fill="none" stroke="currentColor" stroke-dasharray="2 1.6" /></svg>
 				{:else if it.kind === 'repeat'}
 					<svg class="glyph rp" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 6a4 4 0 0 1 7-2.6M10 6a4 4 0 0 1-7 2.6M9 1v2.6H6.4M3 11V8.4h2.6" fill="none" stroke="currentColor" stroke-width="1.2" /></svg>
+				{:else if it.kind === 'workflow'}
+					<svg class="glyph wf" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 6h6M5.5 3 8.5 6l-3 3M10 2v8" fill="none" stroke="currentColor" stroke-width="1.2" /></svg>
+				{:else if it.kind === 'approval'}
+					<svg class="glyph ap" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 6.5 5 9l4.5-5.5" fill="none" stroke="currentColor" stroke-width="1.3" /></svg>
 				{/if}
 				<span class="name">{it.label}</span>
 				<span class="count" aria-label="{it.count} {it.count === 1 ? 'step' : 'steps'}">{it.count}</span>
@@ -324,6 +346,14 @@
 
 	.glyph.fe {
 		color: var(--tone-teal);
+	}
+
+	.glyph.wf {
+		color: var(--tone-teal);
+	}
+
+	.glyph.ap {
+		color: var(--tone-amber);
 	}
 
 	.glyph.rp {

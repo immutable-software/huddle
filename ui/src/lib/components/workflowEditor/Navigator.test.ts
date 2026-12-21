@@ -204,3 +204,57 @@ describe('Navigator (IMM-3257)', () => {
 		expect(names()).toEqual(['Parallel: Alpha, Beta']);
 	});
 });
+
+describe('outlineOf Workflow and approval steps (IMM-3522)', () => {
+	const wf = (id: string, callWorkflowId: string | null): StepNode => ({ ...step(id, 'Call'), kind: 'workflow', callWorkflowId, inputMap: {} });
+	const gate = (id: string, title: string): StepNode => ({ ...step(id, title), kind: 'approval' });
+	const names = (id: string) => ({ w1: 'Triage', w2: 'Deploy', w3: 'Notify' })[id] ?? null;
+	const f: Flow = {
+		rows: [
+			{ id: 'r1', steps: [wf('s1', 'w1')] },
+			{ id: 'r2', steps: [gate('g', 'Sign off')] },
+			{ id: 'grp', steps: [step('a'), wf('s2', 'w2')], mode: 'parallel' },
+			{ id: 'rep', steps: [step('b'), wf('s3', null)], repeat: { untilOutcomeId: null } },
+			{ id: 'fe', steps: [], forEach: { stepId: 'a', fieldId: 'f', concurrency: 1, workflowId: 'w3', inputMap: {}, name: 'items' } },
+			{ id: 'fe2', steps: [], forEach: { stepId: 'a', fieldId: 'f', concurrency: 1, workflowId: 'gone', inputMap: {}, name: 'items' } },
+			{ id: 'fe3', steps: [], forEach: { stepId: 'a', fieldId: 'f', concurrency: 1, workflowId: null, inputMap: {}, name: 'items', body: [{ id: 'in', steps: [wf('s4', 'w2')] }] } }
+		]
+	};
+
+	it('lists each kind in place, in order, with the callee name', () => {
+		const o = outlineOf(f, [], names);
+		expect(o.map((i) => [i.kind, i.label])).toEqual([
+			['workflow', 'Run workflow: Triage'],
+			['approval', 'Sign off'],
+			['group', 'Parallel: a, Call'],
+			['repeat', 'Repeat: b, Call'],
+			['foreach', 'For each: Notify'],
+			['foreach', 'For each: (none)'],
+			['foreach', 'For each: Call']
+		]);
+		expect(o[2].children.map((c) => c.label)).toEqual(['Run workflow: Deploy']);
+		expect(o[3].children.map((c) => c.label)).toEqual(['Run workflow: (none)']);
+		expect(o[6].children.map((c) => [c.rowId, c.stepId, c.label])).toEqual([['in', 's4', 'Run workflow: Deploy']]);
+	});
+
+	it('shows an ellipsis while names load, and lists steps inside sections', () => {
+		expect(outlineOf(f, [])[0].label).toBe('Run workflow: …');
+		const o = outlineOf(f, [{ key: 's', name: 'Go', color: 'teal', first: 'a' }], names);
+		expect(o[0].kind).toBe('section');
+	});
+
+	it('scrolls to the step card when pressed', async () => {
+		const calls = { workflows: async () => [{ id: 'w1', name: 'Triage', inputs: [] }] } as never;
+		const root = document.createElement('div');
+		root.innerHTML = '<div data-row-id="r1"><div data-step-id="s1"></div></div>';
+		document.body.appendChild(root);
+		const target = root.querySelector('[data-step-id]') as HTMLElement;
+		target.scrollIntoView = vi.fn();
+		render(Navigator, { flow: { rows: [f.rows[0]] }, sections: [], scroller: root, calls });
+		await fireEvent.click(screen.getByRole('tab', { name: 'Outline' }));
+		const item = await screen.findByText('Run workflow: Triage');
+		await fireEvent.click(item);
+		expect(target.scrollIntoView).toHaveBeenCalled();
+		root.remove();
+	});
+});
