@@ -44,7 +44,8 @@ type Body = Partial<StepFields> & { position?: number; group_id?: string | null;
  * send null for input_map or concurrency; null call_workflow_id or list_path clears it. Step names are unique ignoring
  * case (409). A join's `join_rule` (IMM-3193) is all_succeed, all_finish or first, empty the default; null, another
  * value, or a rule other than all_succeed on another kind is a 422. IMM-3526: `max_runs` on any kind is 1 to 20, 3 the
- * default; null or another value is a 422.
+ * default; null or another value is a 422. IMM-3530: `time_limit` is seconds, 60 to 86400, or null for none; on a gate
+ * or a join it is a 422.
  *
  * IMM-3199: with `opts.workflow`, the workflow itself, read and patched (`workflow`): a PATCH's `inputs` is the whole new
  * list, checked as server/workflow_inputs.go does (at most 20; a name `[a-z][a-z0-9_]*` of at most 40, unique; a label
@@ -341,6 +342,12 @@ export function workflowStepsServer(
 			if (typeof runs !== 'number' || !Number.isInteger(runs) || runs < 1 || runs > 20) throw refuse('max_runs must be from 1 to 20');
 			next.max_runs = runs;
 		}
+		// IMM-3530: the step's time limit, as checkTimeLimit: null removes it, else a whole number of seconds 60 to 86400.
+		if (body.time_limit !== undefined) {
+			const limit: unknown = body.time_limit;
+			if (limit !== null && (typeof limit !== 'number' || !Number.isInteger(limit) || limit < 60 || limit > 86400)) throw refuse('time_limit must be from 60 to 86400 seconds');
+			next.time_limit = limit as number | null;
+		}
 		// IMM-3230: the server's checkMessage: a gate's message must be a well-formed template, on every create and patch.
 		if (next.kind === 'approval' && !templateOk(next.prompt ?? '')) throw refuse(`prompt (the gate's message): ${templateError(next.prompt ?? '')}`);
 		checkKindFields(next, refuse);
@@ -424,6 +431,7 @@ export function workflowStepsServer(
 				stop_answer: '',
 				join_rule: 'all_succeed',
 				max_runs: 3,
+				time_limit: null,
 				parent_step_id: null,
 				yield: false
 			} as unknown as WorkflowStep;
@@ -1063,6 +1071,8 @@ function checkKindFields(s: WorkflowStep, refuse: (d: string) => ApiError): void
 	}
 	// IMM-3193: only a join has a rule other than all_succeed.
 	if (kind !== 'join' && (s.join_rule ?? 'all_succeed') !== 'all_succeed') throw bad('join_rule');
+	// IMM-3530: a gate and a join have no time limit.
+	if ((kind === 'approval' || kind === 'join') && s.time_limit) throw bad('time_limit');
 	// IMM-3230: as the server's checkGateFields and checkFieldAnswers: shown outputs are a gate's alone; a gate has at
 	// least one answer, no field called comment and no field of one answer.
 	if (kind !== 'approval') {

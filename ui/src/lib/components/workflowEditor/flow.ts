@@ -174,6 +174,11 @@ export interface StepNode {
 	 * through it. Unset is the default, 3. A Repeat's round limit is the lowest of its steps' (repeatRounds).
 	 */
 	maxRuns?: number;
+	/**
+	 * IMM-3530: how long one execution may run, in seconds (the server's `time_limit`, 60 to 86400), on a prompt or
+	 * Workflow step. Unset is no limit. Past it the step fails, its session stopped or its called run cancelled.
+	 */
+	timeLimit?: number;
 }
 
 /** IMM-3243: a prompt step's settings; '' is unset (the project default, inherited limits). */
@@ -193,7 +198,7 @@ export const settingsOf = (step: StepNode): StepSettings => ({ ...NO_SETTINGS, .
 /** IMM-3224: what a step is: unset a prompt step, an approval gate (IMM-3230), or a Workflow step (the server's sub_workflow). */
 export type StepKind = 'approval' | 'workflow';
 
-export type StepChange = Partial<Pick<StepNode, 'title' | 'prompt' | 'outcomes' | 'showOutputs' | 'gateFields' | 'callWorkflowId' | 'inputMap' | 'then' | 'settings' | 'maxRuns'>>;
+export type StepChange = Partial<Pick<StepNode, 'title' | 'prompt' | 'outcomes' | 'showOutputs' | 'gateFields' | 'callWorkflowId' | 'inputMap' | 'then' | 'settings' | 'maxRuns' | 'timeLimit'>>;
 
 /** IMM-3230: whether a step is an approval gate. */
 export const isGate = (step: StepNode): boolean => step.kind === 'approval';
@@ -267,6 +272,22 @@ export const maxRunsOf = (step: StepNode): number => step.maxRuns ?? DEFAULT_MAX
  */
 export const repeatRounds = (row: Row): number => (row.steps.length === 0 ? DEFAULT_MAX_RUNS : Math.min(...row.steps.map(maxRunsOf)));
 
+/** IMM-3530: the least and the most a step's time limit may be, in seconds (minTimeLimit and maxTimeLimit, server/workflow_steps.go). */
+export const MIN_TIME_LIMIT = 60;
+export const MAX_TIME_LIMIT = 24 * 60 * 60;
+
+/** IMM-3530: why a time limit (seconds) would be refused, or '' when it is fine. */
+export const timeLimitProblem = (seconds: number): string =>
+	Number.isInteger(seconds) && seconds >= MIN_TIME_LIMIT && seconds <= MAX_TIME_LIMIT ? '' : 'a time limit must be from 1 minute to 24 hours';
+
+/** IMM-3530: a time limit as people read it: 90 is "1 min 30 s", 3600 is "1 h". */
+export function timeLimitLabel(seconds: number): string {
+	const h = Math.floor(seconds / 3600);
+	const m = Math.floor((seconds % 3600) / 60);
+	const s = seconds % 60;
+	return [h ? `${h} h` : '', m ? `${m} min` : '', s ? `${s} s` : ''].filter((x) => x).join(' ') || '0 s';
+}
+
 export interface ForEach {
 	/** The step and the list output it fans out over. */
 	stepId: string;
@@ -277,6 +298,8 @@ export interface ForEach {
 	 * finishes normally. Unset or '' is none.
 	 */
 	stopAnswer?: string;
+	/** IMM-3530: how long the whole fan-out may run, in seconds; past it the open items are cancelled. Unset is none. */
+	timeLimit?: number;
 	/**
 	 * The call form (IMM-3191, ADR 0006 3.6): the workflow run once per item, null until one is picked. Shown as a body
 	 * holding one Workflow step; a step added to that body moves the call onto a real Workflow step first (openBody).
