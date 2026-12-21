@@ -2,7 +2,7 @@
 	import { getContext, onMount, untrack } from 'svelte';
 	import NamePicker from '$lib/components/NamePicker.svelte';
 	import { DRIVER_DEFAULTS, overrideBounds } from '$lib/api/resourceLimits';
-	import { NO_SETTINGS, type StepSettings } from './flow';
+	import { DEFAULT_MAX_RUNS, MAX_MAX_RUNS, NO_SETTINGS, type StepSettings } from './flow';
 	import { PROMPT_HELP, type PromptHelp } from './prompts';
 	import { isAgentTemplate, NO_NAMES, settingsProblem, SKILL_AND_PROFILE, STEP_OPTIONS, trimSettings, type StepOptions } from './settings';
 	import TemplateField from './TemplateField.svelte';
@@ -23,6 +23,8 @@
 		id,
 		settings,
 		stepTitle,
+		maxRuns,
+		onmaxruns,
 		onchange,
 		onclose
 	}: {
@@ -30,6 +32,12 @@
 		id: string;
 		settings: StepSettings | undefined;
 		stepTitle: string;
+		/**
+		 * IMM-3526: how many times the step may run in one run, shown when set: a step a link loops back to. A change
+		 * goes to onmaxruns, the default (3) as undefined, so a step left at it saves nothing.
+		 */
+		maxRuns?: number;
+		onmaxruns?: (next: number | undefined) => void;
 		onchange: (next: StepSettings) => void;
 		onclose: () => void;
 	} = $props();
@@ -81,8 +89,23 @@
 	const namesDescribed = $derived([both ? `${pid}-both` : '', problem ? `${pid}-error` : ''].filter((x) => x).join(' ') || undefined);
 	const limitsDescribed = $derived([`${pid}-note`, problem ? `${pid}-error` : ''].filter((x) => x).join(' '));
 
+	let runsDraft = $state(String(DEFAULT_MAX_RUNS));
+	$effect(() => {
+		const next = maxRuns;
+		untrack(() => (runsDraft = String(next ?? DEFAULT_MAX_RUNS)));
+	});
+	const runsValue = $derived(Number(String(runsDraft).trim()));
+	const runsProblem = $derived(maxRuns === undefined || (Number.isInteger(runsValue) && runsValue >= 1 && runsValue <= MAX_MAX_RUNS) ? '' : `runs at most must be a whole number from 1 to ${MAX_MAX_RUNS}`);
+
+	/** IMM-3526: saves the run cap when it is valid and differs from the step's. */
+	function commitRuns() {
+		if (maxRuns === undefined || runsProblem || runsValue === maxRuns) return;
+		onmaxruns?.(runsValue === DEFAULT_MAX_RUNS ? undefined : runsValue);
+	}
+
 	/** Saves the fields when they are valid and differ from the step's. */
 	function commit() {
+		commitRuns();
 		const next = trimSettings(draft);
 		if (settingsProblem(next, ceiling)) return;
 		if ((Object.keys(next) as (keyof StepSettings)[]).every((k) => next[k] === current[k])) return;
@@ -92,7 +115,7 @@
 	/** Done saves and closes; a value the server would refuse keeps the panel open, saying why. */
 	function done() {
 		commit();
-		if (!problem) onclose();
+		if (!problem && !runsProblem) onclose();
 	}
 
 	function key(e: KeyboardEvent) {
@@ -165,6 +188,15 @@
 			<input id="{pid}-request" type="text" bind:value={draft.memory_request} placeholder="e.g. 1Gi" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby={limitsDescribed} />
 		</div>
 	</div>
+	{#if maxRuns !== undefined}
+		<!-- IMM-3526: a link loops back to this step, so it may run more than once; one run more than this fails the run. -->
+		<div class="field runs">
+			<label for="{pid}-runs">Runs at most</label>
+			<input id="{pid}-runs" type="number" min="1" max={MAX_MAX_RUNS} step="1" bind:value={runsDraft} aria-describedby="{pid}-runs-note" />
+		</div>
+		<p class="note" id="{pid}-runs-note">Times in one run, 1 to {MAX_MAX_RUNS} (default {DEFAULT_MAX_RUNS}): a link loops back here, and one time more fails the run.</p>
+		{#if runsProblem}<p class="error" role="alert" data-testid="settings-runs-error">Not saved: {runsProblem}</p>{/if}
+	{/if}
 	<p class="note" id="{pid}-note">Empty inherits from the profile, then the image. {limitsNote} The request may not be over the limit.</p>
 	{#if problem}<p class="error" id="{pid}-error" role="alert" data-testid="settings-error">Not saved: {problem}</p>{/if}
 	<button type="button" class="done" onclick={done}>Done</button>
@@ -198,6 +230,10 @@
 
 	.field input {
 		font-family: var(--font-mono);
+	}
+
+	.runs input {
+		width: 5rem;
 	}
 
 	.agent-head {

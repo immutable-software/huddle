@@ -551,7 +551,7 @@ spec:
     resourceRules:
       - apiGroups: [""]
         apiVersions: [v1]
-        operations: [CREATE, DELETE]
+        operations: [CREATE, UPDATE, DELETE]
         resources: [serviceaccounts]
   matchConditions:
     - name: requester-is-huddle-go-api
@@ -559,6 +559,10 @@ spec:
   variables:
     - name: sa
       expression: "request.operation == 'DELETE' ? oldObject : object"
+    - name: newLabels
+      expression: "request.operation != 'DELETE' && has(object.metadata.labels) ? object.metadata.labels : {}"
+    - name: oldLabels
+      expression: "request.operation == 'UPDATE' && has(oldObject.metadata.labels) ? oldObject.metadata.labels : {}"
   validations:
     - expression: |-
         variables.sa.metadata.name.matches('^proj-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')
@@ -579,6 +583,36 @@ spec:
           (!has(object.secrets) || size(object.secrets) == 0) &&
           (!has(object.imagePullSecrets) || size(object.imagePullSecrets) == 0))
       message: a project ServiceAccount may not name secrets or image pull secrets
+      reason: Forbidden
+    # An update (a patch) may only add or change the two slug labels. Name and
+    # namespace are immutable in the apiserver, so they are not compared; the
+    # ownerReferences, finalizers and automount flag are pinned so a patch cannot
+    # add a finalizer that blocks project deletion. Absent fields compare as empty.
+    - expression: |-
+        request.operation != 'UPDATE' || (
+          (has(object.metadata.ownerReferences) ? object.metadata.ownerReferences : []) ==
+            (has(oldObject.metadata.ownerReferences) ? oldObject.metadata.ownerReferences : []) &&
+          (has(object.metadata.finalizers) ? object.metadata.finalizers : []) ==
+            (has(oldObject.metadata.finalizers) ? oldObject.metadata.finalizers : []) &&
+          (has(object.automountServiceAccountToken) ? string(object.automountServiceAccountToken) : '') ==
+            (has(oldObject.automountServiceAccountToken) ? string(oldObject.automountServiceAccountToken) : '') &&
+          (has(object.metadata.annotations) ? object.metadata.annotations : {}) ==
+            (has(oldObject.metadata.annotations) ? oldObject.metadata.annotations : {}) &&
+          (has(object.secrets) ? object.secrets : []) == (has(oldObject.secrets) ? oldObject.secrets : []) &&
+          (has(object.imagePullSecrets) ? object.imagePullSecrets : []) ==
+            (has(oldObject.imagePullSecrets) ? oldObject.imagePullSecrets : []) &&
+          variables.newLabels.all(k, k in ['huddle-go/project-slug', 'huddle-go/org-slug'] ||
+            (k in variables.oldLabels && variables.oldLabels[k] == variables.newLabels[k])) &&
+          variables.oldLabels.all(k, k in ['huddle-go/project-slug', 'huddle-go/org-slug'] || k in variables.newLabels))
+      message: an update may only change the huddle-go/project-slug and huddle-go/org-slug labels of a project ServiceAccount
+      reason: Forbidden
+    - expression: |-
+        request.operation == 'DELETE' || variables.newLabels.all(k,
+          !(k in ['huddle-go/project-slug', 'huddle-go/org-slug']) ||
+          variables.newLabels[k].matches('^[a-z]([a-z0-9-]{0,38}[a-z0-9])?$'))
+      # The same pattern as the project and organization slug validators in Go
+      # (server/projects.go, server/organizations.go): at most 40 characters.
+      message: the huddle-go/project-slug and huddle-go/org-slug labels must be lower-case slugs of at most 40 characters
       reason: Forbidden
 ---
 apiVersion: admissionregistration.k8s.io/v1

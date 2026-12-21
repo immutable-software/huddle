@@ -70,6 +70,9 @@ const (
 	// IMM-3241: a body step reads a step of its own body, of the same name as
 	// an outer step, before that body step has run.
 	warnReadBeforeRun = "read_before_run"
+	// IMM-3525: a body for-each's stop answer is not an answer any step of its
+	// body declares, so no item can end on it.
+	warnUnknownStopAnswer = "unknown_stop_answer"
 )
 
 // Step kinds (workflow_steps.kind). An empty kind in the checker is a prompt.
@@ -104,6 +107,8 @@ type graphStep struct {
 	Callee       *graphCallee
 	InputMap     map[string]string
 	ListPath     string
+	// StopAnswer is a for-each's stop answer (IMM-3525), "" for none.
+	StopAnswer string
 	// OutputFields are the fields a prompt step declares (IMM-3176); none is
 	// free output, which no reference is checked against.
 	OutputFields []OutputField
@@ -124,7 +129,7 @@ type graphLink struct{ From, Answer, To string }
 
 // GraphWarning is one thing worth a second look in a workflow's graph.
 type GraphWarning struct {
-	Kind    string `json:"kind" enum:"no_steps,unreachable,no_exit,missing_workflow,no_list_path,join_single_branch,join_without_split,joins_disagree,unknown_step_ref,ambiguous_step_ref,missing_input,undeclared_input,unknown_field,not_a_list,gate_without_answers,missing_output_source,cross_scope_link,empty_body,body_and_call,body_step_ref,item_outside_body,deep_body,read_before_run,variable_not_upstream,unknown_variable" doc:"no_steps: the workflow has no step. unreachable: no path from the first step reaches the step. no_exit: no path from the step reaches an output that ends the run (a loop with no way out). An unlinked output ends the run, so there is no dead-end warning. missing_workflow: a sub-workflow step has no called workflow (never set, or deleted). no_list_path: a for-each step has no list path, or a top-level for-each runs over item.<path>. join_single_branch: only one branch of a split upstream can reach the join, so it waits for nothing. join_without_split: no split is upstream of the join, so it passes through. joins_disagree: the branches of one split can reach different joins. unknown_step_ref: an input mapping or list path names a step that is not in the workflow. ambiguous_step_ref: it names a step name two steps share. missing_input: a required input of the called workflow has no mapping. undeclared_input: the mapping names an input the called workflow does not declare. unknown_field: an input mapping or list path reads a field a prompt step does not declare (a step with free output is not checked). not_a_list: a for-each list path names a declared field that is not a list. gate_without_answers: an approval step declares no answer for the person to choose. An approval step's message and shown outputs are checked for unknown_step_ref, ambiguous_step_ref and unknown_field too. missing_output_source: a declared output of the workflow is taken from a step or field that is gone, or that has changed type; the output is empty in a run until it is chosen again. For-each bodies: unreachable, no_exit, the join warnings and the references are checked per scope (the top level, and each body from its first step). cross_scope_link: a link joins steps in different scopes. empty_body: a for-each has neither body steps nor a called workflow (the workflow it called may have been deleted). body_and_call: a for-each has both. body_step_ref: a template names a step inside a for-each body it is not in, or a variable a step in such a body promotes (IMM-3233), which resolves empty. item_outside_body: a top-level template uses item.<path> or item_index (a top-level for-each over item.<path> is no_list_path). deep_body: bodies nest more than 4 deep, which only a row saved before the step routes refused it can do (IMM-3240). read_before_run: a body template names a step of its own body (or of an enclosing body) that carries the name of an outer step and cannot have run yet, so the value is empty rather than the outer step's. variable_not_upstream: a step reads a variable (IMM-3233) whose promoting step is not upstream of it (no path of links leads from that step to the reader, or to the for-each whose body holds it), so the value is empty when it runs; not_a_list also covers a for-each that runs over a variable that is not a list, or over an input. unknown_variable: a template's {{name}}, a for-each's list path or a gate's shown output names a bare name that is neither an input of the workflow nor a variable a step promotes (a typo, or a variable whose step was deleted or un-promoted); a prompt keeps it as written, and anything else reads it as empty. The blocking kinds, which refuse a run, are no_steps, no_exit, missing_workflow, no_list_path, missing_input, undeclared_input, gate_without_answers, cross_scope_link, empty_body and body_and_call."`
+	Kind    string `json:"kind" enum:"no_steps,unreachable,no_exit,missing_workflow,no_list_path,join_single_branch,join_without_split,joins_disagree,unknown_step_ref,ambiguous_step_ref,missing_input,undeclared_input,unknown_field,not_a_list,gate_without_answers,missing_output_source,cross_scope_link,empty_body,body_and_call,body_step_ref,item_outside_body,deep_body,read_before_run,variable_not_upstream,unknown_variable,unknown_stop_answer" doc:"no_steps: the workflow has no step. unreachable: no path from the first step reaches the step. no_exit: no path from the step reaches an output that ends the run (a loop with no way out). An unlinked output ends the run, so there is no dead-end warning. missing_workflow: a sub-workflow step has no called workflow (never set, or deleted). no_list_path: a for-each step has no list path, or a top-level for-each runs over item.<path>. join_single_branch: only one branch of a split upstream can reach the join, so it waits for nothing. join_without_split: no split is upstream of the join, so it passes through. joins_disagree: the branches of one split can reach different joins. unknown_step_ref: an input mapping or list path names a step that is not in the workflow. ambiguous_step_ref: it names a step name two steps share. missing_input: a required input of the called workflow has no mapping. undeclared_input: the mapping names an input the called workflow does not declare. unknown_field: an input mapping or list path reads a field a prompt step does not declare (a step with free output is not checked). not_a_list: a for-each list path names a declared field that is not a list. gate_without_answers: an approval step declares no answer for the person to choose. An approval step's message and shown outputs are checked for unknown_step_ref, ambiguous_step_ref and unknown_field too. missing_output_source: a declared output of the workflow is taken from a step or field that is gone, or that has changed type; the output is empty in a run until it is chosen again. For-each bodies: unreachable, no_exit, the join warnings and the references are checked per scope (the top level, and each body from its first step). cross_scope_link: a link joins steps in different scopes. empty_body: a for-each has neither body steps nor a called workflow (the workflow it called may have been deleted). body_and_call: a for-each has both. body_step_ref: a template names a step inside a for-each body it is not in, or a variable a step in such a body promotes (IMM-3233), which resolves empty. item_outside_body: a top-level template uses item.<path> or item_index (a top-level for-each over item.<path> is no_list_path). deep_body: bodies nest more than 4 deep, which only a row saved before the step routes refused it can do (IMM-3240). read_before_run: a body template names a step of its own body (or of an enclosing body) that carries the name of an outer step and cannot have run yet, so the value is empty rather than the outer step's. variable_not_upstream: a step reads a variable (IMM-3233) whose promoting step is not upstream of it (no path of links leads from that step to the reader, or to the for-each whose body holds it), so the value is empty when it runs; not_a_list also covers a for-each that runs over a variable that is not a list, or over an input. unknown_variable: a template's {{name}}, a for-each's list path or a gate's shown output names a bare name that is neither an input of the workflow nor a variable a step promotes (a typo, or a variable whose step was deleted or un-promoted); a prompt keeps it as written, and anything else reads it as empty. unknown_stop_answer: a for-each with a body has a stop answer (IMM-3525) that no step directly in its body declares, so no item can end on it and the for-each never stops early (a call form's callee is not checked). The blocking kinds, which refuse a run, are no_steps, no_exit, missing_workflow, no_list_path, missing_input, undeclared_input, gate_without_answers, cross_scope_link, empty_body and body_and_call."`
 	StepID  string `json:"step_id,omitempty" required:"false" format:"uuid" doc:"The step the warning is about; absent for no_steps."`
 	Message string `json:"message" doc:"A sentence a person can read."`
 }
@@ -586,6 +591,9 @@ func kindWarnings(steps []graphStep, sc graphScopes) []GraphWarning {
 			out = append(out, GraphWarning{Kind: warnNoListPath, StepID: s.ID,
 				Message: "step " + quote(s.Name) + " runs over " + quote(list) + ", but it is not in a for-each body, so there is no item to read: choose the list an earlier step produces"})
 		}
+		if w, ok := stopAnswerWarning(s, steps, sc); ok {
+			out = append(out, w)
+		}
 		// References, in a stable order: the list path, then the mapping by input name.
 		var refs []templateRef
 		if s.ListPath != "" {
@@ -633,6 +641,29 @@ func kindWarnings(steps []graphStep, sc graphScopes) []GraphWarning {
 		}
 	}
 	return out
+}
+
+// stopAnswerWarning is unknown_stop_answer (IMM-3525): a body for-each's stop
+// answer that no step directly in its body declares. An item's final answer is
+// the answer of its run's last finished execution, which is one of those
+// steps', so no item could end on it. A call form is not checked: its callee's
+// steps are not read here.
+func stopAnswerWarning(s graphStep, steps []graphStep, sc graphScopes) (GraphWarning, bool) {
+	if s.Kind != kindForEach || s.StopAnswer == "" || !sc.hasBody(s.ID) {
+		return GraphWarning{}, false
+	}
+	for _, b := range steps {
+		if b.Parent != s.ID {
+			continue
+		}
+		for _, a := range b.Answers {
+			if strings.EqualFold(a.Label, s.StopAnswer) {
+				return GraphWarning{}, false
+			}
+		}
+	}
+	return GraphWarning{Kind: warnUnknownStopAnswer, StepID: s.ID,
+		Message: "for-each " + quote(s.Name) + " stops on " + quote(s.StopAnswer) + ", but no step in its body declares that answer, so it never stops early"}, true
 }
 
 // joinWarnings are the advice on joins and the splits above them. A split is

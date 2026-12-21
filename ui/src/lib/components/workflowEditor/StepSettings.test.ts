@@ -201,3 +201,43 @@ describe('StepSettings (IMM-3243)', () => {
 		expect(panelSource).toMatch(/grid-template-columns: repeat\(auto-fit, minmax\(6rem, 1fr\)\);/);
 	});
 });
+
+describe('a looped step’s run cap (IMM-3526)', () => {
+	afterEach(cleanup);
+
+	function setupRuns(step: StepNode, runsSetting: boolean) {
+		const onchange = vi.fn();
+		const options: StepOptions = { skills: () => ({ names: [], complete: true, status: 'ready' }), profiles: () => ({ names: [], complete: true, status: 'ready' }), ceiling: () => null, load: vi.fn() };
+		render(StepCard, { props: { step, onchange, ondelete: vi.fn(), runsSetting }, context: new Map([[STEP_OPTIONS, options]]) });
+		return onchange;
+	}
+
+	it('shows Runs at most when a link loops back, saves a change, and the default as none', async () => {
+		const onchange = setupRuns(plan, true);
+		const panel = await open();
+		const runs = within(panel).getByLabelText('Runs at most') as HTMLInputElement;
+		expect(runs.value).toBe('3');
+		await type(panel, 'Runs at most', '8');
+		expect(onchange).toHaveBeenLastCalledWith({ maxRuns: 8 });
+		cleanup();
+		const back = setupRuns({ ...plan, maxRuns: 8 }, true);
+		expect(screen.getByTestId('settings-summary').textContent).toContain('runs at most 8 times');
+		const again = await open();
+		await type(again, 'Runs at most', '3');
+		expect(back).toHaveBeenLastCalledWith({ maxRuns: undefined });
+	});
+
+	it('refuses a cap out of 1 to 20 without saving it', async () => {
+		const onchange = setupRuns(plan, true);
+		const panel = await open();
+		await type(panel, 'Runs at most', '21');
+		expect(within(panel).getByTestId('settings-runs-error').textContent).toContain('1 to 20');
+		expect(onchange).not.toHaveBeenCalled();
+	});
+
+	it('is not shown on a step nothing loops back to', async () => {
+		setupRuns(plan, false);
+		const panel = await open();
+		expect(within(panel).queryByLabelText('Runs at most')).toBeNull();
+	});
+});

@@ -3,7 +3,7 @@ import { outputsProblem, previewNames, splitType, toFields, type FieldRow, type 
 import { workflowGroupErrorText, type WorkflowGroup, type WorkflowGroupsRegistry } from '$lib/api/workflowGroups';
 import { workflowLinkErrorText, type WorkflowLinksRegistry, type WorkflowStepLink } from '$lib/api/workflowLinks';
 import { ANY_ANSWER, workflowStepErrorText, type AnswerInput, type StepFields, type WorkflowStep, type WorkflowStepsRegistry } from '$lib/api/workflowSteps';
-import { allRows, bodyOf, callKey, forEachSource, rowEntry, thenTarget, isWorkflowStep, forEachWarning, GATE_COMMENT, isGate, MAX_SHOW_OUTPUTS, modeOf, NO_SETTINGS, settingsOf, showOutputProblem, repeatLast, steps as flowSteps, UNTITLED, untilChoices, untilOf, type Flow, type ForEach, type GroupMode, type Outcome, type OutputType, type Row, type SubFieldType, type StepNode, type StepSettings, type Then, type WaitFor, waitForOf } from './flow';
+import { allRows, bodyOf, callKey, DEFAULT_MAX_RUNS, MAX_MAX_RUNS, maxRunsOf, forEachSource, rowEntry, thenTarget, isWorkflowStep, forEachWarning, GATE_COMMENT, isGate, MAX_SHOW_OUTPUTS, modeOf, NO_SETTINGS, settingsOf, showOutputProblem, repeatLast, steps as flowSteps, UNTITLED, untilChoices, untilOf, type Flow, type ForEach, type GroupMode, type Outcome, type OutputType, type Row, type SubFieldType, type StepNode, type StepSettings, type Then, type WaitFor, waitForOf } from './flow';
 import { templateProblem } from './prompts';
 import { conditionProblem, declarationProblem } from './fieldRules';
 import { inputMapProblem } from './inputMap';
@@ -48,7 +48,7 @@ import type { WorkflowDeclaredInputIn } from '$lib/api/workflows';
  * last step's Any links back to the first, so every outcome but one goes round again. The outcome it repeats until is
  * one of the last step's answers, with a link of its own (ADR 0005 4.2: an answer with links follows only those) to
  * the next row, or an explicit End when it is the last row (unlinked, it would follow Any round the loop). A load
- * knows it by that shape. The engine runs a step at most 3 times a run (ADR 0005 5.6).
+ * knows it by that shape. The engine runs a step at most its max_runs times a run, 3 by default (ADR 0005 5.6, IMM-3526).
  *
  * The pure parts: `fromServer` (server state to a flow, or a read-only flow
  * when it is not one the editor builds) and `planSave` (a flow and the last
@@ -914,11 +914,11 @@ export function fromServer(
 			});
 		if (kindOf(s) === 'approval') {
 			// IMM-3230: a gate's answers as named outcomes with no fields, and its fields shared, whatever is answered.
-			return { id: s.id, title: s.name, prompt: s.prompt ?? '', kind: 'approval', outcomes: answerOutcomes(), showOutputs: [...(s.show_outputs ?? [])], gateFields: drafts(fieldsOf(s)) };
+			return { id: s.id, title: s.name, prompt: s.prompt ?? '', kind: 'approval', outcomes: answerOutcomes(), showOutputs: [...(s.show_outputs ?? [])], gateFields: drafts(fieldsOf(s)), ...maxRunsOfRecord(s) };
 		}
 		if (kindOf(s) === 'sub_workflow') {
 			// IMM-3225: a Workflow step. What it does not show (answer conditions, skill, profile, limits) stays on the server.
-			return { id: s.id, title: s.name, prompt: '', outcomes: answerOutcomes(), kind: 'workflow', callWorkflowId: s.call_workflow_id ?? null, inputMap: { ...(s.input_map ?? {}) } };
+			return { id: s.id, title: s.name, prompt: '', outcomes: answerOutcomes(), kind: 'workflow', callWorkflowId: s.call_workflow_id ?? null, inputMap: { ...(s.input_map ?? {}) }, ...maxRunsOfRecord(s) };
 		}
 		let outcomes: Outcome[];
 		const entry = drawn && !outcomesFit(s) ? resumable(s, journal) : null;
@@ -939,7 +939,7 @@ export function fromServer(
 		}
 		// IMM-3243: its skill, profile and pod limits, when any is set, for its Settings panel.
 		const settings = settingsOfRecord(s);
-		return { id: s.id, title: s.name, prompt: s.prompt ?? '', outcomes, ...(hasSettings(settings) ? { settings } : {}) };
+		return { id: s.id, title: s.name, prompt: s.prompt ?? '', outcomes, ...(hasSettings(settings) ? { settings } : {}), ...maxRunsOfRecord(s) };
 	};
 	// IMM-3225: a call-form body's Workflow step takes a title no step has, as a new one would (Workflow step, 2, ...).
 	const titles = new Set(steps.map((s) => s.name.trim().toLowerCase()));
@@ -981,6 +981,8 @@ export function fromServer(
 				stepId: r.source.step.id,
 				fieldId: savedFieldId(r.source.step.id, r.source.field.name),
 				concurrency: s.concurrency || 1,
+				// IMM-3525: the answer that stops it, when it has one.
+				...(s.stop_answer ? { stopAnswer: s.stop_answer } : {}),
 				workflowId: s.call_workflow_id ?? null,
 				inputMap: { ...(s.input_map ?? {}) },
 				name: s.name,
@@ -1139,6 +1141,22 @@ function hiddenOf(record: WorkflowStep): Body {
 	return body;
 }
 
+/** IMM-3526: a step record's run cap as the editor holds it: set only when it is not the default, so a load is exact. */
+const maxRunsOfRecord = (s: WorkflowStep): { maxRuns?: number } => {
+	const n = s.max_runs ?? DEFAULT_MAX_RUNS;
+	return n !== DEFAULT_MAX_RUNS ? { maxRuns: n } : {};
+};
+
+/**
+ * IMM-3526: a step's run cap in a save: on a create when it is not the default, on a patch when it differs from the
+ * record's. Unset is the default, 3. One out of range pauses saving, as the server would refuse it.
+ */
+function maxRunsBody(step: StepNode, before: WorkflowStep | undefined, name: string): Body | { problem: string } {
+	const want = maxRunsOf(step);
+	if (!Number.isInteger(want) || want < 1 || want > MAX_MAX_RUNS) return { problem: `“${name || UNTITLED}”: runs at most 1 to ${MAX_MAX_RUNS} times` };
+	return want !== (before?.max_runs ?? DEFAULT_MAX_RUNS) ? { max_runs: want } : {};
+}
+
 /** IMM-3243: a step record's settings, as the editor holds them. */
 const settingsOfRecord = (s: WorkflowStep): StepSettings => ({
 	skill: s.skill ?? '',
@@ -1194,6 +1212,7 @@ type Body = Partial<
 		| 'input_map'
 		| 'list_path'
 		| 'concurrency'
+		| 'stop_answer'
 		| 'join_rule'
 		| 'skill'
 		| 'profile'
@@ -1204,6 +1223,7 @@ type Body = Partial<
 		| 'cpu_limit'
 		| 'show_outputs'
 		| 'yield'
+		| 'max_runs'
 	>
 > & {
 	/** IMM-3239: on a for-each's patch with its call, the server deletes its body in the same write. */
@@ -1821,6 +1841,8 @@ export function planSave(flow: Flow, saved: Saved, ids: Ids, restore?: Map<strin
 				const body: Body & { name: string } = { name, kind: 'for_each', list_path: want.list_path, concurrency: fe.concurrency, ...(record?.kind === 'for_each' ? hiddenOf(record) : {}) };
 				if (fe.workflowId) body.call_workflow_id = fe.workflowId;
 				if (Object.keys(feMap).length > 0) body.input_map = feMap;
+				// IMM-3525: sent only when set.
+				if (fe.stopAnswer?.trim()) body.stop_answer = fe.stopAnswer.trim();
 				// IMM-3228: a nested for-each that yields.
 				if (wantYield(it)) body.yield = true;
 				creates.push({ op: 'create', stepId: it.id, body, fieldNames: [], ...parentOfItem(it) });
@@ -1830,6 +1852,7 @@ export function planSave(flow: Flow, saved: Saved, ids: Ids, restore?: Map<strin
 			if (name !== before.name) body.name = name;
 			if (want.list_path !== (before.list_path ?? '')) body.list_path = want.list_path;
 			if (fe.concurrency !== (before.concurrency || 1)) body.concurrency = fe.concurrency;
+			if ((fe.stopAnswer?.trim() ?? '') !== (before.stop_answer ?? '')) body.stop_answer = fe.stopAnswer?.trim() ?? '';
 			const call: Body = {};
 			if (fe.workflowId !== (before.call_workflow_id ?? null)) call.call_workflow_id = fe.workflowId;
 			if (!sameMap(feMap, before.input_map ?? {})) call.input_map = feMap;
@@ -1878,6 +1901,8 @@ export function planSave(flow: Flow, saved: Saved, ids: Ids, restore?: Map<strin
 			// IMM-3227: a mapping the server would refuse (cleanInputMap) pauses saving, saying which input.
 			const badMap = inputMapProblem(name || UNTITLED, map);
 			if (badMap) return { problem: badMap };
+			const runs = maxRunsBody(s, before, name);
+			if ('problem' in runs) return runs;
 			if (!before) {
 				const record = restore?.get(s.id);
 				const back = record && kindOf(record) === 'sub_workflow' ? record : replaced;
@@ -1886,7 +1911,8 @@ export function planSave(flow: Flow, saved: Saved, ids: Ids, restore?: Map<strin
 					kind: 'sub_workflow',
 					...(callee ? { call_workflow_id: callee } : {}),
 					...(Object.keys(map).length > 0 ? { input_map: map } : {}),
-					...(out.answers.length > 0 ? { answers: back ? withConditions(out.answers, out.answerKeys, back, ids) : out.answers } : {})
+					...(out.answers.length > 0 ? { answers: back ? withConditions(out.answers, out.answerKeys, back, ids) : out.answers } : {}),
+					...runs
 				};
 				const made: Op = { op: 'create', stepId: s.id, body, fieldNames: [], ...(out.answers.length > 0 ? { answerKeys: out.answerKeys } : {}), ...replacing };
 				if (isCallStep(s.id)) {
@@ -1897,7 +1923,7 @@ export function planSave(flow: Flow, saved: Saved, ids: Ids, restore?: Map<strin
 				} else creates.push({ ...made, ...(wantYield(it) ? { body: { ...body, yield: true } } : {}), ...parentOfItem(it) });
 				continue;
 			}
-			const body: Body = {};
+			const body: Body = { ...runs };
 			if (name !== before.name) body.name = name;
 			if (callee !== (before.call_workflow_id ?? null)) body.call_workflow_id = callee;
 			if (!sameMap(map, before.input_map ?? {})) body.input_map = map;
@@ -1914,6 +1940,8 @@ export function planSave(flow: Flow, saved: Saved, ids: Ids, restore?: Map<strin
 			const out = gate.out;
 			for (const [k, v] of out.names) fieldNames.set(k, v);
 			const name = s.title.trim();
+			const runs = maxRunsBody(s, before, name);
+			if ('problem' in runs) return runs;
 			if (!before) {
 				// IMM-3201: a deleted gate brought back by undo takes back its answers' conditions.
 				const record = restore?.get(s.id);
@@ -1925,12 +1953,13 @@ export function planSave(flow: Flow, saved: Saved, ids: Ids, restore?: Map<strin
 					answers: back ? withConditions(out.answers, out.answerKeys, back, ids) : out.answers,
 					...(out.fields.length > 0 ? { output_fields: out.fields } : {}),
 					...(gate.show.length > 0 ? { show_outputs: gate.show } : {}),
-					...(wantYield(it) ? { yield: true } : {})
+					...(wantYield(it) ? { yield: true } : {}),
+					...runs
 				};
 				creates.push({ op: 'create', stepId: s.id, body, fieldNames: out.names, answerKeys: out.answerKeys, ...parentOfItem(it), ...replacing });
 				continue;
 			}
-			const body: Body = {};
+			const body: Body = { ...runs };
 			if (name !== before.name) body.name = name;
 			if (s.prompt !== (before.prompt ?? '')) body.prompt = s.prompt;
 			const answersChange = !sameAnswers(out.answers, before.answers);
@@ -1947,6 +1976,8 @@ export function planSave(flow: Flow, saved: Saved, ids: Ids, restore?: Map<strin
 		if ('problem' in out) return out;
 		for (const [k, v] of out.names) fieldNames.set(k, v);
 		const name = s.title.trim();
+		const runs = maxRunsBody(s, before, name);
+		if ('problem' in runs) return runs;
 		if (!before) {
 			// IMM-3201: a deleted step brought back by undo takes back its hidden settings and its answers' conditions.
 			const record = restore?.get(s.id);
@@ -1962,6 +1993,7 @@ export function planSave(flow: Flow, saved: Saved, ids: Ids, restore?: Map<strin
 				prompt: s.prompt,
 				...hidden,
 				...set,
+				...runs,
 				...(wantYield(it) ? { yield: true } : {})
 			};
 			// A step is created with no answer ids (IMM-3195): with named outcomes, its answers and then its fields follow.
@@ -1979,7 +2011,7 @@ export function planSave(flow: Flow, saved: Saved, ids: Ids, restore?: Map<strin
 		}
 		const set = settingsBody(s, before, name);
 		if ('problem' in set) return set;
-		const body: Body = { ...set };
+		const body: Body = { ...set, ...runs };
 		if (name !== before.name) body.name = name;
 		if (s.prompt !== (before.prompt ?? '')) body.prompt = s.prompt;
 		const answersChange = !sameAnswers(out.answers, before.answers);

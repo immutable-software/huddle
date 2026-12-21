@@ -16,12 +16,15 @@
 #   project's volume claims by label, IMM-3027), delete (project delete).
 #
 # - serviceaccounts: create (a project's Kubernetes API account, IMM-2763:
-#   proj-<project id>, made before every launch) and delete (project delete). No get, update or patch, so it never reads or edits
-#   one, and no bind, escalate or token create: the owner binds roles to the
-#   accounts by hand. agents-policy.yaml narrows what it may make.
+#   proj-<project id>, made before every launch), patch (add the
+#   huddle-go/project-slug and huddle-go/org-slug labels, IMM-3546) and delete
+#   (project delete). No get or update, so it never reads or rewrites one, and
+#   no bind, escalate or token create: the owner binds roles to the accounts by
+#   hand. agents-policy.yaml narrows what it may make and limits a patch to
+#   those two labels.
 #
-# No patch or watch on anything, no update except on networkpolicies, and
-# nothing outside this namespace.
+# No patch except on pods and serviceaccounts, no watch on anything, no update
+# except on networkpolicies, and nothing outside this namespace.
 # agents-policy.yaml narrows the pods and claims it may create. Its policies are
 # in Argo sync wave -1, so they are applied BEFORE this file (wave 0): until
 # admission matches an operation (IMM-2770: UPDATE on networkpolicies), a verb
@@ -51,7 +54,7 @@ rules:
     verbs: [create, get, list, delete]
   - apiGroups: [""]
     resources: [serviceaccounts]
-    verbs: [create, delete]
+    verbs: [create, patch, delete]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
