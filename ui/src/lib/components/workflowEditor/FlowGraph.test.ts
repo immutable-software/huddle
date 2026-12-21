@@ -115,6 +115,23 @@ describe('for-each containers (IMM-3184, IMM-3191)', () => {
 		expect(onremoveforeach).toHaveBeenCalledWith('row-2');
 	});
 
+	// IMM-3525: the stop answer, from the callee's answers in the call form; none offered, no picker.
+	it('picks the answer a call form stops on from the callee’s answers, and clears it', async () => {
+		const { onrowchange, calls, fe } = setupFE('w1', { answers: vi.fn().mockResolvedValue(['Done', 'More']) });
+		const picker = (await screen.findByRole('combobox', { name: 'Stops on' })) as HTMLSelectElement;
+		expect(calls.answers).toHaveBeenCalledWith('w1');
+		await waitFor(() => expect(Array.from(picker.options).map((o) => o.textContent)).toEqual(['Runs every item', 'Stops on Done', 'Stops on More']));
+		await fireEvent.change(picker, { target: { value: 'Done' } });
+		expect(onrowchange).toHaveBeenLastCalledWith('row-2', { forEach: { ...fe, stopAnswer: 'Done' } });
+		await fireEvent.change(picker, { target: { value: '' } });
+		expect(onrowchange).toHaveBeenLastCalledWith('row-2', { forEach: { ...fe, stopAnswer: '' } });
+	});
+
+	it('offers no stop answer when there is nothing an item could end on', () => {
+		setupFE(null);
+		expect(screen.queryByRole('combobox', { name: 'Stops on' })).toBeNull();
+	});
+
 	it('picks a workflow from the organization’s, giving a single input the item, and offers New workflow…', async () => {
 		const { onrowchange, calls, fe } = setupFE();
 		const choices = screen.getByRole('list', { name: 'Workflows to run for each item' });

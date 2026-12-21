@@ -32,6 +32,7 @@
 	import StepCard from './StepCard.svelte';
 	import WorkflowStepCard from './WorkflowStepCard.svelte';
 	import ForEachBody, { type ForEachCalls } from './ForEachBody.svelte';
+	import StopAnswerPicker from './StopAnswerPicker.svelte';
 	import ItemStrip from './ItemStrip.svelte';
 	import YieldMark from './YieldMark.svelte';
 	import YieldToggle from './YieldToggle.svelte';
@@ -1177,6 +1178,8 @@
 					<select aria-label="Items at a time" value={fe.concurrency} disabled={readonly} onchange={(e) => onrowchange(row.id, { forEach: { ...fe, concurrency: Number(e.currentTarget.value) } })}>
 						{#each Array.from({ length: MAX_CONCURRENCY }, (_, i) => i + 1) as n (n)}<option value={n}>{n} at a time</option>{/each}
 					</select>
+					<!-- IMM-3525: the answer that ends the for-each early, picked from what an item can end on. -->
+					<StopAnswerPicker forEach={callFormView({ ...row, forEach: fe }).forEach} {calls} {readonly} onchange={(stopAnswer) => onrowchange(row.id, { forEach: { ...fe, stopAnswer } })} />
 					{#if scope !== null}
 						<!-- IMM-3228: a nested for-each may yield its own output to the for-each around it. -->
 						{#if !readonly && onrowyield}

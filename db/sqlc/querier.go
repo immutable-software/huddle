@@ -1033,6 +1033,7 @@ type Querier interface {
 	// violation, as is a concurrent append that took the same position. group_id
 	// (IMM-3171, import) is a group of the same workflow that already exists, or null.
 	// join_rule (IMM-3193) is all_succeed on every kind but a join.
+	// stop_answer (IMM-3525) is empty on every kind but a for_each.
 	// parent_step_id (IMM-3217) is the for-each whose body the step is in, or null
 	// for top level; the caller has checked it under the workflow's lock.
 	// yield (IMM-3222) is set only on a body step; the caller has checked that too.

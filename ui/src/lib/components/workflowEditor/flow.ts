@@ -273,6 +273,11 @@ export interface ForEach {
 	fieldId: string;
 	concurrency: number;
 	/**
+	 * IMM-3525: the answer that stops the for-each: when an item ends on it no further item starts, and the for-each
+	 * finishes normally. Unset or '' is none.
+	 */
+	stopAnswer?: string;
+	/**
 	 * The call form (IMM-3191, ADR 0006 3.6): the workflow run once per item, null until one is picked. Shown as a body
 	 * holding one Workflow step; a step added to that body moves the call onto a real Workflow step first (openBody).
 	 * IMM-3225 and IMM-3226 load and save it as such a body; folded back (asCallForm), it saves here, as the server holds it.
