@@ -14,6 +14,9 @@
 	import StepKindMenu from './StepKindMenu.svelte';
 	import KindLabel from './KindLabel.svelte';
 	import CollapseToggle from './CollapseToggle.svelte';
+	import RunPill from './RunPill.svelte';
+	import { elapsed, type CardRun } from './runGraph';
+	import './runCard.css';
 	import { CALLEE_NAME, COLLAPSE, type CollapseState } from './collapse.svelte';
 
 	/**
@@ -40,7 +43,12 @@
 		ownThens,
 		repeatRoute,
 		onthen,
-		onkind
+		onkind,
+		run,
+		now = 0,
+		onopen,
+		compact = false,
+		opened = false
 	}: {
 		step: StepNode;
 		calls?: ForEachCalls;
@@ -64,7 +72,22 @@
 		onthen?: (outcomeId: string | null, then: Then) => void;
 		/** IMM-3252: switch the step to another kind (the type selector, as StepCard's); unset when read-only or in run mode. */
 		onkind?: (kind: CardKind) => void;
+		/** IMM-3549: the step's state in the run shown (run mode), as StepCard's. */
+		run?: CardRun;
+		/** IMM-3549: the time now, for a running step's time so far. */
+		now?: number;
+		/** IMM-3549: a press on the card or its state pill opens the step's details in the page's panel. */
+		onopen?: () => void;
+		/** IMM-3549: the run view's compact card: its type, state, "Run workflow: <name>" and its answers only. */
+		compact?: boolean;
+		/** IMM-3549: its details are open in the page's panel. */
+		opened?: boolean;
 	} = $props();
+	/** IMM-3549: a click on the card's face (not one of its own controls) opens its details. */
+	function openFrom(e: MouseEvent) {
+		if (!onopen || !(e.target instanceof Element) || e.target.closest('button, a, input, select, textarea, summary')) return;
+		onopen();
+	}
 
 	const help = getContext<PromptHelp | undefined>(PROMPT_HELP);
 	const values = $derived(help ? help.values(step.id) : []);
@@ -95,9 +118,19 @@
 	});
 </script>
 
+{#snippet badge(inline: boolean)}
+	{#if run}
+		<button type="button" class="run-badge" class:inline data-testid="run-badge" aria-label="{step.title || UNTITLED}: {run.label}{run.rounds > 1 ? `, round ${run.rounds}` : ''}. Show run details" aria-expanded={onopen ? opened : undefined} onclick={() => onopen?.()}>
+			<RunPill state={run.state} detail={run.state === 'running' ? elapsed(run.last?.started_at, undefined, now) : ''} rounds={run.rounds} />
+		</button>
+	{/if}
+{/snippet}
+
 <!-- The outcomes' ghosts show with the card's hover, as a prompt step's (Outcomes styles them under .step). -->
 <div class="step">
-<div class="card" class:collapsed class:has-collapse={collapse !== undefined} class:empty={!step.callWorkflowId} class:joined={showOutcomes} data-kind="workflow" data-testid="workflow-step-card">
+<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+<div class="card" class:collapsed class:has-collapse={collapse !== undefined} class:empty={!step.callWorkflowId} class:joined={showOutcomes} class:run-card={run !== undefined} class:compact class:opens={onopen !== undefined} class:opened data-run-state={run?.state} data-kind="workflow" data-testid="workflow-step-card" onclick={openFrom}>
+	{#if run && !compact}{@render badge(false)}{/if}
 	{#if collapse}
 		<span class="collapse-slot"><CollapseToggle expanded={!collapsed} name={step.title || UNTITLED} onclick={() => collapse.toggle(step.id)} /></span>
 	{/if}
@@ -117,7 +150,9 @@
 			</button>
 		</div>
 	{/if}
-	{#if onkind && !readonly}
+	{#if compact}
+		<p class="kind kind-line"><KindLabel kind="workflow" />{#if step.yield}<YieldMark />{/if}{@render badge(true)}</p>
+	{:else if onkind && !readonly}
 		<!-- IMM-3252: the type selector, in place of the kind label. -->
 		<div class="kind kind-row">
 			<StepKindMenu kind="workflow" name={step.title || UNTITLED} stepId={step.id} onpick={onkind} />
@@ -132,12 +167,19 @@
 		{#if step.yield}<YieldMark />{/if}
 	</p>
 	{/if}
-	{#if callForm && !step.yield && !collapsed}
+	{#if callForm && !step.yield && !collapsed && !compact}
 		<!-- IMM-3228 (ADR 0006 3.6): the call form always collects its callee's output, so without yield it is a body. -->
 		<p class="dim call-note" data-testid="call-form-note">Not yielding, so this saves as a body step, not the for-each's call. Undo or turn Yield back on to keep the call.</p>
 	{/if}
+	{#if compact}
+	<!-- IMM-3549: the compact card's title is what it runs (the step's own name is in its details). -->
+	<p class="title" data-testid="workflow-run-title" title={runLabel}>{runLabel}</p>
+	{:else}
 	<p class="title" data-testid={collapsed ? 'collapsed-title' : undefined}>{step.title || UNTITLED}</p>
-	{#if collapsed}
+	{/if}
+	{#if compact}
+		<!-- IMM-3549: no call panel in the compact card; the details panel has it. -->
+	{:else if collapsed}
 	<p class="run-line" data-testid="collapsed-run-workflow" title={runLabel}>{runLabel}</p>
 	{:else}
 	<div class="body">
@@ -160,7 +202,7 @@
 		{/if}
 	</div>
 	{/if}
-	{#if collapsed}
+	{#if collapsed || compact}
 		<!-- IMM-3548: its answers still draw below. -->
 	{:else if answers.length > 0}
 		<p class="dim answers-note">Goes by the answer it finishes with; any other answer follows Any.</p>
@@ -177,7 +219,7 @@
 </div>
 {#if showOutcomes}
 	<!-- IMM-3237, IMM-3250: the step's own (Any) route beside the answers: a called workflow finishing with no answer, Any or one not listed. -->
-	<Outcomes {readonly} mode="answers" keepOne={false} stepTitle={step.title} outcomes={step.outcomes} onchange={(outcomes, unnamed) => onchange({ outcomes }, unnamed)} {thens} stepId={step.id} {onthen} own ownThen={step.then} {ownThens} {repeatRoute} />
+	<Outcomes {readonly} {compact} mode="answers" keepOne={false} stepTitle={step.title} outcomes={step.outcomes} onchange={(outcomes, unnamed) => onchange({ outcomes }, unnamed)} {thens} stepId={step.id} {onthen} own ownThen={step.then} {ownThens} {repeatRoute} />
 {/if}
 </div>
 

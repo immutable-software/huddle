@@ -12,7 +12,16 @@
 	export type GraphRun = {
 		graph: RunGraph;
 		now: number;
-		menu: Snippet<[Step, CardRun, () => void]>;
+		/** The hover menu (the editor's run mode); unused when `open` is set. */
+		menu?: Snippet<[Step, CardRun, () => void]>;
+		/**
+		 * IMM-3549: the run view: a press on a card opens its details in the page's panel, in place of the hover menu.
+		 * `opened` is the open card's step id and run (CardRun `runID`), outlined.
+		 */
+		open?: (step: Step, card: CardRun) => void;
+		opened?: { step: string; run?: string };
+		/** IMM-3549: compact cards (type, state, title and outputs only). */
+		compact?: boolean;
 		runHref?: (runID: string) => string;
 		streaming?: string;
 		/** IMM-3229: the run the open stream's execution is of (CardRun `runID`): a body card is highlighted only on that item. */
@@ -39,6 +48,7 @@
 	import ItemStrip from './ItemStrip.svelte';
 	import YieldMark from './YieldMark.svelte';
 	import YieldToggle from './YieldToggle.svelte';
+	import RunPill from './RunPill.svelte';
 	import { clampLabelBottom, targetAt, type Box, type Snapshot } from './dropZones';
 	import { callFormView, callKey } from './serverFlow';
 	import { NAMING, type Naming, type Unnamed } from './history';
@@ -247,6 +257,13 @@
 	const collapse = new CollapseState(untrack(() => collapseKey));
 	setContext(COLLAPSE, collapse);
 	setContext(CALLEE_NAME, { get: (id: string) => calleeName?.(id), on: () => calleeName !== undefined });
+	/** IMM-3549: the run view's opener for a card that has a state in the run; none elsewhere (the hover menu, or nothing). */
+	const openOf = (step: Step) => {
+		const open = run?.open;
+		const card = run?.graph.cards[step.id];
+		return open && card ? () => open(step, card) : undefined;
+	};
+	const isOpened = (id: string) => run?.opened !== undefined && run.opened.step === id && run.graph.cards[id]?.runID === run.opened.run;
 	$effect.pre(() => collapse.use(collapseKey));
 	/** Every step at every depth. */
 	const stepIds = $derived(allRows(flow.rows).flatMap((r) => r.steps.map((x) => x.id)));
@@ -1163,6 +1180,8 @@
 			class="row"
 			class:group={group || !!fe || !!rp}
 			class:foreach={!!fe}
+			class:run-frame={!!fe && rowRun?.kind === 'foreach'}
+			data-run-state={fe && rowRun?.kind === 'foreach' ? rowRun.card?.state : undefined}
 			class:repeat={!!rp}
 			class:parallel={group && mode === 'parallel'}
 			class:sequential={(group && mode === 'sequential') || !!rp}
@@ -1193,6 +1212,8 @@
 					</span>
 				{:else if rowRun.kind === 'foreach' && rowRun.card}
 					<span class="frame-run" data-run-state={rowRun.card.state} data-testid="frame-run" title={rowRun.items ? itemsProgress(rowRun.items) : undefined}>
+						<!-- IMM-3549: its state's glyph and word first, so a for-each whose items run says Running. -->
+						<RunPill state={rowRun.card.state} /><span class="frame-sep" aria-hidden="true">·</span>
 						{#if rowRun.items && rowRun.items.total > 0}{rowRun.items.finished} of {rowRun.items.total} items done{#if rowRun.items.failed > 0}<span class="frame-sep" aria-hidden="true">·</span>{rowRun.items.failed} failed{/if}{:else}{rowRun.card.label}{/if}{#if rowRun.items?.yields !== undefined}<span class="frame-sep" aria-hidden="true">·</span><span data-testid="frame-run-yields">{rowRun.items.yields} {rowRun.items.yields === 1 ? 'yield' : 'yields'}</span>{/if}{#if rowRun.waiting}<span class="frame-sep" aria-hidden="true">·</span>{#if run?.runHref}<a class="frame-link" href={run.runHref(rowRun.waiting.runID)} data-testid="frame-run-waiting">Item {rowRun.waiting.index + 1} needs an answer</a>{:else}<span data-testid="frame-run-waiting">Item {rowRun.waiting.index + 1} needs an answer</span>{/if}{/if}
 					</span>
 				{:else if rowRun.kind === 'repeat' && rowRun.rounds > 0}
@@ -1358,9 +1379,9 @@
 						<div class="card-wrap" class:lifted>
 							{#if isWorkflowStep(step)}
 								<!-- IMM-3227: a Workflow step: picker, preview, input mapping and answers. -->
-								<WorkflowStepCard {step} {readonly} {calls} inBody={scope !== null} callForm={scope !== null && step.id === callKey(scope)} onyield={onyield && scope !== null ? (on) => onyield(step.id, on) : undefined} onkind={onkind && !readonly ? (k) => onkind(step.id, k) : undefined} onchange={(c, unnamed) => onchange(step.id, c, unnamed)} ondelete={() => ondelete(step.id)} ondragstart={(e) => gripDown(e, step.id)} thens={onthen ? thenChoices(flow, step.id) : undefined} ownThens={onthen ? (canRouteAny(flow, step.id) ? thenChoices(flow, step.id) : []) : undefined} repeatRoute={repeatLast(row)?.id === step.id ? loopRoute : undefined} onthen={onthen ? (o, t) => onthen(step.id, o, t) : undefined} />
+								<WorkflowStepCard {step} {readonly} {calls} run={run?.graph.cards[step.id]} now={run?.now} onopen={openOf(step)} compact={run?.compact === true && run.graph.cards[step.id] !== undefined} opened={isOpened(step.id)} inBody={scope !== null} callForm={scope !== null && step.id === callKey(scope)} onyield={onyield && scope !== null ? (on) => onyield(step.id, on) : undefined} onkind={onkind && !readonly ? (k) => onkind(step.id, k) : undefined} onchange={(c, unnamed) => onchange(step.id, c, unnamed)} ondelete={() => ondelete(step.id)} ondragstart={(e) => gripDown(e, step.id)} thens={onthen ? thenChoices(flow, step.id) : undefined} ownThens={onthen ? (canRouteAny(flow, step.id) ? thenChoices(flow, step.id) : []) : undefined} repeatRoute={repeatLast(row)?.id === step.id ? loopRoute : undefined} onthen={onthen ? (o, t) => onthen(step.id, o, t) : undefined} />
 							{:else}
-							<StepCard {step} {readonly} onkind={onkind && !readonly && !run ? (k) => onkind(step.id, k) : undefined} run={run?.graph.cards[step.id]} now={run?.now} runMenu={run?.menu} streaming={run?.streaming !== undefined && run.streaming === step.id && run.graph.cards[step.id]?.runID === run.streamingRun} onchange={(c, unnamed) => onchange(step.id, c, unnamed)} ondelete={() => ondelete(step.id)} ondragstart={(e) => gripDown(e, step.id)} onforeach={canAddForEach(flow, step.id) ? (fieldId) => onforeach(step.id, fieldId) : undefined} onrepeat={onrepeat && canRepeat(flow, step.id) ? () => onrepeat(step.id) : undefined} sectionItems={scope === null ? sectionItemsOf(row.id) : undefined} onyield={onyield && scope !== null ? (on) => onyield(step.id, on) : undefined} repeats={rp !== undefined && repeatLast(row)?.id === step.id} runsSetting={rp === undefined && (loopTargets.has(step.id) || step.maxRuns !== undefined)} thens={onthen ? thenChoices(flow, step.id) : undefined} ownThens={onthen ? (canRouteAny(flow, step.id) ? thenChoices(flow, step.id) : []) : undefined} repeatRoute={repeatLast(row)?.id === step.id ? loopRoute : undefined} onthen={onthen ? (o, t) => onthen(step.id, o, t) : undefined} />
+							<StepCard {step} {readonly} onkind={onkind && !readonly && !run ? (k) => onkind(step.id, k) : undefined} run={run?.graph.cards[step.id]} now={run?.now} runMenu={run?.open ? undefined : run?.menu} onopen={openOf(step)} compact={run?.compact === true && run.graph.cards[step.id] !== undefined} opened={isOpened(step.id)} streaming={run?.streaming !== undefined && run.streaming === step.id && run.graph.cards[step.id]?.runID === run.streamingRun} onchange={(c, unnamed) => onchange(step.id, c, unnamed)} ondelete={() => ondelete(step.id)} ondragstart={(e) => gripDown(e, step.id)} onforeach={canAddForEach(flow, step.id) ? (fieldId) => onforeach(step.id, fieldId) : undefined} onrepeat={onrepeat && canRepeat(flow, step.id) ? () => onrepeat(step.id) : undefined} sectionItems={scope === null ? sectionItemsOf(row.id) : undefined} onyield={onyield && scope !== null ? (on) => onyield(step.id, on) : undefined} repeats={rp !== undefined && repeatLast(row)?.id === step.id} runsSetting={rp === undefined && (loopTargets.has(step.id) || step.maxRuns !== undefined)} thens={onthen ? thenChoices(flow, step.id) : undefined} ownThens={onthen ? (canRouteAny(flow, step.id) ? thenChoices(flow, step.id) : []) : undefined} repeatRoute={repeatLast(row)?.id === step.id ? loopRoute : undefined} onthen={onthen ? (o, t) => onthen(step.id, o, t) : undefined} />
 							{/if}
 						</div>
 					{/if}
@@ -1517,9 +1538,16 @@
 		}
 	}
 
+	/* IMM-3549: the graph is as wide as its widest row, at least its area's width, so a card wider than the page
+	   scrolls into view from its left edge too. Its type is smaller than the page's (the editor's as well as the run's). */
 	.graph {
 		position: relative;
 		isolation: isolate;
+		box-sizing: border-box;
+		width: max-content;
+		min-width: 100%;
+		--text-s: 0.75rem;
+		font-size: 0.78rem;
 	}
 
 	/* IMM-3259: the section bands sit behind the rows (negative z-index inside the graph's own stacking context), edge to edge. */
