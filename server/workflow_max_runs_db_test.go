@@ -9,7 +9,7 @@ import (
 	"github.com/andrewmyhre/huddle/db/sqlc"
 )
 
-// A step's max_runs over Postgres (IMM-3526): migration 000151's default of 3
+// A step's max_runs over Postgres (IMM-3526): migration 000152's default of 3
 // for a row written without it (every step from before), its CHECK of 1 to
 // 20, and the step routes storing, keeping and changing it. Runs only where
 // HUDDLE_TEST_DATABASE_URL is set (CI).
