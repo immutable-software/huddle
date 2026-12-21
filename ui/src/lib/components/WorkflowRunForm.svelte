@@ -3,6 +3,7 @@
 	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
 	import { RUN_MODE_NAMES } from '$lib/components/RunModeChip.svelte';
 	import { ApiError, getProjectPermissionMode, problemText, type PermissionMode } from '$lib/api';
+	import { initialValues, inputType, serverInputProblems, valueProblem } from '$lib/workflowInputValues';
 	import { workflowRunErrorText, workflowRunsRegistry, type ProjectWorkflow, type WorkflowRunDetail } from '$lib/api/workflowRuns';
 
 	/**
@@ -15,6 +16,9 @@
 	 * caller may read it (`canReadMode`, PermissionRules: Read); Auto-accept edits and Auto are offered disabled, with
 	 * the reason, to a caller without PermissionRules: Create (`canChooseMode`). `permission_mode` is sent only when
 	 * something other than the default is picked, and a 403 shows in the server's words.
+	 * IMM-3528: a control for each input's type, prefilled with its default: a select for a choice, a number field
+	 * (min, max, whole numbers) and a checkbox for a yes/no. A value that cannot be right is shown beside its field,
+	 * and the server's per-input refusal is too.
 	 */
 	let {
 		projectID,
@@ -51,17 +55,25 @@
 	const NEEDS_RIGHT = 'Needs the right to add always-allow rules';
 
 	const declared = $derived(workflow.inputs ?? []);
-	let values: Record<string, string> = $state({});
+	// The form is made for one workflow (its parent keys it), so the defaults are read once.
+	// svelte-ignore state_referenced_locally
+	let values: Record<string, string> = $state(initialValues(workflow.inputs ?? []));
+	/** IMM-3528: the server's refusal of one input, by name; cleared when that input is edited. */
+	let serverProblems: Record<string, string> = $state({});
+	const problem = (i: (typeof declared)[number]) => serverProblems[i.name] ?? valueProblem(i, values[i.name] ?? '');
 	let busy = $state(false);
 	let error: string | null = $state(null);
 	/** IMM-3212: a required input still blank (only when `requireInputs`). */
-	const missing = $derived(requireInputs && declared.some((i) => i.required && (values[i.name] ?? '').trim() === ''));
+	const missing = $derived(
+		declared.some((i) => (requireInputs && i.required && (i.default ?? '') === '' && (values[i.name] ?? '').trim() === '') || valueProblem(i, values[i.name] ?? '') !== '')
+	);
 
 	async function start() {
 		// IMM-3212: a second click before the button shows busy starts nothing more.
 		if (busy) return;
 		busy = true;
 		error = null;
+		serverProblems = {};
 		try {
 			if (beforeStart) {
 				const why = await beforeStart();
@@ -79,6 +91,7 @@
 			// IMM-3236: a 403 with the server's reason (a mode the person may not choose) is shown in its words.
 			const why = e instanceof ApiError && e.status === 403 ? problemText(e.problem) : '';
 			error = why !== '' ? `That run was not started: ${why}` : workflowRunErrorText(e, 'start');
+			if (e instanceof ApiError && e.status === 422) serverProblems = serverInputProblems(problemText(e.problem));
 		} finally {
 			busy = false;
 		}
@@ -88,11 +101,68 @@
 <ConfirmDialog title="Run {workflow.name}" confirmLabel="Start run" busyLabel="Starting…" danger={false} {busy} confirmDisabled={missing} {oncancel} onconfirm={start}>
 	{#if declared.length === 0}<p>This workflow takes no inputs.</p>{/if}
 	{#each declared as i (i.name)}
-		<label class="field">
-			<span>{i.label}{#if i.required}<span class="req"> (required)</span>{/if}</span>
-			<input type="text" bind:value={values[i.name]} required={i.required} aria-required={i.required} aria-describedby={i.description ? `run-input-${i.name}` : undefined} />
-			{#if i.description}<small id="run-input-{i.name}">{i.description}</small>{/if}
-		</label>
+		{@const t = inputType(i)}
+		{@const bad = problem(i)}
+		{@const describedby = [i.description ? `run-input-${i.name}` : '', bad ? `run-input-${i.name}-bad` : ''].filter(Boolean).join(' ') || undefined}
+		{#if t === 'yes_no'}
+			<div class="field">
+				<label class="check">
+					<input
+						type="checkbox"
+						checked={values[i.name] === 'true'}
+						onchange={(e) => {
+							values[i.name] = e.currentTarget.checked ? 'true' : 'false';
+							delete serverProblems[i.name];
+						}}
+						aria-describedby={describedby}
+					/>
+					<span>{i.label}</span>
+				</label>
+				{#if i.description}<small id="run-input-{i.name}">{i.description}</small>{/if}
+				{#if bad}<small class="bad" id="run-input-{i.name}-bad" role="alert">{bad}</small>{/if}
+			</div>
+		{:else}
+			<label class="field">
+				<span>{i.label}{#if i.required}<span class="req"> (required)</span>{/if}</span>
+				{#if t === 'choice'}
+					<select
+						value={values[i.name] ?? ''}
+						onchange={(e) => {
+							values[i.name] = e.currentTarget.value;
+							delete serverProblems[i.name];
+						}}
+						required={i.required}
+						aria-required={i.required}
+						aria-invalid={bad ? true : undefined}
+						aria-describedby={describedby}
+					>
+						{#if !i.required || (values[i.name] ?? '') === ''}<option value="">{i.required ? 'Choose…' : 'None'}</option>{/if}
+						{#each i.options ?? [] as o (o)}<option value={o}>{o}</option>{/each}
+					</select>
+				{:else if t === 'number'}
+					<input
+						type="number"
+						inputmode={i.integer ? 'numeric' : 'decimal'}
+						min={i.min ?? undefined}
+						max={i.max ?? undefined}
+						step={i.integer ? 1 : 'any'}
+						value={values[i.name] ?? ''}
+						oninput={(e) => {
+							values[i.name] = e.currentTarget.value;
+							delete serverProblems[i.name];
+						}}
+						required={i.required}
+						aria-required={i.required}
+						aria-invalid={bad ? true : undefined}
+						aria-describedby={describedby}
+					/>
+				{:else}
+					<input type="text" bind:value={values[i.name]} oninput={() => delete serverProblems[i.name]} required={i.required} aria-required={i.required} aria-describedby={describedby} />
+				{/if}
+				{#if i.description}<small id="run-input-{i.name}">{i.description}</small>{/if}
+				{#if bad}<small class="bad" id="run-input-{i.name}-bad" role="alert">{bad}</small>{/if}
+			</label>
+		{/if}
 	{/each}
 	<div class="field">
 		<label for="{uid}-mode">Permission mode</label>
@@ -124,6 +194,18 @@
 	small {
 		color: var(--ink-dim);
 	}
+	.check {
+		display: flex;
+		align-items: center;
+		gap: var(--space-s, 0.5rem);
+		min-height: 44px;
+	}
+	.check input {
+		min-height: 0;
+		width: 1.25rem;
+		height: 1.25rem;
+	}
+	small.bad,
 	.error {
 		color: var(--tone-red);
 		overflow-wrap: anywhere;

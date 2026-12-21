@@ -296,7 +296,7 @@ func planImport(doc *WorkflowDoc, org pgtype.UUID, actor string, existing map[st
 	}
 	inputs := make([]WorkflowDeclaredInputIn, 0, len(doc.Inputs))
 	for _, in := range doc.Inputs {
-		inputs = append(inputs, WorkflowDeclaredInputIn{Name: in.Name, Label: in.Label, Required: in.Required, Description: in.Description})
+		inputs = append(inputs, docInputIn(in))
 	}
 	clean, err := cleanWorkflowInputs(inputs)
 	if err != nil {

@@ -104,6 +104,30 @@ type DocInput struct {
 	Label       string `yaml:"label"`
 	Required    bool   `yaml:"required,omitempty"`
 	Description string `yaml:"description,omitempty"`
+	// IMM-3528: the input's type (omitted is text) and its defaults.
+	Type    string   `yaml:"type,omitempty"`
+	Options []string `yaml:"options,omitempty"`
+	Min     *float64 `yaml:"min,omitempty"`
+	Max     *float64 `yaml:"max,omitempty"`
+	Integer bool     `yaml:"integer,omitempty"`
+	Default string   `yaml:"default,omitempty"`
+}
+
+// docInputIn is the declared-input request a document input stands for.
+func docInputIn(in DocInput) WorkflowDeclaredInputIn {
+	return WorkflowDeclaredInputIn{Name: in.Name, Label: in.Label, Required: in.Required, Description: in.Description,
+		Type: in.Type, Options: in.Options, Min: in.Min, Max: in.Max, Integer: in.Integer, Default: in.Default}
+}
+
+// docInputOf is the document form of a declared input; text is the default
+// type and is left out.
+func docInputOf(in WorkflowDeclaredInput) DocInput {
+	t := in.Type
+	if t == inputTypeText {
+		t = ""
+	}
+	return DocInput{Name: in.Name, Label: in.Label, Required: in.Required, Description: in.Description,
+		Type: t, Options: in.Options, Min: in.Min, Max: in.Max, Integer: in.Integer, Default: in.Default}
 }
 
 // DocCanvas is a step's place on the canvas.
@@ -327,7 +351,7 @@ func exportWorkflowYAML(w sqlc.Workflow, steps []stepRow, links []sqlc.WorkflowS
 	}
 	doc := WorkflowDoc{Version: WorkflowYAMLVersion, Name: w.Name, Description: w.Description}
 	for _, in := range inputsOf(w.Inputs) {
-		doc.Inputs = append(doc.Inputs, DocInput{Name: in.Name, Label: in.Label, Required: in.Required, Description: in.Description})
+		doc.Inputs = append(doc.Inputs, docInputOf(in))
 	}
 
 	// An output whose source step or field is gone, or has changed type (the
@@ -830,11 +854,11 @@ func validateDocInputs(d *WorkflowDoc, p *problems) {
 	seen := map[string]int{}
 	for i, in := range d.Inputs {
 		at := fmt.Sprintf("inputs[%d]", i)
-		clean, err := cleanWorkflowInputs([]WorkflowDeclaredInputIn{{Name: in.Name, Label: in.Label, Required: in.Required, Description: in.Description}})
+		clean, err := cleanWorkflowInputs([]WorkflowDeclaredInputIn{docInputIn(in)})
 		if err != nil {
 			msg := strings.TrimPrefix(err.Error(), "inputs[0]: ")
 			field := ""
-			for _, f := range []string{"name", "label", "description"} {
+			for _, f := range []string{"name", "label", "description", "type", "options", "default"} {
 				if strings.HasPrefix(msg, f+" ") {
 					field = "." + f
 				}
@@ -846,7 +870,7 @@ func validateDocInputs(d *WorkflowDoc, p *problems) {
 			p.add(at+".name", fmt.Sprintf("name %s is also the name of inputs[%d]", quote(in.Name), j))
 		}
 		seen[in.Name] = i
-		d.Inputs[i] = DocInput{Name: clean[0].Name, Label: clean[0].Label, Required: clean[0].Required, Description: clean[0].Description}
+		d.Inputs[i] = docInputOf(clean[0])
 	}
 }
 
@@ -1294,7 +1318,7 @@ func checkDocOutputs(d *WorkflowDoc, callees map[string][]WorkflowDeclaredOutput
 			if err != nil {
 				msg := strings.TrimPrefix(err.Error(), "outputs[0]: ")
 				field := ".from"
-				for _, f := range []string{"name", "label", "description"} {
+				for _, f := range []string{"name", "label", "description", "type", "options", "default"} {
 					if strings.HasPrefix(msg, f+" ") {
 						field = "." + f
 					}

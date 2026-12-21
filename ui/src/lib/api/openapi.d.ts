@@ -11370,24 +11370,66 @@ export interface components {
             updated_by: string;
         };
         WorkflowDeclaredInput: {
+            /** @description The value used when a run gives none or a blank one, valid for the type (a choice's option, a number in range, true or false); empty when there is none. It fills a required input too. */
+            default?: string;
             /** @description Help for the person filling it in, at most 500 characters; empty when none. */
             description: string;
+            /** @description A number input takes whole numbers only. */
+            integer?: boolean;
             /** @description What the person starting a run sees: 1 to 100 characters once trimmed. */
             label: string;
+            /**
+             * Format: double
+             * @description A number input's largest value.
+             */
+            max?: number;
+            /**
+             * Format: double
+             * @description A number input's smallest value.
+             */
+            min?: number;
             /** @description The placeholder name: a prompt writes {{name}}. A lowercase letter, then lowercase letters, digits and underscores, at most 40 characters. Unique in the workflow. */
             name: string;
+            /** @description The choices of a choice input, 1 to 50 distinct strings of at most 100 characters. */
+            options?: string[] | null;
             /** @description A run cannot start without a value for a required input. */
             required: boolean;
+            /**
+             * @description What the value is (IMM-3528): text (the default), choice (one of options), number (min, max, integer) or yes_no (the value is true or false). A run still hands every value to a template as text.
+             * @enum {string}
+             */
+            type?: "text" | "choice" | "number" | "yes_no";
         };
         WorkflowDeclaredInputIn: {
+            /** @description Omitted or empty is no default. Otherwise valid for the type; it fills the input when a run gives none, required or not. */
+            default?: string;
             /** @description At most 500 characters. Omitted is empty. */
             description?: string;
+            /** @description Number only: whole numbers. */
+            integer?: boolean;
             /** @description What the person starting a run sees: 1 to 100 characters once trimmed. */
             label: string;
+            /**
+             * Format: double
+             * @description Number only: the largest value, not below min.
+             */
+            max?: number;
+            /**
+             * Format: double
+             * @description Number only: the smallest value.
+             */
+            min?: number;
             /** @description The placeholder name: a lowercase letter, then lowercase letters, digits and underscores, at most 40 characters. Unique in the workflow. */
             name: string;
+            /** @description Choice only: 1 to 50 distinct strings of at most 100 characters. 422 on another type. */
+            options?: string[] | null;
             /** @description Omitted is false. */
             required?: boolean;
+            /**
+             * @description Omitted is text (IMM-3528).
+             * @enum {string}
+             */
+            type?: "text" | "choice" | "number" | "yes_no";
         };
         WorkflowDeclaredOutput: {
             /** @description At most 500 characters; empty when none. */

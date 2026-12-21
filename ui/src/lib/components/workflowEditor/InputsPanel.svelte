@@ -62,7 +62,7 @@
 	import { getContext, tick, untrack } from 'svelte';
 	import { autosize } from './autosize';
 	import { NAMING, type Naming, type Unnamed } from './history';
-	import { labelFromName, MAX_INPUT_DESCRIPTION, MAX_INPUTS, nameProblem, newInput, type InputDraft } from './inputs';
+	import { INPUT_TYPES, labelFromName, MAX_INPUT_DESCRIPTION, MAX_INPUTS, nameProblem, newInput, parseOptions, typeProblem, withType, type InputDraft, type InputType } from './inputs';
 	import { isInputName, slugName } from './prompts';
 	import { inputClashWords } from './variables';
 	import OutputsList from './OutputsList.svelte';
@@ -227,6 +227,46 @@
 		send(update(id, { required: !cur.required }), blank(id) ? 'add' : undefined);
 	}
 
+	/**
+	 * IMM-3528: a change to an input's type settings. One that the server would refuse (no options, a default that is not
+	 * an option, a minimum above the maximum) is not sent: its reason shows under the input, in the server's sense, and the
+	 * input keeps what it had. `optionsText` holds the options box while it is being typed.
+	 */
+	let typeProblems: Record<string, string> = $state({});
+	let optionsText: Record<string, string> = $state({});
+	function setTyped(id: string, change: (i: InputDraft) => InputDraft, keep?: () => void): boolean {
+		if (editing && editing.id !== id) commit(true);
+		const cur = inputs.find((i) => i.id === id);
+		if (!cur) return false;
+		const next = change(cur);
+		const why = typeProblem(next);
+		if (why !== '') {
+			typeProblems[id] = why;
+			return false;
+		}
+		delete typeProblems[id];
+		keep?.();
+		send(update(id, next), blank(id) ? 'add' : undefined);
+		return true;
+	}
+	const setType = (id: string, type: InputType) => {
+		delete optionsText[id];
+		setTyped(id, (i) => withType(i, type));
+	};
+	function setOptions(id: string) {
+		const opts = parseOptions(optionsText[id] ?? '');
+		const ok = setTyped(id, (i) => ({ ...i, options: opts, default: opts.includes(i.default) ? i.default : '' }));
+		if (ok) delete optionsText[id];
+	}
+	const setNumber = (id: string, key: 'min' | 'max', text: string) => {
+		const n = text.trim() === '' ? null : Number(text);
+		if (n !== null && !Number.isFinite(n)) {
+			typeProblems[id] = 'Enter a number';
+			return;
+		}
+		setTyped(id, (i) => ({ ...i, [key]: n }));
+	};
+
 	/** IMM-3201: removes an input. The one being edited is cancelled first (dropped if unnamed); another's name in progress is finished first. */
 	function remove(id: string) {
 		if (editing?.id === id) cancel();
@@ -363,10 +403,50 @@
 						</div>
 						{#if readonly}
 							{#if i.description}<p class="description text">{i.description}</p>{/if}
+							{#if i.type !== 'text'}<p class="mark">{INPUT_TYPES.find((t) => t.value === i.type)?.label}{i.type === 'choice' ? `: ${i.options.join(', ')}` : ''}{i.default !== '' ? ` · default ${i.default}` : ''}</p>{/if}
 						{:else if isEditing('description', i.id)}
 							<textarea bind:this={field} bind:value={draft} class="description edit" rows="1" maxlength={MAX_INPUT_DESCRIPTION} aria-label="Input description" placeholder="Help for whoever starts a run" use:autosize onkeydown={descriptionKey} onblur={() => commit()}></textarea>
 						{:else}
 							<button type="button" class="description editable" class:unset={!i.description} aria-label="Edit description of {nameOf(i)}" onclick={() => edit('description', i)}>{i.description || 'Add a description'}</button>
+						{/if}
+						{#if !readonly}
+							<!-- IMM-3528: the type, its options or bounds, and the default. -->
+							<div class="typed" data-testid="input-typed">
+								<select class="mini" aria-label="Type of {nameOf(i)}" value={i.type} onchange={(e) => setType(i.id, e.currentTarget.value as InputType)}>
+									{#each INPUT_TYPES as t (t.value)}<option value={t.value}>{t.label}</option>{/each}
+								</select>
+								{#if i.type === 'number'}
+									<input class="mini num" type="number" step="any" placeholder="min" aria-label="Minimum of {nameOf(i)}" value={i.min ?? ''} onchange={(e) => setNumber(i.id, 'min', e.currentTarget.value)} />
+									<input class="mini num" type="number" step="any" placeholder="max" aria-label="Maximum of {nameOf(i)}" value={i.max ?? ''} onchange={(e) => setNumber(i.id, 'max', e.currentTarget.value)} />
+									<label class="required"><input type="checkbox" checked={i.integer} aria-label="Whole numbers only: {nameOf(i)}" onchange={(e) => setTyped(i.id, (x) => ({ ...x, integer: e.currentTarget.checked }))} /><span aria-hidden="true">Whole</span></label>
+								{/if}
+								{#if i.type === 'choice'}
+									<select class="mini" aria-label="Default of {nameOf(i)}" value={i.default} onchange={(e) => setTyped(i.id, (x) => ({ ...x, default: e.currentTarget.value }))}>
+										<option value="">No default</option>
+										{#each i.options as o (o)}<option value={o}>{o}</option>{/each}
+									</select>
+								{:else if i.type === 'yes_no'}
+									<select class="mini" aria-label="Default of {nameOf(i)}" value={i.default} onchange={(e) => setTyped(i.id, (x) => ({ ...x, default: e.currentTarget.value }))}>
+										<option value="">No default</option>
+										<option value="true">Default Yes</option>
+										<option value="false">Default No</option>
+									</select>
+								{:else}
+									<input class="mini def" type={i.type === 'number' ? 'number' : 'text'} step="any" placeholder="Default" aria-label="Default of {nameOf(i)}" value={i.default} onchange={(e) => setTyped(i.id, (x) => ({ ...x, default: e.currentTarget.value.trim() }))} />
+								{/if}
+							</div>
+							{#if i.type === 'choice'}
+								<textarea
+									class="description edit options"
+									rows="2"
+									aria-label="Options of {nameOf(i)}, one per line"
+									placeholder="One option per line"
+									value={optionsText[i.id] ?? i.options.join('\n')}
+									oninput={(e) => (optionsText[i.id] = e.currentTarget.value)}
+									onchange={() => setOptions(i.id)}
+								></textarea>
+							{/if}
+							{#if typeProblems[i.id]}<p class="problem" role="alert" data-testid="input-type-problem">{typeProblems[i.id]}</p>{/if}
 						{/if}
 					</li>
 				{/each}
@@ -413,6 +493,34 @@
 </aside>
 
 <style>
+	.typed {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.25rem;
+		align-items: center;
+		margin-top: 0.125rem;
+	}
+	.mini {
+		font: inherit;
+		font-size: 0.8em;
+		min-width: 0;
+		max-width: 100%;
+	}
+	.mini.num {
+		width: 4.5rem;
+	}
+	.mini.def {
+		width: 7rem;
+	}
+	.options {
+		width: 100%;
+		box-sizing: border-box;
+	}
+	.problem {
+		margin: 0.125rem 0 0;
+		font-size: 0.8em;
+		color: var(--tone-red);
+	}
 	/* The input colour (--wf-input) may be set by a theme; green (Start's colour, where inputs enter) by default. The
 	   look follows an output field's. IMM-3209: the page's floating panel draws the border and the shadow. */
 	.inputs-panel {
