@@ -12,7 +12,7 @@
 	import { settingsSummary } from './settings';
 	import { routeKey } from './branches';
 	import type { Unnamed } from './history';
-	import { addField as withField, addOutcome as withOutcome, fieldsOf, GATE_COMMENT, isGate, MAX_SHOW_OUTPUTS, promotes, showOutputProblem, YIELD_HINT, UNTITLED, type CardKind, type Outcome, type StepChange, type RepeatRoute, type StepNode, type Then, type ThenChoice } from './flow';
+	import { addField as withField, addOutcome as withOutcome, fieldsOf, GATE_COMMENT, isGate, maxRunsOf, MAX_SHOW_OUTPUTS, promotes, showOutputProblem, YIELD_HINT, UNTITLED, type CardKind, type Outcome, type StepChange, type RepeatRoute, type StepNode, type Then, type ThenChoice } from './flow';
 	import { fieldNames, PROMOTE_YIELD_HINT, renamedName, YIELD_PROMOTE_HINT } from './variables';
 	import { previewNames } from '$lib/api/outputFields';
 	import { MAX_INPUTS } from './inputs';
@@ -68,6 +68,7 @@
 		sectionItems,
 		onyield,
 		repeats = false,
+		runsSetting = false,
 		readonly = false,
 		run,
 		now = 0,
@@ -87,6 +88,11 @@
 		ondragstart?: (e: PointerEvent) => void;
 		/** Fan out over one of its list outputs. */
 		onforeach?: (fieldId: string) => void;
+		/**
+		 * IMM-3526: the Settings panel shows how many times the step may run: when a link loops back to it outside a
+		 * Repeat (whose container sets its steps' limit), or when it already sets one.
+		 */
+		runsSetting?: boolean;
 		/** Wrap it in a new Repeat container (IMM-3194); unset where it may not repeat. */
 		onrepeat?: () => void;
 		/** IMM-3259: the section actions its menu offers ("New section here", "Start a section here"); none when unset. */
@@ -450,7 +456,8 @@
 
 	// IMM-3243: the Settings panel, open under the prompt; a prompt step's only.
 	let settingsOpen = $state(false);
-	const summary = $derived(gate ? '' : settingsSummary(step.settings));
+	// IMM-3526: a run cap the step sets joins the summary.
+	const summary = $derived(gate ? '' : [settingsSummary(step.settings), runsSetting && step.maxRuns !== undefined ? `runs at most ${step.maxRuns} times` : ''].filter((x) => !!x).join(' · '));
 	let settingsToggle: HTMLButtonElement | undefined = $state();
 
 	async function openSettings() {
@@ -704,7 +711,7 @@
 	{/if}
 
 	{#if !gate && settingsOpen && !readonly}
-		<StepSettingsPanel id={step.id} settings={step.settings} stepTitle={step.title || UNTITLED} onchange={(settings) => onchange({ settings })} onclose={closeSettings} />
+		<StepSettingsPanel id={step.id} settings={step.settings} stepTitle={step.title || UNTITLED} maxRuns={runsSetting ? maxRunsOf(step) : undefined} onmaxruns={(maxRuns) => onchange({ maxRuns })} onchange={(settings) => onchange({ settings })} onclose={closeSettings} />
 	{:else if summary && readonly}
 		<p class="settings-summary text" data-testid="settings-summary">{summary}</p>
 	{:else if summary}

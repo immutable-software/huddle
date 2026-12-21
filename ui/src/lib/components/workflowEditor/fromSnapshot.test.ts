@@ -54,6 +54,7 @@ function liveSteps(specs: Spec[], parent: string | null = null): WorkflowStep[] 
 			list_path: '',
 			concurrency: 0,
 			join_rule: 'all_succeed',
+			max_runs: 3,
 			output_fields: [],
 			show_outputs: null,
 			canvas_x: null,

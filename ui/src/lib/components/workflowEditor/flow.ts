@@ -169,6 +169,11 @@ export interface StepNode {
 	 * `memory_request`, `cpu_limit`), edited in its Settings panel. Unset is none of them; a field cleared is ''.
 	 */
 	settings?: StepSettings;
+	/**
+	 * IMM-3526: how many times the step may run in one run (the server's `max_runs`, 1 to 20), which bounds a loop
+	 * through it. Unset is the default, 3. A Repeat's round limit is the lowest of its steps' (repeatRounds).
+	 */
+	maxRuns?: number;
 }
 
 /** IMM-3243: a prompt step's settings; '' is unset (the project default, inherited limits). */
@@ -188,7 +193,7 @@ export const settingsOf = (step: StepNode): StepSettings => ({ ...NO_SETTINGS, .
 /** IMM-3224: what a step is: unset a prompt step, an approval gate (IMM-3230), or a Workflow step (the server's sub_workflow). */
 export type StepKind = 'approval' | 'workflow';
 
-export type StepChange = Partial<Pick<StepNode, 'title' | 'prompt' | 'outcomes' | 'showOutputs' | 'gateFields' | 'callWorkflowId' | 'inputMap' | 'then' | 'settings'>>;
+export type StepChange = Partial<Pick<StepNode, 'title' | 'prompt' | 'outcomes' | 'showOutputs' | 'gateFields' | 'callWorkflowId' | 'inputMap' | 'then' | 'settings' | 'maxRuns'>>;
 
 /** IMM-3230: whether a step is an approval gate. */
 export const isGate = (step: StepNode): boolean => step.kind === 'approval';
@@ -231,8 +236,9 @@ export interface Row {
 	forEach?: ForEach;
 	/**
 	 * Set on a Repeat container (IMM-3194): its steps run in sequence, again and again, until the last step picks the
-	 * outcome named here. The engine lets a step run 3 times in all in a run (a fourth fails the run), so the loop goes
-	 * round at most 3 times: the first pass and 2 repeats. It never holds a group, a for-each or another repeat.
+	 * outcome named here. The engine lets each step run its own max_runs times in a run (3 unless set; one more fails
+	 * the run), so the loop goes round at most as many times as the lowest of its steps' (repeatRounds); setting the
+	 * round limit sets it on every step (setRepeatRounds). It never holds a group, a for-each or another repeat.
 	 */
 	repeat?: Repeat;
 	/**
@@ -247,8 +253,19 @@ export interface Repeat {
 	untilOutcomeId: string | null;
 }
 
-/** IMM-3194: the engine's cap on one step's executions in a run (maxStepExecutions, server/workflow_engine.go). */
-export const MAX_REPEATS = 3;
+/** IMM-3526: a step's run cap when it sets none (defaultMaxRuns, server/workflow_steps.go): the engine's old fixed cap. */
+export const DEFAULT_MAX_RUNS = 3;
+/** IMM-3526: the most a step's run cap may be (maxMaxRuns, server/workflow_steps.go). */
+export const MAX_MAX_RUNS = 20;
+
+/** IMM-3526: how many times a step may run in one run. */
+export const maxRunsOf = (step: StepNode): number => step.maxRuns ?? DEFAULT_MAX_RUNS;
+
+/**
+ * IMM-3526: how many times a Repeat may go round: the lowest run cap of its steps, since the engine fails the run when
+ * any of them would run once more. The default, 3, for a row with no steps.
+ */
+export const repeatRounds = (row: Row): number => (row.steps.length === 0 ? DEFAULT_MAX_RUNS : Math.min(...row.steps.map(maxRunsOf)));
 
 export interface ForEach {
 	/** The step and the list output it fans out over. */
@@ -917,6 +934,22 @@ export function addRepeat(flow: Flow, stepId: string): Flow {
 
 /** The change that takes a Repeat container's steps out of it (IMM-3194): one step a plain row, several a sequential group. */
 export const unrepeat = (row: Row): RowChange => ({ repeat: undefined, ...(row.steps.length > 1 ? { mode: 'sequential' as const } : {}) });
+
+/**
+ * IMM-3526: the flow with a Repeat's round limit set to n on every one of its steps, which is what bounds the loop (a
+ * step left lower would stop it sooner). The default, 3, is unset on the step, so a load and save stay exact. n is
+ * clamped to 1 to MAX_MAX_RUNS; unchanged for a row that is no Repeat.
+ */
+export function setRepeatRounds(flow: Flow, rowId: string, n: number): Flow {
+	const row = allRows(flow.rows).find((r) => r.id === rowId);
+	if (!row?.repeat || !Number.isFinite(n)) return flow;
+	const runs = Math.min(MAX_MAX_RUNS, Math.max(1, Math.round(n)));
+	const set = (s: StepNode): StepNode => {
+		const { maxRuns: _old, ...rest } = s;
+		return runs === DEFAULT_MAX_RUNS ? rest : { ...rest, maxRuns: runs };
+	};
+	return { rows: mapRows(flow.rows, (r) => (r.id === rowId ? { ...r, steps: r.steps.map(set) } : r)) };
+}
 
 /** The last step of a Repeat container, whose outcome ends the loop (IMM-3194). */
 export const repeatLast = (row: Row): StepNode | undefined => row.steps[row.steps.length - 1];

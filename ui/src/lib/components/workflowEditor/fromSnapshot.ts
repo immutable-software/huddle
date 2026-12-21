@@ -55,6 +55,8 @@ function stepOf(s: StepIn, parent: string | null, workflowId: string, n: number)
 		list_path: s.list_path ?? '',
 		concurrency: s.concurrency ?? 0,
 		join_rule: s.join_rule ?? 'all_succeed',
+		// IMM-3526: absent in a snapshot is the default, as for a run stored before the setting.
+		max_runs: s.max_runs ?? 3,
 		output_fields: s.output_fields ?? null,
 		show_outputs: s.show_outputs ?? null,
 		canvas_x: s.canvas_x ?? null,

@@ -7562,6 +7562,11 @@ export interface components {
             kind?: "prompt" | "join" | "sub_workflow" | "for_each" | "approval";
             /** @description for_each only: the bare path of the list, steps.<step>.<path> with the step named as a slug (Assess size is assess_size), or a variable's name (IMM-3233), no braces. */
             list_path?: string;
+            /**
+             * Format: int64
+             * @description How many times the step may run in one run (IMM-3526), 1 to 20 (422 otherwise), on any kind. Omitted is 3.
+             */
+            max_runs?: number;
             /** @description Optional memory limit of the step's pod, a Kubernetes quantity at most 8Gi (IMM-3094). It overrides the profile's, which overrides the image's. Omitted keeps those. */
             memory_limit?: string;
             /** @description Optional memory request of the step's pod, a Kubernetes quantity no more than the memory limit (the driver's default, 2Gi, when none is set on the step). */
@@ -9512,6 +9517,11 @@ export interface components {
             kind?: "prompt" | "join" | "sub_workflow" | "for_each" | "approval";
             /** @description Omit to keep. Null or an empty string clears it. Otherwise as on create. */
             list_path?: string | null;
+            /**
+             * Format: int64
+             * @description Omit to keep. Not null. Otherwise as on create. It applies to runs started afterwards.
+             */
+            max_runs?: number;
             /** @description Omit to keep. Null or an empty string clears it (the profile's, else the image's). Otherwise as on create. It applies to runs started afterwards. */
             memory_limit?: string | null;
             /** @description Omit to keep. Null or an empty string clears it. */
@@ -10519,6 +10529,11 @@ export interface components {
             kind?: "prompt" | "join" | "sub_workflow" | "for_each" | "approval";
             /** @description A for_each step's list path. */
             list_path?: string;
+            /**
+             * Format: int64
+             * @description How many times the step may run in this run (IMM-3526), when not the default; absent is 3, as in a run stored before the setting.
+             */
+            max_runs?: number;
             memory_limit?: string;
             memory_request?: string;
             name: string;
@@ -11819,6 +11834,11 @@ export interface components {
             kind: "prompt" | "join" | "sub_workflow" | "for_each" | "approval";
             /** @description For for_each: the bare path of the list to run over, such as steps.split.output.children, or a variable's name (IMM-3233); empty on the other kinds. */
             list_path: string;
+            /**
+             * Format: int64
+             * @description How many times the step may run in one run (IMM-3526), 1 to 20, default 3: in one item run of a for-each body, in one child run. A step about to run once more fails the run, so a loop through the step goes round at most this many times. Any kind.
+             */
+            max_runs: number;
             /** @description The memory limit of the step's pod, a Kubernetes quantity such as 6Gi. Empty means the profile's, else the image's (or the driver's default). */
             memory_limit: string;
             /** @description The memory request of the step's pod. Empty means the profile's, else the image's (or the driver's default). */

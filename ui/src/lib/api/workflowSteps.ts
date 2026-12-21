@@ -52,6 +52,8 @@ export interface StepFields {
 	concurrency: number;
 	/** join: its fan-in rule (IMM-3193), all_succeed when omitted. Not null; another kind takes only all_succeed. */
 	join_rule: WorkflowStep['join_rule'];
+	/** Any kind: how many times the step may run in one run (IMM-3526), 1 to 20, 3 when omitted. Not null. */
+	max_runs: number;
 	prompt: string;
 	answers: AnswerInput[];
 	skill: string;
