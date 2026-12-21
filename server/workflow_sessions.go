@@ -91,12 +91,8 @@ func (s *SessionStepRunner) StartStep(ctx context.Context, l StepLaunch) error {
 	}
 	p, image, imageID, err := a.createPlan(ctx, project, LabHarnessClaude, choice, nil, "", mcpLaunch{starter: l.StartedBy})
 	if err != nil {
-		if choice.profile == "" && (l.Provider != "" || l.Model != "") && isRefusedChoice(err) {
-			// The step named the provider or model (IMM-3527) and the project
-			// refused it: say which, and where it came from. A profile's own
-			// choice is named by explain.
-			return stepAgentError(l, "", err)
-		}
+		// A refusal of the step's own provider or model names it and its
+		// source (sessionChoice.step), as a profile's names the profile.
 		return err
 	}
 	if skill := strings.TrimSpace(l.Skill); skill != "" {
@@ -365,17 +361,21 @@ func (a *SessionAPI) stepChoice(ctx context.Context, project sqlc.Project, l Ste
 		case provider == "" && model == "":
 			return sessionChoice{provider: uuidString(prof.ProviderID), model: prof.Model.String, profile: prof.Name, profileTier: prof.Tier}, nil
 		case provider == "":
-			return sessionChoice{provider: uuidString(prof.ProviderID), model: model}, nil
+			return sessionChoice{provider: uuidString(prof.ProviderID), model: model, step: stepAgentPrefix(l, "")}, nil
 		}
 	}
 	if provider != "" && model == "" {
 		return sessionChoice{}, stepAgentError(l, "provider", errors.New("a provider needs a model, and the step has none"))
 	}
+	if provider == "" && model == "" {
+		return a.resolveChoice(ctx, project, "", "", "", l.StartedBy)
+	}
 	c, err := a.resolveChoice(ctx, project, provider, model, "", l.StartedBy)
-	if err != nil && (provider != "" || model != "") {
+	if err != nil {
 		return sessionChoice{}, stepAgentError(l, "", err)
 	}
-	return c, err
+	c.step = stepAgentPrefix(l, "")
+	return c, nil
 }
 
 // stepAgentError is a refusal of a step's agent, naming the value and where it
@@ -383,6 +383,17 @@ func (a *SessionAPI) stepChoice(ctx context.Context, project sqlc.Project, l Ste
 // this project: ...`. field "" names what the step set of provider and model.
 // A literal is named too, without a source.
 func stepAgentError(l StepLaunch, field string, err error) error {
+	prefix := stepAgentPrefix(l, field)
+	if prefix == "" {
+		return err
+	}
+	return errors.New(prefix + strings.TrimPrefix(err.Error(), "dispatch refused: "))
+}
+
+// stepAgentPrefix is stepAgentError's prefix, `the step's model "x" (from run
+// input "m") is not usable in this project: `, or "" when the step named none
+// of what field covers.
+func stepAgentPrefix(l StepLaunch, field string) string {
 	var what []string
 	add := func(f string, v stepAgentValue, raw string) {
 		if v.Value == "" && raw != "" {
@@ -402,12 +413,11 @@ func stepAgentError(l StepLaunch, field string, err error) error {
 		add("model", l.Agent.Model, l.Model)
 	}
 	if len(what) == 0 {
-		return err
+		return ""
 	}
 	verb := "is"
 	if len(what) > 1 {
 		verb = "are"
 	}
-	msg := strings.TrimPrefix(err.Error(), "dispatch refused: ")
-	return fmt.Errorf("the step's %s %s not usable in this project: %s", strings.Join(what, " and "), verb, msg)
+	return fmt.Sprintf("the step's %s %s not usable in this project: ", strings.Join(what, " and "), verb)
 }
