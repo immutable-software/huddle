@@ -708,18 +708,39 @@ func cleanRunInputs(declared []WorkflowDeclaredInput, given map[string]string) (
 			return nil, huma.Error422UnprocessableEntity("input " + quote(k) + " must be at most 10000 characters")
 		}
 	}
-	var missing []string
+	out := make(map[string]string, len(given))
+	for k, v := range given {
+		out[k] = v
+	}
+	// Defaults fill a missing or blank value before required is checked, then
+	// a typed value is checked and stored in its normal form (IMM-3528).
+	var missing, bad []string
 	for _, d := range declared {
-		if d.Required && strings.TrimSpace(given[d.Name]) == "" {
-			missing = append(missing, d.Name)
+		v := out[d.Name]
+		if strings.TrimSpace(v) == "" {
+			if d.Default != "" {
+				out[d.Name] = d.Default
+			} else if d.Required {
+				missing = append(missing, d.Name)
+			} else if _, had := out[d.Name]; had && d.Type != "" && d.Type != inputTypeText {
+				delete(out, d.Name) // a blank optional typed value is no value
+			}
+			continue
+		}
+		if d.Type != "" && d.Type != inputTypeText {
+			c, err := checkInputValue(d, v)
+			if err != nil {
+				bad = append(bad, "input "+quote(d.Name)+": "+err.Error())
+				continue
+			}
+			out[d.Name] = c
 		}
 	}
 	if len(missing) > 0 {
 		return nil, huma.Error422UnprocessableEntity("required inputs are missing: " + strings.Join(missing, ", "))
 	}
-	out := make(map[string]string, len(given))
-	for k, v := range given {
-		out[k] = v
+	if len(bad) > 0 {
+		return nil, huma.Error422UnprocessableEntity(strings.Join(bad, "; "))
 	}
 	return out, nil
 }
