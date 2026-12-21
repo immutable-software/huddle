@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"sort"
 	"strings"
 	"time"
@@ -77,6 +78,15 @@ const (
 	anyAnswer = "Any"
 	// maxConcurrency is the most for-each children that run at once (D10).
 	maxConcurrency = 4
+	// defaultMaxRuns and maxMaxRuns bound a step's max_runs (IMM-3526): how
+	// many times it may run in one run, so how many rounds a loop through it
+	// may take. 3 is the cap every step had before (ADR 0005 5.6). 20 keeps
+	// one loop well inside the run tree's other limits: a looping sub_workflow
+	// step at 20 starts 20 of the tree's 200 child runs (maxTreeChildren), a
+	// loop of n prompt steps at 20 is 20n sessions, each a model bill, and
+	// a for-each body step's yields (up to 50 items) stay countable.
+	defaultMaxRuns = 3
+	maxMaxRuns     = 20
 )
 
 // A join step's fan-in rule (IMM-3193, ADR 0005 section 4.3): when it releases
@@ -175,6 +185,9 @@ type stepKindFields struct {
 	// ShowOutputs are the earlier outputs an approval gate shows, as bare paths
 	// (IMM-3179).
 	ShowOutputs []string
+	// MaxRuns is how many times the step may run in one run (IMM-3526), on
+	// every kind; 0 means the default, defaultMaxRuns.
+	MaxRuns int
 }
 
 type createStepIn struct {
@@ -522,7 +535,7 @@ func (s pgWorkflowStepStore) Create(ctx context.Context, in createStepIn) (stepR
 		ml, mr, cl := resourceText(in.Resources)
 		st, err := q.InsertWorkflowStep(ctx, sqlc.InsertWorkflowStepParams{ID: in.ID, WorkflowID: in.Workflow, OrganizationID: in.Organization,
 			Kind: in.Kind, Name: in.Name, Prompt: in.Prompt, SkillName: in.Skill, ProfileName: in.Profile, MemoryLimit: ml, MemoryRequest: mr, CpuLimit: cl,
-			CallWorkflowID: in.CallWorkflow, InputMap: inputMapJSON(in.InputMap), ListPath: in.ListPath, Concurrency: concurrencyOf(in.Concurrency), JoinRule: joinRuleOf(in.JoinRule), OutputFields: outputFieldsJSON(in.OutputFields), ShowOutputs: showOutputsJSON(in.ShowOutputs), ParentStepID: in.Parent, Yield: in.Yield, CreatedBy: in.Actor})
+			CallWorkflowID: in.CallWorkflow, InputMap: inputMapJSON(in.InputMap), ListPath: in.ListPath, Concurrency: concurrencyOf(in.Concurrency), JoinRule: joinRuleOf(in.JoinRule), OutputFields: outputFieldsJSON(in.OutputFields), ShowOutputs: showOutputsJSON(in.ShowOutputs), ParentStepID: in.Parent, Yield: in.Yield, MaxRuns: maxRunsOf(in.MaxRuns), CreatedBy: in.Actor})
 		if err != nil {
 			return err
 		}
@@ -544,6 +557,22 @@ func concurrencyOf(n int) int16 {
 		return 1
 	}
 	return int16(n)
+}
+
+// maxRunsOf is the stored max_runs: 0 (not given) is defaultMaxRuns.
+func maxRunsOf(n int) int16 {
+	if n < 1 {
+		return defaultMaxRuns
+	}
+	return int16(n)
+}
+
+// checkMaxRuns is the 422 for a max_runs outside 1 to maxMaxRuns.
+func checkMaxRuns(n int) error {
+	if n < 1 || n > maxMaxRuns {
+		return huma.Error422UnprocessableEntity(fmt.Sprintf("max_runs must be from 1 to %d", maxMaxRuns))
+	}
+	return nil
 }
 
 // joinRuleOf is the stored join rule: "" (not given) is all_succeed (IMM-3193).
@@ -678,7 +707,7 @@ func (s pgWorkflowStepStore) Update(ctx context.Context, in changeStepIn) (stepR
 		ml, mr, cl := resourceText(in.Resources)
 		if _, err := q.UpdateWorkflowStep(ctx, sqlc.UpdateWorkflowStepParams{ID: in.ID, WorkflowID: in.Workflow, OrganizationID: in.Organization,
 			Name: in.Name, Prompt: in.Prompt, SkillName: in.Skill, ProfileName: in.Profile, MemoryLimit: ml, MemoryRequest: mr, CpuLimit: cl, GroupID: group,
-			CallWorkflowID: in.CallWorkflow, InputMap: inputMapJSON(in.InputMap), ListPath: in.ListPath, Concurrency: concurrencyOf(in.Concurrency), JoinRule: joinRuleOf(in.JoinRule), OutputFields: outputFieldsJSON(in.OutputFields), ShowOutputs: showOutputsJSON(in.ShowOutputs), ParentStepID: parent, Yield: in.Yield, UpdatedBy: in.Actor}); err != nil {
+			CallWorkflowID: in.CallWorkflow, InputMap: inputMapJSON(in.InputMap), ListPath: in.ListPath, Concurrency: concurrencyOf(in.Concurrency), JoinRule: joinRuleOf(in.JoinRule), OutputFields: outputFieldsJSON(in.OutputFields), ShowOutputs: showOutputsJSON(in.ShowOutputs), ParentStepID: parent, Yield: in.Yield, MaxRuns: maxRunsOf(in.MaxRuns), UpdatedBy: in.Actor}); err != nil {
 			return err
 		}
 		if parent != cur.ParentStepID {
@@ -964,6 +993,7 @@ type WorkflowStep struct {
 	OutputFields   []OutputField     `json:"output_fields" doc:"For prompt steps: the structured output the step declares, in order. Empty means free output: the agent may return any object. With fields, the engine asks the agent for exactly these, checks the reply and fails the step naming the field that is missing or of the wrong type. For an approval step: the values the person may fill in when answering (the output also holds their comment). Always empty on the other kinds."`
 	GroupID        *string           `json:"group_id" format:"uuid" nullable:"true" doc:"The visual group the step is in (IMM-3170), or null for none. Groups do not change how a run executes."`
 	ParentStepID   *string           `json:"parent_step_id" format:"uuid" nullable:"true" doc:"The for_each step whose inline body this step is in (IMM-3217, ADR 0006), or null for a top-level step. A scope is the top level or one body: links and group members stay within one scope."`
+	MaxRuns        int               `json:"max_runs" doc:"How many times the step may run in one run (IMM-3526), 1 to 20, default 3: in one item run of a for-each body, in one child run. A step about to run once more fails the run, so a loop through the step goes round at most this many times. Any kind."`
 	Yield          bool              `json:"yield" doc:"Whether each finished execution of this body step appends an entry, {item_index, step, answer, output}, to its for_each's yields output (IMM-3222, ADR 0006 section 3.5). Any kind may yield; always false on a top-level step."`
 	Position       int               `json:"position" doc:"The step's place in the workflow, counting from 0 with no gaps, across every scope. Each scope starts at its lowest-positioned step: a run starts at the lowest top-level step."`
 	CanvasX        *float64          `json:"canvas_x" nullable:"true" doc:"The step card's x on the graph editor's canvas, from -100000 to 100000, or null when it has not been placed (the editor lays it out). Separate from position, which is the order and marks the first step."`
@@ -1015,7 +1045,7 @@ func workflowStepOut(s stepRow) WorkflowStep {
 	}
 	return WorkflowStep{
 		GroupID: gid, ParentStepID: parent, Yield: s.Yield, CanvasX: cx, CanvasY: cy,
-		Kind: s.Kind, CallWorkflowID: callee, InputMap: inputMapOf(s.InputMap), ListPath: s.ListPath, Concurrency: int(s.Concurrency), JoinRule: joinRuleOf(s.JoinRule), OutputFields: outputFieldsOf(s.OutputFields), ShowOutputs: showOutputsOf(s.ShowOutputs),
+		Kind: s.Kind, CallWorkflowID: callee, InputMap: inputMapOf(s.InputMap), ListPath: s.ListPath, Concurrency: int(s.Concurrency), JoinRule: joinRuleOf(s.JoinRule), OutputFields: outputFieldsOf(s.OutputFields), ShowOutputs: showOutputsOf(s.ShowOutputs), MaxRuns: int(s.MaxRuns),
 		ID: uuidString(s.ID), WorkflowID: uuidString(s.WorkflowID), Name: s.Name, Prompt: s.Prompt, Answers: answers,
 		Skill: s.SkillName, Profile: s.ProfileName, MemoryLimit: s.MemoryLimit.String, MemoryRequest: s.MemoryRequest.String, CPULimit: s.CpuLimit.String, Position: int(s.Position), CreatedBy: s.CreatedBy, UpdatedBy: s.UpdatedBy,
 		CreatedAt: s.CreatedAt.Time, UpdatedAt: s.UpdatedAt.Time,
@@ -1072,6 +1102,7 @@ type CreateWorkflowStepInput struct {
 		OutputFields   []OutputField     `json:"output_fields,omitempty" required:"false" doc:"Prompt and approval steps only (422 on the other kinds): the structured output the step declares, or the values a person fills in at the gate, at most 20 fields; see the field's own rules. A gate may not declare a field named comment (its output has one already). Omitted is none, which keeps the free output."`
 		ShowOutputs    []string          `json:"show_outputs,omitempty" required:"false" doc:"Approval steps only (422 on the other kinds): at most 10 bare paths to earlier outputs, steps.<step>.output or one field of it, or a variable's name (IMM-3233), shown beside the message."`
 		ParentStepID   string            `json:"parent_step_id,omitempty" required:"false" format:"uuid" doc:"The for_each step whose inline body the step joins (IMM-3217, ADR 0006). Omitted is top level. 422 if it is not a step of this workflow, not a for_each, or a for_each that calls a workflow (call_workflow_id set), and 422 if the step would be nested more than 4 bodies deep (IMM-3240). The step goes last in the workflow's order, like any new step."`
+		MaxRuns        int               `json:"max_runs,omitempty" required:"false" minimum:"1" maximum:"20" doc:"How many times the step may run in one run (IMM-3526), 1 to 20 (422 otherwise), on any kind. Omitted is 3."`
 		Yield          bool              `json:"yield,omitempty" required:"false" doc:"Mark the step yield (IMM-3222): each finished execution appends an entry to its for_each's yields. Any kind may yield. 422 without parent_step_id: only a step inside a for-each body can yield. Omitted is false."`
 	}
 }
@@ -1101,6 +1132,7 @@ type PatchWorkflowStepInput struct {
 		GroupID        OmittableNullable[string]    `json:"group_id,omitempty" required:"false" format:"uuid" doc:"Omit to keep. Null puts the step in no group; otherwise the id of a group of this workflow (422 if it is not one). Groups are visual only (IMM-3170)."`
 		Position       Omittable[int]               `json:"position,omitempty" required:"false" doc:"Omit to keep. Moves the step to this place in the list (0 is first); the steps it passes shift by one. 422 if it is not one of the workflow's places."`
 		ParentStepID   OmittableNullable[string]    `json:"parent_step_id,omitempty" required:"false" format:"uuid" doc:"Omit to keep. Null moves the step to the top level; otherwise the for_each step whose body it moves into (IMM-3217). The rules of create apply, and 422 if the target is the step itself or in its own body. A move to another scope drops, in the same transaction, the step's links whose other end is now in another scope; its own body moves with it, and counts toward the depth cap of 4 (IMM-3240). 422 if the step is in a group whose other members are in another scope (send group_id null with the move)."`
+		MaxRuns        Omittable[int]               `json:"max_runs,omitempty" required:"false" minimum:"1" maximum:"20" doc:"Omit to keep. Not null. Otherwise as on create. It applies to runs started afterwards."`
 		Yield          Omittable[bool]              `json:"yield,omitempty" required:"false" doc:"Omit to keep. Not null. true marks the step yield (IMM-3222); 422 if the step is not in a for-each body, including a move to the top level in this patch that does not also send yield false."`
 		ReplaceBody    bool                         `json:"replace_body,omitempty" required:"false" doc:"Turn a for_each's body into a call in one transaction (IMM-3239). true deletes the for_each's body steps (their nested bodies, answers and links go with them, as on delete) and sets call_workflow_id, and whatever else the patch sends, under the workflow's lock; it fails or succeeds whole. 422 unless the step is a for_each and the patch sends a non-null call_workflow_id and expect_body. 409, with nothing changed, if the body under the lock is not expect_body. A for_each with no body is changed as without it, so a retry is safe. A position in the same patch is a place in the list without the body. Omitted or false keeps the rule that a for_each with body steps cannot call a workflow (422)."`
 		ExpectBody     []string                     `json:"expect_body,omitempty" required:"false" doc:"With replace_body, required: the ids of the for_each's direct body steps the caller means to delete, [] for none (IMM-3239). Under the workflow's lock, if the for_each's direct body steps are not exactly these (in any order), the patch is 409 and nothing changes, so an editor that loaded the workflow before someone else added a body step cannot delete it. Nested steps go with their parents and are not listed. Ignored without replace_body."`
@@ -1514,6 +1546,11 @@ func (a *WorkflowStepAPI) Create(ctx context.Context, in *CreateWorkflowStepInpu
 	if kf.JoinRule, err = cleanJoinRule(in.Body.JoinRule); err != nil {
 		return nil, err
 	}
+	if kf.MaxRuns = in.Body.MaxRuns; kf.MaxRuns != 0 {
+		if err := checkMaxRuns(kf.MaxRuns); err != nil {
+			return nil, err
+		}
+	}
 	if kf.OutputFields, err = cleanOutputFields(in.Body.OutputFields); err != nil {
 		return nil, err
 	}
@@ -1564,7 +1601,7 @@ func (a *WorkflowStepAPI) Patch(ctx context.Context, in *PatchWorkflowStepInput)
 	if err != nil {
 		return nil, err
 	}
-	for field, null := range map[string]bool{"show_outputs": in.Body.ShowOutputs.Null, "name": in.Body.Name.Null, "answers": in.Body.Answers.Null, "position": in.Body.Position.Null, "kind": in.Body.Kind.Null, "input_map": in.Body.InputMap.Null, "concurrency": in.Body.Concurrency.Null, "join_rule": in.Body.JoinRule.Null, "output_fields": in.Body.OutputFields.Null, "yield": in.Body.Yield.Null} {
+	for field, null := range map[string]bool{"show_outputs": in.Body.ShowOutputs.Null, "name": in.Body.Name.Null, "answers": in.Body.Answers.Null, "position": in.Body.Position.Null, "kind": in.Body.Kind.Null, "input_map": in.Body.InputMap.Null, "concurrency": in.Body.Concurrency.Null, "join_rule": in.Body.JoinRule.Null, "output_fields": in.Body.OutputFields.Null, "yield": in.Body.Yield.Null, "max_runs": in.Body.MaxRuns.Null} {
 		if null {
 			return nil, huma.Error422UnprocessableEntity(field + " may be left out but not null")
 		}
@@ -1583,7 +1620,7 @@ func (a *WorkflowStepAPI) Patch(ctx context.Context, in *PatchWorkflowStepInput)
 	}
 	c := changeStepIn{ID: id, Workflow: wf, Organization: org, Name: cur.Name, Prompt: cur.Prompt, Skill: cur.SkillName, Profile: cur.ProfileName, Actor: actor, Yield: cur.Yield,
 		Resources:      resourcesOf(cur.MemoryLimit, cur.MemoryRequest, cur.CpuLimit),
-		stepKindFields: stepKindFields{CallWorkflow: cur.CallWorkflowID, InputMap: inputMapOf(cur.InputMap), ListPath: cur.ListPath, Concurrency: int(cur.Concurrency), JoinRule: joinRuleOf(cur.JoinRule), OutputFields: outputFieldsOf(cur.OutputFields), ShowOutputs: showOutputsOf(cur.ShowOutputs)}}
+		stepKindFields: stepKindFields{CallWorkflow: cur.CallWorkflowID, InputMap: inputMapOf(cur.InputMap), ListPath: cur.ListPath, Concurrency: int(cur.Concurrency), JoinRule: joinRuleOf(cur.JoinRule), OutputFields: outputFieldsOf(cur.OutputFields), ShowOutputs: showOutputsOf(cur.ShowOutputs), MaxRuns: int(cur.MaxRuns)}}
 	if in.Body.Kind.Sent && in.Body.Kind.Value != cur.Kind {
 		return nil, huma.Error422UnprocessableEntity("a step's kind cannot change (it is " + cur.Kind + "): delete the step and add a new one")
 	}
@@ -1695,6 +1732,11 @@ func (a *WorkflowStepAPI) Patch(ctx context.Context, in *PatchWorkflowStepInput)
 	if in.Body.JoinRule.Sent {
 		if c.JoinRule, err = cleanJoinRule(in.Body.JoinRule.Value); err != nil {
 			return nil, err
+		}
+	}
+	if in.Body.MaxRuns.Sent {
+		if c.MaxRuns = in.Body.MaxRuns.Value; checkMaxRuns(c.MaxRuns) != nil {
+			return nil, checkMaxRuns(c.MaxRuns)
 		}
 	}
 	if in.Body.OutputFields.Sent {

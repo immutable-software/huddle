@@ -1036,6 +1036,7 @@ type Querier interface {
 	// parent_step_id (IMM-3217) is the for-each whose body the step is in, or null
 	// for top level; the caller has checked it under the workflow's lock.
 	// yield (IMM-3222) is set only on a body step; the caller has checked that too.
+	// max_runs (IMM-3526) is how many times the step may run in one run, 1 to 20.
 	InsertWorkflowStep(ctx context.Context, arg InsertWorkflowStepParams) (WorkflowStep, error)
 	// No rows: the step is not in that workflow of that organization.
 	InsertWorkflowStepAnswer(ctx context.Context, arg InsertWorkflowStepAnswerParams) (WorkflowStepAnswer, error)
