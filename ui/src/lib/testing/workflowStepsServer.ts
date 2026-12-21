@@ -321,6 +321,12 @@ export function workflowStepsServer(
 			if (body.concurrency === null || body.concurrency < 1 || body.concurrency > 4) throw refuse('concurrency must be from 1 to 4');
 			next.concurrency = body.concurrency;
 		}
+		// IMM-3525: a for-each's stop answer, as cleanStopAnswer: trimmed, null or '' clears it, never Any.
+		if (body.stop_answer !== undefined) {
+			const a = (body.stop_answer ?? '').trim();
+			if (Array.from(a).length > 50 || a.includes('\u0000') || a.toLowerCase() === 'any') throw refuse('stop_answer ' + a);
+			next.stop_answer = a;
+		}
 		// IMM-3193: a join's fan-in rule, as cleanJoinRule: not null, one of the three, empty the default.
 		if (body.join_rule !== undefined) {
 			const rule: unknown = body.join_rule;
@@ -408,6 +414,7 @@ export function workflowStepsServer(
 				input_map: {},
 				list_path: '',
 				concurrency: 1,
+				stop_answer: '',
 				join_rule: 'all_succeed',
 				parent_step_id: null,
 				yield: false
@@ -1044,6 +1051,7 @@ function checkKindFields(s: WorkflowStep, refuse: (d: string) => ApiError): void
 	if (kind !== 'for_each') {
 		if (s.list_path) throw bad('list_path');
 		if ((s.concurrency ?? 1) > 1) throw bad('concurrency');
+		if (s.stop_answer) throw bad('stop_answer');
 	}
 	// IMM-3193: only a join has a rule other than all_succeed.
 	if (kind !== 'join' && (s.join_rule ?? 'all_succeed') !== 'all_succeed') throw bad('join_rule');

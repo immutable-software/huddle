@@ -53,6 +53,7 @@ function liveSteps(specs: Spec[], parent: string | null = null): WorkflowStep[] 
 			input_map: {},
 			list_path: '',
 			concurrency: 0,
+			stop_answer: '',
 			join_rule: 'all_succeed',
 			output_fields: [],
 			show_outputs: null,
