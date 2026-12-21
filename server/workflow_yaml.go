@@ -136,6 +136,8 @@ type DocStep struct {
 	// List is the for_each's list_path; Concurrency its 1 to 4 (0 is absent).
 	List        string `yaml:"list,omitempty"`
 	Concurrency *int   `yaml:"concurrency,omitempty"`
+	// StopAnswer is the for_each's stop answer (IMM-3525); absent is none.
+	StopAnswer string `yaml:"stop_answer,omitempty"`
 	// JoinRule is a join's fan-in rule (IMM-3193): all_finish or first; absent
 	// is all_succeed.
 	JoinRule string `yaml:"join_rule,omitempty"`
@@ -454,6 +456,7 @@ func exportWorkflowYAML(w sqlc.Workflow, steps []stepRow, links []sqlc.WorkflowS
 			if c := int(s.Concurrency); c > 1 {
 				d.Concurrency = &c
 			}
+			d.StopAnswer = s.StopAnswer
 		}
 		akeys := map[string]bool{}
 		for _, a := range s.Answers {
@@ -837,7 +840,7 @@ func validateDocInputs(d *WorkflowDoc, p *problems) {
 var kindFieldPaths = []struct{ what, field string }{
 	{"has no prompt", "prompt"}, {"has no skill", "skill"}, {"has no profile", "profile"},
 	{"has no called workflow", "workflow"}, {"has no input_map", "inputs"},
-	{"has no output_fields", "output_fields"}, {"has no show_outputs", "show"}, {"has no list_path", "list"}, {"has no concurrency", "concurrency"}, {"has no join_rule", "join_rule"}, {"has no answers", "answers"},
+	{"has no output_fields", "output_fields"}, {"has no show_outputs", "show"}, {"has no list_path", "list"}, {"has no concurrency", "concurrency"}, {"has no stop_answer", "stop_answer"}, {"has no join_rule", "join_rule"}, {"has no answers", "answers"},
 }
 
 // validateDocStep checks one step; keys are those of its own scope, and
@@ -920,6 +923,11 @@ func validateDocStep(s *DocStep, at string, keys, groups map[string]int, elsewhe
 		} else {
 			kf.Concurrency = *c
 		}
+	}
+	if a, err := cleanStopAnswer(s.StopAnswer); err != nil {
+		p.addErr(at+".stop_answer", err)
+	} else {
+		s.StopAnswer, kf.StopAnswer = a, a
 	}
 	if r, err := cleanJoinRule(strings.TrimSpace(s.JoinRule)); err != nil {
 		p.addErr(at+".join_rule", err)

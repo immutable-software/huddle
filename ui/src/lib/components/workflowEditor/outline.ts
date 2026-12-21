@@ -1,5 +1,6 @@
 import { bodyOf, isGate, isWorkflowStep, modeOf, UNTITLED, type Flow, type Row, type StepNode } from './flow';
 import { shownBands } from './sections';
+import { stopLabel } from './stopAnswer';
 
 /**
  * IMM-3257: the navigator's Outline: an index of the workflow's sections and, under each, its groups and its for-each
@@ -77,7 +78,10 @@ function itemsOfRow(row: Row, calleeName: CalleeName): OutlineItem[] {
 		// IMM-3522: a call-form for-each (no body) is named by its callee; one with a body by its first step.
 		const callee = fe.workflowId ? calleeName(fe.workflowId) : null;
 		const named = fe.workflowId ? (callee === undefined ? '…' : callee?.trim() || '(none)') : firstTitle(row) || fe.name.trim();
-		return [{ ...base, kind: 'foreach', label: named ? `For each: ${named}` : 'For each', children: itemsOf(bodyOf(fe), calleeName) }];
+		// IMM-3525: one that stops early says on what.
+		const stop = stopLabel(fe);
+		const label = (named ? `For each: ${named}` : 'For each') + (stop ? `, ${stop}` : '');
+		return [{ ...base, kind: 'foreach', label, children: itemsOf(bodyOf(fe), calleeName) }];
 	}
 	if (row.repeat) return [{ ...base, kind: 'repeat', label: `Repeat: ${firstSteps(row.steps)}`, children: stepItems(row, calleeName) }];
 	if (row.steps.length >= 2) return [{ ...base, kind: 'group', label: `${modeOf(row) === 'parallel' ? 'Parallel' : 'Sequential'}: ${firstSteps(row.steps)}`, children: stepItems(row, calleeName) }];
