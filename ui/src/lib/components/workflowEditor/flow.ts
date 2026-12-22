@@ -54,24 +54,25 @@ export interface OutputFieldDraft {
 	fields?: SubFieldDraft[];
 }
 
-/**
- * The field types, with the glyph a field shows (IMM-3245: Yes/no `y/n` and Object `{ }`). A list shows its glyph in
- * brackets (`[Aa]`, `[{ }]`): see typeMark. `short` is the toolbar's word when the label is too long for it.
- */
-export const OUTPUT_TYPES: { value: OutputType; label: string; mark: string; short?: string }[] = [
-	{ value: 'text', label: 'Text', mark: 'Aa' },
-	{ value: 'number', label: 'Number', mark: '#' },
-	{ value: 'yes_no', label: 'Yes/no', mark: 'y/n' },
-	{ value: 'object', label: 'Object', mark: '{ }' }
+/** The field types (IMM-3245), in the order the type menu offers them; IMM-3558: a value shows its type in words (typeWords). */
+export const OUTPUT_TYPES: { value: OutputType; label: string }[] = [
+	{ value: 'text', label: 'Text' },
+	{ value: 'number', label: 'Number' },
+	{ value: 'yes_no', label: 'Yes/no' },
+	{ value: 'object', label: 'Object' }
 ];
 
 /** IMM-3245: the types a field of an object may take (IMM-3274: each may be a list). */
 export const SUB_FIELD_TYPES = OUTPUT_TYPES.filter((t): t is (typeof OUTPUT_TYPES)[number] & { value: SubFieldType } => t.value !== 'object');
 
-/** IMM-3274: the glyph of a type, in brackets for a list: `Aa`, `[Aa]`, `[{ }]`. */
-export const typeMark = (type: OutputType, list?: boolean): string => {
-	const mark = OUTPUT_TYPES.find((o) => o.value === type)?.mark ?? '';
-	return list ? `[${mark}]` : mark;
+/**
+ * IMM-3558: a value's type in words, as a step's values show it: `Text`, `Yes/no`, `Object (12)` (an object with how
+ * many fields it has), and a list as `List of Text`.
+ */
+export const typeWords = (type: OutputType, list?: boolean, count?: number): string => {
+	const label = OUTPUT_TYPES.find((o) => o.value === type)?.label ?? '';
+	const words = type === 'object' ? `${label} (${count ?? 0})` : label;
+	return list ? `List of ${words}` : words;
 };
 
 /** IMM-3245: a list of any type is one a for-each may run over (the server's `list: true`). */
