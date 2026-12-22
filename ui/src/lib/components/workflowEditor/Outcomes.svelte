@@ -16,8 +16,9 @@
 	 *
 	 * Outcome and field names are edited in place like the step's title: click or tap to edit, Enter or leaving the
 	 * field saves, Escape cancels, and a new one left unnamed is dropped. IMM-3558: an output's fields are a ValueList,
-	 * compact `<name> <type>` rows flowing into columns (see there for the toolbar, the type menu and descriptions). Ghosts, shown with the step's other hover
-	 * controls, add a field under an outcome's fields (+ field) and an outcome at the bottom (+ Output, IMM-3250). Adding a
+	 * rows of type then name flowing into columns, under a caption (OUTPUTS) that opens and closes them, closed on
+	 * every load (see there for the add row, the type menu, descriptions and drilling into an object). + Add Output (or + Add field) sits in the list's
+	 * next free slot, and a ghost shown with the step's other hover controls adds an outcome at the bottom (+ Output, IMM-3250). Adding a
 	 * second outcome names the implicit one Done; removing back to a lone Done makes it implicit again.
 	 *
 	 * IMM-3230: an approval gate uses it twice. `mode` answers draws its answers: named outcomes with no fields (a gate's
@@ -404,7 +405,6 @@
 <svelte:window onpointerdown={outside} />
 
 <section class="outcomes" class:answers={mode === 'answers'} class:compact aria-label="{mode === 'answers' ? 'Answers' : mode === 'fields' ? 'Values to fill in' : 'Outputs'} of {stepTitle}" data-testid={mode === 'outcomes' ? 'outcomes' : `gate-${mode}`} bind:this={root}>
-	{#if mode === 'fields' && !compact}<p class="caption">The person fills in</p>{/if}
 	<!-- IMM-3250: the outputs side by side along the card's bottom edge, each its label, its fields, then its node. -->
 	<div class="cols" class:wide={cols > 3}>
 		{#each outcomes as o (o.id)}
@@ -467,6 +467,8 @@
 						sending={() => sending}
 						finishOwner={() => commitOwn(true)}
 						chips={compact}
+						caption={mode === 'fields' ? 'The person fills in' : o.label === null ? 'Outputs' : 'Fields'}
+						noun={mode === 'outcomes' && o.label === null ? 'Output' : 'field'}
 						onchange={(fields, unnamed) => fieldsChange(o.id, fields, unnamed)}
 					/>
 				{/if}
@@ -570,14 +572,6 @@
 	/* IMM-3230: a gate's answers have no + field under them, so each keeps its own bottom space. */
 	.answers .outcome {
 		padding-bottom: 0.1875rem;
-	}
-
-	/* IMM-3230: what a gate's shared fields are, above them. */
-	.caption {
-		margin: 0;
-		padding: 0.1875rem 0.375rem 0;
-		color: var(--ink-dim);
-		font-size: var(--text-s);
 	}
 
 	/* IMM-3230: why a field name is refused (a gate's comment), under the name being edited. */

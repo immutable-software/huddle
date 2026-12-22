@@ -6,22 +6,30 @@
 	import { clearOf, panelOffset } from './panelPosition';
 	import { scrollParent } from './autoscroll';
 	import { NAMING, type Naming, type Unnamed } from './history';
-	
 
 	/**
 	 * IMM-3558: a list of values (a step's output fields) as compact rows, reusable wherever a step's values are shown.
 	 *
-	 * At rest each value is one line, its name then its type in words (`Text`, `List of Number`, `Object (12)`), with no
-	 * description and no type control. Pressing the name edits it with its description under it (Enter or leaving saves
-	 * both, Shift+Enter adds a line to the description, Escape cancels both). Pressing the type word opens a small menu of
-	 * the types and the List toggle. An object's fields expand under it as the same rows, indented. Read-only, the
-	 * description is the name's tooltip.
+	 * A small uppercase caption (`OUTPUTS`) heads the list and is the toggle for it: a chevron before it, and while
+	 * closed the number of values after it. Every list starts closed, on every load; the state is not remembered.
 	 *
-	 * The rows flow down into columns of at most ROWS rows each (CSS grid, about 140px a column), so a long list makes
-	 * the card wider rather than taller; a row never splits across columns.
+	 * Open, each value is one row: its type in words (`Text`, `List of Number`, `Object (12)`) in a fixed right-aligned
+	 * column, then its name, so the names line up on one edge. Hovering a row highlights it, underlines its type (a
+	 * button: it opens the type menu, Text, Number, Yes/no, Object, then a List toggle) and shows its remove. Pressing a
+	 * name edits it in place with its description under it as small text (or an italic "Add description..."), which
+	 * becomes a field when pressed. Enter or leaving saves both, Escape cancels both. Read-only, the description is the
+	 * name's tooltip.
 	 *
-	 * Hovering, focusing or tapping a value shows its toolbar (For each on a list, Make variable, remove): see the
-	 * IMM-3187 and IMM-3270 notes below. `chips` is the run view's compact card (IMM-3549): every value a chip on one line.
+	 * "+ Add Output" sits in the next free slot of the grid. Pressing it adds a value of type Text and puts its row there
+	 * in place, the name focused; Enter adds it and opens another, Escape or leaving it empty drops it.
+	 *
+	 * An object's row has a ▸ before its name. Pressing it drills in: the list swaps to the object's fields (the same
+	 * rows and "+ Add field"), and the caption becomes a path, `OUTPUTS › SETTINGS`, where pressing OUTPUTS goes back.
+	 *
+	 * The rows flow down into columns of at most ROWS rows each, packed left, so a long list makes the card wider rather
+	 * than taller. Hovering, focusing or tapping a value shows its toolbar when it has one (For each on a list, Make
+	 * variable): see the IMM-3187 and IMM-3270 notes below. `chips` is the run view's compact card (IMM-3549): every
+	 * value a chip on one line, with no caption.
 	 */
 	let {
 		fields,
@@ -36,12 +44,14 @@
 		addable = true,
 		sending,
 		finishOwner,
-		chips = false
+		chips = false,
+		caption = 'Outputs',
+		noun = 'Output'
 	}: {
 		fields: OutputFieldDraft[];
 		/** IMM-3201: `unnamed` marks an add not yet named, or its undoing, so the page keeps the add and its name as one undo entry. */
 		onchange: (fields: OutputFieldDraft[], unnamed?: Unnamed) => void;
-		/** What the values belong to, as + field's label says it: "Review", "output Approved". */
+		/** What the values belong to, as the add button's label says it: "Review", "output Approved". */
 		owner: string;
 		readonly?: boolean;
 		/** Why a value may not take a name another value of the step has (IMM-3196), or ''. */
@@ -54,7 +64,7 @@
 		onforeach?: (fieldId: string) => void;
 		/** Start naming a lone unnamed value when shown (a step that just got its first one). */
 		autoname?: boolean;
-		/** Whether + field shows (with the step's other hover controls). */
+		/** Whether values may be added here. */
 		addable?: boolean;
 		/** IMM-3201: whether the owner is sending a change of its own, so a held name is not finished in the middle of it. */
 		sending?: () => boolean;
@@ -65,23 +75,34 @@
 		finishOwner?: () => void;
 		/** IMM-3549: the run view's compact card, every value a chip on one line. */
 		chips?: boolean;
+		/** IMM-3558: the list's caption, the toggle that opens and closes it. */
+		caption?: string;
+		/** IMM-3558: what "+ Add ..." adds: "Output", or "field" for a named output's or a gate's. */
+		noun?: string;
 	} = $props();
 
 	/** IMM-3558: the most rows a column has before the values flow into the next. */
 	const ROWS = 6;
 
-	type Editing = { kind: 'field' | 'sub'; id: string };
+	type Kind = 'field' | 'sub';
+	type Editing = { kind: Kind; id: string };
 	let editing: Editing | null = $state(null);
 	let draft = $state('');
 	let descDraft = $state('');
+	/** IMM-3558: whether the description being edited is a field (it is small text, or "Add description...", until pressed). */
+	let descOpen = $state(false);
+	/** IMM-3558: whether the row being edited is an add (a value with no name yet): Enter then opens another. */
+	let adding = $state(false);
 	/** Why the name being edited is refused (taken or reserved): the input turns red, and this is its accessible description. */
 	let clash = $state('');
 	/** IMM-3230: a reserved name's reason, shown under it. */
 	let refused = $state('');
 	/** IMM-3234: a promotion just refused, with the server's words, shown under its value until the next edit. */
 	let varRefused: { id: string; text: string } | null = $state(null);
-	/** IMM-3245: the objects whose fields are shown, by value id. */
-	let open: string[] = $state([]);
+	/** IMM-3558: whether the list is open. Closed on every load, never remembered. */
+	let shown = $state(false);
+	/** IMM-3558: the object drilled into, by value id: the list shows its fields. */
+	let drill: string | null = $state(null);
 	/** IMM-3245: an object whose 21st field was refused, with the server's words shown under its fields. */
 	let subRefused: string | null = $state(null);
 	/** IMM-3558: the value or object field whose type menu is open, by id. */
@@ -89,6 +110,7 @@
 	/** IMM-3187: the value last pressed: its toolbar stays open until a press lands outside the list. */
 	let selected: string | null = $state(null);
 	let nameInput: HTMLInputElement | undefined = $state();
+	let descInput: HTMLTextAreaElement | undefined = $state();
 	let root: HTMLElement | undefined = $state();
 	const uid = $props.id();
 
@@ -118,8 +140,7 @@
 	const nameOf = (f: { label: string }) => f.label || 'Unnamed field';
 	/** What an object's fields belong to: each item of a list of objects, or the object itself. */
 	const itemOf = (f: OutputFieldDraft) => (f.list ? `each ${nameOf(f)} item` : nameOf(f));
-	const isEditing = (kind: Editing['kind'], id: string) => editing?.kind === kind && editing.id === id;
-	const isOpen = (id: string) => open.includes(id);
+	const isEditing = (kind: Kind, id: string) => editing?.kind === kind && editing.id === id;
 	const countWords = (n: number) => (n === 0 ? 'no fields' : n === 1 ? '1 field' : `${n} fields`);
 	const sentence = (words: string) => `${words[0].toUpperCase()}${words.slice(1)}.`;
 	const same = (a: string, b: string) => a.trim().toLowerCase() === b.toLowerCase();
@@ -145,6 +166,12 @@
 	/** IMM-3201: a value added and not yet named: changes to it are part of its add. */
 	const blank = (id: string, from = cur()) => findField(id, from)?.label === '' || findSub(id, from)?.sub.label === '';
 
+	/** IMM-3558: the object drilled into, while it is still an object of the list. */
+	const drilled = $derived.by(() => {
+		const f = drill === null ? undefined : fields.find((x) => x.id === drill);
+		return f && f.type === 'object' ? f : undefined;
+	});
+
 	/** IMM-3201: while a value just added is named, the page may ask for its name to be finished before another edit. */
 	const naming = getContext<Naming | undefined>(NAMING);
 	$effect(() => {
@@ -157,7 +184,7 @@
 	/** Pressing a toolbar button or a menu item keeps focus where it is, so a name being edited is not blurred and saved mid-press (IMM-3187). */
 	const keepFocus = (e: PointerEvent) => e.preventDefault();
 
-	async function edit(kind: Editing['kind'], id: string) {
+	async function edit(kind: Kind, id: string) {
 		if (readonly) return;
 		finishOwner?.();
 		varRefused = null;
@@ -167,9 +194,12 @@
 		const item = kind === 'field' ? findField(id) : findSub(id)?.sub;
 		draft = item?.label ?? '';
 		descDraft = item?.description ?? '';
+		descOpen = false;
+		adding = item?.label === '';
 		clash = '';
 		refused = '';
 		editing = { kind, id };
+		shown = true;
 		await tick();
 		nameInput?.focus();
 		nameInput?.select();
@@ -180,11 +210,13 @@
 		commit(true);
 	}
 
-	/** Adds a value and starts naming it. */
+	/** Adds a value and starts naming it: the add row, in the list's next free slot. */
 	export async function addField() {
 		// IMM-3201: a name being edited is committed first, so it is its own undo entry, not part of this add.
 		finishOwner?.();
 		const base = commit(true);
+		shown = true;
+		drill = null;
 		const f = newField();
 		change([...base, f], 'add');
 		await tick();
@@ -246,10 +278,20 @@
 		commit(true);
 	}
 
+	/** IMM-3558: Enter saves; on an add row that got a name, another add row opens in the next slot. */
+	function save() {
+		const was = editing;
+		const add = adding && draft.trim() !== '';
+		commit();
+		if (!was || editing !== null || !add) return;
+		if (was.kind === 'field') addField();
+		else if (drilled) addSub(drilled.id);
+	}
+
 	function nameKey(e: KeyboardEvent) {
 		if (e.key === 'Enter') {
 			e.preventDefault();
-			commit();
+			save();
 		} else if (e.key === 'Escape') {
 			e.preventDefault();
 			e.stopPropagation();
@@ -261,12 +303,20 @@
 	function descriptionKey(e: KeyboardEvent) {
 		if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
 			e.preventDefault();
-			commit();
+			save();
 		} else if (e.key === 'Escape') {
 			e.preventDefault();
 			e.stopPropagation();
 			cancel();
 		}
+	}
+
+	/** IMM-3558: the description under the name being edited becomes a field when pressed. */
+	async function openDescription() {
+		descOpen = true;
+		await tick();
+		descInput?.focus();
+		descInput?.setSelectionRange(descInput.value.length, descInput.value.length);
 	}
 
 	/** Removes a value; the one being named is cancelled first, a name in progress on another finished first. */
@@ -280,12 +330,23 @@
 		);
 	}
 
-	/** IMM-3245: shows or hides an object's fields; a name in progress is finished first. */
-	function toggleOpen(id: string) {
+	/** IMM-3558: opens or closes the list; a name in progress is finished first. Closing goes back out of an object. */
+	function toggleShown() {
 		finishOwner?.();
 		if (editing) commit(true);
+		menuFor = null;
+		shown = !shown;
+		if (!shown) drill = null;
+	}
+
+	/** IMM-3558: drills into an object's fields, or (null) back out to the values; a name in progress is finished first. */
+	function goTo(id: string | null) {
+		finishOwner?.();
+		if (editing) commit(true);
+		menuFor = null;
 		subRefused = null;
-		open = isOpen(id) ? open.filter((x) => x !== id) : [...open, id];
+		drill = id;
+		shown = true;
 	}
 
 	/** IMM-3245: adds a field to an object and starts naming it; past the server's 20 it is refused, saying why. */
@@ -294,12 +355,13 @@
 		const base = commit(true);
 		const f = findField(fieldId, base);
 		if (!f) return;
+		shown = true;
+		drill = fieldId;
 		if ((f.fields ?? []).length >= MAX_OUTPUT_FIELDS) {
 			subRefused = fieldId;
 			return;
 		}
 		subRefused = null;
-		if (!isOpen(fieldId)) open = [...open, fieldId];
 		const s = newSubField();
 		change(
 			mapSubs(fieldId, (ss) => [...ss, s], base),
@@ -328,12 +390,12 @@
 		const base = before(id);
 		const f = findField(id, base);
 		if (!f || f.type === type) return;
-		// A value made an object shows its fields, so the first one can be added at once.
-		if (type === 'object' && !isOpen(id)) open = [...open, id];
 		change(
 			updateField(id, (x) => ({ ...x, type }), base),
 			blank(id, base) ? 'add' : undefined
 		);
+		// IMM-3558: a named value made an object opens its fields, so the first one can be added at once.
+		if (type === 'object' && !editing) drill = id;
 	}
 
 	function relist(id: string) {
@@ -384,7 +446,7 @@
 		return unpinned;
 	};
 
-	/** IMM-3558: the type menu of a value or an object's field: opened by its type word, closed by a pick, Escape or a press outside. */
+	/** IMM-3558: the type menu of a value or an object's field: opened by its type, closed by a pick, Escape or a press outside. */
 	async function openMenu(id: string) {
 		if (readonly) return;
 		menuFor = menuFor === id ? null : id;
@@ -400,7 +462,7 @@
 	function closeMenu(refocus: boolean) {
 		const id = menuFor;
 		menuFor = null;
-		// The type word takes focus back, unless a name is being edited, which keeps it.
+		// The type takes focus back, unless a name is being edited, which keeps it.
 		if (refocus && id && !editing) tick().then(() => root?.querySelector<HTMLElement>(`[data-type-of="${id}"]`)?.focus());
 	}
 
@@ -422,7 +484,7 @@
 		} else if (e.key === 'Tab') closeMenu(false);
 	}
 
-	function pick(kind: 'field' | 'sub', id: string, type: OutputType | 'list') {
+	function pick(kind: Kind, id: string, type: OutputType | 'list') {
 		if (kind === 'field') {
 			if (type === 'list') relist(id);
 			else retype(id, type);
@@ -495,14 +557,18 @@
 		if (autoname && fields.length === 1 && fields[0].label === '') edit('field', fields[0].id);
 	});
 
-	/** IMM-3558: how many rows the list has (values, and the open objects' fields), so the columns are capped at ROWS. */
-	const count = $derived(fields.reduce((n, f) => n + 1 + (f.type === 'object' && isOpen(f.id) ? Math.max(1, (f.fields ?? []).length) + (readonly ? 0 : 1) : 0), 0));
+	/** IMM-3558: the rows shown: the values, or the fields of the object drilled into. */
+	const items = $derived<(OutputFieldDraft | SubFieldDraft)[]>(drilled ? (drilled.fields ?? []) : fields);
+	/** IMM-3558: the add slot shows after the rows, unless an add row is open (it takes the slot). */
+	const slot = $derived(!readonly && addable && !(editing !== null && adding));
+	/** IMM-3558: how many grid cells there are (rows, the empty object's note, the add slot), so the columns are capped at ROWS. */
+	const count = $derived(items.length + (drilled && items.length === 0 ? 1 : 0) + (slot ? 1 : 0));
 	const rows = $derived(Math.max(1, Math.min(count, ROWS)));
 </script>
 
 <svelte:window onpointerdown={outside} onresize={placeSelected} />
 
-{#snippet typeMenu(kind: 'field' | 'sub', item: { id: string; label: string; type: OutputType; list?: boolean })}
+{#snippet typeMenu(kind: Kind, item: { id: string; label: string; type: OutputType; list?: boolean })}
 	<!-- svelte-ignore a11y_interactive_supports_focus -->
 	<div class="type-menu" role="menu" aria-label="Type of {nameOf(item)}" tabindex="-1" onkeydown={menuKey}>
 		{#each kind === 'field' ? OUTPUT_TYPES : SUB_FIELD_TYPES as t (t.value)}
@@ -513,17 +579,19 @@
 	</div>
 {/snippet}
 
-{#snippet typeWord(kind: 'field' | 'sub', item: { id: string; label: string; type: OutputType; list?: boolean; fields?: SubFieldDraft[] })}
+{#snippet typeCell(kind: Kind, item: { id: string; label: string; type: OutputType; list?: boolean; fields?: SubFieldDraft[] })}
 	{@const words = typeWords(item.type, item.list, item.fields?.length)}
-	{#if readonly || chips}
-		<span class="type text" class:unset={item.type === 'object' && !item.fields?.length}>{words}</span>
-	{:else}
-		<button type="button" class="type" class:unset={item.type === 'object' && !item.fields?.length} data-type-of={item.id} aria-haspopup="menu" aria-expanded={menuFor === item.id} aria-label="Type of {nameOf(item)}: {words}" onpointerdown={keepFocus} onclick={() => openMenu(item.id)}>{words}</button>
-		{#if menuFor === item.id}{@render typeMenu(kind, item)}{/if}
-	{/if}
+	<span class="tcell">
+		{#if readonly}
+			<span class="type text" class:unset={item.type === 'object' && !item.fields?.length}>{words}</span>
+		{:else}
+			<button type="button" class="type" class:unset={item.type === 'object' && !item.fields?.length} data-type-of={item.id} aria-haspopup="menu" aria-expanded={menuFor === item.id} aria-label="Type of {nameOf(item)}: {words}" onpointerdown={keepFocus} onclick={() => openMenu(item.id)}>{words}</button>
+			{#if menuFor === item.id}{@render typeMenu(kind, item)}{/if}
+		{/if}
+	</span>
 {/snippet}
 
-{#snippet nameEdit(kind: 'field' | 'sub', item: { label: string }, ofWhat: string)}
+{#snippet nameEdit(kind: Kind, item: { label: string }, ofWhat: string)}
 	<span class="edit">
 		<input
 			bind:this={nameInput}
@@ -540,125 +608,254 @@
 		/>
 		<span id="{uid}-clash" class="visually-hidden" aria-live="polite">{clash}</span>
 		{#if refused}<span class="refused" role="alert">{refused}</span>{/if}
-		<!-- IMM-3558: what the agent reads about the value, shown only while it is edited. -->
-		<textarea bind:value={descDraft} class="description input" rows="1" maxlength={MAX_FIELD_DESCRIPTION} aria-label="Description of {nameOf(item)}" placeholder="What the agent should put here" use:autosize onkeydown={descriptionKey} onblur={leave}></textarea>
+		<!-- IMM-3558: what the agent reads about the value, shown only while it is edited, a field once pressed. -->
+		{#if descOpen}
+			<textarea bind:this={descInput} bind:value={descDraft} class="description input" rows="1" maxlength={MAX_FIELD_DESCRIPTION} aria-label="Description of {nameOf(item)}" placeholder="What the agent should put here" use:autosize onkeydown={descriptionKey} onblur={leave}></textarea>
+		{:else}
+			<button type="button" class="description shown" class:empty={descDraft.trim() === ''} aria-label={descDraft.trim() === '' ? `Add a description of ${nameOf(item)}` : `Edit the description of ${nameOf(item)}: ${descDraft}`} onpointerdown={keepFocus} onclick={openDescription} onblur={leave}>{descDraft.trim() === '' ? 'Add description...' : descDraft}</button>
+		{/if}
 	</span>
 {/snippet}
 
 {#snippet removeGlyph()}
-	<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" fill="none" /></svg>
+	<svg viewBox="0 0 16 16" width="10" height="10" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" fill="none" /></svg>
 {/snippet}
 
-<div class="values-wrap" bind:this={root}>
-	{#if fields.length > 0}
-		<ul class="values" class:chips class:multi={!chips && count > ROWS} style:--rows={rows} aria-label="Fields" data-testid="value-list">
-			{#each fields as f (f.id)}
-				{@const subs = f.fields ?? []}
-				{@const editingThis = isEditing('field', f.id)}
-				<li class="field" class:selected={selected === f.id} class:editing={editingThis} class:menu-open={menuFor === f.id} data-testid="output-field" data-type={f.type} data-list={f.list === true} onpointerenter={placeTools} onfocusin={placeTools} onpointerdown={(e) => { selected = f.id; placeTools(e); }}>
-					<span class="line">
-						{#if f.type === 'object' && !chips}
-							<!-- IMM-3245: an object's fields, shown in place under it. -->
-							<button type="button" class="toggle" class:unset={subs.length === 0} onpointerdown={keepFocus} aria-expanded={isOpen(f.id)} aria-controls="{uid}-subs-{f.id}" aria-label="Fields of {itemOf(f)}: {countWords(subs.length)}" onclick={() => toggleOpen(f.id)}>
-								<svg viewBox="0 0 16 16" width="10" height="10" aria-hidden="true"><path d="M6 4l4 4-4 4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none" /></svg>
-							</button>
-						{/if}
-						{#if readonly || chips}
-							<span class="name text" class:unset={!f.label} title={f.description || nameOf(f)}>{nameOf(f)}</span>
-						{:else if editingThis}
-							{@render nameEdit('field', f, itemOf(f))}
-						{:else}
-							<button type="button" class="name editable" class:unset={!f.label} aria-label="Edit field: {nameOf(f)}, {typeWords(f.type, f.list, f.fields?.length)}" title={f.description || nameOf(f)} onclick={() => edit('field', f.id)}>{nameOf(f)}</button>
-						{/if}
-						{@render typeWord('field', f)}
-						{#if f.variable && variables && !chips}
-							<!-- IMM-3234: a promoted value reads as the variable later steps use. IMM-3244: a yes/no one renders true or false. -->
-							{@const vname = variables.name(f.id)}
-							<span class="var-mark" data-testid="variable-mark" title="Variable: later steps read it as {`{{${vname}}}`}{f.type === 'yes_no' ? ', which renders true or false' : ''}">{`{{${vname}}}`}</span>
-						{/if}
-					</span>
-					{#if varRefused?.id === f.id}<span class="refused" role="alert">{varRefused.text}</span>{/if}
-					{#if !readonly && !chips}
-						<div class="tools" role="toolbar" aria-label="Field {nameOf(f)}">
-							<!-- IMM-3191: a named output's list is missing when another output is chosen, so no for-each over it (the owner passes none). -->
-							{#if isListField(f) && onforeach}
-								<button type="button" class="tool foreach" onpointerdown={keepFocus} aria-label="For each item of {nameOf(f)}" title="Run a workflow once for each item of this list" onclick={() => onforeach(f.id)}>⟳ For each</button>
-							{/if}
-							{#if variables}
-								<!-- IMM-3234: promote to a workflow variable; disabled on a yielding step, saying why. -->
-								{@const off = !f.variable && variables.blocked !== ''}
-								<button
-									type="button"
-									class="tool variable"
-									onpointerdown={keepFocus}
-									aria-pressed={f.variable === true}
-									aria-disabled={off || undefined}
-									aria-label="Make {nameOf(f)} a variable"
-									title={off ? variables.blocked : f.variable ? 'A variable: later steps read it by its name. Press to stop.' : 'Make a variable: later steps read it as {{name}}'}
-									onclick={() => !off && toggleVariable(f.id)}>Make variable</button>
-							{/if}
-							<button type="button" class="tool remove" onpointerdown={keepFocus} aria-label="Remove field {nameOf(f)}" onclick={() => remove(f.id)}>{@render removeGlyph()}</button>
-						</div>
-					{/if}
-				</li>
-				{#if f.type === 'object' && isOpen(f.id) && !chips}
-					<!-- IMM-3558: an object's fields, the same rows indented under it, flowing into the columns with the rest. -->
-					<li class="subs" id="{uid}-subs-{f.id}" role="group" aria-label="Fields of {itemOf(f)}" data-testid="sub-fields">
-						<ul class="sub-list">
-							{#if subs.length === 0}<li class="sub subs-empty">{sentence(OBJECT_EMPTY)}</li>{/if}
-							{#each subs as x (x.id)}
-								<li class="sub" class:editing={isEditing('sub', x.id)} class:menu-open={menuFor === x.id} data-testid="sub-field" data-type={x.type} data-list={x.list === true}>
-									<span class="line">
-										{#if readonly}
-											<span class="name text" class:unset={!x.label} title={x.description || nameOf(x)}>{nameOf(x)}</span>
-										{:else if isEditing('sub', x.id)}
-											{@render nameEdit('sub', x, itemOf(f))}
-										{:else}
-											<button type="button" class="name editable" class:unset={!x.label} aria-label="Edit field of {itemOf(f)}: {nameOf(x)}" title={x.description || nameOf(x)} onclick={() => edit('sub', x.id)}>{nameOf(x)}</button>
-										{/if}
-										{@render typeWord('sub', x)}
-										{#if !readonly}
-											<button type="button" class="sub-tool remove" onpointerdown={keepFocus} aria-label="Remove {nameOf(x)} from {itemOf(f)}" onclick={() => removeSub(x.id)}>{@render removeGlyph()}</button>
-										{/if}
-									</span>
-								</li>
-							{/each}
-							{#if !readonly}
-								{@const full = subs.length >= MAX_OUTPUT_FIELDS}
-								<li class="sub">
-									<button type="button" class="sub-add" onpointerdown={keepFocus} aria-disabled={full || undefined} aria-label="Add a field to {itemOf(f)}" title={full ? sentence(OBJECT_FULL) : undefined} onclick={() => addSub(f.id)}>+ field</button>
-									{#if subRefused === f.id}<span class="refused" role="alert">{sentence(OBJECT_FULL)}</span>{/if}
-								</li>
-							{/if}
-						</ul>
+{#snippet chevron(open: boolean)}
+	<svg class="chev" class:open viewBox="0 0 16 16" width="8" height="8" aria-hidden="true"><path d="M5 3l6 5-6 5z" fill="currentColor" /></svg>
+{/snippet}
+
+<div class="values-wrap" class:chips bind:this={root}>
+	{#if chips}
+		{#if fields.length > 0}
+			<!-- IMM-3549: the run view's compact card: every value a chip on one line, its name then its type. -->
+			<ul class="values chips" aria-label="Fields" data-testid="value-list">
+				{#each fields as f (f.id)}
+					<li class="field" data-testid="output-field" data-type={f.type} data-list={f.list === true}>
+						<span class="line"><span class="name text" class:unset={!f.label} title={f.description || nameOf(f)}>{nameOf(f)}</span><span class="type text">{typeWords(f.type, f.list, f.fields?.length)}</span></span>
 					</li>
+				{/each}
+			</ul>
+		{/if}
+	{:else if fields.length === 0}
+		{#if !readonly && addable}
+			<button type="button" class="ghost ghost-field" onpointerdown={keepFocus} aria-label="Add a field to {owner}" onclick={addField}>+ Add {noun}</button>
+		{/if}
+	{:else}
+		<!-- IMM-3558: the caption, the list's toggle; inside an object, a path back out of it. -->
+		<div class="cap" class:open={shown}>
+			{#if drilled && shown}
+				<button type="button" class="cap-toggle" aria-expanded="true" aria-controls="{uid}-values" aria-label="Hide {caption.toLowerCase()}" data-testid="values-toggle" onpointerdown={keepFocus} onclick={toggleShown}>{@render chevron(true)}</button>
+				<button type="button" class="crumb-back" aria-label="Back to {caption.toLowerCase()}" onpointerdown={keepFocus} onclick={() => goTo(null)}>{caption}</button>
+				<span class="crumb-sep" aria-hidden="true">›</span>
+				<span class="crumb-here">{nameOf(drilled)}</span>
+				<span class="cap-count">{typeWords(drilled.type, drilled.list, drilled.fields?.length)}</span>
+			{:else}
+				<button type="button" class="cap-toggle" aria-expanded={shown} aria-controls="{uid}-values" data-testid="values-toggle" onpointerdown={keepFocus} onclick={toggleShown}>
+					{@render chevron(shown)}<span class="cap-word">{caption}</span>{#if !shown}<span class="cap-count">{fields.length}</span>{/if}
+				</button>
+			{/if}
+		</div>
+		{#if shown}
+			<ul id="{uid}-values" class="values" class:multi={count > ROWS} style:--rows={rows} aria-label={drilled ? `Fields of ${itemOf(drilled)}` : 'Fields'} data-testid={drilled ? 'sub-fields' : 'value-list'}>
+				{#if drilled}
+					{@const f = drilled}
+					{#if items.length === 0}<li class="row note">{sentence(OBJECT_EMPTY)}</li>{/if}
+					{#each f.fields ?? [] as x (x.id)}
+						{@const editingThis = isEditing('sub', x.id)}
+						<li class="row sub" class:editing={editingThis} class:menu-open={menuFor === x.id} data-testid="sub-field" data-type={x.type} data-list={x.list === true}>
+							<span class="line">
+								{@render typeCell('sub', x)}
+								<span class="ncell">
+									{#if readonly}
+										<span class="name text" class:unset={!x.label} title={x.description || nameOf(x)}>{nameOf(x)}</span>
+									{:else if editingThis}
+										{@render nameEdit('sub', x, itemOf(f))}
+									{:else}
+										<button type="button" class="name editable" class:unset={!x.label} aria-label="Edit field of {itemOf(f)}: {nameOf(x)}" title={x.description || nameOf(x)} onclick={() => edit('sub', x.id)}>{nameOf(x)}</button>
+									{/if}
+								</span>
+								{#if !readonly && !editingThis}
+									<button type="button" class="x" onpointerdown={keepFocus} aria-label="Remove {nameOf(x)} from {itemOf(f)}" onclick={() => removeSub(x.id)}>{@render removeGlyph()}</button>
+								{/if}
+							</span>
+						</li>
+					{/each}
+					{#if slot}
+						{@const full = (f.fields ?? []).length >= MAX_OUTPUT_FIELDS}
+						<li class="row add-slot">
+							<span class="line">
+								<span class="tcell"></span>
+								<span class="ncell"><button type="button" class="add" onpointerdown={keepFocus} aria-disabled={full || undefined} aria-label="Add a field to {itemOf(f)}" title={full ? sentence(OBJECT_FULL) : undefined} onclick={() => addSub(f.id)}>+ Add field</button></span>
+							</span>
+						</li>
+					{/if}
+				{:else}
+					{#each fields as f (f.id)}
+						{@const editingThis = isEditing('field', f.id)}
+						{@const tooled = (isListField(f) && onforeach !== undefined) || variables !== undefined}
+						<li class="row field" class:selected={selected === f.id} class:editing={editingThis} class:menu-open={menuFor === f.id} data-testid="output-field" data-type={f.type} data-list={f.list === true} onpointerenter={placeTools} onfocusin={placeTools} onpointerdown={(e) => { selected = f.id; placeTools(e); }}>
+							<span class="line">
+								{@render typeCell('field', f)}
+								<span class="ncell">
+									{#if f.type === 'object' && !editingThis}
+										<!-- IMM-3558: an object drills in: the list swaps to its fields. -->
+										<button type="button" class="drill" class:unset={(f.fields ?? []).length === 0} onpointerdown={keepFocus} aria-label="Open the fields of {itemOf(f)}: {countWords((f.fields ?? []).length)}" onclick={() => goTo(f.id)}>{@render chevron(false)}</button>
+									{/if}
+									{#if readonly}
+										<span class="name text" class:unset={!f.label} title={f.description || nameOf(f)}>{nameOf(f)}</span>
+									{:else if editingThis}
+										{@render nameEdit('field', f, itemOf(f))}
+									{:else}
+										<button type="button" class="name editable" class:unset={!f.label} aria-label="Edit field: {nameOf(f)}, {typeWords(f.type, f.list, f.fields?.length)}" title={f.description || nameOf(f)} onclick={() => edit('field', f.id)}>{nameOf(f)}</button>
+									{/if}
+									{#if f.variable && variables}
+										<!-- IMM-3234: a promoted value reads as the variable later steps use. IMM-3244: a yes/no one renders true or false. -->
+										{@const vname = variables.name(f.id)}
+										<span class="var-mark" data-testid="variable-mark" title="Variable: later steps read it as {`{{${vname}}}`}{f.type === 'yes_no' ? ', which renders true or false' : ''}">{`{{${vname}}}`}</span>
+									{/if}
+								</span>
+								{#if !readonly && !editingThis}
+									<button type="button" class="x" onpointerdown={keepFocus} aria-label="Remove field {nameOf(f)}" onclick={() => remove(f.id)}>{@render removeGlyph()}</button>
+								{/if}
+							</span>
+							{#if varRefused?.id === f.id}<span class="refused" role="alert">{varRefused.text}</span>{/if}
+							{#if !readonly && tooled && !editingThis}
+								<div class="tools" role="toolbar" aria-label="Field {nameOf(f)}">
+									<!-- IMM-3191: a named output's list is missing when another output is chosen, so no for-each over it (the owner passes none). -->
+									{#if isListField(f) && onforeach}
+										<button type="button" class="tool foreach" onpointerdown={keepFocus} aria-label="For each item of {nameOf(f)}" title="Run a workflow once for each item of this list" onclick={() => onforeach(f.id)}>⟳ For each</button>
+									{/if}
+									{#if variables}
+										<!-- IMM-3234: promote to a workflow variable; disabled on a yielding step, saying why. -->
+										{@const off = !f.variable && variables.blocked !== ''}
+										<button
+											type="button"
+											class="tool variable"
+											onpointerdown={keepFocus}
+											aria-pressed={f.variable === true}
+											aria-disabled={off || undefined}
+											aria-label="Make {nameOf(f)} a variable"
+											title={off ? variables.blocked : f.variable ? 'A variable: later steps read it by its name. Press to stop.' : 'Make a variable: later steps read it as {{name}}'}
+											onclick={() => !off && toggleVariable(f.id)}>Make variable</button>
+									{/if}
+								</div>
+							{/if}
+						</li>
+					{/each}
+					{#if slot}
+						<li class="row add-slot">
+							<span class="line">
+								<span class="tcell"></span>
+								<span class="ncell"><button type="button" class="add" onpointerdown={keepFocus} aria-label="Add a field to {owner}" onclick={addField}>+ Add {noun}</button></span>
+							</span>
+						</li>
+					{/if}
 				{/if}
-			{/each}
-		</ul>
-	{/if}
-	{#if !readonly && addable && !chips}
-		<button type="button" class="ghost ghost-field" onpointerdown={keepFocus} aria-label="Add a field to {owner}" onclick={addField}>+ field</button>
+			</ul>
+			{#if drilled && subRefused === drilled.id}<p class="refused sub-refused" role="alert">{sentence(OBJECT_FULL)}</p>{/if}
+		{/if}
 	{/if}
 </div>
 
 <style>
+	/* IMM-3558: the list sits at the left of its output, the caption over it. */
 	.values-wrap {
 		display: flex;
 		flex-direction: column;
-		align-items: center;
+		align-items: flex-start;
+		align-self: stretch;
 		min-width: 0;
 		max-width: 100%;
+		padding: 0.125rem 0.375rem 0.0625rem;
 	}
 
-	/* IMM-3558: the rows flow down, then into the next column, at most --rows to a column (set from ROWS), so a long
-	   list makes the card wider, not taller. Every row is a grid item, an open object's fields too, so no row splits. */
+	.values-wrap.chips {
+		align-items: center;
+		align-self: auto;
+		padding: 0;
+	}
+
+	/* IMM-3558: the caption: small, uppercase and faint; its toggle highlights on hover. */
+	.cap {
+		display: flex;
+		align-items: center;
+		gap: 0.3125rem;
+		margin: 0 0 0.125rem -0.25rem;
+		color: color-mix(in srgb, var(--ink-dim) 75%, transparent);
+		font-size: 0.625rem;
+		letter-spacing: 0.04em;
+		line-height: 1.5;
+		text-transform: uppercase;
+		white-space: nowrap;
+	}
+
+	.cap-toggle,
+	.crumb-back {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.3125rem;
+		margin: 0;
+		padding: 0.0625rem 0.25rem;
+		border: 0;
+		border-radius: var(--radius-xs);
+		background: transparent;
+		color: inherit;
+		font: inherit;
+		letter-spacing: inherit;
+		text-transform: inherit;
+		cursor: pointer;
+	}
+
+	.cap-toggle:hover,
+	.cap-toggle:focus-visible,
+	.crumb-back:hover,
+	.crumb-back:focus-visible {
+		background: color-mix(in srgb, var(--wf-output, var(--tone-amber)) 12%, transparent);
+		color: var(--ink-dim);
+		outline: none;
+	}
+
+	.cap-count {
+		color: var(--ink-dim);
+		letter-spacing: 0;
+	}
+
+	/* Inside an object: OUTPUTS (back) › SETTINGS, then its type. */
+	.crumb-back {
+		margin-left: -0.3125rem;
+		color: var(--wf-output, var(--tone-amber));
+	}
+
+	.crumb-sep {
+		color: var(--ink-dim);
+	}
+
+	.crumb-here {
+		color: var(--ink);
+		font-weight: var(--font-semibold);
+	}
+
+	.chev {
+		flex-shrink: 0;
+		color: var(--ink-dim);
+		transition: transform 120ms ease;
+	}
+
+	.chev.open {
+		transform: rotate(90deg);
+	}
+
+	/* IMM-3558: the rows flow down, then into the next column, at most --rows to a column (set from ROWS), packed left,
+	   so a long list makes the card wider, not taller. */
 	.values {
 		display: grid;
 		grid-auto-flow: column;
 		grid-template-rows: repeat(var(--rows, 1), auto);
-		grid-auto-columns: minmax(8.75rem, max-content);
+		grid-auto-columns: max-content;
+		justify-content: start;
 		align-items: start;
-		column-gap: 0.75rem;
+		column-gap: 1.75rem;
 		row-gap: 0;
 		box-sizing: border-box;
 		width: max-content;
@@ -674,57 +871,63 @@
 		max-width: none;
 	}
 
-	.field,
-	.sub {
+	.row {
 		position: relative;
 		display: flex;
 		flex-direction: column;
 		min-width: 0;
-		break-inside: avoid;
 	}
 
-	/* An open object's fields: their own rows in the grid, indented under the object. */
-	.subs,
-	.sub-list {
-		display: contents;
-	}
-
-	.sub {
-		padding-left: 1.125rem;
-		border-left: 1px solid color-mix(in srgb, var(--wf-output, var(--tone-amber)) 35%, transparent);
-		margin-left: 0.3125rem;
-	}
-
-	.subs-empty {
-		color: var(--ink-dim);
-		font-size: 0.85em;
-	}
-
-	/* One line: the name, then its type in words. */
+	/* One row: the type in a fixed right-aligned column, then the name, then (on hover) its remove. */
 	.line {
+		display: grid;
+		grid-template-columns: 5.75rem minmax(0, 1fr) 1rem;
+		align-items: baseline;
+		column-gap: 0.5rem;
+		min-width: 10.5rem;
+		margin: 0 -0.3125rem;
+		padding: 0.125rem 0.3125rem;
+		border-radius: var(--radius-xs);
+		white-space: nowrap;
+	}
+
+	.field:hover > .line,
+	.field.selected > .line,
+	.sub:hover > .line,
+	.editing > .line,
+	.menu-open > .line {
+		background: color-mix(in srgb, var(--wf-output, var(--tone-amber)) 10%, transparent);
+	}
+
+	.tcell {
+		position: relative;
+		min-width: 0;
+		text-align: right;
+	}
+
+	.ncell {
 		display: flex;
 		align-items: baseline;
-		gap: 0.375rem;
+		gap: 0.25rem;
 		min-width: 0;
-		white-space: nowrap;
 	}
 
 	.name:not(.input) {
 		min-width: 0;
 		overflow: hidden;
+		font-weight: var(--font-medium, 500);
 		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
 
 	.type {
-		flex-shrink: 0;
 		margin: 0;
-		padding: 0 0.1875rem;
-		border: 1px solid transparent;
-		border-radius: var(--radius-xs);
+		padding: 0;
+		border: 0;
 		background: transparent;
 		color: var(--ink-dim);
 		font: inherit;
+		font-size: 0.9em;
 		white-space: nowrap;
 	}
 
@@ -732,28 +935,37 @@
 		cursor: pointer;
 	}
 
+	/* Hovering a row underlines its type: it is a button. */
+	.field:hover button.type,
+	.sub:hover button.type,
+	.editing button.type {
+		text-decoration: underline dotted;
+		text-underline-offset: 2px;
+	}
+
 	button.type:hover,
 	button.type:focus-visible,
 	button.type[aria-expanded='true'] {
-		border-color: color-mix(in srgb, var(--wf-output, var(--tone-amber)) 60%, transparent);
 		color: var(--ink);
+		text-decoration: underline;
+		text-underline-offset: 2px;
 		outline: none;
 	}
 
 	.type.unset,
-	.toggle.unset {
+	.drill.unset {
 		color: var(--red);
 	}
 
-	/* IMM-3245: an object's disclosure triangle, before its name; turned down when open. */
-	.toggle {
-		display: grid;
+	/* IMM-3558: an object's ▸, before its name: it drills into the object's fields. */
+	.drill {
+		display: inline-grid;
 		flex-shrink: 0;
 		place-items: center;
 		align-self: center;
-		width: 0.875rem;
+		width: 0.75rem;
 		height: 0.875rem;
-		margin: 0 -0.25rem 0 0;
+		margin: 0 -0.0625rem 0 0;
 		padding: 0;
 		border: 0;
 		border-radius: var(--radius-xs);
@@ -762,16 +974,8 @@
 		cursor: pointer;
 	}
 
-	.toggle svg {
-		transition: transform 120ms ease;
-	}
-
-	.toggle[aria-expanded='true'] svg {
-		transform: rotate(90deg);
-	}
-
-	.toggle:hover,
-	.toggle:focus-visible {
+	.drill:hover,
+	.drill:focus-visible {
 		background: var(--hover);
 		color: var(--ink);
 		outline: none;
@@ -782,7 +986,7 @@
 		box-sizing: border-box;
 		min-width: 0;
 		margin: 0;
-		padding: 0 0.1875rem;
+		padding: 0;
 		border: 1px solid transparent;
 		border-radius: var(--radius-xs);
 		background: transparent;
@@ -795,9 +999,12 @@
 		text-align: left;
 	}
 
-	.text {
-		padding: 0 0.1875rem;
-		border: 1px solid transparent;
+	.editable:hover,
+	.editable:focus-visible {
+		text-decoration: underline;
+		text-decoration-color: color-mix(in srgb, var(--ink-dim) 50%, transparent);
+		text-underline-offset: 2px;
+		outline: none;
 	}
 
 	.editable.unset,
@@ -805,16 +1012,15 @@
 		color: var(--ink-dim);
 	}
 
-	.editable:hover,
-	.editable:focus-visible {
-		border-color: color-mix(in srgb, var(--wf-output, var(--tone-amber)) 60%, transparent);
-		outline: none;
+	.input {
+		padding: 0 0.25rem;
+		border-color: var(--accent, var(--wf-output, var(--tone-amber)));
+		background: var(--surface-raised);
+		color: var(--ink);
 	}
 
-	.input {
-		border-color: var(--wf-output, var(--tone-amber));
-		background: var(--page);
-		color: var(--ink);
+	.input::placeholder {
+		color: color-mix(in srgb, var(--ink-dim) 70%, transparent);
 	}
 
 	/* A name refused as taken (IMM-3196): red, with the reason only for a screen reader. */
@@ -823,12 +1029,13 @@
 		color: var(--red);
 	}
 
-	/* IMM-3558: while a value is edited, its name and, under it, its description, across its column. */
+	/* IMM-3558: while a value is edited, its name and, under it, its description. */
 	.edit {
 		display: grid;
-		gap: 0.125rem;
+		justify-items: start;
+		gap: 0.1875rem;
 		flex: 1 1 auto;
-		min-width: 9rem;
+		min-width: 8.5rem;
 		white-space: normal;
 	}
 
@@ -838,17 +1045,47 @@
 
 	.description {
 		display: block;
-		width: 100%;
-		resize: none;
-		color: var(--ink);
-		font-size: 0.85em;
+		max-width: 11rem;
+		font-size: 0.875em;
 		white-space: pre-wrap;
+	}
+
+	.description.input {
+		width: 100%;
+		max-width: none;
+		resize: none;
+	}
+
+	.description.shown {
+		margin: 0;
+		padding: 0;
+		border: 0;
+		background: transparent;
+		color: var(--ink-dim);
+		font-family: inherit;
+		text-align: left;
+		cursor: text;
+	}
+
+	.description.shown.empty {
+		color: color-mix(in srgb, var(--ink-dim) 70%, transparent);
+		font-style: italic;
+	}
+
+	.description.shown:hover,
+	.description.shown:focus-visible {
+		color: var(--ink);
+		outline: none;
 	}
 
 	.refused {
 		color: var(--red);
 		font-size: var(--text-s);
 		white-space: normal;
+	}
+
+	.sub-refused {
+		margin: 0.125rem 0 0;
 	}
 
 	.var-mark {
@@ -858,19 +1095,86 @@
 		white-space: nowrap;
 	}
 
-	/* IMM-3558: the type menu, the editor's small popover menu (as an output node's), under the type word. */
+	.note {
+		padding: 0.125rem 0 0.125rem 6.25rem;
+		color: var(--ink-dim);
+		font-size: 0.875em;
+		font-style: italic;
+	}
+
+	/* IMM-3558: the row's remove, shown on hover, focus or a tap. */
+	.x {
+		display: grid;
+		place-items: center;
+		align-self: center;
+		width: 1rem;
+		height: 1rem;
+		margin: 0;
+		padding: 0;
+		border: 0;
+		border-radius: var(--radius-xs);
+		background: transparent;
+		color: var(--ink-dim);
+		cursor: pointer;
+		opacity: 0;
+	}
+
+	.row:hover .x,
+	.row:focus-within .x,
+	.field.selected .x {
+		opacity: 1;
+	}
+
+	.x:hover,
+	.x:focus-visible {
+		background: var(--hover);
+		color: var(--red);
+		outline: none;
+	}
+
+	/* IMM-3558: + Add Output, in the next free slot, in the name column. */
+	.add-slot > .line {
+		background: transparent;
+	}
+
+	.add {
+		margin: 0;
+		padding: 0;
+		border: 0;
+		background: transparent;
+		color: var(--wf-output, var(--tone-amber));
+		font: inherit;
+		font-size: 0.9em;
+		white-space: nowrap;
+		cursor: pointer;
+	}
+
+	.add:hover,
+	.add:focus-visible {
+		text-decoration: underline;
+		text-underline-offset: 2px;
+		outline: none;
+	}
+
+	.add[aria-disabled='true'] {
+		color: var(--ink-dim);
+		cursor: not-allowed;
+	}
+
+	/* IMM-3558: the type menu, the editor's small popover menu, under the type. */
 	.type-menu {
 		position: absolute;
 		top: calc(100% + 0.125rem);
 		left: 0;
 		z-index: 5;
 		display: grid;
-		min-width: 7rem;
+		min-width: 7.5rem;
 		padding: 0.1875rem;
 		border: 1px solid var(--divider);
 		border-radius: var(--radius-xs);
 		background: var(--surface-raised);
-		box-shadow: 0 2px 8px var(--shadow);
+		box-shadow: 0 4px 14px var(--shadow);
+		text-align: left;
 	}
 
 	.menu-open {
@@ -878,13 +1182,14 @@
 	}
 
 	.item {
-		padding: 0.1875rem 0.375rem;
+		display: flex;
+		justify-content: space-between;
+		padding: 0.1875rem 0.4375rem;
 		border: 0;
 		border-radius: var(--radius-xs);
 		background: transparent;
 		color: var(--ink);
 		font: inherit;
-		font-size: var(--text-s);
 		text-align: left;
 		white-space: nowrap;
 		cursor: pointer;
@@ -896,21 +1201,22 @@
 		outline: none;
 	}
 
-	.item[aria-checked='true'] {
+	.item[role='menuitemradio'][aria-checked='true'] {
+		background: color-mix(in srgb, var(--wf-output, var(--tone-amber)) 12%, transparent);
 		font-weight: var(--font-semibold);
 	}
 
-	.item[aria-checked='true']::before {
-		content: '✓ ';
-	}
-
 	.item.list {
-		margin-top: 0.125rem;
+		margin-top: 0.1875rem;
 		border-top: 1px solid var(--divider);
 		border-radius: 0 0 var(--radius-xs) var(--radius-xs);
 	}
 
-	/* A value's toolbar floats below it, shown on hover, focus or a tap. IMM-3270: placeTools sets its left. */
+	.item.list[aria-checked='true']::after {
+		content: '✓';
+	}
+
+	/* A value's toolbar (For each, Make variable) floats below it, shown on hover, focus or a tap. IMM-3270: placeTools sets its left. */
 	.tools {
 		position: absolute;
 		top: calc(100% + 0.125rem);
@@ -946,9 +1252,8 @@
 		pointer-events: auto;
 	}
 
-	/* No toolbar over the type menu or the description being edited. */
-	.field.menu-open .tools,
-	.field.editing .tools {
+	/* No toolbar over the type menu. */
+	.field.menu-open .tools {
 		opacity: 0;
 		pointer-events: none;
 	}
@@ -994,65 +1299,11 @@
 		font-weight: var(--font-semibold);
 	}
 
-	.tool.remove:hover,
-	.tool.remove:focus-visible,
-	.sub-tool.remove:hover,
-	.sub-tool.remove:focus-visible {
-		color: var(--red);
-	}
-
-	/* An object field's remove, shown on hover or focus of its row. */
-	.sub-tool {
-		display: grid;
-		flex-shrink: 0;
-		place-items: center;
-		align-self: center;
-		width: 1rem;
-		height: 1rem;
-		padding: 0;
-		border: 0;
-		border-radius: var(--radius-xs);
-		background: transparent;
-		color: var(--ink-dim);
-		cursor: pointer;
-		opacity: 0;
-	}
-
-	.sub:hover .sub-tool,
-	.sub:focus-within .sub-tool {
-		opacity: 1;
-	}
-
-	.sub-tool:hover,
-	.sub-tool:focus-visible {
-		background: var(--hover);
-	}
-
-	.sub-add {
-		justify-self: start;
-		align-self: flex-start;
-		padding: 0 0.1875rem;
-		border: 1px dashed color-mix(in srgb, var(--wf-output, var(--tone-amber)) 60%, transparent);
-		border-radius: var(--radius-xs);
-		background: transparent;
-		color: var(--wf-output, var(--tone-amber));
-		font: inherit;
-		font-size: 0.85em;
-		font-weight: var(--font-semibold);
-		cursor: pointer;
-	}
-
-	.sub-add[aria-disabled='true'] {
-		color: var(--ink-dim);
-		cursor: not-allowed;
-	}
-
-	/* The ghost shows with the step's other hover controls (or once it is tapped), keeping its line while hidden. */
+	/* A list with no values: + Add Output shows with the step's other hover controls (or once it is tapped). */
 	.ghost {
 		color: var(--wf-output, var(--tone-amber));
 		font: inherit;
-		font-size: 0.85em;
-		font-weight: var(--font-semibold);
+		font-size: 0.9em;
 		white-space: nowrap;
 		cursor: pointer;
 		opacity: 0;
@@ -1064,7 +1315,7 @@
 		display: block;
 		margin: 0 auto 0.125rem;
 		padding: 0.05rem 0.1875rem;
-		border: 1px dashed transparent;
+		border: 0;
 		border-radius: var(--radius-xs);
 		background: transparent;
 	}
@@ -1078,7 +1329,8 @@
 
 	.ghost-field:hover,
 	.ghost-field:focus-visible {
-		border-color: color-mix(in srgb, var(--wf-output, var(--tone-amber)) 60%, transparent);
+		text-decoration: underline;
+		text-underline-offset: 2px;
 		outline: none;
 	}
 
@@ -1087,6 +1339,7 @@
 		display: flex;
 		flex-wrap: nowrap;
 		gap: 0.25rem;
+		width: auto;
 	}
 
 	.chips .field {
@@ -1094,6 +1347,14 @@
 		border-radius: 0.375rem;
 		background: var(--surface);
 		white-space: nowrap;
+	}
+
+	.chips .line {
+		display: flex;
+		gap: 0.375rem;
+		min-width: 0;
+		margin: 0;
+		padding: 0;
 	}
 
 	.chips .name {
@@ -1104,16 +1365,19 @@
 	@media (pointer: coarse) {
 		.name.editable,
 		.type,
-		.toggle,
-		.sub-tool,
-		.sub-add,
+		.drill,
+		.x,
+		.add,
+		.cap-toggle,
+		.crumb-back,
+		.description.shown,
 		.item,
 		.tool {
 			min-width: var(--touch, 44px);
 			min-height: var(--touch, 44px);
 		}
 
-		.sub-tool {
+		.x {
 			opacity: 1;
 		}
 
