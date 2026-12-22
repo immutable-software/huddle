@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/svelte';
+import { cleanup, fireEvent, screen, within } from '@testing-library/svelte';
+import { openValues, renderOpen as render } from '$lib/testing/openValues';
 import Outcomes from './Outcomes.svelte';
 import source from './Outcomes.svelte?raw';
 import valueSource from './ValueList.svelte?raw';
@@ -66,12 +67,11 @@ describe('Yes/no and List of objects (IMM-3245)', () => {
 	it('an object reads "Object (n)", expanding its fields in place as indented rows; made one, it opens with none, saying why', async () => {
 		live(implicit(field('a', 'Issues', 'object_list', { fields: [sub('s1', 'Id', 'number'), sub('s2', 'Title'), sub('s3', 'Urgent', 'yes_no')] })));
 		expect(typeOf(screen.getByTestId('output-field'))).toBe('List of Object (3)');
-		const toggle = screen.getByRole('button', { name: 'Fields of each Issues item: 3 fields' });
-		expect(toggle.getAttribute('aria-expanded')).toBe('false');
 		expect(screen.queryByTestId('sub-fields')).toBeNull();
-		await fireEvent.click(toggle);
-		expect(toggle.getAttribute('aria-expanded')).toBe('true');
-		const subs = within(screen.getByRole('group', { name: 'Fields of each Issues item' }));
+		// IMM-3558: the ▸ drills in: the list swaps to the objects' fields.
+		await fireEvent.click(screen.getByRole('button', { name: 'Open the fields of each Issues item: 3 fields' }));
+		expect(screen.queryByTestId('output-field')).toBeNull();
+		const subs = within(screen.getByRole('list', { name: 'Fields of each Issues item' }));
 		expect(subs.getAllByTestId('sub-field').map((n) => n.dataset.type)).toEqual(['number', 'text', 'yes_no']);
 		expect(subs.getAllByTestId('sub-field').map(typeOf)).toEqual(['Number', 'Text', 'Yes/no']);
 		// The same compact rows: no select, no checkbox, no description.
@@ -79,20 +79,24 @@ describe('Yes/no and List of objects (IMM-3245)', () => {
 		// Only text, number and yes/no (each may be a list): no object inside one.
 		await fireEvent.click(subs.getByRole('button', { name: 'Type of Id: Number' }));
 		expect(within(screen.getByRole('menu', { name: 'Type of Id' })).getAllByRole('menuitemradio').map((b) => b.textContent)).toEqual(['Text', 'Number', 'Yes/no']);
-		await fireEvent.click(toggle);
+		await fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+		await fireEvent.click(screen.getByRole('button', { name: 'Back to outputs' }));
 		expect(screen.queryByTestId('sub-fields')).toBeNull();
+		expect(screen.getByTestId('output-field')).toBeTruthy();
 		cleanup();
 
 		live(implicit(field('a', 'Issues')));
 		await pick('Issues', 'Object');
 		await pick('Issues', 'List');
-		expect(screen.getByRole('button', { name: /Fields of each Issues item/ }).getAttribute('aria-label')).toBe('Fields of each Issues item: no fields');
+		const open = screen.getByRole('button', { name: /fields of each Issues item/ });
+		expect(open.getAttribute('aria-label')).toBe('Open the fields of each Issues item: no fields');
+		await fireEvent.click(open);
 		expect(screen.getByTestId('sub-fields').textContent).toContain('An object needs at least one field.');
 	});
 
 	it('adds, renames, retypes and removes a field of the objects, each one change; a new one left unnamed is dropped', async () => {
 		const onchange = live(implicit(field('a', 'Issues', 'object_list', { fields: [sub('s1', 'Id', 'number')] })));
-		await fireEvent.click(screen.getByRole('button', { name: /Fields of each Issues item/ }));
+		await fireEvent.click(screen.getByRole('button', { name: /^Open the fields of each Issues item/ }));
 		// Add: a blank add, then the name, as one undo entry (IMM-3201).
 		await fireEvent.click(screen.getByRole('button', { name: 'Add a field to each Issues item' }));
 		expect(onchange.mock.lastCall![1]).toBe('add');
@@ -100,12 +104,14 @@ describe('Yes/no and List of objects (IMM-3245)', () => {
 		expect(document.activeElement).toBe(input);
 		await fireEvent.input(input, { target: { value: ' Title ' } });
 		await fireEvent.keyDown(input, { key: 'Enter' });
+		// IMM-3558: Enter adds it and opens another add row; Escape drops that one.
+		await fireEvent.keyDown(await screen.findByRole('textbox', { name: 'Name of a field of each Issues item' }), { key: 'Escape' });
 		const added = fieldsOf(last(onchange))[0].fields!;
 		expect(added.map((x) => [x.label, x.type])).toEqual([
 			['Id', 'number'],
 			['Title', 'text']
 		]);
-		expect(onchange.mock.lastCall![1]).toBeUndefined();
+		expect(onchange.mock.lastCall![1]).toBe('drop');
 		// A name another field of the object has is refused in place.
 		await fireEvent.click(screen.getByRole('button', { name: 'Edit field of each Issues item: Title' }));
 		input = screen.getByRole('textbox', { name: 'Name of a field of each Issues item' });
@@ -140,7 +146,7 @@ describe('Yes/no and List of objects (IMM-3245)', () => {
 	it('refuses a 21st field of the objects, in the server’s words', async () => {
 		const twenty = Array.from({ length: 20 }, (_, i) => sub(`s${i}`, `F${i}`));
 		const onchange = live(implicit(field('a', 'Issues', 'object_list', { fields: twenty })));
-		await fireEvent.click(screen.getByRole('button', { name: 'Fields of each Issues item: 20 fields' }));
+		await fireEvent.click(screen.getByRole('button', { name: 'Open the fields of each Issues item: 20 fields' }));
 		const add = screen.getByRole('button', { name: 'Add a field to each Issues item' });
 		expect(add.getAttribute('aria-disabled')).toBe('true');
 		await fireEvent.click(add);
@@ -152,7 +158,7 @@ describe('Yes/no and List of objects (IMM-3245)', () => {
 		const onchange = live(implicit(field('a', 'Issues', 'object_list', { fields: [sub('s1', 'Id')] })));
 		await pick('Issues', 'Text');
 		expect(fieldsOf(last(onchange))[0]).toMatchObject({ type: 'text', list: true, fields: [sub('s1', 'Id')] });
-		expect(screen.queryByRole('button', { name: /Fields of each Issues item/ })).toBeNull();
+		expect(screen.queryByRole('button', { name: /fields of each Issues item/ })).toBeNull();
 		await pick('Issues', 'Object');
 		expect(fieldsOf(last(onchange))[0]).toMatchObject({ type: 'object', list: true, fields: [sub('s1', 'Id')] });
 	});
@@ -165,7 +171,7 @@ describe('Yes/no and List of objects (IMM-3245)', () => {
 	it('shows the objects’ fields read-only, with no controls, descriptions as tooltips', async () => {
 		live(implicit(field('a', 'Issues', 'object_list', { description: 'Every open one', fields: [sub('s1', 'Id', 'number', { description: 'Its number' })] })), { readonly: true });
 		expect(screen.getByTestId('output-field').querySelector('.name')!.getAttribute('title')).toBe('Every open one');
-		await fireEvent.click(screen.getByRole('button', { name: 'Fields of each Issues item: 1 field' }));
+		await fireEvent.click(screen.getByRole('button', { name: 'Open the fields of each Issues item: 1 field' }));
 		const subs = screen.getByTestId('sub-fields');
 		expect(subs.textContent).toContain('Id');
 		expect(subs.textContent).not.toContain('Its number');
@@ -175,7 +181,7 @@ describe('Yes/no and List of objects (IMM-3245)', () => {
 	});
 
 	it('gives every control a 44px touch target and uses no literal colours', () => {
-		for (const sel of ['.name.editable', '.type', '.toggle', '.sub-tool', '.sub-add', '.item', '.tool'])
+		for (const sel of ['.name.editable', '.type', '.drill', '.x', '.add', '.cap-toggle', '.crumb-back', '.description.shown', '.item', '.tool'])
 			expect(valueSource).toMatch(new RegExp(`@media \\(pointer: coarse\\) \\{[^@]*${sel.replace(/\./g, '\\.')}[^@]*min-height: var\\(--touch, 44px\\)`));
 		// IMM-3244: and an output's name and condition, pressed to edit them.
 		for (const sel of ['.tool', '.label.editable', '.condition.editable'])
@@ -196,6 +202,8 @@ describe('field descriptions (IMM-3245, IMM-3558)', () => {
 		expect(screen.queryByRole('textbox')).toBeNull();
 		expect(screen.queryByRole('button', { name: /Describe/ })).toBeNull();
 		await fireEvent.click(screen.getByRole('button', { name: 'Edit field: Risk, Text' }));
+		// IMM-3558: "Add description..." under the name, a field once pressed.
+		await fireEvent.click(screen.getByRole('button', { name: 'Add a description of Risk' }));
 		let box = screen.getByRole('textbox', { name: 'Description of Risk' });
 		await fireEvent.input(box, { target: { value: 'How risky it is\nfrom 1 to 5  ' } });
 		// IMM-3275: Shift+Enter adds a line; Enter saves.
@@ -206,6 +214,7 @@ describe('field descriptions (IMM-3245, IMM-3558)', () => {
 		expect(screen.queryByRole('textbox')).toBeNull();
 		// Escape keeps it.
 		await fireEvent.click(screen.getByRole('button', { name: 'Edit field: Risk, Text' }));
+		await fireEvent.click(screen.getByRole('button', { name: /^Edit the description of Risk/ }));
 		box = screen.getByRole('textbox', { name: 'Description of Risk' });
 		expect((box as HTMLTextAreaElement).value).toBe('How risky it is\nfrom 1 to 5');
 		await fireEvent.input(box, { target: { value: 'Something else' } });
@@ -213,6 +222,7 @@ describe('field descriptions (IMM-3245, IMM-3558)', () => {
 		expect(fieldsOf(last(onchange))[0].description).toBe('How risky it is\nfrom 1 to 5');
 		// Emptied and left, it is cleared ('' so the saved one is not kept).
 		await fireEvent.click(screen.getByRole('button', { name: 'Edit field: Risk, Text' }));
+		await fireEvent.click(screen.getByRole('button', { name: /^Edit the description of Risk/ }));
 		box = screen.getByRole('textbox', { name: 'Description of Risk' });
 		expect((box as HTMLTextAreaElement).maxLength).toBe(500);
 		await fireEvent.input(box, { target: { value: '' } });
@@ -222,8 +232,9 @@ describe('field descriptions (IMM-3245, IMM-3558)', () => {
 
 	it('describes a field of the objects in place', async () => {
 		const onchange = live(implicit(field('a', 'Issues', 'object_list', { fields: [sub('s1', 'Id', 'number')] })));
-		await fireEvent.click(screen.getByRole('button', { name: /Fields of each Issues item/ }));
+		await fireEvent.click(screen.getByRole('button', { name: /^Open the fields of each Issues item/ }));
 		await fireEvent.click(screen.getByRole('button', { name: 'Edit field of each Issues item: Id' }));
+		await fireEvent.click(screen.getByRole('button', { name: 'Add a description of Id' }));
 		const box = screen.getByRole('textbox', { name: 'Description of Id' });
 		await fireEvent.input(box, { target: { value: 'The issue number' } });
 		await fireEvent.blur(box);

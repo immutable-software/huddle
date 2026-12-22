@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/svelte';
+import { cleanup, fireEvent, screen, within } from '@testing-library/svelte';
+import { openValues, renderOpen as render } from '$lib/testing/openValues';
 import type { OutputField } from '$lib/api/outputFields';
 import { toRows } from '$lib/api/outputFields';
 import type { WorkflowStep } from '$lib/api/workflowSteps';
@@ -292,6 +293,7 @@ describe('field-row follow-ups from PR #212 (IMM-3244)', () => {
 		const view = render(Outcomes, { stepTitle: 'Review', outcomes, onchange });
 		onchange.mockImplementation((next: Outcome[]) => view.rerender({ stepTitle: 'Review', outcomes: next, onchange }));
 		await fireEvent.click(screen.getByRole('button', { name: 'Edit field: Mood, Text' }));
+		await fireEvent.click(screen.getByRole('button', { name: 'Add a description of Mood' }));
 		const box = screen.getByRole('textbox', { name: 'Description of Mood' });
 		await fireEvent.input(box, { target: { value: '😀'.repeat(501) } });
 		await fireEvent.blur(box);

@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/svelte';
+import { cleanup, fireEvent, screen, within } from '@testing-library/svelte';
+import { render as renderClosed } from '@testing-library/svelte';
+import { renderOpen as render } from '$lib/testing/openValues';
 import Outcomes from './Outcomes.svelte';
 import StepCard from './StepCard.svelte';
 import source from './Outcomes.svelte?raw';
@@ -10,13 +12,15 @@ import type { Outcome, OutputFieldDraft, StepNode } from './flow';
 const typed = (type: OutputFieldDraft['type'] | 'list' | 'object_list'): Pick<OutputFieldDraft, 'type' | 'list'> => (type === 'list' ? { type: 'text', list: true } : type === 'object_list' ? { type: 'object', list: true } : { type });
 const field = (id: string, label = '', type: OutputFieldDraft['type'] | 'list' | 'object_list' = 'text'): OutputFieldDraft => ({ id, label, ...typed(type) });
 const implicit = (...fields: OutputFieldDraft[]): Outcome[] => [{ id: 'o0', label: null, fields }];
-/** IMM-3558: a field row as read: its name, then its type in words (its toolbar left out). */
+/** IMM-3558: a field row as read: its type in words, then its name (its toolbar left out). */
 const rowText = (n: HTMLElement) =>
 	[...n.querySelector('.line')!.children]
 		.map((c) => c.textContent?.trim())
 		.filter(Boolean)
 		.join(' ');
 const named = (id: string, label: string, ...fields: OutputFieldDraft[]): Outcome => ({ id, label, fields });
+/** IMM-3558: Enter on an add row adds the value and opens another add row: Escape closes that one, dropping it. */
+const closeAddRow = async () => fireEvent.keyDown(await screen.findByRole('textbox', { name: /^(Field name|Name of a field of)/ }), { key: 'Escape' });
 
 /** Renders the outcomes with a parent that keeps what they change, as the graph does. */
 function live(outcomes: Outcome[], extra: { onforeach?: (id: string) => void } = {}) {
@@ -34,7 +38,7 @@ describe('fields of the implicit outcome (IMM-3184, IMM-3196)', () => {
 		render(Outcomes, { stepTitle: 'Triage', outcomes: implicit(field('a', 'Blue'), field('b', 'Issues', 'list')), onchange });
 		expect(screen.getAllByTestId('output-field').map((n) => n.dataset.type)).toEqual(['text', 'text']);
 		expect(screen.getAllByTestId('output-field').map((n) => n.querySelector('.type')!.textContent)).toEqual(['Text', 'List of Text']);
-		expect(screen.getAllByTestId('output-field').map(rowText)).toEqual(['Blue Text', 'Issues List of Text']);
+		expect(screen.getAllByTestId('output-field').map(rowText)).toEqual(['Text Blue', 'List of Text Issues']);
 		expect(screen.queryByRole('button', { name: /^Edit output/ })).toBeNull();
 		expect(screen.getByRole('group', { name: 'Fields of Triage' })).toBeTruthy();
 		await fireEvent.click(screen.getByRole('button', { name: 'Edit field: Blue, Text' }));
@@ -48,8 +52,8 @@ describe('fields of the implicit outcome (IMM-3184, IMM-3196)', () => {
 		const onchange = vi.fn();
 		render(Outcomes, { stepTitle: 'Triage', outcomes: implicit(field('a', 'Count')), onchange });
 		expect(valueSource).toMatch(/\.field:hover \.tools,\s*\.field:focus-within \.tools \{[^}]*opacity: 1;/);
-		// IMM-3558: no type control in the toolbar; the type word opens the menu.
-		expect(screen.getByRole('toolbar', { name: 'Field Count' }).querySelector('[aria-pressed]')).toBeNull();
+		// IMM-3558: no toolbar with nothing to offer (no For each, no Make variable); the type opens the menu.
+		expect(screen.queryByRole('toolbar', { name: 'Field Count' })).toBeNull();
 		await fireEvent.click(screen.getByRole('button', { name: 'Type of Count: Text' }));
 		expect(screen.getByRole('menuitemradio', { name: 'Text' }).getAttribute('aria-checked')).toBe('true');
 		await fireEvent.click(screen.getByRole('menuitemradio', { name: 'Number' }));
@@ -113,7 +117,11 @@ describe('fields of the implicit outcome (IMM-3184, IMM-3196)', () => {
 	it('shows names only when read-only: no toolbars, no ghosts', () => {
 		render(Outcomes, { stepTitle: 'Triage', outcomes: [named('o1', 'Approved', field('a', 'Summary'))], onchange: vi.fn(), readonly: true });
 		// IMM-3250: only the output's node, focusable to say where it goes, and with no menu.
-		expect(screen.queryAllByRole('button').map((b) => [b.getAttribute('aria-label'), b.getAttribute('aria-disabled')])).toEqual([['Output Approved', 'true']]);
+		// IMM-3558: and the caption that opens and closes the fields.
+		expect(screen.queryAllByRole('button').map((b) => [b.getAttribute('aria-label') ?? b.textContent, b.getAttribute('aria-disabled')])).toEqual([
+			['Fields', null],
+			['Output Approved', 'true']
+		]);
 		expect(screen.queryByRole('toolbar')).toBeNull();
 		expect(screen.getByRole('group', { name: 'Output Approved' }).textContent).toContain('Summary');
 	});
@@ -133,10 +141,10 @@ describe('outcomes (IMM-3196)', () => {
 		// IMM-3250: each ends in its node, after its fields.
 		const node = within(groups[0]).getByRole('button', { name: 'Output Approved' });
 		expect(within(groups[0]).getByTestId('output-field').compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-		expect(within(groups[0]).getAllByTestId('output-field').map(rowText)).toEqual(['Summary Text']);
-		expect(within(groups[1]).getAllByTestId('output-field').map(rowText)).toEqual(['Comments List of Text', 'Risk Number']);
-		// Each field keeps its own toolbar.
-		expect(within(groups[1]).getAllByRole('toolbar').map((t) => t.getAttribute('aria-label'))).toEqual(['Field Comments', 'Field Risk']);
+		expect(within(groups[0]).getAllByTestId('output-field').map(rowText)).toEqual(['Text Summary']);
+		expect(within(groups[1]).getAllByTestId('output-field').map(rowText)).toEqual(['List of Text Comments', 'Number Risk']);
+		// Each field keeps its own remove.
+		expect(within(groups[1]).getAllByRole('button', { name: /^Remove field/ }).map((t) => t.getAttribute('aria-label'))).toEqual(['Remove field Comments', 'Remove field Risk']);
 	});
 
 	it('adding a second outcome names the implicit one Done, keeping its id and fields, and starts naming the new one', async () => {
@@ -186,9 +194,12 @@ describe('outcomes (IMM-3196)', () => {
 		const input = await screen.findByRole('textbox', { name: 'Field name' });
 		await fireEvent.input(input, { target: { value: 'Summary' } });
 		await fireEvent.keyDown(input, { key: 'Enter' });
+		// IMM-3558: Enter adds it and opens another add row, a value with no name yet.
 		const [a, b] = onchange.mock.lastCall![0] as Outcome[];
-		expect(a.fields.map((f) => f.label)).toEqual(['Summary']);
+		expect(a.fields.map((f) => f.label)).toEqual(['Summary', '']);
 		expect(b.fields).toEqual([field('c', 'Comments')]);
+		await fireEvent.keyDown(await screen.findByRole('textbox', { name: 'Field name' }), { key: 'Escape' });
+		expect((onchange.mock.lastCall![0] as Outcome[])[0].fields.map((f) => f.label)).toEqual(['Summary']);
 	});
 
 	it('removes an outcome with its fields; back to a lone Done, the step is implicit again', async () => {
@@ -384,7 +395,8 @@ describe('every outcomes change is tidied the same way (IMM-3196)', () => {
 		const name = await screen.findByRole('textbox', { name: 'Field name' });
 		await fireEvent.input(name, { target: { value: 'Summary' } });
 		await fireEvent.keyDown(name, { key: 'Enter' });
-		expect(onchange).toHaveBeenLastCalledWith([{ id: 'o1', label: null, fields: [expect.objectContaining({ label: 'Summary' })] }]);
+		await closeAddRow();
+		expect(onchange).toHaveBeenLastCalledWith([{ id: 'o1', label: null, fields: [expect.objectContaining({ label: 'Summary' })] }], 'drop');
 		expect(screen.queryByRole('button', { name: /^Edit output/ })).toBeNull();
 	});
 
@@ -438,14 +450,15 @@ describe('outputs as nodes (IMM-3250)', () => {
 		const input = screen.getByRole('textbox', { name: 'Field name' });
 		await fireEvent.input(input, { target: { value: 'Reason' } });
 		await fireEvent.keyDown(input, { key: 'Enter' });
-		expect(onchange).toHaveBeenLastCalledWith([named('o1', 'Approved', field('s', 'Summary')), { ...named('o2', 'Rejected'), fields: [expect.objectContaining({ label: 'Reason', type: 'text' })] }]);
+		await closeAddRow();
+		expect(onchange).toHaveBeenLastCalledWith([named('o1', 'Approved', field('s', 'Summary')), { ...named('o2', 'Rejected'), fields: [expect.objectContaining({ label: 'Reason', type: 'text' })] }], 'drop');
 		const rejected = screen.getByRole('group', { name: 'Output Rejected' });
 		const node = within(rejected).getByTestId('output-node');
 		const reason = within(rejected).getByTestId('output-field');
-		expect(rowText(reason)).toBe('Reason Text');
+		expect(rowText(reason)).toBe('Text Reason');
 		expect(reason.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-		// Each field keeps its toolbar, Make variable included where the page offers it.
-		expect(within(reason).getByRole('toolbar', { name: 'Field Reason' })).toBeTruthy();
+		// Each field keeps its own remove (and its toolbar, where the page offers Make variable).
+		expect(within(reason).getByRole('button', { name: 'Remove field Reason' })).toBeTruthy();
 	});
 
 	it('draws the implicit output’s node, unlabelled, as the step’s own route, and no "other" while Any goes on', async () => {
@@ -557,28 +570,82 @@ function stub(el: Element, r: DOMRect) {
 	vi.spyOn(el, 'getBoundingClientRect').mockReturnValue(r);
 }
 
-describe('compact value rows (IMM-3558)', () => {
+describe('step values, type first (IMM-3558)', () => {
 	afterEach(cleanup);
 
-	it('at rest shows each field as one line, its name then its type in words: no glyph, select, checkbox or description', () => {
+	it('starts closed on every load: the OUTPUTS caption with its count; pressing it opens and closes the rows', async () => {
+		renderClosed(Outcomes, { stepTitle: 'Prepare', outcomes: implicit(field('a', 'Run tag'), field('b', 'Passes', 'list')), onchange: vi.fn() });
+		const toggle = screen.getByTestId('values-toggle');
+		expect(toggle.getAttribute('aria-expanded')).toBe('false');
+		expect(toggle.textContent).toBe('Outputs2');
+		expect(screen.queryAllByTestId('output-field')).toHaveLength(0);
+		await fireEvent.click(toggle);
+		expect(toggle.getAttribute('aria-expanded')).toBe('true');
+		expect(toggle.textContent).toBe('Outputs');
+		expect(screen.getAllByTestId('output-field')).toHaveLength(2);
+		await fireEvent.click(toggle);
+		expect(screen.queryAllByTestId('output-field')).toHaveLength(0);
+		cleanup();
+		// Not remembered: a new card starts closed again.
+		renderClosed(Outcomes, { stepTitle: 'Prepare', outcomes: implicit(field('a', 'Run tag')), onchange: vi.fn() });
+		expect(screen.getByTestId('values-toggle').getAttribute('aria-expanded')).toBe('false');
+		expect(valueSource).toMatch(/let shown = \$state\(false\);/);
+	});
+
+	it('shows each field as one row, its type in words in a right-aligned column, then its name: no glyph, select or description', () => {
 		const outcomes = implicit({ ...field('a', 'Run tag'), description: 'When the run started' }, field('b', 'Passes', 'list'), field('c', 'Done', 'yes_no'), { ...field('d', 'Settings', 'object'), fields: [{ id: 's1', label: 'Pass count', type: 'number' }] }, { ...field('e', 'Issues', 'object_list'), fields: [] });
 		render(Outcomes, { stepTitle: 'Prepare', outcomes, onchange: vi.fn() });
 		const rows = screen.getAllByTestId('output-field');
-		expect(rows.map(rowText)).toEqual(['Run tag Text', 'Passes List of Text', 'Done Yes/no', 'Settings Object (1)', 'Issues List of Object (0)']);
+		expect(rows.map(rowText)).toEqual(['Text Run tag', 'List of Text Passes', 'Yes/no Done', 'Object (1) Settings', 'List of Object (0) Issues']);
 		const section = screen.getByTestId('outcomes');
 		expect(section.textContent).not.toMatch(/Aa|\[|\{ \}|y\/n/);
 		expect(section.textContent).not.toContain('When the run started');
 		expect(section.querySelector('select, input, textarea')).toBeNull();
+		expect(valueSource).toMatch(/\.line \{[^}]*grid-template-columns: 5\.75rem minmax\(0, 1fr\) 1rem;/);
+		expect(valueSource).toMatch(/\.tcell \{[^}]*text-align: right;/);
 		// Read in a tooltip on its name instead.
 		expect(screen.getByRole('button', { name: 'Edit field: Run tag, Text' }).getAttribute('title')).toBe('When the run started');
 	});
 
-	it('pressing a name edits it with its description under it; Enter saves both, Shift+Enter adds a line, Escape cancels both', async () => {
+	it('puts + Add Output in the next free slot; pressing it opens an add row: Text, the name focused, Enter adds and opens another', async () => {
+		const onchange = live(implicit(field('a', 'Run tag')));
+		const add = screen.getByRole('button', { name: 'Add a field to Review' });
+		expect(add.textContent).toBe('+ Add Output');
+		expect(add.closest('li')!.parentElement).toBe(screen.getByTestId('value-list'));
+		await fireEvent.click(add);
+		expect(onchange.mock.lastCall![1]).toBe('add');
+		const input = await screen.findByRole('textbox', { name: 'Field name' });
+		expect(document.activeElement).toBe(input);
+		expect(input.getAttribute('placeholder')).toBe('Name');
+		const row = input.closest('li')!;
+		expect(within(row).getByRole('button', { name: 'Type of Unnamed field: Text' })).toBeTruthy();
+		// The slot is the add row's while it is open.
+		expect(screen.queryByRole('button', { name: 'Add a field to Review' })).toBeNull();
+		// The description is a field only once pressed.
+		expect(within(row).queryByRole('textbox', { name: /Description/ })).toBeNull();
+		expect(within(row).getByRole('button', { name: 'Add a description of Unnamed field' }).textContent).toBe('Add description...');
+		await fireEvent.input(input, { target: { value: 'Problem' } });
+		await fireEvent.keyDown(input, { key: 'Enter' });
+		expect((onchange.mock.calls.at(-2)![0] as Outcome[])[0].fields.map((f) => f.label)).toEqual(['Run tag', 'Problem']);
+		expect(onchange.mock.lastCall![1]).toBe('add');
+		const next = await screen.findByRole('textbox', { name: 'Field name' });
+		expect(document.activeElement).toBe(next);
+		// Escape (or leaving it empty) drops the new add row.
+		await fireEvent.keyDown(next, { key: 'Escape' });
+		expect(onchange).toHaveBeenLastCalledWith(implicit(field('a', 'Run tag'), expect.objectContaining({ label: 'Problem' })), 'drop');
+		expect(screen.getByRole('button', { name: 'Add a field to Review' })).toBeTruthy();
+	});
+
+	it('pressing a name edits it with its description as small text under it, a field once pressed; Enter saves both, Shift+Enter adds a line, Escape cancels both', async () => {
 		const onchange = live(implicit({ ...field('a', 'Risk'), description: 'How risky' }));
 		await fireEvent.click(screen.getByRole('button', { name: 'Edit field: Risk, Text' }));
 		const name = screen.getByRole('textbox', { name: 'Field name' });
-		const box = screen.getByRole('textbox', { name: 'Description of Risk' }) as HTMLTextAreaElement;
 		expect(document.activeElement).toBe(name);
+		const shown = screen.getByRole('button', { name: 'Edit the description of Risk: How risky' });
+		expect(shown.textContent).toBe('How risky');
+		await fireEvent.click(shown);
+		const box = screen.getByRole('textbox', { name: 'Description of Risk' }) as HTMLTextAreaElement;
+		expect(document.activeElement).toBe(box);
 		expect(box.value).toBe('How risky');
 		await fireEvent.input(name, { target: { value: 'Danger' } });
 		await fireEvent.input(box, { target: { value: 'How risky\nfrom 1 to 5' } });
@@ -590,6 +657,7 @@ describe('compact value rows (IMM-3558)', () => {
 		// Escape drops both.
 		await fireEvent.click(screen.getByRole('button', { name: 'Edit field: Danger, Text' }));
 		await fireEvent.input(screen.getByRole('textbox', { name: 'Field name' }), { target: { value: 'Other' } });
+		await fireEvent.click(screen.getByRole('button', { name: /^Edit the description of Danger/ }));
 		await fireEvent.input(screen.getByRole('textbox', { name: 'Description of Danger' }), { target: { value: 'Else' } });
 		const calls = onchange.mock.calls.length;
 		await fireEvent.keyDown(screen.getByRole('textbox', { name: 'Description of Danger' }), { key: 'Escape' });
@@ -601,8 +669,13 @@ describe('compact value rows (IMM-3558)', () => {
 		const onchange = live(implicit(field('a', 'Risk')));
 		await fireEvent.click(screen.getByRole('button', { name: 'Edit field: Risk, Text' }));
 		const name = screen.getByRole('textbox', { name: 'Field name' });
-		const box = screen.getByRole('textbox', { name: 'Description of Risk' });
 		await fireEvent.input(name, { target: { value: 'Danger' } });
+		const press = screen.getByRole('button', { name: 'Add a description of Risk' });
+		const down = new PointerEvent('pointerdown', { bubbles: true, cancelable: true });
+		press.dispatchEvent(down);
+		expect(down.defaultPrevented).toBe(true);
+		await fireEvent.click(press);
+		const box = screen.getByRole('textbox', { name: 'Description of Risk' });
 		await fireEvent.blur(name, { relatedTarget: box });
 		expect(onchange).not.toHaveBeenCalled();
 		expect(screen.getByRole('textbox', { name: 'Field name' })).toBe(name);
@@ -611,13 +684,14 @@ describe('compact value rows (IMM-3558)', () => {
 		expect(onchange).toHaveBeenLastCalledWith(implicit({ ...field('a', 'Danger'), description: 'How risky' }));
 	});
 
-	it('the type word opens a menu of the types and List; a pick closes it, Escape closes it unchanged', async () => {
+	it('the type opens a menu of the types and List; a pick closes it, Escape closes it unchanged', async () => {
 		const onchange = live(implicit(field('a', 'Count')));
 		const type = screen.getByRole('button', { name: 'Type of Count: Text' });
 		expect(type.getAttribute('aria-expanded')).toBe('false');
 		expect(screen.queryByRole('menu')).toBeNull();
 		await fireEvent.click(type);
 		const menu = screen.getByRole('menu', { name: 'Type of Count' });
+		expect(type.closest('.tcell')!.contains(menu)).toBe(true);
 		expect(within(menu).getAllByRole('menuitemradio').map((b) => b.textContent)).toEqual(['Text', 'Number', 'Yes/no', 'Object']);
 		expect(within(menu).getByRole('menuitemcheckbox', { name: 'List' }).getAttribute('aria-checked')).toBe('false');
 		await fireEvent.click(within(menu).getByRole('menuitemcheckbox', { name: 'List' }));
@@ -630,24 +704,61 @@ describe('compact value rows (IMM-3558)', () => {
 		expect(onchange).toHaveBeenCalledTimes(1);
 	});
 
-	it('read-only shows the type as text, with no menu', () => {
-		render(Outcomes, { stepTitle: 'Review', outcomes: implicit(field('a', 'Count', 'number')), onchange: vi.fn(), readonly: true });
-		expect(screen.queryByRole('button', { name: /Type of/ })).toBeNull();
-		expect(rowText(screen.getByTestId('output-field'))).toBe('Count Number');
+	it('shows a remove on hover, highlighting the row and underlining its type', () => {
+		render(Outcomes, { stepTitle: 'Review', outcomes: implicit(field('a', 'Count')), onchange: vi.fn() });
+		const row = screen.getByTestId('output-field');
+		expect(within(row).getByRole('button', { name: 'Remove field Count' }).closest('.line')).toBe(row.querySelector('.line'));
+		expect(valueSource).toMatch(/\.row:hover \.x,\s*\.row:focus-within \.x,\s*\.field\.selected \.x \{\s*opacity: 1;/);
+		expect(valueSource).toMatch(/\.field:hover > \.line,/);
+		expect(valueSource).toMatch(/\.field:hover button\.type,[^{]*\{\s*text-decoration: underline dotted;/);
 	});
 
-	it('flows the rows into columns of at most six, so the card grows wider, never splitting a row', () => {
-		render(Outcomes, { stepTitle: 'Triage', outcomes: implicit(...Array.from({ length: 14 }, (_, i) => field(`f${i}`, `F${i}`))), onchange: vi.fn() });
+	it('read-only shows the same rows with the type as text: no menu, no add, no remove', () => {
+		render(Outcomes, { stepTitle: 'Review', outcomes: implicit({ ...field('a', 'Count', 'number'), description: 'How many' }), onchange: vi.fn(), readonly: true });
+		expect(screen.queryByRole('button', { name: /Type of|Add a field|Remove/ })).toBeNull();
+		expect(rowText(screen.getByTestId('output-field'))).toBe('Number Count');
+		expect(screen.getByText('Count').getAttribute('title')).toBe('How many');
+	});
+
+	it('flows the rows into columns of at most six, packed left, + Add Output taking the next slot', () => {
+		render(Outcomes, { stepTitle: 'Triage', outcomes: implicit(...Array.from({ length: 12 }, (_, i) => field(`f${i}`, `F${i}`))), onchange: vi.fn() });
 		const list = screen.getByTestId('value-list');
 		expect(list.style.getPropertyValue('--rows')).toBe('6');
 		expect(list.classList.contains('multi')).toBe(true);
-		expect(valueSource).toMatch(/\.values \{[^}]*display: grid;[^}]*grid-auto-flow: column;[^}]*grid-template-rows: repeat\(var\(--rows, 1\), auto\);[^}]*grid-auto-columns: minmax\(8\.75rem, max-content\);/);
+		// The 13th cell, the top of a third column.
+		expect(list.lastElementChild!.textContent!.trim()).toBe('+ Add Output');
+		expect(list.children).toHaveLength(13);
+		expect(valueSource).toMatch(/\.values \{[^}]*display: grid;[^}]*grid-auto-flow: column;[^}]*grid-template-rows: repeat\(var\(--rows, 1\), auto\);[^}]*grid-auto-columns: max-content;[^}]*justify-content: start;/);
 		expect(valueSource).toMatch(/:global\(\.step:has\(\.values\.multi\)\) \{\s*max-width: none;/);
 		expect(valueSource).toMatch(/\.name:not\(\.input\) \{[^}]*text-overflow: ellipsis;/);
 		cleanup();
 		render(Outcomes, { stepTitle: 'Triage', outcomes: implicit(field('a', 'A'), field('b', 'B')), onchange: vi.fn() });
-		expect(screen.getByTestId('value-list').style.getPropertyValue('--rows')).toBe('2');
+		expect(screen.getByTestId('value-list').style.getPropertyValue('--rows')).toBe('3');
 		expect(screen.getByTestId('value-list').classList.contains('multi')).toBe(false);
+		cleanup();
+		render(Outcomes, { stepTitle: 'Triage', outcomes: implicit(field('a', 'A'), field('b', 'B')), onchange: vi.fn(), readonly: true });
+		expect(screen.getByTestId('value-list').style.getPropertyValue('--rows')).toBe('2');
+	});
+
+	it('drills into an object: the list swaps to its fields, the caption a path back, with + Add field', async () => {
+		const settings = { ...field('d', 'Settings', 'object'), fields: [{ id: 's1', label: 'Pass count', type: 'number' as const }, { id: 's2', label: 'Merge mode', type: 'text' as const }] };
+		const onchange = live(implicit(field('a', 'Run tag'), settings));
+		await fireEvent.click(screen.getByRole('button', { name: 'Open the fields of Settings: 2 fields' }));
+		expect(screen.queryAllByTestId('output-field')).toHaveLength(0);
+		const subs = screen.getByTestId('sub-fields');
+		expect(subs.getAttribute('aria-label')).toBe('Fields of Settings');
+		expect(screen.getAllByTestId('sub-field').map(rowText)).toEqual(['Number Pass count', 'Text Merge mode']);
+		const cap = screen.getByTestId('values-toggle').parentElement!;
+		expect(cap.textContent!.replace(/\s+/g, ' ').trim()).toBe('Outputs › Settings Object (2)');
+		await fireEvent.click(screen.getByRole('button', { name: 'Add a field to Settings' }));
+		const name = await screen.findByRole('textbox', { name: 'Name of a field of Settings' });
+		await fireEvent.input(name, { target: { value: 'Reviewer' } });
+		await fireEvent.keyDown(name, { key: 'Enter' });
+		expect(((onchange.mock.calls.at(-2)![0] as Outcome[])[0].fields[1].fields ?? []).map((x) => x.label)).toEqual(['Pass count', 'Merge mode', 'Reviewer']);
+		await closeAddRow();
+		await fireEvent.click(screen.getByRole('button', { name: 'Back to outputs' }));
+		expect(screen.getAllByTestId('output-field').map(rowText)).toEqual(['Text Run tag', 'Object (3) Settings']);
+		expect(screen.queryByTestId('sub-fields')).toBeNull();
 	});
 
 	it('keeps a refused name with its row, and a refused variable under its row', async () => {
@@ -679,7 +790,8 @@ describe('field panel position (IMM-3270)', () => {
 
 	/** A step 100..400 wide, a field row at 110, a panel 200 wide; `place` runs `act` on the field row and reads the panel's left. */
 	function setup() {
-		const view = render(Outcomes, { stepTitle: 'Review', outcomes: implicit(field('a', 'Blue')), onchange: vi.fn() });
+		// IMM-3558: a value has a toolbar when it has something to offer: For each on a list.
+		const view = render(Outcomes, { stepTitle: 'Review', outcomes: implicit(field('a', 'Blue', 'list')), onchange: vi.fn(), onforeach: vi.fn() });
 		const host = view.container;
 		host.classList.add('step');
 		const row = screen.getByTestId('output-field');

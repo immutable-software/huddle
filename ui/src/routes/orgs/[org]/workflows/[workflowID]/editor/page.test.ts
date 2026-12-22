@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
+import { openValues } from '$lib/testing/openValues';
 import Page from './+page.svelte';
 import pageSource from './+page.svelte?raw';
 import graphSource from '$lib/components/workflowEditor/FlowGraph.svelte?raw';
@@ -15,6 +16,13 @@ import { workflowStepsServer } from '$lib/testing/workflowStepsServer';
 import { narrow, NARROW_QUERY } from '$lib/narrow.svelte';
 import { reactiveParams } from '$lib/testing/reactiveParams.svelte';
 import { storedSwitches } from '$lib/components/workflowEditor/serverFlow';
+
+/** IMM-3558: a step's values start closed: waits for a control among them, opening the lists as they show. */
+const inValues = (role: string, options: { name: string | RegExp }) =>
+	waitFor(() => {
+		openValues();
+		return screen.getByRole(role, options);
+	});
 
 const route = vi.hoisted(() => ({ page: { params: { org: 'acme', workflowID: '11111111-1111-4111-8111-111111111111' } } }));
 vi.mock('$app/state', () => route);
@@ -299,13 +307,17 @@ describe('workflow editor page: load and save (IMM-3189)', () => {
 		expect(within(note).getByRole('button', { name: 'Export YAML' })).toBeTruthy();
 		expect(stepTitles()).toHaveLength(3);
 		expect(stepTitles()[0]).toContain('Plan');
+		// IMM-3558: the values start closed, the caption with their count; open, they read the same.
+		expect(stepTitles()[0]).toContain('Outputs1');
+		openValues();
 		expect(stepTitles()[0]).toContain('Summary');
 		// No way in to edit: no buttons in the graph (titles, prompts, outputs, actions, ghosts, Add step) but the output
 		// nodes (IMM-3250), focusable, with no menu and no target claimed, since the editor can't tell where they go, and
-		// each card's collapse toggle (IMM-3548), which only changes the view.
+		// each card's collapse toggle (IMM-3548) and (IMM-3558) its values' caption, which only change the view.
 		const list = screen.getByRole('list', { name: 'Workflow steps' });
-		expect(within(list).queryAllByRole('button').map((b) => [b.getAttribute('aria-label'), b.getAttribute('aria-haspopup')])).toEqual([
+		expect(within(list).queryAllByRole('button').map((b) => [b.getAttribute('aria-label') ?? b.textContent, b.getAttribute('aria-haspopup')])).toEqual([
 			['Collapse step Plan', null],
+			['Outputs', null],
 			['Output of Plan', null],
 			['Collapse step Build', null],
 			['Output of Build', null],
@@ -327,12 +339,12 @@ describe('workflow editor page: load and save (IMM-3189)', () => {
 		stepsMock.mockReturnValue(server.steps);
 		linksMock.mockReturnValue(server.links);
 		const { unmount } = render(Page);
-		await screen.findByRole('button', { name: 'Edit field: Summary, Text' });
+		await (await inValues('button', { name: 'Edit field: Summary, Text' }));
 		await fireEvent.click(screen.getByRole('button', { name: 'Add an output to Plan' }));
 		const name = await screen.findByRole('textbox', { name: 'Output name' });
 		await fireEvent.input(name, { target: { value: 'Rejected' } });
 		await fireEvent.keyDown(name, { key: 'Enter' });
-		await fireEvent.click(screen.getByRole('button', { name: 'Add a field to output Rejected' }));
+		await fireEvent.click((await inValues('button', { name: 'Add a field to output Rejected' })));
 		const fieldName = await screen.findByRole('textbox', { name: 'Field name' });
 		await fireEvent.input(fieldName, { target: { value: 'Reason' } });
 		await fireEvent.keyDown(fieldName, { key: 'Enter' });
@@ -355,6 +367,7 @@ describe('workflow editor page: load and save (IMM-3189)', () => {
 		render(Page);
 		await screen.findByRole('button', { name: 'Edit output: Done' });
 		expect(screen.queryByRole('note')).toBeNull();
+		openValues();
 		const rejected = screen.getByRole('group', { name: 'Output Rejected' });
 		expect(within(rejected).getByRole('button', { name: 'Edit field: Reason, Text' })).toBeTruthy();
 		const done = screen.getByRole('group', { name: 'Output Done' });
@@ -386,6 +399,7 @@ describe('workflow editor page: load and save (IMM-3189)', () => {
 		localStorage.setItem(key, JSON.stringify({ a: { summary: 'Done' }, gone: { x: 'Done' } }));
 		render(Page);
 		const outcome = await screen.findByRole('group', { name: 'Output Done' });
+		openValues();
 		expect(within(outcome).getByRole('button', { name: 'Edit field: Summary, Text' })).toBeTruthy();
 		expect(screen.queryByRole('note')).toBeNull();
 		// Unsaved as loaded: the second write follows, and the journal empties.
@@ -437,7 +451,7 @@ describe('workflow editor page: load and save (IMM-3189)', () => {
 		stepsMock.mockReturnValue(server.steps);
 		linksMock.mockReturnValue(server.links);
 		render(Page);
-		await screen.findByRole('button', { name: 'Edit field: Summary, Text' });
+		await (await inValues('button', { name: 'Edit field: Summary, Text' }));
 		await fireEvent.click(screen.getByRole('button', { name: 'Add an output to Plan' }));
 		const name = await screen.findByRole('textbox', { name: 'Output name' });
 		await fireEvent.blur(window);
@@ -675,7 +689,7 @@ describe('workflow editor page: for-each calls a workflow (IMM-3191)', () => {
 	}
 
 	async function addForEach() {
-		await fireEvent.click(await screen.findByRole('button', { name: 'For each item of Items' }));
+		await fireEvent.click(await (await inValues('button', { name: 'For each item of Items' })));
 		return screen.getByRole('listitem', { name: 'For each item of Items' });
 	}
 
@@ -1827,13 +1841,13 @@ describe('workflow editor page: undo, redo and the toolbar (IMM-3201)', () => {
 		render(Page);
 		await toolbar();
 		// IMM-3558: the type word opens the type menu.
-		await fireEvent.click(await screen.findByRole('button', { name: 'Type of Summary: Text' }));
+		await fireEvent.click(await (await inValues('button', { name: 'Type of Summary: Text' })));
 		await fireEvent.click(screen.getByRole('menuitemradio', { name: 'Text' }));
 		expect(button('Undo').disabled).toBe(true);
 		expect(screen.getByTestId('save-status').textContent?.trim()).toBe('');
 		expect(server.calls).toEqual([]);
 		// A real change is kept.
-		await fireEvent.click(screen.getByRole('button', { name: 'Type of Summary: Text' }));
+		await fireEvent.click((await inValues('button', { name: 'Type of Summary: Text' })));
 		await fireEvent.click(screen.getByRole('menuitemradio', { name: 'Number' }));
 		await waitFor(() => expect(server.state().steps[0].output_fields![0].type).toBe('number'));
 		expect(button('Undo').disabled).toBe(false);
@@ -2201,7 +2215,7 @@ describe('workflow editor page: undo, redo and the toolbar (IMM-3201)', () => {
 			await waitFor(() => expect(answers(server)).toEqual([]));
 			await saved();
 			expect(screen.queryByRole('button', { name: /^Edit outcome/ })).toBeNull();
-			expect(screen.getByRole('button', { name: 'Edit field: Summary, Text' })).toBeTruthy();
+			expect((await inValues('button', { name: 'Edit field: Summary, Text' }))).toBeTruthy();
 			expect(button('Undo').disabled).toBe(true);
 		});
 
@@ -2209,15 +2223,17 @@ describe('workflow editor page: undo, redo and the toolbar (IMM-3201)', () => {
 			const server = withOutputs();
 			render(Page);
 			await toolbar();
-			await fireEvent.click(await screen.findByRole('button', { name: 'Add a field to Plan' }));
+			await fireEvent.click(await (await inValues('button', { name: 'Add a field to Plan' })));
 			await fireEvent.keyDown(await screen.findByRole('textbox', { name: 'Field name' }), { key: 'Escape' });
 			expect(button('Undo').disabled).toBe(true);
 			expect(server.calls).toEqual([]);
 
-			await fireEvent.click(screen.getByRole('button', { name: 'Add a field to Plan' }));
+			await fireEvent.click((await inValues('button', { name: 'Add a field to Plan' })));
 			const name = await screen.findByRole('textbox', { name: 'Field name' });
 			await fireEvent.input(name, { target: { value: 'Risk' } });
 			await fireEvent.keyDown(name, { key: 'Enter' });
+			// IMM-3558: Enter opens another add row; Escape drops it, leaving no entry.
+			await fireEvent.keyDown(await screen.findByRole('textbox', { name: 'Field name' }), { key: 'Escape' });
 			await waitFor(() => expect(fieldLabels(server)).toEqual(['Summary', 'Risk']));
 			await saved();
 
@@ -2392,7 +2408,7 @@ describe('workflow editor page: undo, redo and the toolbar (IMM-3201)', () => {
 			const server = withOutputs();
 			render(Page);
 			await toolbar();
-			await fireEvent.click(await screen.findByRole('button', { name: 'Add a field to Plan' }));
+			await fireEvent.click(await (await inValues('button', { name: 'Add a field to Plan' })));
 			const name = await screen.findByRole('textbox', { name: 'Field name' });
 			await fireEvent.input(name, { target: { value: 'Risk' } });
 			// Delete keeps focus in the name, so it does not blur it.
@@ -2477,7 +2493,7 @@ describe('workflow editor page: undo, redo and the toolbar (IMM-3201)', () => {
 			await toolbar();
 			await fireEvent.click(await screen.findByRole('button', { name: 'Add an output to Plan' }));
 			await fireEvent.input(await screen.findByRole('textbox', { name: 'Output name' }), { target: { value: 'Approved' } });
-			const remove = screen.getByRole('button', { name: 'Remove field Summary' });
+			const remove = (await inValues('button', { name: 'Remove field Summary' }));
 			expect(await fireEvent.pointerDown(remove)).toBe(false);
 			await fireEvent.click(remove);
 			await waitFor(() => expect(fieldLabels(server)).toEqual([]));
@@ -2492,7 +2508,7 @@ describe('workflow editor page: undo, redo and the toolbar (IMM-3201)', () => {
 			await fireEvent.click(button('Undo'));
 			await waitFor(() => expect(answers(server)).toEqual([]));
 			await noBlank();
-			expect(screen.getByRole('button', { name: 'Edit field: Summary, Text' })).toBeTruthy();
+			expect((await inValues('button', { name: 'Edit field: Summary, Text' }))).toBeTruthy();
 			expect(button('Undo').disabled).toBe(true);
 		});
 
@@ -2500,10 +2516,10 @@ describe('workflow editor page: undo, redo and the toolbar (IMM-3201)', () => {
 			const server = withOutputs();
 			render(Page);
 			await toolbar();
-			await fireEvent.click(await screen.findByRole('button', { name: 'Add a field to Plan' }));
+			await fireEvent.click(await (await inValues('button', { name: 'Add a field to Plan' })));
 			const name = await screen.findByRole('textbox', { name: 'Field name' });
 			// IMM-3558: from the type menu, opened by the type word; both keep focus in the name.
-			const type = screen.getByRole('button', { name: 'Type of Unnamed field: Text' });
+			const type = (await inValues('button', { name: 'Type of Unnamed field: Text' }));
 			await fireEvent.pointerDown(type);
 			await fireEvent.click(type);
 			const list = screen.getByRole('menuitemcheckbox', { name: 'List' });
@@ -2513,6 +2529,7 @@ describe('workflow editor page: undo, redo and the toolbar (IMM-3201)', () => {
 			expect(screen.getByRole('textbox', { name: 'Field name' })).toBe(name);
 			await fireEvent.input(name, { target: { value: 'Risks' } });
 			await fireEvent.keyDown(name, { key: 'Enter' });
+			await fireEvent.keyDown(await screen.findByRole('textbox', { name: 'Field name' }), { key: 'Escape' });
 			await waitFor(() => expect(fieldLabels(server)).toEqual(['Summary', 'Risks']));
 			await noBlank();
 			expect(server.state().steps[0].output_fields!.find((f) => f.label === 'Risks')).toMatchObject({ type: 'text', list: true });
@@ -4111,7 +4128,7 @@ describe('workflow editor page: workflow variables (IMM-3234)', () => {
 	it('promotes and un-promotes with undo and redo, each saved and listed; a reload shows it and a no-edit save writes nothing', async () => {
 		const server = setup();
 		const { unmount } = render(Page);
-		await fireEvent.click(await screen.findByRole('button', { name: 'Make Summary a variable' }));
+		await fireEvent.click(await (await inValues('button', { name: 'Make Summary a variable' })));
 		await waitFor(() => expect(promotedOn(server)).toBe(true));
 		await saved();
 		expect(server.calls).toEqual([['patch', 'a', { output_fields: [{ ...summary, variable: true }] }]]);
@@ -4129,8 +4146,9 @@ describe('workflow editor page: workflow variables (IMM-3234)', () => {
 
 		const writes = server.calls.length;
 		render(Page);
+		await inValues('button', { name: 'Make Summary a variable' });
 		expect((await screen.findByTestId('variable-mark')).textContent).toBe('{{summary}}');
-		expect(screen.getByRole('button', { name: 'Make Summary a variable' }).getAttribute('aria-pressed')).toBe('true');
+		expect((await inValues('button', { name: 'Make Summary a variable' })).getAttribute('aria-pressed')).toBe('true');
 		expect(varRows()).toHaveLength(1);
 		await fireEvent.blur(window);
 		await new Promise((r) => setTimeout(r, 50));
@@ -4140,7 +4158,7 @@ describe('workflow editor page: workflow variables (IMM-3234)', () => {
 	it('refuses promoting a field named as an input, in the server’s words, writing nothing', async () => {
 		const server = setup({ inputs: [{ name: 'summary', label: 'Summary', required: true, description: '' }] as Workflow['inputs'] });
 		render(Page);
-		await fireEvent.click(await screen.findByRole('button', { name: 'Make Summary a variable' }));
+		await fireEvent.click(await (await inValues('button', { name: 'Make Summary a variable' })));
 		expect((await screen.findByRole('alert')).textContent).toBe('output field "summary" cannot be a variable: the workflow has an input named "summary"');
 		await new Promise((r) => setTimeout(r, 50));
 		expect(server.calls).toEqual([]);
@@ -4170,7 +4188,7 @@ describe('workflow editor page: workflow variables (IMM-3234)', () => {
 	it('renames the variable with its field, rewriting {{old}} in the same save; undo brings both back', async () => {
 		const server = setup({ promoted: true, prompt: 'Ship {{summary}}' });
 		render(Page);
-		await fireEvent.click(await screen.findByRole('button', { name: 'Edit field: Summary, Text' }));
+		await fireEvent.click(await (await inValues('button', { name: 'Edit field: Summary, Text' })));
 		const box = screen.getByRole('textbox', { name: 'Field name' });
 		await fireEvent.input(box, { target: { value: 'Gist' } });
 		await fireEvent.keyDown(box, { key: 'Enter' });
@@ -4188,7 +4206,7 @@ describe('workflow editor page: workflow variables (IMM-3234)', () => {
 	it('leaves a reader flagged when the variable is turned off, and adds no input for it', async () => {
 		const server = setup({ promoted: true, prompt: 'Ship {{summary}}' });
 		render(Page);
-		await fireEvent.click(await screen.findByRole('button', { name: 'Make Summary a variable' }));
+		await fireEvent.click(await (await inValues('button', { name: 'Make Summary a variable' })));
 		await waitFor(() => expect(promotedOn(server)).toBe(false));
 		await saved();
 		const chip = within(screen.getAllByTestId('step-card')[1]).getByText('{{summary}}');
@@ -4226,7 +4244,7 @@ describe('workflow editor page: workflow variables (IMM-3234)', () => {
 		const server = setup({ promoted: true });
 		const release = holdFirstPatch(server);
 		render(Page);
-		await fireEvent.click(await screen.findByRole('button', { name: 'Make Summary a variable' }));
+		await fireEvent.click(await (await inValues('button', { name: 'Make Summary a variable' })));
 		const side = await panel();
 		await fireEvent.click(within(side).getByRole('button', { name: 'Add an input' }));
 		await typeName(await within(side).findByRole('textbox', { name: 'Input name' }), 'summary');
@@ -4254,11 +4272,11 @@ describe('workflow editor page: workflow variables (IMM-3234)', () => {
 		const release = holdFirstPatch(server as ReturnType<typeof setup>);
 		render(Page);
 		// Summary stops being a variable, input gist becomes summary, and Gist becomes a variable.
-		await fireEvent.click(await screen.findByRole('button', { name: 'Make Summary a variable' }));
+		await fireEvent.click(await (await inValues('button', { name: 'Make Summary a variable' })));
 		const side = await panel();
 		await fireEvent.click(within(side).getByRole('button', { name: 'Edit input name: gist' }));
 		await typeName(within(side).getByRole('textbox', { name: 'Input name' }), 'summary');
-		await fireEvent.click(screen.getByRole('button', { name: 'Make Gist a variable' }));
+		await fireEvent.click((await inValues('button', { name: 'Make Gist a variable' })));
 		release();
 		await waitFor(() => expect((server.state().workflow?.inputs ?? []).map((i) => i.name)).toEqual(['issue', 'summary']));
 		await saved();
@@ -4311,7 +4329,7 @@ describe('workflow editor page: workflow variables (IMM-3234)', () => {
 		const server = setup({ promoted: true, inputs: [issue, gistInput] as Workflow['inputs'] });
 		const down = stepsDown(server);
 		const { unmount } = render(Page);
-		await fireEvent.click(await screen.findByRole('button', { name: 'Make Summary a variable' }));
+		await fireEvent.click(await (await inValues('button', { name: 'Make Summary a variable' })));
 		await errored();
 		await renameInput('gist', 'summary');
 		// The first inputs write lands, keeping the input as gist; the step write after it fails.
@@ -4359,9 +4377,9 @@ describe('workflow editor page: workflow variables (IMM-3234)', () => {
 		// The three edits save together, after the first step write (held) fails.
 		const release = holdFirstPatch(server);
 		const { unmount } = render(Page);
-		await fireEvent.click(await screen.findByRole('button', { name: 'Make Summary a variable' }));
+		await fireEvent.click(await (await inValues('button', { name: 'Make Summary a variable' })));
 		await renameInput('gist', 'summary');
-		await fireEvent.click(screen.getByRole('button', { name: 'Make Gist a variable' }));
+		await fireEvent.click((await inValues('button', { name: 'Make Gist a variable' })));
 		release();
 		await waitFor(() => expect(patches).toBe(2));
 		await errored();
@@ -4386,10 +4404,10 @@ describe('workflow editor page: workflow variables (IMM-3234)', () => {
 		const { server } = swapSetup();
 		stepsDown(server);
 		const { unmount } = render(Page);
-		await fireEvent.click(await screen.findByRole('button', { name: 'Make Summary a variable' }));
+		await fireEvent.click(await (await inValues('button', { name: 'Make Summary a variable' })));
 		await errored();
 		await renameInput('gist', 'summary');
-		await fireEvent.click(screen.getByRole('button', { name: 'Make Gist a variable' }));
+		await fireEvent.click((await inValues('button', { name: 'Make Gist a variable' })));
 		// The plan promotes gist, so the input can't stay as gist: the first write drops it, the journal keeps it.
 		await waitFor(() => expect(inputsOn(server)).toEqual([issue]));
 		await waitFor(() => expect(screen.getByTestId('save-status').textContent).toContain('The server refused that'));
@@ -4820,10 +4838,10 @@ describe('workflow editor page: yes/no and list-of-objects fields (IMM-3245)', (
 	it('loads a workflow with them editable (once read-only), and a save with no edit writes nothing', async () => {
 		const server = setup();
 		render(Page);
-		await screen.findByRole('button', { name: 'Edit field: Done, Yes/no' });
+		await (await inValues('button', { name: 'Edit field: Done, Yes/no' }));
 		expect(screen.queryByRole('note')).toBeNull();
 		// IMM-3558: its type in words, its description in the name's tooltip until it is edited.
-		expect(screen.getByRole('button', { name: 'Edit field: Issues, List of Object (1)' }).getAttribute('title')).toBe('Every open issue');
+		expect((await inValues('button', { name: 'Edit field: Issues, List of Object (1)' })).getAttribute('title')).toBe('Every open issue');
 		await fireEvent.blur(window);
 		await new Promise((r) => setTimeout(r, 50));
 		expect(server.calls).toEqual([]);
@@ -4832,17 +4850,22 @@ describe('workflow editor page: yes/no and list-of-objects fields (IMM-3245)', (
 	it('adds a field of the objects and a description, saved with undo and redo, and reloads them', async () => {
 		const server = setup();
 		const { unmount } = render(Page);
-		await fireEvent.click(await screen.findByRole('button', { name: 'Fields of each Issues item: 1 field' }));
-		await fireEvent.click(screen.getByRole('button', { name: 'Add a field to each Issues item' }));
+		// IMM-3558: the object drills in, its fields in place of the outputs.
+		await fireEvent.click(await inValues('button', { name: 'Open the fields of each Issues item: 1 field' }));
+		await fireEvent.click((await inValues('button', { name: 'Add a field to each Issues item' })));
 		const name = await screen.findByRole('textbox', { name: 'Name of a field of each Issues item' });
 		await fireEvent.input(name, { target: { value: 'Urgent' } });
 		await fireEvent.keyDown(name, { key: 'Enter' });
-		await fireEvent.click(screen.getByRole('button', { name: 'Type of Urgent: Text' }));
+		// Enter opens another add row; Escape drops it, leaving no entry.
+		await fireEvent.keyDown(await screen.findByRole('textbox', { name: 'Name of a field of each Issues item' }), { key: 'Escape' });
+		await fireEvent.click((await inValues('button', { name: 'Type of Urgent: Text' })));
 		await fireEvent.click(screen.getByRole('menuitemradio', { name: 'Yes/no' }));
 		await fireEvent.blur(window);
 		await waitFor(() => expect(held(server)[1].fields).toEqual([issues.fields[0], { name: 'urgent', label: 'Urgent', type: 'yes_no', description: '' }]));
 		await saved();
-		await fireEvent.click(screen.getByRole('button', { name: 'Edit field: Done, Yes/no' }));
+		await fireEvent.click(screen.getByRole('button', { name: 'Back to outputs' }));
+		await fireEvent.click((await inValues('button', { name: 'Edit field: Done, Yes/no' })));
+		await fireEvent.click(screen.getByRole('button', { name: 'Add a description of Done' }));
 		const box = screen.getByRole('textbox', { name: 'Description of Done' });
 		await fireEvent.input(box, { target: { value: 'Whether every issue is closed' } });
 		await fireEvent.blur(box);
@@ -4864,10 +4887,11 @@ describe('workflow editor page: yes/no and list-of-objects fields (IMM-3245)', (
 
 		const writes = server.calls.length;
 		render(Page);
-		await fireEvent.click(await screen.findByRole('button', { name: 'Fields of each Issues item: 2 fields' }));
-		expect(screen.getByRole('button', { name: 'Type of Id: Number' })).toBeTruthy();
-		expect(screen.getByRole('button', { name: 'Type of Urgent: Yes/no' })).toBeTruthy();
-		expect(screen.getByRole('button', { name: 'Edit field: Done, Yes/no' }).getAttribute('title')).toBe('Whether every issue is closed');
+		await fireEvent.click(await inValues('button', { name: 'Open the fields of each Issues item: 2 fields' }));
+		expect((await inValues('button', { name: 'Type of Id: Number' }))).toBeTruthy();
+		expect((await inValues('button', { name: 'Type of Urgent: Yes/no' }))).toBeTruthy();
+		await fireEvent.click(screen.getByRole('button', { name: 'Back to outputs' }));
+		expect((await inValues('button', { name: 'Edit field: Done, Yes/no' })).getAttribute('title')).toBe('Whether every issue is closed');
 		await fireEvent.blur(window);
 		await new Promise((r) => setTimeout(r, 50));
 		expect(server.calls.length).toBe(writes);
@@ -4876,19 +4900,21 @@ describe('workflow editor page: yes/no and list-of-objects fields (IMM-3245)', (
 	it('pauses saving on a list of objects with no field, in the server’s words, and saves once it has one', async () => {
 		const server = setup();
 		render(Page);
-		await fireEvent.click(await screen.findByRole('button', { name: 'Edit field: Done, Yes/no' }));
+		await fireEvent.click(await (await inValues('button', { name: 'Edit field: Done, Yes/no' })));
 		await fireEvent.keyDown(screen.getByRole('textbox', { name: 'Field name' }), { key: 'Escape' });
-		await fireEvent.click(screen.getByRole('button', { name: 'Type of Done: Yes/no' }));
+		await fireEvent.click((await inValues('button', { name: 'Type of Done: Yes/no' })));
 		await fireEvent.click(screen.getByRole('menuitemradio', { name: 'Object' }));
-		await fireEvent.click(screen.getByRole('button', { name: 'Type of Done: Object (0)' }));
+		await fireEvent.click((await inValues('button', { name: 'Type of Done: Object (0)' })));
 		await fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'List' }));
 		await fireEvent.blur(window);
 		await waitFor(() => expect(screen.getByTestId('save-status').textContent).toContain('Output field “Done”: an object needs at least one field.'));
 		expect(server.calls).toEqual([]);
-		await fireEvent.click(screen.getByRole('button', { name: 'Add a field to each Done item' }));
+		await fireEvent.click(await inValues('button', { name: 'Open the fields of each Done item: no fields' }));
+		await fireEvent.click((await inValues('button', { name: 'Add a field to each Done item' })));
 		const name = await screen.findByRole('textbox', { name: 'Name of a field of each Done item' });
 		await fireEvent.input(name, { target: { value: 'Step' } });
 		await fireEvent.keyDown(name, { key: 'Enter' });
+		await fireEvent.keyDown(await screen.findByRole('textbox', { name: 'Name of a field of each Done item' }), { key: 'Escape' });
 		await fireEvent.blur(window);
 		await waitFor(() => expect(held(server)[0]).toEqual({ name: 'done', label: 'Done', type: 'object', list: true, description: '', fields: [{ name: 'step', label: 'Step', type: 'text', description: '' }] }));
 	});

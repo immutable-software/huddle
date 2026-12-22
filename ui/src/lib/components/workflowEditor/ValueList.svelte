@@ -394,8 +394,6 @@
 			updateField(id, (x) => ({ ...x, type }), base),
 			blank(id, base) ? 'add' : undefined
 		);
-		// IMM-3558: a named value made an object opens its fields, so the first one can be added at once.
-		if (type === 'object' && !editing) drill = id;
 	}
 
 	function relist(id: string) {
