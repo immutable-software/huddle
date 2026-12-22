@@ -291,7 +291,7 @@ describe('field-row follow-ups from PR #212 (IMM-3244)', () => {
 		const outcomes: Outcome[] = [{ id: 'o0', label: null, fields: [{ id: 'a', label: 'Mood', type: 'text' } as OutputFieldDraft] }];
 		const view = render(Outcomes, { stepTitle: 'Review', outcomes, onchange });
 		onchange.mockImplementation((next: Outcome[]) => view.rerender({ stepTitle: 'Review', outcomes: next, onchange }));
-		await fireEvent.click(screen.getByRole('button', { name: 'Describe Mood' }));
+		await fireEvent.click(screen.getByRole('button', { name: 'Edit field: Mood, Text' }));
 		const box = screen.getByRole('textbox', { name: 'Description of Mood' });
 		await fireEvent.input(box, { target: { value: '😀'.repeat(501) } });
 		await fireEvent.blur(box);

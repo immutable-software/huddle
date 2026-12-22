@@ -1826,13 +1826,15 @@ describe('workflow editor page: undo, redo and the toolbar (IMM-3201)', () => {
 		const server = setup([step('a', 'Plan', 0, { output_fields: [{ name: 'summary', label: 'Summary', type: 'text', description: '' }] } as Partial<WorkflowStep>), step('b', 'Build', 1)]);
 		render(Page);
 		await toolbar();
-		const tools = await screen.findByRole('toolbar', { name: 'Field Summary' });
-		await fireEvent.click(within(tools).getByRole('button', { name: 'Text field' }));
+		// IMM-3558: the type word opens the type menu.
+		await fireEvent.click(await screen.findByRole('button', { name: 'Type of Summary: Text' }));
+		await fireEvent.click(screen.getByRole('menuitemradio', { name: 'Text' }));
 		expect(button('Undo').disabled).toBe(true);
 		expect(screen.getByTestId('save-status').textContent?.trim()).toBe('');
 		expect(server.calls).toEqual([]);
 		// A real change is kept.
-		await fireEvent.click(within(tools).getByRole('button', { name: 'Number field' }));
+		await fireEvent.click(screen.getByRole('button', { name: 'Type of Summary: Text' }));
+		await fireEvent.click(screen.getByRole('menuitemradio', { name: 'Number' }));
 		await waitFor(() => expect(server.state().steps[0].output_fields![0].type).toBe('number'));
 		expect(button('Undo').disabled).toBe(false);
 	});
@@ -2500,7 +2502,11 @@ describe('workflow editor page: undo, redo and the toolbar (IMM-3201)', () => {
 			await toolbar();
 			await fireEvent.click(await screen.findByRole('button', { name: 'Add a field to Plan' }));
 			const name = await screen.findByRole('textbox', { name: 'Field name' });
-			const list = within(screen.getByRole('toolbar', { name: 'Field Unnamed field' })).getByRole('button', { name: 'Make Unnamed field a list' });
+			// IMM-3558: from the type menu, opened by the type word; both keep focus in the name.
+			const type = screen.getByRole('button', { name: 'Type of Unnamed field: Text' });
+			await fireEvent.pointerDown(type);
+			await fireEvent.click(type);
+			const list = screen.getByRole('menuitemcheckbox', { name: 'List' });
 			await fireEvent.pointerDown(list);
 			await fireEvent.click(list);
 			// Still being named: the retype did not finish (and so drop) the empty name.
@@ -4816,8 +4822,8 @@ describe('workflow editor page: yes/no and list-of-objects fields (IMM-3245)', (
 		render(Page);
 		await screen.findByRole('button', { name: 'Edit field: Done, Yes/no' });
 		expect(screen.queryByRole('note')).toBeNull();
-		expect(screen.getByRole('button', { name: 'Edit field: Issues, Object list' })).toBeTruthy();
-		expect(screen.getByRole('button', { name: 'Edit description of Issues' }).textContent).toBe('Every open issue');
+		// IMM-3558: its type in words, its description in the name's tooltip until it is edited.
+		expect(screen.getByRole('button', { name: 'Edit field: Issues, List of Object (1)' }).getAttribute('title')).toBe('Every open issue');
 		await fireEvent.blur(window);
 		await new Promise((r) => setTimeout(r, 50));
 		expect(server.calls).toEqual([]);
@@ -4831,11 +4837,12 @@ describe('workflow editor page: yes/no and list-of-objects fields (IMM-3245)', (
 		const name = await screen.findByRole('textbox', { name: 'Name of a field of each Issues item' });
 		await fireEvent.input(name, { target: { value: 'Urgent' } });
 		await fireEvent.keyDown(name, { key: 'Enter' });
-		await fireEvent.change(screen.getByRole('combobox', { name: 'Type of Urgent' }), { target: { value: 'yes_no' } });
+		await fireEvent.click(screen.getByRole('button', { name: 'Type of Urgent: Text' }));
+		await fireEvent.click(screen.getByRole('menuitemradio', { name: 'Yes/no' }));
 		await fireEvent.blur(window);
 		await waitFor(() => expect(held(server)[1].fields).toEqual([issues.fields[0], { name: 'urgent', label: 'Urgent', type: 'yes_no', description: '' }]));
 		await saved();
-		await fireEvent.click(screen.getByRole('button', { name: 'Describe Done' }));
+		await fireEvent.click(screen.getByRole('button', { name: 'Edit field: Done, Yes/no' }));
 		const box = screen.getByRole('textbox', { name: 'Description of Done' });
 		await fireEvent.input(box, { target: { value: 'Whether every issue is closed' } });
 		await fireEvent.blur(box);
@@ -4858,9 +4865,9 @@ describe('workflow editor page: yes/no and list-of-objects fields (IMM-3245)', (
 		const writes = server.calls.length;
 		render(Page);
 		await fireEvent.click(await screen.findByRole('button', { name: 'Fields of each Issues item: 2 fields' }));
-		expect((screen.getByRole('combobox', { name: 'Type of Id' }) as HTMLSelectElement).value).toBe('number');
-		expect((screen.getByRole('combobox', { name: 'Type of Urgent' }) as HTMLSelectElement).value).toBe('yes_no');
-		expect(screen.getByRole('button', { name: 'Edit description of Done' }).textContent).toBe('Whether every issue is closed');
+		expect(screen.getByRole('button', { name: 'Type of Id: Number' })).toBeTruthy();
+		expect(screen.getByRole('button', { name: 'Type of Urgent: Yes/no' })).toBeTruthy();
+		expect(screen.getByRole('button', { name: 'Edit field: Done, Yes/no' }).getAttribute('title')).toBe('Whether every issue is closed');
 		await fireEvent.blur(window);
 		await new Promise((r) => setTimeout(r, 50));
 		expect(server.calls.length).toBe(writes);
@@ -4871,8 +4878,10 @@ describe('workflow editor page: yes/no and list-of-objects fields (IMM-3245)', (
 		render(Page);
 		await fireEvent.click(await screen.findByRole('button', { name: 'Edit field: Done, Yes/no' }));
 		await fireEvent.keyDown(screen.getByRole('textbox', { name: 'Field name' }), { key: 'Escape' });
-		await fireEvent.click(within(screen.getByRole('toolbar', { name: 'Field Done' })).getByRole('button', { name: 'Object field' }));
-		await fireEvent.click(within(screen.getByRole('toolbar', { name: 'Field Done' })).getByRole('button', { name: 'Make Done a list' }));
+		await fireEvent.click(screen.getByRole('button', { name: 'Type of Done: Yes/no' }));
+		await fireEvent.click(screen.getByRole('menuitemradio', { name: 'Object' }));
+		await fireEvent.click(screen.getByRole('button', { name: 'Type of Done: Object (0)' }));
+		await fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'List' }));
 		await fireEvent.blur(window);
 		await waitFor(() => expect(screen.getByTestId('save-status').textContent).toContain('Output field “Done”: an object needs at least one field.'));
 		expect(server.calls).toEqual([]);

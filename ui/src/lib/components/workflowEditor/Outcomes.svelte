@@ -319,6 +319,11 @@
 	 */
 	function commit(leaving = false): Outcome[] {
 		for (const list of Object.values(lists)) list?.finish();
+		return commitOwn(leaving);
+	}
+
+	/** Saves the output name or condition being edited, without a field's. */
+	function commitOwn(leaving = false): Outcome[] {
 		if (editing === null) return cur();
 		const { kind, id } = editing;
 		// IMM-3244: an output's condition, trimmed as the server stores it; emptied, it is cleared. One the server would
@@ -460,6 +465,7 @@
 						{autoname}
 						addable={mode !== 'answers'}
 						sending={() => sending}
+						finishOwner={() => commitOwn(true)}
 						chips={compact}
 						onchange={(fields, unnamed) => fieldsChange(o.id, fields, unnamed)}
 					/>

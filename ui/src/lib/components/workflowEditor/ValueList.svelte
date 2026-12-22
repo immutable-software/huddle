@@ -35,6 +35,7 @@
 		autoname = false,
 		addable = true,
 		sending,
+		finishOwner,
 		chips = false
 	}: {
 		fields: OutputFieldDraft[];
@@ -57,6 +58,11 @@
 		addable?: boolean;
 		/** IMM-3201: whether the owner is sending a change of its own, so a held name is not finished in the middle of it. */
 		sending?: () => boolean;
+		/**
+		 * IMM-3201: finishes a name the owner is editing (an output's), so an edit here lands after it as its own undo
+		 * entry. A press here keeps focus, so that name is not blurred and saved by itself.
+		 */
+		finishOwner?: () => void;
 		/** IMM-3549: the run view's compact card, every value a chip on one line. */
 		chips?: boolean;
 	} = $props();
@@ -153,6 +159,7 @@
 
 	async function edit(kind: Editing['kind'], id: string) {
 		if (readonly) return;
+		finishOwner?.();
 		varRefused = null;
 		menuFor = null;
 		// IMM-3201: a name being edited elsewhere is finished first, not left behind half done.
@@ -176,6 +183,7 @@
 	/** Adds a value and starts naming it. */
 	export async function addField() {
 		// IMM-3201: a name being edited is committed first, so it is its own undo entry, not part of this add.
+		finishOwner?.();
 		const base = commit(true);
 		const f = newField();
 		change([...base, f], 'add');
@@ -263,6 +271,7 @@
 
 	/** Removes a value; the one being named is cancelled first, a name in progress on another finished first. */
 	function remove(id: string) {
+		finishOwner?.();
 		const base = isEditing('field', id) ? cancel() : commit(true);
 		if (!findField(id, base)) return;
 		change(
@@ -273,6 +282,7 @@
 
 	/** IMM-3245: shows or hides an object's fields; a name in progress is finished first. */
 	function toggleOpen(id: string) {
+		finishOwner?.();
 		if (editing) commit(true);
 		subRefused = null;
 		open = isOpen(id) ? open.filter((x) => x !== id) : [...open, id];
@@ -280,6 +290,7 @@
 
 	/** IMM-3245: adds a field to an object and starts naming it; past the server's 20 it is refused, saying why. */
 	export async function addSub(fieldId: string) {
+		finishOwner?.();
 		const base = commit(true);
 		const f = findField(fieldId, base);
 		if (!f) return;
@@ -299,6 +310,7 @@
 	}
 
 	function removeSub(id: string) {
+		finishOwner?.();
 		subRefused = null;
 		const base = isEditing('sub', id) ? cancel() : commit(true);
 		if (!findSub(id, base)) return;
@@ -306,7 +318,10 @@
 	}
 
 	/** The values as they stand before a type change: another value's name in progress is finished first (IMM-3201). */
-	const before = (id: string) => (editing && editing.id !== id ? commit(true) : cur());
+	const before = (id: string) => {
+		finishOwner?.();
+		return editing && editing.id !== id ? commit(true) : cur();
+	};
 
 	/** IMM-3245, IMM-3274: a value's type, and whether it is a list; changing the one being named is part of its add. */
 	function retype(id: string, type: OutputType) {
@@ -373,7 +388,8 @@
 	async function openMenu(id: string) {
 		if (readonly) return;
 		menuFor = menuFor === id ? null : id;
-		if (menuFor === null) return;
+		// A name being edited keeps focus (the menu's items keep it too), so retyping a value being named is part of its add.
+		if (menuFor === null || editing) return;
 		await tick();
 		const items = menuItems();
 		(items.find((b) => b.getAttribute('aria-checked') === 'true') ?? items[0])?.focus();
@@ -384,7 +400,8 @@
 	function closeMenu(refocus: boolean) {
 		const id = menuFor;
 		menuFor = null;
-		if (refocus && id) tick().then(() => root?.querySelector<HTMLElement>(`[data-type-of="${id}"]`)?.focus());
+		// The type word takes focus back, unless a name is being edited, which keeps it.
+		if (refocus && id && !editing) tick().then(() => root?.querySelector<HTMLElement>(`[data-type-of="${id}"]`)?.focus());
 	}
 
 	function menuKey(e: KeyboardEvent) {
@@ -439,7 +456,11 @@
 		const o = document.querySelector<HTMLElement>('[data-testid="editor-panel"]')?.getBoundingClientRect();
 		const top = r.bottom;
 		const fits = clearOf(view, o ? { left: o.left, right: o.right, top: o.top, bottom: o.bottom } : null, { top, bottom: top + tools.offsetHeight });
-		tools.style.left = `${panelOffset(r.left, tools.offsetWidth, { left: b.left, right: b.right }, fits)}px`;
+		// IMM-3558: in a list of several columns the panel is under its own value's column, still inside the step.
+		const width = Math.max(tools.offsetWidth, r.width);
+		const left = Math.max(b.left, Math.min(r.left, b.right - width));
+		const bounds = row.closest('.values')?.classList.contains('multi') ? { left, right: Math.min(b.right, left + width) } : { left: b.left, right: b.right };
+		tools.style.left = `${panelOffset(r.left, tools.offsetWidth, bounds, fits)}px`;
 	}
 
 	const placeTools = (e: Event) => place(e.currentTarget as HTMLElement);

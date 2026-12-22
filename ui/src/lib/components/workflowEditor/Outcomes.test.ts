@@ -3,14 +3,19 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/sve
 import Outcomes from './Outcomes.svelte';
 import StepCard from './StepCard.svelte';
 import source from './Outcomes.svelte?raw';
+import valueSource from './ValueList.svelte?raw';
 import type { Outcome, OutputFieldDraft, StepNode } from './flow';
 
 /** IMM-3274: a draft's type as the tests write it: `list` is a list of text and `object_list` a list of objects. */
 const typed = (type: OutputFieldDraft['type'] | 'list' | 'object_list'): Pick<OutputFieldDraft, 'type' | 'list'> => (type === 'list' ? { type: 'text', list: true } : type === 'object_list' ? { type: 'object', list: true } : { type });
 const field = (id: string, label = '', type: OutputFieldDraft['type'] | 'list' | 'object_list' = 'text'): OutputFieldDraft => ({ id, label, ...typed(type) });
 const implicit = (...fields: OutputFieldDraft[]): Outcome[] => [{ id: 'o0', label: null, fields }];
-/** A field row as read: its name, a dot and its type mark (its toolbar left out). */
-const rowText = (n: HTMLElement) => [...n.children].filter((c) => c.getAttribute('role') !== 'toolbar').map((c) => c.textContent?.trim()).join(' ');
+/** IMM-3558: a field row as read: its name, then its type in words (its toolbar left out). */
+const rowText = (n: HTMLElement) =>
+	[...n.querySelector('.line')!.children]
+		.map((c) => c.textContent?.trim())
+		.filter(Boolean)
+		.join(' ');
 const named = (id: string, label: string, ...fields: OutputFieldDraft[]): Outcome => ({ id, label, fields });
 
 /** Renders the outcomes with a parent that keeps what they change, as the graph does. */
@@ -24,12 +29,12 @@ function live(outcomes: Outcome[], extra: { onforeach?: (id: string) => void } =
 describe('fields of the implicit outcome (IMM-3184, IMM-3196)', () => {
 	afterEach(cleanup);
 
-	it('shows its fields with their type marks and no outcome header, and renames one in place like a title', async () => {
+	it('shows its fields with their types in words and no outcome header, and renames one in place like a title', async () => {
 		const onchange = vi.fn();
 		render(Outcomes, { stepTitle: 'Triage', outcomes: implicit(field('a', 'Blue'), field('b', 'Issues', 'list')), onchange });
 		expect(screen.getAllByTestId('output-field').map((n) => n.dataset.type)).toEqual(['text', 'text']);
-		expect(screen.getAllByTestId('output-field').map((n) => n.querySelector('.mark')!.textContent)).toEqual(['Aa', '[Aa]']);
-		expect(screen.getAllByTestId('output-field').map(rowText)).toEqual(['Blue · Aa', 'Issues · [Aa]']);
+		expect(screen.getAllByTestId('output-field').map((n) => n.querySelector('.type')!.textContent)).toEqual(['Text', 'List of Text']);
+		expect(screen.getAllByTestId('output-field').map(rowText)).toEqual(['Blue Text', 'Issues List of Text']);
 		expect(screen.queryByRole('button', { name: /^Edit output/ })).toBeNull();
 		expect(screen.getByRole('group', { name: 'Fields of Triage' })).toBeTruthy();
 		await fireEvent.click(screen.getByRole('button', { name: 'Edit field: Blue, Text' }));
@@ -39,13 +44,15 @@ describe('fields of the implicit outcome (IMM-3184, IMM-3196)', () => {
 		expect(onchange).toHaveBeenLastCalledWith(implicit(field('a', 'Red'), field('b', 'Issues', 'list')));
 	});
 
-	it('sets a type from the field toolbar and removes a field; the last one going leaves no outputs', async () => {
+	it('sets a type from the type menu and removes a field; the last one going leaves no outputs', async () => {
 		const onchange = vi.fn();
 		render(Outcomes, { stepTitle: 'Triage', outcomes: implicit(field('a', 'Count')), onchange });
-		expect(source).toMatch(/\.field:hover \.tools,\s*\.field:focus-within \.tools \{[^}]*opacity: 1;/);
-		const tools = screen.getByRole('toolbar', { name: 'Field Count' });
-		expect(tools.querySelector('[aria-pressed="true"]')?.textContent).toBe('Text');
-		await fireEvent.click(screen.getByRole('button', { name: 'Number field' }));
+		expect(valueSource).toMatch(/\.field:hover \.tools,\s*\.field:focus-within \.tools \{[^}]*opacity: 1;/);
+		// IMM-3558: no type control in the toolbar; the type word opens the menu.
+		expect(screen.getByRole('toolbar', { name: 'Field Count' }).querySelector('[aria-pressed]')).toBeNull();
+		await fireEvent.click(screen.getByRole('button', { name: 'Type of Count: Text' }));
+		expect(screen.getByRole('menuitemradio', { name: 'Text' }).getAttribute('aria-checked')).toBe('true');
+		await fireEvent.click(screen.getByRole('menuitemradio', { name: 'Number' }));
 		expect(onchange).toHaveBeenLastCalledWith(implicit(field('a', 'Count', 'number')));
 		await fireEvent.click(screen.getByRole('button', { name: 'Remove field Count' }));
 		expect(onchange).toHaveBeenLastCalledWith([]);
@@ -69,8 +76,8 @@ describe('fields of the implicit outcome (IMM-3184, IMM-3196)', () => {
 		expect(row.classList.contains('selected')).toBe(false);
 		await fireEvent.pointerDown(row);
 		expect(row.classList.contains('selected')).toBe(true);
-		expect(source).toMatch(/\.field\.selected \.tools,\s*\.field:hover \.tools,\s*\.field:focus-within \.tools \{[^}]*opacity: 1;/);
-		await fireEvent.pointerDown(screen.getByRole('button', { name: 'Make Issues a list' }));
+		expect(valueSource).toMatch(/\.field\.selected \.tools,\s*\.field:hover \.tools,\s*\.field:focus-within \.tools \{[^}]*opacity: 1;/);
+		await fireEvent.pointerDown(screen.getByRole('button', { name: 'For each item of Issues' }));
 		expect(row.classList.contains('selected')).toBe(true);
 		await fireEvent.pointerDown(document.body);
 		expect(row.classList.contains('selected')).toBe(false);
@@ -78,7 +85,7 @@ describe('fields of the implicit outcome (IMM-3184, IMM-3196)', () => {
 
 	it('keeps focus on a press of a toolbar button or a ghost, so a blur does not shift the layout under it', async () => {
 		render(Outcomes, { stepTitle: 'Find', outcomes: implicit(field('a', 'Issues', 'list')), onchange: vi.fn(), onforeach: vi.fn() });
-		for (const name of ['Text field', 'For each item of Issues', 'Remove field Issues', 'Add a field to Find', 'Add an output to Find']) {
+		for (const name of ['Type of Issues: List of Text', 'For each item of Issues', 'Remove field Issues', 'Add a field to Find', 'Add an output to Find']) {
 			const press = new PointerEvent('pointerdown', { bubbles: true, cancelable: true });
 			screen.getByRole('button', { name }).dispatchEvent(press);
 			expect(press.defaultPrevented, name).toBe(true);
@@ -126,8 +133,8 @@ describe('outcomes (IMM-3196)', () => {
 		// IMM-3250: each ends in its node, after its fields.
 		const node = within(groups[0]).getByRole('button', { name: 'Output Approved' });
 		expect(within(groups[0]).getByTestId('output-field').compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-		expect(within(groups[0]).getAllByTestId('output-field').map(rowText)).toEqual(['Summary · Aa']);
-		expect(within(groups[1]).getAllByTestId('output-field').map(rowText)).toEqual(['Comments · [Aa]', 'Risk · #']);
+		expect(within(groups[0]).getAllByTestId('output-field').map(rowText)).toEqual(['Summary Text']);
+		expect(within(groups[1]).getAllByTestId('output-field').map(rowText)).toEqual(['Comments List of Text', 'Risk Number']);
 		// Each field keeps its own toolbar.
 		expect(within(groups[1]).getAllByRole('toolbar').map((t) => t.getAttribute('aria-label'))).toEqual(['Field Comments', 'Field Risk']);
 	});
@@ -384,7 +391,8 @@ describe('every outcomes change is tidied the same way (IMM-3196)', () => {
 	it('a field type change on a lone Done with fields makes it implicit', async () => {
 		const onchange = vi.fn();
 		render(Outcomes, { stepTitle: 'Review', outcomes: [named('o1', 'Done', field('a', 'Count'))], onchange });
-		await fireEvent.click(screen.getByRole('button', { name: 'Number field' }));
+		await fireEvent.click(screen.getByRole('button', { name: 'Type of Count: Text' }));
+		await fireEvent.click(screen.getByRole('menuitemradio', { name: 'Number' }));
 		expect(onchange).toHaveBeenLastCalledWith([{ id: 'o1', label: null, fields: [field('a', 'Count', 'number')] }]);
 	});
 
@@ -434,7 +442,7 @@ describe('outputs as nodes (IMM-3250)', () => {
 		const rejected = screen.getByRole('group', { name: 'Output Rejected' });
 		const node = within(rejected).getByTestId('output-node');
 		const reason = within(rejected).getByTestId('output-field');
-		expect(rowText(reason)).toBe('Reason · Aa');
+		expect(rowText(reason)).toBe('Reason Text');
 		expect(reason.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 		// Each field keeps its toolbar, Make variable included where the page offers it.
 		expect(within(reason).getByRole('toolbar', { name: 'Field Reason' })).toBeTruthy();
@@ -549,48 +557,116 @@ function stub(el: Element, r: DOMRect) {
 	vi.spyOn(el, 'getBoundingClientRect').mockReturnValue(r);
 }
 
-describe('fields as aligned columns (IMM-3271)', () => {
+describe('compact value rows (IMM-3558)', () => {
 	afterEach(cleanup);
 
-	it('lists the fields as rows of one list, each row its cells in order', () => {
-		render(Outcomes, { stepTitle: 'Review', outcomes: implicit(field('a', 'Blue'), field('b', 'Issues', 'list')), onchange: vi.fn() });
+	it('at rest shows each field as one line, its name then its type in words: no glyph, select, checkbox or description', () => {
+		const outcomes = implicit({ ...field('a', 'Run tag'), description: 'When the run started' }, field('b', 'Passes', 'list'), field('c', 'Done', 'yes_no'), { ...field('d', 'Settings', 'object'), fields: [{ id: 's1', label: 'Pass count', type: 'number' }] }, { ...field('e', 'Issues', 'object_list'), fields: [] });
+		render(Outcomes, { stepTitle: 'Prepare', outcomes, onchange: vi.fn() });
 		const rows = screen.getAllByTestId('output-field');
-		expect(rows.every((r) => r.parentElement === rows[0].parentElement && r.parentElement!.classList.contains('fields'))).toBe(true);
-		expect(rows.map(rowText)).toEqual(['Blue · Aa', 'Issues · [Aa]']);
+		expect(rows.map(rowText)).toEqual(['Run tag Text', 'Passes List of Text', 'Done Yes/no', 'Settings Object (1)', 'Issues List of Object (0)']);
+		const section = screen.getByTestId('outcomes');
+		expect(section.textContent).not.toMatch(/Aa|\[|\{ \}|y\/n/);
+		expect(section.textContent).not.toContain('When the run started');
+		expect(section.querySelector('select, input, textarea')).toBeNull();
+		// Read in a tooltip on its name instead.
+		expect(screen.getByRole('button', { name: 'Edit field: Run tag, Text' }).getAttribute('title')).toBe('When the run started');
 	});
 
-	it('keeps a refused name on one row: its message follows the cells and takes its own row', async () => {
+	it('pressing a name edits it with its description under it; Enter saves both, Shift+Enter adds a line, Escape cancels both', async () => {
+		const onchange = live(implicit({ ...field('a', 'Risk'), description: 'How risky' }));
+		await fireEvent.click(screen.getByRole('button', { name: 'Edit field: Risk, Text' }));
+		const name = screen.getByRole('textbox', { name: 'Field name' });
+		const box = screen.getByRole('textbox', { name: 'Description of Risk' }) as HTMLTextAreaElement;
+		expect(document.activeElement).toBe(name);
+		expect(box.value).toBe('How risky');
+		await fireEvent.input(name, { target: { value: 'Danger' } });
+		await fireEvent.input(box, { target: { value: 'How risky\nfrom 1 to 5' } });
+		await fireEvent.keyDown(box, { key: 'Enter', shiftKey: true });
+		expect(onchange).not.toHaveBeenCalled();
+		await fireEvent.keyDown(box, { key: 'Enter' });
+		expect(onchange).toHaveBeenLastCalledWith(implicit({ ...field('a', 'Danger'), description: 'How risky\nfrom 1 to 5' }));
+		expect(screen.queryByRole('textbox')).toBeNull();
+		// Escape drops both.
+		await fireEvent.click(screen.getByRole('button', { name: 'Edit field: Danger, Text' }));
+		await fireEvent.input(screen.getByRole('textbox', { name: 'Field name' }), { target: { value: 'Other' } });
+		await fireEvent.input(screen.getByRole('textbox', { name: 'Description of Danger' }), { target: { value: 'Else' } });
+		const calls = onchange.mock.calls.length;
+		await fireEvent.keyDown(screen.getByRole('textbox', { name: 'Description of Danger' }), { key: 'Escape' });
+		expect(onchange.mock.calls.length).toBe(calls);
+		expect(screen.queryByRole('textbox')).toBeNull();
+	});
+
+	it('moving from the name to its description keeps editing; leaving both saves', async () => {
+		const onchange = live(implicit(field('a', 'Risk')));
+		await fireEvent.click(screen.getByRole('button', { name: 'Edit field: Risk, Text' }));
+		const name = screen.getByRole('textbox', { name: 'Field name' });
+		const box = screen.getByRole('textbox', { name: 'Description of Risk' });
+		await fireEvent.input(name, { target: { value: 'Danger' } });
+		await fireEvent.blur(name, { relatedTarget: box });
+		expect(onchange).not.toHaveBeenCalled();
+		expect(screen.getByRole('textbox', { name: 'Field name' })).toBe(name);
+		await fireEvent.input(box, { target: { value: 'How risky' } });
+		await fireEvent.blur(box);
+		expect(onchange).toHaveBeenLastCalledWith(implicit({ ...field('a', 'Danger'), description: 'How risky' }));
+	});
+
+	it('the type word opens a menu of the types and List; a pick closes it, Escape closes it unchanged', async () => {
+		const onchange = live(implicit(field('a', 'Count')));
+		const type = screen.getByRole('button', { name: 'Type of Count: Text' });
+		expect(type.getAttribute('aria-expanded')).toBe('false');
+		expect(screen.queryByRole('menu')).toBeNull();
+		await fireEvent.click(type);
+		const menu = screen.getByRole('menu', { name: 'Type of Count' });
+		expect(within(menu).getAllByRole('menuitemradio').map((b) => b.textContent)).toEqual(['Text', 'Number', 'Yes/no', 'Object']);
+		expect(within(menu).getByRole('menuitemcheckbox', { name: 'List' }).getAttribute('aria-checked')).toBe('false');
+		await fireEvent.click(within(menu).getByRole('menuitemcheckbox', { name: 'List' }));
+		expect(onchange).toHaveBeenLastCalledWith(implicit(field('a', 'Count', 'list')));
+		expect(screen.queryByRole('menu')).toBeNull();
+		expect(screen.getByRole('button', { name: 'Type of Count: List of Text' })).toBeTruthy();
+		await fireEvent.click(screen.getByRole('button', { name: 'Type of Count: List of Text' }));
+		await fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+		expect(screen.queryByRole('menu')).toBeNull();
+		expect(onchange).toHaveBeenCalledTimes(1);
+	});
+
+	it('read-only shows the type as text, with no menu', () => {
+		render(Outcomes, { stepTitle: 'Review', outcomes: implicit(field('a', 'Count', 'number')), onchange: vi.fn(), readonly: true });
+		expect(screen.queryByRole('button', { name: /Type of/ })).toBeNull();
+		expect(rowText(screen.getByTestId('output-field'))).toBe('Count Number');
+	});
+
+	it('flows the rows into columns of at most six, so the card grows wider, never splitting a row', () => {
+		render(Outcomes, { stepTitle: 'Triage', outcomes: implicit(...Array.from({ length: 14 }, (_, i) => field(`f${i}`, `F${i}`))), onchange: vi.fn() });
+		const list = screen.getByTestId('value-list');
+		expect(list.style.getPropertyValue('--rows')).toBe('6');
+		expect(list.classList.contains('multi')).toBe(true);
+		expect(valueSource).toMatch(/\.values \{[^}]*display: grid;[^}]*grid-auto-flow: column;[^}]*grid-template-rows: repeat\(var\(--rows, 1\), auto\);[^}]*grid-auto-columns: minmax\(8\.75rem, max-content\);/);
+		expect(valueSource).toMatch(/:global\(\.step:has\(\.values\.multi\)\) \{\s*max-width: none;/);
+		expect(valueSource).toMatch(/\.name:not\(\.input\) \{[^}]*text-overflow: ellipsis;/);
+		cleanup();
+		render(Outcomes, { stepTitle: 'Triage', outcomes: implicit(field('a', 'A'), field('b', 'B')), onchange: vi.fn() });
+		expect(screen.getByTestId('value-list').style.getPropertyValue('--rows')).toBe('2');
+		expect(screen.getByTestId('value-list').classList.contains('multi')).toBe(false);
+	});
+
+	it('keeps a refused name with its row, and a refused variable under its row', async () => {
 		render(Outcomes, { stepTitle: 'Review', outcomes: implicit(field('a', 'Blue')), onchange: vi.fn(), reserved: () => 'That name is taken' });
 		await fireEvent.click(screen.getByRole('button', { name: /Edit field: Blue/ }));
 		const input = screen.getByLabelText('Field name');
 		await fireEvent.input(input, { target: { value: 'Other' } });
 		await fireEvent.keyDown(input, { key: 'Enter' });
 		const row = screen.getByTestId('output-field');
-		const message = row.querySelector('.refused') as HTMLElement;
-		expect(message.textContent).toBe('That name is taken');
-		// the name, the dot and the mark are placed in row 1 and the message in row 2, so the message cannot split the row.
-		expect(source).toMatch(/\.field > \.name,\s*\.field > \.sep,\s*\.field > \.mark,\s*\.field > \.subs-toggle,\s*\.field > \.var-mark \{\s*grid-row: 1;/);
-		expect(source).toMatch(/\.field > \.refused \{\s*grid-column: 1 \/ -1;\s*grid-row: 2;/);
-		expect(message.parentElement).toBe(row);
-		expect(message.classList.contains('refused')).toBe(true);
-		expect(row.querySelector('.sep')).not.toBeNull();
-		expect(row.querySelector('.mark')).not.toBeNull();
-	});
+		expect(row.querySelector('.refused')!.textContent).toBe('That name is taken');
+		cleanup();
 
-	it('keeps a refused variable on one row: the name, dot, mark and variable mark, then the message', async () => {
 		const variables = { name: () => 'blue', blocked: '', problem: () => 'blue is reserved' };
 		render(Outcomes, { stepTitle: 'Review', outcomes: implicit({ ...field('a', 'Blue'), variable: false }), onchange: vi.fn(), variables });
-		const row = screen.getByTestId('output-field');
-		await fireEvent.click(within(row).getByRole('button', { name: /Make Blue a variable/ }));
-		const message = within(row).getByText('blue is reserved');
-		expect(message.parentElement).toBe(row);
+		const vrow = screen.getByTestId('output-field');
+		await fireEvent.click(within(vrow).getByRole('button', { name: /Make Blue a variable/ }));
+		const message = within(vrow).getByText('blue is reserved');
+		expect(message.parentElement).toBe(vrow);
 		expect(message.classList.contains('refused')).toBe(true);
-		expect(source).toMatch(/\.field > \.refused \{[^}]*grid-row: 2;/);
-	});
-
-	it('caps the list at the step so a long name ellipsizes inside it', () => {
-		expect(source).toMatch(/\.fields \{[^}]*width: 100%;[^}]*min-width: 0;/);
-		expect(source).toMatch(/\.field > \.name:not\(\.input\) \{[^}]*text-overflow: ellipsis;/);
 	});
 });
 
@@ -666,10 +742,10 @@ describe('one-line outputs and the compact card (IMM-3549)', () => {
 		const section = screen.getByTestId('outcomes');
 		expect(section.classList.contains('compact')).toBe(true);
 		expect(screen.getAllByTestId('output-field').map((f) => f.querySelector('.name')?.textContent)).toEqual(['Passes', 'Run tag', 'Pass count']);
-		expect(screen.queryByTestId('field-more')).toBeNull();
+		expect(screen.getAllByTestId('output-field').map(rowText)).toEqual(['Passes List of Text', 'Run tag Text', 'Pass count Number']);
 		expect(section.textContent).not.toContain('One per pass');
-		expect(source).toMatch(/\.compact \.fields \{[^}]*display: flex;[^}]*flex-wrap: nowrap;/);
-		expect(source).toMatch(/\.compact \.field \{[^}]*white-space: nowrap;/);
+		expect(valueSource).toMatch(/\.values\.chips \{[^}]*display: flex;[^}]*flex-wrap: nowrap;/);
+		expect(valueSource).toMatch(/\.chips \.field \{[^}]*white-space: nowrap;/);
 	});
 
 	it('shows a named output as its label and node only, without its fields or condition', () => {
@@ -681,10 +757,11 @@ describe('one-line outputs and the compact card (IMM-3549)', () => {
 		expect(screen.getAllByTestId('output-port').length).toBeGreaterThanOrEqual(2);
 	});
 
-	it('keeps the editor’s full outputs (fields, descriptions) while not compact', () => {
+	it('keeps the editor’s value rows (a description as a tooltip) while not compact', () => {
 		const described = { ...field('p', 'Passes', 'list'), description: 'One per pass' };
 		render(Outcomes, { stepTitle: 'Prepare', stepId: 's', readonly: true, outcomes: implicit(described), onchange: vi.fn(), own: true });
 		expect(screen.getByTestId('outcomes').classList.contains('compact')).toBe(false);
-		expect(screen.getByTestId('field-more').textContent).toContain('One per pass');
+		expect(screen.getByTestId('value-list').classList.contains('chips')).toBe(false);
+		expect(screen.getByTestId('output-field').querySelector('.name')!.getAttribute('title')).toBe('One per pass');
 	});
 });
