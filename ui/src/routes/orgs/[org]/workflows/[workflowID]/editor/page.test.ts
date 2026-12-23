@@ -1537,6 +1537,9 @@ describe('workflow editor page: inputs (IMM-3199)', () => {
 		const names = () => within(side).getAllByTestId('input-row').map((r) => r.querySelector('.name')?.textContent);
 		// IMM-3587: the prompt is a field in the step's panel, always open.
 		await openStep('Plan');
+		// A prompt with placeholders reads as chips until pressed.
+		const pressed = screen.queryByRole('button', { name: 'Edit prompt' });
+		if (pressed) await fireEvent.click(pressed);
 		const area = screen.getByRole('combobox', { name: 'Prompt' });
 		await fireEvent.input(area, { target: { value: 'Fix {{issue}} for {{customer}}' } });
 		// Not per keystroke: nothing until the prompt is committed.
@@ -1581,7 +1584,10 @@ describe('workflow editor page: inputs (IMM-3199)', () => {
 			const side = await panel();
 			// IMM-3587: the prompt is a field in the step's panel, always open.
 			await openStep('Plan');
-			const area = screen.getByRole('combobox', { name: 'Prompt' });
+			// A prompt with placeholders reads as chips until pressed.
+		const pressed = screen.queryByRole('button', { name: 'Edit prompt' });
+		if (pressed) await fireEvent.click(pressed);
+		const area = screen.getByRole('combobox', { name: 'Prompt' });
 			await fireEvent.input(area, { target: { value: 'Do {{item}} at {{item_index}} for {{who}} on {{item.title}}' } });
 			await fireEvent.blur(area);
 			expect(within(side).getAllByTestId('input-row').map((r) => r.querySelector('.name')?.textContent)).toEqual(['issue', 'item', 'item_index', 'who']);
@@ -1798,6 +1804,9 @@ describe('workflow editor page: undo, redo and the toolbar (IMM-3201)', () => {
 		const serverNames = () => (server.state().workflow?.inputs ?? []).map((i) => i.name);
 		// IMM-3587: the prompt is a field in the step's panel, always open.
 		await openStep('Plan');
+		// A prompt with placeholders reads as chips until pressed.
+		const pressed = screen.queryByRole('button', { name: 'Edit prompt' });
+		if (pressed) await fireEvent.click(pressed);
 		const area = screen.getByRole('combobox', { name: 'Prompt' });
 		await fireEvent.input(area, { target: { value: 'Fix {{issue}} for {{customer}}' } });
 		await fireEvent.blur(area);
