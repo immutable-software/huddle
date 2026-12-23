@@ -27,10 +27,9 @@ import (
 // above reads the names (OrganizationSecrets: Read), never a value. No
 // token of any kind reaches these routes.
 //
-// This file is storage and the API. Delivering the values to a launch
-// (project secrets of the same name win) is IMM-3573, and the UI is
-// IMM-3574; until then ListValues is the only reader of a ciphertext and
-// nothing calls it on a launch.
+// This file is storage and the API. A launch receives the values through
+// ProjectSecretAPI.LaunchEnv (IMM-3573), project secrets of the same name
+// winning; the UI is IMM-3574.
 //
 // Every change writes an organization_audit_events row (kind secret) in
 // the same transaction, and a log line in the api scope, each with the
@@ -361,18 +360,21 @@ func (a *OrganizationSecretAPI) mayPatch(sub string, org pgtype.UUID) bool {
 // project's does (errSecretUnopenable's wording names the secret, never its
 // bytes). Nothing here logs a value.
 func (a *OrganizationSecretAPI) OpenValues(ctx context.Context, org pgtype.UUID) (map[string]string, error) {
-	if a.box == nil {
-		return nil, errors.New("organization secrets cannot be opened: the server has no credentials key")
-	}
 	rows, err := a.store.ListOrganizationSecretValues(ctx, org)
 	if err != nil {
 		return nil, a.internal(ctx, "read organization secrets", err)
+	}
+	if len(rows) == 0 {
+		return nil, nil
+	}
+	if a.box == nil {
+		return nil, errors.New("organization secrets cannot be opened: the server has no credentials key")
 	}
 	out := make(map[string]string, len(rows))
 	for _, r := range rows {
 		v, err := a.box.Open(r.ValueCiphertext, orgSecretAAD(r.ID, org, r.Name))
 		if err != nil {
-			return nil, errors.New("the organization's secret " + r.Name + " cannot be decrypted with this server's credentials key; set it again or delete it")
+			return nil, errSecretUnopenable{name: r.Name, org: true}
 		}
 		out[r.Name] = string(v)
 	}
