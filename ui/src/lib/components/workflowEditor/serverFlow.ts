@@ -3,7 +3,7 @@ import { outputsProblem, previewNames, splitType, toFields, type FieldRow, type 
 import { workflowGroupErrorText, type WorkflowGroup, type WorkflowGroupsRegistry } from '$lib/api/workflowGroups';
 import { workflowLinkErrorText, type WorkflowLinksRegistry, type WorkflowStepLink } from '$lib/api/workflowLinks';
 import { ANY_ANSWER, workflowStepErrorText, type AnswerInput, type StepFields, type WorkflowStep, type WorkflowStepsRegistry } from '$lib/api/workflowSteps';
-import { allRows, bodyOf, callKey, DEFAULT_MAX_RUNS, MAX_MAX_RUNS, maxRunsOf, timeLimitProblem, forEachSource, rowEntry, thenTarget, isWorkflowStep, forEachWarning, GATE_COMMENT, isGate, MAX_SHOW_OUTPUTS, modeOf, NO_SETTINGS, settingsOf, showOutputProblem, repeatLast, steps as flowSteps, UNTITLED, untilChoices, untilOf, type Flow, type ForEach, type GroupMode, type Outcome, type OutputType, type Row, type SubFieldType, type StepNode, type StepSettings, type Then, type WaitFor, waitForOf } from './flow';
+import { allRows, bodyOf, callKey, DEFAULT_MAX_RUNS, MAX_MAX_RUNS, maxRunsOf, timeLimitProblem, forEachSource, thenTargets, isWorkflowStep, forEachWarning, GATE_COMMENT, isGate, MAX_SHOW_OUTPUTS, modeOf, NO_SETTINGS, settingsOf, showOutputProblem, repeatLast, steps as flowSteps, UNTITLED, untilChoices, untilOf, type Flow, type ForEach, type GroupMode, type Outcome, type OutputType, type Row, type SubFieldType, type StepNode, type StepSettings, type Then, type WaitFor, waitForOf } from './flow';
 import { templateProblem } from './prompts';
 import { conditionProblem, declarationProblem } from './fieldRules';
 import { inputMapProblem } from './inputMap';
@@ -1613,12 +1613,17 @@ export function planSave(flow: Flow, saved: Saved, ids: Ids, restore?: Map<strin
 		if (untilChoices(r).length === 0) return { problem: `Give “${title}” ${noun}s, so its Repeat knows when to stop, to save.` };
 		return { problem: `Pick the ${noun} of “${title}” its Repeat stops on to save.` };
 	}
-	// IMM-3237: every target is a row entry of its step's own scope (fixTargets keeps them so; this is the last check).
+	// IMM-3237: every target is a step (or for-each row) of its step's own scope (fixTargets keeps them so; this is the
+	// last check). IMM-3563: any step of the scope, and a for-each's or parallel group's own `then`.
 	for (const { rows } of scopes) {
-		const entries = new Set(rows.flatMap((r) => (rowEntry(r) === null ? [] : [rowEntry(r)!])));
-		for (const s of rows.flatMap((r) => r.steps)) {
-			const bad = [s.then, ...s.outcomes.map((o) => o.then)].some((t) => thenTarget(t) !== null && !entries.has(thenTarget(t)!));
-			if (bad) return { problem: `“${s.title.trim() || UNTITLED}” leads to a step that is not in its part of the workflow. Pick another target to save.` };
+		const entries = new Set(rows.flatMap((r) => (r.forEach ? [r.id] : r.steps.map((s) => s.id))));
+		const off = (t: Then | undefined) => thenTargets(t).some((id) => !entries.has(id));
+		for (const r of rows) {
+			if (r.forEach ? off(r.then) : false) return { problem: `“${r.forEach!.name.trim() || 'For each'}” leads to a step that is not in its part of the workflow. Pick another target to save.` };
+			if (!r.forEach && isParallel(r) && off(r.then)) return { problem: `A parallel group leads to a step that is not in its part of the workflow. Pick another target to save.` };
+			for (const s of r.steps) {
+				if ([s.then, ...s.outcomes.map((o) => o.then)].some(off)) return { problem: `“${s.title.trim() || UNTITLED}” leads to a step that is not in its part of the workflow. Pick another target to save.` };
+			}
 		}
 	}
 
@@ -2116,12 +2121,14 @@ export function planSave(flow: Flow, saved: Saved, ids: Ids, restore?: Map<strin
 	const untilWant = new Map<string, { outcome: string; to: string[] }>();
 	// IMM-3237: a step's natural successor, and a target as the editor ids it links to (next: the natural one; End: none).
 	const natural = new Map<string, string[]>();
-	const toOf = (t: Then | undefined, stepId: string): string[] => (t === undefined || t === 'next' ? (natural.get(stepId) ?? []) : t === 'end' ? [] : [thenTarget(t)!]);
+	const toOf = (t: Then | undefined, stepId: string): string[] => (t === undefined || t === 'next' ? (natural.get(stepId) ?? []) : t === 'end' ? [] : thenTargets(t));
 	for (const { rows } of scopes)
 		rows.forEach((r, i) => {
 			if (r.repeat) {
 				// Each step to the next, and the last back to the first: every outcome but the until goes round again.
 				r.steps.forEach((s, k) => want.set(s.id, [r.steps[(k + 1) % r.steps.length].id]));
+				// IMM-3563: a member's other answers may lead elsewhere; unrouted, they follow Any.
+				r.steps.forEach((s) => natural.set(s.id, want.get(s.id)!));
 				untilWant.set(r.steps[r.steps.length - 1].id, { outcome: untilOf(r)!.id, to: i + 1 < rows.length ? entriesOf(rows[i + 1]) : [] });
 				return;
 			}
@@ -2131,9 +2138,16 @@ export function planSave(flow: Flow, saved: Saved, ids: Ids, restore?: Map<strin
 			} else r.steps.slice(0, -1).forEach((s, k) => want.set(s.id, [r.steps[k + 1].id]));
 			want.set(exitOf(r), i + 1 < rows.length ? entriesOf(rows[i + 1]) : []);
 			// IMM-3237: a step's natural successor (its outcomes' `next`), and a plain row's own target for its Any.
-			if (r.forEach || isParallel(r)) return;
+			// IMM-3563: a for-each's and a parallel group's own `then` (its Any, or its join's), and a sequential group's last
+			// step's own; a parallel member's answers follow the join unless routed.
 			r.steps.forEach((s) => natural.set(s.id, want.get(s.id)!));
-			if (r.steps.length === 1 && r.steps[0].then) want.set(r.steps[0].id, toOf(r.steps[0].then, r.steps[0].id));
+			if (r.forEach || isParallel(r)) {
+				natural.set(exitOf(r), want.get(exitOf(r))!);
+				if (r.then) want.set(exitOf(r), toOf(r.then, exitOf(r)));
+				return;
+			}
+			const last = r.steps[r.steps.length - 1];
+			if (last.then) want.set(last.id, toOf(last.then, last.id));
 		});
 
 	// Each output changes only where it differs: an unlinked last exit (an End link there stays: it means the same),
@@ -2179,7 +2193,7 @@ export function planSave(flow: Flow, saved: Saved, ids: Ids, restore?: Map<strin
 	const sameTo = (a: string[], b: string[]) => a.length === b.length && a.every((x) => b.includes(x));
 	const holds = (have: WorkflowStepLink[], to: string[]) =>
 		to.length === 0 ? have.length === 1 && have[0].to_step_id === null : have.length === to.length && to.every((id) => have.some((l) => l.to_step_id !== null && l.to_step_id === keptId(id)));
-	const routing = new Set(everyRow.filter((r) => !r.forEach && !r.repeat && !isParallel(r)).flatMap((r) => r.steps.map((s) => s.id)));
+	const routing = new Set(everyRow.filter((r) => !r.forEach).flatMap((r) => r.steps.map((s) => s.id)));
 	for (const it of items) {
 		const serverId = keptId(it.id);
 		const mine = serverId ? answerLinks.filter((l) => l.from_step_id === serverId) : [];
@@ -2187,10 +2201,10 @@ export function planSave(flow: Flow, saved: Saved, ids: Ids, restore?: Map<strin
 		const own = new Map<string, string[]>();
 		const u = untilWant.get(it.id);
 		if (u) own.set(u.outcome, u.to);
-		else if (it.node && routing.has(it.id)) {
+		if (it.node && routing.has(it.id)) {
 			const any = want.get(it.id) ?? [];
 			for (const o of it.node.outcomes) {
-				if (o.label === null) continue;
+				if (o.label === null || o.id === u?.outcome) continue;
 				const to = toOf(o.then, it.id);
 				const answer = ids.answers.get(o.id);
 				const have = answer === undefined ? [] : mine.filter((l) => l.answer_id === answer);
@@ -2210,12 +2224,29 @@ export function planSave(flow: Flow, saved: Saved, ids: Ids, restore?: Map<strin
 			// Replaced by the first set below, or kept as they are: not unlinked first either way.
 			for (const l of have) keep.add(l.id);
 			if (holds(have, to)) continue;
+			// IMM-3563: a fan-out that keeps some targets changes by the difference (no output passes 10 links on the way).
+			const haveTo = have.map((l) => l.to_step_id);
+			if ((to.length > 1 || have.length > 1) && to.length > 0 && !haveTo.includes(null) && to.some((id) => haveTo.includes(keptId(id) ?? null))) {
+				const wanted = new Set(to.map((id) => keptId(id)));
+				for (const l of have) if (!wanted.has(l.to_step_id!)) links.push({ op: 'unlink', linkId: l.id });
+				for (const id of to) if (!haveTo.includes(keptId(id) ?? null)) writes.push({ op: 'link', stepId: it.id, to: id, add: true, answer: outcome });
+				continue;
+			}
 			if (to.length === 0) writes.push({ op: 'link', stepId: it.id, to: null, answer: outcome });
 			else to.forEach((id, k) => writes.push(k === 0 ? { op: 'link', stepId: it.id, to: id, answer: outcome } : { op: 'link', stepId: it.id, to: id, add: true, answer: outcome }));
 		}
 		for (const l of mine) if (!keep.has(l.id)) links.push({ op: 'unlink', linkId: l.id });
 		links.push(...writes);
 	}
+
+	// IMM-3563: an output holds at most 10 links, a parallel split counted (the row before a group, or its start).
+	const tooMany = (name: string) => ({ problem: `“${name}” leads to more than ${MAX_BRANCHES} steps. Remove some targets to save.` });
+	for (const it of items) {
+		const title = it.node?.title.trim() || (it.kind === 'forEach' ? it.row.forEach!.name.trim() || 'For each' : it.kind === 'step' ? UNTITLED : 'A parallel group');
+		if ((want.get(it.id)?.length ?? 0) > MAX_BRANCHES) return tooMany(title);
+		for (const o of it.node?.outcomes ?? []) if (toOf(o.then, it.id).length > MAX_BRANCHES) return tooMany(title);
+	}
+	for (const u of untilWant.values()) if (u.to.length > MAX_BRANCHES) return tooMany('A Repeat');
 
 	// IMM-3252: with a step being replaced, its remove comes after the links, and the moves after that: they place steps
 	// as the server holds them once the old step is gone.
