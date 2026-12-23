@@ -210,9 +210,9 @@
 	}
 
 	.frame {
-		border: 1px dashed var(--border);
-		border-radius: 6px;
-		border-left: 3px dashed var(--section, var(--border));
+		border: 1.5px dashed color-mix(in srgb, var(--section, var(--ink-dim)) 45%, var(--graph-card-border));
+		border-radius: 8px;
+		background: color-mix(in srgb, var(--section, var(--ink-dim)) 5%, transparent);
 	}
 
 	.fhead {
@@ -222,6 +222,8 @@
 		margin: 0;
 		padding: 0 8px;
 		font-size: 11px;
+		font-weight: 600;
+		color: var(--ink-dim);
 		white-space: nowrap;
 	}
 
@@ -233,11 +235,13 @@
 	.dot {
 		position: absolute;
 		bottom: -3px;
-		width: 6px;
-		height: 6px;
+		width: 7px;
+		height: 7px;
+		box-sizing: border-box;
 		transform: translateX(-50%);
 		border-radius: 50%;
-		background: var(--ink-dim);
+		border: 1.5px solid var(--graph-edge);
+		background: var(--page);
 	}
 
 	.lines {
@@ -248,12 +252,12 @@
 	}
 
 	.line path {
-		stroke: var(--ink-dim);
-		stroke-width: 1;
+		stroke: var(--graph-edge);
+		stroke-width: 1.25;
 	}
 
 	.line .head {
-		fill: var(--ink-dim);
+		fill: var(--graph-edge);
 		stroke: none;
 	}
 
@@ -266,12 +270,12 @@
 	}
 
 	.line.fail path {
-		stroke: var(--tone-red);
+		stroke: var(--red);
 		stroke-dasharray: 3 3;
 	}
 
 	.line.fail .head {
-		fill: var(--tone-red);
+		fill: var(--red);
 		stroke: none;
 	}
 </style>

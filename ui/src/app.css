@@ -47,6 +47,11 @@
 	--border: light-dark(#848b98, #7a828f);
 	/* A decorative rule between rows or panes: no contrast requirement. */
 	--divider: light-dark(#dfe2e8, #3a3f49);
+	/* IMM-3597: the minimal workflow graph's quiet edges: a card's hairline, a line and arrowhead, a port ring, a
+	   soft card shadow. Decorative (the answer names and titles carry the meaning), so no contrast requirement. */
+	--graph-card-border: light-dark(#d9dce3, #3f444f);
+	--graph-edge: light-dark(#8b92a1, #8d95a3);
+	--graph-shadow: 0 1px 2px light-dark(rgba(20, 24, 36, 0.06), rgba(0, 0, 0, 0.35)), 0 4px 14px light-dark(rgba(20, 24, 36, 0.06), rgba(0, 0, 0, 0.25));
 	/* Hover wash and soft fills; translucent so it sits on any surface. */
 	--hover: rgba(127, 127, 127, 0.15);
 	--selected: rgba(127, 127, 127, 0.2);
