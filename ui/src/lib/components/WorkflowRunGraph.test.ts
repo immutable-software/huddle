@@ -35,7 +35,7 @@ const lines = (cls: string) => document.querySelectorAll(`[data-testid="line"].$
 describe('WorkflowRunGraph', () => {
 	it('draws the snapshot steps on the editor graph, read-only, with no editing controls', async () => {
 		show('pending', []);
-		expect(await screen.findByText('Code')).toBeTruthy();
+		expect(await screen.findAllByText('Code')).toBeTruthy();
 		expect(screen.getByText('Review')).toBeTruthy();
 		expect(screen.getByTestId('run-graph')).toBeTruthy();
 		expect(screen.queryByTestId('run-steps-fallback')).toBeNull();
@@ -54,6 +54,8 @@ describe('WorkflowRunGraph', () => {
 	it('shows a failed step, and opens its details with the error and its session on a press (IMM-3549)', async () => {
 		show('failed', [ex('a', 'failed', { error: 'harness died', session_id: 'sess-9' })]);
 		expect(stateOf('a')).toBe('failed');
+		// The first step opens on its own (IMM-3556); close it to press the card.
+		await fireEvent.keyDown(await screen.findByTestId('run-step-panel'), { key: 'Escape' });
 		// No hover menu in the run view: a press on the card opens the details panel.
 		await fireEvent.pointerEnter(card('a'));
 		expect(screen.queryByTestId('run-step-menu')).toBeNull();
@@ -76,7 +78,7 @@ describe('WorkflowRunGraph', () => {
 
 	it('marks the route a run took out of a step', async () => {
 		show('finished', [ex('a', 'finished', { answer: 'ok', answer_id: 'ok' })], { ...snapshot, links: [{ from_step_id: 'a', answer_id: 'ok' }] });
-		await screen.findByText('Code');
+		await screen.findAllByText('Code');
 		// The path taken is solid and the rest faint dashes; the port it left by is filled, and the End it reached is lit.
 		expect(lines('taken')).toBeGreaterThan(0);
 		expect(lines('idle')).toBeGreaterThan(0);
@@ -88,14 +90,14 @@ describe('WorkflowRunGraph', () => {
 	it('lights Fail, in red, when a failed step leaves by it', async () => {
 		const snap = { ...snapshot, steps: [...snapshot.steps.slice(0, 2), { ...snapshot.steps[2], answers: [{ id: 'bad', label: 'Failed', condition: '' }] }] };
 		show('failed', [ex('a', 'finished', { answer: 'ok', answer_id: 'ok' }), ex('b', 'finished'), ex('c', 'failed', { error: 'x', answer: 'Failed', answer_id: 'bad' })], snap);
-		await screen.findByText('Code');
+		await screen.findAllByText('Code');
 		expect(screen.getByTestId('terminal-fail').classList.contains('lit')).toBe(true);
 		expect(screen.getByTestId('terminal-end').classList.contains('lit')).toBe(false);
 	});
 
 	it('draws a step that has not run faded, and a waiting one with its own class', async () => {
 		show('waiting', [ex('a', 'finished'), ex('b', 'waiting')]);
-		await screen.findByText('Code');
+		await screen.findAllByText('Code');
 		expect(stateOf('b')).toBe('waiting');
 		expect(within(card('b')).getByTestId('state-icon-waiting')).toBeTruthy();
 		expect(stateOf('c')).toBe('pending');
@@ -261,7 +263,7 @@ describe('WorkflowRunGraph fallback list (IMM-3248)', () => {
 describe('the run view’s compact graph (IMM-3549)', () => {
 	it('shows a card’s type, state and title, and leaves the prompt to its details', async () => {
 		show('running', [ex('a', 'finished', { started_at: '2026-12-21T10:00:00Z', finished_at: '2026-12-21T10:01:00Z' }), ex('b', 'running')]);
-		await screen.findByText('Code');
+		await screen.findAllByText('Code');
 		const a = card('a');
 		// IMM-3557: the kind leads the title as an icon, the state trails it; a step not started has no state icon.
 		expect(within(a).getByTestId('kind-icon-prompt').getAttribute('title')).toBe('Agent step');
@@ -311,7 +313,7 @@ describe('the run view’s compact graph (IMM-3549)', () => {
 
 	it('shows the run as it was left, with the same step open, when the page comes back to it (IMM-3557)', async () => {
 		show('finished', [ex('a', 'finished')]);
-		await screen.findByText('Code');
+		await screen.findAllByText('Code');
 		await fireEvent.click(within(card('a')).getByTestId('run-badge'));
 		await screen.findByTestId('run-step-panel');
 		cleanup();
@@ -322,7 +324,7 @@ describe('the run view’s compact graph (IMM-3549)', () => {
 
 	it('opens the details from the state pill with the keyboard, and gives focus back on close', async () => {
 		show('finished', [ex('a', 'finished')]);
-		await screen.findByText('Code');
+		await screen.findAllByText('Code');
 		const badge = within(card('a')).getByTestId('run-badge');
 		badge.focus();
 		await fireEvent.click(badge);
@@ -359,7 +361,7 @@ describe('the run view’s compact graph (IMM-3549)', () => {
 		const graph = (await import('./workflowEditor/MinimalGraph.svelte?raw')).default;
 		expect(graph).toMatch(/\.pane \{[^}]*overflow: auto;/);
 		show('running', [ex('a', 'running')]);
-		await screen.findByText('Code');
+		await screen.findAllByText('Code');
 		expect(screen.queryByRole('list', { name: 'States' })).toBeNull();
 		expect(screen.getByTestId('minimal-graph')).toBeTruthy();
 	});

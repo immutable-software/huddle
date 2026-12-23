@@ -67,7 +67,7 @@
 		/** Executed only: the step ids to keep (graphModel `only`). */
 		only?: Set<string>;
 		/** One port per step: the answer it gave (graphModel `answerOf`). */
-		answerOf?: (stepId: string) => string | null;
+		answerOf?: (stepId: string) => string | null | undefined;
 		/** After a card's title: the state icon and open button. */
 		cardTrail?: Snippet<[StepNode]>;
 		cardClass?: (stepId: string) => string | undefined;

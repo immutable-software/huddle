@@ -4,6 +4,8 @@
  */
 export interface RunViewState {
 	picks: Record<string, number>;
+	/** IMM-3556: the Executed only toggle. */
+	executedOnly?: boolean;
 	/** The open step's id and the run its executions are of. */
 	step?: { id: string; run?: string };
 }
@@ -14,7 +16,7 @@ export const loadRunView = (runID: string | undefined): RunViewState | undefined
 
 export function saveRunView(runID: string | undefined, state: RunViewState): void {
 	if (!runID) return;
-	if (Object.keys(state.picks).length === 0 && !state.step) saved.delete(runID);
+	if (Object.keys(state.picks).length === 0 && !state.step && !state.executedOnly) saved.delete(runID);
 	else saved.set(runID, state);
 }
 

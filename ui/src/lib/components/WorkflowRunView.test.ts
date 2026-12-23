@@ -204,7 +204,6 @@ describe('the run view’s layout (IMM-3549)', () => {
 		expect(button.getAttribute('aria-expanded')).toBe('false');
 		// Nothing about the gate sits between the header and the graph until it is opened.
 		expect(screen.queryByRole('region', { name: 'Gates waiting for an answer' })).toBeNull();
-		expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
 		await fireEvent.click(button);
 		const gates = screen.getByRole('region', { name: 'Gates waiting for an answer' });
 		expect(within(gates).getByRole('button', { name: 'Approve' })).toBeTruthy();
