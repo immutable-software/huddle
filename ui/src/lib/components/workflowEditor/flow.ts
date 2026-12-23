@@ -240,6 +240,13 @@ export const WAIT_FOR: { value: WaitFor; label: string }[] = [
 	{ value: 'first', label: 'First to finish' }
 ];
 
+/** What each fan-in rule does (IMM-3193), shown as its tooltip. */
+export const WAIT_FOR_HINT: Record<WaitFor, string> = {
+	all_succeed: 'Wait for every step; fail if any step failed',
+	all_finish: 'Wait for every step; carry on even if some failed (fails only if every step failed)',
+	first: 'Carry on with the first step to succeed; cancel the rest'
+};
+
 export interface Row {
 	id: string;
 	steps: StepNode[];
