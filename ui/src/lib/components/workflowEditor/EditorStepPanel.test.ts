@@ -225,6 +225,19 @@ describe('EditorStepPanel prompt help (IMM-3589)', () => {
 		expect(screen.getByText(/No input is called \{\{ghost\}\}; edit the prompt to add it\./)).toBeTruthy();
 	});
 
+	it('shows exactly one prompt field, never the prompt twice (IMM-3587)', async () => {
+		mount(withPrompt('Fix {{issue}} now'));
+		// With placeholders it reads as chips, no field yet, and the text appears once.
+		expect(screen.queryByRole('combobox', { name: 'Prompt' })).toBeNull();
+		expect(screen.getAllByText(/Fix/)).toHaveLength(1);
+		await fireEvent.click(screen.getByRole('button', { name: 'Edit prompt' }));
+		// Pressed, it is the field alone: one field, and the chips view is gone.
+		expect(screen.getAllByRole('combobox', { name: 'Prompt' })).toHaveLength(1);
+		expect(screen.queryByTestId('prompt-chips')).toBeNull();
+		expect(screen.queryByText(/Fix/)).toBeNull();
+		expect((screen.getByRole('combobox', { name: 'Prompt' }) as HTMLTextAreaElement).value).toBe('Fix {{issue}} now');
+	});
+
 	it('shows no chip line for a prompt without placeholders', () => {
 		mount(withPrompt('plain'));
 		expect(screen.queryByTestId('prompt-chips')).toBeNull();
@@ -349,6 +362,7 @@ describe('EditorStepPanel prompt help (IMM-3589)', () => {
 		expect(screen.getByText(/No input is called \{\{region\}\}; edit the message to add it\./)).toBeTruthy();
 		cleanup();
 		const { onchange } = mount({ ...gate, prompt: 'Ship {{issue}}?' });
+		await fireEvent.click(screen.getByRole('button', { name: 'Edit message' }));
 		const box = screen.getByRole('combobox', { name: 'Message' }) as HTMLTextAreaElement;
 		await type(box, 'Ship {{issue}} to {{region}}?');
 		await fireEvent.blur(box);
