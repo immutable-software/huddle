@@ -4,8 +4,8 @@
 	import ValueList from './ValueList.svelte';
 	import { cardKindOf, fieldsOf, UNTITLED, type OutputFieldDraft, type StepNode } from './flow';
 
-	/** IMM-3584: one answer port of a card: its key, its name, whether it is the Failed answer, and its x on the card from the layout. */
-	export type CardPort = { key: string; label: string; fail: boolean; x: number };
+	/** IMM-3584: one answer port of a card: its key, its name, whether it is the Failed answer, and its x on the card from the layout, and `hi` when its name sits on the upper of two lines (a staggered fan-out, IMM-3583). */
+	export type CardPort = { key: string; label: string; fail: boolean; x: number; hi?: boolean };
 
 	/**
 	 * IMM-3584: the minimal workflow card (IMM-3552, option 1). A kind glyph and the title on one line, one dot per answer
@@ -50,6 +50,7 @@
 	const title = $derived(step.title || UNTITLED);
 	const fields = $derived(fieldsOf(step));
 	const labelled = $derived(ports.some((p) => p.label !== ''));
+	const stagger = $derived(ports.some((p) => p.hi));
 	const KIND_NAME = { prompt: 'Agent step', workflow: 'Workflow step', approval: 'Approval' } as const;
 	let root: HTMLElement | undefined = $state();
 	let height = $state(0);
@@ -72,6 +73,7 @@
 	class="card"
 	class:selected
 	class:labelled
+	class:stagger
 	style:--section={color}
 	role="button"
 	tabindex="0"
@@ -91,7 +93,7 @@
 		</div>
 	{/if}
 	{#each ports as p (p.key)}
-		<span class="port" class:fail={p.fail} style:left="{p.x}px" data-route={p.key} data-testid="port-{p.key}" data-fail={p.fail || undefined}>
+		<span class="port" class:fail={p.fail} class:hi={p.hi} style:left="{p.x}px" data-route={p.key} data-testid="port-{p.key}" data-fail={p.fail || undefined}>
 			{#if p.label !== ''}<span class="name" data-testid="port-label">{p.label}</span>{/if}
 			<span
 				class="dot"
@@ -127,6 +129,10 @@
 	.card.labelled {
 		min-height: 32px;
 		padding-bottom: 10px;
+	}
+
+	.card.stagger {
+		padding-bottom: 24px;
 	}
 
 	.card.selected,
@@ -176,6 +182,10 @@
 		line-height: 11px;
 		white-space: nowrap;
 		color: var(--ink-dim);
+	}
+
+	.port.hi .name {
+		margin-bottom: 13px;
 	}
 
 	.dot {
