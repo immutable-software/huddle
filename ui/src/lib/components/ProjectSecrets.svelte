@@ -10,10 +10,15 @@
 		setProjectSecret,
 		deleteProjectSecret,
 		listProjectSecretAudit,
+		listOrganizationSecrets,
+		setOrganizationSecret,
+		deleteOrganizationSecret,
+		listInheritedSecrets,
 		problemText,
 		ApiError,
 		type ProjectSecret,
-		type ProjectAuditEvent
+		type ProjectAuditEvent,
+		type InheritedSecret
 	} from '$lib/api';
 
 	/**
@@ -24,11 +29,29 @@
 	 * Values are write-only. One is typed into a password field, sent once,
 	 * and cleared from this component's state as soon as the server has it;
 	 * nothing here shows, keeps or logs one, and the list and the audit show
-	 * names only. The API is the authority on who may do what (Secrets: Create,
+	 * names only. With `organizationID` it is the organization's own Secrets page
+	 * (IMM-3574): the same list and form over the organization's routes, for an
+	 * Organization Admin, with no audit list. With `projectID` it also lists the
+	 * organization's secret names read-only, from a route of the project's own
+	 * (project members do not hold OrganizationSecrets: Read). The API is the authority on who may do what (Secrets: Create,
 	 * Patch, Delete), so a 403 is shown like any refusal.
 	 */
 	// heading: the section's own "Secrets" heading; off where the page's name is already shown (the project's menu).
-	let { projectID, heading = true }: { projectID: string; heading?: boolean } = $props();
+	let {
+		projectID = '',
+		organizationID = '',
+		heading = true,
+		orgSecretsHref = null
+	}: {
+		projectID?: string;
+		// Set for the organization's page: the component then acts on the organization's secrets.
+		organizationID?: string;
+		heading?: boolean;
+		// The organization's Secrets page, offered to a caller who may manage it (project mode).
+		orgSecretsHref?: string | null;
+	} = $props();
+	const orgMode = $derived(organizationID !== '');
+	const owner = $derived(orgMode ? 'the organization’s' : 'this project’s');
 
 	// The same rule the API checks (secretNamePattern in server/projectsecrets.go).
 	const NAME_PATTERN = '[A-Z_][A-Z0-9_]{0,63}';
@@ -36,6 +59,8 @@
 
 	let secrets: ProjectSecret[] = $state([]);
 	let events: ProjectAuditEvent[] = $state([]);
+	let inherited: InheritedSecret[] = $state([]);
+	let inheritedError: string | null = $state(null);
 	let loading = $state(true);
 	let listError: string | null = $state(null);
 	// A refusal of the form, of a row's Delete, and the checks on each field.
@@ -62,7 +87,7 @@
 
 	function describe(e: unknown, what: string): string {
 		if (e instanceof ApiError) {
-			if (e.status === 403) return `You do not have permission to ${what} this project’s secrets.`;
+			if (e.status === 403) return `You do not have permission to ${what} ${owner} secrets.`;
 			if (e.status === 404) return 'That secret is already gone.';
 			const text = problemText(e.problem);
 			if (text !== '') return text;
@@ -75,15 +100,28 @@
 		loading = true;
 		listError = null;
 		try {
-			const [s, a] = await Promise.all([listProjectSecrets(undefined, projectID), listProjectSecretAudit(undefined, projectID)]);
-			secrets = s;
-			events = a;
+			if (orgMode) {
+				secrets = await listOrganizationSecrets(undefined, organizationID);
+				events = [];
+			} else {
+				const [s, a] = await Promise.all([listProjectSecrets(undefined, projectID), listProjectSecretAudit(undefined, projectID)]);
+				secrets = s;
+				events = a;
+				// The inherited names are secondary: failing to read them does not hide the project's own.
+				try {
+					inherited = await listInheritedSecrets(undefined, projectID);
+					inheritedError = null;
+				} catch {
+					inherited = [];
+					inheritedError = 'Could not load the organization’s secrets.';
+				}
+			}
 		} catch (e) {
 			secrets = [];
 			events = [];
 			listError =
 				e instanceof ApiError && e.status === 403
-					? 'You do not have permission to see this project’s secrets.'
+					? `You do not have permission to see ${owner} secrets.`
 					: 'Could not load the secrets. Please try again.';
 		} finally {
 			loading = false;
@@ -146,7 +184,9 @@
 		const n = name;
 		busy = true;
 		try {
-			const { created } = await setProjectSecret(undefined, projectID, n, value);
+			const { created } = orgMode
+				? await setOrganizationSecret(undefined, organizationID, n, value)
+				: await setProjectSecret(undefined, projectID, n, value);
 			resetForm();
 			notice = `${n} ${created ? 'saved' : 'replaced'}. Sessions started from now on get it; running ones keep what they started with.`;
 			await load();
@@ -165,7 +205,8 @@
 		actionError = null;
 		notice = null;
 		try {
-			await deleteProjectSecret(undefined, projectID, target.name);
+			if (orgMode) await deleteOrganizationSecret(undefined, organizationID, target.name);
+			else await deleteProjectSecret(undefined, projectID, target.name);
 			toDelete = null;
 			if (replacing === target.name) resetForm();
 			notice = `${target.name} deleted. Running sessions keep the value they started with.`;
@@ -183,20 +224,36 @@
 		return new Date(s).toLocaleString(undefined, { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 	}
 
+	// An inherited name the project also has: the project's own wins.
+	const overridden = (n: string) => secrets.some((s) => s.name === n);
+
 	const verbs: Record<string, string> = { set: 'set', replace: 'replaced', delete: 'deleted' };
 </script>
 
 <section class="secrets" aria-labelledby={heading ? 'secrets-heading' : undefined} aria-label={heading ? undefined : 'Secrets'}>
 	{#if heading}<h2 id="secrets-heading">Secrets</h2>{/if}
-	<p class="lede">
-		Each secret is an environment variable every session started in this project receives, such as a service’s
-		URL or API key. Values are write-only: once saved they cannot be read back, only replaced or deleted.
-	</p>
-	<p class="disclosure" role="note">
-		<strong>A secret given to this project’s agent is disclosed to everyone in the project and to its model provider.</strong>
-		The agent can print it, write it to the project’s files or send it anywhere it can reach. Huddle hides the exact value
-		in transcripts and logs, but not an encoded copy. Only add keys the project’s members may hold.
-	</p>
+	{#if orgMode}
+		<p class="lede">
+			Each secret is an environment variable every session started in any project of this organization receives, such as a
+			shared API key. A project’s own secret of the same name wins in that project. Values are write-only: once saved they
+			cannot be read back, only replaced or deleted. A running session keeps what it started with: restart it to pick up a change.
+		</p>
+		<p class="disclosure" role="note">
+			<strong>A secret given to the organization is disclosed to everyone in every project of it and to their model providers.</strong>
+			The agent can print it, write it to the project’s files or send it anywhere it can reach. Huddle hides the exact value
+			in transcripts and logs, but not an encoded copy. Only add keys every member of every project may hold.
+		</p>
+	{:else}
+		<p class="lede">
+			Each secret is an environment variable every session started in this project receives, such as a service’s
+			URL or API key. Values are write-only: once saved they cannot be read back, only replaced or deleted.
+		</p>
+		<p class="disclosure" role="note">
+			<strong>A secret given to this project’s agent is disclosed to everyone in the project and to its model provider.</strong>
+			The agent can print it, write it to the project’s files or send it anywhere it can reach. Huddle hides the exact value
+			in transcripts and logs, but not an encoded copy. Only add keys the project’s members may hold.
+		</p>
+	{/if}
 
 	{#if notice}
 		<p class="notice" role="status">{notice}</p>
@@ -220,6 +277,21 @@
 			{#snippet actions(s)}
 				<SettingsAction glyph="edit" label="Replace" onclick={() => startReplace(s)} disabled={busy} />
 				<SettingsAction glyph="remove" label="Delete" variant="danger" onclick={() => (toDelete = s)} disabled={busy} />
+			{/snippet}
+		</SettingsTable>
+	{/if}
+
+	{#if !orgMode && !loading && (inherited.length > 0 || inheritedError)}
+		<h3 class="audit-heading">From the organization</h3>
+		<p class="meta">
+			Every session in this project also gets these, set by the organization. A secret of the same name here replaces
+			them. A running session needs a restart to pick up a change.
+			{#if orgSecretsHref}<a href={orgSecretsHref}>Manage the organization’s secrets</a>{/if}
+		</p>
+		<SettingsTable label="From the organization" items={inherited} key={(s) => s.name} error={inheritedError} empty="">
+			{#snippet row(s)}
+				<code class="name">{s.name}</code>
+				{#if overridden(s.name)}<span class="meta">Overridden by this project</span>{/if}
 			{/snippet}
 		</SettingsTable>
 	{/if}

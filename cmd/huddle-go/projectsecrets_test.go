@@ -28,6 +28,7 @@ func TestProjectSecretRoutesPermissions(t *testing.T) {
 		perm             server.Permission
 	}{
 		{http.MethodGet, server.ProjectSecretsPath, "list-project-secrets", read},
+		{http.MethodGet, server.ProjectOrganizationSecretsPath, "list-project-organization-secrets", read},
 		{http.MethodPut, server.ProjectSecretPath, "set-project-secret", server.InProject(server.Permission{Resource: server.Secrets, Verb: server.Create})},
 		{http.MethodDelete, server.ProjectSecretPath, "delete-project-secret", server.InProject(server.Permission{Resource: server.Secrets, Verb: server.Delete})},
 		{http.MethodGet, server.ProjectAuditEventsPath, "list-project-audit-events", read},

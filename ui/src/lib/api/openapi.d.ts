@@ -4930,6 +4930,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{projectID}/organization-secrets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the organization secrets a project inherits, by name
+         * @description The names of the organization's secrets (IMM-3571), which every session launched in the project receives unless the project has a secret of the same name. Names only: no value, time or author, and no route returns a value. Needs Projects: Read in the project, so any member can see what the project inherits without OrganizationSecrets: Read; any token is refused.
+         */
+        get: operations["list-project-organization-secrets"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{projectID}/permission-mode": {
         parameters: {
             query?: never;
@@ -8234,6 +8254,10 @@ export interface components {
              */
             run_cap_seconds: number | null;
         };
+        InheritedSecret: {
+            /** @description The environment variable a session of the project receives, unless the project has a secret of the same name, which wins. */
+            name: string;
+        };
         InstallDefault: {
             /** @description The default model; null when there is no default. */
             model: string | null;
@@ -8774,6 +8798,10 @@ export interface components {
         ListInheritedProvidersOutputBody: {
             /** @description The install's providers, sorted by name. Empty when the Admin has registered none. */
             providers: components["schemas"]["InheritedProvider"][];
+        };
+        ListInheritedSecretsOutputBody: {
+            /** @description The organization's secret names, by name. Never a value, and no more than the name. */
+            secrets: components["schemas"]["InheritedSecret"][];
         };
         ListInstallTokensOutputBody: {
             /** @description Newest first, revoked and expired ones included. Never a secret. */
@@ -23836,6 +23864,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProjectMembersOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-project-organization-secrets": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The organization a project slug in the path is resolved in, by id or slug. Without it, a project token's own organization, else the signed-in caller's only one (400 when there is more than one). A project id works without it; an id outside the named organization is not found. A project token should not send it. */
+                "Huddle-Organization"?: string;
+            };
+            path: {
+                /** @description The project's id or its slug. */
+                projectID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListInheritedSecretsOutputBody"];
                 };
             };
             /** @description Error */

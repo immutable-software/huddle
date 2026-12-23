@@ -57,7 +57,9 @@ type memSecretStore struct {
 	mu       sync.Mutex
 	projects map[pgtype.UUID]sqlc.Project
 	rows     []memSecretRow
-	audit    []sqlc.ProjectAuditEvent
+	// orgRows are organization secret names by organization (IMM-3574).
+	orgRows map[pgtype.UUID][]string
+	audit   []sqlc.ProjectAuditEvent
 	// failAudit makes InsertProjectAuditEvent fail.
 	failAudit bool
 	// failValues makes ListProjectSecretValues fail.
@@ -83,6 +85,17 @@ func (m *memSecretStore) ListProjectSecretNames(_ context.Context, project pgtyp
 			out = append(out, sqlc.ListProjectSecretNamesRow{ID: r.id, Name: r.name, CreatedBy: r.createdBy, UpdatedBy: r.updatedBy,
 				CreatedAt: pgtype.Timestamptz{Time: r.createdAt, Valid: true}, UpdatedAt: pgtype.Timestamptz{Time: r.updatedAt, Valid: true}})
 		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out, nil
+}
+
+func (m *memSecretStore) ListOrganizationSecretNames(_ context.Context, org pgtype.UUID) ([]sqlc.ListOrganizationSecretNamesRow, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []sqlc.ListOrganizationSecretNamesRow
+	for _, r := range m.orgRows[org] {
+		out = append(out, sqlc.ListOrganizationSecretNamesRow{Name: r, CreatedBy: "admin", UpdatedBy: "admin"})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out, nil
@@ -254,6 +267,7 @@ func newSecretRig(t *testing.T) *secretRig {
 	r := NewRouter("t", "0").WithAuth(newMemStore(), rig.authz).WithLog(log)
 	for _, err := range []error{
 		Register(r, op(http.MethodGet, ProjectSecretsPath, InProject(projectsRead)), rig.api.List),
+		Register(r, op(http.MethodGet, ProjectOrganizationSecretsPath, InProject(projectsRead)), rig.api.ListInherited),
 		Register(r, op(http.MethodPut, ProjectSecretPath, InProject(secretsCreate)), rig.api.Set),
 		Register(r, op(http.MethodDelete, ProjectSecretPath, InProject(secretsDelete)), rig.api.Delete),
 		Register(r, op(http.MethodGet, ProjectAuditEventsPath, InProject(projectsRead)), rig.api.AuditEvents),
@@ -756,5 +770,48 @@ func TestProjectSecretBoundToItsProjectAndName(t *testing.T) {
 	aad := secretAAD(a, b, "N")
 	if !bytes.HasPrefix(aad, []byte(secretAADVersion)) || len(aad) != len(secretAADVersion)+33 {
 		t.Errorf("aad = %q", aad)
+	}
+}
+
+// TestListInheritedSecrets (IMM-3574): a project reader sees the names of
+// its own organization's secrets and nothing more, with no organization
+// permission; another organization's names, a token and an unknown project
+// get nothing.
+func TestListInheritedSecrets(t *testing.T) {
+	rig := newSecretRig(t)
+	pid, _ := parseUUID(rig.project)
+	org := rig.store.projects[pid].OrganizationID
+	otherOrg, _ := newUUID()
+	rig.store.orgRows = map[pgtype.UUID][]string{org: {"ZED", "ALPHA"}, otherOrg: {"THEIRS"}}
+	// Only Projects: Read, no OrganizationSecrets: Read and no Secrets grant.
+	rig.grant(projectsRead)
+	rec := rig.do(t, http.MethodGet, secretsPath(ProjectOrganizationSecretsPath, rig.project), "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("inherited = %d: %s", rec.Code, rec.Body)
+	}
+	if got, want := strings.TrimSpace(rec.Body.String()), `{"secrets":[{"name":"ALPHA"},{"name":"ZED"}]}`; !strings.Contains(got, `"secrets":[{"name":"ALPHA"},{"name":"ZED"}]`) {
+		t.Errorf("body = %s, want %s", got, want)
+	}
+	for _, leak := range []string{"THEIRS", "admin", "created", "updated", "value"} {
+		if strings.Contains(rec.Body.String(), leak) {
+			t.Errorf("body carries %q: %s", leak, rec.Body)
+		}
+	}
+	// No organization secrets: an empty list, not null.
+	rig.store.orgRows = nil
+	rec = rig.do(t, http.MethodGet, secretsPath(ProjectOrganizationSecretsPath, rig.project), "")
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"secrets":[]`) {
+		t.Errorf("empty = %d %s", rec.Code, rec.Body)
+	}
+	// A caller without Projects: Read is refused.
+	rig.grant()
+	if rec := rig.do(t, http.MethodGet, secretsPath(ProjectOrganizationSecretsPath, rig.project), ""); rec.Code != http.StatusForbidden {
+		t.Errorf("no grant = %d, want 403", rec.Code)
+	}
+	// An unknown project is a 404 once the caller may read it.
+	missing, _ := newUUID()
+	rig.authz.set(grantsIn(uuidString(missing), projectsRead))
+	if rec := rig.do(t, http.MethodGet, secretsPath(ProjectOrganizationSecretsPath, uuidString(missing)), ""); rec.Code != http.StatusNotFound {
+		t.Errorf("unknown project = %d, want 404", rec.Code)
 	}
 }

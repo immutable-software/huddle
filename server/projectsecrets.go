@@ -129,6 +129,7 @@ func validateSecretValue(value string) error {
 type projectSecretStore interface {
 	GetProject(ctx context.Context, id pgtype.UUID) (sqlc.Project, error)
 	ListProjectSecretNames(ctx context.Context, projectID pgtype.UUID) ([]sqlc.ListProjectSecretNamesRow, error)
+	ListOrganizationSecretNames(ctx context.Context, organizationID pgtype.UUID) ([]sqlc.ListOrganizationSecretNamesRow, error)
 	ListProjectSecretValues(ctx context.Context, projectID pgtype.UUID) ([]sqlc.ListProjectSecretValuesRow, error)
 	ListProjectAuditEvents(ctx context.Context, arg sqlc.ListProjectAuditEventsParams) ([]sqlc.ProjectAuditEvent, error)
 	// inTx runs fn in one transaction, committed only when fn returns nil.
@@ -186,6 +187,19 @@ type ProjectSecretsInput struct {
 type ListProjectSecretsOutput struct {
 	Body struct {
 		Secrets []ProjectSecret `json:"secrets" nullable:"false" doc:"By name. Never a value."`
+	}
+}
+
+// InheritedSecret is an organization secret as a project sees it (IMM-3574):
+// its name and nothing else.
+type InheritedSecret struct {
+	Name string `json:"name" doc:"The environment variable a session of the project receives, unless the project has a secret of the same name, which wins."`
+}
+
+// ListInheritedSecretsOutput is the response of GET .../organization-secrets.
+type ListInheritedSecretsOutput struct {
+	Body struct {
+		Secrets []InheritedSecret `json:"secrets" nullable:"false" doc:"The organization's secret names, by name. Never a value, and no more than the name."`
 	}
 }
 
@@ -294,6 +308,39 @@ func (a *ProjectSecretAPI) List(ctx context.Context, in *ProjectSecretsInput) (*
 	for _, r := range rows {
 		out.Body.Secrets = append(out.Body.Secrets, ProjectSecret{Name: r.Name, ValueSet: true,
 			CreatedBy: r.CreatedBy, UpdatedBy: r.UpdatedBy, CreatedAt: r.CreatedAt.Time, UpdatedAt: r.UpdatedAt.Time})
+	}
+	return out, nil
+}
+
+// ListInherited is GET /api/v1/projects/{projectID}/organization-secrets:
+// the names of the organization secrets every session of the project
+// receives (IMM-3574), for anyone who can read the project's own secret
+// names. A project member does not hold OrganizationSecrets: Read, so the
+// organization's own route is not theirs; this one is scoped to the
+// project's organization, takes no organization from the caller, and shows
+// the name only (no time, no author, never a value).
+func (a *ProjectSecretAPI) ListInherited(ctx context.Context, in *ProjectSecretsInput) (*ListInheritedSecretsOutput, error) {
+	if err := refuseToken(ctx, "list the organization secrets a project inherits"); err != nil {
+		return nil, err
+	}
+	id, err := parseProjectID(in.ProjectID)
+	if err != nil {
+		return nil, err
+	}
+	p, err := a.store.GetProject(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, errNoSuchProject()
+	} else if err != nil {
+		return nil, a.internal(ctx, "read project", err)
+	}
+	rows, err := a.store.ListOrganizationSecretNames(ctx, p.OrganizationID)
+	if err != nil {
+		return nil, a.internal(ctx, "list organization secrets", err)
+	}
+	out := &ListInheritedSecretsOutput{}
+	out.Body.Secrets = make([]InheritedSecret, 0, len(rows))
+	for _, r := range rows {
+		out.Body.Secrets = append(out.Body.Secrets, InheritedSecret{Name: r.Name})
 	}
 	return out, nil
 }

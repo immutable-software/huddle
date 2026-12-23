@@ -4407,6 +4407,19 @@
         ],
         "type": "object"
       },
+      "InheritedSecret": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "The environment variable a session of the project receives, unless the project has a secret of the same name, which wins.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
       "InstallDefault": {
         "additionalProperties": false,
         "properties": {
@@ -6020,6 +6033,22 @@
         },
         "required": [
           "providers"
+        ],
+        "type": "object"
+      },
+      "ListInheritedSecretsOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "secrets": {
+            "description": "The organization's secret names, by name. Never a value, and no more than the name.",
+            "items": {
+              "$ref": "#/components/schemas/InheritedSecret"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "secrets"
         ],
         "type": "object"
       },
@@ -33503,6 +33532,58 @@
         "tags": [
           "conversations",
           "participants"
+        ]
+      }
+    },
+    "/api/v1/projects/{projectID}/organization-secrets": {
+      "get": {
+        "description": "The names of the organization's secrets (IMM-3571), which every session launched in the project receives unless the project has a secret of the same name. Names only: no value, time or author, and no route returns a value. Needs Projects: Read in the project, so any member can see what the project inherits without OrganizationSecrets: Read; any token is refused.",
+        "operationId": "list-project-organization-secrets",
+        "parameters": [
+          {
+            "description": "The organization a project slug in the path is resolved in, by id or slug. Without it, a project token's own organization, else the signed-in caller's only one (400 when there is more than one). A project id works without it; an id outside the named organization is not found. A project token should not send it.",
+            "in": "header",
+            "name": "Huddle-Organization",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The project's id or its slug.",
+            "in": "path",
+            "name": "projectID",
+            "required": true,
+            "schema": {
+              "description": "The project's id or its slug.",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListInheritedSecretsOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List the organization secrets a project inherits, by name",
+        "tags": [
+          "project-secrets"
         ]
       }
     },

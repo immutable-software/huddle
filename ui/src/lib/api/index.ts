@@ -2310,6 +2310,56 @@ export async function listProjectSecretAudit(
 	return data.events;
 }
 
+// ---- Organization secrets (IMM-3574, epic IMM-3571) ----
+//
+// The organization's own: write-only like a project's. A project reads only
+// the names it inherits, from a route of its own (project members do not
+// hold OrganizationSecrets: Read).
+
+export type OrganizationSecret = components['schemas']['OrganizationSecret'];
+export type InheritedSecret = components['schemas']['InheritedSecret'];
+
+export const ORGANIZATION_SECRETS_PATH = '/api/v1/orgs/{orgID}/secrets' satisfies keyof paths;
+export const ORGANIZATION_SECRET_PATH = '/api/v1/orgs/{orgID}/secrets/{name}' satisfies keyof paths;
+export const PROJECT_ORGANIZATION_SECRETS_PATH = '/api/v1/projects/{projectID}/organization-secrets' satisfies keyof paths;
+
+/** An organization's secrets by name, never a value. GET /orgs/{orgID}/secrets (OrganizationSecrets: Read). */
+export async function listOrganizationSecrets(client: ApiClient = createApiClient(), orgID: string): Promise<OrganizationSecret[]> {
+	const { data, error, response } = await client.GET(ORGANIZATION_SECRETS_PATH, { params: { path: { orgID } } });
+	if (!response.ok || !data) throw new ApiError(response.status, `GET /api/v1/orgs/${orgID}/secrets`, asProblem(error));
+	return data.secrets;
+}
+
+/** Set or replace an organization secret: PUT /orgs/{orgID}/secrets/{name} (OrganizationSecrets: Create, and Patch to replace). The answer carries the name only. */
+export async function setOrganizationSecret(
+	client: ApiClient = createApiClient(),
+	orgID: string,
+	name: string,
+	value: string
+): Promise<{ secret: OrganizationSecret; created: boolean }> {
+	const { data, error, response } = await client.PUT(ORGANIZATION_SECRET_PATH, {
+		params: { path: { orgID, name } },
+		body: { value }
+	});
+	if (!response.ok || !data)
+		throw new ApiError(response.status, `PUT /api/v1/orgs/${orgID}/secrets/${encodeURIComponent(name)}`, asProblem(error));
+	return { secret: data.secret, created: data.created };
+}
+
+/** Delete an organization secret: DELETE /orgs/{orgID}/secrets/{name} (OrganizationSecrets: Delete). 404 when it is already gone. */
+export async function deleteOrganizationSecret(client: ApiClient = createApiClient(), orgID: string, name: string): Promise<void> {
+	const { error, response } = await client.DELETE(ORGANIZATION_SECRET_PATH, { params: { path: { orgID, name } } });
+	if (!response.ok)
+		throw new ApiError(response.status, `DELETE /api/v1/orgs/${orgID}/secrets/${encodeURIComponent(name)}`, asProblem(error));
+}
+
+/** The names of the organization secrets a project inherits. GET .../organization-secrets (Projects: Read). */
+export async function listInheritedSecrets(client: ApiClient = createApiClient(), projectID: string): Promise<InheritedSecret[]> {
+	const { data, error, response } = await client.GET(PROJECT_ORGANIZATION_SECRETS_PATH, { params: { path: { projectID } } });
+	if (!response.ok || !data) throw new ApiError(response.status, `GET ${projectPath(projectID)}/organization-secrets`, asProblem(error));
+	return data.secrets;
+}
+
 // ---- Project egress allow-list (IMM-2465, ADR 0002) ----
 
 export type ProjectEgressEntry = components['schemas']['ProjectEgressEntry'];
