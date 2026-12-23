@@ -386,7 +386,7 @@ describe('WorkflowRunGraph Repeat rounds and call-form for-each (IMM-3600)', () 
 
 	it('labels the loop line of a Repeat with its round and the most it may go', async () => {
 		show('running', [ex('a', 'finished', { seq: 0 }), ex('b', 'finished', { seq: 1 }), ex('a', 'finished', { id: 'a2', seq: 2 }), ex('b', 'running', { id: 'b2', seq: 3 })], repeatSnap);
-		await screen.findByText('Draft');
+		await screen.findAllByText('Draft');
 		const note = await screen.findByTestId('line-note');
 		expect(note.textContent).toBe('round 2 of 3');
 		expect(document.querySelectorAll('[data-testid="line-note"]').length).toBe(1);
