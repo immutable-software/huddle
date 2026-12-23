@@ -30,6 +30,7 @@
 		confirmDisabled = false,
 		hideConfirm = false,
 		restoreFocus,
+		width = '26rem',
 		oncancel,
 		onconfirm,
 		children
@@ -51,6 +52,8 @@
 		hideConfirm?: boolean;
 		/** Where focus goes on close when the opener no longer exists. */
 		restoreFocus?: FocusTarget | (() => FocusTarget);
+		/** The dialog's widest size (IMM-3576: the run form asks for 32rem). */
+		width?: string;
 		oncancel: () => void;
 		onconfirm: () => void;
 		children: Snippet;
@@ -117,7 +120,7 @@
 	<!-- A tap on the scrim cancels, as Escape does; the keyboard has Escape and Cancel. -->
 	<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 	<div class="scrim" onclick={() => !busy && oncancel()}></div>
-	<div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby={titleID} aria-describedby={bodyID} tabindex="-1" bind:this={box} onkeydown={keys}>
+	<div class="dialog" style:width="min({width}, 100%)" role="alertdialog" aria-modal="true" aria-labelledby={titleID} aria-describedby={bodyID} tabindex="-1" bind:this={box} onkeydown={keys}>
 		<h2 id={titleID}>{title}</h2>
 		<div id={bodyID} class="body">{@render children()}</div>
 		<div class="actions">
@@ -149,11 +152,13 @@
 	.dialog {
 		position: relative;
 		display: grid;
+		/* IMM-3576: the title and the buttons stay put; a long body scrolls between them. */
+		grid-template-rows: auto minmax(0, 1fr) auto;
 		gap: var(--space-s);
 		width: min(26rem, 100%);
 		min-width: 0;
 		max-height: calc(100dvh - 2 * var(--space-m, 1rem));
-		overflow-y: auto;
+		overflow: hidden;
 		padding: var(--space-l);
 		border: var(--edge-width) solid var(--border);
 		box-shadow: var(--shadow-card);
@@ -172,8 +177,11 @@
 
 	.body {
 		display: grid;
+		align-content: start;
 		gap: var(--space-s);
 		min-width: 0;
+		min-height: 0;
+		overflow-y: auto;
 	}
 
 	.body :global(p) {

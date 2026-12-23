@@ -55,3 +55,53 @@ export function serverInputProblems(text: string): Record<string, string> {
 	for (const m of text.matchAll(/input "([a-z][a-z0-9_]*)": ([^;]+)/g)) out[m[1]] = m[2].trim();
 	return out;
 }
+
+/**
+ * IMM-3576: the run form's settings-rows layout. A required input without a default is a full field at the top;
+ * every other input (a required one with a default included: nothing to type) is a row in the Options list.
+ */
+export function splitInputs<T extends InputLike>(inputs: T[]): { fields: T[]; rows: T[] } {
+	const fields: T[] = [];
+	const rows: T[] = [];
+	for (const i of inputs) (i.required && (i.default ?? '') === '' ? fields : rows).push(i);
+	return { fields, rows };
+}
+
+/** The most options a choice shows as segments; more is a select. */
+export const MAX_SEGMENTS = 4;
+
+/** The control a row opens: segments, a select, a stepper, a switch or a text field. */
+export function rowControl(i: InputLike): 'segments' | 'select' | 'stepper' | 'switch' | 'text' {
+	switch (inputType(i)) {
+		case 'choice':
+			return (i.options ?? []).length <= MAX_SEGMENTS ? 'segments' : 'select';
+		case 'number':
+			return 'stepper';
+		case 'yes_no':
+			return 'switch';
+		default:
+			return 'text';
+	}
+}
+
+/** Whether the value differs from what the form started with (the default, or `false` for a yes/no). */
+export function isChanged(i: InputLike, value: string | undefined): boolean {
+	return (value ?? '') !== (initialValues([i])[i.name] ?? '');
+}
+
+/** What a row shows on its right: the value, `yes`/`no` for a yes/no, `none` when blank. */
+export function rowValueText(i: InputLike, value: string | undefined): string {
+	const v = (value ?? '').trim();
+	if (inputType(i) === 'yes_no') return v === 'true' ? 'yes' : 'no';
+	return v === '' ? 'none' : v;
+}
+
+/** The value one stepper press gives: a step from the value (a blank one starts at the minimum, else 0), kept in range. */
+export function stepValue(i: InputLike, value: string | undefined, dir: 1 | -1): string {
+	const v = (value ?? '').trim();
+	const n = Number(v);
+	let next = v === '' || !Number.isFinite(n) ? (i.min ?? 0) : n + dir;
+	if (i.min != null && next < i.min) next = i.min;
+	if (i.max != null && next > i.max) next = i.max;
+	return String(Math.round(next * 1e9) / 1e9);
+}
