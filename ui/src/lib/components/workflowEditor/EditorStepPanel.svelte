@@ -1,0 +1,360 @@
+<script lang="ts">
+	import { getContext, tick } from 'svelte';
+	import { inertOutside } from '$lib/inertOutside';
+	import { autosize } from './autosize';
+	import Outcomes from './Outcomes.svelte';
+	import StepSettingsPanel from './StepSettings.svelte';
+	import TimeLimitField from './TimeLimitField.svelte';
+	import CallPanel from './CallPanel.svelte';
+	import StepKindMenu from './StepKindMenu.svelte';
+	import YieldToggle from './YieldToggle.svelte';
+	import KindLabel from './KindLabel.svelte';
+	import type { ForEachCalls } from './calls';
+	import type { Unnamed } from './history';
+	import { PROMPT_HELP, type PromptHelp } from './prompts';
+	import { YIELD_PROMOTE_HINT } from './variables';
+	import { addField, addOutcome, canRouteAny, GATE_COMMENT, isGate, isWorkflowStep, maxRunsOf, MAX_SHOW_OUTPUTS, promotes, showOutputProblem, thenChoices, UNTITLED, type CardKind, type Flow, type Outcome, type RepeatRoute, type StepChange, type StepNode, type Then } from './flow';
+
+	/**
+	 * IMM-3586: a step's prompt, answers and routing, gate fields and settings, edited in a panel that opens when the step is
+	 * selected (the minimal card, IMM-3552, keeps only its title and answer ports). The shell follows RunStepPanel: a floating
+	 * panel at the right, a bottom sheet on a phone (modal there); Escape or Close closes it and focus goes back to the card
+	 * (the element marked `data-step`). The title is edited at the top and announced as the panel's name. The step's values
+	 * list stays on the card. Changes are the same `StepChange`s StepCard makes, so the page's handlers take them unchanged.
+	 */
+	let {
+		step,
+		flow,
+		readonly = false,
+		phone = false,
+		calls,
+		inBody = false,
+		callForm = false,
+		runsSetting = false,
+		repeatRoute,
+		onchange,
+		ondelete,
+		onthen,
+		onkind,
+		onyield,
+		onclose
+	}: {
+		step: StepNode;
+		/** Where an answer may lead (thenChoices) and whether the step may route Any (canRouteAny). */
+		flow: Flow;
+		readonly?: boolean;
+		phone?: boolean;
+		/** A Workflow step's call form, as WorkflowStepCard's. */
+		calls?: ForEachCalls;
+		inBody?: boolean;
+		callForm?: boolean;
+		/** The Settings show how many times the step may run (as StepCard's). */
+		runsSetting?: boolean;
+		repeatRoute?: RepeatRoute;
+		/** IMM-3201: `unnamed` as StepCard's. */
+		onchange: (change: StepChange, unnamed?: Unnamed) => void;
+		ondelete: () => void;
+		onthen?: (outcomeId: string | null, then: Then) => void;
+		onkind?: (kind: CardKind) => void;
+		/** In a for-each body: mark the step yield or not. */
+		onyield?: (on: boolean) => void;
+		onclose: () => void;
+	} = $props();
+
+	const gate = $derived(isGate(step));
+	const workflow = $derived(isWorkflowStep(step));
+	const kind = $derived<CardKind>(gate ? 'approval' : workflow ? 'workflow' : 'prompt');
+	const name = $derived(step.title || UNTITLED);
+	const promptWord = $derived(gate ? 'message' : 'prompt');
+	const thens = $derived(onthen ? thenChoices(flow, step.id) : undefined);
+	const ownThens = $derived(onthen ? (canRouteAny(flow, step.id) ? thenChoices(flow, step.id) : []) : undefined);
+	const help = getContext<PromptHelp | undefined>(PROMPT_HELP);
+	const values = $derived(help ? help.values(step.id) : []);
+
+	let panel: HTMLElement | undefined = $state();
+	let heading: HTMLInputElement | undefined = $state();
+	let announce = $state('');
+
+	// The title takes focus when the panel opens or another step is selected.
+	$effect(() => {
+		void step.id;
+		void tick().then(() => heading?.focus({ preventScroll: true }));
+	});
+	// IMM-3556's seam: the title is the panel's name, said again when it changes.
+	$effect(() => {
+		announce = name;
+	});
+	$effect(() => {
+		if (!phone || !panel) return;
+		return inertOutside(panel);
+	});
+	// Closing hands focus back to the step's card.
+	function close() {
+		const id = step.id;
+		onclose();
+		void tick().then(() => document.querySelector<HTMLElement>(`[data-step="${CSS.escape(id)}"]`)?.focus({ preventScroll: true }));
+	}
+	function keydown(e: KeyboardEvent) {
+		if (e.key === 'Escape' && !e.defaultPrevented) {
+			e.preventDefault();
+			e.stopPropagation();
+			close();
+		}
+	}
+
+	let titleDraft = $state('');
+	$effect(() => {
+		titleDraft = step.title;
+	});
+	function commitTitle() {
+		const next = titleDraft.trim() || step.title;
+		titleDraft = next;
+		if (next !== step.title) onchange({ title: next });
+	}
+	let promptDraft = $state('');
+	$effect(() => {
+		promptDraft = step.prompt;
+	});
+	function commitPrompt() {
+		const next = promptDraft.replace(/\s+$/, '');
+		if (next !== step.prompt) onchange({ prompt: next });
+	}
+
+	const summaryOn = $derived(!gate && !workflow);
+	const gateFieldOutcomes = $derived<Outcome[]>((step.gateFields ?? []).length > 0 ? [{ id: `gate-fields-${step.id}`, label: null, fields: step.gateFields ?? [] }] : []);
+	const gateFieldsChange = (outcomes: Outcome[], unnamed?: Unnamed) => onchange({ gateFields: outcomes.flatMap((o) => o.fields) }, unnamed);
+	const reserved = (label: string) => (gate && label.trim().toLowerCase() === GATE_COMMENT ? 'An approval already keeps the person’s comment: name this field something else.' : '');
+	let gateFields: Outcomes | undefined = $state();
+
+	// A gate's shown outputs: picked from the values the step can see or typed, checked as the server would.
+	const shown = $derived(step.showOutputs ?? []);
+	const shownChoices = $derived(values.filter((v) => ((v.source === 'step' && /^steps\.[^.]+\.output(\.|$)/.test(v.path)) || v.source === 'variable') && !shown.includes(v.path)));
+	let shownDraft = $state('');
+	let shownError = $state('');
+	function addShown(path: string) {
+		const why = showOutputProblem(shown, path);
+		if (why) {
+			shownError = why;
+			return;
+		}
+		shownError = '';
+		shownDraft = '';
+		onchange({ showOutputs: [...shown, path.trim()] });
+	}
+	const yieldBlocked = $derived(!step.yield && promotes(step) ? YIELD_PROMOTE_HINT : '');
+</script>
+
+{#if phone}<button type="button" class="scrim" aria-label="Close the panel of {name}" tabindex="-1" onclick={close}></button>{/if}
+<div bind:this={panel} class="step-panel" class:sheet={phone} role="dialog" aria-modal={phone ? 'true' : undefined} aria-label={name} data-testid="editor-step-panel" tabindex="-1" onkeydown={keydown}>
+	<header class="head">
+		<div class="line">
+			{#if onkind && !readonly}<StepKindMenu {kind} {name} stepId={step.id} onpick={onkind} />{:else}<KindLabel {kind} />{/if}
+			{#if onyield}<YieldToggle on={step.yield === true} {name} ontoggle={onyield} blocked={yieldBlocked} />{/if}
+			<span class="spacer"></span>
+			{#if !readonly}
+				<button type="button" class="btn danger" aria-label="Delete {name}" onclick={ondelete}>
+					<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8h5.8l.6-8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" /></svg>
+					Delete
+				</button>
+			{/if}
+			<button type="button" class="btn" onclick={close}>
+				<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" fill="none" /></svg>
+				Close
+			</button>
+		</div>
+		<input id="editor-step-title" bind:this={heading} class="title" bind:value={titleDraft} {readonly} aria-label="Step title" placeholder={UNTITLED} onblur={commitTitle} onkeydown={(e) => e.key === 'Enter' && (e.preventDefault(), commitTitle())} />
+		<p class="sr-only" role="status" data-testid="editor-step-announce">{announce}</p>
+	</header>
+	<div class="body">
+		{#if workflow}
+			{#if callForm && !step.yield}
+				<p class="note" data-testid="call-form-note">Not yielding, so this saves as a body step, not the for-each's call. Undo or turn Yield back on to keep the call.</p>
+			{/if}
+			<CallPanel idPrefix="wfp-{step.id}" {calls} workflowId={step.callWorkflowId ?? null} inputMap={step.inputMap ?? {}} {inBody} {values} stepName={step.title.trim()} pickLabel="Pick a workflow to run" listLabel="Workflows to run" {readonly} onchange={(c) => onchange({ callWorkflowId: c.workflowId, inputMap: c.inputMap })} oncreate={() => calls?.create(step.id) ?? Promise.resolve(null)} />
+			{#if !readonly || step.timeLimit !== undefined}
+				<TimeLimitField id="wfp-{step.id}-time-limit" value={step.timeLimit} {name} {readonly} onchange={(timeLimit) => onchange({ timeLimit })} />
+			{/if}
+		{:else}
+			<section aria-label={gate ? 'Message' : 'Prompt'}>
+				<label class="cap" for="editor-step-prompt">{gate ? 'Message' : 'Prompt'}</label>
+				<textarea id="editor-step-prompt" class="field" rows="3" bind:value={promptDraft} {readonly} use:autosize placeholder={gate ? 'What should the person check before answering?' : 'What should this step do?'} onblur={commitPrompt}></textarea>
+			</section>
+			{#if gate}
+				{#if gateFieldOutcomes.length > 0}
+					<Outcomes bind:this={gateFields} {readonly} mode="fields" {reserved} stepTitle={step.title} outcomes={gateFieldOutcomes} onchange={gateFieldsChange} />
+				{:else if !readonly}
+					<button type="button" class="btn add" onclick={() => onchange({ gateFields: addField([], null).flatMap((o) => o.fields) }, 'add')}>+ Field</button>
+				{/if}
+				<section class="shown" aria-label="Outputs to show" data-testid="gate-shown">
+					<p class="cap">Shows</p>
+					{#each shown as path (path)}
+						<p class="row"><code title={path}>{path}</code>{#if !readonly}<button type="button" class="btn" aria-label="Stop showing {path}" onclick={() => onchange({ showOutputs: shown.filter((p) => p !== path) })}>Remove</button>{/if}</p>
+					{/each}
+					{#if !readonly && shown.length < MAX_SHOW_OUTPUTS}
+						{#if shownChoices.length > 0}
+							<select aria-label="Pick an output to show" onchange={(e) => e.currentTarget.value && addShown(e.currentTarget.value)}>
+								<option value="">Pick an earlier output…</option>
+								{#each shownChoices as v (v.path)}<option value={v.path}>{v.group}: {v.label}</option>{/each}
+							</select>
+						{/if}
+						<span class="row">
+							<input class="field" bind:value={shownDraft} aria-label="Output path to show" aria-invalid={shownError !== ''} placeholder="steps.build.output.url" oninput={() => (shownError = '')} onkeydown={(e) => e.key === 'Enter' && (e.preventDefault(), addShown(shownDraft))} />
+							<button type="button" class="btn" onclick={() => addShown(shownDraft)}>Add</button>
+						</span>
+						{#if shownError}<p class="err" role="alert">{shownError}</p>{/if}
+					{/if}
+				</section>
+			{/if}
+		{/if}
+		<section aria-label="Answers">
+			<p class="cap">Answers</p>
+			{#if step.outcomes.length === 0 && !readonly}
+				<button type="button" class="btn add" aria-label="Add an answer to {name}" onclick={() => onchange({ outcomes: addOutcome(step.outcomes) }, 'add')}>+ Answer</button>
+			{/if}
+			{#if step.outcomes.length > 0}
+				<Outcomes {readonly} mode="answers" keepOne={gate} stepTitle={step.title} outcomes={step.outcomes} onchange={(outcomes, unnamed) => onchange({ outcomes }, unnamed)} {thens} stepId={step.id} {onthen} own={!gate} ownThen={step.then} {ownThens} {repeatRoute} />
+			{/if}
+		</section>
+		{#if summaryOn}
+			<StepSettingsPanel id={step.id} settings={step.settings} stepTitle={name} maxRuns={runsSetting ? maxRunsOf(step) : undefined} onmaxruns={(maxRuns) => onchange({ maxRuns })} timeLimit={step.timeLimit} ontimelimit={(timeLimit) => onchange({ timeLimit })} onchange={(settings) => onchange({ settings })} onclose={() => {}} />
+		{/if}
+	</div>
+</div>
+
+<style>
+	.step-panel {
+		position: fixed;
+		top: 6rem;
+		right: 1rem;
+		bottom: 1rem;
+		z-index: 40;
+		display: flex;
+		flex-direction: column;
+		width: min(27rem, calc(100vw - 2rem));
+		border: 1px solid var(--divider);
+		border-radius: var(--radius-s, var(--radius-xs));
+		background: var(--surface-raised);
+		color: var(--ink);
+		box-shadow: 0 2px 12px var(--shadow);
+		overflow: hidden;
+		font-size: var(--text-s, 0.8125rem);
+	}
+	.step-panel.sheet {
+		top: auto;
+		left: 0;
+		right: 0;
+		bottom: 0;
+		width: auto;
+		height: 72vh;
+		border-radius: var(--radius-s, var(--radius-xs)) var(--radius-s, var(--radius-xs)) 0 0;
+	}
+	.scrim {
+		position: fixed;
+		inset: 0;
+		z-index: 39;
+		border: 0;
+		padding: 0;
+		background: color-mix(in srgb, var(--ink) 35%, transparent);
+	}
+	.head {
+		display: grid;
+		gap: 0.25rem;
+		padding: 0.5rem 0.75rem;
+		border-bottom: 1px solid var(--divider);
+	}
+	.line {
+		display: flex;
+		align-items: center;
+		gap: 0.375rem;
+	}
+	.spacer {
+		flex: 1;
+	}
+	.title {
+		width: 100%;
+		box-sizing: border-box;
+		padding: 0.125rem 0.25rem;
+		border: 1px solid transparent;
+		border-radius: var(--radius-xs);
+		background: transparent;
+		color: inherit;
+		font: inherit;
+		font-weight: var(--font-semibold, 600);
+	}
+	.title:hover,
+	.title:focus-visible {
+		border-color: var(--divider);
+	}
+	.body {
+		display: grid;
+		align-content: start;
+		gap: 0.625rem;
+		padding: 0.625rem 0.75rem;
+		overflow-y: auto;
+	}
+	.cap {
+		margin: 0 0 0.125rem;
+		color: var(--ink-dim);
+		font-size: var(--text-s, 0.75rem);
+	}
+	.field {
+		box-sizing: border-box;
+		width: 100%;
+		padding: 0.25rem 0.375rem;
+		border: 1px solid var(--divider);
+		border-radius: var(--radius-xs);
+		background: var(--surface);
+		color: inherit;
+		font: inherit;
+		resize: vertical;
+	}
+	.row {
+		display: flex;
+		align-items: center;
+		gap: 0.375rem;
+		margin: 0;
+	}
+	.btn {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.25rem;
+		padding: 0.125rem 0.375rem;
+		border: 1px solid var(--divider);
+		border-radius: var(--radius-xs);
+		background: transparent;
+		color: inherit;
+		font: inherit;
+		cursor: pointer;
+	}
+	.btn:hover,
+	.btn:focus-visible {
+		background: var(--hover);
+	}
+	.btn.danger {
+		color: var(--tone-red, var(--ink));
+	}
+	.btn.add {
+		justify-self: start;
+	}
+	.note,
+	.err {
+		margin: 0;
+		color: var(--ink-dim);
+	}
+	.err {
+		color: var(--tone-red, var(--ink));
+	}
+	.sr-only {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+		clip-path: inset(50%);
+		white-space: nowrap;
+	}
+	@media (pointer: coarse) {
+		.btn {
+			min-height: var(--touch, 44px);
+		}
+	}
+</style>
