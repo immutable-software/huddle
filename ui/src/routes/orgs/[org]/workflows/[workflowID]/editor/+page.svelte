@@ -240,6 +240,27 @@
 			// Blocked storage: it is closed again next time.
 		}
 	}
+	/**
+	 * IMM-3587: where a step's (or a for-each's) panel starts on a desktop: below the floating toolbar, so its controls stay
+	 * in reach; null (the panel's own default) when the floating panel is open long enough that there is no room under it.
+	 */
+	let stepPanelTop = $state<number | null>(null);
+	$effect(() => {
+		const el = floatEl;
+		if (!el) return;
+		const place = () => {
+			const bottom = el.getBoundingClientRect().bottom;
+			stepPanelTop = bottom > 0 && bottom < window.innerHeight * 0.45 ? Math.round(bottom + 8) : null;
+		};
+		place();
+		const ro = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(place);
+		ro?.observe(el);
+		window.addEventListener('resize', place);
+		return () => {
+			ro?.disconnect();
+			window.removeEventListener('resize', place);
+		};
+	});
 	/** IMM-3257: the graph's scrolling box, which the navigator follows and scrolls. */
 	let graphAreaEl = $state<HTMLElement>();
 	/**
@@ -1339,7 +1360,7 @@
 			: undefined} />
 {/snippet}
 
-<div class="editor" data-testid="workflow-editor-page" bind:this={editorEl}>
+<div class="editor" data-testid="workflow-editor-page" bind:this={editorEl} style:--step-panel-top={stepPanelTop === null ? undefined : `${stepPanelTop}px`}>
 	<header class="title-bar">
 		<!-- IMM-3246: back to the organization's workflows list. -->
 		<a class="back" href="/orgs/{page.params.org ?? ''}/workflows" data-testid="editor-back">Back to workflows</a>
@@ -1792,6 +1813,8 @@
 		position: relative;
 		flex: 1 1 auto;
 		width: 100%;
+		/* IMM-3587: the floating toolbar covers the graph's top-right corner: the graph's Collapse all and Expand all go left. */
+		--graph-chrome-align: flex-start;
 		min-height: 0;
 		overflow: auto;
 		background: var(--page);

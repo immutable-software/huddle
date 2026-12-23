@@ -628,7 +628,8 @@
 		left: 0;
 		z-index: 3;
 		display: flex;
-		justify-content: flex-end;
+		/* IMM-3587: a page with its own controls over the graph's top-right corner puts these at the start. */
+		justify-content: var(--graph-chrome-align, flex-end);
 		padding: 0 0 4px;
 	}
 

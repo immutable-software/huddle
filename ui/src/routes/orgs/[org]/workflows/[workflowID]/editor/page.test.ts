@@ -5638,17 +5638,19 @@ describe('workflow editor page: the minimal graph and its panels (IMM-3587)', ()
 
 	describe('the epic flow workflows (IMM-3552 acceptance)', () => {
 		const files = import.meta.glob('$lib/components/workflowEditor/__epicflow__/*.steps.json', { eager: true, import: 'default' }) as Record<string, { name: string; steps: WorkflowStep[]; links: WorkflowStepLink[] }>;
-		/** The ResizeObserver the graph made, to call with a new pane width. */
-		let observed: ((entries: { contentRect: { width: number } }[]) => void) | null = null;
+		/** Each ResizeObserver's callback by the element it watches, to call the graph's with a new pane width. */
+		type Watch = (entries: { contentRect: { width: number } }[]) => void;
+		const watching = new Map<Element, Watch>();
+		const observed = (entries: { contentRect: { width: number } }[]) => watching.get(screen.getByTestId('minimal-graph'))!(entries);
 		beforeEach(() => {
-			observed = null;
+			watching.clear();
 			vi.stubGlobal(
 				'ResizeObserver',
 				class {
-					constructor(cb: (entries: { contentRect: { width: number } }[]) => void) {
-						observed = cb;
+					constructor(private cb: Watch) {}
+					observe(el: Element) {
+						watching.set(el, this.cb);
 					}
-					observe() {}
 					unobserve() {}
 					disconnect() {}
 				}
@@ -5708,13 +5710,13 @@ describe('workflow editor page: the minimal graph and its panels (IMM-3587)', ()
 				const narrowLayout = fitLayout(graphModel(loaded.flow), 360 - 16);
 				expect(overlaps(narrowLayout)).toEqual([]);
 				expect(crossings(narrowLayout)).toEqual([]);
-				observed!([{ contentRect: { width: 360 } }]);
+				observed([{ contentRect: { width: 360 } }]);
 				await new Promise((r) => setTimeout(r, 0));
 				await tick();
 				expect(graph.dataset.split).toBe(narrowLayout.split.length > 0 ? 'true' : undefined);
 				expect(drawnOverlaps()).toEqual([]);
 				// Wide enough for every fan-out side by side again (the pane's padding aside).
-				observed!([{ contentRect: { width: Math.ceil(shown.width) + 16 + 1 } }]);
+				observed([{ contentRect: { width: Math.ceil(shown.width) + 16 + 1 } }]);
 				await new Promise((r) => setTimeout(r, 0));
 				await tick();
 				expect(graph.dataset.split).toBe(wide);

@@ -300,7 +300,8 @@
 <style>
 	.step-panel {
 		position: fixed;
-		top: 6rem;
+		/* IMM-3587: a page may keep it below its own floating controls (the editor's toolbar). */
+		top: var(--step-panel-top, 6rem);
 		right: 1rem;
 		bottom: 1rem;
 		z-index: 40;
@@ -363,6 +364,8 @@
 	}
 	.body {
 		display: grid;
+		/* IMM-3587: one column no wider than the panel: a long prompt line wraps in its field, not past the edge. */
+		grid-template-columns: minmax(0, 1fr);
 		align-content: start;
 		gap: 0.625rem;
 		padding: 0.625rem 0.75rem;
