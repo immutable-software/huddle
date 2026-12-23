@@ -1,0 +1,79 @@
+{
+ "links": [],
+ "name": "Epic flow: merge",
+ "steps": [
+  {
+   "id": "a3421829-3ef1-4c09-aa2a-b33eeb6c4018",
+   "workflow_id": "9970fa34-ac7c-4ff0-b0d0-fe1e324bed6b",
+   "kind": "prompt",
+   "name": "Merge",
+   "prompt": "This is reconcile pass {{pass}} of at most {{pass_count}} on epic {{epic}} (run tag `{{run_tag}}`). Each pass observes the epic's issue tree, acts once, and ends; the next pass starts from a fresh observation, like a Kubernetes controller.\n\n## Your job: merge the PR of {{issue}}\nIssue: {{issue}} \"{{title}}\". PR: {{pr_url}}. Do this yourself; do not dispatch.\n\n1. Read the PR's head sha. Merge only when all hold: a `\u003c!-- epic-flow:review sha=\u003cthat head\u003e result=clean --\u003e` comment exists (or the owner approved at the gate: `{{approved}}` is yes), the PR is mergeable, and every check on the head passed. If checks are pending, wait in the foreground up to 10 minutes (`gh pr checks \u003cn\u003e -R immutable-software/huddle --watch`). If one failed, or the head moved since the clean review, answer **Not ready** (the next pass fixes or reviews it).\n2. Merge: `GH_TOKEN=$(cd / \u0026\u0026 /opt/huddle-flow/gh-app-token) gh pr merge \u003cn\u003e -R immutable-software/huddle --squash`. Only if branch protection refuses it while every check passed and the review is clean, retry with `--admin`. Never trigger or wait for a production deploy: merged is \"on dev\".\n3. Set the issue Done in Linear with a comment `epic-flow: merged \u003cPR URL\u003e \u003cmerge commit sha\u003e`. If that was its parent's last open child, set the parent Done too (not the epic: Observe closes the epic).\n\n## Rules for every step of this workflow\n- Linear is the tracker: GraphQL `https://api.linear.app/graphql`, header `Authorization: $LINEAR_API_KEY` verbatim (no `Bearer`). Team `IMM`. Every issue you file sets `projectId: \"f447ee8c-e4d8-44b0-9109-9b0ecf5fa58b\"`. Large nested queries hit Linear's complexity limit: read the tree level by level with `issues(filter: {parent: {id: {eq: $id}}}, first: 50)`.\n- Linear does not move issues when a PR merges. Set states yourself: In Progress when work on an issue starts, In Review when its PR opens, Done after its PR merges (with a comment naming the PR and the merge commit), Blocked when the owner must decide (with a comment: what is unknown, why it matters, the options with a recommendation, what would unblock it).\n- Progress marks make this flow resumable. Every Linear comment this flow writes starts with a first line `epic-flow: \u003ckind\u003e \u003cdetails\u003e`; every PR comment it writes starts with `\u003c!-- epic-flow:\u003ckind\u003e sha=\u003chead sha\u003e --\u003e`. Read the existing marks before acting and never write the same mark twice.\n- GitHub: repository `immutable-software/huddle`, only as the `huddle-immutablesoftware-dev` App: `GH_TOKEN=$(cd / \u0026\u0026 /opt/huddle-flow/gh-app-token) gh ...` (mint a fresh token per command; never store one).\n- Never deploy to production or trigger a production pipeline; merged means \"on dev\". Never force push. Never print a secret, and never run `env`, `printenv` or `set` without a filter.\n- Write plain English with no em-dashes or en-dashes, in comments, briefs and outputs alike.",
+   "answers": [
+    {
+     "id": "810390e6-e61c-4ac0-b12f-78580a89dd85",
+     "label": "Merged",
+     "condition": "The PR merged and the issue is Done."
+    },
+    {
+     "id": "97698118-0d65-4f2b-ae0b-a948e1aa7b9c",
+     "label": "Not ready",
+     "condition": "A check failed or is still pending after the wait, the PR conflicts, or the head moved since the clean review."
+    },
+    {
+     "id": "7ee8b4c0-273f-4194-994f-ec6745ef3d6f",
+     "label": "Failed",
+     "condition": "Only for an error this flow cannot recover from by itself (Linear or GitHub unreachable after one retry, the epic does not exist, a tool missing from this pod). Say exactly what failed in the note. This ends the whole run as failed."
+    }
+   ],
+   "skill": "",
+   "profile": "",
+   "provider": "",
+   "model": "",
+   "memory_limit": "",
+   "memory_request": "",
+   "cpu_limit": "",
+   "call_workflow_id": null,
+   "input_map": {},
+   "list_path": "",
+   "concurrency": 1,
+   "stop_answer": "",
+   "join_rule": "all_succeed",
+   "show_outputs": [],
+   "output_fields": [
+    {
+     "name": "merge_commit",
+     "label": "Merge commit",
+     "type": "text",
+     "description": "The merge commit sha.",
+     "answer_id": "810390e6-e61c-4ac0-b12f-78580a89dd85"
+    },
+    {
+     "name": "not_ready_note",
+     "label": "Not ready note",
+     "type": "text",
+     "description": "What stopped the merge.",
+     "answer_id": "97698118-0d65-4f2b-ae0b-a948e1aa7b9c"
+    },
+    {
+     "name": "failed_note",
+     "label": "Failed note",
+     "type": "text",
+     "description": "Exactly what failed.",
+     "answer_id": "7ee8b4c0-273f-4194-994f-ec6745ef3d6f"
+    }
+   ],
+   "group_id": null,
+   "parent_step_id": null,
+   "time_limit": null,
+   "max_runs": 0,
+   "yield": false,
+   "position": 0,
+   "canvas_x": null,
+   "canvas_y": null,
+   "created_by": "",
+   "updated_by": "",
+   "created_at": "0001-01-01T00:00:00Z",
+   "updated_at": "0001-01-01T00:00:00Z"
+  }
+ ]
+}
