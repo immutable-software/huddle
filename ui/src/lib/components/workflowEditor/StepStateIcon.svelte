@@ -20,9 +20,9 @@
 			{:else if state === 'waiting'}
 				<g class="flip"><path d="M4 2h8M4 14h8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" /><path d="M5 2.5c0 3 3 3.5 3 5.5s-3 2.5-3 5.5h6c0-3-3-3.5-3-5.5s3-2.5 3-5.5z" fill="currentColor" fill-opacity="0.25" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" /></g>
 			{:else if state === 'finished'}
-				<circle cx="8" cy="8" r="7" fill="currentColor" /><path d="M4.8 8.3l2.2 2.2 4.2-4.6" fill="none" stroke="var(--surface-raised, #fff)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+				<circle cx="8" cy="8" r="7" fill="currentColor" /><path d="M4.8 8.3l2.2 2.2 4.2-4.6" fill="none" stroke="var(--surface-raised)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
 			{:else if state === 'failed'}
-				<circle cx="8" cy="8" r="7" fill="currentColor" /><path d="M5.5 5.5l5 5M10.5 5.5l-5 5" fill="none" stroke="var(--surface-raised, #fff)" stroke-width="1.8" stroke-linecap="round" />
+				<circle cx="8" cy="8" r="7" fill="currentColor" /><path d="M5.5 5.5l5 5M10.5 5.5l-5 5" fill="none" stroke="var(--surface-raised)" stroke-width="1.8" stroke-linecap="round" />
 			{:else}
 				<circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.6" /><path d="M4 12l8-8" stroke="currentColor" stroke-width="1.6" />
 			{/if}
