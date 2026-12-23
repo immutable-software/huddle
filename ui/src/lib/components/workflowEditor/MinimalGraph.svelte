@@ -1,18 +1,27 @@
 <script lang="ts">
-	import { onMount, type Snippet } from 'svelte';
+	import { onMount, tick, type Snippet } from 'svelte';
 	import GraphTerminal from './GraphTerminal.svelte';
 	import MinimalStepCard from './MinimalStepCard.svelte';
+	import SectionLabel from './SectionLabel.svelte';
 	import StepKindIcon from './StepKindIcon.svelte';
-	import { bodyOf, type Flow, type OutputFieldDraft, type Row, type StepNode } from './flow';
+	import { bodyOf, moveProblem, UNTITLED, type DropTarget, type Flow, type OutputFieldDraft, type Row, type StepNode } from './flow';
 	import { graphModel } from './graphModel';
 	import { fitLayout, type LayoutBox } from './graphLayout';
-	import type { SectionDraft } from './sections';
+	import { bandBoxes, dropMark, dropSnapshot, LABEL_H, nudgeTarget, rowSpans, type DropMark } from './graphDrop';
+	import { targetAt, type Snapshot } from './dropZones';
+	import { INITIAL_KEY, sectionItems, shownBands, type SectionDraft, type SectionOps } from './sections';
 
 	/**
 	 * IMM-3585: draws a whole flow as the minimal graph (IMM-3552): positioned cards, terminals, for-each frames and one
 	 * SVG layer of lines. graphModel gives the nodes and edges, fitLayout the positions for the pane's width (a
 	 * ResizeObserver, rAF-throttled, re-lays out without a remount), and a card that opens OUTPUTS reports its height so
 	 * the layout re-runs. Not wired into a page yet. The seams are the run view's (IMM-3553, IMM-3556).
+	 *
+	 * IMM-3590: editing. A card (or a for-each's header) is dragged to a new place: a bar shows where it lands, beside a
+	 * card (joining its group) or between rows, and the drop is the row list's own move (`onmove`, `onmoverow`; dropZones,
+	 * moveStep, moveRow). Shift drags the card's whole row (a group or a Repeat). Alt+Up / Alt+Down move the focused card
+	 * one place (Shift: its row) and the card's context menu (right click, or the menu key) offers the same, plus the
+	 * section items. Sections are bands behind the rows with their label (SectionLabel), edited through `sectionOps`.
 	 */
 	let {
 		flow,
@@ -22,6 +31,10 @@
 		readonly = false,
 		onportdown,
 		onfields,
+		onmove,
+		onmoverow,
+		sectionOps,
+		sectionFocus = null,
 		only,
 		answerOf,
 		cardTrail,
@@ -39,6 +52,14 @@
 		/** A press on an answer port (connecting, IMM-3588). */
 		onportdown?: (stepId: string, portKey: string, e: PointerEvent) => void;
 		onfields?: (stepId: string, fields: OutputFieldDraft[]) => void;
+		/** A step dropped on a target: the page's move (one undo entry), as the row list's. */
+		onmove?: (stepId: string, target: DropTarget) => void;
+		/** A whole row (a group, a Repeat, a for-each) dropped on a row target. */
+		onmoverow?: (rowId: string, target: DropTarget) => void;
+		/** The section edits (rename, recolour, add, move, delete); none, or `readonly`, and the bands are for reading. */
+		sectionOps?: SectionOps;
+		/** A section just added: its name opens for editing. */
+		sectionFocus?: string | null;
 		/** Executed only: the step ids to keep (graphModel `only`). */
 		only?: Set<string>;
 		/** One port per step: the answer it gave (graphModel `answerOf`). */
@@ -121,7 +142,153 @@
 	const cards = $derived(layout.boxes.filter((b) => b.kind === 'step'));
 	const terminals = $derived(layout.boxes.filter((b) => b.kind === 'start' || b.kind === 'end' || b.kind === 'fail'));
 	const loops = $derived(layout.boxes.filter((b) => b.kind === 'foreach'));
+
+	// IMM-3590: sections, the drag, and the menu.
+	const editable = $derived(!readonly && !!(onmove || onmoverow));
+	const sectionsEditable = $derived(!readonly && !!sectionOps);
+	const bands = $derived(shownBands(flow, sections));
+	const spans = $derived(rowSpans(flow, layout));
+	const bandsDrawn = $derived(bandBoxes(spans, bands, layout.height));
+	/** The row each step is in, for Shift-drag and the section items. */
+	const rowOf = $derived.by(() => {
+		const out = new Map<string, Row>();
+		for (const s of spans) for (const st of s.row.steps) out.set(st.id, s.row);
+		return out;
+	});
+
+	let plane: HTMLElement | undefined = $state();
+	type Drag = { kind: 'step' | 'row'; id: string; title: string; x: number; y: number; target: DropTarget | null; problem: string | null; zones: Snapshot };
+	let drag = $state<Drag | null>(null);
+	let press: { kind: 'step' | 'row'; id: string; x: number; y: number; pointer?: number } | null = null;
+	let swallow = false;
+	const DRAG_AFTER = 4;
+	const mark = $derived<DropMark | null>(drag?.target ? dropMark(flow, layout, drag.target, drag) : null);
+
+	function titleOf(kind: 'step' | 'row', id: string): string {
+		if (kind === 'step') return steps.get(id)?.title || UNTITLED;
+		const row = spans.find((s) => s.row.id === id)?.row;
+		return row?.forEach ? row.forEach.name : `Group of ${row?.steps.length ?? 0} steps`;
+	}
+
+	function down(e: PointerEvent, kind: 'step' | 'row', id: string) {
+		if (!editable || drag || e.button > 0 || e.pointerType === 'touch') return;
+		if ((e.target as HTMLElement).closest('input, textarea, button, a, [data-route], [data-testid="minimal-outputs"]')) return;
+		const row = kind === 'step' ? rowOf.get(id) : undefined;
+		// Shift takes the card's whole row (a group or a Repeat), when it holds more than the card.
+		if (kind === 'step' && e.shiftKey && row && row.steps.length > 1) press = { kind: 'row', id: row.id, x: e.clientX, y: e.clientY, pointer: e.pointerId };
+		else press = { kind, id, x: e.clientX, y: e.clientY, pointer: e.pointerId };
+	}
+
+	function begin(e: PointerEvent) {
+		if (!press || !plane) return;
+		const { kind, id } = press;
+		press = null;
+		drag = { kind, id, title: titleOf(kind, id), x: e.clientX, y: e.clientY, target: null, problem: null, zones: dropSnapshot(flow, layout, bands, { kind, id }) };
+	}
+
+	function move(e: PointerEvent) {
+		if (press && press.pointer !== undefined && e.pointerId !== undefined && e.pointerId !== press.pointer) return;
+		if ((press || drag) && e.buttons !== undefined && (e.buttons & 1) === 0) {
+			// A release lost outside the window.
+			press = null;
+			if (drag) finish(false);
+			return;
+		}
+		if (press && !drag) {
+			if (Math.hypot(e.clientX - press.x, e.clientY - press.y) < DRAG_AFTER) return;
+			begin(e);
+		}
+		if (!drag || !plane) return;
+		e.preventDefault();
+		drag.x = e.clientX;
+		drag.y = e.clientY;
+		const base = plane.getBoundingClientRect();
+		const next = targetAt(drag.zones, e.clientX - base.left, e.clientY - base.top, drag.kind === 'row');
+		const problem = next ? moveProblem(flow, drag.kind === 'row' ? { rowId: drag.id } : { stepId: drag.id }, next) : null;
+		const target = problem ? null : next;
+		if (JSON.stringify(target) !== JSON.stringify(drag.target)) drag.target = target;
+		if (problem !== drag.problem) drag.problem = problem;
+	}
+
+	function finish(commit: boolean) {
+		press = null;
+		const d = drag;
+		drag = null;
+		if (!d) return;
+		swallow = true;
+		setTimeout(() => (swallow = false), 0);
+		if (commit && d.target) (d.kind === 'row' ? onmoverow?.(d.id, d.target) : onmove?.(d.id, d.target));
+	}
+
+	/** Moves a step (or its row) one place. Quiet when it is at the end or the flow refuses. */
+	function nudge(kind: 'step' | 'row', id: string, dir: 'up' | 'down') {
+		const target = nudgeTarget(flow, id, kind, dir);
+		if (!target || moveProblem(flow, kind === 'row' ? { rowId: id } : { stepId: id }, target)) return;
+		if (kind === 'row') onmoverow?.(id, target);
+		else onmove?.(id, target);
+	}
+
+	function keydown(e: KeyboardEvent) {
+		if (e.key === 'Escape' && menu) {
+			e.preventDefault();
+			menu = null;
+			return;
+		}
+		if (!editable || !e.altKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+		const el = e.target as HTMLElement;
+		const id = el.dataset.step ?? el.dataset.grip;
+		if (!id) return;
+		e.preventDefault();
+		const row = el.dataset.grip ? undefined : rowOf.get(id);
+		const whole = el.dataset.grip !== undefined || (e.shiftKey && row !== undefined && row.steps.length > 1);
+		if (whole) nudge('row', el.dataset.grip ?? row!.id, e.key === 'ArrowUp' ? 'up' : 'down');
+		else nudge('step', id, e.key === 'ArrowUp' ? 'up' : 'down');
+	}
+
+	/** The card's context menu: move up or down, and (top-level steps) the section items. */
+	let menu = $state<{ x: number; y: number; items: { label: string; run: () => void }[] } | null>(null);
+	let menuEl: HTMLElement | undefined = $state();
+
+	async function openMenu(e: MouseEvent, id: string) {
+		if (readonly || !plane) return;
+		const items: { label: string; run: () => void }[] = [];
+		const up = nudgeTarget(flow, id, 'step', 'up');
+		const down = nudgeTarget(flow, id, 'step', 'down');
+		if (editable && up && !moveProblem(flow, { stepId: id }, up)) items.push({ label: 'Move up', run: () => nudge('step', id, 'up') });
+		if (editable && down && !moveProblem(flow, { stepId: id }, down)) items.push({ label: 'Move down', run: () => nudge('step', id, 'down') });
+		const row = rowOf.get(id);
+		const top = row && flow.rows.some((r) => r.id === row.id);
+		if (sectionsEditable && top) items.push(...sectionItems(flow, sections, bands, sectionOps!, row.id));
+		if (items.length === 0) return;
+		e.preventDefault();
+		const base = plane.getBoundingClientRect();
+		menu = { x: e.clientX - base.left, y: e.clientY - base.top, items };
+		await tick();
+		menuEl?.querySelector<HTMLElement>('button')?.focus();
+	}
+
+	function menuKey(e: KeyboardEvent) {
+		const buttons = [...(menuEl?.querySelectorAll<HTMLElement>('button') ?? [])];
+		const i = buttons.indexOf(document.activeElement as HTMLElement);
+		if (e.key === 'ArrowDown') buttons[(i + 1) % buttons.length]?.focus();
+		else if (e.key === 'ArrowUp') buttons[(i - 1 + buttons.length) % buttons.length]?.focus();
+		else return;
+		e.preventDefault();
+	}
 </script>
+
+<svelte:window
+	onpointermove={move}
+	onpointerup={() => (drag ? finish(true) : (press = null))}
+	onpointercancel={() => (drag ? finish(false) : (press = null))}
+	onblur={() => (drag ? finish(false) : (press = null))}
+	onkeydown={(e) => {
+		if (e.key === 'Escape' && drag) {
+			e.preventDefault();
+			finish(false);
+		}
+	}}
+/>
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div
@@ -129,16 +296,51 @@
 	class="pane"
 	data-testid="minimal-graph"
 	data-split={layout.split.length > 0 || undefined}
-	onclick={(e) => {
-		if (!(e.target as HTMLElement).closest('[data-step], [data-route]')) onselect?.(null);
+	onclickcapture={(e) => {
+		// The click that ends a drag must not also select what it was over.
+		if (swallow) {
+			e.stopPropagation();
+			e.preventDefault();
+		}
 	}}
+	onclick={(e) => {
+		menu = null;
+		if (!(e.target as HTMLElement).closest('[data-step], [data-route], [data-band-label]')) onselect?.(null);
+	}}
+	onkeydown={keydown}
 >
-	<div class="plane" style:width="{layout.width}px" style:height="{layout.height}px">
+	<div class="stage" style:height="{layout.height}px">
+	{#each bandsDrawn as b (b.band.section.key)}
+		<div class="band" data-testid="section-band" data-color={b.band.section.color} style:--tone="var(--tone-{b.band.section.color})" style:top="{b.top}px" style:height="{Math.max(0, b.bottom - b.top)}px"></div>
+	{/each}
+	{#each bandsDrawn as b (b.band.section.key)}
+		<div class="band-label" data-band-label={b.band.section.key} style:top="{b.top + 1}px" style:height="{LABEL_H}px">
+			<SectionLabel
+				section={b.band.section}
+				editable={sectionsEditable}
+				autofocus={sectionFocus === b.band.section.key}
+				removable={b.band.section.key !== INITIAL_KEY}
+				onrename={(name) => sectionOps?.rename(b.band.section.key, name)}
+				onrecolor={(color) => sectionOps?.recolor(b.band.section.key, color)}
+				onremove={() => sectionOps?.remove(b.band.section.key)}
+			/>
+		</div>
+	{/each}
+	<div class="plane" bind:this={plane} style:width="{layout.width}px" style:height="{layout.height}px" class:dragging={drag !== null}>
 		{#each layout.frames as f (f.id)}
 			{@const box = loops.find((b) => b.id === f.id)}
 			{#if box}
 				<div class="frame" data-step={f.id} data-testid="foreach-frame" style:left="{f.x}px" style:top="{f.y}px" style:width="{f.w}px" style:height="{f.h}px" style:--section={box.node.color}>
-					<p class="fhead" style:height="{f.header}px">
+					<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
+					<p
+						class="fhead"
+						class:grip={editable}
+						style:height="{f.header}px"
+						tabindex={editable ? 0 : undefined}
+						data-grip={editable ? f.id : undefined}
+						aria-label={editable ? `${box.node.title}, for-each. Alt plus arrow up or down moves it` : undefined}
+						onpointerdown={(e) => down(e, 'row', f.id)}
+					>
 						<StepKindIcon kind="prompt" size={12} /><span class="ftitle">{box.node.title}</span>
 						{#if box.node.sub}<span class="fsub">{box.node.sub}</span>{/if}
 					</p>
@@ -162,7 +364,16 @@
 		{#each cards as b (b.id)}
 			{@const step = steps.get(b.id)}
 			{#if step}
-				<div class="slot {cardClass?.(b.id) ?? ''}" style:left="{b.x}px" style:top="{b.y}px" style:width="{b.w}px">
+				<div
+					class="slot {cardClass?.(b.id) ?? ''}"
+					class:lifted={drag?.kind === 'step' && drag.id === b.id}
+					style:left="{b.x}px"
+					style:top="{b.y}px"
+					style:width="{b.w}px"
+					role="presentation"
+					onpointerdown={(e) => down(e, 'step', b.id)}
+					oncontextmenu={(e) => openMenu(e, b.id)}
+				>
 					<MinimalStepCard
 						{step}
 						{readonly}
@@ -181,8 +392,26 @@
 				{#snippet trail()}{@render cardTrail?.(step)}{/snippet}
 			{/if}
 		{/each}
+		{#if mark}
+			<div class="mark" data-testid="drop-mark" data-section={mark.section} style:left="{mark.x}px" style:top="{mark.y}px" style:width="{mark.w}px" style:height="{mark.h}px" aria-hidden="true"></div>
+		{/if}
+		{#if menu}
+			<div class="menu" role="menu" tabindex="-1" aria-label="Step actions" bind:this={menuEl} style:left="{menu.x}px" style:top="{menu.y}px" onkeydown={menuKey}>
+				{#each menu.items as item (item.label)}
+					<button type="button" role="menuitem" onclick={() => { const run = item.run; menu = null; run(); }}>{item.label}</button>
+				{/each}
+			</div>
+		{/if}
+	</div>
 	</div>
 </div>
+
+{#if drag}
+	<div class="ghost" aria-hidden="true" style:left="{drag.x + 10}px" style:top="{drag.y + 10}px">{drag.title}</div>
+	{#if drag.problem}
+		<p class="hint" role="status" data-testid="drop-hint" style:left="{drag.x + 12}px" style:top="{drag.y + 28}px">{drag.problem}</p>
+	{/if}
+{/if}
 
 <style>
 	.pane {
@@ -193,9 +422,106 @@
 		min-height: 100%;
 	}
 
+	/* IMM-3590: the stage is as wide as the pane (or the graph), so the section bands run edge to edge behind the plane. */
+	.stage {
+		position: relative;
+		box-sizing: border-box;
+		margin: 0 -8px;
+		padding: 0 8px;
+		width: max-content;
+		min-width: calc(100% + 16px);
+	}
+
 	.plane {
 		position: relative;
+		z-index: 1;
 		margin: 0 auto;
+	}
+
+	.plane.dragging {
+		cursor: grabbing;
+		user-select: none;
+	}
+
+	.band {
+		position: absolute;
+		inset-inline: 0;
+		box-sizing: border-box;
+		border-top: 1.5px solid color-mix(in srgb, var(--tone) 50%, transparent);
+		background: color-mix(in srgb, var(--tone) 9%, transparent);
+	}
+
+	.band-label {
+		position: absolute;
+		left: 8px;
+		z-index: 2;
+		display: flex;
+		align-items: center;
+		min-width: 0;
+		font-size: 11px;
+	}
+
+	.slot.lifted {
+		opacity: 0.4;
+	}
+
+	.fhead.grip {
+		cursor: grab;
+	}
+
+	.mark {
+		position: absolute;
+		z-index: 3;
+		border-radius: 1px;
+		background: var(--accent);
+		pointer-events: none;
+	}
+
+	.menu {
+		position: absolute;
+		z-index: 4;
+		display: flex;
+		flex-direction: column;
+		min-width: 120px;
+		padding: 2px;
+		border: 1px solid var(--border);
+		border-radius: 4px;
+		background: var(--surface);
+		box-shadow: 0 2px 8px color-mix(in srgb, var(--ink) 20%, transparent);
+	}
+
+	.menu button {
+		padding: 3px 8px;
+		border: 0;
+		border-radius: 3px;
+		background: none;
+		color: var(--ink);
+		font-size: 11px;
+		text-align: left;
+		cursor: pointer;
+	}
+
+	.menu button:hover,
+	.menu button:focus-visible {
+		background: var(--surface-2, var(--border));
+	}
+
+	.ghost,
+	.hint {
+		position: fixed;
+		z-index: 50;
+		max-width: 240px;
+		padding: 2px 6px;
+		border: 1px solid var(--border);
+		border-radius: 4px;
+		background: var(--surface);
+		font-size: 11px;
+		pointer-events: none;
+	}
+
+	.hint {
+		margin: 0;
+		color: var(--ink-dim);
 	}
 
 	.slot,
