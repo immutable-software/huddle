@@ -118,10 +118,11 @@
 		box-sizing: border-box;
 		min-height: 20px;
 		padding: 3px;
-		border: 1px solid var(--border);
-		border-left: 3px solid var(--section, var(--border));
-		border-radius: 4px;
-		background: var(--surface);
+		border: 1px solid var(--graph-card-border);
+		border-left: 2.5px solid var(--section, var(--graph-card-border));
+		border-radius: 6px;
+		background: var(--page);
+		box-shadow: var(--graph-shadow);
 		color: var(--ink);
 		cursor: pointer;
 	}
@@ -148,6 +149,7 @@
 		margin: 0;
 		font-size: 11px;
 		line-height: 14px;
+		font-weight: 600;
 	}
 
 	.title {
@@ -180,6 +182,7 @@
 		margin-bottom: 1px;
 		font-size: 9px;
 		line-height: 11px;
+		font-weight: 500;
 		white-space: nowrap;
 		color: var(--ink-dim);
 	}
@@ -189,18 +192,20 @@
 	}
 
 	.dot {
-		width: 6px;
-		height: 6px;
+		width: 7px;
+		height: 7px;
+		box-sizing: border-box;
 		border-radius: 50%;
-		background: var(--ink-dim);
+		border: 1.5px solid var(--graph-edge);
+		background: var(--page);
 		pointer-events: auto;
 	}
 
 	.port.fail .dot {
-		background: var(--tone-red);
+		border-color: var(--red);
 	}
 
 	.port.fail .name {
-		color: var(--tone-red);
+		color: var(--red);
 	}
 </style>
