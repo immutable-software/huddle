@@ -128,7 +128,7 @@ func TestOrganizationSecretsReachLaunchOverPostgres(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := pool.Exec(ctx, "INSERT INTO projects (id, slug, name, created_by, organization_id) VALUES ($1, $2, $2, $3, $4)", proj, slug+"-p", testSub, org); err != nil {
+		if _, err := pool.Exec(ctx, "INSERT INTO projects (id, slug, name, created_by, restrict_providers, organization_id) VALUES ($1, $2, $2, $3, false, $4)", proj, slug+"-p", testSub, org); err != nil {
 			t.Fatal(err)
 		}
 		return org, proj
