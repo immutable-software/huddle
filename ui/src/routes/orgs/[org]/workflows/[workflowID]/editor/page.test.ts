@@ -4229,34 +4229,37 @@ describe('workflow editor page: the yield toggle (IMM-3228)', () => {
 	const tools = () => within(screen.getByRole('group', { name: 'Editor' }));
 	const yields = (server: ReturnType<typeof setup>) => server.state().steps.filter((s) => s.yield).map((s) => s.name);
 	const saved = () => waitFor(() => expect(screen.getByTestId('save-status').textContent).toContain('Saved'));
+	/** IMM-3587: what the for-each yields, as its panel says; a step's Yield toggle, in its panel. */
+	const yieldsText = async () => within(await openFrame()).getByTestId('foreach-yields').textContent?.trim();
+	const yieldToggle = async (title: string) => (await openStep(title)).getByRole('button', { name: `Yield ${title}` });
 
 	it('turns yield on and off with undo and redo, saving each, and a reload with no edit writes nothing', async () => {
 		const server = setup();
 		const { unmount } = render(Page);
-		const toggle = await screen.findByRole('button', { name: 'Yield Plan' });
-		expect(screen.getByTestId('foreach-yields').textContent?.trim()).toBe('Yields nothing');
+		expect(await yieldsText()).toBe('Yields nothing');
+		const toggle = await yieldToggle('Plan');
 		await fireEvent.click(toggle);
 		await waitFor(() => expect(yields(server)).toEqual(['Plan']));
 		await saved();
 		expect(server.calls).toEqual([['patch', 'plan', { yield: true }]]);
-		expect(screen.getByTestId('foreach-yields').textContent?.trim()).toBe('Yields: Plan');
-		expect(screen.getByRole('button', { name: 'Yield Plan' }).getAttribute('aria-pressed')).toBe('true');
+		expect((await yieldToggle('Plan')).getAttribute('aria-pressed')).toBe('true');
+		expect(await yieldsText()).toBe('Yields: Plan');
 
 		await fireEvent.click(tools().getByRole('button', { name: 'Undo' }));
 		await waitFor(() => expect(yields(server)).toEqual([]));
-		expect(screen.getByTestId('foreach-yields').textContent?.trim()).toBe('Yields nothing');
+		expect(await yieldsText()).toBe('Yields nothing');
 		await fireEvent.click(tools().getByRole('button', { name: 'Redo' }));
 		await waitFor(() => expect(yields(server)).toEqual(['Plan']));
-		await fireEvent.click(screen.getByRole('button', { name: 'Yield Build' }));
+		await fireEvent.click(await yieldToggle('Build'));
 		await waitFor(() => expect(yields(server)).toEqual(['Plan', 'Build']));
 		await saved();
 		unmount();
 
 		const writes = server.calls.length;
 		render(Page);
-		const back = await screen.findByRole('button', { name: 'Yield Plan' });
+		const back = await yieldToggle('Plan');
 		expect(back.getAttribute('aria-pressed')).toBe('true');
-		expect(screen.getByTestId('foreach-yields').textContent?.trim()).toBe('Yields: Plan, Build');
+		expect(await yieldsText()).toBe('Yields: Plan, Build');
 		await fireEvent.blur(window);
 		await new Promise((r) => setTimeout(r, 50));
 		expect(server.calls.length).toBe(writes);
@@ -4265,32 +4268,34 @@ describe('workflow editor page: the yield toggle (IMM-3228)', () => {
 	it('has no toggle on a top-level step', async () => {
 		setup();
 		render(Page);
-		await screen.findByRole('button', { name: 'Yield Plan' });
-		expect(screen.queryByRole('button', { name: 'Yield Ship' })).toBeNull();
-		expect(screen.queryByRole('button', { name: 'Yield Find' })).toBeNull();
+		await yieldToggle('Plan');
+		expect((await openStep('Ship')).queryByRole('button', { name: 'Yield Ship' })).toBeNull();
+		expect((await openStep('Find')).queryByRole('button', { name: 'Yield Find' })).toBeNull();
 	});
 
 	it('turns a call form into a body through its toggle, saying so, and undo saves the call form back', async () => {
 		const server = setup(true);
 		render(Page);
-		const card = await screen.findByTestId('call-card');
+		// IMM-3587: the call card is in the for-each's panel; the body step it becomes has its own panel with the note.
+		const card = within(await openFrame()).getByTestId('call-card');
 		await fireEvent.click(within(card).getByRole('button', { name: 'Yield Workflow step' }));
 		await waitFor(() => expect(server.state().steps.find((s) => s.kind === 'sub_workflow')).toMatchObject({ parent_step_id: 'fe', yield: false, call_workflow_id: W }));
 		await saved();
 		expect(server.state().steps.find((s) => s.id === 'fe')).toMatchObject({ call_workflow_id: null });
 		expect(screen.queryByTestId('call-card')).toBeNull();
-		expect(screen.getByTestId('call-form-note').textContent).toContain('saves as a body step');
+		expect((await openStep('Workflow step')).getByTestId('call-form-note').textContent).toContain('saves as a body step');
 
 		await fireEvent.click(tools().getByRole('button', { name: 'Undo' }));
 		await waitFor(() => expect(server.state().steps.some((s) => s.kind === 'sub_workflow')).toBe(false));
 		await saved();
 		expect(server.state().steps.find((s) => s.id === 'fe')).toMatchObject({ call_workflow_id: W, input_map: { item: '{{item}}' } });
-		expect(screen.getByTestId('call-card')).toBeTruthy();
+		expect(within(await openFrame()).getByTestId('call-card')).toBeTruthy();
 	});
 
 	it('turns a call form picked and saved this session into a body in the IMM-3226 order, saying so, and Yield back on folds it back', async () => {
 		const server = setup(false, true);
 		render(Page);
+		await openFrame();
 		await fireEvent.click(await screen.findByRole('button', { name: 'Fix one issue' }));
 		await waitFor(() => expect(server.state().steps.find((s) => s.id === 'fe')).toMatchObject({ call_workflow_id: W }));
 		await saved();
@@ -4308,14 +4313,16 @@ describe('workflow editor page: the yield toggle (IMM-3228)', () => {
 		]);
 		expect(server.calls[1][2]).toMatchObject({ call_workflow_id: null });
 		expect(screen.queryByTestId('call-card')).toBeNull();
-		expect(screen.getByTestId('call-form-note').textContent).toContain('saves as a body step');
+		const stepPanel = await openStep('Workflow step');
+		expect(stepPanel.getByTestId('call-form-note').textContent).toContain('saves as a body step');
 
-		await fireEvent.click(screen.getByRole('button', { name: 'Yield Workflow step' }));
+		await fireEvent.click(stepPanel.getByRole('button', { name: 'Yield Workflow step' }));
 		await waitFor(() => expect(server.state().steps.some((s) => s.kind === 'sub_workflow')).toBe(false));
 		await saved();
 		expect(server.state().steps.find((s) => s.id === 'fe')).toMatchObject({ call_workflow_id: W });
-		expect(screen.getByTestId('call-card')).toBeTruthy();
+		// Folded back: the step (and its panel, with the note) is gone; the call card is the for-each's again.
 		expect(screen.queryByTestId('call-form-note')).toBeNull();
+		expect(within(await openFrame()).getByTestId('call-card')).toBeTruthy();
 	});
 });
 
@@ -4353,6 +4360,7 @@ describe('workflow editor page: workflow variables (IMM-3234)', () => {
 	it('promotes and un-promotes with undo and redo, each saved and listed; a reload shows it and a no-edit save writes nothing', async () => {
 		const server = setup();
 		const { unmount } = render(Page);
+		await openStep('Plan');
 		await fireEvent.click(await (await inValues('button', { name: 'Make Summary a variable' })));
 		await waitFor(() => expect(promotedOn(server)).toBe(true));
 		await saved();
@@ -4371,8 +4379,10 @@ describe('workflow editor page: workflow variables (IMM-3234)', () => {
 
 		const writes = server.calls.length;
 		render(Page);
+		await openStep('Plan');
 		await inValues('button', { name: 'Make Summary a variable' });
 		expect((await screen.findByTestId('variable-mark')).textContent).toBe('{{summary}}');
+		await openStep('Plan');
 		expect((await inValues('button', { name: 'Make Summary a variable' })).getAttribute('aria-pressed')).toBe('true');
 		expect(varRows()).toHaveLength(1);
 		await fireEvent.blur(window);
@@ -4383,6 +4393,7 @@ describe('workflow editor page: workflow variables (IMM-3234)', () => {
 	it('refuses promoting a field named as an input, in the server’s words, writing nothing', async () => {
 		const server = setup({ inputs: [{ name: 'summary', label: 'Summary', required: true, description: '' }] as Workflow['inputs'] });
 		render(Page);
+		await openStep('Plan');
 		await fireEvent.click(await (await inValues('button', { name: 'Make Summary a variable' })));
 		expect((await screen.findByRole('alert')).textContent).toBe('output field "summary" cannot be a variable: the workflow has an input named "summary"');
 		await new Promise((r) => setTimeout(r, 50));
@@ -4392,20 +4403,20 @@ describe('workflow editor page: workflow variables (IMM-3234)', () => {
 	it('offers the variable in a later step’s {{ list, draws it as a variable chip, and a typed {{summary}} creates no input', async () => {
 		const server = setup({ promoted: true });
 		render(Page);
-		const cards = await screen.findAllByTestId('step-card');
-		await fireEvent.click(within(cards[1]).getByRole('button', { name: 'Add a prompt' }));
-		const box = within(cards[1]).getByRole('combobox', { name: 'Step prompt' }) as HTMLTextAreaElement;
+		// IMM-3587: Ship's prompt is a field in its panel.
+		const ship = await openStep('Ship');
+		const box = ship.getByRole('combobox', { name: 'Prompt' }) as HTMLTextAreaElement;
 		await fireEvent.input(box, { target: { value: 'Ship {{su' } });
 		box.setSelectionRange(box.value.length, box.value.length);
 		await fireEvent.click(box);
-		const options = within(within(cards[1]).getByRole('listbox', { name: 'Values' })).getAllByRole('option');
+		const options = within(ship.getByRole('listbox', { name: 'Values' })).getAllByRole('option');
 		expect(options.map((o) => o.textContent?.replace(/\s+/g, ' ').trim())).toContain('Summary (from Plan) {{summary}}');
 		await fireEvent.input(box, { target: { value: 'Ship {{summary}}' } });
 		await fireEvent.blur(box);
 		await waitFor(() => expect(server.state().steps[1].prompt).toBe('Ship {{summary}}'));
 		await saved();
 		expect((server.state().workflow?.inputs ?? []).map((i) => i.name)).toEqual(['issue']);
-		const chip = within(screen.getAllByTestId('step-card')[1]).getByText('{{summary}}');
+		const chip = within(screen.getByTestId('prompt-chips')).getByText('{{summary}}');
 		expect(chip.dataset.kind).toBe('variable');
 		expect(chip.getAttribute('title')).toBe('Variable summary: Summary (from Plan)');
 	});
@@ -4431,10 +4442,11 @@ describe('workflow editor page: workflow variables (IMM-3234)', () => {
 	it('leaves a reader flagged when the variable is turned off, and adds no input for it', async () => {
 		const server = setup({ promoted: true, prompt: 'Ship {{summary}}' });
 		render(Page);
+		await openStep('Plan');
 		await fireEvent.click(await (await inValues('button', { name: 'Make Summary a variable' })));
 		await waitFor(() => expect(promotedOn(server)).toBe(false));
 		await saved();
-		const chip = within(screen.getAllByTestId('step-card')[1]).getByText('{{summary}}');
+		const chip = within((await openStep('Ship')).getByTestId('prompt-chips')).getByText('{{summary}}');
 		expect(chip.dataset.kind).toBe('unknown');
 		expect((server.state().workflow?.inputs ?? []).map((i) => i.name)).toEqual(['issue']);
 	});
@@ -4469,6 +4481,7 @@ describe('workflow editor page: workflow variables (IMM-3234)', () => {
 		const server = setup({ promoted: true });
 		const release = holdFirstPatch(server);
 		render(Page);
+		await openStep('Plan');
 		await fireEvent.click(await (await inValues('button', { name: 'Make Summary a variable' })));
 		const side = await panel();
 		await fireEvent.click(within(side).getByRole('button', { name: 'Add an input' }));
@@ -4497,6 +4510,7 @@ describe('workflow editor page: workflow variables (IMM-3234)', () => {
 		const release = holdFirstPatch(server as ReturnType<typeof setup>);
 		render(Page);
 		// Summary stops being a variable, input gist becomes summary, and Gist becomes a variable.
+		await openStep('Plan');
 		await fireEvent.click(await (await inValues('button', { name: 'Make Summary a variable' })));
 		const side = await panel();
 		await fireEvent.click(within(side).getByRole('button', { name: 'Edit input name: gist' }));
@@ -4554,6 +4568,7 @@ describe('workflow editor page: workflow variables (IMM-3234)', () => {
 		const server = setup({ promoted: true, inputs: [issue, gistInput] as Workflow['inputs'] });
 		const down = stepsDown(server);
 		const { unmount } = render(Page);
+		await openStep('Plan');
 		await fireEvent.click(await (await inValues('button', { name: 'Make Summary a variable' })));
 		await errored();
 		await renameInput('gist', 'summary');
@@ -4602,6 +4617,7 @@ describe('workflow editor page: workflow variables (IMM-3234)', () => {
 		// The three edits save together, after the first step write (held) fails.
 		const release = holdFirstPatch(server);
 		const { unmount } = render(Page);
+		await openStep('Plan');
 		await fireEvent.click(await (await inValues('button', { name: 'Make Summary a variable' })));
 		await renameInput('gist', 'summary');
 		await fireEvent.click((await inValues('button', { name: 'Make Gist a variable' })));
@@ -4629,6 +4645,7 @@ describe('workflow editor page: workflow variables (IMM-3234)', () => {
 		const { server } = swapSetup();
 		stepsDown(server);
 		const { unmount } = render(Page);
+		await openStep('Plan');
 		await fireEvent.click(await (await inValues('button', { name: 'Make Summary a variable' })));
 		await errored();
 		await renameInput('gist', 'summary');
@@ -4654,7 +4671,10 @@ describe('workflow editor page: workflow variables (IMM-3234)', () => {
 		render(Page);
 		const row = (await screen.findAllByTestId('variable-row'))[0];
 		await fireEvent.click(within(row).getByRole('button', { name: 'Show step Plan, where summary comes from' }));
-		expect(document.querySelector('[data-step-id="a"]')?.hasAttribute('data-located')).toBe(true);
+		// IMM-3587: its card on the minimal graph is outlined, and the step selected, its panel open.
+		expect(document.querySelector('[data-testid="minimal-card"][data-step="a"]')?.hasAttribute('data-located')).toBe(true);
+		expect(await screen.findByRole('dialog', { name: 'Plan' })).toBeTruthy();
+		expect(queryCard('Plan')!.getAttribute('aria-pressed')).toBe('true');
 	});
 });
 
@@ -4676,18 +4696,24 @@ describe('workflow editor page: a prompt step’s settings (IMM-3243)', () => {
 	}
 	const button = (name: 'Undo' | 'Redo') => within(screen.getByRole('group', { name: 'Editor' })).getByRole('button', { name }) as HTMLButtonElement;
 	const saved = () => waitFor(() => expect(screen.getByTestId('save-status').textContent).toContain('Saved'));
+	/** IMM-3587: a step's settings are in its panel (were the card's menu's Settings). */
 	async function open(title: string) {
-		await fireEvent.click(await screen.findByRole('button', { name: `More actions for ${title}` }));
-		await fireEvent.click(screen.getByRole('menuitem', { name: 'Settings' }));
-		return screen.getByRole('group', { name: `Settings of ${title}` });
+		return (await openStep(title)).getByRole('group', { name: `Settings of ${title}` });
 	}
+	/** IMM-3587: the settings a step's panel shows: its skill, profile (typed) and CPU limit. */
+	const shownSettings = (panel: HTMLElement) => ({
+		skill: (within(panel).getByLabelText('Skill') as HTMLInputElement).value,
+		profile: (within(panel).queryByRole('textbox', { name: 'Profile name' }) as HTMLInputElement | null)?.value || (within(panel).getByLabelText('Profile') as HTMLSelectElement).value,
+		cpu: (within(panel).getByLabelText('CPU limit') as HTMLInputElement).value
+	});
 
 	it('shows the loaded settings on the card, and a no-edit save writes nothing', async () => {
 		const server = setup();
 		render(Page);
-		const summary = await screen.findByTestId('settings-summary');
-		expect(summary.textContent).toBe('skill: review · 2 CPU');
+		// IMM-3587: in the step's panel, its settings as loaded.
+		expect(shownSettings(await open('Plan'))).toEqual({ skill: 'review', profile: '', cpu: '2' });
 		const panel = await open('Build');
+		expect(shownSettings(panel)).toEqual({ skill: '', profile: '', cpu: '' });
 		await fireEvent.click(within(panel).getByRole('button', { name: 'Done' }));
 		await fireEvent.blur(window);
 		await new Promise((r) => setTimeout(r, 50));
@@ -4724,8 +4750,8 @@ describe('workflow editor page: a prompt step’s settings (IMM-3243)', () => {
 
 		unmount();
 		render(Page);
-		const summaries = await screen.findAllByTestId('settings-summary');
-		expect(summaries.map((s) => s.textContent)).toEqual(['skill: review · 2 CPU', 'profile: coder']);
+		expect(shownSettings(await open('Plan'))).toEqual({ skill: 'review', profile: '', cpu: '2' });
+		expect(shownSettings(await open('Build'))).toEqual({ skill: '', profile: 'coder', cpu: '' });
 	});
 
 	it('clears a limit with a null PATCH, and a value over the limits is said and not saved', async () => {
@@ -5176,7 +5202,11 @@ describe('workflow editor page: search (IMM-3256)', () => {
 	const searchButton = async () => within(await screen.findByTestId('editor-toolbar')).getByRole('button', { name: 'Search' });
 	const field = () => screen.queryByRole('searchbox', { name: 'Search this workflow' }) as HTMLInputElement | null;
 	const count = () => screen.getByTestId('editor-search-count').textContent;
-	const marks = () => Object.fromEntries([...document.querySelectorAll<HTMLElement>('[data-step-id]')].map((c) => [c.querySelector('[data-testid="step-card"]')?.textContent?.match(/Plan|Review|Café check/)?.[0], c.dataset.search]));
+	/** How the search marks each step: the minimal graph's card slots (IMM-3587), else run mode's FlowGraph cells. */
+	const marks = () =>
+		screen.queryByTestId('minimal-graph')
+			? Object.fromEntries(screen.getAllByTestId('minimal-card').map((c) => [c.querySelector('.title')?.textContent, c.parentElement!.dataset.search]))
+			: Object.fromEntries([...document.querySelectorAll<HTMLElement>('[data-step-id]')].map((c) => [c.querySelector('[data-testid="step-card"]')?.textContent?.match(/Plan|Review|Café check/)?.[0], c.dataset.search]));
 	/** Types a query and waits out the debounce for the count it should give. */
 	async function type(text: string, said: string) {
 		await fireEvent.input(field()!, { target: { value: text } });
@@ -5219,7 +5249,8 @@ describe('workflow editor page: search (IMM-3256)', () => {
 		expect(count()).toBe('2 of 2');
 		await waitFor(() => expect(vi.mocked(Element.prototype.scrollIntoView)).toHaveBeenCalled());
 		const scrolledTo = vi.mocked(Element.prototype.scrollIntoView).mock.contexts.at(-1) as HTMLElement;
-		expect(scrolledTo.dataset.stepId).toBe('b');
+		// IMM-3587: the current match's card on the minimal graph.
+		expect(scrolledTo.dataset.searchKey).toBe('step:b');
 	});
 
 	it('matches without accents, and says No matches', async () => {
@@ -5285,7 +5316,7 @@ describe('workflow editor page: search (IMM-3256)', () => {
 		expect(inside.defaultPrevented).toBe(true);
 		await waitFor(() => expect(document.activeElement).toBe(field()));
 		// Cmd+F from a card goes back into the open field.
-		const card = screen.getByRole('button', { name: 'Edit title: Plan' });
+		const card = await findCard('Plan');
 		card.focus();
 		await fireEvent.keyDown(card, { key: 'f', metaKey: true });
 		expect(document.activeElement).toBe(field());
@@ -5362,6 +5393,8 @@ describe('workflow editor page: conditions on outputs (IMM-3244)', () => {
 	it('shows a condition under its output, and a save with no edit writes nothing', async () => {
 		const server = setup();
 		render(Page);
+		// IMM-3587: conditions are in the step's panel, under each output.
+		await openStep('Review');
 		const line = await screen.findByRole('button', { name: 'Edit when to pick Approved: When it is fine' });
 		expect(line.textContent).toBe('if When it is fine');
 		expect(screen.getByRole('button', { name: 'Add when to pick Rejected' })).toBeTruthy();
@@ -5373,6 +5406,7 @@ describe('workflow editor page: conditions on outputs (IMM-3244)', () => {
 	it('edits, adds and clears conditions, saved with undo and redo, and reloads them', async () => {
 		const server = setup();
 		const { unmount } = render(Page);
+		await openStep('Review');
 		await fireEvent.click(await screen.findByRole('button', { name: 'Edit when to pick Approved: When it is fine' }));
 		let box = screen.getByRole('textbox', { name: 'When to pick Approved' });
 		await fireEvent.input(box, { target: { value: 'When it looks good' } });
@@ -5412,6 +5446,7 @@ describe('workflow editor page: conditions on outputs (IMM-3244)', () => {
 
 		const writes = server.calls.length;
 		render(Page);
+		await openStep('Review');
 		expect((await screen.findByRole('button', { name: 'Edit when to pick Rejected: When it is broken' })).textContent).toBe('if When it is broken');
 		expect(screen.getByRole('button', { name: 'Add when to pick Approved' })).toBeTruthy();
 		await fireEvent.blur(window);
@@ -5422,6 +5457,7 @@ describe('workflow editor page: conditions on outputs (IMM-3244)', () => {
 	it('pauses saving on a condition the server refuses, in its words, and saves once it is fixed', async () => {
 		const server = setup();
 		render(Page);
+		await openStep('Review');
 		await fireEvent.click(await screen.findByRole('button', { name: 'Edit when to pick Approved: When it is fine' }));
 		let box = screen.getByRole('textbox', { name: 'When to pick Approved' });
 		await fireEvent.input(box, { target: { value: 'x'.repeat(1001) } });

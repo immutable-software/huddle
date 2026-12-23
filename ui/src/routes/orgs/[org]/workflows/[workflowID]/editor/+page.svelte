@@ -1420,7 +1420,7 @@
 						onselect={selectStep}
 						onselectrow={selectRow}
 						search={graphSearch}
-						onfields={editing ? (id, fields) => stepEdit(id, fieldsChange(flowSteps(flow).find((x) => x.id === id)!, fields)) : undefined}
+						onfields={editing ? (id, fields, unnamed) => stepEdit(id, fieldsChange(flowSteps(flow).find((x) => x.id === id)!, fields), unnamed) : undefined}
 						onforeach={editing ? (stepId, fieldId) => graphEdit(() => addForEach(flow, stepId, fieldId)) : undefined}
 						onmove={editing ? (id, target) => moveEdit({ stepId: id }, target) : undefined}
 						onmoverow={editing ? (id, target) => moveEdit({ rowId: id }, target) : undefined}
@@ -1810,7 +1810,8 @@
 	}
 
 	/* IMM-3234: the step a variable's row in the panel points at, outlined for a moment. */
-	.graph-area :global([data-step-id][data-located]) {
+	.graph-area :global([data-step-id][data-located]),
+	.graph-area :global([data-step][data-located]) {
 		outline: 2px solid var(--wf-variable);
 		outline-offset: 2px;
 		border-radius: var(--radius-xs);
