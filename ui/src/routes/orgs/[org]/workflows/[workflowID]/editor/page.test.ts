@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { openValues } from '$lib/testing/openValues';
 import Page from './+page.svelte';
 import pageSource from './+page.svelte?raw';
-import graphSource from '$lib/components/workflowEditor/FlowGraph.svelte?raw';
+import graphSource from '$lib/components/workflowEditor/MinimalGraph.svelte?raw';
 import { beforeNavigate, goto } from '$app/navigation';
 import { ApiError, getMe, getSession, listOrganizations, listProjects, listRequests, listSessionEvents, listSessionPage, type Me, type Project, type Session } from '$lib/api';
 import { workflowRunsRegistry, type WorkflowRunDetail } from '$lib/api/workflowRuns';
@@ -16,7 +16,10 @@ import { acme, other, research } from '$lib/testing/orgFixtures';
 import { workflowStepsServer } from '$lib/testing/workflowStepsServer';
 import { narrow, NARROW_QUERY } from '$lib/narrow.svelte';
 import { reactiveParams } from '$lib/testing/reactiveParams.svelte';
-import { storedSwitches } from '$lib/components/workflowEditor/serverFlow';
+import { fromServer, storedSwitches } from '$lib/components/workflowEditor/serverFlow';
+import { steps as flowSteps } from '$lib/components/workflowEditor/flow';
+import { graphModel } from '$lib/components/workflowEditor/graphModel';
+import { crossings, fitLayout, overlaps } from '$lib/components/workflowEditor/graphLayout';
 
 /**
  * IMM-3558: a step's values start closed: waits for a control among them, opening the lists as they show. IMM-3587: in the
@@ -1647,7 +1650,7 @@ describe('workflow editor page: inputs (IMM-3199)', () => {
 		expect(screen.queryByTestId('inputs-panel')).toBeNull();
 		// The graph's first row starts below the toolbar and the button.
 		expect(pageSource).toMatch(/@media \(max-width: 760px\) \{\s*\.graph-area \{\s*--flow-pad-top: [^;]+;/);
-		expect(graphSource).toMatch(/padding: var\(--flow-pad-top, 2\.5rem\) /);
+		expect(graphSource).toMatch(/padding: var\(--flow-pad-top, 8px\) /);
 		await fireEvent.click(toggle);
 		const side = await panel();
 		await fireEvent.click(within(side).getByRole('button', { name: 'Add an input' }));
@@ -5531,3 +5534,208 @@ describe('workflow editor page: a step type switch left half done (IMM-3261)', (
 		expect(storedSwitches(route.page.params.workflowID).read()).toHaveLength(1);
 	});
 });
+
+describe('workflow editor page: the minimal graph and its panels (IMM-3587)', () => {
+	beforeEach(() => {
+		vi.clearAllMocks();
+		orgsMock.mockResolvedValue([acme]);
+		registry(vi.fn().mockResolvedValue(flow));
+		localStorage.clear();
+	});
+	afterEach(() => {
+		vi.unstubAllGlobals();
+		narrow.current = false;
+	});
+
+	function setup() {
+		const server = workflowStepsServer([step('a', 'Plan', 0), step('b', 'Build', 1), step('c', 'Ship', 2)], [link('l1', 'a', 'b'), link('l2', 'b', 'c')]);
+		stepsMock.mockReturnValue(server.steps);
+		linksMock.mockReturnValue(server.links);
+		groupsMock.mockReturnValue(server.groups);
+		return server;
+	}
+	const names = (server: ReturnType<typeof setup>) => server.state().steps.map((s) => s.name);
+	const tools = () => within(screen.getByRole('group', { name: 'Editor' }));
+
+	it('a card pressed keeps focus, and the Delete key deletes it through the page (one undo entry); not from a field', async () => {
+		const server = setup();
+		render(Page);
+		const card = await findCard('Build');
+		// A press (pointer) selects it and leaves focus on the card, as the browser put it there.
+		await fireEvent.pointerDown(card);
+		card.focus();
+		await fireEvent.click(card);
+		const panel = await screen.findByRole('dialog', { name: 'Build' });
+		await tick();
+		expect(document.activeElement).toBe(card);
+		expect(card.getAttribute('aria-pressed')).toBe('true');
+		// In a field (the panel's title) the key is the field's.
+		const title = within(panel).getByRole('textbox', { name: 'Step title' });
+		title.focus();
+		await fireEvent.keyDown(title, { key: 'Delete' });
+		expect(queryCard('Build')).toBeTruthy();
+		// On the card: deleted, the panel closed, saved.
+		card.focus();
+		await fireEvent.keyDown(card, { key: 'Delete' });
+		await waitFor(() => expect(names(server)).toEqual(['Plan', 'Ship']));
+		expect(queryCard('Build')).toBeNull();
+		expect(screen.queryByTestId('editor-step-panel')).toBeNull();
+		// One undo brings it back, linked where it was.
+		await fireEvent.click(tools().getByRole('button', { name: 'Undo' }));
+		await waitFor(() => expect(names(server)).toEqual(['Plan', 'Build', 'Ship']));
+		expect(await findCard('Build')).toBeTruthy();
+		expect((tools().getByRole('button', { name: 'Undo' }) as HTMLButtonElement).disabled).toBe(true);
+	});
+
+	it('a card picked with the keyboard hands focus to its panel’s title; Escape closes it, focus back on the card', async () => {
+		setup();
+		render(Page);
+		const card = await findCard('Plan');
+		card.focus();
+		await fireEvent.keyDown(card, { key: 'Enter' });
+		const panel = await screen.findByRole('dialog', { name: 'Plan' });
+		await waitFor(() => expect(document.activeElement).toBe(within(panel).getByRole('textbox', { name: 'Step title' })));
+		// Picking another step moves the panel to it; the empty graph closes it.
+		await fireEvent.click(await findCard('Ship'));
+		expect(await screen.findByRole('dialog', { name: 'Ship' })).toBeTruthy();
+		await fireEvent.keyDown(screen.getByRole('dialog', { name: 'Ship' }), { key: 'Escape' });
+		await waitFor(() => expect(screen.queryByTestId('editor-step-panel')).toBeNull());
+		await waitFor(() => expect(document.activeElement).toBe(queryCard('Ship')));
+		await fireEvent.click(await findCard('Plan'));
+		await fireEvent.click(screen.getByTestId('minimal-graph'));
+		await waitFor(() => expect(screen.queryByTestId('editor-step-panel')).toBeNull());
+	});
+
+	it('opens a for-each’s settings from its frame header, one panel at a time', async () => {
+		const items = { name: 'items', label: 'Items', type: 'text_list', description: '' } as const;
+		const server = workflowStepsServer(
+			[step('find', 'Find', 0, { output_fields: [items] } as Partial<WorkflowStep>), step('fe', 'For each Items', 1, { kind: 'for_each', prompt: '', list_path: 'steps.find.output.items', concurrency: 1, call_workflow_id: null, input_map: {} } as Partial<WorkflowStep>), step('in', 'Read it', 2, { parent_step_id: 'fe' } as Partial<WorkflowStep>)],
+			[link('l1', 'find', 'fe')]
+		);
+		stepsMock.mockReturnValue(server.steps);
+		linksMock.mockReturnValue(server.links);
+		groupsMock.mockReturnValue(server.groups);
+		render(Page);
+		await openStep('Read it');
+		const panel = await openFrame('For each Items');
+		expect(within(panel).getByRole('combobox', { name: 'Items at a time' })).toBeTruthy();
+		expect(screen.queryByTestId('editor-step-panel')).toBeNull();
+		expect((await findFrame('For each Items')).classList.contains('selected')).toBe(true);
+		await fireEvent.change(within(panel).getByRole('combobox', { name: 'Items at a time' }), { target: { value: '3' } });
+		await waitFor(() => expect(server.state().steps.find((s) => s.id === 'fe')?.concurrency).toBe(3));
+	});
+
+	it('on a phone a step’s panel is a bottom sheet', async () => {
+		vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === NARROW_QUERY, addEventListener: () => {}, removeEventListener: () => {} }));
+		setup();
+		render(Page);
+		const panel = await openStep('Plan');
+		const sheet = screen.getByTestId('editor-step-panel');
+		expect(sheet.classList.contains('sheet')).toBe(true);
+		expect(sheet.getAttribute('aria-modal')).toBe('true');
+		expect(panel.getByRole('button', { name: 'Delete Plan' })).toBeTruthy();
+	});
+
+	describe('the epic flow workflows (IMM-3552 acceptance)', () => {
+		const files = import.meta.glob('$lib/components/workflowEditor/__epicflow__/*.steps.json', { eager: true, import: 'default' }) as Record<string, { name: string; steps: WorkflowStep[]; links: WorkflowStepLink[] }>;
+		/** The ResizeObserver the graph made, to call with a new pane width. */
+		let observed: ((entries: { contentRect: { width: number } }[]) => void) | null = null;
+		beforeEach(() => {
+			observed = null;
+			vi.stubGlobal(
+				'ResizeObserver',
+				class {
+					constructor(cb: (entries: { contentRect: { width: number } }[]) => void) {
+						observed = cb;
+					}
+					observe() {}
+					unobserve() {}
+					disconnect() {}
+				}
+			);
+			// A frame comes on the next task, as a browser's would after a resize.
+			vi.stubGlobal('requestAnimationFrame', (f: FrameRequestCallback) => setTimeout(() => f(0), 0) as unknown as number);
+			vi.stubGlobal('cancelAnimationFrame', (id: number) => clearTimeout(id));
+		});
+
+		/** The drawn boxes (cards, terminals, frames) from their inline places; a card is at least 20px tall. */
+		function boxes() {
+			const at = (el: HTMLElement, h: number) => ({ x: parseFloat(el.style.left), y: parseFloat(el.style.top), w: parseFloat(el.style.width), h });
+			return [
+				...[...document.querySelectorAll<HTMLElement>('[data-testid="minimal-graph"] .slot')].map((s) => ({ id: s.dataset.term ?? s.querySelector<HTMLElement>('[data-step]')!.dataset.step!, frame: false, ...at(s, 20) })),
+				...screen.queryAllByTestId('foreach-frame').map((f) => ({ id: f.dataset.step!, frame: true, ...at(f, parseFloat(f.style.height)) }))
+			];
+		}
+		/** Pairs of drawn boxes that overlap, a frame's own contents aside. */
+		function drawnOverlaps() {
+			const bs = boxes();
+			const inside = (a: (typeof bs)[0], b: (typeof bs)[0]) => a.x >= b.x - 0.01 && a.y >= b.y - 0.01 && a.x + a.w <= b.x + b.w + 0.01 && a.y + a.h <= b.y + b.h + 0.01;
+			const out: string[] = [];
+			for (let i = 0; i < bs.length; i++)
+				for (let j = i + 1; j < bs.length; j++) {
+					const [a, b] = [bs[i], bs[j]];
+					const hit = a.x < b.x + b.w - 0.01 && b.x < a.x + a.w - 0.01 && a.y < b.y + b.h - 0.01 && b.y < a.y + a.h - 0.01;
+					if (hit && !(a.frame && inside(b, a)) && !(b.frame && inside(a, b))) out.push(`${a.id} ${b.id}`);
+				}
+			return out;
+		}
+
+		for (const [file, wf] of Object.entries(files)) {
+			it(`draws ${wf.name} editable with no overlaps, side by side or split as it fits, without a reload (${file.split('/').pop()})`, async () => {
+				for (const s of wf.steps) if (!s.max_runs) s.max_runs = 3;
+				const callees = [...new Set(wf.steps.map((s) => s.call_workflow_id).filter((x): x is string => !!x))];
+				const server = workflowStepsServer(wf.steps, wf.links, [], { workflows: callees });
+				stepsMock.mockImplementation((_org, id) => (id === flow.id ? server.steps : ({ list: vi.fn().mockResolvedValue([]) } as unknown as WorkflowStepsRegistry)));
+				linksMock.mockReturnValue(server.links);
+				groupsMock.mockReturnValue(server.groups);
+				render(Page);
+				const loaded = fromServer(server.state().steps, server.state().links);
+				// Every step drawn (a call-form for-each's call is its frame's), editable, nothing read-only.
+				await waitFor(() => expect(screen.getAllByTestId('minimal-card').length).toBeGreaterThan(0));
+				expect(screen.queryByTestId('readonly-notice')).toBeNull();
+				const drawnIds = new Set(screen.getAllByTestId('minimal-card').map((c) => c.dataset.step));
+				const all = new Set(flowStepIds(loaded.flow));
+				expect([...drawnIds].every((id) => all.has(id!))).toBe(true);
+				// The layout the page drew has no card over another and no line through a card (graphLayout's own checks).
+				const graph = screen.getByTestId('minimal-graph');
+				const shown = fitLayout(graphModel(loaded.flow), Infinity);
+				expect(overlaps(shown)).toEqual([]);
+				expect(crossings(shown)).toEqual([]);
+				expect(drawnOverlaps()).toEqual([]);
+				const wide = graph.dataset.split;
+				// Narrowed to a phone's pane, then widened again: re-laid out in place (the same card elements), still clear.
+				const first = screen.getAllByTestId('minimal-card')[0];
+				const narrowLayout = fitLayout(graphModel(loaded.flow), 360 - 16);
+				expect(overlaps(narrowLayout)).toEqual([]);
+				expect(crossings(narrowLayout)).toEqual([]);
+				observed!([{ contentRect: { width: 360 } }]);
+				await new Promise((r) => setTimeout(r, 0));
+				await tick();
+				expect(graph.dataset.split).toBe(narrowLayout.split.length > 0 ? 'true' : undefined);
+				expect(drawnOverlaps()).toEqual([]);
+				// Wide enough for every fan-out side by side again (the pane's padding aside).
+				observed!([{ contentRect: { width: Math.ceil(shown.width) + 16 + 1 } }]);
+				await new Promise((r) => setTimeout(r, 0));
+				await tick();
+				expect(graph.dataset.split).toBe(wide);
+				expect(wide).toBeUndefined();
+				expect(screen.getAllByTestId('minimal-card')[0]).toBe(first);
+				expect(screen.getByTestId('minimal-graph')).toBe(graph);
+			});
+		}
+
+		it('the epic flow itself splits on a phone and lays out side by side on a desktop', async () => {
+			const wf = Object.values(files).find((w) => w.name === 'Epic flow')!;
+			const model = graphModel(fromServer(wf.steps, wf.links).flow);
+			// Side by side it is wider than a desktop's graph pane at 1280 less the panel, so it splits only as much as it must.
+			const full = fitLayout(model, Infinity);
+			expect(full.split).toEqual([]);
+			expect(fitLayout(model, full.width).split).toEqual([]);
+			expect(fitLayout(model, 390 - 16).split.length).toBeGreaterThan(0);
+			expect(fitLayout(model, 390 - 16).width).toBeLessThan(full.width);
+		});
+	});
+});
+
+/** IMM-3587: every step id in a flow, bodies too. */
+const flowStepIds = (f: { rows: { steps: { id: string }[]; forEach?: unknown }[] }): string[] => flowSteps(f as never).map((s) => s.id);

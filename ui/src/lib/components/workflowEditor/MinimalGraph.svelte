@@ -577,7 +577,8 @@
 <style>
 	.pane {
 		overflow: auto;
-		padding: 8px;
+		/* IMM-3587: a page may start the graph lower (the editor, below its floating toolbar on a phone). */
+		padding: var(--flow-pad-top, 8px) 8px 8px;
 		box-sizing: border-box;
 		width: 100%;
 		min-height: 100%;

@@ -109,6 +109,24 @@ describe('collapse', () => {
 		await fireEvent.click(screen.getByRole('button', { name: 'Collapse the for-each Each' }));
 		expect(document.querySelector('[data-step="inner"]')).toBeNull();
 	});
+
+	it('does not also select the for-each when its header’s add or fold button is pressed (IMM-3587)', async () => {
+		const onadd = vi.fn();
+		const onselectrow = vi.fn();
+		const onselect = vi.fn();
+		render(MinimalGraph, { flow: loop(), onadd, onselectrow, onselect });
+		await fireEvent.click(screen.getByRole('button', { name: 'Add a step to Each' }));
+		expect(onadd).toHaveBeenCalledWith('r-fe');
+		await fireEvent.click(screen.getByRole('button', { name: 'Collapse the for-each Each' }));
+		expect(document.querySelector('[data-step="inner"]')).toBeNull();
+		await fireEvent.click(screen.getByRole('button', { name: 'Expand the for-each Each' }));
+		expect(document.querySelector('[data-step="inner"]')).not.toBeNull();
+		expect(onselectrow).not.toHaveBeenCalled();
+		expect(onselect).not.toHaveBeenCalled();
+		// The header itself still selects it.
+		await fireEvent.click(document.querySelector<HTMLElement>('[data-fhead="r-fe"]')!);
+		expect(onselectrow).toHaveBeenCalledExactlyOnceWith('r-fe');
+	});
 });
 
 describe('Delete key', () => {
