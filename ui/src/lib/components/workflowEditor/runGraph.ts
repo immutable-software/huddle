@@ -1,7 +1,7 @@
 import type { WorkflowRunDetail, WorkflowRunStep } from '$lib/api/workflowRuns';
 import { deriveRunGraph, stateLabel, type ItemView, type ItemsView, type StepRunState, type StepRunView } from '$lib/workflowRunState';
 import { asCallForm, joinKey, startKey } from './serverFlow';
-import { bodyOf, type Flow, type Row } from './flow';
+import { bodyOf, callKey, repeatRounds, type Flow, type Row } from './flow';
 
 /**
  * IMM-3213: a run's state drawn on the editor's own cards. The run's snapshot is the saved workflow (the run starts
@@ -29,6 +29,14 @@ export interface CardRun {
 	step?: SnapStep;
 	/** IMM-3555: the step's run is not read yet (a for-each item's child run on its way): drawn pending, as Loading, so the card keeps its place. */
 	loading?: boolean;
+	/** IMM-3600: a call-form for-each's Workflow card: its pass has started, though it has no execution of its own. */
+	called?: boolean;
+}
+
+/** IMM-3600: a call-form pass's card state, from the pass's status as the run's children carry it. */
+function callState(status: string | undefined): StepRunState {
+	if (status === 'running' || status === 'waiting' || status === 'finished' || status === 'failed' || status === 'cancelled' || status === 'skipped') return status;
+	return 'pending';
 }
 
 type SnapStep = NonNullable<NonNullable<WorkflowRunDetail['snapshot']>['steps']>[number];
@@ -45,7 +53,7 @@ export type RunRead = Pick<WorkflowRunDetail, 'status' | 'snapshot' | 'steps' | 
 export type RowRun =
 	| { kind: 'parallel'; done: number; total: number; join?: CardRun }
 	| { kind: 'foreach'; card?: CardRun; items?: ItemsView; waiting?: { index: number; runID: string }; key?: string; selected?: number; call?: { index: number; runID?: string; status: string } }
-	| { kind: 'repeat'; rounds: number; state?: StepRunState };
+	| { kind: 'repeat'; rounds: number; max: number; state?: StepRunState };
 
 export interface RunGraph {
 	/** By editor step id. */
@@ -165,6 +173,11 @@ function walk(rows: Row[], snap: SnapScope, run: RunRead | undefined, serverOf: 
 			if (callForm) {
 				// The called workflow's run is another workflow's: its status is in the children, nothing to read.
 				if (item) r.call = { index: item.index, runID: item.runID, status: item.status };
+				// IMM-3600: the call is drawn as its one Workflow card in the frame (fromSnapshot loads it as the body's step),
+				// in the shown pass's state: that pass's run of the called workflow, not a step of this run.
+				const state = callState(item?.status);
+				const view: StepRunView = { state, count: item ? 1 : 0, answer: '', error: '', chosen: [] };
+				out.cards[callKey(row.id)] = { serverId: serverOf(row.id) ?? row.id, state, label: stateLabel[state], rounds: item ? 1 : 0, executions: [], view, runID: run?.id, called: item !== undefined };
 				if ((snapStep?.body?.steps ?? []).length > 0) out.changed = true;
 				continue;
 			}
@@ -175,7 +188,7 @@ function walk(rows: Row[], snap: SnapScope, run: RunRead | undefined, serverOf: 
 			// The round's state is that of the step that ran last (the highest `seq`).
 			const ran = row.steps.map((s) => out.cards[s.id]).filter((c): c is CardRun => c?.last !== undefined);
 			const latest = ran.reduce<CardRun | undefined>((a, c) => (!a || c.last!.seq > a.last!.seq ? c : a), undefined);
-			out.rows[row.id] = { kind: 'repeat', rounds: Math.max(0, ...row.steps.map((s) => out.cards[s.id]?.rounds ?? 0)), state: latest?.state };
+			out.rows[row.id] = { kind: 'repeat', rounds: Math.max(0, ...row.steps.map((s) => out.cards[s.id]?.rounds ?? 0)), max: repeatRounds(row), state: latest?.state };
 		} else if (row.steps.length > 1 && (row.mode ?? 'parallel') === 'parallel') {
 			out.rows[row.id] = { kind: 'parallel', done: row.steps.filter((s) => out.cards[s.id]?.state === 'finished').length, total: row.steps.length, join: out.cards[joinKey(row.id)] };
 		}

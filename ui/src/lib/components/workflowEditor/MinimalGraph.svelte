@@ -44,7 +44,8 @@
 		portTaken,
 		frameHead,
 		frameClass,
-		trailWidth
+		trailWidth,
+		lineLabel
 	}: {
 		flow: Flow;
 		/** The workflow's sections: the cards' left border colours. */
@@ -81,7 +82,19 @@
 		frameClass?: (rowId: string) => string | undefined;
 		/** IMM-3553: extra width in px a card needs after its title, for what `cardTrail` draws there. */
 		trailWidth?: (stepId: string) => number;
+		/** IMM-3600: a short note on a back line (a Repeat's "round 2 of 3"), by its key; none draws nothing. */
+		lineLabel?: (lineKey: string) => string | undefined;
 	} = $props();
+
+	/** Where a back line's note sits: beside the middle of its longest upward run, on the outer side. */
+	const noteAt = (pts: { x: number; y: number }[]) => {
+		let best: { x: number; y: number; len: number } | undefined;
+		for (let i = 1; i < pts.length; i++) {
+			const len = Math.abs(pts[i].y - pts[i - 1].y);
+			if (pts[i].x === pts[i - 1].x && len > (best?.len ?? 0)) best = { x: pts[i].x, y: (pts[i].y + pts[i - 1].y) / 2, len };
+		}
+		return best;
+	};
 
 	const PAD = 8;
 	let pane: HTMLElement | undefined = $state();
@@ -369,6 +382,11 @@
 				</g>
 			{/each}
 		</svg>
+		{#each layout.lines as ln (ln.key + '>' + ln.to)}
+			{@const note = ln.loop ? lineLabel?.(ln.key) : undefined}
+			{@const at = note ? noteAt(ln.pts) : undefined}
+			{#if note && at}<span class="note {lineClass?.(ln.key) ?? ''}" data-testid="line-note" data-line={ln.key} style:left="{at.x}px" style:top="{at.y}px">{note}</span>{/if}
+		{/each}
 		{#each terminals as b (b.id)}
 			<div class="slot" style:left="{b.x}px" style:top="{b.y}px" style:width="{b.w}px" data-term={b.id}>
 				<GraphTerminal kind={b.kind as 'start' | 'end' | 'fail'} label={b.node.title} lit={termLit?.(b.id) ?? false} />
@@ -670,6 +688,24 @@
 
 	.line.idle .head {
 		opacity: 0.45;
+	}
+
+	.note {
+		position: absolute;
+		z-index: 2;
+		transform: translate(-50%, -50%);
+		padding: 0 3px;
+		border-radius: 3px;
+		background: var(--page);
+		color: var(--accent, var(--ink-dim));
+		font-size: 9px;
+		line-height: 12px;
+		white-space: nowrap;
+		pointer-events: none;
+	}
+
+	.note.idle {
+		opacity: 0.6;
 	}
 
 	.line.loop path {
