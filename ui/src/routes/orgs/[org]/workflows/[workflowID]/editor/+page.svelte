@@ -12,7 +12,6 @@
 	import { workflowStepsRegistry, type WorkflowStep, type WorkflowStepsRegistry } from '$lib/api/workflowSteps';
 	import { workflowLinksRegistry, type GraphWarning, type WorkflowLinksRegistry } from '$lib/api/workflowLinks';
 	import { workflowGroupsRegistry, type WorkflowGroupsRegistry } from '$lib/api/workflowGroups';
-	import FlowGraph from '$lib/components/workflowEditor/FlowGraph.svelte';
 	import MinimalGraph from '$lib/components/workflowEditor/MinimalGraph.svelte';
 	import EditorStepPanel from '$lib/components/workflowEditor/EditorStepPanel.svelte';
 	import ForEachPanel from '$lib/components/workflowEditor/ForEachPanel.svelte';
@@ -24,14 +23,16 @@
 	import { searchFlow } from '$lib/components/workflowEditor/search';
 	import RunDialog from '$lib/components/workflowEditor/RunDialog.svelte';
 	import RunBar from '$lib/components/workflowEditor/RunBar.svelte';
-	import RunStepMenu, { type GateAnswer } from '$lib/components/workflowEditor/RunStepMenu.svelte';
-	import StreamPanel from '$lib/components/workflowEditor/StreamPanel.svelte';
-	import type { GraphRun } from '$lib/components/workflowEditor/FlowGraph.svelte';
+	import type { GateAnswer } from '$lib/components/workflowEditor/RunStepMenu.svelte';
+	import RunStepPanel from '$lib/components/workflowEditor/RunStepPanel.svelte';
+	import RunPasses from '$lib/components/workflowEditor/RunPasses.svelte';
+	import StepStateButton from '$lib/components/workflowEditor/StepStateButton.svelte';
+	import { runOverlay } from '$lib/components/workflowEditor/runOverlay.svelte';
 	import { RUN_STATUS_LABEL, runGraph, type CardRun } from '$lib/components/workflowEditor/runGraph';
 	import { projectWorkflowsHref } from '$lib/routing';
 	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
 	import type { RunnableProject } from '$lib/components/RunWorkflowDialog.svelte';
-	import type { ProjectWorkflow, WorkflowRunDetail, WorkflowRunStep } from '$lib/api/workflowRuns';
+	import type { ProjectWorkflow, WorkflowRunDetail } from '$lib/api/workflowRuns';
 	import { EditorRunState, runnableProjects } from '$lib/components/workflowEditor/run.svelte';
 	import { emptyHistory, historyKey, NAMING, namingRegistry, pushHistory, redoHistory, sameValue, undoHistory, type History, type Unnamed } from '$lib/components/workflowEditor/history';
 	import { addRename, firstInputs, fromServerInputs, pendingRenames, resumeInputs, placeholders, renameInFlow, toServerInputs, usedInputs, type InputDraft } from '$lib/components/workflowEditor/inputs';
@@ -74,11 +75,10 @@
 	 * workflows and read runs, the save queue flushed first; while the run is live it is Stop (confirmed), and a line
 	 * under the toolbar gives the run's status and links to its page. The run is in `run` (EditorRunState).
 	 * IMM-3213: a started run is shown on the graph (run mode): the graph and the inputs are locked (no edits, no undo or
-	 * redo), the run bar replaces that line, each card shows its step's state with a hover menu (a waiting gate is
-	 * answered there), and Back to editing leaves run mode while a live run carries on (Stop still stops it).
-	 * IMM-3214: "Open agent stream" in that menu opens the step's session in a popout over the graph (StreamPanel; a
-	 * full-screen sheet on a phone), read-only with a link to Sessions. It stays open across Back to editing and Show
-	 * run, switches when another step's stream is opened, and closes on Close, Esc or loading another workflow.
+	 * redo), the run bar replaces that line, each card shows its step's state, and Back to editing leaves run mode while a live run carries on (Stop still stops it).
+	 * IMM-3609: run mode draws the minimal graph (IMM-3552) with the run on it, as the run view does (runOverlay): a press on a
+	 * card opens RunStepPanel, where a waiting gate is answered and the step's agent stream is a tab (read-only, with a link
+	 * to Sessions), and a for-each's header holds its pass strip (IMM-3229). The panel closes on Close, Esc or loading another workflow.
 	 * IMM-3234: a step's output field may be promoted to a workflow variable, read as {{name}} by the steps after it. The
 	 * panel lists the variables under the inputs (a click finds the step); a promoted field renamed renames the variable
 	 * and rewrites {{old}} in the same edit; a {{name}} of a variable never creates an input; and a save writes the
@@ -211,15 +211,11 @@
 	let gateErrors = $state<Record<string, string>>({});
 	/** IMM-3229: each for-each's item picked in its strip, by selection key (itemKey); unpicked shows runGraph's default. */
 	let itemPicks = $state<Record<string, number>>({});
-	/**
-	 * IMM-3214: the agent stream open in the popout: the session, the editor id of its step (for the card's highlight,
-	 * when the editor has it), the name shown, the run's project, and what had focus when it opened (focus goes back there).
-	 * IMM-3229: `runID`, the run its execution is of (a body step's item run), so the highlight stays on that item.
-	 */
-	let stream = $state<{ sessionID: string; stepID?: string; runID?: string; name: string; project: RunnableProject; opener: HTMLElement | null } | null>(null);
+	/** IMM-3609: the card whose run details are open in run mode: its step and the run its execution is of (a body card's item run). */
+	let openedRun = $state<{ step: StepNode; run?: string; card: CardRun } | null>(null);
 	/** IMM-3214: the organization's slug, which the session's reads send. */
 	let orgSlug = $state('');
-	/** IMM-3214: the floating toolbar and inputs, which the stream panel stays below. */
+	/** IMM-3214: the floating toolbar and inputs. */
 	let floatEl = $state<HTMLElement>();
 	/** IMM-3554: the inputs/outputs/navigator panel, closed unless this browser left it open. */
 	const PANEL_KEY = 'huddle.workflowEditor.panelOpen';
@@ -314,8 +310,8 @@
 		runTarget = null;
 		askStop = false;
 		stopError = '';
-		// IMM-3214: another workflow's editor does not keep this one's agent stream.
-		stream = null;
+		// IMM-3609: another workflow's editor does not keep this one's run details.
+		openedRun = null;
 		// IMM-3587: nor its selection.
 		selected = null;
 		selectedRow = null;
@@ -1004,6 +1000,7 @@
 		// IMM-3213: the new run is shown on the graph. IMM-3229: with each for-each on its default item.
 		gateErrors = {};
 		itemPicks = {};
+		openedRun = null;
 		showRun = true;
 	}
 
@@ -1017,6 +1014,7 @@
 	/** IMM-3213: leaves run mode; a live run carries on, read in the background so Stop stays right. */
 	function backToEditing() {
 		showRun = false;
+		openedRun = null;
 		gateErrors = {};
 	}
 
@@ -1037,7 +1035,35 @@
 	});
 	/** IMM-3213: a run's page (the run itself, or a for-each item's child run) in the project it runs in. */
 	const runHref = (project: RunnableProject) => (runID: string) => projectWorkflowsHref(project, { run: runID });
-	const graphRun = $derived<GraphRun | undefined>(shownRun && run.current ? { graph: shownRun, now, menu: stepMenu, runHref: runHref(run.current.project), streaming: stream?.stepID, streamingRun: stream?.runID, childErrors: run.childErrors, answerOf: (id) => ids.answers.get(id), onitem: (key, index) => (itemPicks = { ...itemPicks, [key]: index }) } : undefined);
+	const overlay = runOverlay({ flow: () => flow, shown: () => shownRun, answerId: (id) => ids.answers.get(id), opened: () => (openedRun ? { id: openedRun.step.id, run: openedRun.run } : null), hasRunHref: () => run.current !== null });
+	const { lineClass, trailWidth, portTaken, lineLabel, termLit, cardClass, frameClass, isOpened } = overlay;
+	/** IMM-3609: the open card as the latest read has it; the one it was opened with while the graph no longer shows that item. */
+	const openCard = $derived.by(() => {
+		if (!openedRun) return null;
+		const latest = shownRun?.cards[openedRun.step.id];
+		return latest && latest.runID === openedRun.run ? latest : openedRun.card;
+	});
+	/** Focus goes back to what opened the details: not the page, and not the panel itself. */
+	let returnFocus: HTMLElement | null = null;
+	function openRunStep(id: string) {
+		const card = shownRun?.cards[id];
+		const step = flowSteps(flow).find((x) => x.id === id);
+		if (!step || !card) return;
+		const from = document.activeElement;
+		if (from instanceof HTMLElement && from !== document.body && !from.closest('[data-testid="run-step-panel"]')) returnFocus = from;
+		openedRun = { step, run: card.runID, card };
+	}
+	function closeRunStep() {
+		openedRun = null;
+		// The panel goes now: a phone's sheet makes the page inert, and nothing inert takes focus.
+		flushSync();
+		const back = returnFocus;
+		returnFocus = null;
+		if (back?.isConnected) back.focus({ preventScroll: true });
+	}
+	const chooseItem = (key: string | undefined, index: number) => {
+		if (key) itemPicks = { ...itemPicks, [key]: index };
+	};
 
 	/** IMM-3213: a step's gate, waiting or just answered (a failure stays shown). */
 	function gateOf(card: CardRun): GateAnswer | undefined {
@@ -1068,32 +1094,6 @@
 		delete next[executionID];
 		gateBusy = next;
 		gateErrors = { ...gateErrors, [executionID]: why ?? '' };
-	}
-
-	/**
-	 * IMM-3213: "Open agent stream" in a step's hover menu: the execution, its session and the run's project. IMM-3214:
-	 * opens it in the popout, or switches the open popout to it. IMM-3229: `runID`, the run the execution is of (the card's
-	 * `runID`), so only that item's card is highlighted.
-	 */
-	function openStream(execution: WorkflowRunStep, sessionID: string, project: RunnableProject, runID?: string) {
-		const stepID = [...ids.steps].find(([, serverID]) => serverID === execution.step_id)?.[0];
-		const title = stepID ? flowSteps(flow).find((s) => s.id === stepID)?.title : undefined;
-		const active = document.activeElement;
-		// A switch keeps the first opener: focus goes back to where the person was before the popout.
-		const opener = stream?.opener ?? (active instanceof HTMLElement && active !== document.body ? active : null);
-		stream = { sessionID, stepID, runID, name: title || execution.step_name || UNTITLED, project, opener };
-	}
-
-	/** IMM-3214: closes the popout; focus goes back to its opener, or to the card's run badge when the opener is gone (a hover menu). */
-	function closeStream() {
-		const open = stream;
-		if (!open) return;
-		const badge = document.querySelector<HTMLElement>('[data-streaming] .run-badge');
-		stream = null;
-		// The panel goes now: a phone's sheet makes the page inert, and nothing inert takes focus.
-		flushSync();
-		const back = open.opener?.isConnected ? open.opener : badge;
-		back?.focus({ preventScroll: true });
 	}
 
 	/** IMM-3212: the edits reach the server before the run starts; null once they have, else why not. */
@@ -1343,21 +1343,16 @@
 		edits={view.kind === 'ready' && view.editable} />
 {/snippet}
 
-<!-- IMM-3213: a step's hover menu in run mode. -->
-{#snippet stepMenu(step: StepNode, card: CardRun, close: () => void)}
-	{@const project = run.current?.project}
-	<!-- IMM-3214: opening the stream closes the card's menu, so it is not left over the panel. -->
-	<RunStepMenu
-		title={step.title || UNTITLED}
-		{card}
-		{now}
-		gate={gateOf(card)}
-		onstream={project
-			? (e, sid) => {
-					openStream(e, sid, project, card.runID);
-					close();
-				}
-			: undefined} />
+{#snippet runTrail(step: StepNode)}
+	{@const card = shownRun?.cards[step.id]}
+	{#if card}
+		<StepStateButton title={step.title} run={card} {now} opened={isOpened(step.id)} onopen={() => openRunStep(step.id)} />
+	{/if}
+{/snippet}
+
+{#snippet runPasses(rowId: string)}
+	{@const r = shownRun?.rows[rowId]}
+	<RunPasses {rowId} row={r?.kind === 'foreach' ? r : undefined} phone={narrow.current} runHref={run.current ? runHref(run.current.project) : undefined} errors={run.childErrors} onpick={chooseItem} />
 {/snippet}
 
 <div class="editor" data-testid="workflow-editor-page" bind:this={editorEl} style:--step-panel-top={stepPanelTop === null ? undefined : `${stepPanelTop}px`}>
@@ -1398,34 +1393,25 @@
 				<p class="status">There is no such organization, or you are not in it.</p>
 			{:else}
 				{#if runMode}
-					<!-- IMM-3213: run mode stays on FlowGraph: its hover menus answer gates and open the agent stream, and its for-each item strips pick the item drawn (IMM-3229). -->
-					<FlowGraph
+					<!-- IMM-3609: the run on the minimal graph (as the run view): a press on a card opens its run details, a for-each's header holds its pass strip (IMM-3229). -->
+					<MinimalGraph
 						{flow}
 						{sections}
 						{sectionFocus}
 						collapseKey={page.params.workflowID}
 						readonly
-						run={graphRun}
-						phone={narrow.current}
+						selected={null}
+						onselect={(id) => id && openRunStep(id)}
 						search={graphSearch}
-						onchange={stepEdit}
-						ondelete={(id) => graphEdit(() => deleteStep(flow, id))}
-						onmove={(id, target) => moveEdit({ stepId: id }, target)}
-						onmoverow={(id, target) => moveEdit({ rowId: id }, target)}
-						onadd={(scope) => graphEdit(() => addStep(flow, scope))}
-						onkind={(id, kind) => graphEdit(() => switchKind(flow, id, kind))}
-						onrowchange={rowHandlers.onrowchange}
-						onforeach={(stepId, fieldId) => graphEdit(() => addForEach(flow, stepId, fieldId))}
-						onremoveforeach={(id) => graphEdit(() => removeForEach(flow, id))}
-						onrepeat={(id) => graphEdit(() => addRepeat(flow, id))}
-						ongiveoutcomes={rowHandlers.ongiveoutcomes}
-						onrepeatrounds={rowHandlers.onrepeatrounds}
-						onthen={view.editable ? (stepId, outcomeId, then) => graphEdit(() => setThen(flow, stepId, outcomeId, then)) : undefined}
-						onyield={(id, on) => graphEdit(() => setYield(flow, id, on))}
-						onrowyield={rowHandlers.onrowyield}
-						onunyieldcall={(id) => graphEdit(() => unyieldCall(flow, id))}
-						{calls}
-					/>
+						cardTrail={runTrail}
+						{cardClass}
+						{lineClass}
+						{termLit}
+						{portTaken}
+						{trailWidth}
+						{lineLabel}
+						{frameClass}
+						frameHead={runPasses} />
 				{:else}
 					{@const editing = view.editable}
 					<!-- IMM-3587: the minimal graph (IMM-3552); a step's details open in its panel, a for-each's in its own. -->
@@ -1485,9 +1471,19 @@
 					</div>
 				{/if}
 			</div>
-			{#if stream}
-				<!-- IMM-3214: the step's agent stream, over the graph's bottom-right corner (a full-screen sheet on a phone). -->
-				<StreamPanel sessionID={stream.sessionID} stepName={stream.name} project={stream.project} organization={stream.project.organization_slug || orgSlug || view.orgRef} phone={narrow.current} above={floatEl} onclose={closeStream} />
+			{#if runMode && openedRun && openCard && run.current}
+				<!-- IMM-3609: the step's run details: its stream (a tab), prompt, times, output or error, and a waiting gate's answers. -->
+				<RunStepPanel
+					step={openedRun.step}
+					card={openCard}
+					{now}
+					projectID={run.current.project.id}
+					organization={run.current.project.organization_slug || orgSlug || view.orgRef}
+					calleeName={openedRun.step.callWorkflowId ? calleeNames?.get(openedRun.step.callWorkflowId) || (run.current.detail.children ?? []).find((c) => c.workflow_id === openedRun?.step.callWorkflowId)?.workflow_name || undefined : undefined}
+					gate={gateOf(openCard)}
+					phone={narrow.current}
+					runHref={runHref(run.current.project)}
+					onclose={closeRunStep} />
 			{/if}
 			{#if selectedPlace}
 				{@const place = selectedPlace}

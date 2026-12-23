@@ -55,6 +55,16 @@ const findCard = (title: string) =>
 		return card;
 	});
 const queryCard = (title: string) => screen.queryAllByTestId('minimal-card').find((c) => c.querySelector('.title')?.textContent === title) ?? null;
+/** IMM-3609: a card's state in the run shown: the class its slot carries (`run-<state>`), as the run view's tests read it. */
+const stateOf = (title: string) => [...(queryCard(title)?.closest('.slot')?.classList ?? [])].find((c) => c.startsWith('run-') && c !== 'run-card')?.slice(4);
+/** IMM-3609: a press on a card's state button opens its run details (RunStepPanel); its gate answers and stream tab are in it. */
+async function openRun(title: string) {
+	await fireEvent.click(within(queryCard(title)!).getByTestId('run-badge'));
+	const panel = await screen.findByTestId('run-step-panel');
+	// A running step with a session opens on its stream; its state, output and gate answers are on Details.
+	await fireEvent.click(within(panel).getByRole('tab', { name: 'Details' }));
+	return panel;
+}
 /** IMM-3587: selects a step on the minimal graph (its card pressed) and gives its panel, where the old card's controls are. */
 async function openStep(title: string) {
 	await fireEvent.click(await findCard(title));
@@ -3102,7 +3112,7 @@ describe('workflow editor page: the run on the graph (IMM-3213)', () => {
 
 	const tools = () => within(screen.getByRole('group', { name: 'Editor' }));
 	const bar = () => screen.getByTestId('editor-run-bar');
-	const cardOf = (title: string) => screen.getAllByTestId('step-card').find((c) => c.textContent?.includes(title))!;
+	const cardOf = (title: string) => queryCard(title)!;
 
 	async function startRun() {
 		await fireEvent.click(await screen.findByRole('button', { name: 'Run workflow' }));
@@ -3125,8 +3135,9 @@ describe('workflow editor page: the run on the graph (IMM-3213)', () => {
 		expect((tools().getByRole('button', { name: 'Undo' }) as HTMLButtonElement).disabled).toBe(false);
 
 		await startRun();
-		// IMM-3587: run mode draws the run, not the minimal graph: no card to select, no step panel.
-		expect(queryCard('Plan it')).toBeNull();
+		// IMM-3609: run mode draws the run on the minimal graph: a press opens run details, never the editing panel.
+		expect(queryCard('Plan it')).toBeTruthy();
+		expect(screen.queryByTestId('editor-step-panel')).toBeNull();
 		expect(screen.queryByRole('textbox', { name: 'Step title' })).toBeNull();
 		expect(screen.queryByRole('button', { name: 'Add a step' })).toBeNull();
 		expect(screen.queryByTestId('step-actions')).toBeNull();
@@ -3136,7 +3147,7 @@ describe('workflow editor page: the run on the graph (IMM-3213)', () => {
 		await new Promise((r) => setTimeout(r, 50));
 		expect(server.state().steps[0].name).toBe('Plan it');
 		// Each card is in the run: pending until the engine starts it.
-		expect(cardOf('Plan it').dataset.runState).toBe('pending');
+		expect(stateOf('Plan it')).toBe('pending');
 		expect(bar().textContent).toContain('Run pending');
 	});
 
@@ -3148,8 +3159,7 @@ describe('workflow editor page: the run on the graph (IMM-3213)', () => {
 		expect(within(bar()).queryByRole('button', { name: 'Back to editing' })).toBeNull();
 		expect(queryCard('Plan')).toBeTruthy();
 		// IMM-3587: back on the minimal graph, whose cards carry no run state.
-		expect(queryCard('Plan')!.dataset.runState).toBeUndefined();
-		expect(screen.queryAllByTestId('step-card')).toHaveLength(0);
+		expect(stateOf('Plan')).toBeUndefined();
 		expect((tools().getByRole('button', { name: 'Stop run' }) as HTMLButtonElement).dataset.testid).toBe('editor-stop');
 		// The run ends in the background: the next poll turns Stop back into Run.
 		const reads = get.mock.calls.length;
@@ -3180,9 +3190,8 @@ describe('workflow editor page: the run on the graph (IMM-3213)', () => {
 		// Show run goes back to run mode: the bar again, the cards in the run, no line.
 		await fireEvent.click(within(line()).getByRole('button', { name: 'Show run' }));
 		expect(within(bar()).getByRole('button', { name: 'Back to editing' })).toBeTruthy();
-		expect(cardOf('Plan').dataset.runState).toBeDefined();
+		expect(stateOf('Plan')).toBeDefined();
 		expect(screen.queryByTestId('editor-run-line')).toBeNull();
-		expect(queryCard('Plan')).toBeNull();
 		expect(screen.queryByRole('textbox', { name: 'Step title' })).toBeNull();
 
 		// An ended run keeps its line after Back to editing too, with its final status.
@@ -3202,27 +3211,27 @@ describe('workflow editor page: the run on the graph (IMM-3213)', () => {
 		const ids = server.state().steps.map((s) => s.id);
 		server.advanceRun(id, { status: 'running', steps: [exec('x0', ids[0], 0, 'finished', { session_id: 'sess-1', output: { answer: 'Any', output: { plan: 'done' } } }), exec('x1', ids[1], 1, 'running', { started_at: new Date().toISOString() })] as never });
 		await nextPoll();
-		await waitFor(() => expect(cardOf('Review').dataset.runState).toBe('running'), { timeout: 5000 });
-		expect(cardOf('Plan').dataset.runState).toBe('finished');
+		await waitFor(() => expect(stateOf('Review')).toBe('running'), { timeout: 5000 });
+		expect(stateOf('Plan')).toBe('finished');
 		expect(bar().textContent).toContain('Run running');
 		expect(within(bar()).queryByRole('note')).toBeNull();
 
-		// The hover menu: its state, its output, and the agent stream (IMM-3214: opened in the popout, tested below).
-		await fireEvent.pointerEnter(cardOf('Plan').parentElement!, { pointerType: 'mouse' });
-		const menu = screen.getByRole('region', { name: 'Run details for Plan' });
+		// The run details (IMM-3609: a press on the card's state, was a hover menu): its state, its output, and the agent stream (its tab, tested below).
+		await openRun('Plan');
+		const menu = screen.getByTestId('run-step-panel');
 		expect(within(menu).getByTestId('run-step-state').textContent).toBe('Done');
 		expect(within(menu).getByTestId('run-step-output').textContent).toContain('"plan": "done"');
 		expect(within(menu).getByRole('button', { name: 'Open agent stream' })).toBeTruthy();
 
 		server.advanceRun(id, { status: 'failed', steps: [exec('x0', ids[0], 0, 'finished'), exec('x1', ids[1], 1, 'failed', { error: 'boom' })] as never });
 		await nextPoll();
-		await waitFor(() => expect(cardOf('Review').dataset.runState).toBe('failed'), { timeout: 5000 });
+		await waitFor(() => expect(stateOf('Review')).toBe('failed'), { timeout: 5000 });
 		expect(bar().textContent).toContain('Run failed');
 		const reads = get.mock.calls.length;
 		await vi.advanceTimersByTimeAsync(3500);
 		expect(get.mock.calls.length).toBe(reads);
 		// Still shown until Back to editing, which is now the obvious action.
-		expect(cardOf('Review').dataset.runState).toBe('failed');
+		expect(stateOf('Review')).toBe('failed');
 		expect(within(bar()).getByRole('button', { name: 'Back to editing' }).classList.contains('primary')).toBe(true);
 	}, 15000);
 
@@ -3235,8 +3244,8 @@ describe('workflow editor page: the run on the graph (IMM-3213)', () => {
 		server.advanceRun(id, { status: 'running', snapshot: { steps: [snap[0], { ...snap[1], id: 'someone-else' }], links: [] } as never, steps: [exec('x0', snap[0].id, 0, 'running')] as never });
 		await nextPoll();
 		await waitFor(() => expect(within(bar()).getByRole('note').textContent).toBe('The workflow changed since this run started; some steps may not show their state.'), { timeout: 5000 });
-		expect(cardOf('Plan').dataset.runState).toBe('running');
-		expect(cardOf('Review').dataset.runState).toBeUndefined();
+		expect(stateOf('Plan')).toBe('running');
+		expect(stateOf('Review')).toBeUndefined();
 	}, 10000);
 
 	it('does not say the workflow changed for a call-form for-each, and shows its items on the for-each (IMM-3225)', async () => {
@@ -3255,17 +3264,17 @@ describe('workflow editor page: the run on the graph (IMM-3213)', () => {
 		const children = [0, 1].map((i) => ({ id: `child-${i}`, parent_step_execution_id: 'x1', item_index: i, status: i === 0 ? 'finished' : 'running', workflow_name: 'Each', error: '' }));
 		server.advanceRun(id, { status: 'running', steps: [exec('x0', 'a', 0, 'finished'), { ...exec('x1', 'fe', 1, 'running'), step_kind: 'for_each' }] as never, children: children as never });
 		await nextPoll();
-		await waitFor(() => expect(screen.getByTestId('frame-run').textContent).toContain('1 of 2 items done'), { timeout: 5000 });
+		// IMM-3609: the pass strip is in the for-each's header, on the running pass by default.
+		await waitFor(() => expect(screen.getByTestId('pass-of').textContent).toBe('Pass 2 of 2'), { timeout: 5000 });
 		expect(within(bar()).queryByRole('note')).toBeNull();
-		expect(within(screen.getByTestId('foreach-body-flow')).getByTestId('call-card')).toBeTruthy();
-		// IMM-3229: the strip, on the running item by default, and the call card shows that item's run of the callee.
-		const pills = within(screen.getByRole('listbox', { name: 'Items of For each Items' })).getAllByRole('option');
+		// IMM-3229: the strip, on the running item by default, and the link opens that item's run of the callee.
+		const pills = within(screen.getByRole('listbox', { name: /^Passes of / })).getAllByRole('option');
 		expect(pills.map((p) => p.getAttribute('aria-selected'))).toEqual(['false', 'true']);
-		expect(screen.getByTestId('call-run').textContent).toContain('Item 2: running');
-		expect(within(screen.getByTestId('call-run')).getByRole('link', { name: 'Open run of item 2' }).getAttribute('href')).toContain('run=child-1');
+		expect(screen.getByTestId('open-item-run').textContent).toBe('Open pass 2');
+		expect(screen.getByTestId('open-item-run').getAttribute('href')).toContain('run=child-1');
 		await fireEvent.click(pills[0]);
-		expect(screen.getByTestId('call-run').textContent).toContain('Item 1: done');
-		expect(within(screen.getByTestId('call-run')).getByRole('link', { name: 'Open run of item 1' }).getAttribute('href')).toContain('run=child-0');
+		expect(screen.getByTestId('pass-of').textContent).toBe('Pass 1 of 2');
+		expect(screen.getByTestId('open-item-run').getAttribute('href')).toContain('run=child-0');
 	}, 10000);
 
 	describe('a for-each with a body (IMM-3229)', () => {
@@ -3291,7 +3300,7 @@ describe('workflow editor page: the run on the graph (IMM-3213)', () => {
 			vi.mocked(workflowRunsRegistry).mockReturnValue({ ...server.runs, get });
 			return { server, get };
 		}
-		const strip = () => screen.getByRole('listbox', { name: 'Items of Each issue' });
+		const strip = () => screen.getByRole('listbox', { name: /^Passes of / });
 		const pills = () => within(strip()).getAllByRole('option');
 
 		it('shows the items, draws the body from the selected item’s run, switches on a pick, and answers a gate in the body', async () => {
@@ -3313,27 +3322,25 @@ describe('workflow editor page: the run on the graph (IMM-3213)', () => {
 			await waitFor(() => expect(pills()).toHaveLength(2), { timeout: 5000 });
 			expect(pills().map((p) => p.getAttribute('aria-label'))).toEqual(['Item 1, done: alpha', 'Item 2, running: beta']);
 			expect(pills().map((p) => p.getAttribute('aria-selected'))).toEqual(['false', 'true']);
-			await waitFor(() => expect(cardOf('Build').dataset.runState).toBe('running'), { timeout: 5000 });
-			expect(cardOf('Check').dataset.runState).toBe('pending');
+			await waitFor(() => expect(stateOf('Build')).toBe('running'), { timeout: 5000 });
+			expect(stateOf('Check')).toBe('pending');
 			expect(within(bar()).queryByRole('note')).toBeNull();
 			expect(get.mock.calls.some((c) => c[0] === k1)).toBe(true);
 			expect(get.mock.calls.some((c) => c[0] === k0)).toBe(false);
 
 			// The body step's hover menu is its item run's, with its agent stream.
-			await fireEvent.pointerEnter(cardOf('Build').parentElement!, { pointerType: 'mouse' });
-			const menu = screen.getByRole('region', { name: 'Run details for Build' });
+			await openRun('Build');
+			const menu = screen.getByTestId('run-step-panel');
 			expect(within(menu).getByTestId('run-step-state').textContent).toBe('Running');
 			expect(within(menu).getByRole('button', { name: 'Open agent stream' })).toBeTruthy();
-			await fireEvent.pointerLeave(cardOf('Build').parentElement!, { pointerType: 'mouse' });
 
 			// Picking item 1 reads its run and shows it.
 			await fireEvent.click(pills()[0]);
-			await waitFor(() => expect(cardOf('Check').dataset.runState).toBe('finished'));
-			expect(cardOf('Build').dataset.runState).toBe('finished');
+			await waitFor(() => expect(stateOf('Check')).toBe('finished'));
+			expect(stateOf('Build')).toBe('finished');
 			expect(get.mock.calls.some((c) => c[0] === k0)).toBe(true);
-			await fireEvent.pointerEnter(cardOf('Build').parentElement!, { pointerType: 'mouse' });
-			expect(within(screen.getByRole('region', { name: 'Run details for Build' })).getByTestId('run-step-output').textContent).toContain('"built": "alpha"');
-			await fireEvent.pointerLeave(cardOf('Build').parentElement!, { pointerType: 'mouse' });
+			await openRun('Build');
+			expect(within(screen.getByTestId('run-step-panel')).getByTestId('run-step-output').textContent).toContain('"built": "alpha"');
 
 			// The keyboard moves back to item 2, whose Check now waits as a gate.
 			const answers = [{ id: 'approve', label: 'Approve' }, { id: 'reject', label: 'Reject' }];
@@ -3351,14 +3358,14 @@ describe('workflow editor page: the run on the graph (IMM-3213)', () => {
 			await fireEvent.keyDown(pills()[0], { key: 'ArrowRight' });
 			await waitFor(() => expect(pills()[1].getAttribute('aria-selected')).toBe('true'));
 			expect(document.activeElement).toBe(pills()[1]);
-			await waitFor(() => expect(cardOf('Check').dataset.runState).toBe('waiting'), { timeout: 5000 });
+			await waitFor(() => expect(stateOf('Check')).toBe('waiting'), { timeout: 5000 });
 
 			// Answered on the item's run, from the body step's hover menu.
-			await fireEvent.pointerEnter(cardOf('Check').parentElement!, { pointerType: 'mouse' });
-			const gate = screen.getByRole('region', { name: 'Run details for Check' });
+			await openRun('Check');
+			const gate = screen.getByTestId('run-step-panel');
 			expect(within(gate).getByTestId('gate-message').textContent).toBe('Is beta right?');
 			await fireEvent.click(within(gate).getByRole('button', { name: 'Approve' }));
-			await waitFor(() => expect(cardOf('Check').dataset.runState).toBe('finished'));
+			await waitFor(() => expect(stateOf('Check')).toBe('finished'));
 			expect(server.calls.filter((c) => c[0] === 'run-answer')).toEqual([['run-answer', k1, 'g1', { answer_id: 'approve', output: {} }]]);
 		}, 30000);
 
@@ -3382,7 +3389,7 @@ describe('workflow editor page: the run on the graph (IMM-3213)', () => {
 
 		it('says Already answered when a gate in an item’s run was answered first (409), and reads that run again', async () => {
 			const { server, id, k1 } = await twoItems();
-			await waitFor(() => expect(cardOf('Build').dataset.runState).toBe('running'), { timeout: 5000 });
+			await waitFor(() => expect(stateOf('Build')).toBe('running'), { timeout: 5000 });
 			const answers = [{ id: 'approve', label: 'Approve' }, { id: 'reject', label: 'Reject' }];
 			const snap = (await server.runs.get(k1)).snapshot!;
 			server.advanceRun(k1, {
@@ -3393,19 +3400,19 @@ describe('workflow editor page: the run on the graph (IMM-3213)', () => {
 			await nextPoll();
 			server.advanceRun(id, { status: 'running' });
 			await nextPoll();
-			await waitFor(() => expect(cardOf('Check').dataset.runState).toBe('waiting'), { timeout: 5000 });
-			await fireEvent.pointerEnter(cardOf('Check').parentElement!, { pointerType: 'mouse' });
-			const gate = screen.getByRole('region', { name: 'Run details for Check' });
+			await waitFor(() => expect(stateOf('Check')).toBe('waiting'), { timeout: 5000 });
+			await openRun('Check');
+			const gate = screen.getByTestId('run-step-panel');
 			// Someone else answers it first.
 			await server.runs.answerGate(k1, 'g1', { answer_id: 'reject' });
 			await fireEvent.click(within(gate).getByRole('button', { name: 'Approve' }));
-			await waitFor(() => expect(screen.getByRole('region', { name: 'Run details for Check' }).textContent).toContain('Already answered.'));
-			expect(cardOf('Check').dataset.runState).toBe('finished');
+			await waitFor(() => expect(screen.getByTestId('run-step-panel').textContent).toContain('Already answered.'));
+			expect(stateOf('Check')).toBe('finished');
 		}, 15000);
 
 		it('stops reading the item’s run on Back to editing', async () => {
 			const { get, k1 } = await twoItems();
-			await waitFor(() => expect(cardOf('Build').dataset.runState).toBe('running'), { timeout: 5000 });
+			await waitFor(() => expect(stateOf('Build')).toBe('running'), { timeout: 5000 });
 			await fireEvent.click(within(bar()).getByRole('button', { name: 'Back to editing' }));
 			const reads = () => get.mock.calls.filter((c) => c[0] === k1).length;
 			const before = reads();
@@ -3432,7 +3439,6 @@ describe('workflow editor page: the run on the graph (IMM-3213)', () => {
 			await nextPoll();
 			const note = await screen.findByTestId('child-run-error', {}, { timeout: 5000 });
 			expect(note.textContent).toContain("Couldn't read item 2's run.");
-			expect(within(screen.getByTestId('foreach-body-flow')).getByTestId('child-run-error')).toBe(note);
 			// The top run's next read keeps it.
 			const top = b.get.mock.calls.filter((c) => c[0] === id).length;
 			await nextPoll();
@@ -3453,19 +3459,19 @@ describe('workflow editor page: the run on the graph (IMM-3213)', () => {
 			const gateStep = { ...snap[0], answers: [{ id: 'approve', label: 'Approve' }, { id: 'reject', label: 'Reject' }] };
 			s.server.advanceRun(id, { status: 'waiting', snapshot: { steps: [gateStep, snap[1]], links: [] } as never, steps: [exec('g1', snap[0].id, 0, 'waiting', { step_kind: 'approval', request: { message: 'Ship it?' } })] as never });
 			await nextPoll();
-			await waitFor(() => expect(cardOf('Plan').dataset.runState).toBe('waiting'), { timeout: 5000 });
+			await waitFor(() => expect(stateOf('Plan')).toBe('waiting'), { timeout: 5000 });
 			expect(bar().textContent).toContain('Run waiting for approval');
-			expect(within(cardOf('Plan')).getByTestId('run-badge').textContent).toContain('Needs answer');
-			await fireEvent.pointerEnter(cardOf('Plan').parentElement!, { pointerType: 'mouse' });
-			return { ...s, id, menu: screen.getByRole('region', { name: 'Run details for Plan' }) };
+			expect(within(cardOf('Plan')).getByTestId('run-badge').getAttribute('aria-label')).toContain('Waiting for approval');
+			await openRun('Plan');
+			return { ...s, id, menu: screen.getByTestId('run-step-panel') };
 		}
 
-		it('is answered from its hover menu, with a comment', async () => {
+		it('is answered from its run details, with a comment', async () => {
 			const { server, menu, id } = await waiting();
 			expect(within(menu).getByTestId('gate-message').textContent).toBe('Ship it?');
 			await fireEvent.input(within(menu).getByLabelText('Comment (optional)'), { target: { value: 'ok' } });
 			await fireEvent.click(within(menu).getByRole('button', { name: 'Approve' }));
-			await waitFor(() => expect(cardOf('Plan').dataset.runState).toBe('finished'));
+			await waitFor(() => expect(stateOf('Plan')).toBe('finished'));
 			expect(server.calls.filter((c) => c[0] === 'run-answer')).toEqual([['run-answer', id, 'g1', { answer_id: 'approve', comment: 'ok', output: {} }]]);
 			expect(bar().textContent).toContain('Run running');
 		}, 10000);
@@ -3483,7 +3489,7 @@ describe('workflow editor page: the run on the graph (IMM-3213)', () => {
 				steps: [exec('g1', snap[0].id, 0, 'waiting', { step_kind: 'approval', request: { message: 'Plan ok?' } }), exec('g2', snap[1].id, 1, 'waiting', { step_kind: 'approval', request: { message: 'Review ok?' } })] as never
 			});
 			await nextPoll();
-			await waitFor(() => expect(cardOf('Review').dataset.runState).toBe('waiting'), { timeout: 5000 });
+			await waitFor(() => expect(stateOf('Review')).toBe('waiting'), { timeout: 5000 });
 			// Each answer is held until released.
 			const sent: string[] = [];
 			let release: () => void = () => {};
@@ -3497,28 +3503,28 @@ describe('workflow editor page: the run on the graph (IMM-3213)', () => {
 					return s.server.runs.answerGate(runID, executionID, body);
 				})
 			});
-			await fireEvent.pointerEnter(cardOf('Plan').parentElement!, { pointerType: 'mouse' });
-			await fireEvent.click(within(screen.getByRole('region', { name: 'Run details for Plan' })).getByRole('button', { name: 'Approve' }));
-			await fireEvent.pointerEnter(cardOf('Review').parentElement!, { pointerType: 'mouse' });
-			await fireEvent.click(within(screen.getByRole('region', { name: 'Run details for Review' })).getByRole('button', { name: 'Approve' }));
+			await openRun('Plan');
+			await fireEvent.click(within(screen.getByTestId('run-step-panel')).getByRole('button', { name: 'Approve' }));
+			await openRun('Review');
+			await fireEvent.click(within(screen.getByTestId('run-step-panel')).getByRole('button', { name: 'Approve' }));
 			expect(sent).toEqual(['g1', 'g2']);
 			release();
-			await waitFor(() => expect(cardOf('Review').dataset.runState).not.toBe('waiting'), { timeout: 5000 });
-			expect(cardOf('Plan').dataset.runState).not.toBe('waiting');
+			await waitFor(() => expect(stateOf('Review')).not.toBe('waiting'), { timeout: 5000 });
+			expect(stateOf('Plan')).not.toBe('waiting');
 		}, 15000);
 
 		it('says Already answered when someone answered first (409), and reads the run again', async () => {
 			const { server, menu, id } = await waiting();
 			await server.runs.answerGate(id, 'g1', { answer_id: 'reject' });
 			await fireEvent.click(within(menu).getByRole('button', { name: 'Approve' }));
-			await waitFor(() => expect(screen.getByRole('region', { name: 'Run details for Plan' }).textContent).toContain('Already answered.'));
-			expect(cardOf('Plan').dataset.runState).toBe('finished');
-			expect(within(screen.getByRole('region', { name: 'Run details for Plan' })).queryByRole('button', { name: 'Approve' })).toBeNull();
+			await waitFor(() => expect(screen.getByTestId('run-step-panel').textContent).toContain('Already answered.'));
+			expect(stateOf('Plan')).toBe('finished');
+			expect(within(screen.getByTestId('run-step-panel')).queryByRole('button', { name: 'Approve' })).toBeNull();
 		}, 10000);
 	});
 });
 
-describe('workflow editor page: the agent stream popout (IMM-3214)', () => {
+describe('workflow editor page: the agent stream in a step’s run details (IMM-3214, IMM-3609)', () => {
 	fastRunPolls();
 	const declared = { ...flow, inputs: [{ name: 'issue', label: 'Issue', required: true, description: '' }] } as unknown as Workflow;
 	const me = { roles: [{ role: 'Contributor', domain: research.id }] } as unknown as Me;
@@ -3558,8 +3564,12 @@ describe('workflow editor page: the agent stream popout (IMM-3214)', () => {
 
 	const tools = () => within(screen.getByRole('group', { name: 'Editor' }));
 	const bar = () => screen.getByTestId('editor-run-bar');
-	const cardOf = (title: string) => screen.getAllByTestId('step-card').find((c) => c.textContent?.includes(title))!;
-	const panel = () => screen.queryByTestId('stream-panel');
+	const cardOf = (title: string) => queryCard(title)!;
+	const panel = () => screen.queryByTestId('run-step-panel');
+	/** The card's slot is marked while its run details are open. */
+	const isOpen = (title: string) => queryCard(title)!.closest('.slot')!.classList.contains('opened');
+	/** The EventSource the open stream reads, once its tab is shown. */
+	const streamOf = () => openStreams().map((e) => e.url.match(/sessions\/([^/]+)\//)?.[1]);
 	const exec = (id: string, stepID: string, seq: number, status: string, extra: object = {}) => ({ id, seq, step_id: stepID, step_name: stepID, step_kind: 'prompt', status, answer: '', error: '', branch: '', created_at: '', ...extra });
 
 	/** Plan and Review, run in Research; both steps have run with a session each. */
@@ -3578,16 +3588,18 @@ describe('workflow editor page: the agent stream popout (IMM-3214)', () => {
 		const ids = server.state().steps.map((s) => s.id);
 		server.advanceRun(server.runIds()[0], { status: 'running', steps: [exec('x0', ids[0], 0, 'finished', { session_id: 'sess-1' }), exec('x1', ids[1], 1, 'running', { session_id: 'sess-2', started_at: new Date().toISOString() })] as never });
 		await nextPoll();
-		await waitFor(() => expect(cardOf('Review').dataset.runState).toBe('running'), { timeout: 5000 });
+		await waitFor(() => expect(stateOf('Review')).toBe('running'), { timeout: 5000 });
 		return view;
 	}
 
+	/** Opens the card's run details, then its Open agent stream (the Stream tab); returns the card's state button, where focus goes back. */
 	async function openFrom(title: string) {
-		await fireEvent.pointerEnter(cardOf(title).parentElement!, { pointerType: 'mouse' });
-		const button = within(screen.getByRole('region', { name: `Run details for ${title}` })).getByRole('button', { name: 'Open agent stream' });
-		button.focus();
+		const opener = within(queryCard(title)!).getByTestId('run-badge');
+		opener.focus();
+		await openRun(title);
+		const button = within(screen.getByTestId('run-step-panel')).getByRole('button', { name: 'Open agent stream' });
 		await fireEvent.click(button);
-		return button;
+		return opener;
 	}
 
 	it('opens a body step’s stream from its item’s run, and keeps it while the highlight follows the item (IMM-3229)', async () => {
@@ -3621,63 +3633,61 @@ describe('workflow editor page: the agent stream popout (IMM-3214)', () => {
 		await nextPoll();
 		server.advanceRun(id, { status: 'running', steps: [exec('x0', 'a', 0, 'finished', { session_id: 'sess-1' }), { ...exec('x1', 'fe', 1, 'running'), step_kind: 'for_each' }] as never });
 		await nextPoll();
-		await waitFor(() => expect(cardOf('Build').dataset.runState).toBe('running'), { timeout: 5000 });
+		await waitFor(() => expect(stateOf('Build')).toBe('running'), { timeout: 5000 });
 
 		await openFrom('Build');
-		expect(panel()!.dataset.sessionId).toBe('sess-b');
-		expect(cardOf('Build').hasAttribute('data-streaming')).toBe(true);
+		await waitFor(() => expect(streamOf()).toEqual(['sess-b']));
+		expect(within(panel()!).getByRole('tab', { name: 'Stream' }).getAttribute('aria-selected')).toBe('true');
+		expect(isOpen('Build')).toBe(true);
 
-		// Item 1's Build is another execution: the popout keeps item 2's session and the highlight goes off.
-		const pills = () => within(screen.getByRole('listbox', { name: 'Items of Each issue' })).getAllByRole('option');
+		// Item 1's Build is another execution: the panel keeps item 2's session and the highlight goes off.
+		const pills = () => within(screen.getByRole('listbox', { name: /^Passes of / })).getAllByRole('option');
 		await fireEvent.click(pills()[0]);
-		await waitFor(() => expect(cardOf('Build').dataset.runState).toBe('finished'), { timeout: 5000 });
-		expect(panel()!.dataset.sessionId).toBe('sess-b');
-		expect(cardOf('Build').hasAttribute('data-streaming')).toBe(false);
+		await waitFor(() => expect(stateOf('Build')).toBe('finished'), { timeout: 5000 });
+		expect(streamOf()).toEqual(['sess-b']);
+		expect(isOpen('Build')).toBe(false);
 		// Back on item 2, it is highlighted again.
 		await fireEvent.click(pills()[1]);
-		await waitFor(() => expect(cardOf('Build').dataset.runState).toBe('running'), { timeout: 5000 });
-		expect(cardOf('Build').hasAttribute('data-streaming')).toBe(true);
+		await waitFor(() => expect(stateOf('Build')).toBe('running'), { timeout: 5000 });
+		expect(isOpen('Build')).toBe(true);
 	}, 20000);
 
-	it('opens over the graph, switches to another step, stays across Back to editing and Show run, and closes', async () => {
+	it('opens beside the graph, switches to another step, closes with Back to editing, and with Close', async () => {
 		await running();
-		const opener = await openFrom('Plan');
-		expect(panel()!.dataset.sessionId).toBe('sess-1');
+		await openFrom('Plan');
+		await waitFor(() => expect(streamOf()).toEqual(['sess-1']));
 		expect(within(panel()!).getByRole('heading', { name: /Plan/ })).toBeTruthy();
-		expect(within(panel()!).getByRole('link', { name: 'Open in Sessions' }).getAttribute('href')).toBe('/?session=sess-1');
+		expect(within(panel()!).getByRole('link', { name: 'Open session' }).getAttribute('href')).toBe('/?session=sess-1');
 		expect(screen.getByTestId('workflow-graph').contains(panel())).toBe(false);
 		expect(vi.mocked(getSession)).toHaveBeenCalledWith(expect.anything(), research.id, 'sess-1', expect.anything());
-		await waitFor(() => expect(openStreams()).toHaveLength(1));
 		await waitFor(() => expect(panel()!.contains(document.activeElement)).toBe(true));
-		// The card whose stream is open is highlighted.
-		expect(cardOf('Plan').hasAttribute('data-streaming')).toBe(true);
-		expect(cardOf('Review').hasAttribute('data-streaming')).toBe(false);
+		// The card whose details are open is marked.
+		expect(isOpen('Plan')).toBe(true);
+		expect(isOpen('Review')).toBe(false);
 
-		// Another step's stream switches the panel: one panel, one stream, the highlight moves.
-		await fireEvent.pointerLeave(cardOf('Plan').parentElement!, { pointerType: 'mouse' });
+		// Another step's stream switches the panel: one panel, one stream, the mark moves.
 		await openFrom('Review');
-		expect(screen.getAllByTestId('stream-panel')).toHaveLength(1);
-		expect(panel()!.dataset.sessionId).toBe('sess-2');
+		expect(screen.getAllByTestId('run-step-panel')).toHaveLength(1);
+		await waitFor(() => expect(streamOf()).toEqual(['sess-2']));
 		expect(FakeES.all[0].closed).toBe(true);
-		await waitFor(() => expect(openStreams()).toHaveLength(1));
-		expect(openStreams()[0].url).toContain('/sessions/sess-2/');
-		expect(cardOf('Review').hasAttribute('data-streaming')).toBe(true);
-		expect(cardOf('Plan').hasAttribute('data-streaming')).toBe(false);
+		expect(isOpen('Review')).toBe(true);
+		expect(isOpen('Plan')).toBe(false);
 
-		// Back to editing and Show run keep it open.
+		// Back to editing leaves run mode, so the panel and its stream go; Show run brings the graph back without it.
 		await fireEvent.click(within(bar()).getByRole('button', { name: 'Back to editing' }));
-		expect(panel()!.dataset.sessionId).toBe('sess-2');
+		expect(panel()).toBeNull();
+		expect(openStreams()).toHaveLength(0);
 		await fireEvent.click(within(screen.getByTestId('editor-run-line')).getByRole('button', { name: 'Show run' }));
-		expect(panel()!.dataset.sessionId).toBe('sess-2');
-		expect(cardOf('Review').hasAttribute('data-streaming')).toBe(true);
+		expect(panel()).toBeNull();
 
-		// Close: gone, its stream closed, focus back to where it was opened from (the first opener, or its card's badge).
+		// Close: gone, its stream closed, focus back to the card's state button it was opened from.
+		await openFrom('Plan');
+		await waitFor(() => expect(openStreams()).toHaveLength(1));
 		await fireEvent.click(within(panel()!).getByRole('button', { name: 'Close' }));
 		expect(panel()).toBeNull();
 		expect(openStreams()).toHaveLength(0);
-		expect(cardOf('Review').hasAttribute('data-streaming')).toBe(false);
-		const back = document.activeElement as HTMLElement;
-		expect(back === opener || back.classList.contains('run-badge')).toBe(true);
+		expect(isOpen('Plan')).toBe(false);
+		expect(document.activeElement).toBe(within(queryCard('Plan')!).getByTestId('run-badge'));
 	}, 20000);
 
 	it('Esc inside the panel closes it and focus goes back', async () => {
@@ -3686,8 +3696,7 @@ describe('workflow editor page: the agent stream popout (IMM-3214)', () => {
 		await waitFor(() => expect(panel()!.contains(document.activeElement)).toBe(true));
 		await fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
 		expect(panel()).toBeNull();
-		const back = document.activeElement as HTMLElement;
-		expect(back === opener || (back.classList.contains('run-badge') && cardOf('Plan').contains(back))).toBe(true);
+		expect(document.activeElement).toBe(opener);
 	}, 15000);
 
 	it('leaving the editor tears it down', async () => {
@@ -3703,13 +3712,12 @@ describe('workflow editor page: the agent stream popout (IMM-3214)', () => {
 		narrow.current = true;
 		try {
 			await running();
-			// A phone taps the card's run badge for its menu (a sheet); its Open agent stream opens the popout.
-			await fireEvent.click(within(cardOf('Plan')).getByTestId('run-badge'));
-			await fireEvent.click(await screen.findByRole('button', { name: 'Open agent stream' }));
+			// A phone taps the card's state button for its run details (a sheet); its Open agent stream shows the stream in it.
+			await openFrom('Plan');
 			const sheet = panel()!;
 			expect(sheet.classList.contains('sheet')).toBe(true);
 			expect(sheet.getAttribute('aria-modal')).toBe('true');
-			expect(within(sheet).queryByRole('button', { name: /Resize/ })).toBeNull();
+			await waitFor(() => expect(streamOf()).toEqual(['sess-1']));
 			await fireEvent.click(within(sheet).getByRole('button', { name: 'Close' }));
 			expect(panel()).toBeNull();
 		} finally {
@@ -3717,34 +3725,29 @@ describe('workflow editor page: the agent stream popout (IMM-3214)', () => {
 		}
 	}, 15000);
 
-	it('opening it closes the step hover menu, even one pinned by a click, and focus lands in the panel', async () => {
+	it('opening the stream leaves one panel, on the Stream tab, with focus in it', async () => {
 		await running();
-		// Pinned: the badge's click keeps the menu open after the pointer leaves.
-		await fireEvent.click(within(cardOf('Plan')).getByTestId('run-badge'));
 		await openFrom('Plan');
-		expect(panel()!.dataset.sessionId).toBe('sess-1');
-		expect(screen.queryByRole('region', { name: 'Run details for Plan' })).toBeNull();
+		expect(screen.getAllByTestId('run-step-panel')).toHaveLength(1);
+		expect(within(panel()!).getByRole('tab', { name: 'Stream' }).getAttribute('aria-selected')).toBe('true');
 		await waitFor(() => expect(panel()!.contains(document.activeElement)).toBe(true));
-		expect(screen.queryByRole('region', { name: 'Run details for Plan' })).toBeNull();
 	}, 15000);
 
-	it('on a phone, opening it closes the step sheet, focus lands in it, and the page behind is inert until it closes', async () => {
+	it('on a phone, the page behind the sheet is inert and focus lands in it, until it closes', async () => {
 		vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === NARROW_QUERY, addEventListener: () => {}, removeEventListener: () => {} }));
 		narrow.current = true;
 		try {
 			await running();
-			await fireEvent.click(within(cardOf('Plan')).getByTestId('run-badge'));
-			await fireEvent.click(await screen.findByRole('button', { name: 'Open agent stream' }));
+			const opener = await openFrom('Plan');
 			const sheet = panel()!;
-			expect(screen.queryByRole('dialog', { name: 'Run details for Plan' })).toBeNull();
 			await waitFor(() => expect(sheet.contains(document.activeElement)).toBe(true));
 			expect(screen.getByTestId('workflow-graph').closest('[inert]')).not.toBeNull();
 			expect(sheet.closest('[inert]')).toBeNull();
 			await fireEvent.click(within(sheet).getByRole('button', { name: 'Close' }));
 			expect(panel()).toBeNull();
 			expect(document.querySelector('[inert]')).toBeNull();
-			// Focus goes back to the card's badge (its sheet, the opener, is gone).
-			expect((document.activeElement as HTMLElement).classList.contains('run-badge')).toBe(true);
+			// Focus goes back to the card's state button.
+			expect(document.activeElement).toBe(opener);
 		} finally {
 			narrow.current = false;
 		}
@@ -3808,7 +3811,7 @@ describe('workflow editor page: approval steps (IMM-3230)', () => {
 	}
 
 	const tools = () => within(screen.getByRole('group', { name: 'Editor' }));
-	const cardOf = (title: string) => screen.getAllByTestId('step-card').find((c) => c.textContent?.includes(title))!;
+	const cardOf = (title: string) => queryCard(title)!;
 	const button = (name: 'Undo' | 'Redo') => tools().getByRole('button', { name }) as HTMLButtonElement;
 	const gates = (server: ReturnType<typeof workflowStepsServer>) => server.state().steps.filter((s) => s.kind === 'approval');
 
@@ -3923,10 +3926,12 @@ describe('workflow editor page: approval steps (IMM-3230)', () => {
 		await fireEvent.input(await within(await screen.findByRole('alertdialog')).findByLabelText(/Issue/), { target: { value: 'IMM-1' } });
 		await fireEvent.click(screen.getByRole('button', { name: 'Start run' }));
 		await waitFor(() => expect(tools().getByRole('button', { name: 'Stop run' })).toBeTruthy());
-		await waitFor(() => expect(queryCard('Sign off')).toBeNull());
+		await waitFor(() => expect(stateOf('Sign off')).toBeDefined());
 		expect(screen.queryByTestId('editor-step-panel')).toBeNull();
 		expect(screen.queryByTestId('kind-trigger')).toBeNull();
-		expect(within(cardOf('Sign off')).getByTestId('step-kind').textContent?.trim()).toBe('Approval');
+		// IMM-3609: a press opens run details, which name the step's kind and offer no selector.
+		await openRun('Sign off');
+		expect(within(screen.getByTestId('run-step-panel')).queryByTestId('kind-trigger')).toBeNull();
 	});
 
 	it('edits a gate’s answers with undo and redo, each saved', async () => {
@@ -3962,21 +3967,21 @@ describe('workflow editor page: approval steps (IMM-3230)', () => {
 		const exec = (eid: string, stepID: string, seq: number, status: string, extra: object = {}) => ({ id: eid, seq, step_id: stepID, step_name: stepID, step_kind: 'prompt', status, answer: '', error: '', branch: '', created_at: '', ...extra });
 		server.advanceRun(id, { status: 'waiting', steps: [exec('x0', 'a', 0, 'finished'), exec('g1', 'g', 1, 'waiting', { step_kind: 'approval', request: { message: 'Ship IMM-1?' } })] as never });
 		await nextPoll();
-		await waitFor(() => expect(cardOf('Sign off').dataset.runState).toBe('waiting'), { timeout: 5000 });
-		expect(within(cardOf('Sign off')).getByTestId('run-badge').textContent).toContain('Needs answer');
+		await waitFor(() => expect(stateOf('Sign off')).toBe('waiting'), { timeout: 5000 });
+		expect(within(cardOf('Sign off')).getByTestId('run-badge').getAttribute('aria-label')).toContain('Waiting for approval');
 
-		await fireEvent.pointerEnter(cardOf('Sign off').parentElement!, { pointerType: 'mouse' });
-		const menu = screen.getByRole('region', { name: 'Run details for Sign off' });
+		await openRun('Sign off');
+		const menu = screen.getByTestId('run-step-panel');
 		expect(within(menu).getByTestId('gate-message').textContent).toBe('Ship IMM-1?');
 		await fireEvent.click(within(menu).getByRole('button', { name: 'Approve' }));
-		await waitFor(() => expect(cardOf('Sign off').dataset.runState).toBe('finished'));
+		await waitFor(() => expect(stateOf('Sign off')).toBe('finished'));
 		expect(server.calls.filter((c) => c[0] === 'run-answer')).toEqual([['run-answer', id, 'g1', { answer_id: APPROVE, output: {} }]]);
 
 		// IMM-3230: the engine follows the answer to Review.
 		const run = await server.runs.get(id);
 		server.advanceRun(id, { status: 'running', steps: [...(run.steps ?? []), exec('x2', 'b', 2, 'running', { started_at: new Date().toISOString() })] as never });
 		await nextPoll();
-		await waitFor(() => expect(cardOf('Review').dataset.runState).toBe('running'), { timeout: 5000 });
+		await waitFor(() => expect(stateOf('Review')).toBe('running'), { timeout: 5000 });
 		expect(screen.getByTestId('editor-run-bar').textContent).toContain('Run running');
 	}, 15000);
 });
@@ -5362,9 +5367,7 @@ describe('workflow editor page: search (IMM-3256)', () => {
 		await fireEvent.click(await searchButton());
 		await type('review', '1 of 1');
 		expect(marks()).toEqual({ Plan: 'dim', Review: 'current', 'Café check': 'dim' });
-		expect(document.querySelector('.graph')?.hasAttribute('data-run-shown')).toBe(true);
-		const cards = screen.getAllByTestId('step-card');
-		expect(cards.every((c) => c.dataset.runState !== undefined)).toBe(true);
+		expect(['Plan', 'Review', 'Café check'].every((t) => stateOf(t) !== undefined)).toBe(true);
 	});
 
 	it('works on a read-only workflow', async () => {
