@@ -27,7 +27,9 @@
 		flow,
 		sections = [],
 		selected = null,
+		selectedRow = null,
 		onselect,
+		onselectrow,
 		readonly = false,
 		onportdown,
 		onfields,
@@ -52,8 +54,12 @@
 		/** The workflow's sections: the cards' left border colours. */
 		sections?: SectionDraft[];
 		selected?: string | null;
+		/** IMM-3602: the for-each (its row id) whose panel is open: its frame is outlined. */
+		selectedRow?: string | null;
 		/** A step's id; null when the empty space is pressed. */
 		onselect?: (stepId: string | null) => void;
+		/** IMM-3602: a for-each's frame header pressed (click, Enter): its row id, for the settings panel. */
+		onselectrow?: (rowId: string) => void;
 		readonly?: boolean;
 		/** A press on an answer port (connecting, IMM-3588). */
 		onportdown?: (stepId: string, portKey: string, e: PointerEvent) => void;
@@ -358,16 +364,25 @@
 		{#each layout.frames as f (f.id)}
 			{@const box = loops.find((b) => b.id === f.id)}
 			{#if box}
-				<div class="frame {frameClass?.(f.id) ?? ''}" data-step={f.id} data-testid="foreach-frame" style:left="{f.x}px" style:top="{f.y}px" style:width="{f.w}px" style:height="{f.h}px" style:--section={box.node.color}>
-					<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
+				<div class="frame {frameClass?.(f.id) ?? ''}" class:selected={selectedRow === f.id} data-step={f.id} data-testid="foreach-frame" style:left="{f.x}px" style:top="{f.y}px" style:width="{f.w}px" style:height="{f.h}px" style:--section={box.node.color}>
+					<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions, a11y_click_events_have_key_events -->
 					<p
 						class="fhead"
 						class:grip={editable}
+						class:pick={!!onselectrow}
 						style:height="{f.header}px"
-						tabindex={editable ? 0 : undefined}
+						tabindex={editable || onselectrow ? 0 : undefined}
 						data-grip={editable ? f.id : undefined}
+						data-fhead={f.id}
 						aria-label={editable ? `${box.node.title}, for-each. Alt plus arrow up or down moves it` : undefined}
 						onpointerdown={(e) => down(e, 'row', f.id)}
+						onclick={() => onselectrow?.(f.id)}
+						onkeydown={(e) => {
+							if (e.key === 'Enter' && !e.altKey && onselectrow) {
+								e.preventDefault();
+								onselectrow(f.id);
+							}
+						}}
 					>
 						<StepKindIcon kind="prompt" size={12} /><span class="ftitle">{box.node.title}</span>
 						{#if box.node.sub}<span class="fsub">{box.node.sub}</span>{/if}
@@ -611,6 +626,15 @@
 	.slot[data-term] {
 		display: flex;
 		justify-content: center;
+	}
+
+	.frame.selected {
+		outline: 2px solid var(--focus-ring);
+		outline-offset: 1px;
+	}
+
+	.fhead.pick {
+		cursor: pointer;
 	}
 
 	.frame {
