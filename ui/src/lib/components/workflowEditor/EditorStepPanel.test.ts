@@ -95,7 +95,22 @@ describe('EditorStepPanel (IMM-3586)', () => {
 	it('shows each answer’s routing, wired to onthen', () => {
 		const withAnswers: StepNode = { ...plan, outcomes: [{ id: 'a', label: 'Pass', fields: [] }] };
 		setup(withAnswers, { onthen: vi.fn(), flow: flow(withAnswers, next) });
-		expect(screen.getByTestId('outcome').getAttribute('aria-label')).toBe('Answer Pass');
+		// IMM-3587: a prompt step's are Outputs, as on the old card (a gate's and a Workflow step's stay Answers).
+		expect(screen.getByTestId('outcome').getAttribute('aria-label')).toBe('Output Pass');
+		expect(screen.getByRole('button', { name: /^Output Pass, goes to/ })).toBeTruthy();
+	});
+
+	it('lists a prompt step’s outputs as the old card did: conditions, variables, For each, its own route, + Field (IMM-3587)', async () => {
+		const onforeach = vi.fn();
+		const items = { id: 'f1', label: 'Items', type: 'text' as const, list: true, description: '' };
+		const listing: StepNode = { ...plan, outcomes: [{ id: 'o', label: null, fields: [items as never] }] };
+		setup(listing, { onthen: vi.fn(), onforeach, flow: flow(listing, next) });
+		expect(screen.getByRole('region', { name: 'Outputs' })).toBeTruthy();
+		expect(screen.getByRole('button', { name: /^Output of Plan, goes to/ })).toBeTruthy();
+		cleanup();
+		setup(plan, { onthen: vi.fn(), flow: flow(plan, next) });
+		expect(screen.getByRole('button', { name: 'Add a field to Plan' })).toBeTruthy();
+		expect(screen.getByRole('button', { name: /^Output of Plan, goes to/ })).toBeTruthy();
 	});
 
 	it('edits a prompt step’s settings and time limit', async () => {

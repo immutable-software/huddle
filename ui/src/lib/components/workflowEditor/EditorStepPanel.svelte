@@ -11,6 +11,8 @@
 	import YieldToggle from './YieldToggle.svelte';
 	import KindLabel from './KindLabel.svelte';
 	import PanelRowSettings from './PanelRowSettings.svelte';
+	import OutputNode from './OutputNode.svelte';
+	import { routeKey } from './branches';
 	import { settingsSummary } from './settings';
 	import type { ForEachCalls } from './calls';
 	import type { Unnamed } from './history';
@@ -49,6 +51,7 @@
 		onrepeatrounds,
 		onrowyield,
 		onrowthen,
+		onforeach,
 		onclose
 	}: {
 		step: StepNode;
@@ -78,6 +81,8 @@
 		onrepeatrounds?: (rowId: string, rounds: number) => void;
 		onrowyield?: (rowId: string, on: boolean) => void;
 		onrowthen?: (rowId: string, then: Then) => void;
+		/** IMM-3587: a for-each over one of the step's list fields, from its outputs (as the old card's); none hides it. */
+		onforeach?: (fieldId: string) => void;
 		onclose: () => void;
 	} = $props();
 
@@ -242,13 +247,28 @@
 				</section>
 			{/if}
 		{/if}
-		<section aria-label="Answers">
-			<p class="cap">Answers</p>
+		<section aria-label={summaryOn ? 'Outputs' : 'Answers'}>
+			<p class="cap">{summaryOn ? 'Outputs' : 'Answers'}</p>
 			{#if step.outcomes.length === 0 && !readonly}
-				<button type="button" class="btn add" aria-label="Add an answer to {name}" onclick={() => onchange({ outcomes: addOutcome(step.outcomes) }, 'add')}>+ Answer</button>
+				<span class="row">
+					{#if summaryOn}
+						<!-- IMM-3587: as the old card's ghost + Field: the step's first output field. -->
+						<button type="button" class="btn add" aria-label="Add a field to {step.title}" onclick={() => onchange({ outcomes: addField([], null) }, 'add')}>+ Field</button>
+					{/if}
+					<button type="button" class="btn add" aria-label="Add an answer to {name}" onclick={() => onchange({ outcomes: addOutcome(step.outcomes) }, 'add')}>+ Answer</button>
+				</span>
 			{/if}
-			{#if step.outcomes.length > 0}
+			{#if step.outcomes.length > 0 && summaryOn}
+				<!-- IMM-3587: a prompt step's outputs as the old card had them: conditions (IMM-3244), promoting a field to a variable
+				     (IMM-3234), For each over a list field (IMM-3601) and the step's own route beside them (IMM-3237). -->
+				<Outcomes {readonly} {reserved} {variables} stepTitle={step.title} outcomes={step.outcomes} onchange={(outcomes, unnamed) => onchange({ outcomes }, unnamed)} {onforeach} {thens} stepId={step.id} {onthen} own ownThen={step.then} {ownThens} {repeatRoute} />
+			{:else if step.outcomes.length > 0}
 				<Outcomes {readonly} mode="answers" keepOne={gate} stepTitle={step.title} outcomes={step.outcomes} onchange={(outcomes, unnamed) => onchange({ outcomes }, unnamed)} {thens} stepId={step.id} {onthen} own={!gate} ownThen={step.then} {ownThens} {repeatRoute} />
+			{:else if !gate}
+				<!-- IMM-3587: a step with no outputs still has its own (Any) route, as the old card's node on its bottom edge. -->
+				<p class="row" data-testid="output-port">
+					<OutputNode name="Output of {name}" value={step.then} choices={ownThens} {readonly} route={routeKey(step.id, null)} repeat={repeatRoute ? { back: repeatRoute.first, name: repeatRoute.name } : undefined} onthen={onthen ? (t) => onthen(null, t) : undefined} />
+				</p>
 			{/if}
 		</section>
 		<PanelRowSettings {flow} {step} {readonly} {inBody} {onrowchange} {ongiveoutcomes} {onrepeatrounds} {onrowyield} {onrowthen} />

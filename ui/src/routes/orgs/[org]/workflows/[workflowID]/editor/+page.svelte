@@ -37,7 +37,7 @@
 	import { addRename, firstInputs, fromServerInputs, pendingRenames, resumeInputs, placeholders, renameInFlow, toServerInputs, usedInputs, type InputDraft } from '$lib/components/workflowEditor/inputs';
 	import { bodyValues, PROMPT_HELP, stepValues, withPromptInputs, type PromptHelp } from '$lib/components/workflowEditor/prompts';
 	import type { ForEachCalls } from '$lib/components/workflowEditor/ForEachBody.svelte';
-	import { addForEach, addRepeat, addStep, allRows, deleteStep, emptyFlow, fieldsChange, forEachSource, giveRepeatOutcomes, isWorkflowStep, ITEM, moveRow, moveStep, removeForEach, scopeOfRow, scopeOfStep, setRepeatRounds, setRowYield, setThen, setYield, stepPlace, switchKind, fixTargets, unyieldCall, steps as flowSteps, UNTITLED, updateRow, updateStep, type DropTarget, type Flow, type StepChange, type StepNode } from '$lib/components/workflowEditor/flow';
+	import { addForEach, addRepeat, addStep, allRows, canAddForEach, deleteStep, emptyFlow, fieldsChange, forEachSource, giveRepeatOutcomes, isWorkflowStep, ITEM, moveRow, moveStep, removeForEach, scopeOfRow, scopeOfStep, setRepeatRounds, setRowYield, setThen, setYield, stepPlace, switchKind, fixTargets, unyieldCall, steps as flowSteps, UNTITLED, updateRow, updateStep, type DropTarget, type Flow, type StepChange, type StepNode } from '$lib/components/workflowEditor/flow';
 	import { calleeAnswers } from '$lib/components/workflowEditor/stopAnswer';
 	import { keepMap } from '$lib/components/workflowEditor/inputMap';
 	import { fromServerOutputs, outputProblems, outputsKey, outputSources, renameOutputSources, toServerOutputs, type OutputDraft } from '$lib/components/workflowEditor/outputs';
@@ -1487,6 +1487,7 @@
 					onrepeatrounds={editing ? rowHandlers.onrepeatrounds : undefined}
 					onrowyield={editing ? rowHandlers.onrowyield : undefined}
 					onrowthen={editing ? rowHandlers.onrowthen : undefined}
+					onforeach={editing && canAddForEach(flow, id) ? (fieldId) => graphEdit(() => addForEach(flow, id, fieldId)) : undefined}
 					onclose={() => (selected = null)} />
 			{:else if selectedForEach}
 				{@const row = selectedForEach}
