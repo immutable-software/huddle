@@ -93,6 +93,11 @@ export const GRAPHS: Record<string, Graph> = {
 	answerFromRepeatMember: graph([S('a', 0, ['Skip']), S('b', 1, ['Stop']), S('c', 2)], [L('a', 'b'), L('b', 'a'), L('b', 'c', 'Stop'), L('a', 'c', 'Skip')]),
 	backFromSeqLast: graph([S('a', 0), S('b', 1, [], grouped(GA)), S('c', 2, [], grouped(GA))], [L('a', 'b'), L('b', 'c'), L('c', 'a')]),
 	// The list comes from a step of its own (src): a step with answers cannot hold a list field the for-each reads.
+	anyIntoSeqMiddle: graph([S('a', 0), S('b', 1, [], grouped(GA)), S('c', 2, [], grouped(GA)), S('d', 3)], [L('a', 'b'), L('a', 'c'), L('b', 'c'), L('c', 'd')]),
+	parallelJoinSkip: graph(
+		[S('s', 0), S('p1', 1, [], grouped(GA)), S('p2', 2, [], grouped(GA)), join('j', 3), S('e', 4), S('f', 5)],
+		[L('s', 'p1'), L('s', 'p2'), L('p1', 'j'), L('p2', 'j'), L('j', 'f')]
+	),
 	forEachSkip: graph(
 		[S('src', 0, [], { output_fields: [list() as never] }), S('a', 1, ['X']), S('f', 2, [], { kind: 'for_each', prompt: '', list_path: 'steps.src.output.items', concurrency: 1 }), S('b', 3), S('c', 4)],
 		[L('src', 'a'), L('a', 'f'), L('a', 'b', 'X'), L('f', 'c'), L('b', 'c')]

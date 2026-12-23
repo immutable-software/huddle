@@ -10,7 +10,7 @@ import { workflowStepsServer } from '$lib/testing/workflowStepsServer';
 import { applyPlan, forgetGone, fromServer, goneRecords, markSaved, planSave, type Saved } from './serverFlow';
 import { GRAPHS } from './graphFixtures';
 
-export const PENDING = new Set(['anyFanOut', 'backFromSeqLast', 'forEachSkip']);
+export const PENDING = new Set<string>();
 
 /** The links as sorted text: `from [answer] > to`. */
 function linkSet(st: { steps: WorkflowStep[]; links: WorkflowStepLink[] }): string[] {
@@ -54,7 +54,7 @@ function roundTrip(name: string) {
 
 		// Move the last single-step row to the front and back: it saves and the links are unchanged.
 		const last = [...again.flow.rows].reverse().find((r) => r.steps.length === 1 && !r.repeat && !r.forEach);
-		if (last && again.flow.rows.length > 1) {
+		if (last && last !== again.flow.rows[0]) {
 			const first = again.flow.rows[0].id;
 			const id = last.steps[0].id;
 			let moved = moveStep(again.flow, id, { kind: 'row', before: first, scope: null });

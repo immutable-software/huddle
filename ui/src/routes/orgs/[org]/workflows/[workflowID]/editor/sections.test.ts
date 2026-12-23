@@ -378,8 +378,8 @@ describe('workflow editor page: sections (IMM-3259)', () => {
 	});
 
 	it('shows the bands read-only with no editing (a workflow the editor cannot build)', async () => {
-		// Plan splits to Ship and Check, in no group: read-only.
-		const server = workflowStepsServer([step('a', 'Plan', 0), step('b', 'Ship', 1), step('c', 'Check', 2)], [link('l1', 'a', 'b'), link('l2', 'a', 'c')], [], {
+		// Plan both ends the run and goes on to Ship: read-only.
+		const server = workflowStepsServer([step('a', 'Plan', 0), step('b', 'Ship', 1), step('c', 'Check', 2)], [link('l1', 'a', 'b'), link('l2', 'a', null), link('l3', 'b', 'c')], [], {
 			workflow: { ...flow, sections: [{ id: 'S1', name: 'Gather data', color: 'teal', first_step_id: 'a' }] } as unknown as Workflow
 		});
 		stepsMock.mockReturnValue(server.steps);

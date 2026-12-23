@@ -613,6 +613,14 @@ export function rowsOf(
 	const after = new Map<LoadedRow, WorkflowStep[]>();
 	const again = (s: WorkflowStep) => fail(`“${s.name}” is reached a second time by a loop or a merge, ${cant}`);
 	const together = (es: WorkflowStep[]) => fail(`${es.map((e) => `“${e.name}”`).join(', ')} start at once without being exactly one parallel group, ${cant}`);
+	// IMM-3565: the row whose exits `entries` are, for a split that is no parallel group (its own route, below).
+	let prev: LoadedRow | undefined;
+	const parallelShape = (es: WorkflowStep[]) => {
+		const g = es[0].group_id;
+		if (!g || !es.every((e) => e.group_id === g) || members(g).length !== es.length) return false;
+		// A group whose members are chained (a link into the middle of it) is no parallel group: the split is a fan-out.
+		return !es.some((e) => targets(e).some((x) => x.group_id === g));
+	};
 	let start: WorkflowStep | undefined;
 	let entries = [first];
 	if (kindOf(first) === 'join') {
@@ -626,9 +634,11 @@ export function rowsOf(
 	for (;;) {
 	while (entries.length > 0) {
 		const head = entries[0];
-		// IMM-3247: a row (not a plain one: its loop is its exit, below) going on to a row entry already placed: a merge
-		// or a loop, which only the rows in position order can tell apart (below).
-		if (entries.length === 1 && seen.has(head.id) && rows.some((r) => entryOf(r) === head)) break;
+		// IMM-3247: a row going on to a step already placed: a merge or a loop, which only the rows in position order can
+		// tell apart (below). IMM-3565: a step inside a group or a Repeat is a target too.
+		if (entries.length === 1 && seen.has(head.id)) break;
+		// IMM-3565: Any to several steps that are no one parallel group: the row's own route; the walk goes on below.
+		if (entries.length > 1 && prev && !parallelShape(entries)) break;
 		// IMM-3247: a group of one entered alone is a plain row.
 		const solo = head.group_id && entries.length === 1 && members(head.group_id).length === 1 ? head.group_id : undefined;
 		if (entries.length === 1 && (!head.group_id || solo)) {
@@ -642,6 +652,7 @@ export function rowsOf(
 				rows.push(row);
 				entries = targets(head);
 				after.set(row, entries);
+				prev = row;
 				continue;
 			}
 			// Only a join is left here (other kinds are refused above): one no parallel group owns.
@@ -657,6 +668,7 @@ export function rowsOf(
 				rows.push(row);
 				entries = loop.next;
 				after.set(row, entries);
+				prev = row;
 				continue;
 			}
 			if (!visit(head)) return again(head);
@@ -664,12 +676,7 @@ export function rowsOf(
 			rows.push(row);
 			entries = targets(head);
 			after.set(row, entries);
-			// IMM-3237: Any back to an earlier row's entry (or the step itself) is a loop of the step's own output.
-			if (entries.length === 1 && seen.has(entries[0].id)) {
-				if (!rows.some((r) => entryOf(r) === entries[0])) return fail(`“${head.name}” goes back to a step inside a group or a Repeat, ${cant}`);
-				row.exit = { loop: entries[0].id };
-				entries = [];
-			}
+			prev = row;
 			continue;
 		}
 		const g = head.group_id;
@@ -692,6 +699,7 @@ export function rowsOf(
 			rows.push(row);
 			entries = targets(chain[chain.length - 1]);
 			after.set(row, entries);
+			prev = row;
 			continue;
 		}
 		// Parallel: the split reaches exactly the group's members, and each goes only to one shared join.
@@ -708,6 +716,7 @@ export function rowsOf(
 		rows.push(row);
 		entries = targets(join);
 		after.set(row, entries);
+		prev = row;
 	}
 	// IMM-3237: steps left once the walk ends go on at the lowest-positioned one. IMM-3247: the rows are then put in
 	// position order below, so a save moves nothing, and the rows' exits are worked out again there.
@@ -724,6 +733,9 @@ export function rowsOf(
 	rows.sort((a, b) => firstOf(a) - firstOf(b));
 	const flat = rows.flatMap((r) => [...(r.start ? [r.start] : []), ...r.steps, ...(r.join ? [r.join] : [])]);
 	if (flat.some((s, i) => s !== ordered[i])) return fail(`The steps are stored in an order the new editor can't show without moving them, ${cant}`);
+	// IMM-3237: every shown step's row and place in it.
+	const place = new Map<string, [number, number]>();
+	rows.forEach((r, i) => r.steps.forEach((s, k) => place.set(s.id, [i, k])));
 	for (let i = 0; i < rows.length; i++) {
 		const r = rows[i];
 		const to = after.get(r) ?? [];
@@ -734,18 +746,17 @@ export function rowsOf(
 			if (plain(r) && to.length === 1 && walked[walked.indexOf(r) + 1] !== rows[i + 1]) r.exit = { step: to[0].id };
 			continue;
 		}
-		// Only a plain row's step has a target of its own for its Any (flow.ts Then).
-		const target = to.length === 1 ? rows.findIndex((x) => entryOf(x) === to[0]) : -1;
-		if (!plain(r) || (to.length > 0 && target < 0)) {
-			const last = r.steps[r.steps.length - 1];
-			if (target >= 0 && target <= i) return fail(`“${last.name}” goes back to “${to[0].name}”, which only a single step can do in the new editor.`);
-			return fail(`“${last.name}” leads somewhere other than the step stored after it, which only a single step can do in the new editor.`);
-		}
-		r.exit = to.length === 0 ? 'end' : target > i ? { step: to[0].id } : { loop: to[0].id };
+		// IMM-3565: a plain row's step, a sequential group's last step, a for-each and a parallel group's join have a route of
+		// their own for their Any (flow.ts Then); a Repeat's last step goes back to its first.
+		const last = r.steps[r.steps.length - 1];
+		if (!(plain(r) || r.source || (r.group && r.mode && !r.until))) return fail(`“${last.name}” leads somewhere other than the step stored after it, which only a single step can do in the new editor.`);
+		if (to.length === 0) r.exit = 'end';
+		else if (to.every((t) => place.has(t.id) && rows[place.get(t.id)![0]].mode !== 'parallel')) {
+			const at = to.map((t) => place.get(t.id)![0]);
+			r.exit = to.length > 1 ? { steps: to.map((t) => t.id) } : at[0] > i ? { step: to[0].id } : { loop: to[0].id };
+		} else return fail(`“${last.name}” leads to a join or a member of a parallel group, which the new editor can't link to, ${cant}`);
 	}
 	// IMM-3237: every answer's own links (see above).
-	const place = new Map<string, [number, number]>();
-	rows.forEach((r, i) => r.steps.forEach((s, k) => place.set(s.id, [i, k])));
 	const natural = (row: number, k: number) => (k + 1 < rows[row].steps.length ? [rows[row].steps[k + 1]] : row + 1 < rows.length ? entriesIn(rows[row + 1]) : []);
 	for (const [id, answers] of own) {
 		const at = place.get(id);
@@ -775,8 +786,8 @@ export function rowsOf(
 	}
 	// IMM-3237: an answer with no links of its own follows its step's Any, so it leads where the step's exit does.
 	for (const r of rows) {
-		if (!r.exit) continue;
-		const s = r.steps[0];
+		if (!r.exit || r.source || r.mode === 'parallel') continue;
+		const s = r.steps[r.steps.length - 1];
 		const routes = { ...(r.routes?.[s.id] ?? {}) };
 		for (const a of answersOf(s)) routes[a.id] ??= r.exit;
 		r.routes = { ...r.routes, [s.id]: routes };
@@ -956,7 +967,8 @@ export function fromServer(
 	const routeSteps = (made: StepNode[], r: LoadedRow) =>
 		made.forEach((n, k) => {
 			const s = r.steps[k];
-			const own = k === 0 && r.exit ? thenOf(r.exit) : undefined;
+			// IMM-3565: the Any of a plain row's step or a sequential group's last (a parallel group's and a for-each's are the row's).
+			const own = k === made.length - 1 && r.exit && r.mode !== 'parallel' ? thenOf(r.exit) : undefined;
 			if (own) n.then = own;
 			const routes = r.routes?.[s.id] ?? {};
 			n.outcomes = n.outcomes.map((o) => {
@@ -997,7 +1009,9 @@ export function fromServer(
 				forEach.inputMap = {};
 				later.push(() => (forEach.body = [{ id: `row-${++rowCount}`, steps: [call] }]));
 			}
-			return { id, steps: [], forEach };
+			const row: Row = { id, steps: [], forEach };
+			if (r.exit) later.push(() => (row.then = thenOf(r.exit!)));
+			return row;
 		}
 		// IMM-3190: the row's server group and hidden joins, so a save keeps them.
 		if (r.group) ids.groups.set(id, r.group);
@@ -1023,7 +1037,10 @@ export function fromServer(
 		if (r.exit || r.routes) later.push(() => routeSteps(made, r));
 		// IMM-3228 (ADR 0006 3.5): a parallel group's join in a body may yield.
 		const joinYield = r.join?.yield && parentOf(r.join) !== null ? { joinYield: true } : {};
-		return { id, steps: made, ...(r.mode ? { mode: r.mode } : {}), ...waitFor, ...joinYield };
+		const row: Row = { id, steps: made, ...(r.mode ? { mode: r.mode } : {}), ...waitFor, ...joinYield };
+		// IMM-3565: a parallel group's own route is its join's Any.
+		if (r.exit && r.mode === 'parallel') later.push(() => (row.then = thenOf(r.exit!)));
+		return row;
 	};
 	// Read-only: every step in position order, one to a row, body steps included (positions are depth first).
 	const scope: LoadedScope = drawn ? top! : { rows: [...steps].sort((a, b) => a.position - b.position).map((s) => ({ steps: [s] })), bodies: new Map() };

@@ -60,29 +60,10 @@ describe('read-only shapes and their reasons (IMM-3247)', () => {
 		// A parallel group of one (a split to one step, then a join) is an orphan join too: rare, and left read-only.
 		['a parallel group of one', [step('a', 0), inG(step('b', 1)), join('j', 2), step('c', 3)], [link('l1', 'a', 'b'), link('l2', 'b', 'j'), link('l3', 'j', 'c')], `“J” joins branches that no parallel group splits, ${cant}`],
 		[
-			'another loop (a group going back to the start)',
-			[step('a', 0), inG(step('b', 1)), inG(step('c', 2))],
-			[link('l1', 'a', 'b'), link('l2', 'b', 'c'), link('l3', 'c', 'a')],
-			`“C” goes back to “A”, which only a single step can do in the new editor.`
-		],
-		[
-			'a merge into the middle of a Repeat',
-			[step('x', 0), step('a', 1), step('b', 2, answers('done')), inG(step('c', 3)), inG(step('d', 4))],
-			[link('l1', 'x', 'a'), link('l2', 'a', 'b'), link('l3', 'b', 'a'), link('l4', 'b', 'c', 'done'), link('l5', 'c', 'd'), link('l6', 'd', 'b')],
-			`“B” is reached a second time by a loop or a merge, ${cant}`
-		],
-		[
-			'a loop into the middle of a group',
-			[step('a', 0), inG(step('b', 1)), inG(step('c', 2)), step('d', 3)],
-			[link('l1', 'a', 'b'), link('l2', 'b', 'c'), link('l3', 'c', 'd'), link('l4', 'd', 'c')],
-			`“D” goes back to a step inside a group or a Repeat, ${cant}`
-		],
-		['a split to steps in no group', [step('a', 0), step('b', 1), step('c', 2)], [link('l1', 'a', 'b'), link('l2', 'a', 'c')], `“B”, “C” start at once without being exactly one parallel group, ${cant}`],
-		[
 			'a split to part of a group',
 			[step('a', 0), inG(step('b', 1)), inG(step('c', 2)), inG(step('d', 3)), join('j', 4)],
 			[link('l1', 'a', 'b'), link('l2', 'a', 'c'), link('l3', 'b', 'j'), link('l4', 'c', 'j'), link('l5', 'd', 'j')],
-			`“B”, “C” start at once without being exactly one parallel group, ${cant}`
+			`The steps of the group holding “B” don't run one after another from its first step (a link goes into the middle of the group, or leaves it early), ${cant}`
 		],
 		[
 			'a group reached a second time',
@@ -107,12 +88,6 @@ describe('read-only shapes and their reasons (IMM-3247)', () => {
 			[step('a', 0), inG(step('b', 1)), step('d', 2), inG(step('c', 3))],
 			[link('l1', 'a', 'b'), link('l2', 'b', 'c')],
 			`The steps are stored in an order the new editor can't show without moving them, ${cant}`
-		],
-		[
-			'a gap after a group',
-			[inG(step('a', 0)), inG(step('b', 1)), step('c', 2), step('d', 3)],
-			[link('l1', 'a', 'b'), link('l2', 'b', 'd')],
-			`“B” leads somewhere other than the step stored after it, which only a single step can do in the new editor.`
 		],
 		['answer links from a join', [...parallelSteps()], [...parallel, link('l6', 'j', 'd', 'x')], `“J” is a join with answer links of its own, ${cant}`],
 		['a link for an answer the step does not have', [step('a', 0), step('b', 1)], [link('l1', 'a', 'b'), link('l2', 'a', 'b', 'ghost')], `“A” has a link for an answer it doesn't have, ${cant}`],
