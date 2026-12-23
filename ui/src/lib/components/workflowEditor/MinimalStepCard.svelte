@@ -3,6 +3,7 @@
 	import StepKindIcon from './StepKindIcon.svelte';
 	import ValueList from './ValueList.svelte';
 	import { cardKindOf, fieldsOf, UNTITLED, type OutputFieldDraft, type StepNode } from './flow';
+	import { TITLE_LINE } from './graphModel';
 
 	/** IMM-3584: one answer port of a card: its key, its name, whether it is the Failed answer, and its x on the card from the layout, and `hi` when its name sits on the upper of two lines (a staggered fan-out, IMM-3583). */
 	export type CardPort = { key: string; label: string; fail: boolean; x: number; hi?: boolean; taken?: boolean };
@@ -75,6 +76,7 @@
 	class:labelled
 	class:stagger
 	style:--section={color}
+	style:padding-inline="{TITLE_LINE.pad}px"
 	role="button"
 	tabindex="0"
 	aria-label="{title}, {KIND_NAME[iconKind]}"
@@ -86,7 +88,7 @@
 	}}
 	onkeydown={key}
 >
-	<p class="head"><StepKindIcon kind={iconKind} size={12} /><span class="title" title={title}>{title}</span>{#if trail}{@render trail()}{/if}</p>
+	<p class="head" style:gap="{TITLE_LINE.gap}px"><StepKindIcon kind={iconKind} size={TITLE_LINE.icon} /><span class="title" title={title}>{title}</span>{#if trail}{@render trail()}{/if}</p>
 	{#if fields.length > 0}
 		<div class="outputs" data-testid="minimal-outputs">
 			<ValueList {fields} owner={title} {readonly} open={outputsOpen} ontoggle={ontoggleoutputs} onchange={(f) => onfields?.(f)} addable={!readonly} />

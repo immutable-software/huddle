@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
 import MinimalStepCard from './MinimalStepCard.svelte';
 import source from './MinimalStepCard.svelte?raw';
 import type { StepNode } from './flow';
+import { TITLE_LINE } from './graphModel';
 
 const field = { id: 'f1', label: 'Plan', type: 'text' as const, list: false, description: '' };
 const step: StepNode = {
@@ -73,6 +74,14 @@ describe('MinimalStepCard (IMM-3584)', () => {
 	it('has no outputs line when the step has no values', () => {
 		render(MinimalStepCard, { step: { ...step, outcomes: [] }, ports: [] });
 		expect(screen.queryByTestId('minimal-outputs')).toBeNull();
+	});
+
+	it('draws the kind icon and the title gap from the shared title-line constants (IMM-3596)', () => {
+		render(MinimalStepCard, { step: { ...step, title: 'Fix' }, ports });
+		const icon = screen.getByTestId('kind-icon-prompt').querySelector('svg')!;
+		expect(icon.getAttribute('width')).toBe(String(TITLE_LINE.icon));
+		expect(screen.getByTestId('minimal-card').querySelector('.head')!.getAttribute('style')).toContain(`gap: ${TITLE_LINE.gap}px`);
+		expect(screen.getByTestId('minimal-card').getAttribute('style')).toContain(`padding-inline: ${TITLE_LINE.pad}px`);
 	});
 
 	it('uses theme tokens only', () => {
