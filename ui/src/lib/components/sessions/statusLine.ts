@@ -93,18 +93,32 @@ export function isCompacting(events: readonly LabEvent[], agentID: string | null
 	return false;
 }
 
+/** The tool call id a tool event carries (IMM-3593); empty when the body names none. */
+const toolCallOf = (e: Pick<LabEvent, 'kind' | 'event'>): string => {
+	const ae = (e.event as { agent_event?: { tool_started?: { tool_call_id?: string }; tool_finished?: { tool_call_id?: string } } } | null)?.agent_event;
+	return (e.kind === 'tool_started' ? ae?.tool_started?.tool_call_id : ae?.tool_finished?.tool_call_id) ?? '';
+};
+
 /**
  * What the last meaningful event says: Thinking... after a thought; "N tool uses..." after a tool event,
- * N counting the tools started since the last event that was not a tool event; Working... otherwise,
- * including before any event.
+ * N counting the tools of the trailing run of tool events (IMM-3593): distinct tool call ids across its starts and
+ * finishes, so a burst whose finishes trail an interleaved event still counts. An event with no id counts as a
+ * tool only when it is a start. With nothing countable, or after any other event (or none), Working... is shown.
  */
-export function activityLabel(events: readonly Pick<LabEvent, 'kind'>[]): { kind: 'thinking' | 'tool' | 'working'; label: string } {
+export function activityLabel(events: readonly Pick<LabEvent, 'kind' | 'event'>[]): { kind: 'thinking' | 'tool' | 'working'; label: string } {
 	const loud = events.filter((e) => !QUIET_KINDS.has(e.kind));
 	const last = loud[loud.length - 1]?.kind ?? '';
 	if (last === 'thought') return { kind: 'thinking', label: 'Thinking...' };
 	if (!isTool(last)) return { kind: 'working', label: 'Working...' };
-	let n = 0;
-	for (let i = loud.length - 1; i >= 0 && isTool(loud[i].kind); i--) if (loud[i].kind === 'tool_started') n++;
+	const ids = new Set<string>();
+	let untracked = 0;
+	for (let i = loud.length - 1; i >= 0 && isTool(loud[i].kind); i--) {
+		const id = toolCallOf(loud[i]);
+		if (id) ids.add(id);
+		else if (loud[i].kind === 'tool_started') untracked++;
+	}
+	const n = ids.size + untracked;
+	if (n === 0) return { kind: 'working', label: 'Working...' };
 	return { kind: 'tool', label: `${n} tool ${n === 1 ? 'use' : 'uses'}...` };
 }
 
