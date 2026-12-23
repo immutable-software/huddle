@@ -123,7 +123,7 @@ export interface GraphOptions {
 	/** Executed only (IMM-3556): keep only these steps (a for-each by its row id, or when a step of its body is kept). Edges to dropped steps are not drawn. */
 	only?: Set<string>;
 	/** Reduce a step to the one port it took: the answer it gave, or null for none (one unlabelled port). */
-	answerOf?: (stepId: string) => string | null;
+	answerOf?: (stepId: string) => string | null | undefined;
 	/** Measured heights by node id, replacing the computed ones (an opened OUTPUTS list). */
 	heights?: Record<string, number>;
 	/** The workflow's sections, for the top level's colours. */

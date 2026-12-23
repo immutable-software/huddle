@@ -26,6 +26,7 @@
 		phone = false,
 		runHref,
 		sessionHrefOf = sessionHref,
+		autofocus = true,
 		onclose
 	}: {
 		step: StepNode;
@@ -39,6 +40,8 @@
 		phone?: boolean;
 		runHref?: (runID: string) => string;
 		sessionHrefOf?: (id: string) => string;
+		/** IMM-3556: take focus on opening and on another step; off when the step buttons moved the selection. */
+		autofocus?: boolean;
 		onclose: () => void;
 	} = $props();
 
@@ -63,7 +66,7 @@
 	let heading: HTMLElement | undefined = $state();
 	$effect(() => {
 		void step.id;
-		void tick().then(() => heading?.focus({ preventScroll: true }));
+		if (autofocus) void tick().then(() => heading?.focus({ preventScroll: true }));
 	});
 	$effect(() => {
 		if (!phone || !panel) return;
