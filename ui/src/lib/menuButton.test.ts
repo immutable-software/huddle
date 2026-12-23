@@ -331,3 +331,25 @@ describe('placement', () => {
 		}
 	});
 });
+
+describe('a popover menu hidden from outside (IMM-3560)', () => {
+	it('closes its state when the popover reports it closed', async () => {
+		render(Harness, { options: { popover: true } });
+		await open();
+		const m = menu()!;
+		const t = new Event('toggle') as Event & { newState: string };
+		t.newState = 'closed';
+		m.dispatchEvent(t);
+		await waitFor(() => expect(menu()).toBeNull());
+		expect(trigger().getAttribute('aria-expanded')).toBe('false');
+	});
+
+	it('a menu without the popover option ignores a toggle event', async () => {
+		render(Harness);
+		await open();
+		const t = new Event('toggle') as Event & { newState: string };
+		t.newState = 'closed';
+		menu()!.dispatchEvent(t);
+		expect(menu()).not.toBeNull();
+	});
+});

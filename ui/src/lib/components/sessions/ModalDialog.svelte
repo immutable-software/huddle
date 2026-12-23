@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { tick, type Snippet } from 'svelte';
 	import { inertOutside } from '$lib/inertOutside';
-	import { portal } from '$lib/portal';
+	import { hideOpenPopovers, portal } from '$lib/portal';
 
 	/**
 	 * The session page's modal (IMM-2490, shared since IMM-2491 by the
@@ -44,6 +44,8 @@
 	/** While open, everything outside the dialog is inert (IMM-2490); see inertOutside. */
 	$effect(() => {
 		if (!open || !backdrop) return;
+		// IMM-3560: nothing in the top layer stays above the modal.
+		hideOpenPopovers(backdrop);
 		return inertOutside(backdrop);
 	});
 
