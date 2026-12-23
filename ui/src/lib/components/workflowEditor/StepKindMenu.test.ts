@@ -1,14 +1,16 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/svelte';
-import StepCard from './StepCard.svelte';
-import WorkflowStepCard from './WorkflowStepCard.svelte';
+import EditorStepPanel from './EditorStepPanel.svelte';
 import { GATE_ANSWERS, newOutcome, type StepNode } from './flow';
 
-// IMM-3252: the type selector at a step card's top left: its name, menu, keyboard and focus, and where it is hidden.
+// IMM-3252 (rendered in EditorStepPanel since IMM-3610, was StepCard and WorkflowStepCard): the type selector at the step panel's top left: its name, menu, keyboard and focus, and where it is hidden.
 
 const plain: StepNode = { id: 's1', title: 'Plan', prompt: '', outcomes: [] };
 const gate: StepNode = { id: 's2', title: 'Sign off', prompt: '', kind: 'approval', outcomes: GATE_ANSWERS.map((l) => newOutcome(l)), showOutputs: [], gateFields: [] };
 const wf: StepNode = { id: 's3', title: 'Fix it', prompt: '', kind: 'workflow', outcomes: [], callWorkflowId: null, inputMap: {} };
+
+const panel = (step: StepNode, extra: Record<string, unknown> = {}) =>
+	render(EditorStepPanel, { step, flow: { rows: [{ id: 'r0', steps: [step] }] }, onchange: vi.fn(), ondelete: vi.fn(), onclose: vi.fn(), ...extra });
 
 const trigger = () => screen.getByRole('button', { name: /^Type of / });
 const items = () => screen.getAllByRole('menuitemradio');
@@ -18,7 +20,7 @@ describe('StepKindMenu (IMM-3252)', () => {
 
 	it('shows the kind as an icon and a short label, named for the step, with the current kind checked in its menu', async () => {
 		const onkind = vi.fn();
-		render(StepCard, { step: plain, onchange: vi.fn(), ondelete: vi.fn(), onkind });
+		panel(plain, { onkind });
 		expect(trigger().getAttribute('aria-label')).toBe('Type of Plan: Regular step. Change type');
 		expect(trigger().textContent?.trim()).toBe('Step');
 		expect(trigger().getAttribute('aria-haspopup')).toBe('menu');
@@ -41,7 +43,7 @@ describe('StepKindMenu (IMM-3252)', () => {
 
 	it('works from the keyboard: arrows, Home and End move, Escape closes with focus back on the button', async () => {
 		const onkind = vi.fn();
-		render(StepCard, { step: gate, onchange: vi.fn(), ondelete: vi.fn(), onkind });
+		panel(gate, { onkind });
 		expect(trigger().textContent?.trim()).toBe('Approval');
 		trigger().focus();
 		await fireEvent.keyDown(trigger(), { key: 'ArrowDown' });
@@ -65,7 +67,7 @@ describe('StepKindMenu (IMM-3252)', () => {
 	});
 
 	it('closes on a press outside, and on a Workflow step reads Workflow', async () => {
-		render(WorkflowStepCard, { step: wf, onchange: vi.fn(), ondelete: vi.fn(), onkind: vi.fn() });
+		panel(wf, { onkind: vi.fn() });
 		expect(trigger().textContent?.trim()).toBe('Workflow');
 		await fireEvent.click(trigger());
 		expect(screen.getByRole('menu')).toBeTruthy();
@@ -74,11 +76,11 @@ describe('StepKindMenu (IMM-3252)', () => {
 	});
 
 	it('is hidden when read-only and without onkind: the kind is a plain label again', () => {
-		render(StepCard, { step: gate, onchange: vi.fn(), ondelete: vi.fn(), onkind: vi.fn(), readonly: true });
+		panel(gate, { onkind: vi.fn(), readonly: true });
 		expect(screen.queryByRole('button', { name: /^Type of / })).toBeNull();
-		expect(screen.getByTestId('step-kind').textContent?.trim()).toBe('Approval');
+		expect(screen.getByTestId('collapsed-kind').textContent?.trim()).toBe('Approval');
 		cleanup();
-		render(WorkflowStepCard, { step: wf, onchange: vi.fn(), ondelete: vi.fn() });
+		panel(wf);
 		expect(screen.queryByRole('button', { name: /^Type of / })).toBeNull();
 	});
 });

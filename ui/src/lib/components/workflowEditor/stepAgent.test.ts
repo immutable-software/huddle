@@ -4,7 +4,7 @@ import type { WorkflowStep } from '$lib/api/workflowSteps';
 import type { WorkflowStepLink } from '$lib/api/workflowLinks';
 import type { ValueOption } from '$lib/workflowValues';
 import { workflowStepsServer } from '$lib/testing/workflowStepsServer';
-import StepCard from './StepCard.svelte';
+import EditorStepPanel from './EditorStepPanel.svelte';
 import { NO_SETTINGS, settingsOf, steps as flowSteps, updateStep, type Flow, type StepNode, type StepSettings } from './flow';
 import { PROMPT_HELP, type PromptHelp } from './prompts';
 import { applyPlan, fromServer, planSave, type Op } from './serverFlow';
@@ -101,12 +101,11 @@ function setup(step: StepNode = plan) {
 		[STEP_OPTIONS, options],
 		[PROMPT_HELP, help]
 	]);
-	render(StepCard, { props: { step, onchange, ondelete: vi.fn() }, context });
+	render(EditorStepPanel, { props: { step, flow: { rows: [{ id: 'r0', steps: [step] }] }, onchange, ondelete: vi.fn(), onclose: vi.fn() }, context });
 	return { onchange };
 }
+/** IMM-3610: the step panel shows a prompt step's Settings without a menu to open them. */
 async function open() {
-	await fireEvent.click(screen.getByRole('button', { name: 'More actions for Plan' }));
-	await fireEvent.click(screen.getByRole('menuitem', { name: 'Settings' }));
 	return screen.getByRole('group', { name: 'Settings of Plan' });
 }
 const changed = (onchange: ReturnType<typeof vi.fn>): StepSettings => onchange.mock.calls.at(-1)![0].settings;

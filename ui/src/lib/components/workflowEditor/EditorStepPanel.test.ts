@@ -183,6 +183,16 @@ describe('EditorStepPanel (IMM-3586)', () => {
 		});
 	});
 
+	it('offers Repeat only where the step may repeat (from StepCard.test.ts, IMM-3194)', async () => {
+		const onrepeat = vi.fn();
+		setup(plan, { onrepeat });
+		await fireEvent.click(screen.getByRole('button', { name: 'Repeat Plan' }));
+		expect(onrepeat).toHaveBeenCalledOnce();
+		cleanup();
+		setup(plan);
+		expect(screen.queryByRole('button', { name: 'Repeat Plan' })).toBeNull();
+	});
+
 	it('leaves the values list to the card', () => {
 		expect(source).not.toMatch(/ValueList|▸ OUTPUTS/);
 	});

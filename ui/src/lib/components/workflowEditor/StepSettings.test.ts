@@ -1,14 +1,18 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
-import StepCard from './StepCard.svelte';
+import EditorStepPanel from './EditorStepPanel.svelte';
 import panelSource from './StepSettings.svelte?raw';
-import cardSource from './StepCard.svelte?raw';
+import cardSource from './EditorStepPanel.svelte?raw';
 import { NO_SETTINGS, type StepNode, type StepSettings } from './flow';
 import { STEP_OPTIONS, type StepOptions } from './settings';
 
-// IMM-3243: a prompt step's Settings panel on its card: skill, profile and pod limits, and the card's summary.
+// IMM-3243 (rendered in EditorStepPanel since IMM-3610, was StepCard): a prompt step's Settings panel: skill, profile and pod limits, and the card's summary.
 
 const plan: StepNode = { id: 's1', title: 'Plan', prompt: 'do it', outcomes: [] };
+
+function renderPanel(props: { step: StepNode; onchange: () => void; ondelete: () => void; readonly?: boolean; runsSetting?: boolean }, context?: Map<unknown, unknown>) {
+	return render(EditorStepPanel, { props: { flow: { rows: [{ id: 'r0', steps: [props.step] }] }, onclose: vi.fn(), ...props }, context });
+}
 
 function setup(step: StepNode = plan, opts: Partial<StepOptions> = {}) {
 	const onchange = vi.fn();
@@ -20,13 +24,12 @@ function setup(step: StepNode = plan, opts: Partial<StepOptions> = {}) {
 		load,
 		...opts
 	};
-	const r = render(StepCard, { props: { step, onchange, ondelete: vi.fn() }, context: new Map([[STEP_OPTIONS, options]]) });
+	const r = renderPanel({ step, onchange, ondelete: vi.fn() }, new Map([[STEP_OPTIONS, options]]));
 	return { onchange, load, ...r };
 }
 
+/** The panel shows the settings of a prompt step without a menu to open them. */
 async function open(title = 'Plan') {
-	await fireEvent.click(screen.getByRole('button', { name: `More actions for ${title}` }));
-	await fireEvent.click(screen.getByRole('menuitem', { name: 'Settings' }));
 	return screen.getByRole('group', { name: `Settings of ${title}` });
 }
 const pick = (panel: HTMLElement, label: 'Skill' | 'Profile', value: string) => fireEvent.change(within(panel).getByLabelText(label), { target: { value } });
@@ -40,19 +43,17 @@ const changed = (onchange: ReturnType<typeof vi.fn>): StepSettings => onchange.m
 describe('StepSettings (IMM-3243)', () => {
 	afterEach(cleanup);
 
-	it('opens from a prompt step’s menu, loads the names, and focuses the skill', async () => {
+	it('shows on a prompt step, and loads the names', async () => {
 		const { load } = setup();
 		const panel = await open();
 		expect(load).toHaveBeenCalled();
-		expect(document.activeElement).toBe(within(panel).getByLabelText('Skill'));
 		const skill = within(panel).getByLabelText('Skill') as HTMLSelectElement;
 		expect([...skill.options].map((o) => o.textContent)).toEqual(['None', 'review', 'triage', 'Other…']);
 	});
 
-	it('is not on an approval gate’s menu', async () => {
+	it('is not on an approval gate', async () => {
 		setup({ ...plan, kind: 'approval', outcomes: [{ id: 'o1', label: 'Approve', fields: [], saved: true }] });
-		await fireEvent.click(screen.getByRole('button', { name: 'More actions for Plan' }));
-		expect(screen.queryByRole('menuitem', { name: 'Settings' })).toBeNull();
+		expect(screen.queryByRole('group', { name: 'Settings of Plan' })).toBeNull();
 	});
 
 	it('sets and clears the skill, and sets the profile', async () => {
@@ -148,55 +149,35 @@ describe('StepSettings (IMM-3243)', () => {
 		expect((within(panel).getByLabelText('CPU limit') as HTMLInputElement).value).toBe('1');
 	});
 
-	it('closes on Done and on Esc, and writes nothing untouched', async () => {
+	it('writes nothing untouched on Done or Esc', async () => {
 		const { onchange } = setup({ ...plan, settings: { ...NO_SETTINGS, skill: 'review' } });
-		let panel = await open();
+		const panel = await open();
 		await fireEvent.click(within(panel).getByRole('button', { name: 'Done' }));
-		expect(screen.queryByTestId('step-settings')).toBeNull();
-		panel = await open();
 		await fireEvent.keyDown(within(panel).getByLabelText('CPU limit'), { key: 'Escape' });
-		expect(screen.queryByTestId('step-settings')).toBeNull();
 		expect(onchange).not.toHaveBeenCalled();
 	});
 
-	it('gives focus back to the opener after Done and after Esc', async () => {
-		setup({ ...plan, settings: { ...NO_SETTINGS, skill: 'review' } });
-		const summary = screen.getByTestId('settings-summary');
-		await fireEvent.click(summary);
-		await fireEvent.click(within(screen.getByTestId('step-settings')).getByRole('button', { name: 'Done' }));
-		await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId('settings-summary')));
-		cleanup();
-		setup();
-		const panel = await open();
-		await fireEvent.keyDown(within(panel).getByLabelText('CPU limit'), { key: 'Escape' });
-		await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'More actions for Plan' })));
-	});
-
-	it('sums up the settings on the card, and the summary opens them', async () => {
-		setup({ ...plan, settings: { ...NO_SETTINGS, skill: 'review', cpu_limit: '2' } });
+	it('sums up the settings read-only as text, and not at all while editing', () => {
+		renderPanel({ step: { ...plan, settings: { ...NO_SETTINGS, skill: 'review', cpu_limit: '2' } }, onchange: vi.fn(), ondelete: vi.fn(), readonly: true });
 		const summary = screen.getByTestId('settings-summary');
 		expect(summary.textContent).toBe('skill: review · 2 CPU');
-		await fireEvent.click(summary);
-		expect(screen.getByRole('group', { name: 'Settings of Plan' })).toBeTruthy();
+		expect(summary.tagName).toBe('P');
 		cleanup();
 		setup();
 		expect(screen.queryByTestId('settings-summary')).toBeNull();
-		cleanup();
-		render(StepCard, { props: { step: { ...plan, settings: { ...NO_SETTINGS, profile: 'coder' } }, onchange: vi.fn(), ondelete: vi.fn(), readonly: true } });
-		expect(screen.getByTestId('settings-summary').tagName).toBe('P');
 	});
 
 	it('works without the options context: the pickers offer None and Other', async () => {
-		render(StepCard, { props: { step: plan, onchange: vi.fn(), ondelete: vi.fn() } });
+		renderPanel({ step: plan, onchange: vi.fn(), ondelete: vi.fn() });
 		const panel = await open();
 		expect([...(within(panel).getByLabelText('Skill') as HTMLSelectElement).options].map((o) => o.textContent)).toEqual(['None', 'Other…']);
 	});
 
 	// Layout is not computed in happy-dom, so the rules are read from the source, as the other card tests do.
-	it('gives the panel’s controls, the summary and the menu items a 44px floor on a touch screen', () => {
+	it('gives the panel’s controls, and the panel’s buttons a 44px floor on a touch screen', () => {
 		expect(panelSource).toMatch(/@media \(pointer: coarse\) \{\s*\.done \{\s*min-height: var\(--touch, 44px\);/);
 		expect(panelSource).toMatch(/\.field :global\(select\),\s*\.field input \{\s*min-height: var\(--touch, 44px\);/);
-		expect(cardSource).toMatch(/@media \(pointer: coarse\) \{\s*\.settings-summary \{\s*min-height: var\(--touch, 44px\);\s*\}\s*\.menu-item \{\s*min-height: var\(--touch, 44px\);/);
+		expect(cardSource).toMatch(/@media \(pointer: coarse\) \{\s*\.btn \{\s*min-height: var\(--touch, 44px\);/);
 		// The limits wrap to one column on a narrow card.
 		expect(panelSource).toMatch(/grid-template-columns: repeat\(auto-fit, minmax\(6rem, 1fr\)\);/);
 	});
@@ -208,7 +189,7 @@ describe('a looped step’s run cap (IMM-3526)', () => {
 	function setupRuns(step: StepNode, runsSetting: boolean) {
 		const onchange = vi.fn();
 		const options: StepOptions = { skills: () => ({ names: [], complete: true, status: 'ready' }), profiles: () => ({ names: [], complete: true, status: 'ready' }), ceiling: () => null, load: vi.fn() };
-		render(StepCard, { props: { step, onchange, ondelete: vi.fn(), runsSetting }, context: new Map([[STEP_OPTIONS, options]]) });
+		renderPanel({ step, onchange, ondelete: vi.fn(), runsSetting }, new Map([[STEP_OPTIONS, options]]));
 		return onchange;
 	}
 
@@ -220,8 +201,10 @@ describe('a looped step’s run cap (IMM-3526)', () => {
 		await type(panel, 'Runs at most', '8');
 		expect(onchange).toHaveBeenLastCalledWith({ maxRuns: 8 });
 		cleanup();
-		const back = setupRuns({ ...plan, maxRuns: 8 }, true);
+		renderPanel({ step: { ...plan, maxRuns: 8 }, onchange: vi.fn(), ondelete: vi.fn(), readonly: true, runsSetting: true });
 		expect(screen.getByTestId('settings-summary').textContent).toContain('runs at most 8 times');
+		cleanup();
+		const back = setupRuns({ ...plan, maxRuns: 8 }, true);
 		const again = await open();
 		await type(again, 'Runs at most', '3');
 		expect(back).toHaveBeenLastCalledWith({ maxRuns: undefined });
@@ -254,8 +237,10 @@ describe('a step’s time limit (IMM-3530)', () => {
 		await fireEvent.change(field);
 		expect(onchange).toHaveBeenLastCalledWith({ timeLimit: 1800 });
 		cleanup();
-		const again = setup({ ...plan, timeLimit: 5400 });
+		renderPanel({ step: { ...plan, timeLimit: 5400 }, onchange: vi.fn(), ondelete: vi.fn(), readonly: true });
 		expect(screen.getByTestId('settings-summary').textContent).toContain('time limit 1 h 30 min');
+		cleanup();
+		const again = setup({ ...plan, timeLimit: 5400 });
 		const p2 = await open();
 		const f2 = within(p2).getByLabelText('Time limit of Plan, in minutes') as HTMLInputElement;
 		expect(f2.value).toBe('90');
