@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, waitFor } from '@testing-library/svelte';
+import { cleanup, fireEvent, render, waitFor } from '@testing-library/svelte';
 import SessionStream from './SessionStream.svelte';
 import { sessionStream } from '$lib/agentEvent';
 import { listUsers, type SessionMessage, type DirectoryUser, type LabEvent } from '$lib/api';
@@ -72,6 +72,37 @@ describe('stream entries (IMM-3359)', () => {
 		const { container } = render(SessionStream, { entries: sessionStream([from('me1')], [], false), meID: 'me1' });
 		await waitFor(() => expect(container.querySelector('[data-testid="sender"]')?.textContent).toBe('Robin Vale (you)'));
 		expect(container.querySelector('[data-testid="sender-avatar"]')?.textContent).toBe('R');
+	});
+
+	describe('sender picture (IMM-3605)', () => {
+		const pic = 'https://lh3.googleusercontent.com/a/ada';
+		const withPic = (u: DirectoryUser) => vi.mocked(listUsers).mockImplementation(async (_c, subjects) => (subjects.includes(u.subject) ? [{ ...u, avatar: pic }] : []));
+
+		it('shows the sender profile picture when they have one', async () => {
+			withPic(ada);
+			const { container } = render(SessionStream, { entries: sessionStream([from(ada.subject)], [], false) });
+			await waitFor(() => expect(container.querySelector('[data-testid="sender-picture"]')).not.toBeNull());
+			const img = container.querySelector('[data-testid="sender-picture"]')!;
+			expect(img.getAttribute('src')).toBe(pic);
+			expect(img.getAttribute('alt')).toBe('');
+			expect(img.getAttribute('referrerpolicy')).toBe('no-referrer');
+		});
+
+		it('shows the initial when they have no picture', async () => {
+			const { container } = render(SessionStream, { entries: sessionStream([from(ada.subject)], [], false) });
+			await waitFor(() => expect(container.querySelector('[data-testid="sender-avatar"]')?.textContent).toBe('A'));
+			expect(container.querySelector('[data-testid="sender-picture"]')).toBeNull();
+		});
+
+		it('falls back to the initial when the picture fails to load', async () => {
+			withPic(ada);
+			const { container } = render(SessionStream, { entries: sessionStream([from(ada.subject)], [], false) });
+			await waitFor(() => expect(container.querySelector('[data-testid="sender-picture"]')).not.toBeNull());
+			const img = container.querySelector('[data-testid="sender-picture"]')!;
+			await fireEvent.error(img);
+			await waitFor(() => expect(container.querySelector('[data-testid="sender-picture"]')).toBeNull());
+			expect(container.querySelector('[data-testid="sender-avatar"]')?.textContent).toBe('A');
+		});
 	});
 
 	it('draws tool activity as one orange line, expandable', () => {
