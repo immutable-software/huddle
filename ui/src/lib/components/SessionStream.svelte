@@ -231,6 +231,15 @@
 		return userDirectory.author(by, meID).replace(/\s*\(you\)$/, '');
 	}
 
+	/** Picture URLs that failed to load (IMM-3605): those senders fall back to their initial. */
+	const brokenPictures = new SvelteSet<string>();
+
+	/** The sender's profile picture URL, or '' when they have none or it failed to load. */
+	function pictureOf(by: string): string {
+		const url = by ? userDirectory.avatar(by) : '';
+		return url && !brokenPictures.has(url) ? url : '';
+	}
+
 	/** A finished background sub-agent's result message (IMM-3098), rendered as its own card. */
 	function subAgentOf(x: StreamEntry) {
 		return x.type === 'user' && x.source === 'message' ? subAgentResult((x.json as SessionMessage).created_by, x.text) : undefined;
@@ -563,7 +572,7 @@
 				data-person={x.type === 'user' && senderOf(x) ? '' : undefined}
 			>
 				{#if x.type === 'user' && senderOf(x)}
-					<span class="sender-avatar" data-testid="sender-avatar" data-avatar={avatarSlot(senderOf(x))} aria-hidden="true">{avatarInitial(avatarName(senderOf(x)))}</span>
+					<span class="sender-avatar" data-testid="sender-avatar" data-avatar={avatarSlot(senderOf(x))} aria-hidden="true">{#if pictureOf(senderOf(x))}<img class="sender-picture" data-testid="sender-picture" src={pictureOf(senderOf(x))} alt="" referrerpolicy="no-referrer" onerror={() => brokenPictures.add(pictureOf(senderOf(x)))} />{:else}{avatarInitial(avatarName(senderOf(x)))}{/if}</span>
 				{/if}
 				<div class="line">
 					<button
@@ -769,6 +778,12 @@
 		user-select: none;
 		background: var(--avatar-1-bg);
 		color: var(--avatar-1-fg);
+	}
+	.sender-picture {
+		width: 100%;
+		height: 100%;
+		border-radius: 50%;
+		object-fit: cover;
 	}
 	.sender-avatar[data-avatar='2'] {
 		background: var(--avatar-2-bg);
