@@ -166,7 +166,7 @@
 	const scopes = (m: GraphScope): GraphScope[] => [m, ...m.nodes.flatMap((n) => (n.inner ? scopes(n.inner) : []))];
 	const edges = $derived(shown ? scopes(graphModel(drawnFlow)).flatMap((sc) => sc.edges) : []);
 	/** The edges the run took: their route was taken, a failed step's way to Fail, or a Start into a step that ran. */
-	const takenEdges = $derived(edges.filter((e) => taken.has(e.key.split('>')[0]) || (e.fail && shown?.cards[e.from]?.state === 'failed') || (e.from.endsWith('#start') && shown?.cards[e.to]?.last !== undefined)));
+	const takenEdges = $derived(edges.filter((e) => taken.has(e.key.split('>')[0]) || (e.fail && shown?.cards[e.from]?.state === 'failed') || (e.from.endsWith('#start') && started(shown?.cards[e.to]))));
 	const takenKeys = $derived(new Set(takenEdges.map((e) => e.key)));
 	const reached = $derived(new Set(takenEdges.map((e) => e.to)));
 	const lineClass = (key: string) => (takenKeys.has(key) ? 'taken' : 'idle');
@@ -176,8 +176,33 @@
 		return c ? 22 + (c.view.child && runHref ? 16 : 0) + (c.state === 'running' || c.loading ? 40 : 0) + (c.rounds > 1 ? 22 : 0) : 0;
 	};
 	const portTaken = (key: string) => taken.has(key);
+	/** A step has started: it ran, or (a call form's Workflow card) its pass did. */
+	const started = (c: { last?: unknown; called?: boolean } | undefined) => c?.last !== undefined || c?.called === true;
+	/**
+	 * IMM-3600: a Repeat's note on its loop line: the round it is in, of the most it may go. The loop line is the one from
+	 * the row's last step; the rows are matched by the step whose id it leaves.
+	 */
+	const repeatNote = $derived.by(() => {
+		const out = new Map<string, string>();
+		if (!shown) return out;
+		const walkRows = (rows: Row[]) => {
+			for (const r of rows) {
+				if (r.forEach) walkRows(bodyOf(r.forEach));
+				const st = r.repeat ? shown.rows[r.id] : undefined;
+				const last = r.steps[r.steps.length - 1];
+				if (st?.kind === 'repeat' && last && st.rounds > 0) out.set(last.id, `round ${st.rounds} of ${st.max}`);
+			}
+		};
+		walkRows(built.flow.rows);
+		return out;
+	});
+	/** A loop line's key is the route key of the step it leaves, then maybe the target. */
+	const lineLabel = (key: string) => {
+		for (const [id, note] of repeatNote) if (key.startsWith(`${id}:`) || key.startsWith(`${id}>`)) return note;
+		return undefined;
+	};
 	/** Start is lit once anything ran; End and Fail once a taken route leads to them. */
-	const termLit = (id: string) => (id.endsWith('#start') ? Object.values(shown?.cards ?? {}).some((c) => c.last !== undefined) : reached.has(id));
+	const termLit = (id: string) => (id.endsWith('#start') ? Object.values(shown?.cards ?? {}).some(started) : reached.has(id));
 	const isOpened = (id: string) => opened !== null && opened.step.id === id && shown?.cards[id]?.runID === opened.run;
 	const cardClass = (id: string) => {
 		const c = shown?.cards[id];
@@ -288,6 +313,7 @@
 			{termLit}
 			{portTaken}
 			{trailWidth}
+			{lineLabel}
 			{frameClass}
 			frameHead={passes} />
 	</div>
