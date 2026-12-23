@@ -174,7 +174,9 @@ func TestOpenAPISpecPathsCarryThePrefix(t *testing.T) {
 		"/api/v1/projects/{projectID}/files/volumes": true, "/api/v1/projects/{projectID}/files/zip": true, "/api/v1/projects/{projectID}/files/zip/preflight": true,
 		// The project secrets routes (IMM-2461).
 		"/api/v1/projects/{projectID}/secrets": true, "/api/v1/projects/{projectID}/secrets/{name}": true,
-		"/api/v1/projects/{projectID}/audit-events": true,
+		// The organization secret names a project inherits (IMM-3574).
+		"/api/v1/projects/{projectID}/organization-secrets": true,
+		"/api/v1/projects/{projectID}/audit-events":         true,
 		// A project's remote MCP servers (IMM-2673).
 		// The organization and install tiers' MCP servers (IMM-2742).
 		"/api/v1/orgs/{orgID}/mcp-servers": true, "/api/v1/orgs/{orgID}/mcp-servers/{serverID}": true,
