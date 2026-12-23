@@ -99,9 +99,23 @@ function setup(workflow: Workflow = sectioned) {
 	return server;
 }
 
+/** IMM-3587: a step's card on the minimal graph, by its title, and its panel (where Delete is). */
+const findCard = (title: string) =>
+	waitFor(() => {
+		const c = screen.queryAllByTestId('minimal-card').find((x) => x.querySelector('.title')?.textContent === title);
+		if (!c) throw new Error(`no card titled ${title}`);
+		return c;
+	});
+async function openStep(title: string) {
+	await fireEvent.click(await findCard(title));
+	return within(await screen.findByRole('dialog', { name: title }));
+}
+
+/** IMM-3587: a step's menu on the minimal graph (right click, or the menu key, on its card): its section items. */
 async function menuOf(title: string) {
-	await fireEvent.click(screen.getByRole('button', { name: `More actions for ${title}` }));
-	return screen.getByRole('menu', { name: 'More actions' });
+	const card = await findCard(title);
+	await fireEvent.contextMenu(card.parentElement!);
+	return screen.getByRole('menu', { name: 'Step actions' });
 }
 
 describe('workflow editor page: sections (IMM-3259)', () => {
@@ -267,7 +281,7 @@ describe('workflow editor page: sections (IMM-3259)', () => {
 		const server = setup();
 		render(Page);
 		await screen.findAllByTestId('section-band');
-		await fireEvent.click(screen.getByRole('button', { name: 'Delete Plan' }));
+		await fireEvent.click((await openStep('Plan')).getByRole('button', { name: 'Delete Plan' }));
 		await waitFor(() => expect(server.state().steps.map((s) => s.id)).toEqual(['b', 'c', 'd']));
 		await saved();
 		// The server moved "Gather data" to Gather; the page wrote no sections of its own.
@@ -275,12 +289,12 @@ describe('workflow editor page: sections (IMM-3259)', () => {
 		expect(writes(server, 'workflow')).toEqual([]);
 		expect(bandNames()).toEqual(['Gather data', 'Consolidate']);
 		// Consolidate's step goes: the next step (Check) takes it.
-		await fireEvent.click(screen.getByRole('button', { name: 'Delete Ship' }));
+		await fireEvent.click((await openStep('Ship')).getByRole('button', { name: 'Delete Ship' }));
 		await waitFor(() => expect(server.state().steps.map((s) => s.id)).toEqual(['b', 'd']));
 		await saved();
 		expect(stored(server)).toEqual([['Gather data', 'teal', 'b'], ['Consolidate', 'amber', 'd']]);
 		// Check is the last step: with no step after it the section is dropped.
-		await fireEvent.click(screen.getByRole('button', { name: 'Delete Check' }));
+		await fireEvent.click((await openStep('Check')).getByRole('button', { name: 'Delete Check' }));
 		await waitFor(() => expect(server.state().steps.map((s) => s.id)).toEqual(['b']));
 		await saved();
 		expect(stored(server)).toEqual([['Gather data', 'teal', 'b']]);
@@ -293,7 +307,7 @@ describe('workflow editor page: sections (IMM-3259)', () => {
 		const server = setup({ ...flow, sections: [{ id: 'S1', name: 'One', color: 'blue', first_step_id: 'b' }, { id: 'S2', name: 'Two', color: 'red', first_step_id: 'c' }] } as unknown as Workflow);
 		render(Page);
 		await screen.findAllByTestId('section-band');
-		await fireEvent.click(screen.getByRole('button', { name: 'Delete Gather' }));
+		await fireEvent.click((await openStep('Gather')).getByRole('button', { name: 'Delete Gather' }));
 		await waitFor(() => expect(server.state().steps).toHaveLength(3));
 		await saved();
 		expect(stored(server)).toEqual([['Two', 'red', 'c']]);
@@ -321,7 +335,7 @@ describe('workflow editor page: sections (IMM-3259)', () => {
 		render(Page);
 		await screen.findAllByTestId('section-band');
 		hold();
-		await fireEvent.click(screen.getByRole('button', { name: 'Delete Plan' }));
+		await fireEvent.click((await openStep('Plan')).getByRole('button', { name: 'Delete Plan' }));
 		await waitFor(() => expect(spy).toHaveBeenCalled());
 		// The save is awaiting the read-back: rename the section that moves, then another.
 		await fireEvent.click(within(screen.getByTestId('workflow-graph')).getByText('Gather data'));
@@ -347,7 +361,7 @@ describe('workflow editor page: sections (IMM-3259)', () => {
 		render(Page);
 		await screen.findAllByTestId('section-band');
 		hold();
-		await fireEvent.click(screen.getByRole('button', { name: 'Delete Gather' }));
+		await fireEvent.click((await openStep('Gather')).getByRole('button', { name: 'Delete Gather' }));
 		await waitFor(() => expect(spy).toHaveBeenCalled());
 		await fireEvent.click(within(screen.getByTestId('workflow-graph')).getByText('Two'));
 		const box = screen.getByRole('textbox', { name: 'Section name' });
@@ -364,7 +378,7 @@ describe('workflow editor page: sections (IMM-3259)', () => {
 		const server = setup();
 		render(Page);
 		await screen.findAllByTestId('section-band');
-		await fireEvent.click(screen.getByRole('button', { name: 'Delete Plan' }));
+		await fireEvent.click((await openStep('Plan')).getByRole('button', { name: 'Delete Plan' }));
 		await waitFor(() => expect(server.state().steps.map((x) => x.id)).toEqual(['b', 'c', 'd']));
 		await saved();
 		expect(stored(server)[0]).toEqual(['Gather data', 'teal', 'b']);
@@ -424,26 +438,40 @@ describe('workflow editor page: moving steps between sections (IMM-3277)', () =>
 		vi.mocked(getMe).mockResolvedValue(null);
 	});
 
-	/** jsdom lays nothing out: Plan, Gather, Ship, Check are 200 by 100 boxes 150 apart; each section's label ends at `labels[id]`. */
-	function layout(labels: Record<string, number>) {
-		const top: Record<string, number> = { a: 0, b: 150, c: 300, d: 450 };
-		return vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
-			const el = this as HTMLElement;
-			const section = el.dataset.bandLabel;
-			const id = el.dataset.stepId ?? el.querySelector<HTMLElement>('[data-step-id]')?.dataset.stepId;
-			const y = section !== undefined ? (labels[section] ?? 0) - 30 : id !== undefined && !el.matches('ol') ? (top[id] ?? 0) : 0;
-			const [w, h] = el.matches('ol') ? [400, 800] : section !== undefined ? [100, 30] : [200, 100];
-			return { left: 0, top: y, right: w, bottom: y + h, width: w, height: h, x: 0, y, toJSON: () => ({}) } as DOMRect;
-		});
+	/**
+	 * IMM-3587: the minimal graph lays itself out (even in jsdom): a card's box and a section label's from their inline
+	 * places (a card is at least 20px tall). Nothing to stub.
+	 */
+	const layout = (_labels: Record<string, number>) => ({ mockRestore() {} });
+	const titleId: Record<string, string> = { Plan: 'a', Gather: 'b', Ship: 'c', Check: 'd' };
+	function box(title: string) {
+		const slot = document.querySelector<HTMLElement>(`[data-testid="minimal-card"][data-step="${titleId[title]}"]`)!.parentElement!;
+		const x = parseFloat(slot.style.left);
+		const y = parseFloat(slot.style.top);
+		const w = parseFloat(slot.style.width);
+		return { x, y, w, cx: x + w / 2, cy: y + 10, right: x + w, bottom: y + 20 };
 	}
-
-	async function drag(title: string, from: number, to: { x: number; y: number }) {
-		const grip = screen.getByRole('button', { name: `Drag ${title} to group or move it` });
-		await fireEvent.pointerDown(grip, { clientX: 100, clientY: from, pointerType: 'mouse', button: 0 });
-		await fireEvent.pointerMove(window, { clientX: to.x, clientY: to.y, buttons: 1, pointerType: 'mouse' });
-		await fireEvent.pointerUp(window, { clientX: to.x, clientY: to.y, buttons: 1, pointerType: 'mouse' });
+	function label(key: string) {
+		const el = document.querySelector<HTMLElement>(`[data-band-label="${key}"]`)!;
+		const top = parseFloat(el.style.top);
+		return { top, bottom: top + parseFloat(el.style.height) };
+	}
+	const ptr = (type: string, x: number, y: number) => new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0, buttons: type === 'pointerup' ? 0 : 1 });
+	/** Drags a card on the minimal graph to the point `to` gives, read once the press has begun. */
+	async function drag(title: string, to: () => { x: number; y: number }) {
+		const b = box(title);
+		const card = document.querySelector<HTMLElement>(`[data-testid="minimal-card"][data-step="${titleId[title]}"]`)!;
+		card.dispatchEvent(ptr('pointerdown', b.cx, b.cy));
+		window.dispatchEvent(ptr('pointermove', b.cx + 6, b.cy));
+		const at = to();
+		window.dispatchEvent(ptr('pointermove', at.x, at.y));
+		window.dispatchEvent(ptr('pointerup', at.x, at.y));
 		await new Promise((r) => setTimeout(r, 0));
 	}
+	const sameRank = (a: string, b: string) => {
+		const [x, y] = [box(a), box(b)];
+		return x.y < y.bottom && y.y < x.bottom;
+	};
 
 	const order = (server: ReturnType<typeof setup>) => server.state().steps.map((s) => s.id).join('');
 
@@ -454,13 +482,14 @@ describe('workflow editor page: moving steps between sections (IMM-3277)', () =>
 			render(Page);
 			await screen.findAllByTestId('section-band');
 			// Gather (b) goes below Consolidate's label, ahead of Ship: it starts Consolidate, though the order is the same.
-			await drag('Gather', 200, { x: 100, y: 290 });
+			await drag('Gather', () => ({ x: box('Ship').cx, y: (label('S2').bottom + box('Ship').y) / 2 }));
 			await waitFor(() => expect(stored(server)).toEqual([['Gather data', 'teal', 'a'], ['Consolidate', 'amber', 'b']]));
 			expect(order(server)).toBe('abcd');
 			await saved();
 			// Check (d) goes in the gap above Ship, above the label: with no label to be below, it joins the section above (the
 			// row before it, Gather, now in Consolidate), and Consolidate still starts at Gather.
-			await drag('Check', 500, { x: 100, y: 265 });
+			// (IMM-3587: the minimal graph draws Consolidate's label above Gather now, so the gap above Ship has none.)
+			await drag('Check', () => ({ x: box('Ship').cx, y: (box('Gather').bottom + box('Ship').y) / 2 }));
 			await waitFor(() => expect(order(server)).toBe('abdc'));
 			await saved();
 			expect(stored(server)).toEqual([['Gather data', 'teal', 'a'], ['Consolidate', 'amber', 'b']]);
@@ -477,7 +506,7 @@ describe('workflow editor page: moving steps between sections (IMM-3277)', () =>
 		try {
 			render(Page);
 			await screen.findAllByTestId('section-band');
-			await drag('Gather', 200, { x: 100, y: 120 });
+			await drag('Gather', () => ({ x: box('Plan').cx, y: (box('Plan').bottom + label('S2').top) / 2 }));
 			await waitFor(() => expect(stored(server)).toEqual([['A', 'teal', 'a'], ['B', 'amber', 'c']]));
 			expect(order(server)).toBe('abcd');
 			await saved();
@@ -497,20 +526,20 @@ describe('workflow editor page: moving steps between sections (IMM-3277)', () =>
 			render(Page);
 			await screen.findAllByTestId('section-band');
 			// Wrap up holds only Check: dropped into a group beside Plan, Wrap up goes.
-			await drag('Check', 500, { x: 230, y: 50 });
+			await drag('Check', () => ({ x: box('Plan').right + 20, y: box('Plan').cy }));
 			// (Gather data now starts at the group's hidden start step, s1, the entry of its first row.)
 			await waitFor(() => expect(stored(server)).toEqual([['Gather data', 'teal', 's1'], ['Consolidate', 'amber', 'c']]));
 			await saved();
 			expect(bandNames()).toEqual(['Gather data', 'Consolidate']);
 			// Dragged out to the end: it joins the last section, and Wrap up does not come back.
-			await drag('Check', 50, { x: 100, y: 790 });
-			await waitFor(() => expect(screen.queryByRole('listitem', { name: /Parallel group/ })).toBeNull());
+			await drag('Check', () => ({ x: box('Ship').cx, y: Math.max(...['Plan', 'Gather', 'Ship'].map((t) => box(t).bottom)) + 40 }));
+			await waitFor(() => expect(sameRank('Plan', 'Check')).toBe(false));
 			await saved();
 			expect(order(server)).toBe('abcd');
 			expect(stored(server)).toEqual([['Gather data', 'teal', 'a'], ['Consolidate', 'amber', 'c']]);
 			expect(bandNames()).toEqual(['Gather data', 'Consolidate']);
 			// Ship (c) starts Consolidate and goes up above Gather: Check (d) is Consolidate's next row.
-			await drag('Ship', 350, { x: 100, y: 140 });
+			await drag('Ship', () => ({ x: box('Plan').cx, y: (box('Plan').bottom + box('Gather').y) / 2 }));
 			await waitFor(() => expect(order(server)).toBe('acbd'));
 			await saved();
 			expect(stored(server)).toEqual([['Gather data', 'teal', 'a'], ['Consolidate', 'amber', 'd']]);
@@ -525,7 +554,7 @@ describe('workflow editor page: moving steps between sections (IMM-3277)', () =>
 		try {
 			render(Page);
 			await screen.findAllByTestId('section-band');
-			await drag('Ship', 350, { x: 100, y: 140 });
+			await drag('Ship', () => ({ x: box('Plan').cx, y: (box('Plan').bottom + box('Gather').y) / 2 }));
 			await waitFor(() => expect(order(server)).toBe('acbd'));
 			await saved();
 			expect(stored(server)).toEqual([['Gather data', 'teal', 'a'], ['Consolidate', 'amber', 'd']]);
