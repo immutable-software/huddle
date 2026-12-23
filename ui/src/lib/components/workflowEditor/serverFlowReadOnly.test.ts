@@ -115,36 +115,12 @@ describe('read-only shapes and their reasons (IMM-3247)', () => {
 			`“B” leads somewhere other than the step stored after it, which only a single step can do in the new editor.`
 		],
 		['answer links from a join', [...parallelSteps()], [...parallel, link('l6', 'j', 'd', 'x')], `“J” is a join with answer links of its own, ${cant}`],
-		[
-			'an answer link from a Repeat’s first step',
-			[step('a', 0, answers('stop')), step('b', 1, answers('done'))],
-			[link('l1', 'a', 'b'), link('l2', 'b', 'a'), link('l3', 'b', null, 'done'), link('l4', 'a', null, 'stop')],
-			`“A” is in a Repeat and sends an answer somewhere of its own, ${cant} Only the answer a Repeat stops on can.`
-		],
-		[
-			'an answer link from a parallel group’s step',
-			[step('a', 0), inG(step('b', 1, answers('skip'))), inG(step('c', 2)), join('j', 3), step('d', 4)],
-			[...parallel, link('l6', 'b', 'd', 'skip')],
-			`“B” is in a parallel group and sends an answer somewhere of its own, ${cant}`
-		],
 		['a link for an answer the step does not have', [step('a', 0), step('b', 1)], [link('l1', 'a', 'b'), link('l2', 'a', 'b', 'ghost')], `“A” has a link for an answer it doesn't have, ${cant}`],
 		[
 			'an answer that both ends and goes on',
 			[step('a', 0, answers('yes')), step('b', 1)],
 			[link('l1', 'a', 'b'), link('l2', 'a', null, 'yes'), link('l3', 'a', 'b', 'yes')],
 			`“A” both ends the run and goes on to a step on its answer “Yes”, ${cant}`
-		],
-		[
-			'a mixed answer split (one answer to several steps that are not its next)',
-			[step('a', 0, answers('yes')), step('b', 1), step('c', 2)],
-			[link('l1', 'a', 'b'), link('l2', 'b', 'c'), link('l3', 'a', 'b', 'yes'), link('l4', 'a', 'c', 'yes')],
-			`“A” sends its answer “Yes” to several steps at once, ${cant}`
-		],
-		[
-			'an answer into the middle of a group',
-			[step('a', 0, answers('yes')), inG(step('b', 1)), inG(step('c', 2))],
-			[link('l1', 'a', 'b'), link('l2', 'b', 'c'), link('l3', 'a', 'c', 'yes')],
-			`“A” sends its answer “Yes” to a step it can't go to directly (inside a group or a Repeat), ${cant}`
 		],
 		[
 			'a for-each with both a body and a call',

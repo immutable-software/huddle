@@ -10,7 +10,7 @@ import { workflowStepsServer } from '$lib/testing/workflowStepsServer';
 import { applyPlan, forgetGone, fromServer, goneRecords, markSaved, planSave, type Saved } from './serverFlow';
 import { GRAPHS } from './graphFixtures';
 
-export const PENDING = new Set(['anyFanOut', 'answerFanOut', 'answerIntoSeqMiddle', 'answerIntoRepeatMiddle', 'answerFromParallelMember', 'answerFromRepeatMember', 'backFromSeqLast', 'forEachSkip']);
+export const PENDING = new Set(['anyFanOut', 'backFromSeqLast', 'forEachSkip']);
 
 /** The links as sorted text: `from [answer] > to`. */
 function linkSet(st: { steps: WorkflowStep[]; links: WorkflowStepLink[] }): string[] {

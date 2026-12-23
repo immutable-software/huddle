@@ -232,7 +232,7 @@ describe('branches: one connector per target (IMM-3566)', () => {
 				if (!f || !t) continue;
 				const from = rowOf(f);
 				const to = rowOf(t);
-				if (from.at >= 0 && to.at >= 0 && from.scope === to.scope && to.at !== from.at + 1) expect(list.some((b) => b.stepId === f && b.target === t)).toBe(true);
+				if (from.at >= 0 && to.at >= 0 && from.scope === to.scope && to.at !== from.at && to.at !== from.at + 1) expect(list.some((b) => b.stepId === f && b.target === t)).toBe(true);
 			}
 			// Connectors on one side of a scope overlap in a lane only when they are one output's.
 			for (const x of list) {
