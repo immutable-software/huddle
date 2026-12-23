@@ -44,6 +44,24 @@ export const CARD = {
 	terminalPad: 18
 } as const;
 
+/**
+ * IMM-3596: the fixed parts of a minimal step card's title line, in px. The model sizes the card from these and
+ * MinimalStepCard draws the line with them, so they cannot drift. `border` is the card's 2.5px left and 1px right edge.
+ * No run state slot yet: no caller passes a trail (IMM-3557), and reserving one widens every card (see the PR).
+ */
+export const TITLE_LINE = {
+	pad: 3,
+	border: 3.5,
+	icon: 12,
+	gap: 3
+} as const;
+
+/** IMM-3596: a step card's width for its title, whole px (rounded up so the title never clips by a fraction). */
+export function titleLineWidth(title: string): number {
+	const fixed = TITLE_LINE.pad * 2 + TITLE_LINE.border + TITLE_LINE.icon + TITLE_LINE.gap;
+	return Math.ceil(fixed + textWidth(title, 'title'));
+}
+
 export type NodeKind = 'start' | 'step' | 'foreach' | 'end' | 'fail';
 
 export interface GraphPort {
@@ -201,7 +219,7 @@ function build(flow: Flow, rows: Row[], scope: Scope, o: GraphOptions): GraphSco
 			const title = step.title || UNTITLED;
 			const labelled = ports.some((p) => p.label);
 			const values = fieldsOf(step).length > 0;
-			const w = Math.max(CARD.pad * 2 + CARD.glyph + CARD.gap + textWidth(title, 'title'), ports.reduce((a, p) => a + p.width, 0) + CARD.pad * 2);
+			const w = Math.max(titleLineWidth(title), ports.reduce((a, p) => a + p.width, 0) + CARD.pad * 2);
 			owners.push({
 				node: make({
 					id: step.id,

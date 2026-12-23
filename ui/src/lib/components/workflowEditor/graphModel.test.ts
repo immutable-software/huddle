@@ -4,7 +4,8 @@ import type { WorkflowStepLink } from '$lib/api/workflowLinks';
 import { workflowStepsServer } from '$lib/testing/workflowStepsServer';
 import { fromServer, type Saved } from './serverFlow';
 import { newOutcome, type Flow, type Outcome, type Row, type StepNode } from './flow';
-import { graphModel, type GraphScope } from './graphModel';
+import { graphModel, TITLE_LINE, titleLineWidth, type GraphScope } from './graphModel';
+import { textWidth } from './textWidth';
 
 const files = import.meta.glob('./__epicflow__/*.steps.json', {
 	eager: true,
@@ -189,5 +190,22 @@ describe('graphModel options', () => {
 		expect(m.edges.filter((e) => e.from === 'plan').map((e) => e.to)).toEqual(['ship']);
 		expect(m.nodes.find((n) => n.id === 'build')!.ports.map((p) => p.label)).toEqual(['']);
 		expect(m.nodes.find((n) => n.id === 'plan')!.h).toBe(32);
+	});
+});
+
+describe('step card width (IMM-3596)', () => {
+	const fixed = TITLE_LINE.pad * 2 + TITLE_LINE.border + TITLE_LINE.icon + TITLE_LINE.gap;
+
+	it('leaves room for every fixed part of the title line beside a short title', () => {
+		const f = small();
+		f.rows[0].steps[0].title = 'Fix';
+		const w = graphModel(f).nodes.find((n) => n.id === f.rows[0].steps[0].id)!.w;
+		expect(w).toBeGreaterThanOrEqual(Math.ceil(fixed + textWidth('Fix', 'title')));
+	});
+
+	it('sizes a card from the same helper the title line uses', () => {
+		expect(titleLineWidth('Fix')).toBe(Math.ceil(fixed + textWidth('Fix', 'title')));
+		expect(Number.isInteger(titleLineWidth('Fix'))).toBe(true);
+		expect(titleLineWidth('Fix')).toBeGreaterThan(fixed);
 	});
 });
