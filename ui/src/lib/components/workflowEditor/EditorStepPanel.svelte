@@ -1,7 +1,8 @@
 <script lang="ts">
 	import { getContext, tick } from 'svelte';
 	import { inertOutside } from '$lib/inertOutside';
-	import { autosize } from './autosize';
+	import StepPrompt from './StepPrompt.svelte';
+	import { previewNames } from '$lib/api/outputFields';
 	import Outcomes from './Outcomes.svelte';
 	import StepSettingsPanel from './StepSettings.svelte';
 	import TimeLimitField from './TimeLimitField.svelte';
@@ -12,8 +13,8 @@
 	import type { ForEachCalls } from './calls';
 	import type { Unnamed } from './history';
 	import { PROMPT_HELP, type PromptHelp } from './prompts';
-	import { YIELD_PROMOTE_HINT } from './variables';
-	import { addField, addOutcome, canRouteAny, GATE_COMMENT, isGate, isWorkflowStep, maxRunsOf, MAX_SHOW_OUTPUTS, promotes, showOutputProblem, thenChoices, UNTITLED, type CardKind, type Flow, type Outcome, type RepeatRoute, type StepChange, type StepNode, type Then } from './flow';
+	import { fieldNames, PROMOTE_YIELD_HINT, renamedName, YIELD_PROMOTE_HINT } from './variables';
+	import { addField, addOutcome, canRouteAny, fieldsOf, GATE_COMMENT, isGate, isWorkflowStep, maxRunsOf, MAX_SHOW_OUTPUTS, promotes, showOutputProblem, thenChoices, UNTITLED, type CardKind, type Flow, type Outcome, type RepeatRoute, type StepChange, type StepNode, type Then } from './flow';
 
 	/**
 	 * IMM-3586: a step's prompt, answers and routing, gate fields and settings, edited in a panel that opens when the step is
@@ -111,19 +112,34 @@
 		titleDraft = next;
 		if (next !== step.title) onchange({ title: next });
 	}
-	let promptDraft = $state('');
-	$effect(() => {
-		promptDraft = step.prompt;
-	});
-	function commitPrompt() {
-		const next = promptDraft.replace(/\s+$/, '');
-		if (next !== step.prompt) onchange({ prompt: next });
-	}
-
 	const summaryOn = $derived(!gate && !workflow);
 	const gateFieldOutcomes = $derived<Outcome[]>((step.gateFields ?? []).length > 0 ? [{ id: `gate-fields-${step.id}`, label: null, fields: step.gateFields ?? [] }] : []);
 	const gateFieldsChange = (outcomes: Outcome[], unnamed?: Unnamed) => onchange({ gateFields: outcomes.flatMap((o) => o.fields) }, unnamed);
-	const reserved = (label: string) => (gate && label.trim().toLowerCase() === GATE_COMMENT ? 'An approval already keeps the person’s comment: name this field something else.' : '');
+	/**
+	 * IMM-3589, as StepCard's: a gate's output has the person's comment already, so no field may be saved under that
+	 * name. A saved field keeps the name it was saved under whatever its label, so that name is checked, not the label's.
+	 */
+	const savedName = (id: string) => help?.savedName?.(id);
+	const reserved = (label: string, id: string) => {
+		const field = fieldsOf(step).find((f) => f.id === id);
+		// IMM-3234: a variable takes the name of its new label (settleVariables); a pinned name is the one it saves under.
+		const renamed = field?.variable && field.label.trim() !== label.trim();
+		const fieldName = renamed ? renamedName(step, id, label, savedName) : (field?.name ?? savedName(id) ?? previewNames([{ key: 0, name: '', saved: false, label, type: 'text', list: false, description: '' }])[0]);
+		if (gate && fieldName === GATE_COMMENT) return 'An approval already keeps the person’s comment: name this field something else.';
+		// IMM-3234: renaming a variable is checked as promoting it under the new name, in the server's words.
+		return renamed ? (help?.variableProblem?.(step.id, fieldName) ?? '') : '';
+	};
+	/** IMM-3234: the promote toggle on each field (its name, why it may not be a variable, and why none may on a yielding step); unset with no page to check against. */
+	const variables = $derived(
+		help?.variableProblem
+			? {
+					name: (id: string) => fieldNames(step, savedName).get(id) ?? '',
+					problem: (id: string) => help.variableProblem!(step.id, fieldNames(step, savedName).get(id) ?? ''),
+					blocked: step.yield ? PROMOTE_YIELD_HINT : '',
+					saved: (id: string) => savedName(id) !== undefined
+				}
+			: undefined
+	);
 	let gateFields: Outcomes | undefined = $state();
 
 	// A gate's shown outputs: picked from the values the step can see or typed, checked as the server would.
@@ -177,11 +193,11 @@
 		{:else}
 			<section aria-label={gate ? 'Message' : 'Prompt'}>
 				<label class="cap" for="editor-step-prompt">{gate ? 'Message' : 'Prompt'}</label>
-				<textarea id="editor-step-prompt" class="field" rows="3" bind:value={promptDraft} {readonly} use:autosize placeholder={gate ? 'What should the person check before answering?' : 'What should this step do?'} onblur={commitPrompt}></textarea>
+				<StepPrompt {step} {gate} {readonly} always id="editor-step-prompt" label={gate ? 'Message' : 'Prompt'} onchange={(prompt) => onchange({ prompt })} />
 			</section>
 			{#if gate}
 				{#if gateFieldOutcomes.length > 0}
-					<Outcomes bind:this={gateFields} {readonly} mode="fields" {reserved} stepTitle={step.title} outcomes={gateFieldOutcomes} onchange={gateFieldsChange} />
+					<Outcomes bind:this={gateFields} {readonly} mode="fields" {reserved} {variables} stepTitle={step.title} outcomes={gateFieldOutcomes} onchange={gateFieldsChange} />
 				{:else if !readonly}
 					<button type="button" class="btn add" onclick={() => onchange({ gateFields: addField([], null).flatMap((o) => o.fields) }, 'add')}>+ Field</button>
 				{/if}

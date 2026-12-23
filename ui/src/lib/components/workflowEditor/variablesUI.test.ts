@@ -4,7 +4,7 @@ import { openValues, renderOpen as render } from '$lib/testing/openValues';
 import Outcomes from './Outcomes.svelte';
 import StepCard from './StepCard.svelte';
 import TemplateField from './TemplateField.svelte';
-import stepCardSource from './StepCard.svelte?raw';
+import chipsSource from './PromptChips.svelte?raw';
 import templateFieldSource from './TemplateField.svelte?raw';
 import InputsPanel, { type VariableRow } from './InputsPanel.svelte';
 import { PROMPT_HELP, type PromptHelp } from './prompts';
@@ -172,7 +172,7 @@ describe('variable chips (IMM-3234)', () => {
 	const rule = (source: string, selector: string) => new RegExp(`\\n\\t${selector.replace(/\./g, '\\.')} \\{([^}]*)\\}`).exec(source)?.[1] ?? '';
 
 	it('marks a variable chip with a dotted underline besides its colour, in the prompt and in a mapping', () => {
-		for (const source of [stepCardSource, templateFieldSource]) {
+		for (const source of [chipsSource, templateFieldSource]) {
 			expect(rule(source, '.chip.variable')).toMatch(/text-decoration: underline dotted/);
 			expect(rule(source, '.chip.input')).not.toMatch(/dotted/);
 		}

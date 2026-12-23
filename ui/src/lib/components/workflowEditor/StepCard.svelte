@@ -2,7 +2,6 @@
 	import { getContext, tick, type Snippet } from 'svelte';
 	import { narrow } from '$lib/narrow.svelte';
 	import { elapsed, type CardRun } from './runGraph';
-	import { autosize } from './autosize';
 	import Outcomes from './Outcomes.svelte';
 	import OutputNode from './OutputNode.svelte';
 	import YieldMark from './YieldMark.svelte';
@@ -22,9 +21,10 @@
 	import { fieldNames, PROMOTE_YIELD_HINT, renamedName, YIELD_PROMOTE_HINT } from './variables';
 	import { previewNames } from '$lib/api/outputFields';
 	import { MAX_INPUTS } from './inputs';
-	import { classify, parsePrompt, PROMPT_HELP, replaceToken, slugName, type PlaceholderKind, type PromptHelp } from './prompts';
-	import { suggestionsOf } from '$lib/workflowValues';
-	import { applySuggestion, filterSuggestions, findOpenPlaceholder, type OpenPlaceholder, type PromptSuggestion } from '$lib/promptPlaceholders';
+	import { PROMPT_HELP, type PromptHelp } from './prompts';
+	import { promptView } from './promptView';
+	import PromptChips from './PromptChips.svelte';
+	import StepPrompt from './StepPrompt.svelte';
 
 	/**
 	 * One step in the new editor (IMM-3184). Everything is edited in place:
@@ -148,30 +148,28 @@
 	const collapse = getContext<CollapseState | undefined>(COLLAPSE);
 	const collapsed = $derived(collapse?.has(step.id) ?? false);
 
-	let editing: 'title' | 'prompt' | null = $state(null);
+	let editing: 'title' | null = $state(null);
+	let promptEditing = $state(false);
 	let draft = $state('');
 	let menuOpen = $state(false);
 	let selected = $state(false);
 	let root: HTMLDivElement | undefined = $state();
 	let titleInput: HTMLInputElement | undefined = $state();
-	let promptInput: HTMLTextAreaElement | undefined = $state();
 
-	async function edit(field: 'title' | 'prompt') {
+	async function edit() {
 		if (readonly) return;
-		draft = step[field];
-		editing = field;
+		draft = step.title;
+		editing = 'title';
 		await tick();
-		const el = field === 'title' ? titleInput : promptInput;
-		el?.focus();
-		el?.setSelectionRange(el.value.length, el.value.length);
+		titleInput?.focus();
+		titleInput?.setSelectionRange(titleInput.value.length, titleInput.value.length);
 	}
 
 	function commit() {
 		if (editing === null) return;
-		const field = editing;
 		editing = null;
-		const value = field === 'title' ? draft.trim() || step.title : draft.replace(/\s+$/, '');
-		if (value !== step[field]) onchange({ [field]: value });
+		const value = draft.trim() || step.title;
+		if (value !== step.title) onchange({ title: value });
 	}
 
 	function cancel() {
@@ -180,33 +178,6 @@
 
 	function titleKey(e: KeyboardEvent) {
 		if (e.key === 'Enter') {
-			e.preventDefault();
-			commit();
-		} else if (e.key === 'Escape') {
-			e.preventDefault();
-			cancel();
-		}
-	}
-
-	function promptKey(e: KeyboardEvent) {
-		if (e.isComposing || e.keyCode === 229) return;
-		// IMM-3200: with the `{{` list open, the keys move in it, pick from it, or close it (only it).
-		if (listOpen && !(e.key === 'Enter' && (e.metaKey || e.ctrlKey))) {
-			let used = true;
-			if (e.key === 'ArrowDown') active = (active + 1) % matches.length;
-			else if (e.key === 'ArrowUp') active = (active - 1 + matches.length) % matches.length;
-			else if (e.key === 'Enter' || e.key === 'Tab') void pick(matches[active]);
-			else if (e.key === 'Escape') {
-				dismissed = true;
-				e.stopPropagation();
-			} else used = false;
-			if (used) {
-				e.preventDefault();
-				return;
-			}
-		}
-		// Enter adds a line; Ctrl or Cmd with Enter saves, as does leaving the field.
-		if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
 			e.preventDefault();
 			commit();
 		} else if (e.key === 'Escape') {
@@ -331,96 +302,9 @@
 
 	// IMM-3200: what the prompt may use, from the page; with none (a card on its own), nothing is known.
 	const help = getContext<PromptHelp | undefined>(PROMPT_HELP);
-	const values = $derived(help ? help.values(step.id) : []);
-	// IMM-3234: every variable's name, so one this step can't read is flagged rather than taken for a new input.
-	const allVariables = $derived(help?.variableNames?.() ?? new Set<string>());
-	const scope = $derived({ inputs: values.filter((v) => v.source === 'input').map((v) => v.path), values, variables: allVariables });
-
-	/** The prompt as text and chips; a valid name no input declares is red too (see `undeclared`). */
-	const parts = $derived(
-		parsePrompt(step.prompt).map((p) => {
-			if (!('raw' in p)) return p;
-			const kind: PlaceholderKind = classify(p.token, scope);
-			return { ...p, kind: kind === 'new' ? ('unknown' as const) : kind };
-		})
-	);
-	const CHIP: Record<PlaceholderKind, string> = { input: 'input', step: 'value', variable: 'variable', new: 'bad', unknown: 'bad', invalid: 'bad' };
-	/** IMM-3234: a variable chip's tooltip: which step's output it is. */
-	const variableTitle = (token: string) => `Variable ${token}: ${values.find((v) => v.source === 'variable' && v.path === token)?.label ?? 'an earlier step’s output'}`;
-	/** IMM-3226: what a for-each's item token is: the item, a field of it, or its place in the list. */
-	const itemTitle = (token: string) =>
-		token === 'item_index' ? 'The place of the item in the for-each’s list, from 0' : token === 'item' ? 'The for-each’s item this run is for' : token.startsWith('item.') ? `${token.slice(5)} of the for-each’s item` : null;
-	const chipTitle = (kind: PlaceholderKind, token: string) =>
-		kind === 'input'
-			? `Input ${token}`
-			: kind === 'variable'
-				? variableTitle(token)
-				: kind === 'step'
-					? (itemTitle(token) ?? `A value of an earlier step`)
-					: kind === 'invalid'
-						? 'Not an input name'
-						: token.startsWith('steps.')
-							? 'No earlier step has this value'
-							: allVariables.has(token)
-								? `Variable ${token} is set by a step that does not run before this one`
-								: `No input is called ${token}`;
-	/** IMM-3200: a red chip's reason as text, not only in `title`, for a screen reader (visually hidden). IMM-3234: and a variable chip's, so it is not told apart by colour alone. */
-	const chipReason = (kind: PlaceholderKind, token: string) =>
-		kind === 'variable' ? '(variable)' : kind === 'invalid' ? '(not an input name)' : kind === 'unknown' ? (token.startsWith('steps.') ? '(not an earlier step’s value)' : allVariables.has(token) ? '(a variable this step can’t read)' : '(not an input)') : '';
-	/** Each invalid token once, with the name it can become. */
-	const fixes = $derived([...new Map(parts.flatMap((p) => ('raw' in p && p.kind === 'invalid' && slugName(p.token) !== '' ? [[p.token, slugName(p.token)] as const] : []))).entries()]);
-	/**
-	 * Valid names no input declares (IMM-3200). A name is created when the prompt that writes it is committed with a
-	 * change, not on an unrelated commit: so it stays undeclared when there was no room (the 20-input cap), or when
-	 * its input was since removed, until this prompt is next changed.
-	 */
-	const undeclared = $derived([...new Set(parts.flatMap((p) => ('raw' in p && p.kind === 'unknown' && !p.token.startsWith('steps.') && !allVariables.has(p.token) ? [p.token] : [])))]);
-
-	/** The one-tap fix: the token becomes the name everywhere in the prompt, which is then committed. */
-	function fix(token: string, name: string) {
-		onchange({ prompt: replaceToken(step.prompt, token, name) });
-	}
-
-	// IMM-3200: the `{{` list, as PromptField (IMM-3180): an ARIA combobox on the textarea, focus stays in the text.
-	const suggestions = $derived<PromptSuggestion[]>(editing === 'prompt' ? suggestionsOf(values) : []);
-	let span = $state<OpenPlaceholder | null>(null);
-	let active = $state(0);
-	/** Escape closes the list until the next edit or caret move. */
-	let dismissed = $state(false);
-	const matches = $derived(span ? filterSuggestions(suggestions, span.filter) : []);
-	const listOpen = $derived(editing === 'prompt' && !dismissed && span !== null && matches.length > 0);
-	const listID = $derived(`prompt-${step.id}-suggestions`);
-	const optionID = (i: number) => `prompt-${step.id}-option-${i}`;
-
-	function track(reset: boolean) {
-		if (!promptInput) return;
-		const before = span;
-		span = promptInput.selectionStart === promptInput.selectionEnd ? findOpenPlaceholder(promptInput.value, promptInput.selectionStart) : null;
-		if (reset || span?.start !== before?.start) {
-			dismissed = false;
-			active = 0;
-		}
-	}
-	$effect(() => {
-		if (active >= matches.length) active = Math.max(0, matches.length - 1);
-	});
-
-	async function pick(s: PromptSuggestion) {
-		if (!promptInput || !span) return;
-		const next = applySuggestion(promptInput.value, span, s.name);
-		promptInput.focus();
-		// setRangeText plus an input event keeps the field's own edit flow; a `}}` after the caret is reused.
-		promptInput.setRangeText(`{{${s.name}}}`, span.start, span.end, 'end');
-		span = null;
-		promptInput.dispatchEvent(new Event('input', { bubbles: true }));
-		await tick();
-		promptInput.setSelectionRange(next.caret, next.caret);
-	}
-
-	function promptBlur() {
-		span = null;
-		commit();
-	}
+	const view = $derived(promptView(step.prompt, step.id, help));
+	const values = $derived(view.values);
+	let promptStep: StepPrompt | undefined = $state();
 
 	let outputs: Outcomes | undefined = $state();
 	/** IMM-3230: a gate's shared fields' section. */
@@ -561,8 +445,6 @@
 	};
 </script>
 
-<!-- IMM-3200: the prompt as text and chips, built as nodes (never as HTML). -->
-{#snippet promptParts()}{#each parts as p, i (i)}{#if 'raw' in p}<span class="chip {CHIP[p.kind]}" data-kind={p.kind} title={chipTitle(p.kind, p.token)}>{p.raw}</span>{#if chipReason(p.kind, p.token)}<span class="visually-hidden">{` ${chipReason(p.kind, p.token)}`}</span>{/if}{:else}{p.text}{/if}{/each}{/snippet}
 
 <svelte:window onpointerdown={outside} />
 
@@ -586,7 +468,7 @@
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
 	class="step"
-	class:active={selected || editing !== null || menuOpen}
+	class:active={selected || editing !== null || promptEditing || menuOpen}
 	bind:this={root}
 	onpointerdown={press}
 	onpointerenter={runMenu ? enter : undefined}
@@ -595,7 +477,7 @@
 	onfocusout={runMenu ? focusOut : undefined}
 	onkeydown={runMenu ? runKey : undefined}>
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="card" class:collapsed class:has-collapse={collapse !== undefined} class:empty class:gate class:joined={hasOutputs} data-kind={gate ? 'approval' : 'prompt'} class:active={selected || editing !== null || menuOpen} class:in-run={run !== undefined} class:run-card={run !== undefined} class:compact class:opens={onopen !== undefined} class:opened class:streaming={streaming && run !== undefined} data-streaming={streaming && run !== undefined ? '' : undefined} data-run-state={run?.state} data-testid="step-card" onkeydown={menuKey} onpointerdown={press} onclick={openFrom}>
+<div class="card" class:collapsed class:has-collapse={collapse !== undefined} class:empty class:gate class:joined={hasOutputs} data-kind={gate ? 'approval' : 'prompt'} class:active={selected || editing !== null || promptEditing || menuOpen} class:in-run={run !== undefined} class:run-card={run !== undefined} class:compact class:opens={onopen !== undefined} class:opened class:streaming={streaming && run !== undefined} data-streaming={streaming && run !== undefined ? '' : undefined} data-run-state={run?.state} data-testid="step-card" onkeydown={menuKey} onpointerdown={press} onclick={openFrom}>
 	{#if run && !compact}{@render badge(false)}{/if}
 	{#if collapse}
 		<span class="collapse-slot"><CollapseToggle expanded={!collapsed} name={step.title || UNTITLED} onclick={() => collapse.toggle(step.id)} /></span>
@@ -679,61 +561,15 @@
 	<p class="title text title-line" data-testid={collapsed ? 'collapsed-title' : undefined}><StepKindIcon kind={gate ? 'approval' : 'prompt'} /><span class="t">{step.title || UNTITLED}</span>{#if step.yield}<YieldMark />{/if}{#if run}<StepStateButton title={step.title} {run} {now} {opened} onopen={onopen ?? (() => (selected = !selected))} expanded={onopen ? opened : runMenu ? showMenu || sheet : undefined} />{/if}</p>
 	{:else if readonly || collapsed}
 	<p class="title text" data-testid={collapsed ? 'collapsed-title' : undefined}>{step.title || UNTITLED}</p>
-	{#if !collapsed && !compact}<p class="prompt text" class:placeholder={empty}><span class="clamp" data-testid="prompt-text">{#if empty}No {promptWord}{:else}{@render promptParts()}{/if}</span></p>{/if}
+	{#if !collapsed && !compact}<p class="prompt text" class:placeholder={empty}><span class="clamp" data-testid="prompt-text">{#if empty}No {promptWord}{:else}<PromptChips {view} />{/if}</span></p>{/if}
 	{:else}
 	{#if editing === 'title'}
 		<input bind:this={titleInput} bind:value={draft} class="title field" aria-label="Step title" onkeydown={titleKey} onblur={commit} />
 	{:else}
-		<button type="button" class="title editable" aria-label="Edit title: {step.title}" onclick={() => edit('title')}>{step.title || UNTITLED}</button>
+		<button type="button" class="title editable" aria-label="Edit title: {step.title}" onclick={() => edit()}>{step.title || UNTITLED}</button>
 	{/if}
 
-	{#if editing === 'prompt'}
-		<div class="prompt-wrap">
-			<textarea
-				bind:this={promptInput}
-				bind:value={draft}
-				class="prompt field"
-				rows="1"
-				aria-label={gate ? 'Gate message' : 'Step prompt'}
-				placeholder={gate ? 'What should the person check before answering?' : 'What should this step do?'}
-				role="combobox"
-				aria-autocomplete="list"
-				aria-haspopup="listbox"
-				aria-expanded={listOpen}
-				aria-controls={listID}
-				aria-activedescendant={listOpen ? optionID(active) : undefined}
-				use:autosize
-				oninput={() => track(true)}
-				onclick={() => track(true)}
-				onkeyup={(e) => {
-					if (e.key !== 'Escape') track(false);
-				}}
-				onkeydown={promptKey}
-				onblur={promptBlur}
-			></textarea>
-			<ul id={listID} class="suggestions" role="listbox" aria-label="Values" hidden={!listOpen}>
-				{#if listOpen}
-					{#each matches as s, i (s.name)}
-						<!-- Pointer down keeps focus in the text, so a tap picks without leaving (and saving) the field. -->
-						<li id={optionID(i)} role="option" aria-selected={i === active} class:active={i === active} onpointerdown={(e) => e.preventDefault()} onmousedown={(e) => e.preventDefault()} onclick={() => pick(s)} onkeydown={null}>
-							<span class="label">{s.label}</span> <code>{`{{${s.name}}}`}</code>
-						</li>
-					{/each}
-				{/if}
-			</ul>
-			<p class="sr-only" role="status">{listOpen ? `${matches.length} ${matches.length === 1 ? 'value' : 'values'} available` : ''}</p>
-		</div>
-	{:else}
-		<button type="button" class="prompt editable" class:placeholder={empty} aria-label={empty ? `Add a ${promptWord}` : `Edit ${promptWord}`} aria-describedby={empty ? undefined : `prompt-${step.id}-text`} onclick={() => edit('prompt')}><span class="clamp" id="prompt-{step.id}-text" data-testid="prompt-text">{#if empty}Add a {promptWord}…{:else}{@render promptParts()}{/if}</span></button>
-		{#each fixes as [token, name] (token)}
-			<p class="prompt-note"><code class="chip bad">{`{{${token}}}`}</code> is not an input name. <button type="button" class="fix" onpointerdown={keepFocus} onclick={() => fix(token, name)}>Use {`{{${name}}}`}</button></p>
-		{/each}
-		{#if undeclared.length > 0}
-			<p class="prompt-note">
-				No input is called {undeclared.map((n) => `{{${n}}}`).join(', ')}{(help?.inputCount() ?? 0) >= MAX_INPUTS ? `: a workflow takes at most ${MAX_INPUTS} inputs.` : `; edit the ${promptWord} to add it.`}
-			</p>
-		{/if}
-	{/if}
+	<StepPrompt bind:this={promptStep} {step} {gate} {readonly} bind:editing={promptEditing} label={gate ? 'Gate message' : 'Step prompt'} onchange={(prompt) => onchange({ prompt })} />
 	{/if}
 
 	{#if !collapsed && !compact}
@@ -1280,7 +1116,7 @@
 		min-width: 100%;
 	}
 
-	/* The prompt takes the width the title and outputs give the step; it never widens it. */
+	/* Read-only text sits where the editable buttons would (IMM-3189). */
 	.prompt {
 		contain: inline-size;
 		font-size: var(--text-s);
@@ -1289,13 +1125,6 @@
 		overflow-wrap: anywhere;
 	}
 
-	textarea.prompt {
-		resize: none;
-		field-sizing: content;
-		min-height: calc(1.4em + 0.5rem + 2px);
-	}
-
-	/* Read mode shows the prompt's first three lines, then an ellipsis; editing shows it all. */
 	.clamp {
 		display: -webkit-box;
 		-webkit-box-orient: vertical;
@@ -1304,7 +1133,6 @@
 		overflow: hidden;
 	}
 
-	/* Read-only text sits where the editable buttons would (IMM-3189). */
 	.text {
 		margin: 0;
 		padding: 0.1875rem var(--space-xxs);
@@ -1313,47 +1141,6 @@
 
 	.prompt.placeholder {
 		color: var(--ink-dim);
-	}
-
-	/* IMM-3200: a placeholder in the read view: an input (the inputs panel's colour), a step's value, or red. */
-	.chip {
-		padding: 0 0.1875rem;
-		border-radius: var(--radius-xs);
-		font-family: var(--font-mono);
-		font-size: 0.95em;
-		white-space: pre-wrap;
-	}
-
-	.chip.input {
-		background: color-mix(in srgb, var(--wf-input, var(--tone-green)) 14%, transparent);
-		color: var(--wf-input, var(--tone-green));
-	}
-
-	.chip.value {
-		background: color-mix(in srgb, var(--wf-step, var(--tone-blue)) 14%, transparent);
-		color: var(--wf-step, var(--tone-blue));
-	}
-
-	/* IMM-3234: a workflow variable: indigo, so it reads apart from an input (green) and a step's value (blue), and a
-	   dotted underline, so it does not rely on colour alone. */
-	.chip.variable {
-		text-decoration: underline dotted;
-		text-underline-offset: 0.2em;
-		background: color-mix(in srgb, var(--wf-variable) 9%, transparent);
-		color: var(--wf-variable);
-	}
-
-	.chip.bad {
-		background: color-mix(in srgb, var(--red) 9%, transparent);
-		color: var(--red);
-	}
-
-	.prompt-note {
-		margin: 0;
-		padding: 0 var(--space-xxs);
-		font-size: var(--text-s);
-		color: var(--ink-dim);
-		overflow-wrap: anywhere;
 	}
 
 	.fix {
@@ -1371,58 +1158,6 @@
 	.fix:hover,
 	.fix:focus-visible {
 		background: var(--hover);
-	}
-
-	/* IMM-3200: the `{{` list hangs under the prompt field, as PromptField's. */
-	.prompt-wrap {
-		position: relative;
-	}
-
-	.suggestions {
-		position: absolute;
-		top: 100%;
-		left: 0;
-		z-index: 3;
-		box-sizing: border-box;
-		min-width: 100%;
-		max-width: 24rem;
-		max-height: 14rem;
-		overflow-y: auto;
-		margin: 0.125rem 0 0;
-		padding: 0.1875rem;
-		list-style: none;
-		border: 1px solid var(--divider);
-		border-radius: var(--radius-xs);
-		background: var(--page);
-		box-shadow: 0 4px 12px var(--shadow);
-		font-size: var(--text-s);
-	}
-
-	.suggestions[hidden] {
-		display: none;
-	}
-
-	.suggestions li {
-		min-height: 2.25rem;
-		padding: var(--space-xxs) 0.375rem;
-		box-sizing: border-box;
-		border-radius: var(--radius-xs);
-		overflow-wrap: anywhere;
-		cursor: pointer;
-	}
-
-	.suggestions li.active {
-		background: var(--hover);
-		outline: 2px solid var(--wf-step, var(--tone-blue));
-		outline-offset: -2px;
-	}
-
-	.suggestions .label {
-		font-weight: var(--font-semibold);
-	}
-
-	.suggestions code {
-		color: var(--ink-dim);
 	}
 
 	/* IMM-3214: the card whose agent stream is open in the popout: a subtle ring outside its own border. */
@@ -1497,14 +1232,4 @@
 		background: var(--divider);
 	}
 
-	.sr-only {
-		position: absolute;
-		width: 1px;
-		height: 1px;
-		margin: -1px;
-		padding: 0;
-		overflow: hidden;
-		clip-path: inset(50%);
-		white-space: nowrap;
-	}
 </style>
