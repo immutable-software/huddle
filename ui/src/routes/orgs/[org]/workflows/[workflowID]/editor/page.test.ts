@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { openValues } from '$lib/testing/openValues';
 import Page from './+page.svelte';
 import pageSource from './+page.svelte?raw';
@@ -436,6 +436,7 @@ describe('workflow editor page: load and save (IMM-3189)', () => {
 
 	it('shows the same step read-only on reload with no journal (IMM-3197)', async () => {
 		localStorage.clear();
+		localStorage.setItem('huddle.workflowEditor.panelOpen', '1');
 		const answers = [{ id: '00000000-0000-4000-8000-0000000000d1', label: 'Done', condition: '' }];
 		const server = workflowStepsServer([step('a', 'Plan', 0, { answers, output_fields: [{ name: 'summary', label: 'Summary', type: 'text', description: '' }] })]);
 		stepsMock.mockReturnValue(server.steps);
@@ -1004,6 +1005,7 @@ describe('workflow editor page: Workflow step inputs (IMM-3227)', () => {
 		vi.clearAllMocks();
 		orgsMock.mockResolvedValue([acme]);
 		localStorage.clear();
+		localStorage.setItem('huddle.workflowEditor.panelOpen', '1');
 	});
 
 	/** Find issues, then a Workflow step calling Fix one issue with nothing mapped, on the fake server. */
@@ -1099,6 +1101,7 @@ describe('workflow editor page: a Workflow step’s Change and New workflow… (
 		vi.clearAllMocks();
 		orgsMock.mockResolvedValue([acme]);
 		localStorage.clear();
+		localStorage.setItem('huddle.workflowEditor.panelOpen', '1');
 	});
 
 	/** A Workflow step `w` called Call, at the top level after Find issues, or in a for-each body; PATCHes can be made to fail. */
@@ -1213,6 +1216,7 @@ describe('workflow editor page: inputs (IMM-3199)', () => {
 		vi.clearAllMocks();
 		orgsMock.mockResolvedValue([acme]);
 		localStorage.clear();
+		localStorage.setItem('huddle.workflowEditor.panelOpen', '1');
 	});
 
 	afterEach(() => {
@@ -1479,35 +1483,57 @@ describe('workflow editor page: inputs (IMM-3199)', () => {
 		expect(screen.queryByRole('dialog')).toBeNull();
 	});
 
-	it('on a phone the panel starts as a pill with no names; expanded, inputs are added there, with no sheet (IMM-3209)', async () => {
+	it('on a phone the panel is closed behind the glyph button; opened, inputs are added there (IMM-3554)', async () => {
 		vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === NARROW_QUERY, addEventListener: () => {}, removeEventListener: () => {} }));
+		localStorage.removeItem('huddle.workflowEditor.panelOpen');
 		const server = setup();
 		render(Page);
-		const side = await panel();
-		expect(screen.queryByRole('button', { name: /^Inputs \(/ })).toBeNull();
-		expect(screen.queryByRole('dialog')).toBeNull();
-		// IMM-3209 (owner 2026-12-11): collapsed on a phone is a pill, Undo, Redo and "Inputs N" in a row, no names.
-		expect(side.classList.contains('pill')).toBe(true);
-		expect(within(side).queryAllByTestId('input-row')).toHaveLength(0);
-		// IMM-3256: unless the search is open, whose field goes under the toolbar.
-		expect(pageSource).toMatch(/\.float:has\(:global\(\.inputs-panel\.pill\)\):not\(:has\(:global\(\.editor-search\)\)\) \{[^}]*flex-direction: row;/);
-		// The graph's first row starts below the pill.
+		await screen.findByTestId('editor-panel');
+		const toggle = screen.getByTestId('editor-panel-toggle');
+		expect(toggle.getAttribute('aria-expanded')).toBe('false');
+		expect(screen.queryByTestId('inputs-panel')).toBeNull();
+		// The graph's first row starts below the toolbar and the button.
 		expect(pageSource).toMatch(/@media \(max-width: 760px\) \{\s*\.graph-area \{\s*--flow-pad-top: [^;]+;/);
 		expect(graphSource).toMatch(/padding: var\(--flow-pad-top, 2\.5rem\) /);
-		expect(within(side).queryByRole('button', { name: 'Add an input' })).toBeNull();
-		// The toolbar is in the panel, above the inputs, collapsed or not.
-		const bar = screen.getByRole('group', { name: 'Editor' });
-		expect(screen.getByTestId('editor-panel').contains(bar)).toBe(true);
-		const expand = within(side).getByRole('button', { name: 'Expand inputs (1)' });
-		await fireEvent.click(expand);
+		await fireEvent.click(toggle);
+		const side = await panel();
 		await fireEvent.click(within(side).getByRole('button', { name: 'Add an input' }));
 		await name(await within(side).findByRole('textbox', { name: 'Input name' }), 'Repo URL');
 		await fireEvent.blur(window);
 		await waitFor(() => expect((server.state().workflow?.inputs ?? []).map((i) => [i.name, i.label])).toEqual([['issue', 'Issue'], ['repo_url', 'Repo url']]));
-		// Escape while naming only cancels; nothing else closes.
-		await fireEvent.click(within(side).getByRole('button', { name: 'Edit input name: issue' }));
-		await fireEvent.keyDown(within(side).getByRole('textbox', { name: 'Input name' }), { key: 'Escape' });
-		expect(within(side).getByRole('button', { name: 'Edit input name: issue' })).toBeTruthy();
+	});
+
+	it('opens with the panel closed behind one button; it opens and closes with mouse and keyboard, and is remembered (IMM-3554)', async () => {
+		localStorage.removeItem('huddle.workflowEditor.panelOpen');
+		setup();
+		const view = render(Page);
+		await screen.findByTestId('editor-panel');
+		const toggle = screen.getByTestId('editor-panel-toggle');
+		expect(toggle.textContent).toContain('Inputs 1 · Outputs 0');
+		expect(toggle.getAttribute('aria-expanded')).toBe('false');
+		expect(screen.queryByTestId('inputs-panel')).toBeNull();
+		await fireEvent.click(toggle);
+		expect(toggle.getAttribute('aria-expanded')).toBe('true');
+		expect(await panel()).toBeTruthy();
+		expect(localStorage.getItem('huddle.workflowEditor.panelOpen')).toBe('1');
+		// Keyboard: a native button, reachable by Tab, which the browser presses on Enter or Space as a click.
+		toggle.focus();
+		expect(document.activeElement).toBe(toggle);
+		expect(toggle.tagName).toBe('BUTTON');
+		expect(toggle.getAttribute('type')).toBe('button');
+		await fireEvent.click(toggle);
+		expect(toggle.getAttribute('aria-expanded')).toBe('false');
+		expect(screen.queryByTestId('inputs-panel')).toBeNull();
+		expect(localStorage.getItem('huddle.workflowEditor.panelOpen')).toBeNull();
+		await fireEvent.click(toggle);
+		expect(toggle.getAttribute('aria-expanded')).toBe('true');
+		// Remembered per browser: a fresh page opens as it was left.
+		view.unmount();
+		cleanup();
+		setup();
+		render(Page);
+		await panel();
+		expect(screen.getByTestId('editor-panel-toggle').getAttribute('aria-expanded')).toBe('true');
 	});
 
 	it('read-only shows the inputs with nothing to edit', async () => {
@@ -1534,6 +1560,7 @@ describe('workflow editor page: undo, redo and the toolbar (IMM-3201)', () => {
 		vi.clearAllMocks();
 		orgsMock.mockResolvedValue([acme]);
 		localStorage.clear();
+		localStorage.setItem('huddle.workflowEditor.panelOpen', '1');
 	});
 
 	afterEach(() => {
@@ -1769,14 +1796,14 @@ describe('workflow editor page: undo, redo and the toolbar (IMM-3201)', () => {
 		expect(server.calls).toEqual([]);
 	});
 
-	it('on a phone the toolbar sits at the top of the collapsed floating panel, not in the title bar (IMM-3209)', async () => {
+	it('on a phone the toolbar sits at the top of the floating panel, not in the title bar (IMM-3209)', async () => {
 		vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === NARROW_QUERY, addEventListener: () => {}, removeEventListener: () => {} }));
 		setup();
 		render(Page);
 		const bar = await toolbar();
 		expect(bar.closest('header')).toBeNull();
 		expect(screen.getByTestId('editor-panel').contains(bar)).toBe(true);
-		expect(screen.getByRole('button', { name: 'Expand inputs (1)' })).toBeTruthy();
+		expect(screen.getByTestId('editor-panel-toggle')).toBeTruthy();
 	});
 
 	it('undo of an input rename restores the input and the prompts, journalled as the reverse rename', async () => {
@@ -2588,6 +2615,7 @@ describe('workflow editor page: Run and Stop (IMM-3212)', () => {
 		vi.clearAllMocks();
 		orgsMock.mockResolvedValue([acme]);
 		localStorage.clear();
+		localStorage.setItem('huddle.workflowEditor.panelOpen', '1');
 		vi.mocked(getMe).mockResolvedValue(me);
 		vi.mocked(listProjects).mockResolvedValue([research, ops, elsewhere]);
 	});
@@ -2881,6 +2909,7 @@ describe('workflow editor page: the run on the graph (IMM-3213)', () => {
 		vi.clearAllMocks();
 		orgsMock.mockResolvedValue([acme]);
 		localStorage.clear();
+		localStorage.setItem('huddle.workflowEditor.panelOpen', '1');
 		vi.mocked(getMe).mockResolvedValue(me);
 		vi.mocked(listProjects).mockResolvedValue([research]);
 	});
@@ -3334,6 +3363,7 @@ describe('workflow editor page: the agent stream popout (IMM-3214)', () => {
 		vi.clearAllMocks();
 		orgsMock.mockResolvedValue([acme]);
 		localStorage.clear();
+		localStorage.setItem('huddle.workflowEditor.panelOpen', '1');
 		vi.mocked(getMe).mockResolvedValue(me);
 		vi.mocked(listProjects).mockResolvedValue([research]);
 		FakeES.all = [];
@@ -3570,6 +3600,7 @@ describe('workflow editor page: approval steps (IMM-3230)', () => {
 		vi.clearAllMocks();
 		orgsMock.mockResolvedValue([acme]);
 		localStorage.clear();
+		localStorage.setItem('huddle.workflowEditor.panelOpen', '1');
 		vi.mocked(getMe).mockResolvedValue(me);
 		vi.mocked(listProjects).mockResolvedValue([research]);
 	});
@@ -3771,6 +3802,7 @@ describe('workflow editor page: route by answer (IMM-3237)', () => {
 		vi.clearAllMocks();
 		orgsMock.mockResolvedValue([acme]);
 		localStorage.clear();
+		localStorage.setItem('huddle.workflowEditor.panelOpen', '1');
 		registry(vi.fn().mockResolvedValue(flow));
 	});
 
@@ -3896,6 +3928,7 @@ describe('workflow editor page: a step’s own route, its Any (IMM-3237 review)'
 		vi.clearAllMocks();
 		orgsMock.mockResolvedValue([acme]);
 		localStorage.clear();
+		localStorage.setItem('huddle.workflowEditor.panelOpen', '1');
 		registry(vi.fn().mockResolvedValue(flow));
 	});
 
@@ -3982,6 +4015,7 @@ describe('workflow editor page: the yield toggle (IMM-3228)', () => {
 		vi.clearAllMocks();
 		orgsMock.mockResolvedValue([acme]);
 		localStorage.clear();
+		localStorage.setItem('huddle.workflowEditor.panelOpen', '1');
 	});
 
 	/** Find, then a for-each over its items whose body is Plan and Build (or the call form of Fix one issue, or nothing), then Ship. */
@@ -4103,6 +4137,7 @@ describe('workflow editor page: workflow variables (IMM-3234)', () => {
 		vi.clearAllMocks();
 		orgsMock.mockResolvedValue([acme]);
 		localStorage.clear();
+		localStorage.setItem('huddle.workflowEditor.panelOpen', '1');
 	});
 
 	/** Plan (a Summary field, promoted or not), then Ship with `prompt`, on the fake server. */
@@ -4438,6 +4473,7 @@ describe('workflow editor page: a prompt step’s settings (IMM-3243)', () => {
 		vi.clearAllMocks();
 		orgsMock.mockResolvedValue([acme]);
 		localStorage.clear();
+		localStorage.setItem('huddle.workflowEditor.panelOpen', '1');
 	});
 
 	function setup(steps: WorkflowStep[] = [step('a', 'Plan', 0, { skill: 'review', cpu_limit: '2' }), step('b', 'Build', 1)]) {
@@ -4540,6 +4576,7 @@ describe('workflow editor page: outputs, Export YAML and the back link (IMM-3246
 		vi.clearAllMocks();
 		orgsMock.mockResolvedValue([acme]);
 		localStorage.clear();
+		localStorage.setItem('huddle.workflowEditor.panelOpen', '1');
 	});
 
 	afterEach(() => {
@@ -4820,6 +4857,7 @@ describe('workflow editor page: yes/no and list-of-objects fields (IMM-3245)', (
 		orgsMock.mockResolvedValue([acme]);
 		registry(vi.fn().mockResolvedValue(flow));
 		localStorage.clear();
+		localStorage.setItem('huddle.workflowEditor.panelOpen', '1');
 	});
 
 	const done = { name: 'done', label: 'Done', type: 'yes_no' as const, description: '' };
@@ -4928,6 +4966,7 @@ describe('workflow editor page: search (IMM-3256)', () => {
 		vi.clearAllMocks();
 		orgsMock.mockResolvedValue([acme]);
 		localStorage.clear();
+		localStorage.setItem('huddle.workflowEditor.panelOpen', '1');
 		vi.mocked(getMe).mockResolvedValue(me);
 		vi.mocked(listProjects).mockResolvedValue([research]);
 		Element.prototype.scrollIntoView = vi.fn();
@@ -4968,10 +5007,10 @@ describe('workflow editor page: search (IMM-3256)', () => {
 		const panel = screen.getByTestId('editor-panel');
 		const search = screen.getByTestId('editor-search');
 		expect(search.parentElement).toBe(panel);
-		expect(search.previousElementSibling?.classList.contains('float-tools')).toBe(true);
+		expect(search.previousElementSibling?.getAttribute('data-testid')).toBe('editor-panel-toggle');
 		// The always-mounted live region follows the search; the inputs come next.
 		expect(search.nextElementSibling?.getAttribute('role')).toBe('status');
-		expect(search.nextElementSibling?.nextElementSibling?.classList.contains('inputs-panel')).toBe(true);
+		expect(search.nextElementSibling?.nextElementSibling?.id).toBe('editor-side-panel');
 	});
 
 	it('finds steps, says n of m, and goes round the matches with Enter and Shift+Enter', async () => {
@@ -5112,6 +5151,7 @@ describe('workflow editor page: conditions on outputs (IMM-3244)', () => {
 		orgsMock.mockResolvedValue([acme]);
 		registry(vi.fn().mockResolvedValue(flow));
 		localStorage.clear();
+		localStorage.setItem('huddle.workflowEditor.panelOpen', '1');
 	});
 
 	const YES = '00000000-0000-4000-8000-0000000032a1';
@@ -5213,6 +5253,7 @@ describe('workflow editor page: a step type switch left half done (IMM-3261)', (
 	beforeEach(() => {
 		vi.clearAllMocks();
 		localStorage.clear();
+		localStorage.setItem('huddle.workflowEditor.panelOpen', '1');
 		orgsMock.mockResolvedValue([acme]);
 		registry(vi.fn().mockResolvedValue(flow));
 	});

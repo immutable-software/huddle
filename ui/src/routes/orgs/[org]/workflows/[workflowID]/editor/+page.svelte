@@ -218,6 +218,25 @@
 	let orgSlug = $state('');
 	/** IMM-3214: the floating toolbar and inputs, which the stream panel stays below. */
 	let floatEl = $state<HTMLElement>();
+	/** IMM-3554: the inputs/outputs/navigator panel, closed unless this browser left it open. */
+	const PANEL_KEY = 'huddle.workflowEditor.panelOpen';
+	let panelOpen = $state(readPanelOpen());
+	function readPanelOpen(): boolean {
+		try {
+			return globalThis.localStorage?.getItem(PANEL_KEY) === '1';
+		} catch {
+			return false;
+		}
+	}
+	function togglePanel() {
+		panelOpen = !panelOpen;
+		try {
+			if (panelOpen) globalThis.localStorage?.setItem(PANEL_KEY, '1');
+			else globalThis.localStorage?.removeItem(PANEL_KEY);
+		} catch {
+			// Blocked storage: it is closed again next time.
+		}
+	}
 	/** IMM-3257: the graph's scrolling box, which the navigator follows and scrolls. */
 	let graphAreaEl = $state<HTMLElement>();
 	/**
@@ -1356,12 +1375,22 @@
 						</div>
 					{/if}
 				</div>
+				<!-- IMM-3554: the inputs, outputs and navigator are closed by default behind one header button, as the run page's Inputs. -->
+				<button type="button" class="panel-toggle" data-testid="editor-panel-toggle" aria-expanded={panelOpen} aria-controls="editor-side-panel" aria-label="Inputs {inputs.length}, Outputs {outputsHelp.list.length}" onclick={togglePanel}>
+					<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M2.5 4h11M2.5 8h11M2.5 12h7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" /></svg>
+					<span class="panel-toggle-text">Inputs {inputs.length} · Outputs {outputsHelp.list.length}</span>
+					<svg class="chev" class:up={panelOpen} viewBox="0 0 16 16" width="10" height="10" aria-hidden="true"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg>
+				</button>
 				<!-- IMM-3256: the search field slides out under the toolbar, pushing the inputs down. -->
 				<EditorSearch open={searchOpen} bind:query={searchQuery} term={searchTerm} count={searchHits.length} index={Math.max(0, Math.min(searchAt, searchHits.length - 1))} oninput={searchTyped} onnext={() => searchStep(1)} onprev={() => searchStep(-1)} onclose={closeSearch} />
-				<InputsPanel {inputs} {used} placeholders={prompted} note={renameHint} readonly={!view.editable || runMode} phone={narrow.current} onchange={editInputs} variables={variableRows} onlocate={locate} outputs={outputsHelp} />
-				<!-- IMM-3257: the navigator, below the inputs; desktop only. -->
-				{#if !narrow.current}
-					<Navigator {flow} {sections} scroller={graphAreaEl} run={shownRun} {calls} />
+				{#if panelOpen}
+					<div id="editor-side-panel" class="side-panel" data-testid="editor-side-panel">
+						<InputsPanel {inputs} {used} placeholders={prompted} note={renameHint} readonly={!view.editable || runMode} onchange={editInputs} variables={variableRows} onlocate={locate} outputs={outputsHelp} />
+						<!-- IMM-3257: the navigator, below the inputs; desktop only. -->
+						{#if !narrow.current}
+							<Navigator {flow} {sections} scroller={graphAreaEl} run={shownRun} {calls} />
+						{/if}
+					</div>
 				{/if}
 			</div>
 			{#if stream}
@@ -1576,27 +1605,67 @@
 		flex: 1 1 auto;
 	}
 
-	/* IMM-3209 (owner 2026-12-11): on a phone, collapsed is one small pill: Undo, Redo and "Inputs N", side by side. A
-	   save message stays, but "Saving" and "Saved" are only read out. */
-	/* IMM-3256: not while the search is open: its field goes under the toolbar, at the panel's width. */
-	.float:has(:global(.inputs-panel.pill)):not(:has(:global(.editor-search))) {
-		flex-direction: row;
+	.panel-toggle {
+		display: flex;
 		align-items: center;
-	}
-
-	.float:has(:global(.inputs-panel.pill)):not(:has(:global(.editor-search))) .float-tools {
-		border-right: 1px solid var(--divider);
-		border-bottom: 0;
-	}
-
-	.float:has(:global(.inputs-panel.pill)) .float-tools :global(.save-status:not(.error):not(.paused)) {
-		position: absolute;
-		width: 1px;
-		height: 1px;
-		margin: -1px;
-		overflow: hidden;
-		clip-path: inset(50%);
+		gap: 0.3125rem;
+		box-sizing: border-box;
+		width: 100%;
+		min-height: var(--control-h, 1.75rem);
+		padding: 0 0.5625rem;
+		border: 0;
+		border-top: 1px solid var(--divider);
+		background: var(--surface-raised);
+		color: var(--ink);
+		font: inherit;
 		white-space: nowrap;
+		cursor: pointer;
+	}
+
+	.panel-toggle:hover,
+	.panel-toggle:focus-visible {
+		background: var(--hover);
+	}
+
+	.panel-toggle .chev {
+		margin-left: auto;
+	}
+
+	.panel-toggle .chev.up {
+		transform: rotate(180deg);
+	}
+
+	.side-panel {
+		display: flex;
+		flex: 1 1 auto;
+		flex-direction: column;
+		min-height: 0;
+		overflow: auto;
+		border-top: 1px solid var(--divider);
+	}
+
+	/* IMM-3554: on a phone the button is its glyph alone, and the open panel is a bottom sheet. */
+	@media (max-width: 760px) {
+		.panel-toggle-text {
+			position: absolute;
+			width: 1px;
+			height: 1px;
+			margin: -1px;
+			overflow: hidden;
+			clip-path: inset(50%);
+		}
+
+		.side-panel {
+			position: fixed;
+			right: 0;
+			bottom: 0;
+			left: 0;
+			z-index: 40;
+			max-height: 60vh;
+			border: 1px solid var(--divider);
+			background: var(--surface-raised);
+			box-shadow: 0 -2px 12px var(--shadow);
+		}
 	}
 
 	.graph-area {
@@ -1611,7 +1680,7 @@
 	/* IMM-3209: on a phone the graph's first row starts below the collapsed pill (top 0.5rem, about 2.25rem tall). */
 	@media (max-width: 760px) {
 		.graph-area {
-			--flow-pad-top: 3.5rem;
+			--flow-pad-top: 5.5rem;
 		}
 	}
 
