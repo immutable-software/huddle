@@ -8,7 +8,10 @@
 	import type { Unnamed } from './history';
 	import { rowKey, sectionKey, stepKey } from './search';
 	import StepKindIcon from './StepKindIcon.svelte';
-	import { allRows, bodyOf, canAddForEach, fieldsOf, moveProblem, UNTITLED, type DropTarget, type Flow, type OutputFieldDraft, type Row, type Scope, type StepNode } from './flow';
+	import { allRows, bodyOf, canAddForEach, fieldsOf, moveProblem, steps as flowSteps, thenValue, UNTITLED, type DropTarget, type Flow, type OutputFieldDraft, type Row, type Scope, type StepNode, type Then } from './flow';
+	import { connectKey, connectThen, goesTo, NO_TARGET_HINT, type ConnectResult, type ConnectTarget } from './connect';
+	import { parseRoute } from './branches';
+	import { edgeSpeed, scrollParent, visibleSpan } from './autoscroll';
 	import { graphModel } from './graphModel';
 	import { fitLayout, type LayoutBox } from './graphLayout';
 	import { bandBoxes, dropMark, dropSnapshot, LABEL_H, nudgeTarget, rowSpans, type DropMark } from './graphDrop';
@@ -32,6 +35,12 @@
 	 * labels, rings the current one and scrolls it into view, and dims the other cards. Collapse all / Expand all closes
 	 * or opens every card's OUTPUTS and folds or unfolds every for-each frame to its header, the folded frames
 	 * remembered under `collapseKey` (CollapseState). The Delete key on the selected card calls `ondelete`.
+	 *
+	 * IMM-3588: connecting. Dragging from an answer port (a for-each's exit port too) draws a line to the pointer, outlines
+	 * every card, for-each frame and End the answer may go to (dashed, green under the pointer, red where refused, with
+	 * the reason beside it), and the release over one sets the route through `onthen`, by connect.ts as the row list's
+	 * connect does. Shift adds the target to the answer's own. Escape or a release elsewhere cancels. Mouse and pen only:
+	 * on touch the step panel's routing picker does it.
 	 */
 	let {
 		flow,
@@ -42,6 +51,7 @@
 		onselectrow,
 		readonly = false,
 		onportdown,
+		onthen,
 		onfields,
 		onforeach,
 		onmove,
@@ -77,6 +87,8 @@
 		readonly?: boolean;
 		/** A press on an answer port (connecting, IMM-3588). */
 		onportdown?: (stepId: string, portKey: string, e: PointerEvent) => void;
+		/** IMM-3588: an answer (null: the step's own Any, Other or only port) routed by dragging from its port. `stepId` is a for-each's row id for its exit port. */
+		onthen?: (stepId: string, outcomeId: string | null, then: Then) => void;
 		onfields?: (stepId: string, fields: OutputFieldDraft[], unnamed?: Unnamed) => void;
 		/** IMM-3601: a for-each over a step's list value, from the card's values list; only where one may be made (canAddForEach). */
 		onforeach?: (stepId: string, fieldId: string) => void;
@@ -263,6 +275,168 @@
 	const DRAG_AFTER = 4;
 	const mark = $derived<DropMark | null>(drag?.target ? dropMark(flow, layout, drag.target, drag) : null);
 
+	// IMM-3588: connecting by dragging from a port.
+	type Connecting = { pointer: number | undefined; stepId: string; outcomeId: string | null; key: string; add: boolean; results: Map<string, ConnectResult>; over: { key: string; result: ConnectResult } | null; from: { x: number; y: number }; to: { x: number; y: number }; px: number; py: number };
+	let connecting = $state<Connecting | null>(null);
+	let cPress: { stepId: string; outcomeId: string | null; key: string; x: number; y: number; pointer: number | undefined } | null = null;
+	let announce = $state('');
+	const CONNECT_AFTER = 6;
+	const connectable = $derived(!readonly && !!onthen);
+
+	const addingOf = (stepId: string, outcomeId: string | null, add: boolean) => (add ? { outcomeId } : undefined);
+	/** What every step, for-each and End of the flow would set for this answer. */
+	function connectResults(stepId: string, outcomeId: string | null, add: boolean): Map<string, ConnectResult> {
+		const out = new Map<string, ConnectResult>();
+		const put = (t: ConnectTarget) => out.set(connectKey(t), connectThen(flow, stepId, t, addingOf(stepId, outcomeId, add)));
+		put({ end: null });
+		for (const st of flowSteps(flow)) put({ step: st.id });
+		for (const r of allRows(flow.rows)) if (r.forEach) (put({ row: r.id }), put({ end: r.id }));
+		return out;
+	}
+
+	/** The port's dot, in plane coordinates (where the line starts). */
+	function portAt(key: string): { x: number; y: number } {
+		for (const b of layout.boxes) {
+			const p = b.ports.find((q) => q.key === key);
+			if (p) return { x: p.x, y: b.y + b.h };
+		}
+		return { x: 0, y: 0 };
+	}
+
+	function portDown(stepId: string, key: string, e: PointerEvent) {
+		onportdown?.(stepId, key, e);
+		if (!connectable || drag || connecting || e.button > 0 || e.pointerType === 'touch') return;
+		cPress = { stepId, outcomeId: parseRoute(key).outcomeId, key, x: e.clientX, y: e.clientY, pointer: e.pointerId };
+	}
+
+	/** The target under the pointer: a card, a for-each frame, or a scope's End (Fail is not a choice: it is `null` target with its own reason). */
+	function targetOf(el: EventTarget | null): ConnectTarget | 'fail' | null {
+		if (!(el instanceof Element) || !pane?.contains(el)) return null;
+		const term = el.closest<HTMLElement>('[data-term]');
+		if (term) return term.dataset.termKind === 'fail' ? 'fail' : { end: term.dataset.term!.slice(0, -'#end'.length) || null };
+		const id = el.closest<HTMLElement>('[data-step]')?.dataset.step;
+		return id ? (steps.has(id) ? { step: id } : { row: id }) : null;
+	}
+
+	const under = (e: PointerEvent): EventTarget | null => (typeof document.elementFromPoint === 'function' ? document.elementFromPoint(e.clientX, e.clientY) : null) ?? e.target;
+
+	function overTarget(t: ConnectTarget | 'fail' | null) {
+		const c = connecting;
+		if (!c) return;
+		const key = t === 'fail' ? 'fail' : t ? connectKey(t) : null;
+		if (key === (c.over?.key ?? null)) return;
+		c.over = key === null ? null : { key, result: t === 'fail' || !t ? { problem: NO_TARGET_HINT } : (c.results.get(key) ?? connectThen(flow, c.stepId, t, addingOf(c.stepId, c.outcomeId, c.add))) };
+	}
+
+	/** A target's state while connecting: one the answer may take (`ok`), under the pointer (`over`), or refused there (`no`). */
+	function connectState(key: string): 'ok' | 'over' | 'no' | undefined {
+		if (!connecting) return undefined;
+		if (connecting.over?.key === key) return 'then' in connecting.over.result ? 'over' : 'no';
+		const r = connecting.results.get(key);
+		return r && 'then' in r ? 'ok' : undefined;
+	}
+	/** The End a terminal box is: its scope (null the top level), as connectKey names it. */
+	const endKey = (id: string) => connectKey({ end: id.slice(0, -'#end'.length) || null });
+
+	function stopConnect() {
+		if (scrollFrame) cancelAnimationFrame(scrollFrame);
+		scrollFrame = 0;
+		cPress = null;
+		connecting = null;
+	}
+	// A connect ends when the flow changes (an undo, say): the targets it worked out may be stale.
+	$effect(() => {
+		void flow;
+		untrack(() => {
+			if (connecting || cPress) stopConnect();
+		});
+	});
+
+	function connectMove(e: PointerEvent): boolean {
+		const mine = cPress ?? connecting;
+		if (!mine) return false;
+		const own = mine.pointer;
+		// Another pointer's move is not ours; a move with the button up means the release was lost outside the window.
+		if (own !== undefined && e.pointerId !== undefined && own !== e.pointerId) return true;
+		if (e.buttons !== undefined && (e.buttons & 1) === 0) {
+			stopConnect();
+			return true;
+		}
+		if (cPress && !connecting) {
+			if (Math.hypot(e.clientX - cPress.x, e.clientY - cPress.y) < CONNECT_AFTER) return true;
+			const { stepId, outcomeId, key, pointer } = cPress;
+			cPress = null;
+			const from = portAt(key);
+			connecting = { pointer, stepId, outcomeId, key, add: e.shiftKey, results: connectResults(stepId, outcomeId, e.shiftKey), over: null, from, to: from, px: e.clientX, py: e.clientY };
+		}
+		const c = connecting;
+		if (!c || !plane) return false;
+		e.preventDefault();
+		if (e.shiftKey !== c.add) {
+			c.add = e.shiftKey;
+			c.results = connectResults(c.stepId, c.outcomeId, c.add);
+			c.over = null;
+		}
+		const base = plane.getBoundingClientRect();
+		c.to = { x: e.clientX - base.left, y: e.clientY - base.top };
+		c.px = e.clientX;
+		c.py = e.clientY;
+		overTarget(targetOf(under(e)));
+		if (!scrollFrame && scrollSpeed() !== 0) scrollFrame = requestAnimationFrame(scrollStep);
+		return true;
+	}
+
+	/** Edge auto-scroll (autoscroll.ts): the pointer near the top or bottom of the scrolling box scrolls it a frame at a time. */
+	let scrollFrame = 0;
+	const scrollSpeed = () => {
+		if (!connecting || !pane) return 0;
+		const { top, bottom } = visibleSpan(scrollParent(pane));
+		return edgeSpeed(connecting.py, top, bottom);
+	};
+	function scrollStep() {
+		scrollFrame = 0;
+		const speed = scrollSpeed();
+		const c = connecting;
+		if (speed === 0 || !c || !pane || !plane) return;
+		scrollParent(pane).scrollTop += speed;
+		const base = plane.getBoundingClientRect();
+		c.to = { x: c.px - base.left, y: c.py - base.top };
+		if (typeof document.elementFromPoint === 'function') overTarget(targetOf(document.elementFromPoint(c.px, c.py)));
+		scrollFrame = requestAnimationFrame(scrollStep);
+	}
+
+	/** The answer's route now, to leave a release on where it goes already alone. */
+	function routeNow(stepId: string, outcomeId: string | null): Then | undefined {
+		const st = steps.get(stepId);
+		if (st) return outcomeId === null ? st.then : st.outcomes.find((o) => o.id === outcomeId)?.then;
+		return allRows(flow.rows).find((r) => r.id === stepId)?.then;
+	}
+
+	function connectEnd(commit: boolean, e?: PointerEvent): boolean {
+		const own = (cPress ?? connecting)?.pointer;
+		if (own !== undefined && e?.pointerId !== undefined && e.pointerId !== own) return true;
+		if (cPress && !connecting) {
+			cPress = null;
+			return true;
+		}
+		const c = connecting;
+		if (!c) return false;
+		const t = commit && e ? targetOf(under(e)) : null;
+		stopConnect();
+		swallow = true;
+		setTimeout(() => (swallow = false), 0);
+		if (!t || t === 'fail') return true;
+		const r = connectThen(flow, c.stepId, t, addingOf(c.stepId, c.outcomeId, e?.shiftKey === true));
+		if ('problem' in r || thenValue(r.then) === thenValue(routeNow(c.stepId, c.outcomeId))) return true;
+		onthen?.(c.stepId, c.outcomeId, r.then);
+		const words = goesTo(flow, c.stepId, r.then);
+		const label = layout.boxes.flatMap((b) => b.ports).find((p) => p.key === c.key)?.label;
+		const name = [steps.get(c.stepId)?.title || UNTITLED, label].filter(Boolean).join(', ');
+		announce = '';
+		tick().then(() => (announce = `${name} now ${words}`));
+		return true;
+	}
+
 	function titleOf(kind: 'step' | 'row', id: string): string {
 		if (kind === 'step') return steps.get(id)?.title || UNTITLED;
 		const row = spans.find((s) => s.row.id === id)?.row;
@@ -286,6 +460,7 @@
 	}
 
 	function move(e: PointerEvent) {
+		if (connectMove(e)) return;
 		if (press && press.pointer !== undefined && e.pointerId !== undefined && e.pointerId !== press.pointer) return;
 		if ((press || drag) && e.buttons !== undefined && (e.buttons & 1) === 0) {
 			// A release lost outside the window.
@@ -383,10 +558,15 @@
 
 <svelte:window
 	onpointermove={move}
-	onpointerup={() => (drag ? finish(true) : (press = null))}
-	onpointercancel={() => (drag ? finish(false) : (press = null))}
-	onblur={() => (drag ? finish(false) : (press = null))}
+	onpointerup={(e) => (connectEnd(true, e) ? undefined : drag ? finish(true) : (press = null))}
+	onpointercancel={(e) => (connectEnd(false, e) ? undefined : drag ? finish(false) : (press = null))}
+	onblur={() => (connecting || cPress ? stopConnect() : drag ? finish(false) : (press = null))}
 	onkeydown={(e) => {
+		if (e.key === 'Escape' && (connecting || cPress)) {
+			e.preventDefault();
+			stopConnect();
+			return;
+		}
 		if (e.key === 'Escape' && drag) {
 			e.preventDefault();
 			finish(false);
@@ -448,7 +628,7 @@
 		{#each layout.frames as f (f.id)}
 			{@const box = loops.find((b) => b.id === f.id)}
 			{#if box}
-				<div class="frame {frameClass?.(f.id) ?? ''}" class:selected={selectedRow === f.id} data-step={f.id} data-testid="foreach-frame" data-search={searchMark(rowKey(f.id), false)} data-search-key={search ? rowKey(f.id) : undefined} style:left="{f.x}px" style:top="{f.y}px" style:width="{f.w}px" style:height="{f.h}px" style:--section={box.node.color}>
+				<div class="frame {frameClass?.(f.id) ?? ''}" data-connect={connectState(f.id)} class:selected={selectedRow === f.id} data-step={f.id} data-testid="foreach-frame" data-search={searchMark(rowKey(f.id), false)} data-search-key={search ? rowKey(f.id) : undefined} style:left="{f.x}px" style:top="{f.y}px" style:width="{f.w}px" style:height="{f.h}px" style:--section={box.node.color}>
 					<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions, a11y_click_events_have_key_events -->
 					<p
 						class="fhead"
@@ -485,7 +665,12 @@
 							<CollapseToggle expanded={!box.node.folded} name={box.node.title} what="the for-each" onclick={() => collapse.set([f.id], !collapse.has(f.id))} />
 						</span>
 					</p>
-					{#each box.ports as p (p.key)}<span class="dot" style:left="{p.x - f.x}px" data-route={p.key}></span>{/each}
+					{#each box.ports as p (p.key)}<span class="dot" style:left="{p.x - f.x}px" data-route={p.key} data-testid="port-{p.key}" onpointerdown={(e) => {
+						if (connectable) {
+							e.stopPropagation();
+							portDown(f.id, p.key, e);
+						}
+					}}></span>{/each}
 				</div>
 			{/if}
 		{/each}
@@ -503,7 +688,7 @@
 			{#if note && at}<span class="note {lineClass?.(ln.key) ?? ''}" data-testid="line-note" data-line={ln.key} style:left="{at.x}px" style:top="{at.y}px">{note}</span>{/if}
 		{/each}
 		{#each terminals as b (b.id)}
-			<div class="slot" style:left="{b.x}px" style:top="{b.y}px" style:width="{b.w}px" data-term={b.id}>
+			<div class="slot" style:left="{b.x}px" style:top="{b.y}px" style:width="{b.w}px" data-term={b.id} data-term-kind={b.kind} data-connect={b.kind === 'end' ? connectState(endKey(b.id)) : b.kind === 'fail' ? connectState('fail') : undefined}>
 				<GraphTerminal kind={b.kind as 'start' | 'end' | 'fail'} label={b.node.title} lit={termLit?.(b.id) ?? false} />
 			</div>
 		{/each}
@@ -512,6 +697,7 @@
 			{#if step}
 				<div
 					class="slot {cardClass?.(b.id) ?? ''}"
+					data-connect={connectState(b.id)}
 					class:lifted={drag?.kind === 'step' && drag.id === b.id}
 					data-search={searchMark(stepKey(b.id), true)}
 					data-search-key={search ? stepKey(b.id) : undefined}
@@ -531,7 +717,7 @@
 						outputsOpen={open[b.id] ?? false}
 						ontoggleoutputs={(v) => (open = { ...open, [b.id]: v })}
 						onselect={() => onselect?.(b.id)}
-						onportdown={onportdown ? (key, e) => onportdown(b.id, key, e) : undefined}
+						onportdown={onportdown || connectable ? (key, e) => portDown(b.id, key, e) : undefined}
 						onresize={(h) => resized(b, h)}
 						onfields={(f, u) => onfields?.(b.id, f, u)}
 						onforeach={onforeach && !readonly && canAddForEach(flow, b.id) ? (fieldId) => onforeach(b.id, fieldId) : undefined}
@@ -541,6 +727,12 @@
 				{#snippet trail()}{@render cardTrail?.(step)}{/snippet}
 			{/if}
 		{/each}
+		{#if connecting}
+			<svg class="connect-line" width={layout.width} height={layout.height} aria-hidden="true" data-testid="connect-line" data-state={connecting.over ? ('then' in connecting.over.result ? 'ok' : 'no') : undefined}>
+				<path d="M{connecting.from.x} {connecting.from.y}L{connecting.to.x} {connecting.to.y}" />
+				<circle cx={connecting.to.x} cy={connecting.to.y} r="4" />
+			</svg>
+		{/if}
 		{#if mark}
 			<div class="mark" data-testid="drop-mark" data-section={mark.section} style:left="{mark.x}px" style:top="{mark.y}px" style:width="{mark.w}px" style:height="{mark.h}px" aria-hidden="true"></div>
 		{/if}
@@ -566,6 +758,11 @@
 		</div>
 	{/if}
 </div>
+
+<p class="visually-hidden" aria-live="polite" data-testid="connect-announce">{announce}</p>
+{#if connecting?.over && 'problem' in connecting.over.result}
+	<p class="hint" role="status" data-testid="connect-hint" style:left="{connecting.px + 12}px" style:top="{connecting.py + 20}px">{connecting.over.result.problem}</p>
+{/if}
 
 {#if drag}
 	<div class="ghost" aria-hidden="true" style:left="{drag.x + 10}px" style:top="{drag.y + 10}px">{drag.title}</div>
@@ -762,6 +959,72 @@
 	.hint {
 		margin: 0;
 		color: var(--ink-dim);
+	}
+
+	/* IMM-3588: the live line, dashed blue, solid green over a target the answer may take, red over one it may not. */
+	.connect-line {
+		position: absolute;
+		inset: 0;
+		z-index: 3;
+		overflow: visible;
+		pointer-events: none;
+	}
+
+	.connect-line path {
+		fill: none;
+		stroke: var(--tone-blue);
+		stroke-width: 2;
+		stroke-dasharray: 5 4;
+	}
+
+	.connect-line circle {
+		fill: var(--tone-blue);
+	}
+
+	.connect-line[data-state='ok'] path {
+		stroke: var(--tone-green);
+		stroke-dasharray: none;
+	}
+
+	.connect-line[data-state='ok'] circle {
+		fill: var(--tone-green);
+	}
+
+	.connect-line[data-state='no'] path {
+		stroke: var(--red);
+	}
+
+	.connect-line[data-state='no'] circle {
+		fill: var(--red);
+	}
+
+	/* Every target the answer may take is outlined, the one under the pointer firmly; a refused one under it is red. */
+	.slot[data-connect],
+	.frame[data-connect] {
+		outline: 2px dashed color-mix(in srgb, var(--tone-blue) 60%, transparent);
+		outline-offset: 2px;
+		border-radius: 4px;
+	}
+
+	.slot[data-connect='over'],
+	.frame[data-connect='over'] {
+		outline: 3px solid var(--tone-green);
+	}
+
+	.slot[data-connect='no'],
+	.frame[data-connect='no'] {
+		outline: 2px solid var(--red);
+		cursor: not-allowed;
+	}
+
+	.visually-hidden {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		margin: -1px;
+		overflow: hidden;
+		clip-path: inset(50%);
+		white-space: nowrap;
 	}
 
 	.slot,
