@@ -260,7 +260,7 @@ describe('a step gets outputs (IMM-3184, IMM-3196; in the step panel since IMM-3
 		const outcomes = onchange.mock.lastCall![0].outcomes as Outcome[];
 		expect(outcomes).toEqual([{ id: expect.any(String), label: null, fields: [expect.objectContaining({ label: '', type: 'text' })] }]);
 		await rerender(props({ ...step, outcomes }, onchange));
-		expect(screen.getByRole('group', { name: 'Fields of Triage' })).toBeTruthy();
+		expect(await screen.findByRole('group', { name: 'Fields of Triage' })).toBeTruthy();
 	});
 
 	it('removes all its outputs with one button, shown only once it has some', async () => {
@@ -281,7 +281,7 @@ describe('a step gets outputs (IMM-3184, IMM-3196; in the step panel since IMM-3
 		expect(outcomes.map((o) => o.label)).toEqual(['']);
 		await rerender(props({ ...step, outcomes }, onchange));
 		// The new output is listed, unnamed. (The card put it straight into naming; the panel's + Answer does not.)
-		expect(screen.getByRole('button', { name: 'Edit output: Unnamed output' })).toBeTruthy();
+		expect(await screen.findByRole('button', { name: 'Edit output: Unnamed output' })).toBeTruthy();
 	});
 
 	it('keeps a first outcome named Done with no fields, rather than letting it vanish (IMM-3196)', async () => {
