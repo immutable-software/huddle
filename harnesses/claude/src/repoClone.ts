@@ -28,7 +28,9 @@
 // path=<owner>/<name>.git) returns it, for gh (IMM-3421). This step is the one
 // place the stored credentials are written: every launch (a resume mints new
 // tokens) rewrites each one, and removes it when the launch has none, so an
-// expired token is replaced at the next launch. An entry without a credential
+// expired token is replaced at the next launch, and githubRefresh.ts calls it
+// again mid-session with the tokens the server sends before they expire
+// (IMM-3608). An entry without a credential
 // relies on the process env the server set (GIT_CONFIG_* with an
 // http.extraheader when the session has one token, IMM-3004), which git reads
 // and never writes down. Either way the URL cloned is plain
@@ -58,6 +60,20 @@ export interface RepoClone {
 const credentialRe = /^HUDDLE_GITHUB_TOKEN_[0-9]{1,3}$/;
 /** The token file in a clone's .git that its repo-local credential helper prints. */
 export const CREDENTIAL_FILE = 'huddle-github-credential';
+/**
+ * The file a clone's credential helper creates when git rejects its token
+ * (git calls a helper with `erase` after a 401), and the gh wrapper creates when
+ * gh exits with its auth-failure code (IMM-3608). The token refresher
+ * watches it and asks the server for fresh tokens at once. It holds no
+ * secret. Under /tmp/huddle-agent (sessionContext's SESSION_DIR).
+ */
+export const GITHUB_AUTH_MARK = '/tmp/huddle-agent/github-auth-failed';
+/** The env name the gh wrapper reads the marker path from. */
+export const GITHUB_AUTH_MARK_ENV = 'HUDDLE_GITHUB_AUTH_MARK';
+/** The path of a clone's stored token file. */
+export function credentialFile(clonePath: string): string {
+  return join(clonePath, '.git', CREDENTIAL_FILE);
+}
 /** The repo-local config section the credential lives under. */
 const CREDENTIAL_SECTION = 'credential.https://github.com';
 
@@ -194,7 +210,7 @@ export function envCredentialArgs(credential: string | undefined): string[] {
  * its own config: the token file in .git and the repo-local helper that
  * prints it. Throws on a failure; the caller reports it.
  */
-export async function storeCredential(path: string, token: string, git: RepoGit): Promise<void> {
+export async function storeCredential(path: string, token: string, git: RepoGit, mark: string = GITHUB_AUTH_MARK): Promise<void> {
   const dotgit = join(path, '.git');
   const own = safeLstat(dotgit) && lstatSync(dotgit).isDirectory();
   if (!own) {
@@ -205,7 +221,7 @@ export async function storeCredential(path: string, token: string, git: RepoGit)
   // No token and none stored by an earlier launch: nothing to do (and no git call).
   if (!token && !safeLstat(file)) return;
   // The helper names the file inside single quotes.
-  if (file.includes("'")) throw new Error('the clone path cannot be named in a credential helper');
+  if (file.includes("'") || mark.includes("'")) throw new Error('the clone path cannot be named in a credential helper');
   const cfg = async (args: string[], okCodes = [0]) => {
     const r = await git(path, ['config', '--local', ...args]);
     if (!okCodes.includes(r.code ?? -1)) throw new Error(lastLines(r.stderr) || 'git config failed');
@@ -224,7 +240,9 @@ export async function storeCredential(path: string, token: string, git: RepoGit)
   // An empty value first clears every helper configured before this file
   // (system and global), so only this repository's token answers.
   await cfg(['--add', `${CREDENTIAL_SECTION}.helper`, '']);
-  await cfg(['--add', `${CREDENTIAL_SECTION}.helper`, `!f() { test "$1" = get || exit 0; cat >/dev/null; cat '${file}'; }; f`]);
+  // get prints the file; erase (git's 401 answer) leaves the marker the
+  // refresher watches (IMM-3608). No stored value is touched by either.
+  await cfg(['--add', `${CREDENTIAL_SECTION}.helper`, `!f() { cat >/dev/null; case "$1" in get) cat '${file}';; erase) : >'${mark}' 2>/dev/null;; esac; exit 0; }; f`]);
   await cfg([`${CREDENTIAL_SECTION}.useHttpPath`, 'true']);
 }
 

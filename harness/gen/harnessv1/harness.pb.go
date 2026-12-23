@@ -3228,10 +3228,18 @@ type GitHubTokens struct {
 	// tokens is one per installation the project's links use now, in link
 	// order. The first is the one for GH_TOKEN.
 	Tokens []*GitHubToken `protobuf:"bytes,2,rep,name=tokens,proto3" json:"tokens,omitempty"`
-	// error is a fixed text when no tokens were issued.
-	Error         string `protobuf:"bytes,3,opt,name=error,proto3" json:"error,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// error is a fixed text when no tokens were issued. A harness keeps every
+	// stored credential when it is set.
+	Error string `protobuf:"bytes,3,opt,name=error,proto3" json:"error,omitempty"`
+	// failed_repositories are the full names (owner/name) still linked whose
+	// installation could not be minted a token now (a transient failure or a
+	// suspension). A harness keeps the credential it has for each until it
+	// expires and removes one only for a repository named in neither tokens
+	// nor here, which is no longer linked. An empty tokens with no error and
+	// nothing failed means the project has no links.
+	FailedRepositories []string `protobuf:"bytes,4,rep,name=failed_repositories,json=failedRepositories,proto3" json:"failed_repositories,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *GitHubTokens) Reset() {
@@ -3283,6 +3291,13 @@ func (x *GitHubTokens) GetError() string {
 		return x.Error
 	}
 	return ""
+}
+
+func (x *GitHubTokens) GetFailedRepositories() []string {
+	if x != nil {
+		return x.FailedRepositories
+	}
+	return nil
 }
 
 // GitHubToken is one installation's token and the repositories it reaches.
@@ -9166,12 +9181,13 @@ const file_huddle_harness_v1_harness_proto_rawDesc = "" +
 	"\x03msg\"4\n" +
 	"\x13GitHubTokensRequest\x12\x1d\n" +
 	"\n" +
-	"request_id\x18\x01 \x01(\tR\trequestId\"{\n" +
+	"request_id\x18\x01 \x01(\tR\trequestId\"\xac\x01\n" +
 	"\fGitHubTokens\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tR\trequestId\x126\n" +
 	"\x06tokens\x18\x02 \x03(\v2\x1e.huddle.harness.v1.GitHubTokenR\x06tokens\x12\x14\n" +
-	"\x05error\x18\x03 \x01(\tR\x05error\"\x82\x01\n" +
+	"\x05error\x18\x03 \x01(\tR\x05error\x12/\n" +
+	"\x13failed_repositories\x18\x04 \x03(\tR\x12failedRepositories\"\x82\x01\n" +
 	"\vGitHubToken\x12\"\n" +
 	"\frepositories\x18\x01 \x03(\tR\frepositories\x12\x14\n" +
 	"\x05token\x18\x02 \x01(\tR\x05token\x129\n" +

@@ -16,6 +16,8 @@ import {
   type McpCallToolResult,
   type SkillBundle,
   type SkillFetch,
+  type GitHubTokens,
+  type GitHubTokensRequest,
   type ProxyToken,
   type ProxyTokenRequest,
   type SkillsLoaded,
@@ -135,6 +137,8 @@ export interface HubOptions {
   onSkillBundle?: (r: SkillBundle) => void;
   /** The server's answer to a ProxyTokenRequest (IMM-3319). */
   onProxyToken?: (r: ProxyToken) => void;
+  /** The server's answer to a GitHubTokensRequest (IMM-3608); carries token values, never logged. */
+  onGitHubTokens?: (r: GitHubTokens) => void;
   /** The code#state relayed to a login launch (IMM-2961); never logged. */
   onLoginCode?: (c: LoginCode) => void;
   heartbeatMs?: number; // default 3000
@@ -177,6 +181,7 @@ interface HubResolvedOptions {
   onMcpCallToolResult?: (r: McpCallToolResult) => void;
   onSkillBundle?: (r: SkillBundle) => void;
   onProxyToken?: (r: ProxyToken) => void;
+  onGitHubTokens?: (r: GitHubTokens) => void;
   onLoginCode?: (c: LoginCode) => void;
   heartbeatMs: number;
   backoffStartMs: number;
@@ -285,6 +290,7 @@ export class HubClient {
       onMcpCallToolResult: opts.onMcpCallToolResult,
       onSkillBundle: opts.onSkillBundle,
       onProxyToken: opts.onProxyToken,
+      onGitHubTokens: opts.onGitHubTokens,
       onLoginCode: opts.onLoginCode,
       heartbeatMs: opts.heartbeatMs ?? 3000,
       backoffStartMs: opts.backoffStartMs ?? 500,
@@ -388,6 +394,13 @@ export class HubClient {
     const channel = this.activeChannel;
     if (!channel || this.isClosed) return false;
     return channel.push(create(FromHarnessSchema, { msg: { case: 'proxyTokenRequest', value: req } }));
+  }
+
+  /** Ask the server for fresh GitHub tokens (IMM-3608) on the live stream; false when there is none. Not queued. */
+  sendGitHubTokensRequest(req: GitHubTokensRequest): boolean {
+    const channel = this.activeChannel;
+    if (!channel || this.isClosed) return false;
+    return channel.push(create(FromHarnessSchema, { msg: { case: 'githubTokensRequest', value: req } }));
   }
 
   /** Tell the server which skills were placed and which skipped (IMM-2879). Best effort: false when there is no live stream. */
@@ -785,6 +798,13 @@ export class HubClient {
           // The server's answer to a proxy token request (IMM-3319). Never logged.
           try {
             this.opts.onProxyToken?.(m.msg.value);
+          } catch {
+            // a callback error must not end the stream
+          }
+        } else if (m.msg.case === 'githubTokens') {
+          // The server's answer to a GitHub tokens request (IMM-3608). Never logged.
+          try {
+            this.opts.onGitHubTokens?.(m.msg.value);
           } catch {
             // a callback error must not end the stream
           }

@@ -28,10 +28,34 @@ export function shimDir(moduleUrl: string): string {
   return join(dirname(fileURLToPath(moduleUrl)), '..', 'shims');
 }
 
-/** The script that puts dir first on PATH, for CLAUDE_ENV_FILE. */
-export function pathScript(dir: string): string {
-  const q = `'${dir.replace(/'/g, `'\\''`)}'`;
-  return `PATH=${q}\${PATH:+:\$PATH}; export PATH\n`;
+const sq = (v: string): string => `'${v.replace(/'/g, `'\\''`)}'`;
+
+/**
+ * The script that puts dir first on PATH, for CLAUDE_ENV_FILE. With tokenFile
+ * (a clone's stored credential, repoClone.ts), it also exports GH_TOKEN from
+ * that file before each Bash command, so a shell started after a refresh
+ * (IMM-3608) holds the fresh default token, not the launch's. The file is read
+ * here and never copied; the script holds its path, not the token.
+ */
+export function pathScript(dir: string, tokenFile?: string): string {
+  let out = `PATH=${sq(dir)}\${PATH:+:\$PATH}; export PATH\n`;
+  if (tokenFile) {
+    out += `__huddle_t=$(sed -n 's/^password=//p' ${sq(tokenFile)} 2>/dev/null | head -n 1); if [ -n "$__huddle_t" ]; then GH_TOKEN=$__huddle_t; export GH_TOKEN; fi; unset __huddle_t\n`;
+  }
+  return out;
+}
+
+/** Writes the CLAUDE_ENV_FILE script atomically; false when it could not be written. */
+export function writeEnvScript(envFile: string, dir: string, tokenFile?: string): boolean {
+  try {
+    mkdirSync(dirname(envFile), { recursive: true });
+    const tmp = `${envFile}.tmp`;
+    writeFileSync(tmp, pathScript(dir, tokenFile), { mode: 0o644 });
+    renameSync(tmp, envFile);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -41,7 +65,7 @@ export function pathScript(dir: string): string {
  * already, it also writes pathScript there and names it in CLAUDE_ENV_FILE; a
  * failed write leaves that out.
  */
-export function withGhWrapper<T extends Record<string, string | undefined>>(env: T, dir: string, envFile?: string): T {
+export function withGhWrapper<T extends Record<string, string | undefined>>(env: T, dir: string, envFile?: string, tokenFile?: string): T {
   try {
     accessSync(join(dir, 'gh'), constants.X_OK);
   } catch {
@@ -50,15 +74,8 @@ export function withGhWrapper<T extends Record<string, string | undefined>>(env:
   const rest = (env['PATH'] ?? '').split(delimiter).filter((p) => p !== '' && p !== dir);
   const out: Record<string, string | undefined> = { ...env, PATH: [dir, ...rest].join(delimiter) };
   if (envFile && !env[CLAUDE_ENV_FILE]) {
-    try {
-      mkdirSync(dirname(envFile), { recursive: true });
-      const tmp = `${envFile}.tmp`;
-      writeFileSync(tmp, pathScript(dir), { mode: 0o644 });
-      renameSync(tmp, envFile);
-      out[CLAUDE_ENV_FILE] = envFile;
-    } catch {
-      // PATH is still set; only a login profile that resets it loses the wrapper.
-    }
+    // PATH is still set when this fails; only a login profile that resets it loses the wrapper.
+    if (writeEnvScript(envFile, dir, tokenFile)) out[CLAUDE_ENV_FILE] = envFile;
   }
   return out as T;
 }

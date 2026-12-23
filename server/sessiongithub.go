@@ -59,7 +59,10 @@ import (
 // A running harness can ask the hub for fresh tokens (IMM-3607, ADR 0004 8.2
 // option C, harnessgithubrefresh.go): the same minter, the project's links as
 // they are now, at most once a minute per session, and every new value is
-// added to the run's scrubber.
+// added to the run's scrubber. The answer also names the repositories whose
+// installation failed to mint (gitHubLaunch.failed), so the harness keeps
+// their credentials rather than reading the gap as an unlink (IMM-3608; the
+// harness side is harnesses/claude/src/githubRefresh.ts).
 
 const (
 	// GitHubTokenEnv is the token for gh. With one installation it is also
@@ -140,6 +143,11 @@ type gitHubLaunch struct {
 	// tokens is one per installation the links use and could be minted, in
 	// link order.
 	tokens []launchToken
+	// failed is every linked repository whose installation was resolved but
+	// could not be minted a token (a GitHub error or a suspension), in link
+	// order. A refresh tells a harness these apart from a repository that is
+	// no longer linked (IMM-3608).
+	failed []string
 	// clones and workspace are the launch's repository workspace (IMM-3041):
 	// set whenever the project has linked repositories, token or not, so a
 	// session whose mint failed still has its workspace (and the harness
@@ -383,10 +391,12 @@ func (a *GitHubSessionAccess) access(ctx context.Context, project sqlc.Project) 
 		cancel()
 		switch {
 		case errors.Is(err, github.ErrSuspended):
+			launch.failed = append(launch.failed, g.names...)
 			notices = append(notices, SessionNotice{Code: NoticeGitHubSuspended, Text: "The GitHub installation on " + g.in.AccountLogin +
 				" is suspended, so this session has no git access to " + strings.Join(g.names, ", ") + ". Resume the installation on GitHub and start a new turn."})
 			continue
 		case err != nil:
+			launch.failed = append(launch.failed, g.names...)
 			notices = append(notices, a.failed(ctx, project, "mint the GitHub session token for "+strings.Join(g.names, ", "), err)...)
 			continue
 		}

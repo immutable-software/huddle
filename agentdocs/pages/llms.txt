@@ -7,6 +7,7 @@
 - [MCP servers](llms/mcp.md): project, organization, install and personal tools, and who can add one.
 - [Network](llms/network.md): what you can reach, how a person widens it (the Network tab), Kubernetes access if enabled.
 - [Kubernetes access](llms/kubernetes.md): the pod's ServiceAccount token, namespaces and roles, checking permissions with kubectl auth can-i, the API without kubectl, and what to ask an Organization Admin for.
+- [GitHub access](llms/github.md): clones under /repos, the one-hour tokens and how they refresh mid-session, what to avoid.
 - [Secrets](llms/secrets.md): project secrets as environment variables, and how to treat them.
 - [Participants and approvals](llms/participants.md): who is in the session, held tool calls, who can answer them.
 - [What needs a human](llms/humans.md): every change you cannot make yourself, with the exact place in the UI and the role needed.

@@ -535,8 +535,16 @@ message GitHubTokens {
   // tokens is one per installation the project's links use now, in link
   // order. The first is the one for GH_TOKEN.
   repeated GitHubToken tokens = 2;
-  // error is a fixed text when no tokens were issued.
+  // error is a fixed text when no tokens were issued. A harness keeps every
+  // stored credential when it is set.
   string error = 3;
+  // failed_repositories are the full names (owner/name) still linked whose
+  // installation could not be minted a token now (a transient failure or a
+  // suspension). A harness keeps the credential it has for each until it
+  // expires and removes one only for a repository named in neither tokens
+  // nor here, which is no longer linked. An empty tokens with no error and
+  // nothing failed means the project has no links.
+  repeated string failed_repositories = 4;
 }
 
 // GitHubToken is one installation's token and the repositories it reaches.

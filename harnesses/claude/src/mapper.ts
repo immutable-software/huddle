@@ -1021,6 +1021,15 @@ export class Mapper {
     return events;
   }
 
+  /**
+   * Adds secret values learned after the start (a refreshed GitHub token,
+   * IMM-3608) to the redaction list. Whole values, and the long lines of a
+   * multi-line one, as at construction.
+   */
+  addSecrets(values: readonly string[]): void {
+    for (const v of redactionValues(values)) if (!this.secrets.includes(v)) this.secrets.push(v);
+  }
+
   /** s with every secret value replaced. */
   private redact(s: string): string {
     let out = s;

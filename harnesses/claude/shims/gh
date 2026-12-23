@@ -30,7 +30,7 @@
 # the exec'd gh's environment. The real gh is the first `gh` on PATH that is
 # not a copy of this wrapper (HUDDLE_GH_WRAPPERS lists the ones already
 # passed through, so two copies on PATH cannot exec each other forever); it
-# is exec'd by absolute path, so exit codes, stdin, stdout and stderr are its
+# is run by absolute path, so exit codes, stdin, stdout and stderr are its
 # own.
 
 set -f
@@ -213,4 +213,15 @@ fi
 
 HUDDLE_GH_WRAPPERS=$seen
 export HUDDLE_GH_WRAPPERS
+# IMM-3608: the harness gives the path of a marker file. gh exits 4 when it
+# needs authentication (an expired or rejected token): leave the marker, and
+# the harness asks the server for fresh tokens at once. The exit code is gh's
+# own either way; stdin, stdout and stderr pass through. Without the variable
+# gh is exec'd as before.
+if [ -n "$HUDDLE_GITHUB_AUTH_MARK" ]; then
+  "$real" "$@"
+  rc=$?
+  [ "$rc" = 4 ] && : >"$HUDDLE_GITHUB_AUTH_MARK" 2>/dev/null
+  exit "$rc"
+fi
 exec "$real" "$@"

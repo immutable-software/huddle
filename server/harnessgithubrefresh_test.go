@@ -209,6 +209,20 @@ func TestGitHubTokensMintFailure(t *testing.T) {
 	if len(res.GetTokens()) != 0 || res.GetError() != githubTokensFailedText {
 		t.Errorf("answer = %+v", res)
 	}
+	// The repositories that failed are named, so the harness keeps their
+	// credentials (IMM-3608).
+	if got := strings.Join(res.GetFailedRepositories(), ","); got != "acme/api,acme/web" {
+		t.Errorf("failed repositories = %q", got)
+	}
+}
+
+// A successful answer names no failed repositories.
+func TestGitHubTokensRefreshNamesNoFailureWhenAllMint(t *testing.T) {
+	t.Parallel()
+	g := newRefreshRig(t)
+	if res := g.ask("1"); len(res.GetFailedRepositories()) != 0 {
+		t.Errorf("failed repositories = %v", res.GetFailedRepositories())
+	}
 }
 
 // No token value reaches a log line, and the run's scrubber learns every

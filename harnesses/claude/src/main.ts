@@ -2,10 +2,10 @@
 // into one process. Prompts flow hub to runner; AgentEvents flow runner to
 // hub. SIGTERM stops the SDK session, finishes every agent, and exits clean.
 
-import { readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
-import type { AgentEvent, DispatchRequested, ProxyTokenRequest, SkillFetch } from './gen/huddle/harness/v1/harness_pb.js';
+import type { AgentEvent, DispatchRequested, GitHubTokensRequest, ProxyTokenRequest, SkillFetch } from './gen/huddle/harness/v1/harness_pb.js';
 import { readEnv, secretValues } from './env.js';
 import { redactionValues } from './redact-values.js';
 import { once } from './finish.js';
@@ -18,7 +18,8 @@ import { bundledCli, MODE_ENV, runLoginMode } from './loginMain.js';
 import { claudeConfigDir, loadSkills, SKILLS_ENV, SkillBroker, skillsLoadedMessage } from './skills.js';
 import { applyFilesUmask } from './umask.js';
 import { sdkEnv, startAccountScrub } from './subscription.js';
-import { shimDir, withGhWrapper } from './ghWrapper.js';
+import { shimDir, withGhWrapper, writeEnvScript } from './ghWrapper.js';
+import { GitHubRefresher, GitHubTokenBroker, launchExpiry, withoutGitHubExtraHeaders } from './githubRefresh.js';
 import { ProxyTokenBroker, startForwarder, takeProxyConfig, withForwarder } from './egressProxy.js';
 import { Mapper } from './mapper.js';
 import { ALLOWED_TOOLS_ENV, answerFromWire, decisionFromWire, HOOK_NAMES, Runner } from './runner.js';
@@ -26,7 +27,7 @@ import { SESSION_CONTEXT_ENV, SESSION_DIR, refreshSessionContext, setRepoSection
 import { chooseSession } from './session.js';
 import { BranchWatcher } from './branch.js';
 import { GOAL_STOP_LIMIT_ENV, GoalEnforcer, goalStopLimit, parseGoalEnv, SESSION_GOAL_ENV, type GoalSpec } from './goal.js';
-import { cloneRepos, describeRepos, parseRepoClones, repoSection, REPO_CLONES_ENV, REPOS_ROOT, sendRepoCloneReport, sweepCredentials } from './repoClone.js';
+import { cloneRepos, credentialFile, describeRepos, GITHUB_AUTH_MARK, GITHUB_AUTH_MARK_ENV, parseRepoClones, repoSection, REPO_CLONES_ENV, REPOS_ROOT, sendRepoCloneReport, sweepCredentials } from './repoClone.js';
 import { parseVolumeMounts, VOLUME_MOUNTS_ENV } from './volumeMounts.js';
 import { claimHeartbeat, createWorktree, endWorktree, reportSharedEarly, sweepWorktrees } from './worktree.js';
 import { create } from '@bufbuild/protobuf';
@@ -191,9 +192,25 @@ async function main(): Promise<number> {
   let hubProxyToken: (r: ProxyTokenRequest) => boolean = () => false;
   const proxyTokens = new ProxyTokenBroker((r) => hubProxyToken(r));
   const forwarder = proxyCfg ? await startForwarder(proxyCfg, { onError: report, refresh: () => proxyTokens.fetch() }) : undefined;
+  // IMM-3608: the launch's GitHub tokens are refreshed mid-session. The clones
+  // are known now; each clone's stored credential is what git and gh use.
+  const repoClones = parseRepoClones(process.env[REPO_CLONES_ENV]);
+  let hubGitHubTokens: (r: GitHubTokensRequest) => boolean = () => false;
+  const githubTokens = new GitHubTokenBroker((r) => hubGitHubTokens(r));
+  // The CLI's env: the fixed GIT_CONFIG_* extraheader would override a
+  // refreshed credential, so it is dropped when every launch token is stored
+  // in a clone (the credential helper then answers). gh's default token is
+  // exported from the first token's clone before each Bash command.
+  const tokenNames = Object.keys(process.env).filter((n) => /^HUDDLE_GITHUB_TOKEN_[0-9]{1,3}$/.test(n) && process.env[n]);
+  const covered = tokenNames.length > 0 && tokenNames.every((n) => repoClones.clones.some((c) => c.credential === n));
+  const defaultClone = repoClones.clones.find((c) => c.credential === 'HUDDLE_GITHUB_TOKEN_1');
+  const ghEnvFile = join(SESSION_DIR, 'gh-path.sh');
+  const baseEnv = forwarder ? withForwarder(sdkEnv(), forwarder.port, forwarder.secret) : sdkEnv();
+  let cliEnv = withGhWrapper(covered ? withoutGitHubExtraHeaders(baseEnv) : baseEnv, shimDir(import.meta.url), ghEnvFile, defaultClone ? credentialFile(defaultClone.path) : undefined);
+  if (repoClones.clones.length > 0) cliEnv = { ...cliEnv, [GITHUB_AUTH_MARK_ENV]: GITHUB_AUTH_MARK };
   const runner = new Runner(
     mapper,
-    runnerOptions(config, { env: withGhWrapper(forwarder ? withForwarder(sdkEnv(), forwarder.port, forwarder.secret) : sdkEnv(), shimDir(import.meta.url), join(SESSION_DIR, 'gh-path.sh')), onError: report, session, dispatch, agents, mcp, skillsPlugin: () => skillsPluginDir, goal }),
+    runnerOptions(config, { env: cliEnv, onError: report, session, dispatch, agents, mcp, skillsPlugin: () => skillsPluginDir, goal }),
     branchWatcher.tap((ev) => hubSend(ev)),
   );
   const onPrompt = promptHandler(runner);
@@ -226,6 +243,7 @@ async function main(): Promise<number> {
     ...(mcp ? mcpHandlers(mcp) : {}),
     ...skillHandlers(skillBroker),
     onProxyToken: (t) => proxyTokens.resolve(t),
+    onGitHubTokens: (t) => githubTokens.resolve(t),
     onPermissionRules: (r) => {
       runner.setProjectRules(r.rules);
     },
@@ -263,6 +281,7 @@ async function main(): Promise<number> {
   hubAgents = (req) => hub.sendAgents(req);
   hubSkillFetch = (r) => hub.sendSkillFetch(r);
   hubProxyToken = (r) => hub.sendProxyTokenRequest(r);
+  hubGitHubTokens = (r) => hub.sendGitHubTokensRequest(r);
   hubMcp = { list: (r) => hub.sendMcpListTools(r), call: (r) => hub.sendMcpCallTool(r), cancel: (id) => hub.sendMcpCancel(id) };
 
   // hub.run() resolves only after hub.close() has flushed the stream, and
@@ -279,6 +298,7 @@ async function main(): Promise<number> {
   // before the stream closes. The first reason wins, and every caller waits
   // for the flush before it may exit (see finish.ts).
   let stopping = false;
+  let githubRefresher: GitHubRefresher | undefined;
   const finish = once(async () => {
     stopping = true;
     await runner.stop();
@@ -309,6 +329,8 @@ async function main(): Promise<number> {
     mcp?.failAll();
     skillBroker.failAll();
     proxyTokens.failAll();
+    githubTokens.failAll();
+    githubRefresher?.stop();
     for (const ev of mapper.finishAll()) hub.send(ev);
     hub.close();
     await hubDone;
@@ -337,7 +359,6 @@ async function main(): Promise<number> {
   }
   // The linked repositories (IMM-3041): cloned, or fetched when a resume finds
   // them, before the first turn. A failure is reported and never stops the launch.
-  const repoClones = parseRepoClones(process.env[REPO_CLONES_ENV]);
   if (repoClones.ignored.length > 0) report(new Error(`${REPO_CLONES_ENV}: ignoring entries that could not be used: ${repoClones.ignored.join(', ')}`));
   if (repoClones.clones.length > 0 && !stopping) {
     // Each report goes out as it is ready, so the session shows "Cloning x" while it runs (IMM-3043).
@@ -350,6 +371,29 @@ async function main(): Promise<number> {
     const outcomes = await describeRepos(reports);
     runner.setRepos(outcomes);
     setRepoSection(repoSection(outcomes), undefined, report);
+    // IMM-3608: keep the clones' tokens fresh from here on.
+    try {
+      mkdirSync(SESSION_DIR, { recursive: true });
+      rmSync(GITHUB_AUTH_MARK, { force: true });
+    } catch {
+      // the marker is a nicety; the timer still refreshes
+    }
+    githubRefresher = new GitHubRefresher({
+      clones: repoClones.clones,
+      request: () => githubTokens.fetch(),
+      launchExpiresAtMs: launchExpiry(),
+      onSecrets: (values) => {
+        // The harness's own log scrubber and the event mapper, before the value is used.
+        for (const v of redactionValues(values)) if (!SECRETS.includes(v)) SECRETS.push(v);
+        mapper.addSecrets(values);
+      },
+      onDefaultTokenFile: (file) => {
+        if (cliEnv['CLAUDE_ENV_FILE'] === ghEnvFile) writeEnvScript(ghEnvFile, shimDir(import.meta.url), file);
+      },
+      mark: GITHUB_AUTH_MARK,
+      log: (line) => process.stderr.write(`harness: ${scrub(line)}\n`),
+    });
+    githubRefresher.start();
   } else if (!stopping) {
     // No repository linked now: a clone left from an earlier launch keeps no token (IMM-3420).
     await sweepCredentials(REPOS_ROOT, [], undefined, (line) => process.stderr.write(`harness: ${scrub(line)}\n`));
