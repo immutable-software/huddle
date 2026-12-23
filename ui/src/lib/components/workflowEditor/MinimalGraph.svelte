@@ -40,7 +40,11 @@
 		cardTrail,
 		cardClass,
 		lineClass,
-		termLit
+		termLit,
+		portTaken,
+		frameHead,
+		frameClass,
+		trailWidth
 	}: {
 		flow: Flow;
 		/** The workflow's sections: the cards' left border colours. */
@@ -69,6 +73,14 @@
 		cardClass?: (stepId: string) => string | undefined;
 		lineClass?: (lineKey: string) => string | undefined;
 		termLit?: (id: string) => boolean;
+		/** IMM-3553: whether a port (GraphPort.key) is the one the run left by: its dot is filled. */
+		portTaken?: (portKey: string) => boolean;
+		/** IMM-3553: after a for-each's name in its header: the run view's pass strip. The argument is the for-each's row id. */
+		frameHead?: Snippet<[string]>;
+		/** IMM-3553: a class on a for-each's frame, by its row id. */
+		frameClass?: (rowId: string) => string | undefined;
+		/** IMM-3553: extra width in px a card needs after its title, for what `cardTrail` draws there. */
+		trailWidth?: (stepId: string) => number;
 	} = $props();
 
 	const PAD = 8;
@@ -78,7 +90,7 @@
 	let heights = $state<Record<string, number>>({});
 	let open = $state<Record<string, boolean>>({});
 
-	const options = $derived({ only, answerOf, sections });
+	const options = $derived({ only, answerOf, sections, trail: trailWidth });
 	/** The model with every card closed, for the heights a card should fall back to. */
 	const base = $derived(graphModel(flow, options));
 	const model = $derived(graphModel(flow, { ...options, heights }));
@@ -330,7 +342,7 @@
 		{#each layout.frames as f (f.id)}
 			{@const box = loops.find((b) => b.id === f.id)}
 			{#if box}
-				<div class="frame" data-step={f.id} data-testid="foreach-frame" style:left="{f.x}px" style:top="{f.y}px" style:width="{f.w}px" style:height="{f.h}px" style:--section={box.node.color}>
+				<div class="frame {frameClass?.(f.id) ?? ''}" data-step={f.id} data-testid="foreach-frame" style:left="{f.x}px" style:top="{f.y}px" style:width="{f.w}px" style:height="{f.h}px" style:--section={box.node.color}>
 					<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
 					<p
 						class="fhead"
@@ -343,6 +355,7 @@
 					>
 						<StepKindIcon kind="prompt" size={12} /><span class="ftitle">{box.node.title}</span>
 						{#if box.node.sub}<span class="fsub">{box.node.sub}</span>{/if}
+						{#if frameHead}{@render frameHead(f.id)}{/if}
 					</p>
 					{#each box.ports as p (p.key)}<span class="dot" style:left="{p.x - f.x}px" data-route={p.key}></span>{/each}
 				</div>
@@ -379,7 +392,7 @@
 						{readonly}
 						color={b.node.color}
 						selected={selected === b.id}
-						ports={b.ports.map((p) => ({ key: p.key, label: p.label, fail: p.fail, x: p.x - b.x, hi: p.hi }))}
+						ports={b.ports.map((p) => ({ key: p.key, label: p.label, fail: p.fail, x: p.x - b.x, hi: p.hi, taken: portTaken?.(p.key) }))}
 						outputsOpen={open[b.id] ?? false}
 						ontoggleoutputs={(v) => (open = { ...open, [b.id]: v })}
 						onselect={() => onselect?.(b.id)}
@@ -530,6 +543,49 @@
 		box-sizing: border-box;
 	}
 
+	/* IMM-3553: a card in a run: not started is faded, running has a blue ring, waiting amber, failed a red tint. */
+	.slot.run-pending,
+	.slot.run-skipped {
+		opacity: 0.5;
+	}
+
+	.slot.run-running :global(.card) {
+		border-color: var(--tone-blue);
+		box-shadow: 0 0 0 2px color-mix(in srgb, var(--tone-blue) 35%, transparent);
+	}
+
+	.slot.run-waiting :global(.card) {
+		border-color: var(--tone-amber);
+		box-shadow: 0 0 0 2px color-mix(in srgb, var(--tone-amber) 35%, transparent);
+	}
+
+	.slot.run-failed :global(.card) {
+		border-color: var(--red);
+		background: color-mix(in srgb, var(--red) 8%, var(--page));
+	}
+
+	.slot.opened :global(.card) {
+		outline: 2px solid var(--focus-ring);
+		outline-offset: 1px;
+	}
+
+	.frame.run-running {
+		border-color: var(--tone-blue);
+	}
+
+	.frame.run-waiting {
+		border-color: var(--tone-amber);
+	}
+
+	.frame.run-failed {
+		border-color: var(--red);
+	}
+
+	.fhead :global(.item-strip) {
+		min-width: 0;
+		max-width: 60%;
+	}
+
 	.slot[data-term] {
 		display: flex;
 		justify-content: center;
@@ -585,6 +641,35 @@
 	.line .head {
 		fill: var(--graph-edge);
 		stroke: none;
+	}
+
+	/* IMM-3553: the path a run took is solid ink; every other line stays faint and dashed. */
+	.line.taken path {
+		stroke: var(--ink);
+		stroke-width: 1.75;
+		stroke-dasharray: none;
+		opacity: 1;
+	}
+
+	.line.taken .head {
+		fill: var(--ink);
+	}
+
+	.line.taken.fail path {
+		stroke: var(--red);
+	}
+
+	.line.taken.fail .head {
+		fill: var(--red);
+	}
+
+	.line.idle path {
+		stroke-dasharray: 3 3;
+		opacity: 0.45;
+	}
+
+	.line.idle .head {
+		opacity: 0.45;
 	}
 
 	.line.loop path {

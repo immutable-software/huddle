@@ -622,6 +622,7 @@
 							canRun={!!runProject && projectAccess(me).canRunWorkflows(runProject.id, runProject.organization_id)}
 							runHref={(id) => runHrefOf({ project_id: openRun.projectID, run_id: id })}
 							sessionHrefOf={hrefOf}
+							editorHref={runProject?.organization_slug ? (id) => `/orgs/${runProject.organization_slug}/workflows/${id}/editor` : undefined}
 							chrome={false}
 						/>
 					</div>
