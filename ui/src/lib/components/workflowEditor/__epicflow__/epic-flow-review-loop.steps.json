@@ -1,0 +1,285 @@
+{
+ "links": [
+  {
+   "id": "527a0101-ebcd-4219-a948-3e41f2be76db",
+   "workflow_id": "7bb5dde3-b3fb-444f-a617-043d39e915c0",
+   "from_step_id": "068bd189-2292-4c36-a8dc-bbf2d9f4a8ac",
+   "answer_id": null,
+   "to_step_id": "8dfd777c-60e6-4a57-9785-1bf1a1d3799d",
+   "created_by": "",
+   "created_at": "0001-01-01T00:00:00Z"
+  },
+  {
+   "id": "64796019-2db5-419a-8adb-fa720ab92b18",
+   "workflow_id": "7bb5dde3-b3fb-444f-a617-043d39e915c0",
+   "from_step_id": "8dfd777c-60e6-4a57-9785-1bf1a1d3799d",
+   "answer_id": null,
+   "to_step_id": "068bd189-2292-4c36-a8dc-bbf2d9f4a8ac",
+   "created_by": "",
+   "created_at": "0001-01-01T00:00:00Z"
+  },
+  {
+   "id": "8e4ac3d0-37e0-48aa-99ad-e2c8694da3cf",
+   "workflow_id": "7bb5dde3-b3fb-444f-a617-043d39e915c0",
+   "from_step_id": "8dfd777c-60e6-4a57-9785-1bf1a1d3799d",
+   "answer_id": "a585b764-3b20-4f46-a49c-ed38ab3f747e",
+   "to_step_id": "a518567d-3de7-43ee-bd86-9f98135b6c07",
+   "created_by": "",
+   "created_at": "0001-01-01T00:00:00Z"
+  }
+ ],
+ "name": "Epic flow: review loop",
+ "steps": [
+  {
+   "id": "068bd189-2292-4c36-a8dc-bbf2d9f4a8ac",
+   "workflow_id": "7bb5dde3-b3fb-444f-a617-043d39e915c0",
+   "kind": "prompt",
+   "name": "Review",
+   "prompt": "This is reconcile pass {{pass}} of at most {{pass_count}} on epic {{epic}} (run tag `{{run_tag}}`). Each pass observes the epic's issue tree, acts once, and ends; the next pass starts from a fresh observation, like a Kubernetes controller.\n\n## Your job: one review round for {{issue}}\nIssue: {{issue}} \"{{title}}\". Branch: `{{branch}}`. PR: {{pr_url}}. Observe said: {{reason}}\nFix rounds pushed so far in this loop: {{steps.fix_findings.output.fixes}} (empty: none). Earlier findings in this loop: {{steps.review.output.findings}}\n\n1. Read the PR's current head sha. If a `\u003c!-- epic-flow:review sha=\u003cthat sha\u003e --\u003e` comment already exists, reuse its result instead of reviewing again.\n2. Dispatch {{reviewer_count}} reviewer(s) with the review spec (`{{reviewer}}`, see Agent specs) in ONE message, so they run in parallel, each with a different lens: (1) correctness and tests, (2) the repo's conventions, docs and the org rules in `/workspace/designs/agent-rules.md`, (3) security and data handling. Each brief gives the PR number, the issue's text and acceptance criteria, the severity scale below, and says: read-only, do not push or comment; return findings as JSON lines `{\"severity\", \"file\", \"line\", \"summary\"}`, verdict first.\n3. Merge the findings, drop duplicates and any you can show are wrong (say why), and mark each blocking or not by the threshold.\n4. Post one PR comment starting `\u003c!-- epic-flow:review sha=\u003chead\u003e result=\u003cclean|findings\u003e threshold={{threshold}} --\u003e` with the findings grouped by severity, and a Linear comment on the issue `epic-flow: review \u003cclean|findings\u003e \u003chead\u003e` with the blocking count.\n\nThis step is in a Repeat: every answer goes on to Fix findings, which decides whether the loop goes round again. If you cannot review (a dispatch refused, a reviewer with no result, Linear or GitHub unreachable), answer **Not reviewed** and start the note with `deferred:` for a transient problem or `failed:` for one the flow cannot recover from.\n\n## Severity scale\n- **blocker**: wrong behaviour on the main path, data loss, a security hole, a failing CI check, a broken org rule (production deploy, a secret printed, force push), a migration without its tests.\n- **major**: a bug on an edge case, new behaviour without tests, an acceptance criterion not met, docs or `llms.txt` not updated for a changed behaviour or route.\n- **minor**: unclear naming, small duplication, a weak test, a missing error message.\n- **nit**: style and wording.\nThe run's threshold is `{{threshold}}`: a finding at or above it is **blocking** and must be fixed; below it is reported, not fixed.\n\n## Agent specs\nThe run's agent choices (normalised by the Prepare step):\n- implementation (and fixing findings): `{{implementer}}`\n- review: `{{reviewer}}`, {{reviewer_count}} reviewer(s)\n\nA spec means:\n- `same`: do the work yourself in this session; do not dispatch.\n- `opus`, `sonnet`, `haiku`: call `dispatch_agent` with model `claude-opus-5-5`, `claude-sonnet-5-5` or `claude-haiku-5-5`.\n- `local`: call `dispatch_agent` with provider `{{local_provider}}` and model `qwen38-27b-general`. If that provider is empty or refused, use `haiku` instead and say so in your output.\n- `profile:\u003cname\u003e`: call `dispatch_agent` with that profile (a profile child has no MCP servers, skills or sub-agents of its own).\n- `model:\u003cid\u003e` or `provider:\u003cname\u003e,model:\u003cid\u003e`: call `dispatch_agent` with those values.\n\nWhen you dispatch: pass `background: false` (this step session is single-reply, so the call waits for the result), and give a complete, self-contained brief, because the sub-agent sees none of this. Several blocking dispatches in one message run in parallel. If a dispatch is refused because too many sub-agents run, answer **Deferred**: the next pass retries. Treat a haiku or local agent's report as a draft: check its claims (branch exists, head sha, PR state, Linear changes) yourself before you answer.\n\n## Rules for every step of this workflow\n- Linear is the tracker: GraphQL `https://api.linear.app/graphql`, header `Authorization: $LINEAR_API_KEY` verbatim (no `Bearer`). Team `IMM`. Every issue you file sets `projectId: \"f447ee8c-e4d8-44b0-9109-9b0ecf5fa58b\"`. Large nested queries hit Linear's complexity limit: read the tree level by level with `issues(filter: {parent: {id: {eq: $id}}}, first: 50)`.\n- Linear does not move issues when a PR merges. Set states yourself: In Progress when work on an issue starts, In Review when its PR opens, Done after its PR merges (with a comment naming the PR and the merge commit), Blocked when the owner must decide (with a comment: what is unknown, why it matters, the options with a recommendation, what would unblock it).\n- Progress marks make this flow resumable. Every Linear comment this flow writes starts with a first line `epic-flow: \u003ckind\u003e \u003cdetails\u003e`; every PR comment it writes starts with `\u003c!-- epic-flow:\u003ckind\u003e sha=\u003chead sha\u003e --\u003e`. Read the existing marks before acting and never write the same mark twice.\n- GitHub: repository `immutable-software/huddle`, only as the `huddle-immutablesoftware-dev` App: `GH_TOKEN=$(cd / \u0026\u0026 /opt/huddle-flow/gh-app-token) gh ...` (mint a fresh token per command; never store one).\n- Never deploy to production or trigger a production pipeline; merged means \"on dev\". Never force push. Never print a secret, and never run `env`, `printenv` or `set` without a filter.\n- Write plain English with no em-dashes or en-dashes, in comments, briefs and outputs alike.",
+   "answers": [
+    {
+     "id": "48cf02cc-44c5-4401-9fd2-adb8dccf56d7",
+     "label": "Clean",
+     "condition": "No finding at or above the threshold."
+    },
+    {
+     "id": "f2f979dd-a6b2-4203-b1bf-6720a455e053",
+     "label": "Findings",
+     "condition": "At least one finding at or above the threshold."
+    },
+    {
+     "id": "ab19bf3a-bb3e-438b-9e33-c231e88e52f0",
+     "label": "Not reviewed",
+     "condition": "The review could not be done; the note says whether it is deferred or failed."
+    }
+   ],
+   "skill": "",
+   "profile": "",
+   "provider": "",
+   "model": "",
+   "memory_limit": "",
+   "memory_request": "",
+   "cpu_limit": "",
+   "call_workflow_id": null,
+   "input_map": {},
+   "list_path": "",
+   "concurrency": 1,
+   "stop_answer": "",
+   "join_rule": "all_succeed",
+   "show_outputs": [],
+   "output_fields": [
+    {
+     "name": "clean_note",
+     "label": "Clean note",
+     "type": "text",
+     "description": "The head sha reviewed and the review in a sentence.",
+     "answer_id": "48cf02cc-44c5-4401-9fd2-adb8dccf56d7"
+    },
+    {
+     "name": "findings_head",
+     "label": "Head",
+     "type": "text",
+     "description": "The head sha reviewed.",
+     "answer_id": "f2f979dd-a6b2-4203-b1bf-6720a455e053"
+    },
+    {
+     "name": "findings",
+     "label": "Findings",
+     "type": "object",
+     "list": true,
+     "description": "Every finding kept, blocking or not.",
+     "fields": [
+      {
+       "name": "severity",
+       "label": "Severity",
+       "type": "text",
+       "description": "blocker, major, minor or nit."
+      },
+      {
+       "name": "file",
+       "label": "File",
+       "type": "text",
+       "description": "Path, with :line when known."
+      },
+      {
+       "name": "summary",
+       "label": "Summary",
+       "type": "text",
+       "description": "The defect and the fix, in one or two sentences."
+      },
+      {
+       "name": "blocking",
+       "label": "Blocking",
+       "type": "yes_no",
+       "description": "At or above the threshold."
+      }
+     ],
+     "answer_id": "f2f979dd-a6b2-4203-b1bf-6720a455e053"
+    },
+    {
+     "name": "problem",
+     "label": "Not reviewed note",
+     "type": "text",
+     "description": "deferred: or failed:, then what went wrong.",
+     "answer_id": "ab19bf3a-bb3e-438b-9e33-c231e88e52f0"
+    }
+   ],
+   "group_id": null,
+   "parent_step_id": null,
+   "time_limit": null,
+   "max_runs": 0,
+   "yield": false,
+   "position": 0,
+   "canvas_x": null,
+   "canvas_y": null,
+   "created_by": "",
+   "updated_by": "",
+   "created_at": "0001-01-01T00:00:00Z",
+   "updated_at": "0001-01-01T00:00:00Z"
+  },
+  {
+   "id": "8dfd777c-60e6-4a57-9785-1bf1a1d3799d",
+   "workflow_id": "7bb5dde3-b3fb-444f-a617-043d39e915c0",
+   "kind": "prompt",
+   "name": "Fix findings",
+   "prompt": "This is reconcile pass {{pass}} of at most {{pass_count}} on epic {{epic}} (run tag `{{run_tag}}`). Each pass observes the epic's issue tree, acts once, and ends; the next pass starts from a fresh observation, like a Kubernetes controller.\n\n## Your job: fix what this round's review found on {{issue}}, or stop the loop\nIssue: {{issue}} \"{{title}}\". Branch: `{{branch}}`. PR: {{pr_url}}. Observe said: {{reason}}\nThis round's review answered **{{steps.review.answer}}**. Its findings: {{steps.review.output.findings}}. Its note: {{steps.review.output.problem}} {{steps.review.output.clean_note}}\nFix rounds pushed so far in this loop: {{steps.fix_findings.output.fixes}} (empty: none). The loop may push at most {{max_fixes}}.\n\nFirst decide whether to stop. Answer **Stop** without changing anything, with `result` set, when:\n- the review answered Clean: `result` clean;\n- the review answered Not reviewed: `result` deferred or failed, as its note starts.\n\nOtherwise dispatch the implementer (`{{implementer}}`, see Agent specs) with the blocking items only (severity at or above `{{threshold}}`, plus any failing check or conflict on the PR), each with its file and what to change, the issue's acceptance criteria, the branch and these rules:\n- Your pod has its own fresh clone of the repository at `/repos/huddle`, on main, and your working directory is `/workspace`. There is no worktree and no `huddle/` branch: do not look for one. Work in `/repos/huddle` (clone under `/repos` if it is missing). Never build in `/workspace`, `$HOME` or `/tmp`; put GOCACHE, GOMODCACHE, TMPDIR and the npm or pnpm store under `/repos/.cache`.\n- Read `/workspace/designs/agent-rules.md` and follow it, with one exception stated in this brief (who opens the PR).\n- Branch: `git fetch origin`; if `origin/\u003cbranch\u003e` exists, check it out tracking the remote and `git merge origin/main`; otherwise `git switch -c \u003cbranch\u003e origin/main`. Never rebase a pushed branch and never force push. If the branch conflicts with main, merge main into it and resolve.\n- Commit as `huddle-immutablesoftware-dev[bot] \u003c365321588+huddle-immutablesoftware-dev[bot]@users.noreply.github.com\u003e`. Push after every step with the App push command from agent-rules.md. Never end your turn with unpushed commits.\n- Run commands in the foreground only. Run gofmt, go vet and the targeted tests (and `pnpm run check` plus touched vitest files for UI); DB tests need Postgres, which your pod lacks: rely on CI and say so.\n- Never deploy to production. Never run `env`, `printenv` or `set` unfiltered. No em-dashes or en-dashes.\n- Report, verdict on the first line (DONE, PARTIAL or BLOCKED): what changed, tests run, the branch, the pushed head sha (checked with `git ls-remote`), the PR number and URL, and the CI state.\n   - Do not open a new PR: push to the existing branch. After pushing, wait for the checks in the foreground, up to 10 minutes (`gh pr checks \u003cn\u003e -R immutable-software/huddle --watch`), fix a failure once more if there is one, and reply on the PR with what was fixed.\n\nThen check the branch head on origin, and comment on the PR `\u003c!-- epic-flow:fixed sha=\u003cnew head\u003e --\u003e` with the list of items addressed, and on the issue `epic-flow: fixed \u003cnew head\u003e`. Count this round: `fixes` is the rounds pushed so far plus one.\n- If `fixes` is below {{max_fixes}}: answer **Pushed** (the loop reviews again).\n- If it has reached {{max_fixes}}: answer **Stop** with `result` fix limit (the next pass reviews the new head).\n- A finding that needs an owner decision: set the issue Blocked with the owner comment, answer **Stop** with `result` blocked. A dispatch refused or a sub-agent with no result: **Stop** with `result` deferred. An error the flow cannot recover from: **Stop** with `result` failed and say exactly what failed.\n\n## Agent specs\nThe run's agent choices (normalised by the Prepare step):\n- implementation (and fixing findings): `{{implementer}}`\n- review: `{{reviewer}}`, {{reviewer_count}} reviewer(s)\n\nA spec means:\n- `same`: do the work yourself in this session; do not dispatch.\n- `opus`, `sonnet`, `haiku`: call `dispatch_agent` with model `claude-opus-5-5`, `claude-sonnet-5-5` or `claude-haiku-5-5`.\n- `local`: call `dispatch_agent` with provider `{{local_provider}}` and model `qwen38-27b-general`. If that provider is empty or refused, use `haiku` instead and say so in your output.\n- `profile:\u003cname\u003e`: call `dispatch_agent` with that profile (a profile child has no MCP servers, skills or sub-agents of its own).\n- `model:\u003cid\u003e` or `provider:\u003cname\u003e,model:\u003cid\u003e`: call `dispatch_agent` with those values.\n\nWhen you dispatch: pass `background: false` (this step session is single-reply, so the call waits for the result), and give a complete, self-contained brief, because the sub-agent sees none of this. Several blocking dispatches in one message run in parallel. If a dispatch is refused because too many sub-agents run, answer **Deferred**: the next pass retries. Treat a haiku or local agent's report as a draft: check its claims (branch exists, head sha, PR state, Linear changes) yourself before you answer.\n\n## Rules for every step of this workflow\n- Linear is the tracker: GraphQL `https://api.linear.app/graphql`, header `Authorization: $LINEAR_API_KEY` verbatim (no `Bearer`). Team `IMM`. Every issue you file sets `projectId: \"f447ee8c-e4d8-44b0-9109-9b0ecf5fa58b\"`. Large nested queries hit Linear's complexity limit: read the tree level by level with `issues(filter: {parent: {id: {eq: $id}}}, first: 50)`.\n- Linear does not move issues when a PR merges. Set states yourself: In Progress when work on an issue starts, In Review when its PR opens, Done after its PR merges (with a comment naming the PR and the merge commit), Blocked when the owner must decide (with a comment: what is unknown, why it matters, the options with a recommendation, what would unblock it).\n- Progress marks make this flow resumable. Every Linear comment this flow writes starts with a first line `epic-flow: \u003ckind\u003e \u003cdetails\u003e`; every PR comment it writes starts with `\u003c!-- epic-flow:\u003ckind\u003e sha=\u003chead sha\u003e --\u003e`. Read the existing marks before acting and never write the same mark twice.\n- GitHub: repository `immutable-software/huddle`, only as the `huddle-immutablesoftware-dev` App: `GH_TOKEN=$(cd / \u0026\u0026 /opt/huddle-flow/gh-app-token) gh ...` (mint a fresh token per command; never store one).\n- Never deploy to production or trigger a production pipeline; merged means \"on dev\". Never force push. Never print a secret, and never run `env`, `printenv` or `set` without a filter.\n- Write plain English with no em-dashes or en-dashes, in comments, briefs and outputs alike.",
+   "answers": [
+    {
+     "id": "1b567763-f24b-4759-8a2e-c5ecf0dddd06",
+     "label": "Pushed",
+     "condition": "Fixes are pushed and the loop may push more: review again."
+    },
+    {
+     "id": "a585b764-3b20-4f46-a49c-ed38ab3f747e",
+     "label": "Stop",
+     "condition": "The review was clean, the loop pushed its last fix round, or it is blocked, deferred or failed."
+    }
+   ],
+   "skill": "",
+   "profile": "",
+   "provider": "",
+   "model": "",
+   "memory_limit": "",
+   "memory_request": "",
+   "cpu_limit": "",
+   "call_workflow_id": null,
+   "input_map": {},
+   "list_path": "",
+   "concurrency": 1,
+   "stop_answer": "",
+   "join_rule": "all_succeed",
+   "show_outputs": [],
+   "output_fields": [
+    {
+     "name": "fixes",
+     "label": "Fixes",
+     "type": "number",
+     "description": "Fix rounds pushed in this loop, this one included.",
+     "answer_id": "1b567763-f24b-4759-8a2e-c5ecf0dddd06"
+    },
+    {
+     "name": "pushed_note",
+     "label": "Pushed note",
+     "type": "text",
+     "description": "The new head sha and what was fixed.",
+     "answer_id": "1b567763-f24b-4759-8a2e-c5ecf0dddd06"
+    },
+    {
+     "name": "result",
+     "label": "Result",
+     "type": "text",
+     "description": "clean, fix limit, blocked, deferred or failed.",
+     "answer_id": "a585b764-3b20-4f46-a49c-ed38ab3f747e"
+    },
+    {
+     "name": "stop_note",
+     "label": "Stop note",
+     "type": "text",
+     "description": "Why the loop stops: the new head and what was fixed, or what is blocked, deferred or failed.",
+     "answer_id": "a585b764-3b20-4f46-a49c-ed38ab3f747e"
+    }
+   ],
+   "group_id": null,
+   "parent_step_id": null,
+   "time_limit": null,
+   "max_runs": 0,
+   "yield": false,
+   "position": 1,
+   "canvas_x": null,
+   "canvas_y": null,
+   "created_by": "",
+   "updated_by": "",
+   "created_at": "0001-01-01T00:00:00Z",
+   "updated_at": "0001-01-01T00:00:00Z"
+  },
+  {
+   "id": "a518567d-3de7-43ee-bd86-9f98135b6c07",
+   "workflow_id": "7bb5dde3-b3fb-444f-a617-043d39e915c0",
+   "kind": "prompt",
+   "name": "Close out",
+   "prompt": "Epic {{epic}}, pass {{pass}}: the review loop on {{issue}} stopped with result `{{steps.fix_findings.output.result}}`: {{steps.fix_findings.output.stop_note}}\n\nDo not dispatch and do not change anything. Answer by the result: clean is **Clean**, fix limit is **Fixed**, blocked is **Blocked**, deferred is **Deferred**, and failed is **Failed** (with the reason in the note: it ends the whole run as failed, as a Failed answer anywhere in this flow does).",
+   "answers": [
+    {
+     "id": "88bb502c-70ee-40b2-8d49-4f7072a46363",
+     "label": "Clean",
+     "condition": "The review was clean at the head."
+    },
+    {
+     "id": "ab901458-85a1-472f-a2d2-53f1c8b4610c",
+     "label": "Fixed",
+     "condition": "Fixes were pushed; the next pass reviews the new head."
+    },
+    {
+     "id": "8fb6c1e6-43ed-4c9c-80c7-22f6da216b6d",
+     "label": "Blocked",
+     "condition": "The issue waits on the owner."
+    },
+    {
+     "id": "a35d2a2d-3025-46bc-b024-8a4af087af17",
+     "label": "Deferred",
+     "condition": "A transient problem (a dispatch refused for capacity, a sub-agent that ended without a result, CI still queued). Nothing is lost: the next pass retries."
+    },
+    {
+     "id": "f95363e8-74f7-4226-a1e4-81ce5c0fb082",
+     "label": "Failed",
+     "condition": "The loop hit an error the flow cannot recover from. This ends the whole run as failed."
+    }
+   ],
+   "skill": "",
+   "profile": "",
+   "provider": "",
+   "model": "",
+   "memory_limit": "",
+   "memory_request": "",
+   "cpu_limit": "",
+   "call_workflow_id": null,
+   "input_map": {},
+   "list_path": "",
+   "concurrency": 1,
+   "stop_answer": "",
+   "join_rule": "all_succeed",
+   "show_outputs": [],
+   "output_fields": [
+    {
+     "name": "failed_note",
+     "label": "Failed note",
+     "type": "text",
+     "description": "Exactly what failed.",
+     "answer_id": "f95363e8-74f7-4226-a1e4-81ce5c0fb082"
+    }
+   ],
+   "group_id": null,
+   "parent_step_id": null,
+   "time_limit": null,
+   "max_runs": 0,
+   "yield": false,
+   "position": 2,
+   "canvas_x": null,
+   "canvas_y": null,
+   "created_by": "",
+   "updated_by": "",
+   "created_at": "0001-01-01T00:00:00Z",
+   "updated_at": "0001-01-01T00:00:00Z"
+  }
+ ]
+}
