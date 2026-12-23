@@ -272,3 +272,20 @@ export function toServerSections(flow: Flow, sections: SectionDraft[], ids: Map<
 export function sameSections(a: WorkflowSectionIn[], b: WorkflowSection[]): boolean {
 	return a.length === b.length && a.every((x, i) => x.id === b[i].id && x.name === b[i].name && x.color === b[i].color && x.first_step_id === b[i].first_step_id);
 }
+
+/**
+ * A top-level step's menu items for sections (IMM-3259, shared with the minimal graph IMM-3590): start one at its row, or
+ * move a neighbouring boundary there. `flow` and `bands` are the rows and sections as shown; empty when the row is gone.
+ */
+export function sectionItems(flow: Flow, sections: SectionDraft[], bands: Band[], ops: SectionOps, rowId: string): { label: string; run: () => void }[] {
+	const index = flow.rows.findIndex((r) => r.id === rowId);
+	if (index < 0) return [];
+	const here = bands.find((b) => b.index === index);
+	const above = bandAt(bands, index);
+	const below = bands.find((b) => b.index > index);
+	const items: { label: string; run: () => void }[] = [];
+	if (!here && sections.length < MAX_SECTIONS) items.push({ label: 'New section here', run: () => ops.add(rowId) });
+	if (above && !here) items.push({ label: `Start “${above.section.name}” here`, run: () => ops.move(above.section.key, rowId) });
+	if (below && !here) items.push({ label: `Start “${below.section.name}” here`, run: () => ops.move(below.section.key, rowId) });
+	return items;
+}
