@@ -170,3 +170,62 @@ describe('status line and placement', () => {
 		expect(src).toMatch(/\.follow\s*{[^}]*position:\s*sticky[^}]*bottom:\s*0/);
 	});
 });
+
+describe('WaitingBar hides while its card is in view (IMM-3559)', () => {
+	const ctrl = () => ({ answerPrompt: vi.fn(async () => {}) }) as never;
+	type Cb = (e: { isIntersecting: boolean }[]) => void;
+	let cb: Cb | null = null;
+	let opts: IntersectionObserverInit | undefined;
+	afterEach(() => {
+		vi.unstubAllGlobals();
+		document.body.querySelectorAll('[data-request]').forEach((n) => n.remove());
+	});
+	function mock() {
+		cb = null;
+		vi.stubGlobal(
+			'IntersectionObserver',
+			class {
+				constructor(c: Cb, o?: IntersectionObserverInit) {
+					cb = c;
+					opts = o;
+				}
+				observe() {}
+				disconnect() {}
+				unobserve() {}
+			}
+		);
+	}
+	const card = (id: string) => {
+		const el = document.createElement('div');
+		el.setAttribute('data-request', id);
+		document.body.appendChild(el);
+	};
+
+	it('hides the prompt while the card is visible and returns when it scrolls away', async () => {
+		mock();
+		card('p1');
+		render(WaitingBar, { ctrl: ctrl(), s: conv(view([agent({ permission_requests: [perm('p1')] })])), pinned: 120 });
+		await waitFor(() => expect(cb).not.toBeNull());
+		expect(opts?.rootMargin).toBe('0px 0px -120px 0px');
+		expect(screen.queryByTestId('waiting-bar')).toBeTruthy();
+		cb!([{ isIntersecting: true }]);
+		await waitFor(() => expect(screen.queryByTestId('waiting-bar')).toBeNull());
+		cb!([{ isIntersecting: false }]);
+		await waitFor(() => expect(screen.queryByTestId('waiting-bar')).toBeTruthy());
+	});
+
+	it('does the same for a question and its card', async () => {
+		mock();
+		card('q1');
+		render(WaitingBar, { ctrl: ctrl(), s: conv(view([agent({ question_requests: [quest('q1')] })])) });
+		await waitFor(() => expect(cb).not.toBeNull());
+		cb!([{ isIntersecting: true }]);
+		await waitFor(() => expect(screen.queryByTestId('waiting-bar')).toBeNull());
+	});
+
+	it('stays when the card is not in the page', async () => {
+		mock();
+		render(WaitingBar, { ctrl: ctrl(), s: conv(view([agent({ permission_requests: [perm('p1')] })])) });
+		expect(screen.queryByTestId('waiting-bar')).toBeTruthy();
+	});
+});

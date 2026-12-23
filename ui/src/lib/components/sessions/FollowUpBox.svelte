@@ -276,7 +276,7 @@
 		{/snippet}
 	</StatusRow>
 	{/if}
-	<WaitingBar {ctrl} {s} />
+	<WaitingBar {ctrl} {s} pinned={height} />
 	<!-- Allow all (IMM-2582): with more than one prompt waiting, under the waiting bar that names them. -->
 	<AllowAll pending={pendingToAllow(heldPermissions(s.view))} title={s.session.title} answer={ctrl.answerPrompt} />
 	{#if ctrl.cancelFailure}<p class="error" role="alert">{ctrl.cancelFailure}</p>{/if}

@@ -684,7 +684,7 @@
 			{@render jumpToLatest(stickA, 'agent-jump')}
 		</div>
 	{/if}
-	<div bind:this={streamBox} class="streambox" hidden={tabs.active !== null}>
+	<div bind:this={streamBox} class="streambox" hidden={tabs.active !== null} style:padding-bottom={followHeight > 0 ? `${followHeight}px` : undefined}>
 		{#if s.hasOlder}
 			<!-- Reaching this loads the previous stretch (IMM-2585); a failed load offers a retry. -->
 			<div class="older" bind:this={sentinel} data-testid="older-sentinel">
