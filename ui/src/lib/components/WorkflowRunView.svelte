@@ -67,6 +67,7 @@
 	let cancelError: string | null = $state(null);
 	let gateError: string | null = $state(null);
 	let gateBusy = $state(false);
+	let followSlot: HTMLElement | null = $state(null);
 
 	// A response is applied only if it is the newest request's: a slow older answer never overwrites a newer
 	// one (a final state above all), and a change of runID starts a newer request, so an answer for the previous
@@ -261,6 +262,8 @@
 						Answer gate <span class="n">({gateCount})</span>
 					</button>
 				{/if}
+				<!-- IMM-3556: the graph puts the step buttons and Executed only here. -->
+				<span class="follow-slot" bind:this={followSlot}></span>
 				{#if run.workflow_id && editorHref?.(run.workflow_id)}
 					<!-- IMM-3553: the run's own workflow in the editor (a child run's is its own); the pencil alone on a phone. -->
 					<a class="button quiet" href={editorHref(run.workflow_id)} data-testid="edit-workflow" aria-label="Edit workflow">
@@ -302,7 +305,7 @@
 		{#if run.error}<p class="error" role="alert">{run.error}</p>{/if}
 		{#if (run.snapshot?.steps ?? []).length > 0}
 			<h3 class="visually-hidden">Graph</h3>
-			<WorkflowRunGraph {run} bind:panelOpen {runHref} {sessionHrefOf} {projectID} read={(id) => reg.get(id)} {pollMs} answer={canRun ? (rid, eid, a, c, o) => answer(eid, a, c, o, rid) : undefined} {gateBusy} {gateError} />
+			<WorkflowRunGraph {run} toolbar={followSlot} bind:panelOpen {runHref} {sessionHrefOf} {projectID} read={(id) => reg.get(id)} {pollMs} answer={canRun ? (rid, eid, a, c, o) => answer(eid, a, c, o, rid) : undefined} {gateBusy} {gateError} />
 		{/if}
 		{#if tooLarge}
 			<h3>Outputs</h3>
@@ -401,6 +404,10 @@
 		align-items: center;
 		gap: 0.5rem;
 		min-width: 0;
+	}
+
+	.follow-slot {
+		display: contents;
 	}
 
 	.status {

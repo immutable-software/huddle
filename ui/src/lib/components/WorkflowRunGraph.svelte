@@ -6,6 +6,9 @@
 	import { deriveRunGraph, stateLabel } from '$lib/workflowRunState';
 	import MinimalGraph from './workflowEditor/MinimalGraph.svelte';
 	import ItemStrip from './workflowEditor/ItemStrip.svelte';
+	import PassPicker from './workflowEditor/PassPicker.svelte';
+	import RunFollow from './workflowEditor/RunFollow.svelte';
+	import { runStops } from './workflowEditor/runSteps';
 	import StepStateButton from './workflowEditor/StepStateButton.svelte';
 	import { graphModel, type GraphScope } from './workflowEditor/graphModel';
 	import { routeKey, takenRoute } from './workflowEditor/branches';
@@ -51,7 +54,8 @@
 		answer,
 		gateBusy = false,
 		gateError = null,
-		panelOpen = $bindable(false)
+		panelOpen = $bindable(false),
+		toolbar
 	}: {
 		run: Pick<WorkflowRunDetail, 'status' | 'snapshot' | 'steps'> & { workflow_id?: string } & { id?: string; children?: WorkflowRunDetail['children'] };
 		runHref?: (runID: string) => string;
@@ -69,6 +73,8 @@
 		gateError?: string | null;
 		/** IMM-3557: whether a step's details are open, for the page's Escape (it goes up a level only when none is). */
 		panelOpen?: boolean;
+		/** IMM-3556: where the step buttons and Executed only go (the page's top bar); unset, they sit above the graph. */
+		toolbar?: HTMLElement | null;
 	} = $props();
 
 	const built = $derived(fromSnapshot(run.snapshot ?? { steps: [], links: [] }));
@@ -80,10 +86,13 @@
 	// IMM-3557: and what was open when the page last went into a child run of this one, restored here.
 	const restore = untrack(() => loadRunView(run.id));
 	let picks: Record<string, number> = $state(restore?.picks ?? {});
+	let executedOnly = $state(restore?.executedOnly ?? false);
 	const kids = new ChildRuns((id) => (read ? read(id) : Promise.reject(new Error('No reader'))), untrack(() => pollMs));
 	const shown = $derived(drawn ? runGraph(built.flow, (id) => built.ids.steps.get(id), { ...run, children: run.children ?? null }, { children: kids.children, selected: picks }) : null);
+	// IMM-3556: the order the run's steps ran in needs every pass's run, not only the shown ones.
+	const order = $derived(drawn ? runStops(built.flow, (id) => built.ids.steps.get(id), { ...run, children: run.children ?? null }, kids.children) : { stops: [], need: [] });
 	$effect(() => {
-		const follow = read ? (shown?.follow ?? []) : [];
+		const follow = read ? [...(shown?.follow ?? []), ...order.need] : [];
 		untrack(() => kids.watch(follow));
 	});
 
@@ -108,6 +117,8 @@
 		return now && now.runID === opened.run ? now : opened.card;
 	});
 	let returnFocus: HTMLElement | null = null;
+	/** IMM-3556: the selection moved by the step buttons (or on opening): the panel does not take focus from the button. */
+	let quiet = $state(false);
 	let restoredStep = restore?.step === undefined;
 	$effect(() => {
 		if (restoredStep || !shown) return;
@@ -121,10 +132,13 @@
 		panelOpen = opened !== null;
 	});
 	$effect(() => {
-		saveRunView(run.id, { picks, step: opened ? { id: opened.step.id, run: opened.run } : undefined });
+		saveRunView(run.id, { picks, executedOnly, step: opened ? { id: opened.step.id, run: opened.run } : undefined });
 	});
-	function openStep(step: StepNode, card: CardRun) {
-		if (!opened) returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+	function openStep(step: StepNode, card: CardRun, quietly = false) {
+		quiet = quietly;
+		// Focus goes back to what opened it: not the page, and not the panel itself (a step button moves the selection with it focused).
+		const from = document.activeElement;
+		if (from instanceof HTMLElement && from !== document.body && !from.closest('[data-testid="run-step-panel"]')) returnFocus = from;
 		opened = { step, run: card.runID, card };
 	}
 	function closeStep() {
@@ -213,10 +227,59 @@
 		return st?.kind === 'foreach' && st.card ? `run-${st.card.state}` : undefined;
 	};
 	const stepOf = (id: string) => flowSteps(built.flow).find((x) => x.id === id);
-	function openById(id: string | null) {
+	function openById(id: string | null, quietly = false) {
 		const card = id ? shown?.cards[id] : undefined;
 		const step = id ? stepOf(id) : undefined;
-		if (step && card) openStep(step, card);
+		if (step && card) openStep(step, card, quietly);
+	}
+
+	// IMM-3556: following the run: the steps in the order they ran, and the one open.
+	const stops = $derived(order.stops);
+	const at = $derived(opened ? stops.findIndex((s) => s.id === opened!.step.id && s.runID === opened!.run) : -1);
+	const nameOf = (i: number) => {
+		const s = stops[i];
+		const pass = s?.passes.at(-1);
+		return s ? `${stepOf(s.id)?.title || UNTITLED}${pass ? ` (pass ${pass.index + 1})` : ''}` : '';
+	};
+	/** Opens a stop, switching the passes it is in to show it. */
+	function selectStop(i: number) {
+		const s = stops[i];
+		if (!s) return;
+		if (s.passes.length > 0) picks = { ...picks, ...Object.fromEntries(s.passes.map((p) => [p.key, p.index])) };
+		openById(s.id, true);
+	}
+	/** Choosing a pass shows it and selects its first step. */
+	function choosePass(key: string | undefined, index: number) {
+		if (!key) return;
+		picks = { ...picks, [key]: index };
+		const first = stops.findIndex((s) => s.passes.some((p) => p.key === key && p.index === index));
+		if (first >= 0) selectStop(first);
+	}
+	// Each level opens with its first step selected, unless the page went into a child run and back (restored above).
+	let autoOpened = restore !== undefined;
+	$effect(() => {
+		if (autoOpened || !shown || stops.length === 0) return;
+		autoOpened = true;
+		untrack(() => selectStop(0));
+	});
+	const last = $derived(stops.length - 1);
+	const prevLabel = $derived(at > 0 ? `Previous step: ${nameOf(at - 1)}` : undefined);
+	const nextLabel = $derived(at < last && stops.length > 0 ? `Next step: ${nameOf(at + 1)}` : undefined);
+	const currentLabel = $derived(at !== last && stops.length > 0 ? `Current step: ${nameOf(last)}` : undefined);
+	/** Executed only: the steps that ran in what is shown, each keeping the one answer it gave. */
+	const only = $derived(executedOnly && shown ? new Set(Object.entries(shown.cards).filter(([, c]) => c.last !== undefined).map(([id]) => id)) : undefined);
+	const answerOf = $derived.by(() => {
+		if (!executedOnly) return undefined;
+		return (id: string): string | null | undefined => {
+			const c = shown?.cards[id];
+			return c?.last?.answer?.trim() || (c?.state === 'finished' ? null : undefined);
+		};
+	});
+	/** Moves a node into another element (the page's top bar), and takes it out again when it goes. */
+	function portal(node: HTMLElement, target: HTMLElement | null | undefined) {
+		const move = (t: HTMLElement | null | undefined) => t && t.appendChild(node);
+		move(target);
+		return { update: move, destroy: () => node.remove() };
 	}
 	const itemsOf = (rowId: string) => {
 		const r = shown?.rows[rowId];
@@ -282,7 +345,11 @@
 		{@const list = r.items?.list ?? []}
 		<span class="runline" data-testid="frame-run" data-run-state={r.card?.state}>
 			{#if list.length > 0}
-				<ItemStrip items={list} selected={r.selected} label="Passes of {rowId}" phone={narrow.current} compact onselect={(i) => r.key && (picks = { ...picks, [r.key]: i })} />
+				{#if list.length > 5}
+					<PassPicker items={list} selected={r.selected} label="Passes of {rowId}" onselect={(i) => choosePass(r.key, i)} />
+				{:else}
+					<ItemStrip items={list} selected={r.selected} label="Passes of {rowId}" phone={narrow.current} compact onselect={(i) => choosePass(r.key, i)} />
+				{/if}
 				{#if r.selected !== undefined}<span data-testid="pass-of">Pass {r.selected + 1} of {r.items?.total ?? list.length}</span>{/if}
 			{:else if r.card}
 				{r.card.label}
@@ -300,13 +367,18 @@
 	<p class="parallel" role="status" data-testid="run-parallel">{states.running.length} steps running in parallel: {states.running.map((id) => snapSteps.find((x) => x.id === id)?.name ?? 'a step').join(', ')}.</p>
 {/if}
 {#if drawn}
+	<span class="follow-bar" use:portal={toolbar}>
+		<RunFollow prev={prevLabel} next={nextLabel} current={currentLabel} {executedOnly} announce={opened ? `Selected step: ${at >= 0 ? nameOf(at) : opened.step.title}` : ''} onprev={() => selectStop(at - 1)} onnext={() => selectStop(at + 1)} oncurrent={() => selectStop(last)} ontoggle={(on) => (executedOnly = on)} />
+	</span>
 	<div class="frame" class:more-left={more.left} class:more-right={more.right}>
 	<div class="viewport" bind:this={viewport} data-testid="run-graph" role="group" aria-label="Graph of the run. The list of step executions below has the same information.">
 		<MinimalGraph
 			flow={drawnFlow}
 			readonly
 			selected={null}
-			onselect={openById}
+			onselect={(id) => openById(id)}
+			{only}
+			{answerOf}
 			cardTrail={trail}
 			{cardClass}
 			{lineClass}
@@ -319,7 +391,7 @@
 	</div>
 	</div>
 	{#if opened && openCard}
-		<RunStepPanel step={opened.step} card={openCard} {now} {projectID} {organization} calleeName={opened.step.callWorkflowId ? calleeName(opened.step.callWorkflowId) : undefined} gate={gateOf(openCard)} phone={narrow.current} {runHref} {sessionHrefOf} onclose={closeStep} />
+		<RunStepPanel step={opened.step} card={openCard} {now} {projectID} {organization} calleeName={opened.step.callWorkflowId ? calleeName(opened.step.callWorkflowId) : undefined} gate={gateOf(openCard)} phone={narrow.current} {runHref} {sessionHrefOf} autofocus={!quiet} onclose={closeStep} />
 	{/if}
 {:else}
 	<!-- IMM-3248: the snapshot can't be drawn faithfully, so its steps are listed in order with their states. -->
@@ -344,6 +416,9 @@
 {/if}
 
 <style>
+	.follow-bar {
+		display: contents;
+	}
 	.parallel {
 		margin: 0 0 var(--space-xs, 0.25rem);
 		color: var(--ink-dim);
