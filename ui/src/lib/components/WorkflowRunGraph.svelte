@@ -4,14 +4,16 @@
 	import { narrow } from '$lib/narrow.svelte';
 	import { sessionHref } from '$lib/sessions';
 	import { deriveRunGraph, stateLabel } from '$lib/workflowRunState';
-	import FlowGraph, { type GraphRun } from './workflowEditor/FlowGraph.svelte';
+	import MinimalGraph from './workflowEditor/MinimalGraph.svelte';
+	import ItemStrip from './workflowEditor/ItemStrip.svelte';
+	import StepStateButton from './workflowEditor/StepStateButton.svelte';
+	import { graphModel, type GraphScope } from './workflowEditor/graphModel';
+	import { routeKey, takenRoute } from './workflowEditor/branches';
 	import type { GateAnswer } from './workflowEditor/RunStepMenu.svelte';
 	import RunStepPanel from './workflowEditor/RunStepPanel.svelte';
-	import RunPill from './workflowEditor/RunPill.svelte';
-	import type { StepRunState } from '$lib/workflowRunState';
 	import { ChildRuns } from './workflowEditor/childRuns.svelte';
 	import { fromSnapshot } from './workflowEditor/fromSnapshot';
-	import { UNTITLED, type StepNode } from './workflowEditor/flow';
+	import { UNTITLED, bodyOf, type Flow, type Row, type StepNode } from './workflowEditor/flow';
 	import { runGraph, type CardRun } from './workflowEditor/runGraph';
 	import { steps as flowSteps } from './workflowEditor/flow';
 	import { loadRunView, saveRunView } from './runViewState';
@@ -25,10 +27,15 @@
 	 * RunStepPanel, was a hover menu) have its output, its error and its session; a gate is answered in the page's gate cards (WorkflowGateCard,
 	 * which hold the Workflows: Run gating).
 	 *
+	 * IMM-3553: the picture is the minimal graph (MinimalGraph, IMM-3552) with the run on top: a card's state icon trails its
+	 * title, the path taken is solid ink with filled port dots and every other line faint dashes, a reached End or Fail is
+	 * lit, and a for-each's header holds the pass strip. The graph's seams (cardTrail, cardClass, lineClass, termLit,
+	 * portTaken, frameHead) carry it; IMM-3556 adds `only` and `answerOf` to the same graph.
+	 *
 	 * IMM-3549: the cards are compact (type, state, title, outputs on one line) and the graph fills its pane, scrolling
 	 * sideways when a card is wider than it (with fades at the edges that have more). A press on a card opens its details
 	 * in RunStepPanel (a side panel, a bottom sheet on a phone): its stream, prompt, times, output or error, a waiting
-	 * gate's answers (when `answer` is given) and its child run. A legend of the states leads the Collapse all bar.
+	 * gate's answers (when `answer` is given) and its child run.
 	 *
 	 * A snapshot fromSnapshot can't represent (it gives `reasons`) is not drawn: a plain ordered list of its steps with
 	 * their states and session links stands in, with why, so the page is never blank.
@@ -133,42 +140,87 @@
 		return { step: card.step, busy: gateBusy, error: gateError, onanswer: (a, c, o) => answer(runID, last.id, a, c, o) };
 	};
 
-	const graphRun = $derived<GraphRun | undefined>(
-		shown
-			? {
-					graph: shown,
-					now,
-					open: openStep,
-					opened: opened ? { step: opened.step.id, run: opened.run } : undefined,
-					compact: true,
-					runHref,
-					childErrors: kids.errors,
-					answerOf: (id) => built.ids.answers.get(id),
-					onitem: (key, index) => (picks = { ...picks, [key]: index })
-				}
-			: undefined
-	);
+	/** The graph's cards: a Workflow step is titled by what it runs, as the run recorded it; its own name is in the details. */
+	const drawnFlow = $derived.by((): Flow => {
+		const retitle = (rows: Row[]): Row[] =>
+			rows.map((r) => ({
+				...r,
+				steps: r.steps.map((x) => (x.kind === 'workflow' && x.callWorkflowId ? { ...x, title: `Run workflow: ${calleeName(x.callWorkflowId)?.trim() || '(none)'}` } : x)),
+				forEach: r.forEach?.body ? { ...r.forEach, body: retitle(r.forEach.body) } : r.forEach
+			}));
+		return { rows: retitle(built.flow.rows) };
+	});
+
+	/** Every step's route the run took (a step that finished without naming an answer took its own route). */
+	const taken = $derived.by(() => {
+		const out = new Set<string>();
+		if (!shown) return out;
+		for (const st of flowSteps(built.flow)) {
+			const card = shown.cards[st.id];
+			const t = takenRoute(st, card, (id) => built.ids.answers.get(id));
+			if (t !== undefined) out.add(routeKey(st.id, t));
+			else if (card?.state === 'finished') out.add(routeKey(st.id, null));
+		}
+		return out;
+	});
+	const scopes = (m: GraphScope): GraphScope[] => [m, ...m.nodes.flatMap((n) => (n.inner ? scopes(n.inner) : []))];
+	const edges = $derived(shown ? scopes(graphModel(drawnFlow)).flatMap((sc) => sc.edges) : []);
+	/** The edges the run took: their route was taken, a failed step's way to Fail, or a Start into a step that ran. */
+	const takenEdges = $derived(edges.filter((e) => taken.has(e.key.split('>')[0]) || (e.fail && shown?.cards[e.from]?.state === 'failed') || (e.from.endsWith('#start') && shown?.cards[e.to]?.last !== undefined)));
+	const takenKeys = $derived(new Set(takenEdges.map((e) => e.key)));
+	const reached = $derived(new Set(takenEdges.map((e) => e.to)));
+	const lineClass = (key: string) => (takenKeys.has(key) ? 'taken' : 'idle');
+	/** The room a card's trail takes: the state icon, the open-run link, a running step's time, a repeated step's count. */
+	const trailWidth = (id: string) => {
+		const c = shown?.cards[id];
+		return c ? 22 + (c.view.child && runHref ? 16 : 0) + (c.state === 'running' || c.loading ? 40 : 0) + (c.rounds > 1 ? 22 : 0) : 0;
+	};
+	const portTaken = (key: string) => taken.has(key);
+	/** Start is lit once anything ran; End and Fail once a taken route leads to them. */
+	const termLit = (id: string) => (id.endsWith('#start') ? Object.values(shown?.cards ?? {}).some((c) => c.last !== undefined) : reached.has(id));
+	const isOpened = (id: string) => opened !== null && opened.step.id === id && shown?.cards[id]?.runID === opened.run;
+	const cardClass = (id: string) => {
+		const c = shown?.cards[id];
+		return c ? `run-${c.state}${isOpened(id) ? ' opened' : ''}` : undefined;
+	};
+	const frameClass = (rowId: string) => {
+		const st = shown?.rows[rowId];
+		return st?.kind === 'foreach' && st.card ? `run-${st.card.state}` : undefined;
+	};
+	const stepOf = (id: string) => flowSteps(built.flow).find((x) => x.id === id);
+	function openById(id: string | null) {
+		const card = id ? shown?.cards[id] : undefined;
+		const step = id ? stepOf(id) : undefined;
+		if (step && card) openStep(step, card);
+	}
+	const itemsOf = (rowId: string) => {
+		const r = shown?.rows[rowId];
+		return r?.kind === 'foreach' ? r : undefined;
+	};
 
 	// IMM-3549: fades at the sides that have more of the graph, while it scrolls sideways.
 	let viewport: HTMLDivElement | undefined = $state();
 	let more = $state({ left: false, right: false });
+	/** The graph's own pane is what scrolls (MinimalGraph). */
+	const paneOf = () => viewport?.querySelector<HTMLElement>('[data-testid="minimal-graph"]');
 	function measure() {
-		const v = viewport;
+		const v = paneOf();
 		if (!v) return;
 		more = { left: v.scrollLeft > 1, right: v.scrollLeft + v.clientWidth < v.scrollWidth - 1 };
 	}
 	$effect(() => {
-		const v = viewport;
+		const v = paneOf();
 		if (!v) return;
 		measure();
+		v.addEventListener('scroll', measure, { passive: true });
 		const ro = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(measure);
 		ro?.observe(v);
 		if (v.firstElementChild) ro?.observe(v.firstElementChild);
-		const g = v.querySelector('.graph');
-		if (g) ro?.observe(g);
-		return () => ro?.disconnect();
+		return () => {
+			v.removeEventListener('scroll', measure);
+			ro?.disconnect();
+		};
 	});
-	const LEGEND: StepRunState[] = ['running', 'waiting', 'finished', 'failed', 'skipped', 'pending'];
 	/**
 	 * IMM-3548: a callee's name as this run recorded it, never a live lookup: the snapshot's `called` map (the top run's,
 	 * D6), then the step's own recorded name, then a child run's workflow name from the run read; unknown reads "(none)".
@@ -190,10 +242,32 @@
 	const sessionOf = (stepID: string) => [...(run.steps ?? [])].reverse().find((e) => e.step_id === stepID && e.session_id)?.session_id;
 </script>
 
-{#snippet legend()}
-	<ul class="legend" aria-label="States">
-		{#each LEGEND as st (st)}<li><RunPill state={st} /></li>{/each}
-	</ul>
+{#snippet trail(step: StepNode)}
+	{@const card = shown?.cards[step.id]}
+	{#if card}
+		{@const child = step.kind === 'workflow' ? card.view.child : undefined}
+		{#if child && runHref}<a class="open-run" href={runHref(child.id)} title="Open the run of {child.workflowName}" aria-label="Open the run of {child.workflowName}" data-testid="open-child-run"><svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 3H3.5A1.5 1.5 0 0 0 2 4.5v8A1.5 1.5 0 0 0 3.5 14h8a1.5 1.5 0 0 0 1.5-1.5v-3M9 2h5v5M14 2L7.5 8.5" /></svg></a>{/if}
+		<StepStateButton title={step.title} run={card} {now} opened={isOpened(step.id)} onopen={() => openById(step.id)} />
+	{/if}
+{/snippet}
+
+{#snippet passes(rowId: string)}
+	{@const r = itemsOf(rowId)}
+	{#if r}
+		{@const list = r.items?.list ?? []}
+		<span class="runline" data-testid="frame-run" data-run-state={r.card?.state}>
+			{#if list.length > 0}
+				<ItemStrip items={list} selected={r.selected} label="Passes of {rowId}" phone={narrow.current} compact onselect={(i) => r.key && (picks = { ...picks, [r.key]: i })} />
+				{#if r.selected !== undefined}<span data-testid="pass-of">Pass {r.selected + 1} of {r.items?.total ?? list.length}</span>{/if}
+			{:else if r.card}
+				{r.card.label}
+			{/if}
+			{#if r.waiting}
+				{#if runHref}<a class="frame-link" href={runHref(r.waiting.runID)} data-testid="frame-run-waiting">Pass {r.waiting.index + 1} needs an answer</a>{:else}<span data-testid="frame-run-waiting">Pass {r.waiting.index + 1} needs an answer</span>{/if}
+			{/if}
+			{#if r.call?.runID && runHref}<a class="frame-link" href={runHref(r.call.runID)} data-testid="open-item-run">Open pass {r.call.index + 1}</a>{/if}
+		</span>
+	{/if}
 {/snippet}
 
 
@@ -202,24 +276,20 @@
 {/if}
 {#if drawn}
 	<div class="frame" class:more-left={more.left} class:more-right={more.right}>
-	<div class="viewport" bind:this={viewport} onscroll={measure} data-testid="run-graph" role="group" aria-label="Graph of the run. The list of step executions below has the same information.">
-		<FlowGraph
-			flow={built.flow}
+	<div class="viewport" bind:this={viewport} data-testid="run-graph" role="group" aria-label="Graph of the run. The list of step executions below has the same information.">
+		<MinimalGraph
+			flow={drawnFlow}
 			readonly
-			collapseKey={run.workflow_id}
-			{calleeName}
-			run={graphRun}
-			phone={narrow.current}
-			onchange={noop}
-			ondelete={noop}
-			onmove={noop}
-			onadd={noop}
-			onrowchange={noop}
-			onforeach={noop}
-			onremoveforeach={noop}
-			ongiveoutcomes={noop}
-			onthen={noop}
-			barStart={legend} />
+			selected={null}
+			onselect={openById}
+			cardTrail={trail}
+			{cardClass}
+			{lineClass}
+			{termLit}
+			{portTaken}
+			{trailWidth}
+			{frameClass}
+			frameHead={passes} />
 	</div>
 	</div>
 	{#if opened && openCard}
@@ -261,8 +331,7 @@
 
 	.viewport {
 		position: relative;
-		overflow-x: auto;
-		overflow-y: hidden;
+		min-width: 0;
 		min-height: 200px;
 		padding-bottom: 0.5rem;
 		border-top: var(--edge-width) solid var(--divider);
@@ -296,19 +365,36 @@
 		opacity: 1;
 	}
 
-	.legend {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 0.125rem 0.625rem;
-		margin: 0;
-		padding: 0.25rem 0 0;
-		list-style: none;
-		font-size: 0.6875rem;
+	.runline {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.375rem;
+		min-width: 0;
+		font-weight: normal;
 	}
 
-	.legend li {
+	.runline[data-run-state='running'] {
+		color: var(--tone-blue);
+	}
+
+	.runline[data-run-state='waiting'] {
+		color: var(--tone-amber);
+	}
+
+	.runline[data-run-state='failed'] {
+		color: var(--red);
+	}
+
+	.frame-link {
+		color: inherit;
+	}
+
+	:global(.open-run) {
 		display: inline-flex;
-		min-height: 0;
+		flex: none;
+		margin-left: auto;
+		margin-right: -0.25rem;
+		color: var(--ink-dim);
 	}
 	.fallback {
 		display: grid;

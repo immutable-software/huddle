@@ -1,9 +1,10 @@
 <script lang="ts">
-	import { untrack } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
 	import { ApiError } from '$lib/api';
 	import { workflowRunErrorText, workflowRunsRegistry, type WorkflowRunDetail, type WorkflowRunStep } from '$lib/api/workflowRuns';
 	import { sessionHref } from '$lib/sessions';
+	import { narrow } from '$lib/narrow.svelte';
 	import { deriveRunGraph } from '$lib/workflowRunState';
 	import WorkflowRunGraph from './WorkflowRunGraph.svelte';
 	import WorkflowGateCard from './WorkflowGateCard.svelte';
@@ -35,7 +36,8 @@
 		pollMs = 3000,
 		runHref,
 		sessionHrefOf = sessionHref,
-		chrome = true
+		chrome = true,
+		editorHref
 	}: {
 		projectID: string;
 		runID: string;
@@ -51,8 +53,11 @@
 		 * for the project's Workflows page; off in Home's main pane, where the heading stays for screen readers only.
 		 */
 		chrome?: boolean;
+		/** IMM-3553: the editor page of a workflow (by id), for the Edit workflow link; unset, there is no link. */
+		editorHref?: (workflowID: string) => string | undefined;
 	} = $props();
 
+	onMount(() => narrow.watch());
 	const reg = $derived(workflowRunsRegistry(projectID));
 	let run: WorkflowRunDetail | null = $state(null);
 	let missing = $state(false);
@@ -245,7 +250,7 @@
 			<div class="row">
 				<h2 id="run-heading" class:visually-hidden={!chrome}>{run.workflow_name}</h2>
 				<span class="status" data-status={run.status} data-testid="run-status">
-					<RunPill state={runState} glyphOnly /><span class="status-word">{run.status === 'waiting' ? 'Waiting for approval' : run.status === 'pending' ? 'Pending' : run.status.charAt(0).toUpperCase() + run.status.slice(1)}</span>
+					<RunPill state={runState} glyphOnly /><span class="status-word">{run.status === 'waiting' ? (narrow.current ? 'Waiting' : 'Waiting for approval') : run.status === 'pending' ? 'Pending' : run.status.charAt(0).toUpperCase() + run.status.slice(1)}</span>
 				</span>
 				<!-- IMM-3236: a run in Auto-accept edits or Auto says so. -->
 				<RunModeChip mode={run.permission_mode} />
@@ -255,6 +260,13 @@
 						<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M2.5 14V3M13.5 14V3M2.5 5.5h11M2.5 10h11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" /></svg>
 						Answer gate <span class="n">({gateCount})</span>
 					</button>
+				{/if}
+				{#if run.workflow_id && editorHref?.(run.workflow_id)}
+					<!-- IMM-3553: the run's own workflow in the editor (a child run's is its own); the pencil alone on a phone. -->
+					<a class="button quiet" href={editorHref(run.workflow_id)} data-testid="edit-workflow" aria-label="Edit workflow">
+						<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M2.5 13.5l.7-3L11 2.7a1.4 1.4 0 0 1 2 0l.3.3a1.4 1.4 0 0 1 0 2L5.5 12.8z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" /></svg>
+						{#if !narrow.current}Edit workflow{/if}
+					</a>
 				{/if}
 				{#if canRun && live}
 					<button type="button" class="button quiet" onclick={() => ((cancelError = null), (confirming = true))}>

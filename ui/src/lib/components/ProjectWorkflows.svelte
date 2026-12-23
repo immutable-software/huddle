@@ -64,7 +64,7 @@
 	{#if !canRead && !canRun}
 		<p role="alert">Workflow runs need a Contributor role or above in this project.</p>
 	{:else if run}
-		<WorkflowRunView projectID={project.id} runID={run} {canRun} back={projectWorkflowsHref(project)} runHref={(id) => projectWorkflowsHref(project, { run: id })} />
+		<WorkflowRunView projectID={project.id} runID={run} {canRun} back={projectWorkflowsHref(project)} runHref={(id) => projectWorkflowsHref(project, { run: id })} editorHref={project.organization_slug ? (id) => `/orgs/${project.organization_slug}/workflows/${id}/editor` : undefined} />
 	{:else}
 		{#if canRun}
 			<section class="available" aria-labelledby="workflows-heading">

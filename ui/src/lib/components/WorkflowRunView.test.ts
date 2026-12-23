@@ -14,7 +14,7 @@ vi.mock('$lib/api/workflowRuns', async (importOriginal) => {
 class MeasuringResizeObserver {
 	constructor(private cb: ResizeObserverCallback) {}
 	observe(el: Element) {
-		this.cb([{ target: el } as ResizeObserverEntry], this as unknown as ResizeObserver);
+		this.cb([{ target: el, contentRect: { width: 800, height: 600 } } as ResizeObserverEntry], this as unknown as ResizeObserver);
 	}
 	unobserve() {}
 	disconnect() {}
@@ -234,5 +234,27 @@ describe('the run view’s layout (IMM-3549)', () => {
 		const steps = screen.getByRole('heading', { name: 'Steps' });
 		expect(graph.compareDocumentPosition(steps) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 		expect(screen.getByTestId('run-status').textContent?.trim()).toBe('Waiting for approval');
+	});
+});
+
+describe('Edit workflow link (IMM-3553)', () => {
+	it("links to the editor of the run's own workflow, a child run's included", async () => {
+		const runs: Record<string, unknown> = {
+			top: { ...base, id: 'top', workflow_name: 'Deliver', workflow_id: 'wf-top' },
+			kid: { ...base, id: 'kid', workflow_name: 'Issue flow', workflow_id: 'wf-kid', parent_run_id: 'top', root_run_id: 'top' }
+		};
+		get.mockImplementation(async (id: string) => runs[id]);
+		show('kid', { editorHref: (id: string) => `/orgs/acme/workflows/${id}/editor` });
+		const link = await screen.findByTestId('edit-workflow');
+		expect(link.getAttribute('href')).toBe('/orgs/acme/workflows/wf-kid/editor');
+		expect(link.getAttribute('aria-label')).toBe('Edit workflow');
+		expect(link.textContent).toContain('Edit workflow');
+	});
+
+	it('has no link without a target for the editor', async () => {
+		get.mockResolvedValue({ ...base, id: 'top', workflow_name: 'Deliver', workflow_id: 'wf' });
+		show('top');
+		await screen.findByRole('heading', { name: 'Deliver' });
+		expect(screen.queryByTestId('edit-workflow')).toBeNull();
 	});
 });
