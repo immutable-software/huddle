@@ -5,13 +5,11 @@
 	import { sessionHref } from '$lib/sessions';
 	import { deriveRunGraph, stateLabel } from '$lib/workflowRunState';
 	import MinimalGraph from './workflowEditor/MinimalGraph.svelte';
-	import ItemStrip from './workflowEditor/ItemStrip.svelte';
-	import PassPicker from './workflowEditor/PassPicker.svelte';
+	import RunPasses from './workflowEditor/RunPasses.svelte';
+	import { runOverlay } from './workflowEditor/runOverlay.svelte';
 	import RunFollow from './workflowEditor/RunFollow.svelte';
 	import { runStops } from './workflowEditor/runSteps';
 	import StepStateButton from './workflowEditor/StepStateButton.svelte';
-	import { graphModel, type GraphScope } from './workflowEditor/graphModel';
-	import { routeKey, takenRoute } from './workflowEditor/branches';
 	import type { GateAnswer } from './workflowEditor/RunStepMenu.svelte';
 	import RunStepPanel from './workflowEditor/RunStepPanel.svelte';
 	import { ChildRuns } from './workflowEditor/childRuns.svelte';
@@ -165,67 +163,8 @@
 		return { rows: retitle(built.flow.rows) };
 	});
 
-	/** Every step's route the run took (a step that finished without naming an answer took its own route). */
-	const taken = $derived.by(() => {
-		const out = new Set<string>();
-		if (!shown) return out;
-		for (const st of flowSteps(built.flow)) {
-			const card = shown.cards[st.id];
-			const t = takenRoute(st, card, (id) => built.ids.answers.get(id));
-			if (t !== undefined) out.add(routeKey(st.id, t));
-			else if (card?.state === 'finished') out.add(routeKey(st.id, null));
-		}
-		return out;
-	});
-	const scopes = (m: GraphScope): GraphScope[] => [m, ...m.nodes.flatMap((n) => (n.inner ? scopes(n.inner) : []))];
-	const edges = $derived(shown ? scopes(graphModel(drawnFlow)).flatMap((sc) => sc.edges) : []);
-	/** The edges the run took: their route was taken, a failed step's way to Fail, or a Start into a step that ran. */
-	const takenEdges = $derived(edges.filter((e) => taken.has(e.key.split('>')[0]) || (e.fail && shown?.cards[e.from]?.state === 'failed') || (e.from.endsWith('#start') && started(shown?.cards[e.to]))));
-	const takenKeys = $derived(new Set(takenEdges.map((e) => e.key)));
-	const reached = $derived(new Set(takenEdges.map((e) => e.to)));
-	const lineClass = (key: string) => (takenKeys.has(key) ? 'taken' : 'idle');
-	/** The room a card's trail takes: the state icon, the open-run link, a running step's time, a repeated step's count. */
-	const trailWidth = (id: string) => {
-		const c = shown?.cards[id];
-		return c ? 22 + (c.view.child && runHref ? 16 : 0) + (c.state === 'running' || c.loading ? 40 : 0) + (c.rounds > 1 ? 22 : 0) : 0;
-	};
-	const portTaken = (key: string) => taken.has(key);
-	/** A step has started: it ran, or (a call form's Workflow card) its pass did. */
-	const started = (c: { last?: unknown; called?: boolean } | undefined) => c?.last !== undefined || c?.called === true;
-	/**
-	 * IMM-3600: a Repeat's note on its loop line: the round it is in, of the most it may go. The loop line is the one from
-	 * the row's last step; the rows are matched by the step whose id it leaves.
-	 */
-	const repeatNote = $derived.by(() => {
-		const out = new Map<string, string>();
-		if (!shown) return out;
-		const walkRows = (rows: Row[]) => {
-			for (const r of rows) {
-				if (r.forEach) walkRows(bodyOf(r.forEach));
-				const st = r.repeat ? shown.rows[r.id] : undefined;
-				const last = r.steps[r.steps.length - 1];
-				if (st?.kind === 'repeat' && last && st.rounds > 0) out.set(last.id, `round ${st.rounds} of ${st.max}`);
-			}
-		};
-		walkRows(built.flow.rows);
-		return out;
-	});
-	/** A loop line's key is the route key of the step it leaves, then maybe the target. */
-	const lineLabel = (key: string) => {
-		for (const [id, note] of repeatNote) if (key.startsWith(`${id}:`) || key.startsWith(`${id}>`)) return note;
-		return undefined;
-	};
-	/** Start is lit once anything ran; End and Fail once a taken route leads to them. */
-	const termLit = (id: string) => (id.endsWith('#start') ? Object.values(shown?.cards ?? {}).some(started) : reached.has(id));
-	const isOpened = (id: string) => opened !== null && opened.step.id === id && shown?.cards[id]?.runID === opened.run;
-	const cardClass = (id: string) => {
-		const c = shown?.cards[id];
-		return c ? `run-${c.state}${isOpened(id) ? ' opened' : ''}` : undefined;
-	};
-	const frameClass = (rowId: string) => {
-		const st = shown?.rows[rowId];
-		return st?.kind === 'foreach' && st.card ? `run-${st.card.state}` : undefined;
-	};
+	const overlay = runOverlay({ flow: () => drawnFlow, shown: () => shown, answerId: (id) => built.ids.answers.get(id), opened: () => (opened ? { id: opened.step.id, run: opened.run } : null), hasRunHref: () => !!runHref });
+	const { lineClass, trailWidth, portTaken, lineLabel, termLit, cardClass, frameClass, isOpened } = overlay;
 	const stepOf = (id: string) => flowSteps(built.flow).find((x) => x.id === id);
 	function openById(id: string | null, quietly = false) {
 		const card = id ? shown?.cards[id] : undefined;
@@ -281,10 +220,6 @@
 		move(target);
 		return { update: move, destroy: () => node.remove() };
 	}
-	const itemsOf = (rowId: string) => {
-		const r = shown?.rows[rowId];
-		return r?.kind === 'foreach' ? r : undefined;
-	};
 
 	// IMM-3549: fades at the sides that have more of the graph, while it scrolls sideways.
 	let viewport: HTMLDivElement | undefined = $state();
@@ -340,26 +275,8 @@
 {/snippet}
 
 {#snippet passes(rowId: string)}
-	{@const r = itemsOf(rowId)}
-	{#if r}
-		{@const list = r.items?.list ?? []}
-		<span class="runline" data-testid="frame-run" data-run-state={r.card?.state}>
-			{#if list.length > 0}
-				{#if list.length > 5}
-					<PassPicker items={list} selected={r.selected} label="Passes of {rowId}" onselect={(i) => choosePass(r.key, i)} />
-				{:else}
-					<ItemStrip items={list} selected={r.selected} label="Passes of {rowId}" phone={narrow.current} compact onselect={(i) => choosePass(r.key, i)} />
-				{/if}
-				{#if r.selected !== undefined}<span data-testid="pass-of">Pass {r.selected + 1} of {r.items?.total ?? list.length}</span>{/if}
-			{:else if r.card}
-				{r.card.label}
-			{/if}
-			{#if r.waiting}
-				{#if runHref}<a class="frame-link" href={runHref(r.waiting.runID)} data-testid="frame-run-waiting">Pass {r.waiting.index + 1} needs an answer</a>{:else}<span data-testid="frame-run-waiting">Pass {r.waiting.index + 1} needs an answer</span>{/if}
-			{/if}
-			{#if r.call?.runID && runHref}<a class="frame-link" href={runHref(r.call.runID)} data-testid="open-item-run">Open pass {r.call.index + 1}</a>{/if}
-		</span>
-	{/if}
+	{@const r = shown?.rows[rowId]}
+	<RunPasses {rowId} row={r?.kind === 'foreach' ? r : undefined} phone={narrow.current} {runHref} onpick={choosePass} />
 {/snippet}
 
 
@@ -464,30 +381,6 @@
 	.frame.more-left::before,
 	.frame.more-right::after {
 		opacity: 1;
-	}
-
-	.runline {
-		display: inline-flex;
-		align-items: center;
-		gap: 0.375rem;
-		min-width: 0;
-		font-weight: normal;
-	}
-
-	.runline[data-run-state='running'] {
-		color: var(--tone-blue);
-	}
-
-	.runline[data-run-state='waiting'] {
-		color: var(--tone-amber);
-	}
-
-	.runline[data-run-state='failed'] {
-		color: var(--red);
-	}
-
-	.frame-link {
-		color: inherit;
 	}
 
 	:global(.open-run) {

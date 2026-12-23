@@ -146,7 +146,7 @@
 <style>
 	.step-panel {
 		position: fixed;
-		top: 6rem;
+		top: var(--step-panel-top, 6rem);
 		right: 1rem;
 		bottom: 1rem;
 		z-index: 40;
