@@ -2863,11 +2863,12 @@ describe('workflow editor page: Run and Stop (IMM-3212)', () => {
 		await fireEvent.click(await runButton());
 		const dialog = within(await screen.findByRole('alertdialog'));
 		await fireEvent.input(dialog.getByLabelText(/Issue/), { target: { value: 'IMM-1' } });
-		const mode = dialog.getByLabelText('Permission mode') as HTMLSelectElement;
 		// A Contributor in Research may read the default and choose Auto.
-		await waitFor(() => expect(mode.options[0].textContent).toBe('Project default (Ask)'));
-		expect([...mode.options].filter((o) => o.disabled)).toEqual([]);
-		await fireEvent.change(mode, { target: { value: 'auto' } });
+		await waitFor(() => expect(dialog.getByRole('button', { name: /Permission mode/ }).textContent).toContain('Project default (Ask)'));
+		await fireEvent.click(dialog.getByRole('button', { name: /Permission mode/ }));
+		const mode = within(dialog.getByRole('radiogroup', { name: 'Permission mode' })).getAllByRole('radio') as HTMLButtonElement[];
+		expect(mode.filter((o) => o.disabled)).toEqual([]);
+		await fireEvent.click(mode[3]);
 		await fireEvent.click(screen.getByRole('button', { name: 'Start run' }));
 		await waitFor(() => expect(tools().getByRole('button', { name: 'Stop run' })).toBeTruthy());
 		expect(server.calls.filter((c) => c[0] === 'run-start')).toEqual([['run-start', flow.id, { issue: 'IMM-1' }, 'auto']]);
@@ -2881,7 +2882,8 @@ describe('workflow editor page: Run and Stop (IMM-3212)', () => {
 		await fireEvent.click(await runButton());
 		const dialog = within(await screen.findByRole('alertdialog'));
 		await fireEvent.input(dialog.getByLabelText(/Issue/), { target: { value: 'IMM-1' } });
-		await fireEvent.change(dialog.getByLabelText('Permission mode'), { target: { value: 'auto' } });
+		await fireEvent.click(dialog.getByRole('button', { name: /Permission mode/ }));
+		await fireEvent.click(dialog.getByRole('radio', { name: 'Auto' }));
 		await fireEvent.click(screen.getByRole('button', { name: 'Start run' }));
 		const why = 'starting a workflow run in Auto or Auto-accept edits needs PermissionRules: Create in the project, as turning that mode on for a session does';
 		expect((await dialog.findByRole('alert')).textContent).toBe(`That run was not started: ${why}`);
