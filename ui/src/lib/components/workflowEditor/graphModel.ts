@@ -96,6 +96,8 @@ export interface GraphNode {
 	h: number;
 	/** A for-each's own scope. */
 	inner?: GraphScope;
+	/** IMM-3603: a for-each folded to its header: `inner` is empty and the frame is the header alone. */
+	folded?: boolean;
 }
 
 export interface GraphEdge {
@@ -130,6 +132,8 @@ export interface GraphOptions {
 	sections?: SectionDraft[];
 	/** Extra width in px a step's card needs after its title (the run view's state icon, IMM-3553); none by default. */
 	trail?: (stepId: string) => number;
+	/** IMM-3603: for-each row ids folded to their header: their body is left out of the graph. */
+	folded?: ReadonlySet<string>;
 }
 
 const END = '#end';
@@ -183,8 +187,10 @@ function build(flow: Flow, rows: Row[], scope: Scope, o: GraphOptions): GraphSco
 	const make = (node: Omit<GraphNode, 'rank' | 'h'> & { h: number }): GraphNode => ({ ...node, rank: 0, h: o.heights?.[node.id] ?? node.h });
 	rows.forEach((row, ri) => {
 		if (row.forEach) {
-			const inner = build(flow, bodyOf(row.forEach), row.id, o);
-			const live = !o.only || o.only.has(row.id) || inner.nodes.some((n) => n.kind === 'step' || n.kind === 'foreach');
+			const full = build(flow, bodyOf(row.forEach), row.id, o);
+			const live = !o.only || o.only.has(row.id) || full.nodes.some((n) => n.kind === 'step' || n.kind === 'foreach');
+			const folded = o.folded?.has(row.id) === true;
+			const inner: GraphScope = folded ? { scope: row.id, nodes: [], edges: [], ranks: [] } : full;
 			keep(row.id, live);
 			if (!live) return;
 			const sub = `for each item, ${row.forEach.concurrency} at a time`;
@@ -208,7 +214,8 @@ function build(flow: Flow, rows: Row[], scope: Scope, o: GraphOptions): GraphSco
 					],
 					w,
 					h: CARD.header,
-					inner
+					inner,
+					...(folded ? { folded: true } : {})
 				}),
 				row
 			});

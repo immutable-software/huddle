@@ -1,15 +1,18 @@
 <script lang="ts">
-	import { onMount, tick, type Snippet } from 'svelte';
+	import { onMount, tick, untrack, type Snippet } from 'svelte';
 	import GraphTerminal from './GraphTerminal.svelte';
 	import MinimalStepCard from './MinimalStepCard.svelte';
+	import CollapseToggle from './CollapseToggle.svelte';
 	import SectionLabel from './SectionLabel.svelte';
+	import { CollapseState } from './collapse.svelte';
+	import { rowKey, sectionKey, stepKey } from './search';
 	import StepKindIcon from './StepKindIcon.svelte';
-	import { bodyOf, canAddForEach, moveProblem, UNTITLED, type DropTarget, type Flow, type OutputFieldDraft, type Row, type StepNode } from './flow';
+	import { allRows, bodyOf, canAddForEach, fieldsOf, moveProblem, UNTITLED, type DropTarget, type Flow, type OutputFieldDraft, type Row, type Scope, type StepNode } from './flow';
 	import { graphModel } from './graphModel';
 	import { fitLayout, type LayoutBox } from './graphLayout';
 	import { bandBoxes, dropMark, dropSnapshot, LABEL_H, nudgeTarget, rowSpans, type DropMark } from './graphDrop';
 	import { targetAt, type Snapshot } from './dropZones';
-	import { INITIAL_KEY, sectionItems, shownBands, type SectionDraft, type SectionOps } from './sections';
+	import { INITIAL_KEY, MAX_SECTIONS, sectionItems, shownBands, type SectionDraft, type SectionOps } from './sections';
 
 	/**
 	 * IMM-3585: draws a whole flow as the minimal graph (IMM-3552): positioned cards, terminals, for-each frames and one
@@ -22,6 +25,12 @@
 	 * moveStep, moveRow). Shift drags the card's whole row (a group or a Repeat). Alt+Up / Alt+Down move the focused card
 	 * one place (Shift: its row) and the card's context menu (right click, or the menu key) offers the same, plus the
 	 * section items. Sections are bands behind the rows with their label (SectionLabel), edited through `sectionOps`.
+	 *
+	 * IMM-3603: the rest of the editing chrome (the row list's). An Add a step button ends each scope (`onadd`; the top level's is under
+	 * the graph with + Section, a for-each's in its header). `search` marks matching cards, frame headers and section
+	 * labels, rings the current one and scrolls it into view, and dims the other cards. Collapse all / Expand all closes
+	 * or opens every card's OUTPUTS and folds or unfolds every for-each frame to its header, the folded frames
+	 * remembered under `collapseKey` (CollapseState). The Delete key on the selected card calls `ondelete`.
 	 */
 	let {
 		flow,
@@ -46,7 +55,11 @@
 		frameHead,
 		frameClass,
 		trailWidth,
-		lineLabel
+		lineLabel,
+		onadd,
+		ondelete,
+		search,
+		collapseKey
 	}: {
 		flow: Flow;
 		/** The workflow's sections: the cards' left border colours. */
@@ -87,7 +100,21 @@
 		trailWidth?: (stepId: string) => number;
 		/** IMM-3600: a short note on a back line (a Repeat's "round 2 of 3"), by its key; none draws nothing. */
 		lineLabel?: (lineKey: string) => string | undefined;
+		/** IMM-3603: add a step at the end of a scope (null the top level, else a for-each body by its row id). */
+		onadd?: (scope: Scope) => void;
+		/** IMM-3603: the Delete key on the selected card. */
+		ondelete?: (stepId: string) => void;
+		/** IMM-3603: the search's matches (search.ts keys) and the current one; unset marks nothing. */
+		search?: { hits: ReadonlySet<string>; current: string | null };
+		/** IMM-3603: the workflow's id, which its folded for-each frames are remembered under in this browser. */
+		collapseKey?: string;
 	} = $props();
+
+	/** IMM-3603: the row ids of the for-each frames folded to their header. */
+	const collapse = new CollapseState(untrack(() => collapseKey));
+	$effect.pre(() => collapse.use(collapseKey));
+	const foldedIds = $derived(allRows(flow.rows).filter((r) => r.forEach).map((r) => r.id));
+	const folded = $derived(new Set(foldedIds.filter((id) => collapse.has(id))));
 
 	/** Where a back line's note sits: beside the middle of its longest upward run, on the outer side. */
 	const noteAt = (pts: { x: number; y: number }[]) => {
@@ -106,7 +133,7 @@
 	let heights = $state<Record<string, number>>({});
 	let open = $state<Record<string, boolean>>({});
 
-	const options = $derived({ only, answerOf, sections, trail: trailWidth });
+	const options = $derived({ only, answerOf, sections, trail: trailWidth, folded });
 	/** The model with every card closed, for the heights a card should fall back to. */
 	const base = $derived(graphModel(flow, options));
 	const model = $derived(graphModel(flow, { ...options, heights }));
@@ -133,6 +160,43 @@
 		};
 		walk(base);
 		return out;
+	});
+
+	/** Every step that has a values list (the cards with an OUTPUTS line), at every depth. */
+	const outputIds = $derived(allRows(flow.rows).flatMap((r) => (r.forEach ? [] : r.steps.filter((x) => fieldsOf(x).length > 0).map((x) => x.id))));
+	const anyOpen = $derived(outputIds.some((id) => open[id]));
+	const anyFolded = $derived(foldedIds.some((id) => collapse.has(id)));
+	const hasChrome = $derived(outputIds.length > 0 || foldedIds.length > 0);
+	function collapseAll(on: boolean) {
+		collapse.set(foldedIds, on);
+		open = Object.fromEntries(outputIds.map((id) => [id, !on]));
+	}
+
+	/** IMM-3256: how the search marks a card or label: the current match, another match, dimmed (a card only), or not at all. */
+	function searchMark(key: string, card: boolean): 'current' | 'match' | 'dim' | undefined {
+		if (!search) return undefined;
+		if (search.current === key) return 'current';
+		if (search.hits.has(key)) return 'match';
+		return card ? 'dim' : undefined;
+	}
+
+	const searchCurrent = $derived(search?.current ?? null);
+	$effect(() => {
+		const key = searchCurrent;
+		if (!key) return;
+		// A match inside a folded frame unfolds it.
+		const id = key.startsWith('step:') ? key.slice(5) : undefined;
+		if (id) {
+			const hide = untrack(() => foldedIds.filter((f) => collapse.has(f) && allRows(bodyOf(allRows(flow.rows).find((r) => r.id === f)!.forEach!)).some((r) => r.steps.some((x) => x.id === id))));
+			if (hide.length > 0) collapse.set(hide, false);
+		}
+		const el = pane;
+		if (!el) return;
+		tick().then(() => {
+			const target = el.querySelector<HTMLElement>(`[data-search-key="${CSS.escape(key)}"]`);
+			const still = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+			target?.scrollIntoView?.({ block: 'center', inline: 'center', behavior: still ? 'auto' : 'smooth' });
+		});
 	});
 
 	onMount(() => {
@@ -257,6 +321,11 @@
 	}
 
 	function keydown(e: KeyboardEvent) {
+		if (e.key === 'Delete' && !readonly && ondelete && selected && steps.has(selected) && !(e.target as HTMLElement).closest('input, textarea, select, [contenteditable]')) {
+			e.preventDefault();
+			ondelete(selected);
+			return;
+		}
 		if (e.key === 'Escape' && menu) {
 			e.preventDefault();
 			menu = null;
@@ -337,12 +406,26 @@
 	}}
 	onkeydown={keydown}
 >
+	{#if hasChrome}
+		<div class="collapse-bar">
+			<div class="collapse-buttons" role="group" aria-label="Collapse steps">
+				<button type="button" class="chrome" data-testid="collapse-all" disabled={!anyOpen && foldedIds.every((id) => collapse.has(id))} title="Collapse all: close every OUTPUTS list and fold every for-each" onclick={() => collapseAll(true)}>
+					<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M4 3.5l4 3.5 4-3.5M4 12.5L8 9l4 3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /></svg>
+					Collapse all
+				</button>
+				<button type="button" class="chrome" data-testid="expand-all" disabled={!anyFolded && outputIds.every((id) => open[id])} title="Expand all: open every OUTPUTS list and unfold every for-each" onclick={() => collapseAll(false)}>
+					<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M4 7l4-3.5L12 7M4 9l4 3.5L12 9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /></svg>
+					Expand all
+				</button>
+			</div>
+		</div>
+	{/if}
 	<div class="stage" style:height="{layout.height}px">
 	{#each bandsDrawn as b (b.band.section.key)}
 		<div class="band" data-testid="section-band" data-color={b.band.section.color} style:--tone="var(--tone-{b.band.section.color})" style:top="{b.top}px" style:height="{Math.max(0, b.bottom - b.top)}px"></div>
 	{/each}
 	{#each bandsDrawn as b (b.band.section.key)}
-		<div class="band-label" data-band-label={b.band.section.key} style:top="{b.top + 1}px" style:height="{LABEL_H}px">
+		<div class="band-label" data-band-label={b.band.section.key} data-search={searchMark(sectionKey(b.band.section.key), false)} data-search-key={search ? sectionKey(b.band.section.key) : undefined} style:top="{b.top + 1}px" style:height="{LABEL_H}px">
 			<SectionLabel
 				section={b.band.section}
 				editable={sectionsEditable}
@@ -358,7 +441,7 @@
 		{#each layout.frames as f (f.id)}
 			{@const box = loops.find((b) => b.id === f.id)}
 			{#if box}
-				<div class="frame {frameClass?.(f.id) ?? ''}" data-step={f.id} data-testid="foreach-frame" style:left="{f.x}px" style:top="{f.y}px" style:width="{f.w}px" style:height="{f.h}px" style:--section={box.node.color}>
+				<div class="frame {frameClass?.(f.id) ?? ''}" data-step={f.id} data-testid="foreach-frame" data-search={searchMark(rowKey(f.id), false)} data-search-key={search ? rowKey(f.id) : undefined} style:left="{f.x}px" style:top="{f.y}px" style:width="{f.w}px" style:height="{f.h}px" style:--section={box.node.color}>
 					<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
 					<p
 						class="fhead"
@@ -372,6 +455,14 @@
 						<StepKindIcon kind="prompt" size={12} /><span class="ftitle">{box.node.title}</span>
 						{#if box.node.sub}<span class="fsub">{box.node.sub}</span>{/if}
 						{#if frameHead}{@render frameHead(f.id)}{/if}
+						<span class="fend">
+							{#if !readonly && onadd && !box.node.folded}
+								<button type="button" class="fadd" aria-label="Add a step to {box.node.title}" title="Add a step" onpointerdown={(e) => e.stopPropagation()} onclick={() => onadd(f.id)}>
+									<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M8 3v10M3 8h10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg>
+								</button>
+							{/if}
+							<CollapseToggle expanded={!box.node.folded} name={box.node.title} what="the for-each" onclick={() => collapse.set([f.id], !collapse.has(f.id))} />
+						</span>
 					</p>
 					{#each box.ports as p (p.key)}<span class="dot" style:left="{p.x - f.x}px" data-route={p.key}></span>{/each}
 				</div>
@@ -401,6 +492,8 @@
 				<div
 					class="slot {cardClass?.(b.id) ?? ''}"
 					class:lifted={drag?.kind === 'step' && drag.id === b.id}
+					data-search={searchMark(stepKey(b.id), true)}
+					data-search-key={search ? stepKey(b.id) : undefined}
 					style:left="{b.x}px"
 					style:top="{b.y}px"
 					style:width="{b.w}px"
@@ -439,6 +532,18 @@
 		{/if}
 	</div>
 	</div>
+	{#if !readonly && (onadd || (sectionOps && sections.length < MAX_SECTIONS))}
+		<div class="adds">
+			{#if onadd}
+				<button type="button" class="chrome" aria-label="Add a step" title="Add a step" onclick={() => onadd(null)}>
+					<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M8 3v10M3 8h10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg>
+				</button>
+			{/if}
+			{#if sectionOps && sections.length < MAX_SECTIONS}
+				<button type="button" class="chrome" aria-label="Add a section with a new step" title="Add a section" onclick={() => sectionOps.addAtEnd()}>+ Section</button>
+			{/if}
+		</div>
+	{/if}
 </div>
 
 {#if drag}
@@ -494,6 +599,83 @@
 		align-items: center;
 		min-width: 0;
 		font-size: 11px;
+	}
+
+	.collapse-bar {
+		position: sticky;
+		left: 0;
+		z-index: 3;
+		display: flex;
+		justify-content: flex-end;
+		padding: 0 0 4px;
+	}
+
+	.collapse-buttons,
+	.adds,
+	.fend {
+		display: flex;
+		align-items: center;
+		gap: 4px;
+	}
+
+	.adds {
+		position: sticky;
+		left: 0;
+		padding-top: 6px;
+	}
+
+	.fend {
+		margin-left: auto;
+	}
+
+	.chrome,
+	.fadd {
+		display: inline-flex;
+		align-items: center;
+		gap: 4px;
+		min-height: 20px;
+		padding: 0 6px;
+		border: 1px solid var(--divider, var(--border));
+		border-radius: 4px;
+		background: var(--surface-raised, var(--surface));
+		color: var(--ink-dim);
+		font: inherit;
+		font-size: 11px;
+		cursor: pointer;
+	}
+
+	.fadd {
+		min-height: 16px;
+		padding: 0 3px;
+	}
+
+	.chrome:hover:not(:disabled),
+	.fadd:hover {
+		color: var(--ink);
+	}
+
+	.chrome:disabled {
+		opacity: 0.5;
+		cursor: default;
+	}
+
+	/* IMM-3603: the search. A match gets a soft accent outline, the current one a strong ring, any other card fades. */
+	.slot[data-search='match'] :global(.card),
+	.frame[data-search='match'],
+	.band-label[data-search='match'] :global(.label) {
+		outline: 2px solid color-mix(in srgb, var(--accent) 40%, transparent);
+		outline-offset: 2px;
+	}
+
+	.slot[data-search='current'] :global(.card),
+	.frame[data-search='current'],
+	.band-label[data-search='current'] :global(.label) {
+		outline: 3px solid var(--accent);
+		outline-offset: 2px;
+	}
+
+	.slot[data-search='dim'] {
+		opacity: 0.5;
 	}
 
 	.slot.lifted {

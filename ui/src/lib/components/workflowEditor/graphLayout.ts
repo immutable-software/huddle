@@ -150,7 +150,7 @@ function layoutScope(scope: GraphScope, opts: StaggerOpts): GraphLayout {
 		const item: Item = { node, rank: node.rank, x: 0, y: 0, w: node.w, h: node.h, pw, px: [], inner };
 		if (inner) {
 			item.w = Math.max(node.w, inner.width + FRAME.pad * 2);
-			item.h = FRAME.header + FRAME.pad * 2 + inner.height;
+			item.h = node.folded ? FRAME.header : FRAME.header + FRAME.pad * 2 + inner.height;
 			item.pw = [item.w];
 		}
 		items.set(node.id, item);
