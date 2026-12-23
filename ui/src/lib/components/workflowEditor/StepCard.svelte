@@ -12,6 +12,8 @@
 	import KindLabel from './KindLabel.svelte';
 	import CollapseToggle from './CollapseToggle.svelte';
 	import RunPill from './RunPill.svelte';
+	import StepKindIcon from './StepKindIcon.svelte';
+	import StepStateButton from './StepStateButton.svelte';
 	import { COLLAPSE, type CollapseState } from './collapse.svelte';
 	import { settingsSummary } from './settings';
 	import { routeKey } from './branches';
@@ -277,7 +279,7 @@
 	}
 
 	function press(e: PointerEvent) {
-		if (e.target instanceof Element && e.target.closest('.run-badge')) return;
+		if (e.target instanceof Element && e.target.closest('.run-badge, .state-btn')) return;
 		selected = true;
 	}
 
@@ -652,8 +654,7 @@
 	{/if}
 
 	{#if compact}
-		<!-- IMM-3549: the compact card's top line: its type, then its state. -->
-		<p class="kind-line"><KindLabel kind={gate ? 'approval' : 'prompt'} />{#if step.yield}<YieldMark />{/if}{@render badge(true)}</p>
+		<!-- IMM-3557: the compact card's type leads its title and its state trails it (below). -->
 	{:else if onkind && !readonly}
 		<!-- IMM-3252: the type selector, in place of the kind label. -->
 		<div class="kind-row">
@@ -674,7 +675,9 @@
 		<!-- IMM-3228: a prompt step that yields. -->
 		<p class="yield-line"><YieldMark /></p>
 	{/if}
-	{#if readonly || collapsed}
+	{#if compact}
+	<p class="title text title-line" data-testid={collapsed ? 'collapsed-title' : undefined}><StepKindIcon kind={gate ? 'approval' : 'prompt'} /><span class="t">{step.title || UNTITLED}</span>{#if step.yield}<YieldMark />{/if}{#if run}<StepStateButton title={step.title} {run} {now} {opened} onopen={onopen ?? (() => (selected = !selected))} expanded={onopen ? opened : runMenu ? showMenu || sheet : undefined} />{/if}</p>
+	{:else if readonly || collapsed}
 	<p class="title text" data-testid={collapsed ? 'collapsed-title' : undefined}>{step.title || UNTITLED}</p>
 	{#if !collapsed && !compact}<p class="prompt text" class:placeholder={empty}><span class="clamp" data-testid="prompt-text">{#if empty}No {promptWord}{:else}{@render promptParts()}{/if}</span></p>{/if}
 	{:else}
@@ -932,6 +935,17 @@
 
 	.card.has-collapse > .title {
 		padding-right: 1.5rem;
+	}
+
+	.title-line {
+		display: flex;
+		align-items: center;
+		gap: var(--space-xxs);
+	}
+
+	.title-line .t {
+		min-width: 0;
+		overflow-wrap: anywhere;
 	}
 
 	.kind-line {

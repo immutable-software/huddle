@@ -215,10 +215,12 @@ describe('the run view’s compact graph (IMM-3549)', () => {
 		await screen.findByText('Code');
 		const a = card('a');
 		expect(a.classList.contains('compact')).toBe(true);
-		expect(within(a).getByTestId('collapsed-kind').textContent?.trim()).toBe('Step');
-		expect(within(a).getByTestId('run-pill').textContent).toContain('Done');
-		expect(within(card('b')).getByTestId('run-pill').textContent).toContain('Running');
-		expect(within(card('c')).getByTestId('run-pill').textContent).toContain('Not started');
+		// IMM-3557: the kind leads the title as an icon, the state trails it; a step not started has no state icon.
+		expect(within(a).getByTestId('kind-icon-prompt').getAttribute('title')).toBe('Agent step');
+		expect(within(a).getByTestId('state-icon-finished').getAttribute('title')).toBe('Done');
+		expect(within(card('b')).getByTestId('state-icon-running').getAttribute('title')).toBe('Running');
+		expect(within(card('c')).queryByTestId('run-badge')).toBeTruthy();
+		expect(within(card('c')).queryByTestId('state-icon-pending')).toBeNull();
 		expect(within(a).queryByTestId('prompt-text')).toBeNull();
 		expect(a.textContent).not.toContain('write it');
 		// Its outputs are still drawn, named, with their nodes.
@@ -230,14 +232,33 @@ describe('the run view’s compact graph (IMM-3549)', () => {
 		const snap = { ...snapshot, steps: [{ id: 'w', name: 'Call fix', kind: 'sub_workflow', position: 0, prompt: '', answers: [], call_workflow_id: CALLEE, call_workflow_name: 'Fix one issue' }], links: [] };
 		show('running', [ex('w', 'running', { step_kind: 'sub_workflow' })], snap);
 		const c = await screen.findByTestId('workflow-step-card');
-		expect(within(c).getByTestId('workflow-run-title').textContent).toBe('Run workflow: Fix one issue');
+		expect(within(c).getByTestId('workflow-run-title').textContent).toContain('Run workflow: Fix one issue');
+		expect(within(c).getByTestId('kind-icon-workflow').getAttribute('title')).toBe('Runs another workflow');
 		expect(c.textContent).not.toContain('Call fix');
 		expect(c.dataset.runState).toBe('running');
-		expect(within(c).getByTestId('run-pill').textContent).toContain('Running');
+		expect(within(c).getByTestId('state-icon-running')).toBeTruthy();
 		await fireEvent.click(within(c).getByTestId('run-badge'));
 		const panel = await screen.findByTestId('run-step-panel');
 		expect(within(panel).getByRole('heading', { name: 'Run workflow: Fix one issue' })).toBeTruthy();
 		expect(panel.textContent).toContain('Step: Call fix');
+	});
+
+	it('gives a Workflow step that ran a button to open its child run, named by the workflow (IMM-3557)', async () => {
+		const CALLEE = '22222222-2222-4222-8222-222222222222';
+		const snap = { ...snapshot, steps: [{ id: 'w', name: 'Call fix', kind: 'sub_workflow', position: 0, prompt: '', answers: [], call_workflow_id: CALLEE, call_workflow_name: 'Fix one issue' }], links: [] };
+		const run = { id: 'top', status: 'running', snapshot: snap, steps: [ex('w', 'running', { id: 'e1', step_kind: 'sub_workflow' })], children: [{ id: 'kid', parent_step_execution_id: 'e1', item_index: 0, status: 'running', workflow_name: 'Fix one issue', error: '' }] };
+		render(WorkflowRunGraph, { props: { run: run as any, runHref: (id: string) => `/runs/${id}` } });
+		const open = await screen.findByTestId('open-child-run');
+		expect(open.getAttribute('href')).toBe('/runs/kid');
+		expect(open.getAttribute('aria-label')).toBe('Open the run of Fix one issue');
+	});
+
+	it('has no open button for a Workflow step that has not run', async () => {
+		const CALLEE = '22222222-2222-4222-8222-222222222222';
+		const snap = { ...snapshot, steps: [{ id: 'w', name: 'Call fix', kind: 'sub_workflow', position: 0, prompt: '', answers: [], call_workflow_id: CALLEE, call_workflow_name: 'Fix one issue' }], links: [] };
+		render(WorkflowRunGraph, { props: { run: { id: 'top', status: 'running', snapshot: snap, steps: [] } as any, runHref: (id: string) => `/runs/${id}` } });
+		await screen.findByTestId('workflow-step-card');
+		expect(screen.queryByTestId('open-child-run')).toBeNull();
 	});
 
 	it('opens the details from the state pill with the keyboard, and gives focus back on close', async () => {
