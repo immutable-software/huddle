@@ -3135,7 +3135,9 @@ describe('workflow editor page: the run on the graph (IMM-3213)', () => {
 		await fireEvent.click(within(bar()).getByRole('button', { name: 'Back to editing' }));
 		expect(within(bar()).queryByRole('button', { name: 'Back to editing' })).toBeNull();
 		expect(queryCard('Plan')).toBeTruthy();
-		expect(cardOf('Plan').dataset.runState).toBeUndefined();
+		// IMM-3587: back on the minimal graph, whose cards carry no run state.
+		expect(queryCard('Plan')!.dataset.runState).toBeUndefined();
+		expect(screen.queryAllByTestId('step-card')).toHaveLength(0);
 		expect((tools().getByRole('button', { name: 'Stop run' }) as HTMLButtonElement).dataset.testid).toBe('editor-stop');
 		// The run ends in the background: the next poll turns Stop back into Run.
 		const reads = get.mock.calls.length;
@@ -3803,14 +3805,17 @@ describe('workflow editor page: approval steps (IMM-3230)', () => {
 		render(Page);
 		await findCard('Sign off');
 		expect(screen.queryByRole('note')).toBeNull();
-		expect(cardOf('Sign off').dataset.kind).toBe('approval');
-		// IMM-3252: editable, its kind is the type selector's.
-		expect(within(cardOf('Sign off')).getByTestId('kind-trigger').textContent?.trim()).toBe('Approval');
+		// IMM-3587: the minimal card names its kind.
+		expect((await findCard('Sign off')).getAttribute('aria-label')).toBe('Sign off, Approval');
+		// IMM-3252: editable, its kind is the type selector's (in its panel).
+		expect((await openStep('Sign off')).getByTestId('kind-trigger').textContent?.trim()).toBe('Approval');
 		expect(await screen.findByRole('button', { name: 'Run workflow' })).toBeTruthy();
 	});
 
 	/** IMM-3252: picks a kind from a step's type selector. */
 	async function pickKind(title: string, kind: 'Regular step' | 'Approval gate' | 'Workflow step') {
+		// IMM-3587: the type selector is in the step's panel.
+		await openStep(title);
 		await fireEvent.click(screen.getByRole('button', { name: new RegExp(`^Type of ${title}: `) }));
 		await fireEvent.click(screen.getByRole('menuitemradio', { name: kind }));
 	}
@@ -3833,9 +3838,11 @@ describe('workflow editor page: approval steps (IMM-3230)', () => {
 		expect(server.calls.find((c) => c[0] === 'create' && (c[1] as { kind: string }).kind === 'approval')![1]).toMatchObject({ kind: 'approval', answers: [{ label: 'Approve' }, { label: 'Request changes' }] });
 		// IMM-3230: linked after Plan.
 		expect(server.state().links.map((l) => [l.from_step_id, l.to_step_id])).toEqual([['a', gates(server)[0].id]]);
-		// The card is a gate now, with focus back on its selector.
-		expect(within(cardOf('New step')).getByTestId('kind-trigger').textContent?.trim()).toBe('Approval');
-		expect(document.activeElement).toBe(within(cardOf('New step')).getByTestId('kind-trigger'));
+		// The card is a gate now, with focus back on its selector (IMM-3587: in its panel, still open).
+		expect((await findCard('New step')).getAttribute('aria-label')).toBe('New step, Approval');
+		const panel = within(screen.getByRole('dialog', { name: 'New step' }));
+		expect(panel.getByTestId('kind-trigger').textContent?.trim()).toBe('Approval');
+		await waitFor(() => expect(document.activeElement).toBe(panel.getByTestId('kind-trigger')));
 
 		await fireEvent.click(button('Undo'));
 		await waitFor(() => expect(kinds(server)).toEqual([['Plan', 'prompt'], ['New step', 'prompt']]));
@@ -3858,9 +3865,10 @@ describe('workflow editor page: approval steps (IMM-3230)', () => {
 		expect(linkNames(server)).toEqual(links);
 		expect(server.state().steps[1]).toMatchObject({ prompt: '', output_fields: [], call_workflow_id: null });
 		expect(server.state().steps[1].answers!.map((a) => a.label)).toEqual(['Approve', 'Request changes']);
-		// A Workflow step is another card: focus is on its selector.
-		const wfCard = screen.getByTestId('workflow-step-card');
-		expect(document.activeElement).toBe(within(wfCard).getByTestId('kind-trigger'));
+		// A Workflow step is another card: focus is on its selector (IMM-3587: in its panel, still open).
+		expect((await findCard('Sign off')).getAttribute('aria-label')).toBe('Sign off, Workflow step');
+		const wfCard = screen.getByRole('dialog', { name: 'Sign off' });
+		await waitFor(() => expect(document.activeElement).toBe(within(wfCard).getByTestId('kind-trigger')));
 
 		await fireEvent.click(button('Undo'));
 		await waitFor(() => expect(kinds(server)).toEqual([['Plan', 'prompt'], ['Sign off', 'approval'], ['Review', 'prompt']]));
@@ -3897,12 +3905,14 @@ describe('workflow editor page: approval steps (IMM-3230)', () => {
 		setup();
 		render(Page);
 		await findCard('Sign off');
-		expect(screen.getAllByTestId('kind-trigger')).toHaveLength(3);
+		// IMM-3587: each step's selector is in its panel.
+		for (const title of ['Plan', 'Sign off', 'Review']) expect((await openStep(title)).getAllByTestId('kind-trigger')).toHaveLength(1);
 		await fireEvent.click(await screen.findByRole('button', { name: 'Run workflow' }));
 		await fireEvent.input(await within(await screen.findByRole('alertdialog')).findByLabelText(/Issue/), { target: { value: 'IMM-1' } });
 		await fireEvent.click(screen.getByRole('button', { name: 'Start run' }));
 		await waitFor(() => expect(tools().getByRole('button', { name: 'Stop run' })).toBeTruthy());
-		await waitFor(() => expect(screen.queryByRole('button', { name: 'Edit title: Sign off' })).toBeNull());
+		await waitFor(() => expect(queryCard('Sign off')).toBeNull());
+		expect(screen.queryByTestId('editor-step-panel')).toBeNull();
 		expect(screen.queryByTestId('kind-trigger')).toBeNull();
 		expect(within(cardOf('Sign off')).getByTestId('step-kind').textContent?.trim()).toBe('Approval');
 	});
@@ -3911,7 +3921,7 @@ describe('workflow editor page: approval steps (IMM-3230)', () => {
 		const { server } = setup();
 		render(Page);
 		await findCard('Sign off');
-		const answers = within(cardOf('Sign off').parentElement!).getByTestId('gate-answers');
+		const answers = (await openStep('Sign off')).getByTestId('gate-answers');
 		await fireEvent.click(within(answers).getByRole('button', { name: 'Edit answer: Request changes' }));
 		const name = screen.getByRole('textbox', { name: 'Answer name' });
 		await fireEvent.input(name, { target: { value: 'Rework' } });
@@ -3991,8 +4001,9 @@ describe('workflow editor page: route by answer (IMM-3237)', () => {
 		return server;
 	}
 
-	/** IMM-3250: an output's node, by its accessible name ("Output Approve, goes to Ship"). */
+	/** IMM-3250: an output's node, by its accessible name ("Output Approve, goes to Ship"). IMM-3587: in the gate's panel. */
 	const node = (name: string) => screen.findByRole('button', { name });
+	const gatePanel = () => openStep('Sign off');
 	/** IMM-3250: picks a target from an output node's menu. */
 	async function pick(name: string, item: string) {
 		await fireEvent.click(await node(name));
@@ -4002,6 +4013,7 @@ describe('workflow editor page: route by answer (IMM-3237)', () => {
 	it('loads a classic gate editable, saves a changed target as one link, and a reload then a save with no edit writes nothing', async () => {
 		const server = setup();
 		const { unmount } = render(Page);
+		await gatePanel();
 		// IMM-3250: each answer's node says where it goes.
 		await node('Output Approve, goes to the next step');
 		expect(screen.queryByRole('note')).toBeNull();
@@ -4016,6 +4028,7 @@ describe('workflow editor page: route by answer (IMM-3237)', () => {
 
 		const writes = server.calls.length;
 		render(Page);
+		await gatePanel();
 		await node('Output Approve, ends the run');
 		await node('Output Request changes, goes back to Plan');
 		await fireEvent.blur(window);
@@ -4025,11 +4038,23 @@ describe('workflow editor page: route by answer (IMM-3237)', () => {
 
 	it('IMM-3238: sets targets with the node menu, saves, and draws their connectors again after a reload', async () => {
 		const server = setup();
-		const drawn = () => [...document.querySelectorAll<SVGGElement>('[data-testid="branches"] [data-branch]')].map((g) => [g.querySelector('text')?.textContent, g.dataset.kind]);
+		// IMM-3587: the minimal graph's lines out of the answers that do not go on to the next step: each answer's name
+		// (above its port) and whether its line goes back up the graph or ends at End.
+		const drawn = () =>
+			screen
+				.getAllByTestId('line')
+				.flatMap((g) => {
+					const label = document.querySelector(`[data-testid="minimal-card"] [data-route="${CSS.escape(g.dataset.line!)}"] [data-testid="port-label"]`)?.textContent;
+					const term = document.querySelector(`[data-term="${CSS.escape(g.dataset.to!)}"] [data-kind]`)?.getAttribute('data-kind');
+					const kind = g.classList.contains('loop') ? 'back' : term === 'end' ? 'end' : null;
+					return label && kind ? [[label, kind]] : [];
+				})
+				.sort((a, b) => a[0].localeCompare(b[0]));
 		const { unmount } = render(Page);
 		// Loaded: Request changes loops back to Plan.
 		await waitFor(() => expect(drawn()).toEqual([['Request changes', 'back']]));
 
+		await gatePanel();
 		await pick('Output Approve, goes to the next step', 'End');
 		await waitFor(() => expect(server.calls).toEqual([['link', 'g', APPROVE, null]]));
 		await waitFor(() => expect(screen.getByTestId('save-status').textContent).toContain('Saved'));
@@ -4038,12 +4063,14 @@ describe('workflow editor page: route by answer (IMM-3237)', () => {
 
 		render(Page);
 		await waitFor(() => expect(drawn()).toEqual([['Approve', 'end'], ['Request changes', 'back']]));
+		await gatePanel();
 		expect((await node('Output Approve, ends the run')).dataset.thenKind).toBe('end');
 	});
 
 	it('undoes and redoes a target change, saving each', async () => {
 		const server = setup();
 		render(Page);
+		await gatePanel();
 		await pick('Output Request changes, goes back to Plan', 'Next');
 		await waitFor(() => expect(server.state().links.some((l) => l.answer_id === CHANGES)).toBe(false));
 		const tools = within(screen.getByRole('group', { name: 'Editor' }));
@@ -4055,19 +4082,14 @@ describe('workflow editor page: route by answer (IMM-3237)', () => {
 	});
 
 	it('IMM-3251: drags an output onto End, then back onto the next step, each one undo entry, saving each', async () => {
+		// IMM-3587: connecting by dragging from a port is IMM-3588; until then the route is set from the node's menu in the
+		// step's panel, each change one undo entry, saved, as the drag's was.
 		const server = setup();
 		render(Page);
-		const drag = async (from: HTMLElement, to: Element) => {
-			await fireEvent.pointerDown(from, { clientX: 10, clientY: 10, button: 0, pointerType: 'mouse' });
-			await fireEvent.pointerMove(to, { clientX: 10, clientY: 200, buttons: 1, pointerType: 'mouse' });
-			await fireEvent.pointerUp(to, { clientX: 10, clientY: 200, buttons: 1, pointerType: 'mouse' });
-			// The click that ends a drag is swallowed until the next task; a person's next click comes later than that.
-			await new Promise((r) => setTimeout(r, 0));
-		};
-		await drag(await node('Output Approve, goes to the next step'), document.querySelector('[data-end=""]')!);
+		await gatePanel();
+		await pick('Output Approve, goes to the next step', 'End');
 		await waitFor(() => expect(server.calls).toEqual([['link', 'g', APPROVE, null]]));
 		await node('Output Approve, ends the run');
-		expect(screen.getByTestId('connect-announce').textContent).toBe('Output Approve now ends the run');
 		await waitFor(() => expect(screen.getByTestId('save-status').textContent).toContain('Saved'));
 
 		const tools = within(screen.getByRole('group', { name: 'Editor' }));
@@ -4078,7 +4100,7 @@ describe('workflow editor page: route by answer (IMM-3237)', () => {
 		await waitFor(() => expect(screen.getByTestId('save-status').textContent).toContain('Saved'));
 
 		// Back onto Ship, where it would go anyway: Next again.
-		await drag(await node('Output Approve, ends the run'), document.querySelector('[data-step-id="ship"]')!);
+		await pick('Output Approve, ends the run', 'Next');
 		await node('Output Approve, goes to the next step');
 		await fireEvent.click(tools.getByRole('button', { name: 'Undo' }));
 		await node('Output Approve, ends the run');
@@ -4127,6 +4149,7 @@ describe('workflow editor page: a step’s own route, its Any (IMM-3237 review)'
 			[link('l1', 'plan', 'review'), link('l2', 'review', 'plan'), { ...link('l3', 'review', 'ship'), answer_id: DONE }, { ...link('l4', 'review', null), answer_id: AGAIN }, link('l5', 'ship', null)]
 		);
 		render(Page);
+		await openStep('Review');
 		// IMM-3250: each answer's node, and Any's as a subtle "other" node, since it has a target of its own.
 		await node('Output Done, goes to the next step');
 		await node('Output Again, ends the run');
@@ -4137,10 +4160,10 @@ describe('workflow editor page: a step’s own route, its Any (IMM-3237 review)'
 	it('keeps a step’s own loop back shown and saved when it is given an outcome', async () => {
 		const server = serve([step('plan', 'Plan', 0, { prompt: 'Plan it' }), step('review', 'Review', 1, { prompt: 'Review it', output_fields: [{ name: 'summary', label: 'Summary', type: 'text', description: '' }] }), step('ship', 'Ship', 2, { prompt: 'Ship it' })], [link('l1', 'plan', 'review'), link('l2', 'review', 'plan')]);
 		render(Page);
+		await openStep('Review');
 		// IMM-3250: its only output is implicit, unlabelled, and its node is the step's own route.
 		await node('Output of Review, goes back to Plan');
 
-		await openStep('Review');
 		await fireEvent.click(await screen.findByRole('button', { name: 'Add an answer to Review' }));
 		const name = await screen.findByRole('textbox', { name: 'Output name' });
 		await fireEvent.input(name, { target: { value: 'Approved' } });
@@ -4159,6 +4182,7 @@ describe('workflow editor page: a step’s own route, its Any (IMM-3237 review)'
 	it('gives a plain step one implicit node going to Next, whose menu picks End, then Next, then End again', async () => {
 		const server = serve([step('plan', 'Plan', 0, { prompt: 'Plan it' }), step('ship', 'Ship', 1, { prompt: 'Ship it' })], [link('l1', 'plan', 'ship')]);
 		render(Page);
+		await openStep('Plan');
 		const plan = await node('Output of Plan, goes to the next step');
 		expect(plan.getAttribute('aria-haspopup')).toBe('menu');
 

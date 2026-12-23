@@ -491,7 +491,7 @@
 		{/each}
 		<svg class="lines" width={layout.width} height={layout.height} aria-hidden="true">
 			{#each layout.lines as ln (ln.key + '>' + ln.to)}
-				<g class="line {lineClass?.(ln.key) ?? ''}" class:loop={ln.loop} class:fail={ln.fail} data-testid="line" data-line={ln.key}>
+				<g class="line {lineClass?.(ln.key) ?? ''}" class:loop={ln.loop} class:fail={ln.fail} data-testid="line" data-line={ln.key} data-to={ln.to}>
 					<path d={ln.d} fill="none" />
 					<path class="head" d={ln.head} />
 				</g>
