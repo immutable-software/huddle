@@ -4,7 +4,7 @@
 	import MinimalStepCard from './MinimalStepCard.svelte';
 	import SectionLabel from './SectionLabel.svelte';
 	import StepKindIcon from './StepKindIcon.svelte';
-	import { bodyOf, moveProblem, UNTITLED, type DropTarget, type Flow, type OutputFieldDraft, type Row, type StepNode } from './flow';
+	import { bodyOf, canAddForEach, moveProblem, UNTITLED, type DropTarget, type Flow, type OutputFieldDraft, type Row, type StepNode } from './flow';
 	import { graphModel } from './graphModel';
 	import { fitLayout, type LayoutBox } from './graphLayout';
 	import { bandBoxes, dropMark, dropSnapshot, LABEL_H, nudgeTarget, rowSpans, type DropMark } from './graphDrop';
@@ -31,6 +31,7 @@
 		readonly = false,
 		onportdown,
 		onfields,
+		onforeach,
 		onmove,
 		onmoverow,
 		sectionOps,
@@ -57,6 +58,8 @@
 		/** A press on an answer port (connecting, IMM-3588). */
 		onportdown?: (stepId: string, portKey: string, e: PointerEvent) => void;
 		onfields?: (stepId: string, fields: OutputFieldDraft[]) => void;
+		/** IMM-3601: a for-each over a step's list value, from the card's values list; only where one may be made (canAddForEach). */
+		onforeach?: (stepId: string, fieldId: string) => void;
 		/** A step dropped on a target: the page's move (one undo entry), as the row list's. */
 		onmove?: (stepId: string, target: DropTarget) => void;
 		/** A whole row (a group, a Repeat, a for-each) dropped on a row target. */
@@ -417,6 +420,7 @@
 						onportdown={onportdown ? (key, e) => onportdown(b.id, key, e) : undefined}
 						onresize={(h) => resized(b, h)}
 						onfields={(f) => onfields?.(b.id, f)}
+						onforeach={onforeach && !readonly && canAddForEach(flow, b.id) ? (fieldId) => onforeach(b.id, fieldId) : undefined}
 						trail={cardTrail ? trail : undefined}
 					/>
 				</div>

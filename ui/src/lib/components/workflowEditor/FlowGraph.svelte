@@ -88,6 +88,7 @@
 		untilChoices,
 		untilOf,
 		WAIT_FOR,
+		WAIT_FOR_HINT,
 		waitForOf,
 		yieldNames,
 		type DropTarget,
@@ -713,13 +714,6 @@
 	}
 
 	const DRAG_AFTER = 4;
-
-	/** What each fan-in rule does (IMM-3193), shown as its tooltip. */
-	const WAIT_FOR_HINT: Record<WaitFor, string> = {
-		all_succeed: 'Wait for every step; fail if any step failed',
-		all_finish: 'Wait for every step; carry on even if some failed (fails only if every step failed)',
-		first: 'Carry on with the first step to succeed; cancel the rest'
-	};
 
 	/**
 	 * Where everything is now, relative to the graph, for the drag about to start. IMM-3224: rows carry their scope and

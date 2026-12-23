@@ -10,11 +10,12 @@
 	import StepKindMenu from './StepKindMenu.svelte';
 	import YieldToggle from './YieldToggle.svelte';
 	import KindLabel from './KindLabel.svelte';
+	import PanelRowSettings from './PanelRowSettings.svelte';
 	import type { ForEachCalls } from './calls';
 	import type { Unnamed } from './history';
 	import { PROMPT_HELP, type PromptHelp } from './prompts';
 	import { fieldNames, PROMOTE_YIELD_HINT, renamedName, YIELD_PROMOTE_HINT } from './variables';
-	import { addField, addOutcome, canRouteAny, fieldsOf, GATE_COMMENT, isGate, isWorkflowStep, maxRunsOf, MAX_SHOW_OUTPUTS, promotes, showOutputProblem, thenChoices, UNTITLED, type CardKind, type Flow, type Outcome, type RepeatRoute, type StepChange, type StepNode, type Then } from './flow';
+	import { addField, addOutcome, canRepeat, canRouteAny, fieldsOf, GATE_COMMENT, isGate, isWorkflowStep, maxRunsOf, MAX_SHOW_OUTPUTS, promotes, showOutputProblem, thenChoices, UNTITLED, type CardKind, type Flow, type Outcome, type RepeatRoute, type RowChange, type StepChange, type StepNode, type Then } from './flow';
 
 	/**
 	 * IMM-3586: a step's prompt, answers and routing, gate fields and settings, edited in a panel that opens when the step is
@@ -22,6 +23,9 @@
 	 * panel at the right, a bottom sheet on a phone (modal there); Escape or Close closes it and focus goes back to the card
 	 * (the element marked `data-step`). The title is edited at the top and announced as the panel's name. The step's values
 	 * list stays on the card. Changes are the same `StepChange`s StepCard makes, so the page's handlers take them unchanged.
+	 *
+	 * IMM-3601: what the old card's menu and row labels offered: Repeat and Remove all outputs, and the settings of the
+	 * step's row (a group's or a Repeat's, PanelRowSettings), with the page's row handlers.
 	 */
 	let {
 		step,
@@ -38,6 +42,12 @@
 		onthen,
 		onkind,
 		onyield,
+		onrepeat,
+		onrowchange,
+		ongiveoutcomes,
+		onrepeatrounds,
+		onrowyield,
+		onrowthen,
 		onclose
 	}: {
 		step: StepNode;
@@ -59,6 +69,14 @@
 		onkind?: (kind: CardKind) => void;
 		/** In a for-each body: mark the step yield or not. */
 		onyield?: (on: boolean) => void;
+		/** IMM-3601: wrap the step in a new Repeat; unset (or the step may not repeat, canRepeat) hides it. */
+		onrepeat?: () => void;
+		/** IMM-3601: the step's row's settings (PanelRowSettings); unset shows them read-only. */
+		onrowchange?: (rowId: string, change: RowChange) => void;
+		ongiveoutcomes?: (rowId: string) => void;
+		onrepeatrounds?: (rowId: string, rounds: number) => void;
+		onrowyield?: (rowId: string, on: boolean) => void;
+		onrowthen?: (rowId: string, then: Then) => void;
 		onclose: () => void;
 	} = $props();
 
@@ -231,6 +249,17 @@
 				<Outcomes {readonly} mode="answers" keepOne={gate} stepTitle={step.title} outcomes={step.outcomes} onchange={(outcomes, unnamed) => onchange({ outcomes }, unnamed)} {thens} stepId={step.id} {onthen} own={!gate} ownThen={step.then} {ownThens} {repeatRoute} />
 			{/if}
 		</section>
+		<PanelRowSettings {flow} {step} {readonly} {inBody} {onrowchange} {ongiveoutcomes} {onrepeatrounds} {onrowyield} {onrowthen} />
+		{#if !readonly && ((onrepeat && canRepeat(flow, step.id)) || (!gate && step.outcomes.length > 0))}
+			<section class="row" aria-label="Step actions">
+				{#if onrepeat && canRepeat(flow, step.id)}
+					<button type="button" class="btn" aria-label="Repeat {name}" title="Run this step again until one of its answers is picked" onclick={onrepeat}><span aria-hidden="true">↻</span> Repeat</button>
+				{/if}
+				{#if !gate && step.outcomes.length > 0}
+					<button type="button" class="btn" aria-label="Remove all outputs of {name}" onclick={() => onchange({ outcomes: [] })}><span aria-hidden="true">−</span> Remove all outputs</button>
+				{/if}
+			</section>
+		{/if}
 		{#if summaryOn}
 			<StepSettingsPanel id={step.id} settings={step.settings} stepTitle={name} maxRuns={runsSetting ? maxRunsOf(step) : undefined} onmaxruns={(maxRuns) => onchange({ maxRuns })} timeLimit={step.timeLimit} ontimelimit={(timeLimit) => onchange({ timeLimit })} onchange={(settings) => onchange({ settings })} onclose={() => {}} />
 		{/if}

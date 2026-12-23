@@ -40,6 +40,7 @@
 		reserved,
 		variables,
 		onforeach,
+		foreachable,
 		autoname = false,
 		addable = true,
 		sending,
@@ -64,6 +65,8 @@
 		variables?: { name: (fieldId: string) => string; problem: (fieldId: string) => string; blocked: string; saved?: (fieldId: string) => boolean };
 		/** Fan out over a list value: a for-each after the step (IMM-3184). */
 		onforeach?: (fieldId: string) => void;
+		/** IMM-3601: which list values a for-each may run over (a mixed list, as the minimal card's); unset is every one. */
+		foreachable?: (fieldId: string) => boolean;
 		/** Start naming a lone unnamed value when shown (a step that just got its first one). */
 		autoname?: boolean;
 		/** Whether values may be added here. */
@@ -704,7 +707,8 @@
 				{:else}
 					{#each fields as f (f.id)}
 						{@const editingThis = isEditing('field', f.id)}
-						{@const tooled = (isListField(f) && onforeach !== undefined) || variables !== undefined}
+						{@const fan = isListField(f) && onforeach !== undefined && (foreachable?.(f.id) ?? true)}
+						{@const tooled = fan || variables !== undefined}
 						<li class="row field" class:selected={selected === f.id} class:editing={editingThis} class:menu-open={menuFor === f.id} data-testid="output-field" data-type={f.type} data-list={f.list === true} onpointerenter={placeTools} onfocusin={placeTools} onpointerdown={(e) => { selected = f.id; placeTools(e); }}>
 							<span class="line">
 								{@render typeCell('field', f)}
@@ -734,7 +738,7 @@
 							{#if !readonly && tooled && !editingThis}
 								<div class="tools" role="toolbar" aria-label="Field {nameOf(f)}">
 									<!-- IMM-3191: a named output's list is missing when another output is chosen, so no for-each over it (the owner passes none). -->
-									{#if isListField(f) && onforeach}
+									{#if fan && onforeach}
 										<button type="button" class="tool foreach" onpointerdown={keepFocus} aria-label="For each item of {nameOf(f)}" title="Run a workflow once for each item of this list" onclick={() => onforeach(f.id)}>⟳ For each</button>
 									{/if}
 									{#if variables}
