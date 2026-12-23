@@ -89,7 +89,7 @@ describe('fields of the implicit outcome (IMM-3184, IMM-3196)', () => {
 
 	it('keeps focus on a press of a toolbar button or a ghost, so a blur does not shift the layout under it', async () => {
 		render(Outcomes, { stepTitle: 'Find', outcomes: implicit(field('a', 'Issues', 'list')), onchange: vi.fn(), onforeach: vi.fn() });
-		for (const name of ['Type of Issues: List of Text', 'For each item of Issues', 'Remove field Issues', 'Add a field to Find', 'Add an output to Find']) {
+		for (const name of ['Type of Issues: List of Text', 'For each item of Issues', 'Remove field Issues', 'Add a field to Find', 'Add an answer to Find']) {
 			const press = new PointerEvent('pointerdown', { bubbles: true, cancelable: true });
 			screen.getByRole('button', { name }).dispatchEvent(press);
 			expect(press.defaultPrevented, name).toBe(true);
@@ -149,7 +149,7 @@ describe('outcomes (IMM-3196)', () => {
 
 	it('adding a second outcome names the implicit one Done, keeping its id and fields, and starts naming the new one', async () => {
 		const onchange = live(implicit(field('a', 'Summary')));
-		await fireEvent.click(screen.getByRole('button', { name: 'Add an output to Review' }));
+		await fireEvent.click(screen.getByRole('button', { name: 'Add an answer to Review' }));
 		const [done, added] = onchange.mock.lastCall![0] as Outcome[];
 		expect(done).toEqual({ id: 'o0', label: 'Done', fields: [field('a', 'Summary')] });
 		expect(added).toEqual(expect.objectContaining({ label: '', fields: [] }));
@@ -163,7 +163,7 @@ describe('outcomes (IMM-3196)', () => {
 
 	it('drops a new outcome left unnamed, and a lone Done is implicit again', async () => {
 		const onchange = live(implicit(field('a', 'Summary')));
-		await fireEvent.click(screen.getByRole('button', { name: 'Add an output to Review' }));
+		await fireEvent.click(screen.getByRole('button', { name: 'Add an answer to Review' }));
 		await fireEvent.keyDown(await screen.findByRole('textbox', { name: 'Output name' }), { key: 'Escape' });
 		expect(onchange).toHaveBeenLastCalledWith(implicit(field('a', 'Summary')), 'drop');
 		expect(screen.queryByRole('button', { name: /^Edit output/ })).toBeNull();
@@ -271,7 +271,7 @@ describe('a step gets outputs (IMM-3184, IMM-3196)', () => {
 		await fireEvent.click(screen.getByRole('menuitem', { name: 'Add a field' }));
 		expect((onchange.mock.lastCall![0].outcomes as Outcome[])[0].fields.length).toBe(2);
 		await more();
-		await fireEvent.click(screen.getByRole('menuitem', { name: 'Add an output' }));
+		await fireEvent.click(screen.getByRole('menuitem', { name: 'Add an answer' }));
 		const two = onchange.mock.lastCall![0].outcomes as Outcome[];
 		expect(two.map((o) => o.label)).toEqual(['Done', '']);
 		await rerender({ step: { ...step, outcomes: two }, onchange, ondelete: vi.fn() });
@@ -285,7 +285,7 @@ describe('a step gets outputs (IMM-3184, IMM-3196)', () => {
 		const { rerender } = render(StepCard, { step, onchange, ondelete: vi.fn() });
 		await fireEvent.click(screen.getByRole('button', { name: 'More actions for Triage' }));
 		expect(screen.queryByRole('menuitem', { name: 'Remove all outputs' })).toBeNull();
-		await fireEvent.click(screen.getByRole('menuitem', { name: 'Add an output' }));
+		await fireEvent.click(screen.getByRole('menuitem', { name: 'Add an answer' }));
 		const outcomes = onchange.mock.lastCall![0].outcomes as Outcome[];
 		expect(outcomes.map((o) => o.label)).toEqual(['']);
 		await rerender({ step: { ...step, outcomes }, onchange, ondelete: vi.fn() });
@@ -433,8 +433,8 @@ describe('outputs as nodes (IMM-3250)', () => {
 		expect(screen.getByRole('button', { name: 'Edit output: Approved' })).toBeTruthy();
 		expect(screen.getByRole('button', { name: 'Remove output Approved' })).toBeTruthy();
 		expect(screen.getByRole('button', { name: 'Add a field to output Approved' })).toBeTruthy();
-		const add = screen.getByRole('button', { name: 'Add an output to Review' });
-		expect(add.textContent).toBe('+ Output');
+		const add = screen.getByRole('button', { name: 'Add an answer to Review' });
+		expect(add.textContent).toBe('+ Answer');
 		await fireEvent.click(add);
 		const input = screen.getByRole('textbox', { name: 'Output name' });
 		expect(input.getAttribute('placeholder')).toBe('Output');

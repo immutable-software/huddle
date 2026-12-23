@@ -18,7 +18,7 @@
 	 * field saves, Escape cancels, and a new one left unnamed is dropped. IMM-3558: an output's fields are a ValueList,
 	 * rows of type then name flowing into columns, under a caption (OUTPUTS) that opens and closes them, closed on
 	 * every load (see there for the add row, the type menu, descriptions and drilling into an object). + Add Output (or + Add field) sits in the list's
-	 * next free slot, and a ghost shown with the step's other hover controls adds an outcome at the bottom (+ Output, IMM-3250). Adding a
+	 * next free slot, and a ghost shown with the step's other hover controls adds an outcome at the bottom (+ Answer, IMM-3250). Adding a
 	 * second outcome names the implicit one Done; removing back to a lone Done makes it implicit again.
 	 *
 	 * IMM-3230: an approval gate uses it twice. `mode` answers draws its answers: named outcomes with no fields (a gate's
@@ -497,7 +497,7 @@
 	{/if}
 	{#if !readonly && mode !== 'fields'}
 		<div class="ghost-outcome-wrap">
-			<button type="button" class="ghost ghost-outcome" onpointerdown={keepFocus} aria-label="Add an {noun} to {stepTitle}" onclick={addOutcome}>+ {Noun}</button>
+			<button type="button" class="ghost ghost-outcome" onpointerdown={keepFocus} aria-label="Add an answer to {stepTitle}" onclick={addOutcome}>+ Answer</button>
 		</div>
 	{/if}
 </section>
@@ -742,7 +742,7 @@
 		color: var(--red);
 	}
 
-	/* The ghost shows with the step's other hover controls (or once it is tapped): + Output hangs from the section's
+	/* The ghost shows with the step's other hover controls (or once it is tapped): + Answer hangs from the section's
 	   bottom edge. IMM-3558: + field is ValueList's. */
 	.ghost {
 		color: var(--wf-output, var(--tone-amber));
@@ -756,7 +756,7 @@
 		transition: opacity 120ms ease;
 	}
 
-	/* IMM-3250: + Output hangs from the section's bottom edge on the right, clear of the centred node. */
+	/* IMM-3250: + Answer hangs from the section's bottom edge on the right, clear of the centred node. */
 	.ghost-outcome-wrap {
 		position: absolute;
 		top: 100%;

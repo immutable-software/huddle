@@ -36,7 +36,7 @@
 	 * By default a step just does its task and succeeds or fails. A ghost + Field
 	 * under it (on hover or tap, or Add a field in its menu) adds a field; its
 	 * outputs then sit in a section joined to the card's bottom edge: its
-	 * fields, or its outcomes (Add an output), each with fields of its own
+	 * fields, or its outcomes (Add an answer), each with fields of its own
 	 * (IMM-3196). IMM-3250: each output ends in a circular node where its
 	 * connector starts; a step with no outputs has one, unlabelled, on its
 	 * bottom edge: its own (Any) route, to the next step by default.
@@ -624,7 +624,7 @@
 						{/if}
 					{:else}
 						<button type="button" class="menu-item" role="menuitem" onpointerdown={keepFocus} onclick={addField}>Add a field</button>
-						<button type="button" class="menu-item" role="menuitem" onpointerdown={keepFocus} onclick={addOutcome}>Add an output</button>
+						<button type="button" class="menu-item" role="menuitem" onpointerdown={keepFocus} onclick={addOutcome}>Add an answer</button>
 						<button type="button" class="menu-item" role="menuitem" onpointerdown={keepFocus} onclick={openSettings}>Settings</button>
 					{/if}
 					{#if onyield}

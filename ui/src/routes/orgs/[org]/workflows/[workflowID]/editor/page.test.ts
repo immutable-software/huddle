@@ -340,7 +340,7 @@ describe('workflow editor page: load and save (IMM-3189)', () => {
 		linksMock.mockReturnValue(server.links);
 		const { unmount } = render(Page);
 		await (await inValues('button', { name: 'Edit field: Summary, Text' }));
-		await fireEvent.click(screen.getByRole('button', { name: 'Add an output to Plan' }));
+		await fireEvent.click(screen.getByRole('button', { name: 'Add an answer to Plan' }));
 		const name = await screen.findByRole('textbox', { name: 'Output name' });
 		await fireEvent.input(name, { target: { value: 'Rejected' } });
 		await fireEvent.keyDown(name, { key: 'Enter' });
@@ -452,7 +452,7 @@ describe('workflow editor page: load and save (IMM-3189)', () => {
 		linksMock.mockReturnValue(server.links);
 		render(Page);
 		await (await inValues('button', { name: 'Edit field: Summary, Text' }));
-		await fireEvent.click(screen.getByRole('button', { name: 'Add an output to Plan' }));
+		await fireEvent.click(screen.getByRole('button', { name: 'Add an answer to Plan' }));
 		const name = await screen.findByRole('textbox', { name: 'Output name' });
 		await fireEvent.blur(window);
 		await waitFor(() => expect(screen.getByTestId('save-status').textContent).toContain('Name every output to save.'));
@@ -2198,13 +2198,13 @@ describe('workflow editor page: undo, redo and the toolbar (IMM-3201)', () => {
 			const server = withOutputs();
 			render(Page);
 			await toolbar();
-			await fireEvent.click(await screen.findByRole('button', { name: 'Add an output to Plan' }));
+			await fireEvent.click(await screen.findByRole('button', { name: 'Add an answer to Plan' }));
 			await fireEvent.keyDown(await screen.findByRole('textbox', { name: 'Output name' }), { key: 'Escape' });
 			await saved();
 			expect(button('Undo').disabled).toBe(true);
 			expect(screen.queryByRole('button', { name: /^Edit outcome/ })).toBeNull();
 
-			await fireEvent.click(screen.getByRole('button', { name: 'Add an output to Plan' }));
+			await fireEvent.click(screen.getByRole('button', { name: 'Add an answer to Plan' }));
 			const name = await screen.findByRole('textbox', { name: 'Output name' });
 			await fireEvent.input(name, { target: { value: 'Approved' } });
 			await fireEvent.keyDown(name, { key: 'Enter' });
@@ -2275,7 +2275,7 @@ describe('workflow editor page: undo, redo and the toolbar (IMM-3201)', () => {
 			await waitFor(() => expect(server.state().steps[0].name).toBe('Plan it'));
 			await saved();
 
-			await fireEvent.click(screen.getByRole('button', { name: 'Add an output to Plan it' }));
+			await fireEvent.click(screen.getByRole('button', { name: 'Add an answer to Plan it' }));
 			const name = await screen.findByRole('textbox', { name: 'Output name' });
 			await fireEvent.input(name, { target: { value: 'Appr' } });
 			expect(button('Redo').disabled).toBe(true);
@@ -2342,7 +2342,7 @@ describe('workflow editor page: undo, redo and the toolbar (IMM-3201)', () => {
 			try {
 				render(Page);
 				await toolbar();
-				await fireEvent.click(await screen.findByRole('button', { name: 'Add an output to Plan' }));
+				await fireEvent.click(await screen.findByRole('button', { name: 'Add an answer to Plan' }));
 				const name = await screen.findByRole('textbox', { name: 'Output name' });
 				await fireEvent.input(name, { target: { value: 'Approved' } });
 				await dragBuildBesidePlan();
@@ -2384,7 +2384,7 @@ describe('workflow editor page: undo, redo and the toolbar (IMM-3201)', () => {
 			try {
 				render(Page);
 				await toolbar();
-				await fireEvent.click(await screen.findByRole('button', { name: 'Add an output to Plan' }));
+				await fireEvent.click(await screen.findByRole('button', { name: 'Add an answer to Plan' }));
 				await screen.findByRole('textbox', { name: 'Output name' });
 				await dragBuildBesidePlan();
 				expect(await screen.findByRole('listitem', { name: 'Parallel group of 2 steps' })).toBeTruthy();
@@ -2491,7 +2491,7 @@ describe('workflow editor page: undo, redo and the toolbar (IMM-3201)', () => {
 			const server = withOutputs();
 			render(Page);
 			await toolbar();
-			await fireEvent.click(await screen.findByRole('button', { name: 'Add an output to Plan' }));
+			await fireEvent.click(await screen.findByRole('button', { name: 'Add an answer to Plan' }));
 			await fireEvent.input(await screen.findByRole('textbox', { name: 'Output name' }), { target: { value: 'Approved' } });
 			const remove = (await inValues('button', { name: 'Remove field Summary' }));
 			expect(await fireEvent.pointerDown(remove)).toBe(false);
@@ -3942,7 +3942,7 @@ describe('workflow editor page: a step’s own route, its Any (IMM-3237 review)'
 		// IMM-3250: its only output is implicit, unlabelled, and its node is the step's own route.
 		await node('Output of Review, goes back to Plan');
 
-		await fireEvent.click(await screen.findByRole('button', { name: 'Add an output to Review' }));
+		await fireEvent.click(await screen.findByRole('button', { name: 'Add an answer to Review' }));
 		const name = await screen.findByRole('textbox', { name: 'Output name' });
 		await fireEvent.input(name, { target: { value: 'Approved' } });
 		await fireEvent.keyDown(name, { key: 'Enter' });
