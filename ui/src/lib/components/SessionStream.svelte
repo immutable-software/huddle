@@ -28,6 +28,7 @@
 	import { groupRuns, keepSegments, runText, type StreamSegment } from '$lib/streamRuns';
 	import { markMentions } from '$lib/mentions';
 	import { typed } from '$lib/typewriter';
+	import { codeCopy } from '$lib/codeCopy';
 	import PermissionPrompt from './PermissionPrompt.svelte';
 	import QuestionCarousel from './QuestionCarousel.svelte';
 	import SubAgentCard from './sessions/SubAgentCard.svelte';
@@ -649,10 +650,10 @@
 				{#if isProse(x) && x.text}
 					<!-- renderMarkdown sanitises: no raw HTML from the model reaches the DOM. -->
 					<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-					<div class="prose detail" onclick={zoomImage} onkeydown={zoomImageKey} use:typed={{ on: typing === x.key, done: () => typingDone?.(x.key) }}>{@html mentionHTML(x)}</div>
+					<div class="prose detail" onclick={zoomImage} onkeydown={zoomImageKey} use:codeCopy use:typed={{ on: typing === x.key, done: () => typingDone?.(x.key) }}>{@html mentionHTML(x)}</div>
 				{:else if x.type === 'thought' && x.text?.trim()}
 					<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-					<div class="prose thought" onclick={zoomImage} onkeydown={zoomImageKey}>{@html renderMarkdown(x.text, { projectID: projectFiles?.projectID })}</div>
+					<div class="prose thought" onclick={zoomImage} onkeydown={zoomImageKey} use:codeCopy>{@html renderMarkdown(x.text, { projectID: projectFiles?.projectID })}</div>
 				{:else if x.type === 'thought' && x.text !== undefined}
 					<p class="prose thought nothought">This model did not share its reasoning.</p>
 				{:else if x.tool && bodies.has(x.key)}
@@ -1217,6 +1218,67 @@
 
 	.prose :global(pre code) {
 		overflow-wrap: normal;
+	}
+
+	/* IMM-3575: the copy button floats at the block's top right; sticky keeps it in view while the block scrolls sideways. */
+	.prose :global(.code-copy) {
+		position: sticky;
+		top: 0;
+		right: 0;
+		float: right;
+		height: 0;
+		z-index: 1;
+		display: flex;
+		flex-direction: row-reverse;
+		align-items: flex-start;
+		gap: 0.25rem;
+		margin: -0.25rem -0.25rem 0 0.25rem;
+		font-size: 0.75rem;
+		opacity: 0;
+		transition: opacity 0.1s;
+	}
+	.prose :global(pre:hover .code-copy),
+	.prose :global(.code-copy:focus-within),
+	.prose :global(.code-copy.done),
+	.prose :global(.code-copy.failed) {
+		opacity: 1;
+	}
+	@media (hover: none) {
+		.prose :global(.code-copy) {
+			opacity: 1;
+		}
+	}
+	.prose :global(.code-copy-btn) {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		width: 1.4rem;
+		height: 1.4rem;
+		padding: 0;
+		border: var(--edge-control) solid var(--border);
+		border-radius: var(--radius-xxs);
+		background: var(--surface);
+		color: var(--tone-blue);
+		cursor: pointer;
+	}
+	.prose :global(.code-copy.done .code-copy-btn) {
+		color: var(--tone-green, var(--tone-blue));
+	}
+	.prose :global(.code-copy-btn:focus-visible) {
+		outline: 2px solid var(--tone-blue);
+		outline-offset: 2px;
+	}
+	.prose :global(.code-copy-msg:not(:empty)) {
+		padding: 0.1rem 0.35rem;
+		border-radius: var(--radius-xxs);
+		background: var(--surface);
+		color: var(--tone-red);
+		white-space: nowrap;
+	}
+	@media (forced-colors: active) {
+		.prose :global(.code-copy-btn) {
+			border: 1px solid;
+		}
 	}
 
 	.prose :global(table) {
