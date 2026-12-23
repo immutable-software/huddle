@@ -15,11 +15,12 @@
 	class="state-btn"
 	data-state={run.state}
 	data-testid="run-badge"
-	aria-label="{title || UNTITLED}: {run.label}{run.rounds > 1 ? `, round ${run.rounds}` : ''}. Show run details"
+	aria-label="{title || UNTITLED}: {run.label}{run.loading ? ', loading' : ''}{run.rounds > 1 ? `, round ${run.rounds}` : ''}. Show run details"
 	aria-expanded={expanded ?? (onopen ? opened : undefined)}
 	onclick={() => onopen?.()}>
 	<StepStateIcon state={run.state} />
-	{#if run.state === 'running'}<span class="more">{elapsed(run.last?.started_at, undefined, now)}</span>{/if}
+	<!-- IMM-3555: a pass whose child run is still being read keeps its card and says so. -->
+	{#if run.loading}<span class="more" data-testid="run-loading">loading</span>{:else if run.state === 'running'}<span class="more">{elapsed(run.last?.started_at, undefined, now)}</span>{/if}
 	{#if run.rounds > 1}<span class="more" data-testid="run-rounds">×{run.rounds}</span>{/if}
 </button>
 
