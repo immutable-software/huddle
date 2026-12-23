@@ -98,6 +98,7 @@ describe('workflow editor page: navigator (IMM-3257)', () => {
 		vi.clearAllMocks();
 		orgsMock.mockResolvedValue([acme]);
 		localStorage.clear();
+		localStorage.setItem('huddle.workflowEditor.panelOpen', '1');
 		// IMM-3260: Overview is the tab shown when none is kept; these read the Outline.
 		localStorage.setItem('huddle.workflowEditor.navTab', 'outline');
 		vi.mocked(getMe).mockResolvedValue(null);

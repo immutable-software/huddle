@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import FlowGraph from './FlowGraph.svelte';
-import { IN_GROUP_HINT, OTHER_SCOPE_HINT } from './connect';
+import { OTHER_SCOPE_HINT } from './connect';
 import type { Flow, Outcome, StepNode, Then } from './flow';
 
 const out = (id: string, label: string | null, then?: Then): Outcome => ({ id, label, fields: [], ...(then ? { then } : {}) });
@@ -129,8 +129,8 @@ describe('dragging an output to connect it (IMM-3251)', () => {
 		expect(['plan', 'review', 'build'].map((id) => cell(id).dataset.connect)).toEqual(['ok', 'ok', 'ok']);
 		expect(document.querySelector<HTMLElement>('[data-row-id="row-4"]')!.dataset.connect).toBe('ok');
 		expect(endOf('').dataset.connect).toBe('ok');
-		// Not a step inside a group, another scope's step or End.
-		expect(cell('test').dataset.connect).toBeUndefined();
+		// IMM-3567: a step inside a group is a target too; not another scope's step or its End.
+		expect(cell('test').dataset.connect).toBe('ok');
 		expect(cell('x').dataset.connect).toBeUndefined();
 		expect(endOf('row-4').dataset.connect).toBeUndefined();
 
@@ -167,11 +167,9 @@ describe('dragging an output to connect it (IMM-3251)', () => {
 	it('refuses a target it may not take, saying why, and sets nothing when dropped there', async () => {
 		const { onthen } = graph();
 		await down(outputNode('review:o-later'));
-		await moveTo(cell('test'));
-		expect(cell('test').dataset.connect).toBe('no');
-		expect(line()!.dataset.state).toBe('no');
-		expect(screen.getByTestId('connect-hint').textContent).toBe(IN_GROUP_HINT);
 		await moveTo(cell('x'));
+		expect(cell('x').dataset.connect).toBe('no');
+		expect(line()!.dataset.state).toBe('no');
 		expect(screen.getByTestId('connect-hint').textContent).toBe(OTHER_SCOPE_HINT);
 		await upOn(cell('x'));
 		expect(onthen).not.toHaveBeenCalled();
@@ -228,8 +226,8 @@ describe('dragging an output to connect it (IMM-3251)', () => {
 		expect(banner.textContent).toContain('Choose where Output Later goes');
 		expect(cell('ship').dataset.connect).toBe('ok');
 		// A tap on a target it may not take says why, and stays; a tap on nothing says what to do.
-		await fireEvent.click(cell('test'));
-		expect(banner.textContent).toContain(IN_GROUP_HINT);
+		await fireEvent.click(cell('x'));
+		expect(banner.textContent).toContain(OTHER_SCOPE_HINT);
 		await fireEvent.click(screen.getAllByTestId('flow-node')[0]);
 		expect(banner.textContent).toContain('Tap a highlighted step or End, or Cancel.');
 		expect(onthen).not.toHaveBeenCalled();
@@ -475,5 +473,68 @@ describe('auto-scroll while dragging a connector (IMM-3272)', () => {
 		const t2 = box.scrollTop;
 		await vi.advanceTimersByTimeAsync(100);
 		expect(box.scrollTop).toBe(t2);
+	});
+});
+
+describe('retargeting, adding and removing targets (IMM-3567)', () => {
+	afterEach(cleanup);
+
+	it('drops on a member of a group, and Shift-drop adds the target to the output’s own', async () => {
+		const { onthen } = graph();
+		await down(outputNode('review:o-later'));
+		await moveTo(cell('test'));
+		await upOn(cell('test'));
+		expect(onthen).toHaveBeenLastCalledWith('review', 'o-later', { step: 'test' });
+
+		// Approve goes to Ship; Shift held, a drop on Test adds it.
+		await down(outputNode('review:o-ok'));
+		await fireEvent.pointerMove(cell('test'), { clientX: 100, clientY: 200, buttons: 1, pointerType: 'mouse', shiftKey: true });
+		expect(cell('test').dataset.connect).toBe('over');
+		expect(endOf('').dataset.connect).toBeUndefined();
+		await fireEvent.pointerUp(cell('test'), { clientX: 100, clientY: 200, pointerType: 'mouse', shiftKey: true });
+		expect(onthen).toHaveBeenLastCalledWith('review', 'o-ok', { steps: ['ship', 'test'] });
+		expect(screen.getByTestId('connect-announce').textContent).toBe('Output Approve now goes to Ship, Test');
+	});
+
+	it('refuses adding End to an output’s targets, with a hint', async () => {
+		const f = flow();
+		f.rows[1].steps[0].outcomes[0].then = { steps: ['plan', 'ship'] };
+		graph({ flow: f });
+		await down(outputNode('review:o-ok'));
+		await fireEvent.pointerMove(endOf(''), { clientX: 100, clientY: 200, buttons: 1, pointerType: 'mouse', shiftKey: true });
+		expect(screen.getByTestId('connect-hint').textContent).toContain('End stands alone');
+		await fireEvent.keyDown(window, { key: 'Escape' });
+	});
+
+	it('lists a fan-out’s targets, each with a control that takes it off', async () => {
+		const f = flow();
+		f.rows[1].steps[0].outcomes[0].then = { steps: ['build', 'ship'] };
+		const { onthen } = graph({ flow: f });
+		const list = screen.getByRole('list', { name: 'Targets of Output Approve' });
+		expect(within(list).getAllByRole('listitem').map((li) => li.textContent?.trim())).toEqual(['Build', 'Ship']);
+		await fireEvent.click(screen.getByRole('button', { name: 'Remove Build from Output Approve' }));
+		expect(onthen).toHaveBeenCalledWith('review', 'o-ok', { step: 'ship' });
+		await fireEvent.click(screen.getByRole('button', { name: 'Remove Ship from Output Approve' }));
+		expect(onthen).toHaveBeenLastCalledWith('review', 'o-ok', { step: 'build' });
+	});
+
+	it('offers touch an Add target item that adds the tapped target', async () => {
+		const { onthen } = graph();
+		const n = outputNode('review:o-ok');
+		await fireEvent.pointerDown(n, { pointerType: 'touch', button: 0 });
+		await fireEvent.click(n);
+		await fireEvent.click(screen.getByRole('menuitem', { name: 'Add target on the graph' }));
+		expect(screen.getByTestId('connect-banner').textContent).toContain('Choose a target to add to Output Approve');
+		await fireEvent.click(cell('test'));
+		expect(onthen).toHaveBeenCalledWith('review', 'o-ok', { steps: ['ship', 'test'] });
+	});
+
+	it('draws a node for a for-each’s own route, and sets it', async () => {
+		const { onthen } = graph();
+		const n = outputNode('row-4:any');
+		expect(n.getAttribute('aria-label')).toContain('Output of Each');
+		await fireEvent.click(n);
+		await fireEvent.click(screen.getByRole('menuitemradio', { name: 'Go to Ship' }));
+		expect(onthen).toHaveBeenCalledWith('row-4', null, { step: 'ship' });
 	});
 });

@@ -1,0 +1,104 @@
+{
+ "links": [],
+ "name": "Epic flow: split",
+ "steps": [
+  {
+   "id": "85ec5db9-9338-4efb-8eb9-a4dfd59030a5",
+   "workflow_id": "1bfbe82d-d08c-4b3c-818c-b894a68afe3c",
+   "kind": "prompt",
+   "name": "Split or refine",
+   "prompt": "This is reconcile pass {{pass}} of at most {{pass_count}} on epic {{epic}} (run tag `{{run_tag}}`). Each pass observes the epic's issue tree, acts once, and ends; the next pass starts from a fresh observation, like a Kubernetes controller.\n\n## Your job: make issue {{issue}} the right size\nIssue: {{issue}} \"{{title}}\". Observe said: {{reason}}\n\nUse the splitting agent (`{{splitter}}`, see Agent specs; `same` means you do it). The brief must include the issue's full description and comments, its parent and the epic's description, the size rubric below, the rules, and exactly what to return.\n\nThe work, done once and idempotently (first read existing children and `epic-flow:` marks so a retry never files duplicates):\n1. If the issue has an open design or product question that the code cannot settle, do not split: set it Blocked with the owner comment the rules describe, and answer **Blocked**.\n2. If it would fit the rubric once refined (it only lacks an estimate, a priority or acceptance criteria): set the estimate (Fibonacci 1, 2, 3, 5, 8) and the priority (the parent's when unsure), add the missing acceptance criteria to the description, comment `epic-flow: refined {{run_tag}}`, and answer **Refined**.\n3. Otherwise split it into 2 to 6 child issues that each fit the rubric for the implementer tier `{{implementer_tier}}` (or are smaller than the parent, if one level is not enough: a later pass splits them again). Each child: team IMM, `parentId` the issue, `projectId` as the rules say, a title, a description with context, what to change and where, acceptance criteria and how to test, an estimate and a priority, state Todo (it is refined). File them in dependency order and add a `blocks` relation from each to any child that needs it. Comment on the issue: `epic-flow: split {{run_tag}}` and the children's identifiers. Leave the parent's state as it is. Answer **Split**.\n4. If the issue is already estimate 1 and still does not fit the tier (the tier is too weak for it), set it Blocked with a comment recommending a stronger implementer, and answer **Blocked**.\n\n## Size rubric (what an implementer can take)\nThe implementer tier is `{{implementer_tier}}`. An issue fits it only when it is refined (has an estimate and a priority), its description says what to change, where, and how to check it (acceptance criteria), it has no open design question, and:\n- **local**: estimate 1; 1 or 2 files, about 40 changed lines; the issue names the exact edit (file, function, expected behaviour); no reading beyond about 5 files.\n- **haiku**: estimate 1; at most 3 files, about 80 changed lines; fully specified; no new route, migration, schema or cross-package design; tests extend existing ones.\n- **sonnet**: estimate 3 or less; one area (one server package, or one UI component tree) plus its tests and docs; about 400 changed lines; at most one of: a migration, a new route, a new UI component.\n- **opus**: estimate 5 or less; may span server and UI with at most one migration; the design choices are already settled in the issue or the epic.\nAlways split: estimate 8, more than one migration, more than about 800 changed lines, or independent deliverables bundled in one issue. An open design question is never split: it goes to the owner (Blocked).\n\n## Agent specs\nThe run's agent choices (normalised by the Prepare step):\n- splitting: `{{splitter}}`\n\nA spec means:\n- `same`: do the work yourself in this session; do not dispatch.\n- `opus`, `sonnet`, `haiku`: call `dispatch_agent` with model `claude-opus-5-5`, `claude-sonnet-5-5` or `claude-haiku-5-5`.\n- `local`: call `dispatch_agent` with provider `{{local_provider}}` and model `qwen38-27b-general`. If that provider is empty or refused, use `haiku` instead and say so in your output.\n- `profile:\u003cname\u003e`: call `dispatch_agent` with that profile (a profile child has no MCP servers, skills or sub-agents of its own).\n- `model:\u003cid\u003e` or `provider:\u003cname\u003e,model:\u003cid\u003e`: call `dispatch_agent` with those values.\n\nWhen you dispatch: pass `background: false` (this step session is single-reply, so the call waits for the result), and give a complete, self-contained brief, because the sub-agent sees none of this. Several blocking dispatches in one message run in parallel. If a dispatch is refused because too many sub-agents run, answer **Deferred**: the next pass retries. Treat a haiku or local agent's report as a draft: check its claims (branch exists, head sha, PR state, Linear changes) yourself before you answer.\n\n## Rules for every step of this workflow\n- Linear is the tracker: GraphQL `https://api.linear.app/graphql`, header `Authorization: $LINEAR_API_KEY` verbatim (no `Bearer`). Team `IMM`. Every issue you file sets `projectId: \"f447ee8c-e4d8-44b0-9109-9b0ecf5fa58b\"`. Large nested queries hit Linear's complexity limit: read the tree level by level with `issues(filter: {parent: {id: {eq: $id}}}, first: 50)`.\n- Linear does not move issues when a PR merges. Set states yourself: In Progress when work on an issue starts, In Review when its PR opens, Done after its PR merges (with a comment naming the PR and the merge commit), Blocked when the owner must decide (with a comment: what is unknown, why it matters, the options with a recommendation, what would unblock it).\n- Progress marks make this flow resumable. Every Linear comment this flow writes starts with a first line `epic-flow: \u003ckind\u003e \u003cdetails\u003e`; every PR comment it writes starts with `\u003c!-- epic-flow:\u003ckind\u003e sha=\u003chead sha\u003e --\u003e`. Read the existing marks before acting and never write the same mark twice.\n- GitHub: repository `immutable-software/huddle`, only as the `huddle-immutablesoftware-dev` App: `GH_TOKEN=$(cd / \u0026\u0026 /opt/huddle-flow/gh-app-token) gh ...` (mint a fresh token per command; never store one).\n- Never deploy to production or trigger a production pipeline; merged means \"on dev\". Never force push. Never print a secret, and never run `env`, `printenv` or `set` without a filter.\n- Write plain English with no em-dashes or en-dashes, in comments, briefs and outputs alike.",
+   "answers": [
+    {
+     "id": "403ab368-f418-4e9d-b5be-8fd47caade90",
+     "label": "Split",
+     "condition": "Children were filed (or already existed from an earlier attempt)."
+    },
+    {
+     "id": "e3fde979-dcce-4ec9-bdce-c86dbcd02bc4",
+     "label": "Refined",
+     "condition": "The issue now has an estimate, a priority and acceptance criteria, and fits."
+    },
+    {
+     "id": "9f8864d0-1a74-4765-a2e2-43b15adaf98a",
+     "label": "Blocked",
+     "condition": "The issue was set Blocked for the owner."
+    },
+    {
+     "id": "7b1692f8-6bb4-46c5-b8e2-d369f37b0a0d",
+     "label": "Deferred",
+     "condition": "A transient problem (a dispatch refused for capacity, a sub-agent that ended without a result, CI still queued). Nothing is lost: the next pass retries."
+    },
+    {
+     "id": "fc4e3e58-8d67-43df-8d0a-538c4792d884",
+     "label": "Failed",
+     "condition": "Only for an error this flow cannot recover from by itself (Linear or GitHub unreachable after one retry, the epic does not exist, a tool missing from this pod). Say exactly what failed in the note. This ends the whole run as failed."
+    }
+   ],
+   "skill": "",
+   "profile": "",
+   "provider": "",
+   "model": "",
+   "memory_limit": "",
+   "memory_request": "",
+   "cpu_limit": "",
+   "call_workflow_id": null,
+   "input_map": {},
+   "list_path": "",
+   "concurrency": 1,
+   "stop_answer": "",
+   "join_rule": "all_succeed",
+   "show_outputs": [],
+   "output_fields": [
+    {
+     "name": "children",
+     "label": "Children",
+     "type": "text",
+     "list": true,
+     "description": "The identifiers of the children filed, in order.",
+     "answer_id": "403ab368-f418-4e9d-b5be-8fd47caade90"
+    },
+    {
+     "name": "refined_note",
+     "label": "Refined note",
+     "type": "text",
+     "description": "What was added: estimate, priority, acceptance criteria.",
+     "answer_id": "e3fde979-dcce-4ec9-bdce-c86dbcd02bc4"
+    },
+    {
+     "name": "blocked_note",
+     "label": "Blocked note",
+     "type": "text",
+     "description": "What the owner must decide.",
+     "answer_id": "9f8864d0-1a74-4765-a2e2-43b15adaf98a"
+    },
+    {
+     "name": "deferred_note",
+     "label": "Deferred note",
+     "type": "text",
+     "description": "What to retry.",
+     "answer_id": "7b1692f8-6bb4-46c5-b8e2-d369f37b0a0d"
+    },
+    {
+     "name": "failed_note",
+     "label": "Failed note",
+     "type": "text",
+     "description": "Exactly what failed.",
+     "answer_id": "fc4e3e58-8d67-43df-8d0a-538c4792d884"
+    }
+   ],
+   "group_id": null,
+   "parent_step_id": null,
+   "time_limit": null,
+   "max_runs": 0,
+   "yield": false,
+   "position": 0,
+   "canvas_x": null,
+   "canvas_y": null,
+   "created_by": "",
+   "updated_by": "",
+   "created_at": "0001-01-01T00:00:00Z",
+   "updated_at": "0001-01-01T00:00:00Z"
+  }
+ ]
+}

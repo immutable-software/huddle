@@ -299,11 +299,12 @@ describe('organization providers page (IMM-2243)', () => {
 	});
 
 	it('cancels from a tap on the scrim', async () => {
-		const { container } = render(Page);
+		render(Page);
 		await screen.findByText('Anthropic');
 		fireEvent.click(screen.getByRole('button', { name: 'Delete Anthropic' }));
-		await screen.findByRole('alertdialog');
-		fireEvent.click(container.querySelector('.scrim') as HTMLElement);
+		// The confirm's backdrop lives under the body (IMM-3560), not in the page's container.
+		const dialog = await screen.findByRole('alertdialog');
+		fireEvent.click(dialog.parentElement?.querySelector('.scrim') as HTMLElement);
 		await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
 	});
 

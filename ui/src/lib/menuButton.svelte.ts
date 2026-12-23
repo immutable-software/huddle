@@ -65,6 +65,17 @@ export class MenuButton {
 				window.removeEventListener('resize', resize);
 			};
 		});
+		// IMM-3560: a popover menu hidden from outside (a modal opening calls hidePopover) closes the state too, so the
+		// menu is not left rendered but hidden with the trigger still saying expanded.
+		$effect(() => {
+			const menu = this.menu;
+			if (!menu || !options.popover) return;
+			const toggled = (e: Event) => {
+				if ((e as ToggleEvent).newState === 'closed' && this.open) this.close(false);
+			};
+			menu.addEventListener('toggle', toggled);
+			return () => menu.removeEventListener('toggle', toggled);
+		});
 	}
 
 	items = (): HTMLElement[] => [...(this.menu?.querySelectorAll<HTMLElement>(this.#o.itemSelector ?? ITEMS) ?? [])];

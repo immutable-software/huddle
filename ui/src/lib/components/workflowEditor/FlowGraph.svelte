@@ -41,6 +41,7 @@
 	import StepCard from './StepCard.svelte';
 	import WorkflowStepCard from './WorkflowStepCard.svelte';
 	import StepKindIcon from './StepKindIcon.svelte';
+	import OutputNode from './OutputNode.svelte';
 	import TimeLimitField from './TimeLimitField.svelte';
 	import ForEachBody, { type ForEachCalls } from './ForEachBody.svelte';
 	import CollapseToggle from './CollapseToggle.svelte';
@@ -55,7 +56,7 @@
 	import { NAMING, type Naming, type Unnamed } from './history';
 	import SectionLabel from './SectionLabel.svelte';
 	import { bandAt, bandsOf, INITIAL_KEY, MAX_SECTIONS, placedRow, settleMove, shownBands, type SectionDraft, type SectionOps } from './sections';
-	import { branches as branchesOf, fallsThrough, parseRoute, takenRoutes, type Branch } from './branches';
+	import { branches as branchesOf, fallsThrough, parseRoute, routeKey, takenRoutes, type Branch } from './branches';
 	import { BRANCHES, BranchView, type ConnectSource } from './branchView.svelte';
 	import { edgeSpeed, scrollParent, visibleSpan } from './autoscroll';
 	import { connectKey, connectThen, goesTo, type ConnectResult, type ConnectTarget } from './connect';
@@ -411,6 +412,9 @@
 			if (under > 0) need = (need < 0 ? 0 : need + SLOT) + (under - 1) * SLOT;
 			// IMM-3251: a sequential group's runs start GROUP_DROP under its frame, not under its cards.
 			if (any) out.set(row.id, 2 * EXIT + Math.max(0, need) + 5 + CLEAR + (n > 1 ? GROUP_DROP : 0));
+			// IMM-3567: a for-each's or a parallel group's own routes leave under the row, one slot each.
+			const own = new Set(branchList.filter((b) => b.stepId === row.id).map((b) => b.route)).size;
+			if (own > 0) out.set(row.id, Math.max(out.get(row.id) ?? 0, 2 * EXIT + own * SLOT + 5 + CLEAR + (n > 1 ? GROUP_DROP : 0)));
 		}
 		return out;
 	});
@@ -444,7 +448,7 @@
 		// higher, so a turn never runs under a node whose own line drops further. A card with another beside it on that
 		// side (the middle of a sequential group) leaves through the gap under its row instead, below every card's own
 		// runs, in the row's slots: the outermost source first, so a run passing under a node is lower than that node's.
-		const srcOf = (b: Branch) => routes.find((el) => el.dataset.route === b.key);
+		const srcOf = (b: Branch) => routes.find((el) => el.dataset.route === b.route);
 		const rightward = (b: Branch) => b.side === 'right';
 		type Rect = ReturnType<typeof rel>;
 		/** IMM-3251: `group`, the row is a sequential group (several cards): its runs all leave under its frame. */
@@ -458,15 +462,16 @@
 		const exits: Exit[] = [];
 		for (const b of branchesNow) {
 			const src = srcOf(b);
-			const cell = src?.closest<HTMLElement>('[data-step-id]');
 			const row = src?.closest<HTMLElement>('[data-row-id]');
+			// IMM-3567: a for-each's or a parallel group's own node sits on its row, which then stands for its card.
+			const cell = src?.closest<HTMLElement>('[data-step-id]') ?? row;
 			if (!src || !cell || !row) continue;
 			const c = rel(cell);
 			// The row's own cards: a step with one to its right (left) leaves through the gap under the row. Compared with
 			// the outermost card, not the row, whose padding would make its first and last steps look like middle ones.
 			const cells = [...row.querySelectorAll<HTMLElement>(':scope > [data-step-id]')].map(rel);
 			const under = rightward(b) ? c.right < Math.max(c.right, ...cells.map((x) => x.right)) - 2 : c.left > Math.min(c.left, ...cells.map((x) => x.left)) + 2;
-			exits.push({ b, s: rel(src), c, r: rel(row), cell: cell.dataset.stepId ?? '', row: row.dataset.rowId ?? '', under, group: cells.length > 1, y: 0 });
+			exits.push({ b, s: rel(src), c, r: rel(row), cell: cell.dataset.stepId ?? cell.dataset.rowId ?? '', row: row.dataset.rowId ?? '', under, group: cells.length > 1, y: 0 });
 		}
 		// A card's own runs, 2 EXIT below it (clear of the lines merging into the next step, Outcomes' MERGE), then a SLOT
 		// per rank; a loop's half a SLOT lower, so it never shares a run with a jump from the same card.
@@ -475,7 +480,9 @@
 			(e) => `${e.cell} ${rightward(e.b) ? 'r' : 'l'}`
 		)) {
 			list.sort((p, q) => (rightward(p.b) ? mid(q.s) - mid(p.s) : mid(p.s) - mid(q.s)));
-			list.forEach((e, i) => (e.y = Math.max(e.c.bottom, e.s.bottom, e.group ? e.r.bottom + GROUP_DROP : -Infinity) + 2 * EXIT + i * SLOT + (rightward(e.b) ? 0 : SLOT / 2)));
+			// IMM-3566: the connectors of one output leave its node together, so they share a run (and a rank).
+			const ranks = [...new Set(list.map((e) => e.b.route))];
+			list.forEach((e) => (e.y = Math.max(e.c.bottom, e.s.bottom, e.group ? e.r.bottom + GROUP_DROP : -Infinity) + 2 * EXIT + ranks.indexOf(e.b.route) * SLOT + (rightward(e.b) ? 0 : SLOT / 2)));
 		}
 		// A row's runs under it: rightward ones from the rightmost node first, then leftward ones from the leftmost.
 		for (const list of groupBy(
@@ -486,14 +493,15 @@
 			const base = Math.max(list[0].r.bottom + GROUP_DROP + 2 * EXIT, low + SLOT);
 			const right = list.filter((e) => rightward(e.b)).sort((p, q) => mid(q.s) - mid(p.s));
 			const left = list.filter((e) => !rightward(e.b)).sort((p, q) => mid(p.s) - mid(q.s));
-			[...right, ...left].forEach((e, i) => (e.y = base + i * SLOT));
+			const ranks = [...new Set([...right, ...left].map((e) => `${e.b.route} ${rightward(e.b)}`))];
+			[...right, ...left].forEach((e) => (e.y = base + ranks.indexOf(`${e.b.route} ${rightward(e.b)}`) * SLOT));
 		}
 		// Connectors into one side of the same row meet it each at its own height: forward ones, coming down, the inner
 		// lane highest; loops, coming up, the outer lane highest; so no last stretch is shared and none crosses a lane.
 		const entry = new Map<string, number>();
 		for (const list of groupBy(
 			exits.filter((e) => e.b.kind !== 'end'),
-			(e) => `${e.b.targetRow} ${e.b.kind}`
+			(e) => `${e.b.targetStep ?? e.b.targetRow} ${e.b.kind}`
 		)) {
 			list.sort((p, q) => (p.b.kind === 'forward' ? p.b.lane - q.b.lane : q.b.lane - p.b.lane));
 			list.forEach((e, i) => entry.set(e.b.key, i));
@@ -518,9 +526,13 @@
 			const within = inside(e);
 			const sx = mid(s);
 			const right = rightward(b);
-			const targetEl = b.kind === 'end' ? endEls.find((el) => el.dataset.end === (b.scope ?? '')) : rowEls.find((el) => el.dataset.rowId === b.targetRow);
+			// IMM-3566: a target card inside a group or Repeat is pointed at itself, from above its row; any other target by its row.
+			const cardEl = b.targetStep === null ? undefined : wrap.querySelector<HTMLElement>(`[data-step-id="${CSS.escape(b.targetStep)}"]`);
+			const targetRowEl = rowEls.find((el) => el.dataset.rowId === b.targetRow);
+			const targetEl = b.kind === 'end' ? endEls.find((el) => el.dataset.end === (b.scope ?? '')) : (cardEl ?? targetRowEl);
 			if (!targetEl) continue;
 			const t = rel(targetEl);
+			const rowTop = cardEl && targetRowEl ? rel(targetRowEl).top : t.top;
 			const boxes = [
 				...rowEls.filter((el) => (el.dataset.scope ?? null) === b.scope).map(rel),
 				...extraEls
@@ -534,8 +546,8 @@
 			// IMM-3251: into End's side at its middle (a scope's Ends meet there on their shared lane), else into the row.
 			// IMM-3276: a body's exit pip sits on its frame's border, so a lane does not run along the border to it: its last run
 			// is above the pip (EXIT_ABOVE), then it drops into the pip's top, with an arrowhead.
-			const exit = b.kind === 'end' && b.scope !== null;
-			const ty = exit ? Math.max(y, t.top - EXIT_ABOVE) : b.kind === 'end' ? (t.top + t.bottom) / 2 : Math.min(Math.min(t.top + 20, (t.top + t.bottom) / 2) + (entry.get(b.key) ?? 0) * ENTRY, t.bottom - 4);
+			const exit = (b.kind === 'end' && b.scope !== null) || !!cardEl;
+			const ty = cardEl ? rowTop - EXIT_ABOVE - (entry.get(b.key) ?? 0) * ENTRY : exit ? Math.max(y, t.top - EXIT_ABOVE) : b.kind === 'end' ? (t.top + t.bottom) / 2 : Math.min(Math.min(t.top + 20, (t.top + t.bottom) / 2) + (entry.get(b.key) ?? 0) * ENTRY, t.bottom - 4);
 			const label = reach.get(sideKey(b));
 			if (right) {
 				const lane = Math.max(...boxes.map((x) => x.right), label === undefined ? -Infinity : label + LABEL_GAP) + ROOM + b.lane * LANE;
@@ -632,7 +644,7 @@
 	}
 
 	/** IMM-3251 (run mode): whether the latest run took a route to this scope's End. */
-	const endTaken = (scope: Scope) => branchList.some((b) => b.kind === 'end' && b.scope === scope && branchView.taken.has(b.key));
+	const endTaken = (scope: Scope) => branchList.some((b) => b.kind === 'end' && b.scope === scope && branchView.taken.has(b.route));
 
 	/**
 	 * A drag: of a step (`id` the step's), or IMM-3224 of a whole row (`id` the row's). `problem` is why the point is no
@@ -878,6 +890,8 @@
 		src: ConnectSource;
 		stepId: string;
 		mode: 'drag' | 'tap';
+		/** IMM-3567: a target is added to the output's own, not set in place of them (Shift while dragging, or "Add target"). */
+		add: boolean;
 		results: Map<string, ConnectResult>;
 		over: { key: string; result: ConnectResult } | null;
 		from: { x: number; y: number };
@@ -902,16 +916,16 @@
 			connectPress = { src, x: e.clientX, y: e.clientY };
 			pointerId = e.pointerId;
 		},
-		pick: (src) => {
+		pick: (src, add) => {
 			if (readonly || drag) return;
-			startConnect(src, 'tap');
+			startConnect(src, 'tap', add === true);
 		}
 	};
 
 	/** IMM-3251: what every step, for-each and End of the flow would set for this step's output. */
-	function connectResults(stepId: string): Map<string, ConnectResult> {
+	function connectResults(stepId: string, adding?: { outcomeId: string | null }): Map<string, ConnectResult> {
 		const out = new Map<string, ConnectResult>();
-		const add = (t: ConnectTarget) => out.set(connectKey(t), connectThen(flow, stepId, t));
+		const add = (t: ConnectTarget) => out.set(connectKey(t), connectThen(flow, stepId, t, adding));
 		add({ end: null });
 		for (const st of flowSteps(flow)) add({ step: st.id });
 		for (const r of allRows(flow.rows)) {
@@ -936,7 +950,10 @@
 		return row?.dataset.rowId ? { row: row.dataset.rowId } : null;
 	}
 
-	const resultOf = (c: Connecting, t: ConnectTarget): ConnectResult => c.results.get(connectKey(t)) ?? connectThen(flow, c.stepId, t);
+	/** IMM-3567: what adding to this output means (its answer), or nothing when it replaces. */
+	const addingOf = (c: Connecting, add = c.add) => (add ? { outcomeId: parseRoute(c.src.route).outcomeId } : undefined);
+
+	const resultOf = (c: Connecting, t: ConnectTarget): ConnectResult => c.results.get(connectKey(t)) ?? connectThen(flow, c.stepId, t, addingOf(c));
 
 	/** IMM-3251: a target's state while connecting: one the output may take (`ok`), under the pointer (`over`), or refused there (`no`). */
 	function connectState(key: string): 'ok' | 'over' | 'no' | undefined {
@@ -947,16 +964,16 @@
 		return r && 'then' in r ? 'ok' : undefined;
 	}
 
-	function startConnect(src: ConnectSource, mode: Connecting['mode']) {
+	function startConnect(src: ConnectSource, mode: Connecting['mode'], add = false) {
 		// IMM-3201: a name being given to an added item is finished first, its own undo entry before the reconnect's.
 		if (naming) {
 			naming.finish();
 			flushSync();
 		}
-		const { stepId } = parseRoute(src.route);
+		const { stepId, outcomeId } = parseRoute(src.route);
 		const base = wrap!.getBoundingClientRect();
 		const r = src.el.getBoundingClientRect();
-		connecting = { src, stepId, mode, results: connectResults(stepId), over: null, from: { x: (r.left + r.right) / 2 - base.left, y: (r.top + r.bottom) / 2 - base.top }, to: null, px: 0, py: 0, problem: '' };
+		connecting = { src, stepId, mode, add, results: connectResults(stepId, add ? { outcomeId } : undefined), over: null, from: { x: (r.left + r.right) / 2 - base.left, y: (r.top + r.bottom) / 2 - base.top }, to: null, px: 0, py: 0, problem: '' };
 		branchView.connecting = src.route;
 	}
 
@@ -1006,6 +1023,12 @@
 		if (connecting?.mode !== 'drag') return false;
 		e.preventDefault();
 		const base = wrap!.getBoundingClientRect();
+		// IMM-3567: holding Shift adds the target to the output's own; its targets are worked out again as it goes down or up.
+		if (e.shiftKey !== connecting.add) {
+			connecting.add = e.shiftKey;
+			connecting.results = connectResults(connecting.stepId, addingOf(connecting));
+			connecting.over = null;
+		}
 		connecting.to = { x: e.clientX - base.left, y: e.clientY - base.top };
 		connecting.px = e.clientX;
 		connecting.py = e.clientY;
@@ -1068,7 +1091,7 @@
 		stopConnect();
 		swallowClick = true;
 		setTimeout(() => (swallowClick = false), 0);
-		if (t) connectTo(c, connectThen(flow, c.stepId, t));
+		if (t) connectTo(c, connectThen(flow, c.stepId, t, addingOf(c, e?.shiftKey === true)));
 		return true;
 	}
 
@@ -1081,7 +1104,7 @@
 			c.problem = `Tap a highlighted step or ${scopeOfStep(flow, c.stepId) === null ? 'End' : 'Item done'}, or Cancel.`;
 			return;
 		}
-		const r = connectThen(flow, c.stepId, t);
+		const r = connectThen(flow, c.stepId, t, addingOf(c));
 		if (!connectTo(c, r)) c.problem = 'problem' in r ? r.problem : '';
 	}
 
@@ -1150,6 +1173,13 @@
 			<button type="button" class="add add-section" aria-label="Add a section with a new step" title="Add a section" onclick={() => sectionOps.addAtEnd()}>+ Section</button>
 		{/if}
 	</li>
+{/snippet}
+
+{#snippet rowOutput(row: Row, title: string)}
+	<!-- IMM-3567: a for-each's and a parallel group's own route (its Any, once all its items or branches are done): a node of its own, where its connectors start. -->
+	{#if onthen}
+		<OutputNode name="Output of {title}" value={row.then} choices={thenChoices(flow, row.id)} {readonly} route={routeKey(row.id, null)} onthen={(t) => onthen(row.id, null, t)} />
+	{/if}
 {/snippet}
 
 {#snippet endNode(scope: Scope, after: Row | undefined)}
@@ -1275,6 +1305,7 @@
 							<span class="fe-yields none" data-testid="foreach-yields" title="Mark a step in the body Yield to add its output to the for-each's output">Yields nothing</span>
 						{/if}
 					{/if}
+					{@render rowOutput(row, fe.name.trim() || 'For each')}
 				</p>
 				{/if}
 				<!-- IMM-3224: the body as a nested flow; the call form (IMM-3191) shows as its one Workflow card (ADR 0006 3.6). -->
@@ -1377,6 +1408,7 @@
 						<!-- IMM-3193: the title is out of reach of a keyboard and a screen reader, so the picked rule's hint is also read as the select's description. -->
 						<span class="visually-hidden" id="wait-for-hint-{row.id}">{WAIT_FOR_HINT[rule]}</span>
 					</label>
+					{@render rowOutput(row, 'the parallel group')}
 				{/if}
 			{/if}
 			{#each row.steps as step (step.id)}
@@ -1456,13 +1488,14 @@
 				<!-- svelte-ignore a11y_no_static_element_interactions -->
 				<g
 					class="branch {d.b.kind}"
-					class:taken={branchView.taken.has(d.b.key)}
+					class:taken={branchView.taken.has(d.b.route)}
 					class:hovered={branchView.hover === targetOf(d.b)}
 					data-branch={d.b.key}
+					data-route={d.b.route}
 					data-kind={d.b.kind}
 					data-lane={d.b.lane}
 					data-target={d.b.target ?? undefined}
-					data-taken={branchView.taken.has(d.b.key) ? '' : undefined}
+					data-taken={branchView.taken.has(d.b.route) ? '' : undefined}
 					onpointerenter={() => hoverBranch(d.b, true)}
 					onpointerleave={() => hoverBranch(d.b, false)}
 				>
@@ -1496,7 +1529,7 @@
 {#if connecting?.mode === 'tap'}
 	<!-- IMM-3251: choosing by tapping: what to do, why the last tap picked nothing, and a way out. -->
 	<div class="connect-banner" role="status" data-connect-banner data-testid="connect-banner">
-		<span class="connect-ask">Choose where {connecting.src.name} goes: tap it on the graph. A tap anywhere else cancels.</span>
+		<span class="connect-ask">{connecting.add ? `Choose a target to add to ${connecting.src.name}` : `Choose where ${connecting.src.name} goes`}: tap it on the graph. A tap anywhere else cancels.</span>
 		{#if connecting.problem}<span class="connect-problem">{connecting.problem}</span>{/if}
 		<button type="button" class="connect-cancel" onclick={stopConnect}>Cancel</button>
 	</div>

@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { getContext, tick } from 'svelte';
-	import { thenTarget, thenValue, type Then, type ThenChoice } from './flow';
+	import { thenTarget, thenTargets, thenValue, type Then, type ThenChoice } from './flow';
 	import { thenKind } from './branches';
 	import { BRANCHES, type BranchView } from './branchView.svelte';
 
@@ -59,8 +59,10 @@
 	const taken = $derived(route !== undefined && !!view?.taken.has(route));
 	const editable = $derived(!repeat && !readonly && !!onthen && !!choices && choices.length > 1);
 	const choice = $derived(choices?.find((c) => c.value === current));
+	/** IMM-3567: every target of a fan-out, by id and words. */
+	const many = $derived(thenTargets(value).length > 1 ? thenTargets(value).map((id) => ({ id, name: choices?.find((c) => c.value === thenValue({ step: id }))?.name ?? id })) : []);
 	/** Where it goes, in words: the target's name, "the next step", or End. */
-	const target = $derived(repeat === 'leave' ? 'leaves the Repeat' : repeat ? repeat.name : kind === 'next' ? 'the next step' : kind === 'end' ? (choice?.body ? 'Item done' : 'End') : (choice?.name ?? choice?.label ?? ''));
+	const target = $derived(repeat === 'leave' ? 'leaves the Repeat' : repeat ? repeat.name : kind === 'next' ? 'the next step' : kind === 'end' ? (choice?.body ? 'Item done' : 'End') : (many.length > 0 ? many.map((m) => m.name).join(', ') : (choice?.name ?? choice?.label ?? '')));
 	const goes = $derived(repeat === 'leave' ? 'leaves the Repeat' : repeat ? `goes back to ${repeat.name}` : choices === undefined ? '' : kind === 'next' ? 'goes to the next step' : kind === 'end' ? (choice?.body ? 'finishes the item' : 'ends the run') : kind === 'back' ? `goes back to ${target}` : `goes to ${target}`);
 	const aria = $derived((goes ? `${name}, ${goes}` : name) + (taken ? ', taken in the last run' : ''));
 	/** The target as text beside the node where no lanes say it: a jump, a loop or End (Next is the connector below). */
@@ -71,6 +73,8 @@
 	/** IMM-3251: the menu was opened by a touch, so it offers choosing on the graph. */
 	let touch = $state(false);
 	const pickable = $derived(touch && !!view?.connect && route !== undefined);
+	/** IMM-3567: End stands alone, so there is nothing to add to it. */
+	const addable = $derived(pickable && kind !== 'end');
 	let root: HTMLElement | undefined = $state();
 	let button: HTMLButtonElement | undefined = $state();
 	let menu: HTMLElement | undefined = $state();
@@ -96,9 +100,16 @@
 	}
 
 	/** IMM-3251: choose the target by tapping it on the graph. */
-	function pickOnGraph() {
+	function pickOnGraph(add = false) {
 		close(false);
-		if (route !== undefined && button) view?.connect?.pick(source());
+		if (route !== undefined && button) view?.connect?.pick(source(), add);
+	}
+
+	/** IMM-3567: one target of a fan-out taken off: the rest are the output's targets (one left is a plain target). */
+	function remove(id: string) {
+		const rest = many.filter((m) => m.id !== id).map((m) => m.id);
+		const one = rest.length === 1 ? choices?.find((c) => c.value === thenValue({ step: rest[0] }) || c.value === thenValue({ loop: rest[0] }))?.then : undefined;
+		onthen?.(one ?? { steps: rest });
 	}
 
 	function close(refocus: boolean) {
@@ -199,12 +210,26 @@
 		<!-- IMM-3250: no lanes drawn here, so the target is said beside the node. -->
 		<span class="target" data-testid="output-target" aria-hidden="true">{kind === 'back' ? '↺ ' : kind === 'forward' ? '→ ' : ''}{target}</span>
 	{/if}
+	{#if many.length > 0 && editable}
+		<!-- IMM-3567: a fan-out lists its targets, each with a control to take it off; the menu still sets a single target. -->
+		<ul class="targets" data-testid="output-targets" aria-label="Targets of {name}">
+			{#each many as m (m.id)}
+				<li>
+					<span class="tname">{m.name}</span>
+					<button type="button" class="untarget" aria-label="Remove {m.name} from {name}" title="Remove {m.name}" onclick={() => remove(m.id)}>
+						<svg viewBox="0 0 16 16" width="10" height="10" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" fill="none" /></svg>
+					</button>
+				</li>
+			{/each}
+		</ul>
+	{/if}
 	{#if open}
 		<!-- svelte-ignore a11y_interactive_supports_focus -->
 		<div bind:this={menu} id="{uid}-menu" class="menu" role="menu" aria-label="Where {name} goes" tabindex="-1" onkeydown={menuKey}>
 			{#if pickable}
 				<!-- IMM-3251: on a touch screen, pick the target by tapping it on the graph. -->
-				<button type="button" class="item pick" role="menuitem" tabindex="-1" onclick={pickOnGraph}>Choose on the graph</button>
+				<button type="button" class="item pick" role="menuitem" tabindex="-1" onclick={() => pickOnGraph()}>Choose on the graph</button>
+				{#if addable}<button type="button" class="item pick add" role="menuitem" tabindex="-1" onclick={() => pickOnGraph(true)}>Add target on the graph</button>{/if}
 			{/if}
 			{#each plain as c (c.value)}
 				<button type="button" class="item" role="menuitemradio" aria-checked={c.value === current} tabindex="-1" onclick={() => pick(c)}>{c.label}</button>
@@ -301,6 +326,49 @@
 
 	.node svg {
 		overflow: visible;
+	}
+
+	.targets {
+		display: inline-flex;
+		flex-wrap: wrap;
+		gap: 0.125rem 0.25rem;
+		margin: 0;
+		padding: 0;
+		list-style: none;
+		font-size: var(--text-s);
+	}
+
+	.targets li {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.125rem;
+		color: var(--ink-dim);
+	}
+
+	.untarget {
+		display: inline-grid;
+		place-items: center;
+		width: 1rem;
+		height: 1rem;
+		padding: 0;
+		border: 0;
+		border-radius: var(--radius-xs);
+		background: transparent;
+		color: var(--ink-dim);
+		cursor: pointer;
+	}
+
+	.untarget:hover,
+	.untarget:focus-visible {
+		background: var(--hover);
+		color: var(--ink);
+	}
+
+	@media (pointer: coarse) {
+		.untarget {
+			min-width: var(--touch, 44px);
+			min-height: var(--touch, 44px);
+		}
 	}
 
 	.dot {

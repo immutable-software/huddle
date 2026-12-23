@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { WorkflowRunStep } from '$lib/api/workflowRuns';
+import { fromServer } from './serverFlow';
+import { GRAPHS } from './graphFixtures';
+import { rowsIn, scopeOfStep } from './flow';
 import { assignLanes, branches, fallsThrough, parseRoute, routeKey, takenRoute, takenRoutes, thenKind, type Branch } from './branches';
 import type { CardRun } from './runGraph';
 import type { Flow, Outcome, StepNode, Then } from './flow';
@@ -38,7 +41,7 @@ describe('branches (IMM-3238)', () => {
 		// Approve (rows 1 to 3) is shorter than Plan's own (0 to 3), so it takes the inner lane. IMM-3251: Stop's End runs
 		// down the left, outside Again's loop it touches at Review (see the next test).
 		expect(lanes).toEqual({ 'plan:any': 1, 'review:o-ok': 0, 'review:o-again': 0, 'review:o-stop': 1 });
-		const span = (key: string, from: number, to: number): Branch => ({ key, stepId: key, outcomeId: null, label: '', kind: 'forward', target: 'x', targetRow: 'x', scope: null, from, to, side: 'right', lane: 0 });
+		const span = (key: string, from: number, to: number): Branch => ({ key, route: key, stepId: key, outcomeId: null, label: '', kind: 'forward', target: 'x', targetRow: 'x', targetStep: null, scope: null, from, to, side: 'right', lane: 0 });
 		// Spans that do not touch share a lane; touching rows at the ends count as touching.
 		expect(assignLanes([span('a', 0, 1), span('b', 2, 3), span('c', 1, 2)]).map((b) => b.lane)).toEqual([0, 0, 1]);
 	});
@@ -67,7 +70,7 @@ describe('branches (IMM-3238)', () => {
 		expect(parseRoute(routeKey('row-2:call', null))).toEqual({ stepId: 'row-2:call', outcomeId: null });
 	});
 
-	it('labels a step’s own route Other beside named outcomes, and draws nothing for a parallel group or a Repeat', () => {
+	it('labels a step’s own route Other beside named outcomes; a parallel member’s answer is drawn, a Repeat’s until answer is not', () => {
 		const f: Flow = {
 			rows: [
 				{ id: 'row-1', steps: [node('a', [out('o1', 'Yes')], 'end')] },
@@ -75,7 +78,7 @@ describe('branches (IMM-3238)', () => {
 				{ id: 'row-3', steps: [node('d', [out('o3', 'Done', 'end')])], repeat: { untilOutcomeId: 'o3' } }
 			]
 		};
-		expect(branches(f).map((b) => [b.key, b.label])).toEqual([['a:any', 'Other']]);
+		expect(branches(f).map((b) => [b.key, b.label])).toEqual([['a:any', 'Other'], ['b:o2', 'Go']]);
 	});
 
 	it('keeps a body’s branches in its own scope', () => {
@@ -135,4 +138,111 @@ describe('fallsThrough (IMM-3278)', () => {
 		expect(fallsThrough({ id: 'r', steps: [st('a'), st('b', [{ id: 'o', label: 'Stop', fields: [], then: 'end' }])], mode: 'sequential' })).toBe(true);
 		expect(fallsThrough({ id: 'r', steps: [], forEach: { stepId: 'a', fieldId: 'f', concurrency: 1, workflowId: null, inputMap: {}, name: 'E' } })).toBe(true);
 	});
+});
+
+/** IMM-3566: the model for the fixtures that do not load yet (PENDING in roundTrip.test.ts), built by hand. */
+const seq = (id: string, steps: StepNode[]): Flow['rows'][number] => ({ id, steps, mode: 'sequential' });
+
+describe('branches: one connector per target (IMM-3566)', () => {
+	it('draws an answer fan-out as one connector per target, each its own key, sharing the output and a lane', () => {
+		// answerFanOut: a's X goes to b and c, its Y to d.
+		const f: Flow = {
+			rows: [
+				{ id: 'ra', steps: [node('a', [out('X', 'X', { steps: ['b', 'c'] }), out('Y', 'Y', { step: 'd' })])] },
+				{ id: 'rb', steps: [node('b')] },
+				{ id: 'rc', steps: [node('c')] },
+				{ id: 'rd', steps: [node('d')] }
+			]
+		};
+		const list = branches(f);
+		expect(list.map((b) => [b.key, b.route, b.kind, b.target, b.targetStep, b.side])).toEqual([
+			['a:X>b', 'a:X', 'forward', 'b', null, 'right'],
+			['a:X>c', 'a:X', 'forward', 'c', null, 'right'],
+			['a:Y', 'a:Y', 'forward', 'd', null, 'right']
+		]);
+		// One output's connectors leave from one port and share a lane; Y's span touches it, so it takes another.
+		expect(list.map((b) => b.lane)).toEqual([0, 0, 1]);
+	});
+
+	it('points a connector into a Repeat’s middle at that card, not the Repeat', () => {
+		// answerIntoRepeatMiddle: a and b repeat until b says Stop; c's Back goes to b.
+		const f: Flow = {
+			rows: [
+				{ id: 'rep', steps: [node('a'), node('b', [out('s', 'Stop')])], repeat: { untilOutcomeId: 's' } },
+				{ id: 'rc', steps: [node('c', [out('bk', 'Back', { step: 'b' })])] }
+			]
+		};
+		expect(branches(f).map((b) => [b.key, b.kind, b.target, b.targetRow, b.targetStep, b.from, b.to, b.side])).toEqual([['c:bk', 'back', 'b', 'rep', 'b', 1, 0, 'left']]);
+	});
+
+	it('draws a back link from a sequential group’s last step, and one to its entry at the row', () => {
+		// backFromSeqLast: a, then a group of b and c whose last step goes back to a.
+		const f: Flow = { rows: [{ id: 'ra', steps: [node('a')] }, seq('g', [node('b'), node('c', [], { step: 'a' })])] };
+		expect(branches(f).map((b) => [b.key, b.kind, b.targetRow, b.targetStep, b.from, b.to])).toEqual([['c:any', 'back', 'ra', null, 1, 0]]);
+		// Into the group's entry: the row; into its second card: that card.
+		const g: Flow = { rows: [{ id: 'ra', steps: [node('a', [], { step: 'b' })] }, seq('g', [node('b'), node('c')])] };
+		expect(branches(g).map((b) => [b.targetRow, b.targetStep])).toEqual([['g', null]]);
+		g.rows[0].steps[0].then = { step: 'c' };
+		expect(branches(g).map((b) => [b.targetRow, b.targetStep])).toEqual([['g', 'c']]);
+	});
+
+	it('draws the row’s own route of a for-each and a parallel group', () => {
+		const fe = { stepId: 'src', fieldId: 'f', concurrency: 1, workflowId: null, inputMap: {}, name: 'Each', body: [{ id: 'rx', steps: [node('x')] }] };
+		const f: Flow = {
+			rows: [
+				{ id: 'r0', steps: [node('src')] },
+				{ id: 'each', steps: [], forEach: fe, then: { step: 'z' } },
+				{ id: 'par', steps: [node('p1'), node('p2')], mode: 'parallel', then: { loop: 'src' } },
+				{ id: 'rz', steps: [node('z')] }
+			]
+		};
+		expect(branches(f).map((b) => [b.key, b.stepId, b.kind, b.target, b.from, b.to])).toEqual([
+			['each:any', 'each', 'forward', 'z', 1, 3],
+			['par:any', 'par', 'back', 'src', 2, 0]
+		]);
+	});
+
+	it('draws nothing for a target outside the scope, and no connector for Next', () => {
+		const f: Flow = { rows: [{ id: 'ra', steps: [node('a', [], { steps: ['gone', 'b'] })] }, { id: 'rb', steps: [node('b', [], 'next')] }] };
+		expect(branches(f).map((b) => b.key)).toEqual(['a:any>b']);
+	});
+
+	// Each fixture that loads: a connector for every server link that is not to the next row, with its kind, target and side.
+	for (const [name, g] of Object.entries(GRAPHS)) {
+		const loaded = fromServer(g.steps, g.links);
+		if (!loaded.editable) continue;
+		it(`matches the server links of ${name}, its lanes never overlapping`, () => {
+			const { flow } = loaded;
+			const list = branches(flow);
+			const model = new Map([...loaded.ids.steps].map(([m, srv]) => [srv, m]));
+			const rowOf = (id: string) => {
+				const scope = scopeOfStep(flow, id);
+				const at = scope === undefined ? -1 : rowsIn(flow.rows, scope)!.findIndex((r) => r.steps.some((s) => s.id === id));
+				return { scope, at };
+			};
+			for (const b of list) {
+				if (b.kind === 'end') continue;
+				expect(b.side).toBe(b.kind === 'back' ? 'left' : 'right');
+				expect(b.kind).toBe(b.to > b.from ? 'forward' : 'back');
+				expect(b.targetRow).not.toBeNull();
+			}
+			// A server link to a step in another row than the next has a connector with that target.
+			for (const l of g.links) {
+				const [f, t] = [model.get(l.from_step_id), l.to_step_id && model.get(l.to_step_id)];
+				if (!f || !t) continue;
+				const from = rowOf(f);
+				const to = rowOf(t);
+				if (from.at >= 0 && to.at >= 0 && from.scope === to.scope && to.at !== from.at && to.at !== from.at + 1) expect(list.some((b) => b.stepId === f && b.target === t)).toBe(true);
+			}
+			// Connectors on one side of a scope overlap in a lane only when they are one output's.
+			for (const x of list) {
+				for (const y of list) {
+					if (x === y || x.scope !== y.scope || x.side !== y.side || x.lane !== y.lane || x.route === y.route || (x.kind === 'end' && y.kind === 'end')) continue;
+					const [a, b] = [Math.min(x.from, x.to), Math.max(x.from, x.to)];
+					const [c, d] = [Math.min(y.from, y.to), Math.max(y.from, y.to)];
+					expect(b < c || d < a).toBe(true);
+				}
+			}
+		});
+	}
 });

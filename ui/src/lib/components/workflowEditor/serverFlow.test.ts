@@ -75,10 +75,7 @@ describe('fromServer (IMM-3189)', () => {
 		expect(fromServer([], []).flow.rows).toEqual([]);
 	});
 
-	it.each([
-		['a split', [...chain, link('l3', 'a', 'c')]],
-		['an answer link', [...chain, link('l3', 'c', 'a', 'ans')]]
-	])('shows %s read-only, steps in position order', (_, links) => {
+	it.each([['an answer link', [...chain, link('l3', 'c', 'a', 'ans')]]])('shows %s read-only, steps in position order', (_, links) => {
 		const { flow, editable } = fromServer(abc, links);
 		expect(editable).toBe(false);
 		expect(flow.rows.map((r) => r.steps[0].id)).toEqual(['a', 'b', 'c']);
@@ -2028,8 +2025,8 @@ describe('Repeat containers (IMM-3194)', () => {
 		const a = step('a', 0);
 		const b = step('b', 1, done('ab'));
 		const c = step('c', 2);
-		// A loop with no until answer.
-		expect(fromServer([a, step('b', 1), c], [link('l1', 'a', 'b'), link('l2', 'b', 'a'), link('l3', 'b', 'c')]).editable).toBe(false);
+		// A loop with no until answer: B's Any goes to A and C (IMM-3565: a fan-out of its own).
+		expect(steps(fromServer([a, step('b', 1), c], [link('l1', 'a', 'b'), link('l2', 'b', 'a'), link('l3', 'b', 'c')]).flow)[1].then).toEqual({ steps: ['a', 'c'] });
 		// IMM-3237: B's Any back to A is a loop of B's own output.
 		expect(steps(fromServer([a, step('b', 1)], [link('l1', 'a', 'b'), link('l2', 'b', 'a')]).flow)[1].then).toEqual({ loop: 'a' });
 		// IMM-3237: a loop through an answer, with Any going on, is a per-answer loop, not a Repeat.

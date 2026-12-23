@@ -1,0 +1,963 @@
+{
+ "links": [
+  {
+   "id": "125d7b86-5c37-4e97-9e2f-e2fd90ad8470",
+   "workflow_id": "97cbf97a-6618-4080-be19-6f1c18f9d63d",
+   "from_step_id": "b3f0dbd0-8272-489e-8240-6df8017d76a0",
+   "answer_id": null,
+   "to_step_id": "1d38d51b-4708-4f59-8f34-8f15a1bd6317",
+   "created_by": "",
+   "created_at": "0001-01-01T00:00:00Z"
+  },
+  {
+   "id": "130ad937-2c23-4948-b483-324cfb899598",
+   "workflow_id": "97cbf97a-6618-4080-be19-6f1c18f9d63d",
+   "from_step_id": "1d38d51b-4708-4f59-8f34-8f15a1bd6317",
+   "answer_id": null,
+   "to_step_id": "750de6d5-d254-4104-a65b-ec7e13651973",
+   "created_by": "",
+   "created_at": "0001-01-01T00:00:00Z"
+  },
+  {
+   "id": "457c09e6-a61f-4171-9215-fd386b0a1752",
+   "workflow_id": "97cbf97a-6618-4080-be19-6f1c18f9d63d",
+   "from_step_id": "a353134d-eca6-4c19-a700-72c5ff789789",
+   "answer_id": "bc98ed63-6fbc-4e96-afa6-80603eb3841d",
+   "to_step_id": "a9bb094b-70b7-46db-8daa-c2a629e67bff",
+   "created_by": "",
+   "created_at": "0001-01-01T00:00:00Z"
+  },
+  {
+   "id": "5f1e2dc1-c48d-439e-b30a-a54f396d5ed4",
+   "workflow_id": "97cbf97a-6618-4080-be19-6f1c18f9d63d",
+   "from_step_id": "a353134d-eca6-4c19-a700-72c5ff789789",
+   "answer_id": "028ecbcc-48a5-43b9-b3e5-bae0549c565c",
+   "to_step_id": "da4428f2-cfc8-42b9-9685-b0f9a80e0c73",
+   "created_by": "",
+   "created_at": "0001-01-01T00:00:00Z"
+  },
+  {
+   "id": "892e5f28-b349-42c9-b8cc-8e48416294d3",
+   "workflow_id": "97cbf97a-6618-4080-be19-6f1c18f9d63d",
+   "from_step_id": "a353134d-eca6-4c19-a700-72c5ff789789",
+   "answer_id": "48607420-2145-4e5f-b9d2-2ac1c5b0ab48",
+   "to_step_id": "a708b931-3778-4851-b708-256ce8b7756a",
+   "created_by": "",
+   "created_at": "0001-01-01T00:00:00Z"
+  },
+  {
+   "id": "95387718-5594-4f88-a973-9ee57a2122e3",
+   "workflow_id": "97cbf97a-6618-4080-be19-6f1c18f9d63d",
+   "from_step_id": "a353134d-eca6-4c19-a700-72c5ff789789",
+   "answer_id": "1987a058-5cfc-4596-af20-b827a3a8a42a",
+   "to_step_id": "b52aa2fb-9c66-4f6d-8f2c-f6c19e604d48",
+   "created_by": "",
+   "created_at": "0001-01-01T00:00:00Z"
+  },
+  {
+   "id": "e1e3fc5f-aa72-4b06-b392-91952d853e87",
+   "workflow_id": "97cbf97a-6618-4080-be19-6f1c18f9d63d",
+   "from_step_id": "a353134d-eca6-4c19-a700-72c5ff789789",
+   "answer_id": "6fef6d15-f5a5-42ca-8de3-366f27e55082",
+   "to_step_id": "0d9072ba-e9cf-4998-bc2f-0c92653466e0",
+   "created_by": "",
+   "created_at": "0001-01-01T00:00:00Z"
+  },
+  {
+   "id": "e4b6c318-7f5f-4fc5-9669-6165e517daa2",
+   "workflow_id": "97cbf97a-6618-4080-be19-6f1c18f9d63d",
+   "from_step_id": "a353134d-eca6-4c19-a700-72c5ff789789",
+   "answer_id": "5a979e18-6050-4340-aaa4-23c86e7b8c28",
+   "to_step_id": "7861b673-e162-4a7c-a42f-bcef8b089b93",
+   "created_by": "",
+   "created_at": "0001-01-01T00:00:00Z"
+  }
+ ],
+ "name": "Epic flow",
+ "steps": [
+  {
+   "id": "b3f0dbd0-8272-489e-8240-6df8017d76a0",
+   "workflow_id": "97cbf97a-6618-4080-be19-6f1c18f9d63d",
+   "kind": "prompt",
+   "name": "Prepare",
+   "prompt": "You start the **Epic flow** on Linear epic `{{epic}}`. Check the inputs, read the epic, record the start, and plan the reconcile passes. Do not change code and do not split or implement anything here.\n\n1. Read the epic with its state, estimate, priority, description, its children and grandchildren (identifiers, titles, states, estimates). If `{{epic}}` is not an issue identifier like `IMM-3512`, or Linear says it does not exist, set `problem` (below).\n2. Normalise the inputs, applying the default where an input is empty, and return them together in the `settings` object:\n   - `orchestrator` from `{{orchestrator_agent}}` (default `same`); `splitter` from `{{split_agent}}` (default `sonnet`); `implementer` from `{{implement_agent}}` (default `sonnet`); `reviewer` from `{{review_agent}}` (default `sonnet`). A valid spec is `same`, `opus`, `sonnet`, `haiku`, `local`, `profile:\u003cname\u003e`, `model:\u003cid\u003e` or `provider:\u003cname\u003e,model:\u003cid\u003e`, lowercased and trimmed. Anything else is a `problem` naming the input.\n   - `implementer_tier`: `opus`, `sonnet`, `haiku` or `local` for those specs; for `same`, `profile:`, `model:` and `provider:` specs, the tier the name suggests (a name containing opus, haiku, qwen or local), else `sonnet`.\n   - `reviewer_count` from `{{reviewer_count}}`: a whole number 1 to 3 (default 2).\n   - `threshold` from `{{severity_threshold}}`: `blocker`, `major`, `minor` or `nit` (default `major`).\n   - `merge_mode` from `{{merge_mode}}`: `ask` (an approval gate before each merge), `auto` (merge when review is clean and CI is green) or `never` (leave every PR for the owner). Default `ask`.\n   - `local_provider` from `{{local_provider}}` as given (may be empty).\n   - `pass_count` from `{{max_iterations}}`: a whole number 1 to 50 (default 20). `passes` (top level, not in `settings`) is the list `[1, 2, ..., pass_count]`.\n   - `run_tag`: the current UTC time as `YYYYMMDDTHHMMZ`. It marks this run's comments.\n3. `problem`: empty when the inputs are valid and the epic exists. Otherwise say exactly what is wrong (an unknown epic, an invalid input, Linear unreachable after one retry), and set `passes` to `[1]`: the first pass's Observe then answers Failed with it, which fails the run.\n4. If the epic and every issue under it are already Done (or Canceled), set `passes` to an empty list: no pass runs and Summarize reports the epic done.\n5. Otherwise, with no problem, post one Linear comment on the epic: first line `epic-flow: started {run_tag}`, then the `settings` and how many open issues the tree has.\n\n## Rules for every step of this workflow\n- Linear is the tracker: GraphQL `https://api.linear.app/graphql`, header `Authorization: $LINEAR_API_KEY` verbatim (no `Bearer`). Team `IMM`. Every issue you file sets `projectId: \"f447ee8c-e4d8-44b0-9109-9b0ecf5fa58b\"`. Large nested queries hit Linear's complexity limit: read the tree level by level with `issues(filter: {parent: {id: {eq: $id}}}, first: 50)`.\n- Linear does not move issues when a PR merges. Set states yourself: In Progress when work on an issue starts, In Review when its PR opens, Done after its PR merges (with a comment naming the PR and the merge commit), Blocked when the owner must decide (with a comment: what is unknown, why it matters, the options with a recommendation, what would unblock it).\n- Progress marks make this flow resumable. Every Linear comment this flow writes starts with a first line `epic-flow: \u003ckind\u003e \u003cdetails\u003e`; every PR comment it writes starts with `\u003c!-- epic-flow:\u003ckind\u003e sha=\u003chead sha\u003e --\u003e`. Read the existing marks before acting and never write the same mark twice.\n- GitHub: repository `immutable-software/huddle`, only as the `huddle-immutablesoftware-dev` App: `GH_TOKEN=$(cd / \u0026\u0026 /opt/huddle-flow/gh-app-token) gh ...` (mint a fresh token per command; never store one).\n- Never deploy to production or trigger a production pipeline; merged means \"on dev\". Never force push. Never print a secret, and never run `env`, `printenv` or `set` without a filter.\n- Write plain English with no em-dashes or en-dashes, in comments, briefs and outputs alike.",
+   "answers": [],
+   "skill": "",
+   "profile": "",
+   "provider": "",
+   "model": "",
+   "memory_limit": "",
+   "memory_request": "",
+   "cpu_limit": "",
+   "call_workflow_id": null,
+   "input_map": {},
+   "list_path": "",
+   "concurrency": 1,
+   "stop_answer": "",
+   "join_rule": "all_succeed",
+   "show_outputs": [],
+   "output_fields": [
+    {
+     "name": "passes",
+     "label": "Passes",
+     "type": "number",
+     "list": true,
+     "description": "The pass numbers 1 to pass_count, one reconcile pass each; empty when the epic is already done; [1] when there is a problem."
+    },
+    {
+     "name": "problem",
+     "label": "Problem",
+     "type": "text",
+     "description": "Empty when the inputs and the epic are fine; else what is wrong (the first pass then fails the run)."
+    },
+    {
+     "name": "settings",
+     "label": "Settings",
+     "type": "object",
+     "description": "The run's normalised settings: agent specs, counts, threshold, merge mode, run tag.",
+     "fields": [
+      {
+       "name": "pass_count",
+       "label": "Pass count",
+       "type": "number",
+       "description": "How many passes, 1 to 50."
+      },
+      {
+       "name": "run_tag",
+       "label": "Run tag",
+       "type": "text",
+       "description": "UTC start time as YYYYMMDDTHHMMZ; marks this run's comments."
+      },
+      {
+       "name": "epic_title",
+       "label": "Epic title",
+       "type": "text",
+       "description": "The epic's title."
+      },
+      {
+       "name": "orchestrator",
+       "label": "Orchestrator spec",
+       "type": "text",
+       "description": "Normalised agent spec for orchestration."
+      },
+      {
+       "name": "splitter",
+       "label": "Splitter spec",
+       "type": "text",
+       "description": "Normalised agent spec for splitting."
+      },
+      {
+       "name": "implementer",
+       "label": "Implementer spec",
+       "type": "text",
+       "description": "Normalised agent spec for implementation and fixes."
+      },
+      {
+       "name": "implementer_tier",
+       "label": "Implementer tier",
+       "type": "text",
+       "description": "opus, sonnet, haiku or local: the size rubric row to apply."
+      },
+      {
+       "name": "reviewer",
+       "label": "Reviewer spec",
+       "type": "text",
+       "description": "Normalised agent spec for review."
+      },
+      {
+       "name": "reviewer_count",
+       "label": "Reviewer count",
+       "type": "number",
+       "description": "Reviewers per review round, 1 to 3."
+      },
+      {
+       "name": "threshold",
+       "label": "Severity threshold",
+       "type": "text",
+       "description": "blocker, major, minor or nit: findings at or above it must be fixed."
+      },
+      {
+       "name": "merge_mode",
+       "label": "Merge mode",
+       "type": "text",
+       "description": "ask, auto or never."
+      },
+      {
+       "name": "local_provider",
+       "label": "Local provider",
+       "type": "text",
+       "description": "The provider name used for the local spec, or empty."
+      }
+     ]
+    }
+   ],
+   "group_id": null,
+   "parent_step_id": null,
+   "time_limit": null,
+   "max_runs": 0,
+   "yield": false,
+   "position": 0,
+   "canvas_x": null,
+   "canvas_y": null,
+   "created_by": "",
+   "updated_by": "",
+   "created_at": "0001-01-01T00:00:00Z",
+   "updated_at": "0001-01-01T00:00:00Z"
+  },
+  {
+   "id": "1d38d51b-4708-4f59-8f34-8f15a1bd6317",
+   "workflow_id": "97cbf97a-6618-4080-be19-6f1c18f9d63d",
+   "kind": "for_each",
+   "name": "Passes",
+   "prompt": "",
+   "answers": [],
+   "skill": "",
+   "profile": "",
+   "provider": "",
+   "model": "",
+   "memory_limit": "",
+   "memory_request": "",
+   "cpu_limit": "",
+   "call_workflow_id": null,
+   "input_map": {},
+   "list_path": "steps.prepare.output.passes",
+   "concurrency": 1,
+   "stop_answer": "",
+   "join_rule": "all_succeed",
+   "show_outputs": [],
+   "output_fields": [],
+   "group_id": null,
+   "parent_step_id": null,
+   "time_limit": null,
+   "max_runs": 0,
+   "yield": false,
+   "position": 1,
+   "canvas_x": null,
+   "canvas_y": null,
+   "created_by": "",
+   "updated_by": "",
+   "created_at": "0001-01-01T00:00:00Z",
+   "updated_at": "0001-01-01T00:00:00Z"
+  },
+  {
+   "id": "a353134d-eca6-4c19-a700-72c5ff789789",
+   "workflow_id": "97cbf97a-6618-4080-be19-6f1c18f9d63d",
+   "kind": "prompt",
+   "name": "Observe",
+   "prompt": "This is reconcile pass {{item}} of at most {{steps.prepare.output.settings.pass_count}} on epic {{epic}} (run tag `{{steps.prepare.output.settings.run_tag}}`). Each pass observes the epic's issue tree, acts once, and ends; the next pass starts from a fresh observation, like a Kubernetes controller.\n\n## Your job: observe and decide\nIf Prepare reported a problem, answer **Failed** at once with it in the note: `{{steps.prepare.output.problem}}` (empty means none).\n\nRead the epic `{{epic}}` and its whole issue tree (every descendant: identifier, title, state, estimate, priority, sort order, its `blocks` and `blocked by` relations, and the flow's `epic-flow:` comments). For each issue In Progress or In Review, also read its branch and PR on GitHub: PR state, mergeable or conflicting, head sha, CI checks on the head, and the `\u003c!-- epic-flow:... --\u003e` PR comments.\n\nIf the orchestration spec is not `same`, dispatch that agent with this whole job (the decision table, the rubric and the rules, and the epic id), and answer with its decision after checking it against Linear yourself.\n\n### Bookkeeping you may do in the same pass (idempotent)\n- An issue whose PR has merged but is not Done: set it Done with a comment naming the PR and merge commit.\n- A parent (not the epic) whose children are all Done or Canceled: set it Done with a short comment.\n- If every issue under the epic is now Done or Canceled: set the epic Done with a summary comment (`epic-flow: done {{steps.prepare.output.settings.run_tag}}`) and answer **Done**.\n\n### Decide the one next action, in this order\nWork one issue at a time: finish what is in flight before starting something new.\n1. **In flight** (In Progress or In Review, with a branch or PR this flow made):\n   - the PR conflicts with main, a CI check failed on its head, the latest review mark at its head has findings at or above `{{steps.prepare.output.settings.threshold}}`, or the owner asked for changes on it: **Fix**.\n   - the PR has no review mark at its current head: **Review**.\n   - the latest review mark at the head is clean and no check failed: with merge mode `{{steps.prepare.output.settings.merge_mode}}`, `auto` is **Merge**, `ask` is **Ask to merge**, and `never` means it waits for the owner (not actionable).\n   - In Progress with a branch but no PR: **Implement** (it resumes the branch), unless an `epic-flow: implementing` mark on it is less than 90 minutes old with no report after it (a sub-agent may still be at work; skip it this pass).\n2. **New work**: the first leaf issue in the tree's order (sort order, then identifier) that is not Done, Canceled, Blocked or In Review, and whose `blocked by` issues are all Done. A leaf is an issue with no children; the epic itself is a leaf when it has none.\n   - it does not fit the rubric below (not refined, too big for the implementer tier, or no acceptance criteria): **Split**.\n   - it fits: **Implement**.\n3. Nothing is actionable, and some issue is Blocked, waits for the owner's merge, or waits on a dependency that is: **Blocked**.\n\nEach action answer has one output object, named after it: give the chosen issue's identifier, title, branch and PR URL (empty when none), the reason in one or two sentences, and `tree`: one line per open issue, `IMM-n | state | estimate | fits/split/blocked | PR`. The action itself runs in the workflow the answer starts.\n\n## Size rubric (what an implementer can take)\nThe implementer tier is `{{steps.prepare.output.settings.implementer_tier}}`. An issue fits it only when it is refined (has an estimate and a priority), its description says what to change, where, and how to check it (acceptance criteria), it has no open design question, and:\n- **local**: estimate 1; 1 or 2 files, about 40 changed lines; the issue names the exact edit (file, function, expected behaviour); no reading beyond about 5 files.\n- **haiku**: estimate 1; at most 3 files, about 80 changed lines; fully specified; no new route, migration, schema or cross-package design; tests extend existing ones.\n- **sonnet**: estimate 3 or less; one area (one server package, or one UI component tree) plus its tests and docs; about 400 changed lines; at most one of: a migration, a new route, a new UI component.\n- **opus**: estimate 5 or less; may span server and UI with at most one migration; the design choices are already settled in the issue or the epic.\nAlways split: estimate 8, more than one migration, more than about 800 changed lines, or independent deliverables bundled in one issue. An open design question is never split: it goes to the owner (Blocked).\n\n## Agent specs\nThe run's agent choices (normalised by the Prepare step):\n- orchestration: `{{steps.prepare.output.settings.orchestrator}}`\n- splitting: `{{steps.prepare.output.settings.splitter}}`\n- implementation (and fixing findings): `{{steps.prepare.output.settings.implementer}}`\n- review: `{{steps.prepare.output.settings.reviewer}}`, {{steps.prepare.output.settings.reviewer_count}} reviewer(s)\n\nA spec means:\n- `same`: do the work yourself in this session; do not dispatch.\n- `opus`, `sonnet`, `haiku`: call `dispatch_agent` with model `claude-opus-5-5`, `claude-sonnet-5-5` or `claude-haiku-5-5`.\n- `local`: call `dispatch_agent` with provider `{{steps.prepare.output.settings.local_provider}}` and model `qwen38-27b-general`. If that provider is empty or refused, use `haiku` instead and say so in your output.\n- `profile:\u003cname\u003e`: call `dispatch_agent` with that profile (a profile child has no MCP servers, skills or sub-agents of its own).\n- `model:\u003cid\u003e` or `provider:\u003cname\u003e,model:\u003cid\u003e`: call `dispatch_agent` with those values.\n\nWhen you dispatch: pass `background: false` (this step session is single-reply, so the call waits for the result), and give a complete, self-contained brief, because the sub-agent sees none of this. Several blocking dispatches in one message run in parallel. If a dispatch is refused because too many sub-agents run, answer **Deferred**: the next pass retries. Treat a haiku or local agent's report as a draft: check its claims (branch exists, head sha, PR state, Linear changes) yourself before you answer.\n\n## Rules for every step of this workflow\n- Linear is the tracker: GraphQL `https://api.linear.app/graphql`, header `Authorization: $LINEAR_API_KEY` verbatim (no `Bearer`). Team `IMM`. Every issue you file sets `projectId: \"f447ee8c-e4d8-44b0-9109-9b0ecf5fa58b\"`. Large nested queries hit Linear's complexity limit: read the tree level by level with `issues(filter: {parent: {id: {eq: $id}}}, first: 50)`.\n- Linear does not move issues when a PR merges. Set states yourself: In Progress when work on an issue starts, In Review when its PR opens, Done after its PR merges (with a comment naming the PR and the merge commit), Blocked when the owner must decide (with a comment: what is unknown, why it matters, the options with a recommendation, what would unblock it).\n- Progress marks make this flow resumable. Every Linear comment this flow writes starts with a first line `epic-flow: \u003ckind\u003e \u003cdetails\u003e`; every PR comment it writes starts with `\u003c!-- epic-flow:\u003ckind\u003e sha=\u003chead sha\u003e --\u003e`. Read the existing marks before acting and never write the same mark twice.\n- GitHub: repository `immutable-software/huddle`, only as the `huddle-immutablesoftware-dev` App: `GH_TOKEN=$(cd / \u0026\u0026 /opt/huddle-flow/gh-app-token) gh ...` (mint a fresh token per command; never store one).\n- Never deploy to production or trigger a production pipeline; merged means \"on dev\". Never force push. Never print a secret, and never run `env`, `printenv` or `set` without a filter.\n- Write plain English with no em-dashes or en-dashes, in comments, briefs and outputs alike.",
+   "answers": [
+    {
+     "id": "bc98ed63-6fbc-4e96-afa6-80603eb3841d",
+     "label": "Split",
+     "condition": "The next leaf is not refined or too big for the implementer tier."
+    },
+    {
+     "id": "028ecbcc-48a5-43b9-b3e5-bae0549c565c",
+     "label": "Implement",
+     "condition": "The next leaf fits the rubric, or an in-flight branch has no PR yet."
+    },
+    {
+     "id": "48607420-2145-4e5f-b9d2-2ac1c5b0ab48",
+     "label": "Review",
+     "condition": "An in-flight PR has no review mark at its current head."
+    },
+    {
+     "id": "1987a058-5cfc-4596-af20-b827a3a8a42a",
+     "label": "Fix",
+     "condition": "An in-flight PR conflicts, has a failed check, has findings at or above the threshold, or the owner asked for changes."
+    },
+    {
+     "id": "6fef6d15-f5a5-42ca-8de3-366f27e55082",
+     "label": "Merge",
+     "condition": "Merge mode auto, and an in-flight PR is clean at its head with no failed check."
+    },
+    {
+     "id": "5a979e18-6050-4340-aaa4-23c86e7b8c28",
+     "label": "Ask to merge",
+     "condition": "Merge mode ask, and an in-flight PR is clean at its head with no failed check."
+    },
+    {
+     "id": "118462f2-f8af-4b10-b20a-6ed5d80241c3",
+     "label": "Done",
+     "condition": "Every issue under the epic is Done or Canceled and the epic is set Done."
+    },
+    {
+     "id": "50500c93-c508-47e9-818e-8e892a448e93",
+     "label": "Blocked",
+     "condition": "Nothing is actionable: the rest waits on the owner (a Blocked issue, a merge left to the owner, or a dependency on one)."
+    },
+    {
+     "id": "7d44e699-70d2-4949-8254-47c93fe8070a",
+     "label": "Failed",
+     "condition": "Only for an error this flow cannot recover from by itself (Linear or GitHub unreachable after one retry, the epic does not exist, a tool missing from this pod). Say exactly what failed in the note. This ends the whole run as failed."
+    }
+   ],
+   "skill": "",
+   "profile": "",
+   "provider": "",
+   "model": "",
+   "memory_limit": "",
+   "memory_request": "",
+   "cpu_limit": "",
+   "call_workflow_id": null,
+   "input_map": {},
+   "list_path": "",
+   "concurrency": 1,
+   "stop_answer": "",
+   "join_rule": "all_succeed",
+   "show_outputs": [],
+   "output_fields": [
+    {
+     "name": "split",
+     "label": "Split",
+     "type": "object",
+     "description": "The issue the action is for and why.",
+     "fields": [
+      {
+       "name": "issue",
+       "label": "Issue",
+       "type": "text",
+       "description": "The identifier of the issue the action is for (e.g. IMM-123)."
+      },
+      {
+       "name": "title",
+       "label": "Title",
+       "type": "text",
+       "description": "That issue's title."
+      },
+      {
+       "name": "branch",
+       "label": "Branch",
+       "type": "text",
+       "description": "Its branch if one exists, else empty."
+      },
+      {
+       "name": "pr_url",
+       "label": "PR URL",
+       "type": "text",
+       "description": "Its pull request URL if one exists, else empty."
+      },
+      {
+       "name": "reason",
+       "label": "Reason",
+       "type": "text",
+       "description": "Why this action, in one or two sentences; for Fix, what must be fixed (CI failure, conflict, findings, owner's request)."
+      },
+      {
+       "name": "tree",
+       "label": "Tree",
+       "type": "text",
+       "description": "One line per open issue: IMM-n | state | estimate | fits/split/blocked | PR."
+      }
+     ],
+     "answer_id": "bc98ed63-6fbc-4e96-afa6-80603eb3841d"
+    },
+    {
+     "name": "implement",
+     "label": "Implement",
+     "type": "object",
+     "description": "The issue the action is for and why.",
+     "fields": [
+      {
+       "name": "issue",
+       "label": "Issue",
+       "type": "text",
+       "description": "The identifier of the issue the action is for (e.g. IMM-123)."
+      },
+      {
+       "name": "title",
+       "label": "Title",
+       "type": "text",
+       "description": "That issue's title."
+      },
+      {
+       "name": "branch",
+       "label": "Branch",
+       "type": "text",
+       "description": "Its branch if one exists, else empty."
+      },
+      {
+       "name": "pr_url",
+       "label": "PR URL",
+       "type": "text",
+       "description": "Its pull request URL if one exists, else empty."
+      },
+      {
+       "name": "reason",
+       "label": "Reason",
+       "type": "text",
+       "description": "Why this action, in one or two sentences; for Fix, what must be fixed (CI failure, conflict, findings, owner's request)."
+      },
+      {
+       "name": "tree",
+       "label": "Tree",
+       "type": "text",
+       "description": "One line per open issue: IMM-n | state | estimate | fits/split/blocked | PR."
+      }
+     ],
+     "answer_id": "028ecbcc-48a5-43b9-b3e5-bae0549c565c"
+    },
+    {
+     "name": "review",
+     "label": "Review",
+     "type": "object",
+     "description": "The issue the action is for and why.",
+     "fields": [
+      {
+       "name": "issue",
+       "label": "Issue",
+       "type": "text",
+       "description": "The identifier of the issue the action is for (e.g. IMM-123)."
+      },
+      {
+       "name": "title",
+       "label": "Title",
+       "type": "text",
+       "description": "That issue's title."
+      },
+      {
+       "name": "branch",
+       "label": "Branch",
+       "type": "text",
+       "description": "Its branch if one exists, else empty."
+      },
+      {
+       "name": "pr_url",
+       "label": "PR URL",
+       "type": "text",
+       "description": "Its pull request URL if one exists, else empty."
+      },
+      {
+       "name": "reason",
+       "label": "Reason",
+       "type": "text",
+       "description": "Why this action, in one or two sentences; for Fix, what must be fixed (CI failure, conflict, findings, owner's request)."
+      },
+      {
+       "name": "tree",
+       "label": "Tree",
+       "type": "text",
+       "description": "One line per open issue: IMM-n | state | estimate | fits/split/blocked | PR."
+      }
+     ],
+     "answer_id": "48607420-2145-4e5f-b9d2-2ac1c5b0ab48"
+    },
+    {
+     "name": "fix",
+     "label": "Fix",
+     "type": "object",
+     "description": "The issue the action is for and why.",
+     "fields": [
+      {
+       "name": "issue",
+       "label": "Issue",
+       "type": "text",
+       "description": "The identifier of the issue the action is for (e.g. IMM-123)."
+      },
+      {
+       "name": "title",
+       "label": "Title",
+       "type": "text",
+       "description": "That issue's title."
+      },
+      {
+       "name": "branch",
+       "label": "Branch",
+       "type": "text",
+       "description": "Its branch if one exists, else empty."
+      },
+      {
+       "name": "pr_url",
+       "label": "PR URL",
+       "type": "text",
+       "description": "Its pull request URL if one exists, else empty."
+      },
+      {
+       "name": "reason",
+       "label": "Reason",
+       "type": "text",
+       "description": "Why this action, in one or two sentences; for Fix, what must be fixed (CI failure, conflict, findings, owner's request)."
+      },
+      {
+       "name": "tree",
+       "label": "Tree",
+       "type": "text",
+       "description": "One line per open issue: IMM-n | state | estimate | fits/split/blocked | PR."
+      }
+     ],
+     "answer_id": "1987a058-5cfc-4596-af20-b827a3a8a42a"
+    },
+    {
+     "name": "merge",
+     "label": "Merge",
+     "type": "object",
+     "description": "The issue the action is for and why.",
+     "fields": [
+      {
+       "name": "issue",
+       "label": "Issue",
+       "type": "text",
+       "description": "The identifier of the issue the action is for (e.g. IMM-123)."
+      },
+      {
+       "name": "title",
+       "label": "Title",
+       "type": "text",
+       "description": "That issue's title."
+      },
+      {
+       "name": "branch",
+       "label": "Branch",
+       "type": "text",
+       "description": "Its branch if one exists, else empty."
+      },
+      {
+       "name": "pr_url",
+       "label": "PR URL",
+       "type": "text",
+       "description": "Its pull request URL if one exists, else empty."
+      },
+      {
+       "name": "reason",
+       "label": "Reason",
+       "type": "text",
+       "description": "Why this action, in one or two sentences; for Fix, what must be fixed (CI failure, conflict, findings, owner's request)."
+      },
+      {
+       "name": "tree",
+       "label": "Tree",
+       "type": "text",
+       "description": "One line per open issue: IMM-n | state | estimate | fits/split/blocked | PR."
+      }
+     ],
+     "answer_id": "6fef6d15-f5a5-42ca-8de3-366f27e55082"
+    },
+    {
+     "name": "ask_to_merge",
+     "label": "Ask to merge",
+     "type": "object",
+     "description": "The issue the action is for and why.",
+     "fields": [
+      {
+       "name": "issue",
+       "label": "Issue",
+       "type": "text",
+       "description": "The identifier of the issue the action is for (e.g. IMM-123)."
+      },
+      {
+       "name": "title",
+       "label": "Title",
+       "type": "text",
+       "description": "That issue's title."
+      },
+      {
+       "name": "branch",
+       "label": "Branch",
+       "type": "text",
+       "description": "Its branch if one exists, else empty."
+      },
+      {
+       "name": "pr_url",
+       "label": "PR URL",
+       "type": "text",
+       "description": "Its pull request URL if one exists, else empty."
+      },
+      {
+       "name": "reason",
+       "label": "Reason",
+       "type": "text",
+       "description": "Why this action, in one or two sentences; for Fix, what must be fixed (CI failure, conflict, findings, owner's request)."
+      },
+      {
+       "name": "tree",
+       "label": "Tree",
+       "type": "text",
+       "description": "One line per open issue: IMM-n | state | estimate | fits/split/blocked | PR."
+      }
+     ],
+     "answer_id": "5a979e18-6050-4340-aaa4-23c86e7b8c28"
+    },
+    {
+     "name": "done_note",
+     "label": "Done note",
+     "type": "text",
+     "description": "What this run finished; the epic is set Done.",
+     "answer_id": "118462f2-f8af-4b10-b20a-6ed5d80241c3"
+    },
+    {
+     "name": "blocked_note",
+     "label": "Blocked note",
+     "type": "text",
+     "description": "What waits on the owner, with the tree.",
+     "answer_id": "50500c93-c508-47e9-818e-8e892a448e93"
+    },
+    {
+     "name": "failed_note",
+     "label": "Failed note",
+     "type": "text",
+     "description": "Exactly what failed.",
+     "answer_id": "7d44e699-70d2-4949-8254-47c93fe8070a"
+    }
+   ],
+   "group_id": null,
+   "parent_step_id": "1d38d51b-4708-4f59-8f34-8f15a1bd6317",
+   "time_limit": null,
+   "max_runs": 0,
+   "yield": true,
+   "position": 2,
+   "canvas_x": null,
+   "canvas_y": null,
+   "created_by": "",
+   "updated_by": "",
+   "created_at": "0001-01-01T00:00:00Z",
+   "updated_at": "0001-01-01T00:00:00Z"
+  },
+  {
+   "id": "a9bb094b-70b7-46db-8daa-c2a629e67bff",
+   "workflow_id": "97cbf97a-6618-4080-be19-6f1c18f9d63d",
+   "kind": "sub_workflow",
+   "name": "Split",
+   "prompt": "",
+   "answers": [],
+   "skill": "",
+   "profile": "",
+   "provider": "",
+   "model": "",
+   "memory_limit": "",
+   "memory_request": "",
+   "cpu_limit": "",
+   "call_workflow_id": "1bfbe82d-d08c-4b3c-818c-b894a68afe3c",
+   "input_map": {
+    "epic": "{{epic}}",
+    "implementer_tier": "{{steps.prepare.output.settings.implementer_tier}}",
+    "issue": "{{steps.observe.output.split.issue}}",
+    "local_provider": "{{steps.prepare.output.settings.local_provider}}",
+    "pass": "{{item}}",
+    "pass_count": "{{steps.prepare.output.settings.pass_count}}",
+    "reason": "{{steps.observe.output.split.reason}}",
+    "run_tag": "{{steps.prepare.output.settings.run_tag}}",
+    "splitter": "{{steps.prepare.output.settings.splitter}}",
+    "title": "{{steps.observe.output.split.title}}"
+   },
+   "list_path": "",
+   "concurrency": 1,
+   "stop_answer": "",
+   "join_rule": "all_succeed",
+   "show_outputs": [],
+   "output_fields": [],
+   "group_id": null,
+   "parent_step_id": "1d38d51b-4708-4f59-8f34-8f15a1bd6317",
+   "time_limit": null,
+   "max_runs": 0,
+   "yield": false,
+   "position": 3,
+   "canvas_x": null,
+   "canvas_y": null,
+   "created_by": "",
+   "updated_by": "",
+   "created_at": "0001-01-01T00:00:00Z",
+   "updated_at": "0001-01-01T00:00:00Z"
+  },
+  {
+   "id": "da4428f2-cfc8-42b9-9685-b0f9a80e0c73",
+   "workflow_id": "97cbf97a-6618-4080-be19-6f1c18f9d63d",
+   "kind": "sub_workflow",
+   "name": "Implement",
+   "prompt": "",
+   "answers": [],
+   "skill": "",
+   "profile": "",
+   "provider": "",
+   "model": "",
+   "memory_limit": "",
+   "memory_request": "",
+   "cpu_limit": "",
+   "call_workflow_id": "95c5b203-b526-4c84-b090-7c94293a2637",
+   "input_map": {
+    "branch": "{{steps.observe.output.implement.branch}}",
+    "epic": "{{epic}}",
+    "implementer": "{{steps.prepare.output.settings.implementer}}",
+    "issue": "{{steps.observe.output.implement.issue}}",
+    "local_provider": "{{steps.prepare.output.settings.local_provider}}",
+    "pass": "{{item}}",
+    "pass_count": "{{steps.prepare.output.settings.pass_count}}",
+    "pr_url": "{{steps.observe.output.implement.pr_url}}",
+    "reason": "{{steps.observe.output.implement.reason}}",
+    "reviewer": "{{steps.prepare.output.settings.reviewer}}",
+    "reviewer_count": "{{steps.prepare.output.settings.reviewer_count}}",
+    "run_tag": "{{steps.prepare.output.settings.run_tag}}",
+    "threshold": "{{steps.prepare.output.settings.threshold}}",
+    "title": "{{steps.observe.output.implement.title}}"
+   },
+   "list_path": "",
+   "concurrency": 1,
+   "stop_answer": "",
+   "join_rule": "all_succeed",
+   "show_outputs": [],
+   "output_fields": [],
+   "group_id": null,
+   "parent_step_id": "1d38d51b-4708-4f59-8f34-8f15a1bd6317",
+   "time_limit": null,
+   "max_runs": 0,
+   "yield": false,
+   "position": 4,
+   "canvas_x": null,
+   "canvas_y": null,
+   "created_by": "",
+   "updated_by": "",
+   "created_at": "0001-01-01T00:00:00Z",
+   "updated_at": "0001-01-01T00:00:00Z"
+  },
+  {
+   "id": "a708b931-3778-4851-b708-256ce8b7756a",
+   "workflow_id": "97cbf97a-6618-4080-be19-6f1c18f9d63d",
+   "kind": "sub_workflow",
+   "name": "Review",
+   "prompt": "",
+   "answers": [],
+   "skill": "",
+   "profile": "",
+   "provider": "",
+   "model": "",
+   "memory_limit": "",
+   "memory_request": "",
+   "cpu_limit": "",
+   "call_workflow_id": "7bb5dde3-b3fb-444f-a617-043d39e915c0",
+   "input_map": {
+    "branch": "{{steps.observe.output.review.branch}}",
+    "epic": "{{epic}}",
+    "implementer": "{{steps.prepare.output.settings.implementer}}",
+    "issue": "{{steps.observe.output.review.issue}}",
+    "local_provider": "{{steps.prepare.output.settings.local_provider}}",
+    "max_fixes": "2",
+    "pass": "{{item}}",
+    "pass_count": "{{steps.prepare.output.settings.pass_count}}",
+    "pr_url": "{{steps.observe.output.review.pr_url}}",
+    "reason": "{{steps.observe.output.review.reason}}",
+    "reviewer": "{{steps.prepare.output.settings.reviewer}}",
+    "reviewer_count": "{{steps.prepare.output.settings.reviewer_count}}",
+    "run_tag": "{{steps.prepare.output.settings.run_tag}}",
+    "threshold": "{{steps.prepare.output.settings.threshold}}",
+    "title": "{{steps.observe.output.review.title}}"
+   },
+   "list_path": "",
+   "concurrency": 1,
+   "stop_answer": "",
+   "join_rule": "all_succeed",
+   "show_outputs": [],
+   "output_fields": [],
+   "group_id": null,
+   "parent_step_id": "1d38d51b-4708-4f59-8f34-8f15a1bd6317",
+   "time_limit": null,
+   "max_runs": 0,
+   "yield": false,
+   "position": 5,
+   "canvas_x": null,
+   "canvas_y": null,
+   "created_by": "",
+   "updated_by": "",
+   "created_at": "0001-01-01T00:00:00Z",
+   "updated_at": "0001-01-01T00:00:00Z"
+  },
+  {
+   "id": "b52aa2fb-9c66-4f6d-8f2c-f6c19e604d48",
+   "workflow_id": "97cbf97a-6618-4080-be19-6f1c18f9d63d",
+   "kind": "sub_workflow",
+   "name": "Fix",
+   "prompt": "",
+   "answers": [],
+   "skill": "",
+   "profile": "",
+   "provider": "",
+   "model": "",
+   "memory_limit": "",
+   "memory_request": "",
+   "cpu_limit": "",
+   "call_workflow_id": "a5028541-2260-4bf5-aefc-a2a066d3fc5d",
+   "input_map": {
+    "branch": "{{steps.observe.output.fix.branch}}",
+    "epic": "{{epic}}",
+    "implementer": "{{steps.prepare.output.settings.implementer}}",
+    "issue": "{{steps.observe.output.fix.issue}}",
+    "local_provider": "{{steps.prepare.output.settings.local_provider}}",
+    "pass": "{{item}}",
+    "pass_count": "{{steps.prepare.output.settings.pass_count}}",
+    "pr_url": "{{steps.observe.output.fix.pr_url}}",
+    "reason": "{{steps.observe.output.fix.reason}}",
+    "reviewer": "{{steps.prepare.output.settings.reviewer}}",
+    "reviewer_count": "{{steps.prepare.output.settings.reviewer_count}}",
+    "run_tag": "{{steps.prepare.output.settings.run_tag}}",
+    "threshold": "{{steps.prepare.output.settings.threshold}}",
+    "title": "{{steps.observe.output.fix.title}}"
+   },
+   "list_path": "",
+   "concurrency": 1,
+   "stop_answer": "",
+   "join_rule": "all_succeed",
+   "show_outputs": [],
+   "output_fields": [],
+   "group_id": null,
+   "parent_step_id": "1d38d51b-4708-4f59-8f34-8f15a1bd6317",
+   "time_limit": null,
+   "max_runs": 0,
+   "yield": false,
+   "position": 6,
+   "canvas_x": null,
+   "canvas_y": null,
+   "created_by": "",
+   "updated_by": "",
+   "created_at": "0001-01-01T00:00:00Z",
+   "updated_at": "0001-01-01T00:00:00Z"
+  },
+  {
+   "id": "0d9072ba-e9cf-4998-bc2f-0c92653466e0",
+   "workflow_id": "97cbf97a-6618-4080-be19-6f1c18f9d63d",
+   "kind": "sub_workflow",
+   "name": "Merge",
+   "prompt": "",
+   "answers": [],
+   "skill": "",
+   "profile": "",
+   "provider": "",
+   "model": "",
+   "memory_limit": "",
+   "memory_request": "",
+   "cpu_limit": "",
+   "call_workflow_id": "9970fa34-ac7c-4ff0-b0d0-fe1e324bed6b",
+   "input_map": {
+    "epic": "{{epic}}",
+    "issue": "{{steps.observe.output.merge.issue}}",
+    "local_provider": "{{steps.prepare.output.settings.local_provider}}",
+    "pass": "{{item}}",
+    "pass_count": "{{steps.prepare.output.settings.pass_count}}",
+    "pr_url": "{{steps.observe.output.merge.pr_url}}",
+    "run_tag": "{{steps.prepare.output.settings.run_tag}}",
+    "title": "{{steps.observe.output.merge.title}}"
+   },
+   "list_path": "",
+   "concurrency": 1,
+   "stop_answer": "",
+   "join_rule": "all_succeed",
+   "show_outputs": [],
+   "output_fields": [],
+   "group_id": null,
+   "parent_step_id": "1d38d51b-4708-4f59-8f34-8f15a1bd6317",
+   "time_limit": null,
+   "max_runs": 0,
+   "yield": false,
+   "position": 7,
+   "canvas_x": null,
+   "canvas_y": null,
+   "created_by": "",
+   "updated_by": "",
+   "created_at": "0001-01-01T00:00:00Z",
+   "updated_at": "0001-01-01T00:00:00Z"
+  },
+  {
+   "id": "7861b673-e162-4a7c-a42f-bcef8b089b93",
+   "workflow_id": "97cbf97a-6618-4080-be19-6f1c18f9d63d",
+   "kind": "sub_workflow",
+   "name": "Ask to merge",
+   "prompt": "",
+   "answers": [],
+   "skill": "",
+   "profile": "",
+   "provider": "",
+   "model": "",
+   "memory_limit": "",
+   "memory_request": "",
+   "cpu_limit": "",
+   "call_workflow_id": "9199f5c8-c285-42f2-9521-417e043a0702",
+   "input_map": {
+    "branch": "{{steps.observe.output.ask_to_merge.branch}}",
+    "epic": "{{epic}}",
+    "implementer": "{{steps.prepare.output.settings.implementer}}",
+    "issue": "{{steps.observe.output.ask_to_merge.issue}}",
+    "local_provider": "{{steps.prepare.output.settings.local_provider}}",
+    "pass": "{{item}}",
+    "pass_count": "{{steps.prepare.output.settings.pass_count}}",
+    "pr_url": "{{steps.observe.output.ask_to_merge.pr_url}}",
+    "reason": "{{steps.observe.output.ask_to_merge.reason}}",
+    "reviewer": "{{steps.prepare.output.settings.reviewer}}",
+    "reviewer_count": "{{steps.prepare.output.settings.reviewer_count}}",
+    "run_tag": "{{steps.prepare.output.settings.run_tag}}",
+    "threshold": "{{steps.prepare.output.settings.threshold}}",
+    "title": "{{steps.observe.output.ask_to_merge.title}}",
+    "tree": "{{steps.observe.output.ask_to_merge.tree}}"
+   },
+   "list_path": "",
+   "concurrency": 1,
+   "stop_answer": "",
+   "join_rule": "all_succeed",
+   "show_outputs": [],
+   "output_fields": [],
+   "group_id": null,
+   "parent_step_id": "1d38d51b-4708-4f59-8f34-8f15a1bd6317",
+   "time_limit": null,
+   "max_runs": 0,
+   "yield": false,
+   "position": 8,
+   "canvas_x": null,
+   "canvas_y": null,
+   "created_by": "",
+   "updated_by": "",
+   "created_at": "0001-01-01T00:00:00Z",
+   "updated_at": "0001-01-01T00:00:00Z"
+  },
+  {
+   "id": "750de6d5-d254-4104-a65b-ec7e13651973",
+   "workflow_id": "97cbf97a-6618-4080-be19-6f1c18f9d63d",
+   "kind": "prompt",
+   "name": "Summarize",
+   "prompt": "## Your job: report where epic {{epic}} stands\nThe reconcile passes ran {{steps.passes.output.count}} time(s) ({{steps.passes.output.finished}} finished, {{steps.passes.output.failed}} failed, {{steps.passes.output.skipped}} skipped). Each pass's decision (Observe's yields): {{steps.passes.output.yields}}\n\nRead the epic's tree again. Post one Linear comment on the epic, first line `epic-flow: finished {{steps.prepare.output.settings.run_tag}} \u003coutcome\u003e`, listing what this run merged, split and blocked, and what is left (with the reasons for anything Blocked). Do not change any issue's state. Then return the outcome: **Epic done** (the epic and everything under it is Done or Canceled), **Blocked on owner** (work is left and every remaining item waits on the owner) or **Passes used up** (work is left that a further run can do: start the flow again on the epic to resume).\n\n## Rules for every step of this workflow\n- Linear is the tracker: GraphQL `https://api.linear.app/graphql`, header `Authorization: $LINEAR_API_KEY` verbatim (no `Bearer`). Team `IMM`. Every issue you file sets `projectId: \"f447ee8c-e4d8-44b0-9109-9b0ecf5fa58b\"`. Large nested queries hit Linear's complexity limit: read the tree level by level with `issues(filter: {parent: {id: {eq: $id}}}, first: 50)`.\n- Linear does not move issues when a PR merges. Set states yourself: In Progress when work on an issue starts, In Review when its PR opens, Done after its PR merges (with a comment naming the PR and the merge commit), Blocked when the owner must decide (with a comment: what is unknown, why it matters, the options with a recommendation, what would unblock it).\n- Progress marks make this flow resumable. Every Linear comment this flow writes starts with a first line `epic-flow: \u003ckind\u003e \u003cdetails\u003e`; every PR comment it writes starts with `\u003c!-- epic-flow:\u003ckind\u003e sha=\u003chead sha\u003e --\u003e`. Read the existing marks before acting and never write the same mark twice.\n- GitHub: repository `immutable-software/huddle`, only as the `huddle-immutablesoftware-dev` App: `GH_TOKEN=$(cd / \u0026\u0026 /opt/huddle-flow/gh-app-token) gh ...` (mint a fresh token per command; never store one).\n- Never deploy to production or trigger a production pipeline; merged means \"on dev\". Never force push. Never print a secret, and never run `env`, `printenv` or `set` without a filter.\n- Write plain English with no em-dashes or en-dashes, in comments, briefs and outputs alike.",
+   "answers": [],
+   "skill": "",
+   "profile": "",
+   "provider": "",
+   "model": "",
+   "memory_limit": "",
+   "memory_request": "",
+   "cpu_limit": "",
+   "call_workflow_id": null,
+   "input_map": {},
+   "list_path": "",
+   "concurrency": 1,
+   "stop_answer": "",
+   "join_rule": "all_succeed",
+   "show_outputs": [],
+   "output_fields": [
+    {
+     "name": "outcome",
+     "label": "Outcome",
+     "type": "text",
+     "description": "Exactly one of: Epic done, Blocked on owner, Passes used up."
+    },
+    {
+     "name": "summary",
+     "label": "Summary",
+     "type": "text",
+     "description": "The outcome in a few sentences: merged, split, blocked, left."
+    },
+    {
+     "name": "open_issues",
+     "label": "Open issues",
+     "type": "text",
+     "list": true,
+     "description": "Identifiers of issues under the epic that are not Done or Canceled."
+    }
+   ],
+   "group_id": null,
+   "parent_step_id": null,
+   "time_limit": null,
+   "max_runs": 0,
+   "yield": false,
+   "position": 9,
+   "canvas_x": null,
+   "canvas_y": null,
+   "created_by": "",
+   "updated_by": "",
+   "created_at": "0001-01-01T00:00:00Z",
+   "updated_at": "0001-01-01T00:00:00Z"
+  }
+ ]
+}

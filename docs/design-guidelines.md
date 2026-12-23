@@ -113,6 +113,10 @@ Everywhere: destructive buttons are `.button.danger`, a few behind `ConfirmDialo
 - **Destructive actions** are `.button.danger`. In a row they are the last action; in a form they sit in a separate
   block under a divider, apart from Save and Cancel. Deleting something that cannot be recovered asks first
   (`ConfirmDialog`).
+- **Modals** (`ConfirmDialog`, `ModalDialog`) move their backdrop to the end of the body (`portal`) and close any open
+  top-layer popover (`hideOpenPopovers`) when they open (IMM-3560), so they may be declared anywhere: inside a clipped
+  header row a fixed backdrop is trapped in the row's stacking context and later content paints over it. A new modal
+  does the same.
 - **Glyphs.** Every action button has its glyph left of the label (`settingsGlyphs.ts`): `+` add, `✓` save, `✕`
   cancel, `✎` edit, `−` remove, revoke or delete, `↻` resend or retry, `✉` send, `↓` download, `⇄` replace a file, `⊕` connect, `⊖` disconnect, `⎘` paste, `↗` open. The label stays the accessible name.
 

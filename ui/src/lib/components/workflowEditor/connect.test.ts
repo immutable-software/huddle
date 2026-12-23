@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { connectKey, connectThen, goesTo, IN_GROUP_HINT, IN_REPEAT_HINT, nextKeys, OTHER_SCOPE_HINT, PARALLEL_HINT } from './connect';
+import { connectKey, connectThen, goesTo, END_ALONE_HINT, NO_TARGET_HINT, nextKeys, OTHER_SCOPE_HINT, PARALLEL_HINT } from './connect';
 import type { Flow, Outcome, StepNode, Then } from './flow';
 
 const out = (id: string, label: string | null, then?: Then): Outcome => ({ id, label, fields: [], ...(then ? { then } : {}) });
@@ -38,9 +38,10 @@ describe('connecting an output by pointing (IMM-3251)', () => {
 		const f = flow();
 		expect(connectThen(f, 'review', { step: 'build' })).toEqual({ then: 'next' });
 		expect(connectThen(f, 'review', { row: 'row-3' })).toEqual({ then: 'next' });
-		// In a sequential group, the next step of the group; after it, the next row: a parallel group's steps, any of them.
+		// In a sequential group, the next step of the group; after it, the next row: a parallel group's frame (IMM-3567: a
+		// member alone is one branch of it, not Next).
 		expect(connectThen(f, 'build', { step: 'test' })).toEqual({ then: 'next' });
-		expect(connectThen(f, 'test', { step: 'lint' })).toEqual({ then: 'next' });
+		expect(connectThen(f, 'test', { step: 'lint' })).toEqual({ then: { step: 'lint' } });
 		expect(connectThen(f, 'test', { row: 'row-4' })).toEqual({ then: 'next' });
 		expect([...nextKeys(f, 'test')]).toEqual(['docs', 'lint']);
 		// After the last row nothing is next: End is set as End.
@@ -48,11 +49,12 @@ describe('connecting an output by pointing (IMM-3251)', () => {
 		expect(connectThen(f, 'ship', { end: null })).toEqual({ then: 'end' });
 	});
 
-	it('refuses a step inside a group or a Repeat, a parallel group, and another scope, saying why', () => {
+	it('targets a member of a group, a Repeat or a parallel group, and refuses another scope, saying why (IMM-3567)', () => {
 		const f = flow();
-		expect(connectThen(f, 'plan', { step: 'test' })).toEqual({ problem: IN_GROUP_HINT });
-		expect(connectThen(f, 'plan', { step: 'check' })).toEqual({ problem: IN_REPEAT_HINT });
-		expect(connectThen(f, 'plan', { step: 'docs' })).toEqual({ problem: PARALLEL_HINT });
+		expect(connectThen(f, 'plan', { step: 'test' })).toEqual({ then: { step: 'test' } });
+		expect(connectThen(f, 'plan', { step: 'check' })).toEqual({ then: { step: 'check' } });
+		expect(connectThen(f, 'plan', { step: 'docs' })).toEqual({ then: { step: 'docs' } });
+		expect(connectThen(f, 'ship', { step: 'check' })).toEqual({ then: { loop: 'check' } });
 		expect(connectThen(f, 'plan', { row: 'row-4' })).toEqual({ problem: PARALLEL_HINT });
 		expect(connectThen(f, 'plan', { step: 'x' })).toEqual({ problem: OTHER_SCOPE_HINT });
 		expect(connectThen(f, 'plan', { end: 'row-5' })).toEqual({ problem: OTHER_SCOPE_HINT });
@@ -60,8 +62,9 @@ describe('connecting an output by pointing (IMM-3251)', () => {
 		expect(connectThen(f, 'x', { step: 'ship' })).toEqual({ problem: OTHER_SCOPE_HINT });
 		// A body step's own End is its body's.
 		expect(connectThen(f, 'x', { end: 'row-5' })).toEqual({ then: 'end' });
-		// A step that may not route (in a parallel group) has no target at all.
-		expect('problem' in connectThen(f, 'docs', { step: 'ship' })).toBe(true);
+		// A parallel member's answers route like any card's (IMM-3567); a step that is none has no target at all.
+		expect(connectThen(f, 'docs', { step: 'ship' })).toEqual({ then: { step: 'ship' } });
+		expect(connectThen(f, 'nobody', { step: 'ship' })).toEqual({ problem: NO_TARGET_HINT });
 	});
 
 	it('keys targets as FlowGraph marks them, and says a target in words', () => {
@@ -70,5 +73,30 @@ describe('connecting an output by pointing (IMM-3251)', () => {
 		expect([goesTo(f, 'review', 'next'), goesTo(f, 'review', 'end'), goesTo(f, 'review', { step: 'ship' }), goesTo(f, 'review', { loop: 'plan' })]).toEqual(['goes to the next step', 'ends the run', 'goes to Ship', 'goes back to Plan']);
 		// IMM-3276: a body's end finishes the item.
 		expect(goesTo(f, 'x', 'end')).toBe('finishes the item');
+	});
+});
+
+describe('adding a target by dropping (IMM-3567)', () => {
+	const f = (): Flow => {
+		const g = flow();
+		g.rows[1].steps[0].outcomes[0].then = { step: 'ship' };
+		return g;
+	};
+
+	it('merges the drop into the output’s own targets', () => {
+		expect(connectThen(f(), 'review', { step: 'test' }, { outcomeId: 'o-ok' })).toEqual({ then: { steps: ['ship', 'test'] } });
+		// An output going Next keeps Next's step (Build) as its first target.
+		expect(connectThen(f(), 'review', { step: 'plan' }, { outcomeId: 'o-again' })).toEqual({ then: { steps: ['build', 'plan'] } });
+		expect(connectThen(f(), 'review', { row: 'row-3' }, { outcomeId: 'o-ok' })).toEqual({ then: { steps: ['ship', 'build'] } });
+	});
+
+	it('refuses End, a repeat, another scope and an 11th target, saying why', () => {
+		expect(connectThen(f(), 'review', { end: null }, { outcomeId: 'o-ok' })).toEqual({ problem: END_ALONE_HINT });
+		expect(connectThen(f(), 'review', { step: 'ship' }, { outcomeId: 'o-ok' })).toEqual({ problem: 'Already a target of this output.' });
+		expect(connectThen(f(), 'review', { step: 'x' }, { outcomeId: 'o-ok' })).toEqual({ problem: OTHER_SCOPE_HINT });
+		// Eleven targets: the server takes ten.
+		const ids = Array.from({ length: 11 }, (_, i) => `t${i}`);
+		const many: Flow = { rows: [{ id: 'r', steps: [node('s', [out('o', 'O', { steps: ids.slice(0, 10) })])] }, ...ids.map((id) => ({ id: `r-${id}`, steps: [node(id)] }))] };
+		expect(connectThen(many, 's', { step: 't10' }, { outcomeId: 'o' })).toEqual({ problem: 'Not allowed: an output has at most 10 targets.' });
 	});
 });

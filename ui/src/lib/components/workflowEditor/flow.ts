@@ -119,13 +119,23 @@ export interface Outcome {
  * a Repeat only when it is exactly that shape (serverFlow rowsOf); "Request changes back to Plan" with Approve going on
  * loads as a `loop` on the gate's answer.
  *
- * Only a step in a plain row or a sequential group takes `then` on its outcomes, and only a plain row's step takes its
- * own (Any) `then`. fixTargets drops a target that has gone, left the scope, or that its step may no longer take.
+ * IMM-3567: every output mayRoute allows takes a target. fixTargets drops a target that has gone, left the scope, or
+ * that its output may no longer take.
  */
-export type Then = 'next' | 'end' | { step: string } | { loop: string };
+export type Then = 'next' | 'end' | { step: string } | { loop: string } | { steps: string[] };
 
-/** IMM-3237: the step a target names, or null for next and end. */
-export const thenTarget = (t: Then | undefined): string | null => (t === undefined || typeof t === 'string' ? null : 'step' in t ? t.step : t.loop);
+/**
+ * IMM-3562: the model holds what the engine allows. `{ steps }` is a fan-out: 2 to 10 targets (each a step id or a
+ * for-each's row id of the scope), kept in position order, each branch running on. `{ step }` and `{ loop }` may name
+ * any step of the scope (a group member, a Repeat member, a parallel member), not only a row's entry. IMM-3567: setThen,
+ * addTarget and removeTarget set them; fixTargets keeps them while they stand.
+ */
+
+/** IMM-3237: the step a single target names, or null for next, end and a fan-out (see thenTargets). */
+export const thenTarget = (t: Then | undefined): string | null => (t === undefined || typeof t === 'string' || 'steps' in t ? null : 'step' in t ? t.step : t.loop);
+
+/** IMM-3562: every step an output leads to: none for next and end, one for a single target, 2 to 10 for a fan-out. */
+export const thenTargets = (t: Then | undefined): string[] => (t === undefined || typeof t === 'string' ? [] : 'steps' in t ? t.steps : [thenTarget(t)!]);
 
 /** The name an implicit outcome takes when a second outcome is added (IMM-3196). */
 export const DONE = 'Done';
@@ -255,6 +265,11 @@ export interface Row {
 	 * its branch summary joins the for-each's `yields`. Only matters while the row is a parallel group in a body.
 	 */
 	joinYield?: boolean;
+	/**
+	 * IMM-3562: the row's own (Any) route, for a row that has no step to hold one: a for-each, and a parallel group (its
+	 * hidden join's Any). Unset is `next`. See mayRoute.
+	 */
+	then?: Then;
 }
 
 export interface Repeat {
@@ -1042,22 +1057,59 @@ export function rowEntry(r: Row): string | null {
 	return r.repeat || r.steps.length === 1 || modeOf(r) === 'sequential' ? r.steps[0].id : null;
 }
 
-/** IMM-3237: whether a step's named outcomes may take a target: one in a plain row or a sequential group (see Then). */
-function routable(r: Row): boolean {
-	return !r.forEach && !r.repeat && (r.steps.length === 1 || modeOf(r) === 'sequential');
-}
-
-/** IMM-3237: whether a step's named outcomes may each lead somewhere of their own (see Then). */
+/**
+ * IMM-3237: whether a step's named outcomes may each lead somewhere of their own. IMM-3567: they follow mayRoute: every
+ * card step's (a plain row's, a group's, a parallel member's, a Repeat member's), whichever its until answer is excepted.
+ */
 export function canRoute(flow: Flow, stepId: string): boolean {
 	const row = allRows(flow.rows).find((r) => r.steps.some((s) => s.id === stepId));
-	return !!row && routable(row);
+	return !!row && !row.forEach;
 }
 
-/** IMM-3237: whether a step's own (Any) output may lead somewhere other than next: only a plain row's step. */
+/**
+ * IMM-3237: whether a step's own (Any) output may lead somewhere other than next. IMM-3567: as mayRoute allows it: a plain
+ * row's step (not a gate's) and a sequential group's last. A parallel member's Any is its join's, drawn on the row.
+ */
 export function canRouteAny(flow: Flow, stepId: string): boolean {
 	const row = allRows(flow.rows).find((r) => r.steps.some((s) => s.id === stepId));
-	// IMM-3250: nor a gate's: the server offers no Any for a gate (every answer is listed), so it has no node to start from.
-	return !!row && routable(row) && row.steps.length === 1 && !row.steps.some((s) => s.id === stepId && isGate(s));
+	const step = row?.steps.find((s) => s.id === stepId);
+	return !!row && !!step && routeOk(row, step, null);
+}
+
+/** IMM-3562: whether a row is a parallel group (two or more steps that run together). */
+const isParallelRow = (r: Row): boolean => !r.forEach && !r.repeat && r.steps.length > 1 && modeOf(r) === 'parallel';
+
+/** IMM-3562: whether a row holds a route of its own (`Row.then`): a for-each, or a parallel group (its join's Any). */
+const rowRoutes = (r: Row): boolean => !!r.forEach || isParallelRow(r);
+
+/** IMM-3562: whether `step`'s output (a named outcome, or null for its Any) of row `r` may take a target. */
+function routeOk(r: Row, step: StepNode, outcomeId: string | null): boolean {
+	if (r.forEach) return false;
+	if (outcomeId !== null) {
+		if (!step.outcomes.some((o) => o.id === outcomeId && o.label !== null)) return false;
+		// A Repeat owns its until answer (it leaves the loop) and the last step's Any (it goes back to the first).
+		return !(r.repeat && r.steps[r.steps.length - 1].id === step.id && r.repeat.untilOutcomeId === outcomeId);
+	}
+	// A gate has no Any (IMM-3250). A parallel member's and a Repeat's are the join's and the Repeat's.
+	if (isGate(step) || r.repeat || isParallelRow(r)) return false;
+	return r.steps.length === 1 || r.steps[r.steps.length - 1].id === step.id;
+}
+
+/**
+ * IMM-3562: whether an output may lead somewhere other than next: the answers of every card step (a plain row's,
+ * a sequential group's, a parallel member's, a Repeat member's but for the Repeat's until answer); the Any of a plain
+ * row's step (not a gate's) and of a sequential group's last step; and, as the row's own `then`, the Any of a for-each
+ * (`stepId` is its row id) and of a parallel group (`stepId` any of its steps, `outcomeId` null). canRoute and
+ * canRouteAny gate the UI by it.
+ */
+export function mayRoute(flow: Flow, stepId: string, outcomeId: string | null): boolean {
+	// IMM-3567: a parallel group's own route is also named by its row id (as for-each's is), the key its node draws from.
+	const row = allRows(flow.rows).find((r) => (r.forEach ? r.id === stepId : r.steps.some((s) => s.id === stepId) || (isParallelRow(r) && r.id === stepId)));
+	if (!row) return false;
+	if (row.forEach) return outcomeId === null;
+	if (outcomeId === null && isParallelRow(row)) return true;
+	const step = row.steps.find((s) => s.id === stepId);
+	return !!step && routeOk(row, step, outcomeId);
 }
 
 /** IMM-3237: one choice of a "then" select: its value as the select holds it, its words, and the target it is. */
@@ -1079,7 +1131,7 @@ export interface RepeatRoute {
 }
 
 /** IMM-3237: a target as a select's value: next, end, or `to:<id>` (forward or back alike: the position decides). */
-export const thenValue = (t: Then | undefined): string => thenTarget(t) === null ? ((t as 'next' | 'end' | undefined) ?? 'next') : `to:${thenTarget(t)}`;
+export const thenValue = (t: Then | undefined): string => (thenTargets(t).length === 0 ? ((t as 'next' | 'end' | undefined) ?? 'next') : `to:${thenTargets(t).join(',')}`);
 
 /** IMM-3237: a target's words, for a reader and the select. */
 function targetName(flow: Flow, id: string): string {
@@ -1089,75 +1141,179 @@ function targetName(flow: Flow, id: string): string {
 }
 
 /**
- * IMM-3237: what an outcome of a step may lead to: Next, End, then each row entry of the step's scope in order, later
- * ones as forward targets and earlier ones (its own row included) as loops back. None when the step may not route.
+ * IMM-3237: what an outcome of a step may lead to: Next, End, then every step and for-each of the step's scope in order
+ * (IMM-3567: a card inside a group, a Repeat or a parallel group too), later ones as forward targets and earlier ones (its
+ * own row's, too) as loops back. `stepId` may also be a for-each's row id or a parallel group's (their own route). None
+ * when the step may not route.
  */
 export function thenChoices(flow: Flow, stepId: string): ThenChoice[] {
-	const scope = scopeOfStep(flow, stepId);
-	const rows = scope === undefined ? undefined : rowsIn(flow.rows, scope);
-	if (!rows || !canRoute(flow, stepId)) return [];
-	const at = rows.findIndex((r) => r.steps.some((s) => s.id === stepId));
+	const at = routeAt(flow, stepId);
+	if (!at) return [];
+	const { scope, rows } = at;
 	const out: ThenChoice[] = [
 		{ value: 'next', label: 'Next', then: 'next' },
 		{ value: 'end', label: scope === null ? 'End' : 'Item done', then: 'end', ...(scope === null ? {} : { body: true }) }
 	];
 	rows.forEach((r, i) => {
-		const id = rowEntry(r);
-		if (id === null) return;
-		const then: Then = i > at ? { step: id } : { loop: id };
-		const name = targetName(flow, id);
-		out.push({ value: thenValue(then), label: i > at ? `Go to ${name}` : `Back to ${name}`, then, name });
+		for (const [j, id] of (r.forEach ? [r.id] : r.steps.map((s) => s.id)).entries()) {
+			const then: Then = i * 1000 + j > at.pos ? { step: id } : { loop: id };
+			const name = targetName(flow, id);
+			out.push({ value: thenValue(then), label: 'step' in then ? `Go to ${name}` : `Back to ${name}`, then, name });
+		}
 	});
 	return out;
+}
+
+/**
+ * IMM-3567: where an output sits: its scope's rows and its position there (row index times 1000, plus the step's index),
+ * for a step, a for-each's row id, or a parallel group's row id. Undefined when it may not route at all.
+ */
+function routeAt(flow: Flow, id: string): { scope: Scope; rows: Row[]; pos: number } | undefined {
+	const row = allRows(flow.rows).find((r) => (rowRoutes(r) && r.id === id) || r.steps.some((s) => s.id === id));
+	if (!row || (row.steps.some((s) => s.id === id) ? !canRoute(flow, id) : !rowRoutes(row))) return undefined;
+	const scope = scopeOfRow(flow, row.id);
+	const rows = scope === undefined ? undefined : rowsIn(flow.rows, scope);
+	if (scope === undefined || !rows) return undefined;
+	const j = row.steps.findIndex((s) => s.id === id);
+	return { scope, rows, pos: rows.indexOf(row) * 1000 + (row.forEach ? 0 : j >= 0 && !isParallelRow(row) ? j : Math.max(row.steps.length - 1, 0)) };
 }
 
 /** IMM-3237: the target a select value names for a step, or undefined when it is none of its choices. */
 export const parseThen = (flow: Flow, stepId: string, value: string): Then | undefined => thenChoices(flow, stepId).find((c) => c.value === value)?.then;
 
-/**
- * IMM-3237: the flow with one outcome's target set (null: the step's own Any target), `next` stored as unset. Unchanged
- * when the step may not take it, or the target is not one of its choices.
- */
-export function setThen(flow: Flow, stepId: string, outcomeId: string | null, then: Then): Flow {
-	const step = steps(flow).find((s) => s.id === stepId);
-	if (!step || (outcomeId === null ? !canRouteAny(flow, stepId) : !canRoute(flow, stepId))) return flow;
-	if (!thenChoices(flow, stepId).some((c) => thenValue(c.then) === thenValue(then))) return flow;
+/** IMM-3567: the most targets one output may have (the server's limit). */
+export const MAX_TARGETS = 10;
+
+/** IMM-3567: the flow with an output's `then` written (unset for `next`): a step's Any, an answer, or a row's own route. */
+function writeThen(flow: Flow, stepId: string, outcomeId: string | null, then: Then): Flow {
 	const set = <T extends { then?: Then }>(x: T): T => {
 		const { then: _then, ...rest } = x;
 		return (then === 'next' ? rest : { ...rest, then }) as T;
 	};
+	const row = allRows(flow.rows).find((r) => (rowRoutes(r) && r.id === stepId) || r.steps.some((s) => s.id === stepId));
+	// A for-each's, or a parallel group's join: the row's own route.
+	if (outcomeId === null && row && (row.forEach || isParallelRow(row))) return { rows: mapRows(flow.rows, (r) => (r.id === row.id ? set(r) : r)) };
+	const step = steps(flow).find((s) => s.id === stepId);
+	if (!step) return flow;
 	// The step whole, not updateStep: a merge would keep the old target when `next` drops it.
 	if (outcomeId === null) return { rows: mapRows(flow.rows, (r) => ({ ...r, steps: r.steps.map((s) => (s.id === stepId ? set(s) : s)) })) };
-	if (!step.outcomes.some((o) => o.id === outcomeId && o.label !== null)) return flow;
 	return updateStep(flow, stepId, { outcomes: step.outcomes.map((o) => (o.id === outcomeId ? set(o) : o)) });
 }
 
+/** IMM-3567: the scope an output's owner (a step, or a for-each's or a parallel group's row) sits in. */
+export const scopeOfOwner = (flow: Flow, id: string): Scope | undefined => (allRows(flow.rows).some((r) => rowRoutes(r) && r.id === id) ? scopeOfRow(flow, id) : scopeOfStep(flow, id));
+
 /**
- * IMM-3237: the flow with every target made true to where things now are: one whose step has gone, or is no longer a
- * row entry of the step's scope, falls back to next; forward and back are named again by position (a move may turn
- * one into the other); a step that may no longer route (now in a parallel group or a Repeat) loses its targets, and
- * only a plain row's step keeps its own. The same flow when nothing changes, so an edit's undo entry holds both.
+ * IMM-3567: the steps an output's Next enters, for a step or a for-each's or parallel group's row: the next step of its
+ * sequential group, else the next row's entry (its step, a group's or a Repeat's first step, every step of a parallel
+ * group, or a for-each). None after the last row: Next is End there.
+ */
+export function nextEntries(flow: Flow, id: string): string[] {
+	const at = routeAt(flow, id);
+	if (!at) return [];
+	const rowAt = at.rows.findIndex((r) => (rowRoutes(r) && r.id === id) || r.steps.some((s) => s.id === id));
+	const row = at.rows[rowAt];
+	const i = row.steps.findIndex((s) => s.id === id);
+	if (i >= 0 && !row.forEach && !isParallelRow(row) && i < row.steps.length - 1) return [row.steps[i + 1].id];
+	const next = at.rows[rowAt + 1];
+	if (!next) return [];
+	if (next.forEach) return [next.id];
+	if (isParallelRow(next)) return next.steps.map((s) => s.id);
+	return next.steps.length > 0 ? [next.steps[0].id] : [];
+}
+
+/** IMM-3567: where an output goes now, as step ids: its own targets, or what its Next enters; none for End. */
+export function targetsOf(flow: Flow, id: string, outcomeId: string | null): string[] {
+	const t = thenOfOutput(flow, id, outcomeId);
+	return t === undefined || t === 'next' ? nextEntries(flow, id) : thenTargets(t);
+}
+
+/** IMM-3567: an output's current `then`, wherever it is held. */
+export function thenOfOutput(flow: Flow, stepId: string, outcomeId: string | null): Then | undefined {
+	const row = allRows(flow.rows).find((r) => (rowRoutes(r) && r.id === stepId) || r.steps.some((s) => s.id === stepId));
+	if (outcomeId === null && row && (row.forEach || isParallelRow(row))) return row.then;
+	const step = steps(flow).find((s) => s.id === stepId);
+	return outcomeId === null ? step?.then : step?.outcomes.find((o) => o.id === outcomeId)?.then;
+}
+
+/**
+ * IMM-3237: the flow with one outcome's target set (null: the step's own Any target), `next` stored as unset. IMM-3567:
+ * `stepId` may be a for-each's or a parallel group's row (the row's own route), and `then` a fan-out of 2 to 10 choices.
+ * Unchanged when mayRoute refuses the output, or a target is not one of its choices.
+ */
+export function setThen(flow: Flow, stepId: string, outcomeId: string | null, then: Then): Flow {
+	if (!mayRoute(flow, stepId, outcomeId)) return flow;
+	const choices = thenChoices(flow, stepId);
+	const ids = [...new Set(thenTargets(then))];
+	if (typeof then === 'object' && 'steps' in then ? ids.length < 2 || ids.length > MAX_TARGETS || ids.length !== then.steps.length : false) return flow;
+	const ok = (id: string) => choices.some((c) => thenTargets(c.then)[0] === id);
+	if (typeof then === 'object' ? !ids.every(ok) : !choices.some((c) => thenValue(c.then) === thenValue(then))) return flow;
+	// fixTargets puts a fan-out in position order and names forward and back again.
+	return fixTargets(writeThen(flow, stepId, outcomeId, then));
+}
+
+/** IMM-3567: why a target may not be added to an output, in the person's words, or null. */
+export function addTargetProblem(flow: Flow, stepId: string, outcomeId: string | null, target: string): string | null {
+	if (!mayRoute(flow, stepId, outcomeId) || !thenChoices(flow, stepId).some((c) => thenTargets(c.then)[0] === target)) return 'Not allowed here.';
+	const cur = thenOfOutput(flow, stepId, outcomeId);
+	if (cur === 'end') return 'Not allowed: End stands alone. Pick the step instead.';
+	const now = targetsOf(flow, stepId, outcomeId);
+	if (now.includes(target)) return 'Already a target of this output.';
+	if (now.length >= MAX_TARGETS) return `Not allowed: an output has at most ${MAX_TARGETS} targets.`;
+	return null;
+}
+
+/**
+ * IMM-3567: the flow with one more target on an output (a step or for-each id; End has no part in it). An output going
+ * Next keeps what Next enters as its first target(s). Unchanged when addTargetProblem says why not.
+ */
+export function addTarget(flow: Flow, stepId: string, outcomeId: string | null, target: string): Flow {
+	if (addTargetProblem(flow, stepId, outcomeId, target) !== null) return flow;
+	const ids = [...targetsOf(flow, stepId, outcomeId), target];
+	return setThen(flow, stepId, outcomeId, ids.length === 1 ? { step: ids[0] } : { steps: ids });
+}
+
+/** IMM-3567: the flow with one target taken off an output; the last one leaves `next`. Unchanged when it is no target. */
+export function removeTarget(flow: Flow, stepId: string, outcomeId: string | null, target: string): Flow {
+	const ids = thenTargets(thenOfOutput(flow, stepId, outcomeId));
+	if (!ids.includes(target) || !mayRoute(flow, stepId, outcomeId)) return flow;
+	const rest = ids.filter((id) => id !== target);
+	return setThen(flow, stepId, outcomeId, rest.length === 0 ? 'next' : rest.length === 1 ? { step: rest[0] } : { steps: rest });
+}
+
+/**
+ * IMM-3237: the flow with every target made true to where things now are: a target that has gone, or left the step's
+ * scope, is dropped (IMM-3562: any step of the scope stays, not only a row's entry); a fan-out loses what has gone,
+ * repeats once and is kept in position order, and with one target left is a single one; with none, next. Forward and
+ * back are named again by position (a move may turn one into the other); an output that may no longer route (mayRoute:
+ * now in a Repeat, or its until answer) loses its target. A for-each's and a parallel group's own `then` is kept the
+ * same way. The same flow when nothing changes, so an edit's undo entry holds both.
  */
 export function fixTargets(flow: Flow): Flow {
 	let changed = false;
-	const fix = (rows: Row[]): Row[] =>
-		rows.map((r, at) => {
-			const entries = new Map(rows.flatMap((x, i) => (rowEntry(x) === null ? [] : [[rowEntry(x)!, i] as const])));
-			const may = routable(r);
-			const fixed = (t: Then | undefined, ok: boolean): Then | undefined => {
-				const id = thenTarget(t);
-				if (t === undefined || t === 'next') return undefined;
-				if (!ok) return undefined;
-				if (id === null) return t;
-				const i = entries.get(id);
-				if (i === undefined) return undefined;
-				const want: Then = i > at ? { step: id } : { loop: id };
-				return thenValue(want) === thenValue(t) && ('step' in want) === ('step' in (t as object)) ? t : want;
+	const sameThen = (a: Then | undefined, b: Then | undefined): boolean => a === b || (a !== undefined && b !== undefined && typeof a === 'object' && typeof b === 'object' && Object.keys(a)[0] === Object.keys(b)[0] && thenValue(a) === thenValue(b));
+	const fix = (rows: Row[]): Row[] => {
+		// Where each step of the scope (a for-each by its row id) stands, in position order.
+		const pos = new Map<string, number>();
+		rows.forEach((x, i) => (x.forEach ? pos.set(x.id, i * 1000) : x.steps.forEach((s, j) => pos.set(s.id, i * 1000 + j))));
+		return rows.map((r, at) => {
+			const fixed = (t: Then | undefined, ok: boolean, from: number): Then | undefined => {
+				if (t === undefined || t === 'next' || !ok) return undefined;
+				if (t === 'end') return t;
+				const ids = [...new Set(thenTargets(t))].filter((id) => pos.has(id)).sort((x, y) => pos.get(x)! - pos.get(y)!);
+				let want: Then | undefined;
+				if (ids.length === 0) want = undefined;
+				else if (ids.length === 1) want = pos.get(ids[0])! > from ? { step: ids[0] } : { loop: ids[0] };
+				else want = { steps: ids };
+				return sameThen(want, t) ? t : want;
 			};
-			const stepsNow = r.steps.map((s) => {
-				const own = fixed(s.then, may && r.steps.length === 1);
+			const stepsNow = r.steps.map((s, j) => {
+				const from = at * 1000 + j;
+				// IMM-3567: everything mayRoute allows is kept (an answer of any card step, an Any of a plain row or a group's last).
+				// A plain row's step keeps a stored Any whatever it is (a gate's too: the server offers it none, but loads it).
+				const own = fixed(s.then, (!r.forEach && !r.repeat && r.steps.length === 1) || routeOk(r, s, null), from);
 				const outcomes = s.outcomes.map((o) => {
-					const t = fixed(o.then, may && o.label !== null);
+					const t = fixed(o.then, o.label !== null && routeOk(r, s, o.id), from);
 					if (t === o.then) return o;
 					changed = true;
 					const { then: _then, ...rest } = o;
@@ -1170,11 +1326,15 @@ export function fixTargets(flow: Flow): Flow {
 				return { ...rest, outcomes: outsSame ? s.outcomes : outcomes, ...(own === undefined ? {} : { then: own }) };
 			});
 			const same = stepsNow.every((s, i) => s === r.steps[i]);
+			const rowThen = fixed(r.then, rowRoutes(r), at * 1000 + Math.max(r.steps.length - 1, 0));
+			if (rowThen !== r.then) changed = true;
 			const body = r.forEach?.body ? fix(r.forEach.body) : undefined;
 			const bodySame = !body || body.every((b, i) => b === r.forEach!.body![i]);
-			if (same && bodySame) return r;
-			return { ...r, steps: same ? r.steps : stepsNow, ...(bodySame ? {} : { forEach: { ...r.forEach!, body } }) };
+			if (same && bodySame && rowThen === r.then) return r;
+			const { then: _then, ...rest } = r;
+			return { ...rest, steps: same ? r.steps : stepsNow, ...(bodySame ? {} : { forEach: { ...r.forEach!, body } }), ...(rowThen === undefined ? {} : { then: rowThen }) };
 		});
+	};
 	const rows = fix(flow.rows);
 	return changed ? { rows } : flow;
 }

@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount, type Snippet } from 'svelte';
 	import { inertOutside } from '$lib/inertOutside';
+	import { hideOpenPopovers, portal } from '$lib/portal';
 
 	type FocusTarget = HTMLElement | null | undefined;
 
@@ -13,6 +14,11 @@
 	 *
 	 * The backdrop sits above the toast region (z-index 30), so a toast shows only after the dialog closes: the
 	 * dialog is a question that must be answered first, and a toast behind an inert page could not be acted on.
+	 *
+	 * IMM-3560: on mount the backdrop moves to the end of the body (as ModalDialog's does) and any open top-layer
+	 * popover closes. Declared inside a clip-path, transform, filter or z-index context (the sessions pane header's
+	 * clipped row holds the + New menu's run form), a fixed backdrop is trapped in that context: the lists after it
+	 * paint over the dialog and the scrim is cut to the row's width.
 	 */
 	let {
 		title,
@@ -60,12 +66,16 @@
 		// A click that focuses nothing (a menu item on some browsers) leaves the body active: that is no opener.
 		const active = document.activeElement;
 		const opener = active instanceof HTMLElement && active !== document.body ? active : null;
+		// First, so the inert walk below starts from the body, not from wherever the dialog was declared.
+		const moved = backdrop ? portal(backdrop) : undefined;
+		hideOpenPopovers(backdrop);
 		box?.querySelector<HTMLElement>('[data-cancel]')?.focus();
 		const overflow = document.body.style.overflow;
 		document.body.style.overflow = 'hidden';
 		const release = backdrop ? inertOutside(backdrop) : undefined;
 		return () => {
 			release?.();
+			moved?.destroy();
 			document.body.style.overflow = overflow;
 			if (opener?.isConnected) {
 				opener.focus();

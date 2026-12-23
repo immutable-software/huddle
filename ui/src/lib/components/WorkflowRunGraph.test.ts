@@ -141,6 +141,32 @@ describe('WorkflowRunGraph for-each items and child runs (IMM-3181, IMM-3229)', 
 		expect(link.getAttribute('href')).toBe('/runs/c1');
 	});
 
+	it('keeps the body cards mounted when an unread pass is selected, and only their state changes (IMM-3555)', async () => {
+		const bodySnap = { ...snap, steps: [plan, { id: 'each', name: 'Burn down', kind: 'for_each', position: 1, prompt: '', answers: [], list_path: 'steps.plan.output.items', body: { steps: [{ id: 'in', name: 'Inner', kind: 'prompt', position: 2, prompt: 'go', answers: [] }], links: [] } }] };
+		const childSnap = { name: 'Body', description: '', workflow_id: 'w2', inputs: [], steps: [{ id: 'in', name: 'Inner', kind: 'prompt', position: 0, prompt: 'go', answers: [] }], links: [] };
+		const out = { answer: 'Any', output: { count: 2, finished: 2, failed: 0, skipped: 0, items: [{ index: 0, run_id: 'c1', status: 'running' }, { index: 1, run_id: 'c2', status: 'finished' }] } };
+		let release: () => void = () => {};
+		const gate = new Promise<void>((r) => (release = r));
+		const read = vi.fn(async (id: string) => {
+			if (id === 'c2') await gate;
+			return { id, status: id === 'c1' ? 'running' : 'finished', snapshot: childSnap, steps: [ex('in', id === 'c1' ? 'finished' : 'failed')], children: [] } as any;
+		});
+		render(WorkflowRunGraph, {
+			props: { run: { id: 'top', status: 'finished', snapshot: bodySnap, steps: [ex('each', 'finished', { id: 'e1', step_kind: 'for_each', output: out })], children: [kid('c1', 'e1', 'finished', 0), kid('c2', 'e1', 'finished', 1)] } as any, read }
+		});
+		await waitFor(() => expect(card('in').dataset.runState).toBe('finished'));
+		const before = card('in');
+		await fireEvent.click(screen.getAllByRole('option')[1]);
+		await waitFor(() => expect(read).toHaveBeenCalledWith('c2'));
+		// While the pass loads, the same card stays, as loading.
+		expect(card('in')).toBe(before);
+		expect(card('in').dataset.runState).toBe('pending');
+		expect(card('in').textContent).toContain('loading');
+		release();
+		await waitFor(() => expect(card('in').dataset.runState).toBe('failed'));
+		expect(card('in')).toBe(before);
+	});
+
 	it('reads the selected item’s child run and polls it while live', async () => {
 		const bodySnap = { ...snap, steps: [plan, { id: 'each', name: 'Burn down', kind: 'for_each', position: 1, prompt: '', answers: [], call_workflow_id: null, list_path: 'steps.plan.output.items', body: { steps: [{ id: 'in', name: 'Inner', kind: 'prompt', position: 2, prompt: 'go', answers: [] }], links: [] } }] };
 		const childSnap = { name: 'Body', description: '', workflow_id: 'w2', inputs: [], steps: [{ id: 'in', name: 'Inner', kind: 'prompt', position: 0, prompt: 'go', answers: [] }], links: [] };

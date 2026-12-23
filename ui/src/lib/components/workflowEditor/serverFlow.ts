@@ -3,7 +3,7 @@ import { outputsProblem, previewNames, splitType, toFields, type FieldRow, type 
 import { workflowGroupErrorText, type WorkflowGroup, type WorkflowGroupsRegistry } from '$lib/api/workflowGroups';
 import { workflowLinkErrorText, type WorkflowLinksRegistry, type WorkflowStepLink } from '$lib/api/workflowLinks';
 import { ANY_ANSWER, workflowStepErrorText, type AnswerInput, type StepFields, type WorkflowStep, type WorkflowStepsRegistry } from '$lib/api/workflowSteps';
-import { allRows, bodyOf, callKey, DEFAULT_MAX_RUNS, MAX_MAX_RUNS, maxRunsOf, timeLimitProblem, forEachSource, rowEntry, thenTarget, isWorkflowStep, forEachWarning, GATE_COMMENT, isGate, MAX_SHOW_OUTPUTS, modeOf, NO_SETTINGS, settingsOf, showOutputProblem, repeatLast, steps as flowSteps, UNTITLED, untilChoices, untilOf, type Flow, type ForEach, type GroupMode, type Outcome, type OutputType, type Row, type SubFieldType, type StepNode, type StepSettings, type Then, type WaitFor, waitForOf } from './flow';
+import { allRows, bodyOf, callKey, DEFAULT_MAX_RUNS, MAX_MAX_RUNS, maxRunsOf, timeLimitProblem, forEachSource, thenTargets, isWorkflowStep, forEachWarning, GATE_COMMENT, isGate, MAX_SHOW_OUTPUTS, modeOf, NO_SETTINGS, settingsOf, showOutputProblem, repeatLast, steps as flowSteps, UNTITLED, untilChoices, untilOf, type Flow, type ForEach, type GroupMode, type Outcome, type OutputType, type Row, type SubFieldType, type StepNode, type StepSettings, type Then, type WaitFor, waitForOf } from './flow';
 import { templateProblem } from './prompts';
 import { conditionProblem, declarationProblem } from './fieldRules';
 import { inputMapProblem } from './inputMap';
@@ -468,12 +468,12 @@ export interface LoadedRow {
 }
 
 /** IMM-3237: a target as loaded, by server step id (see flow.ts Then). */
-export type LoadedRoute = 'next' | 'end' | { step: string } | { loop: string };
+export type LoadedRoute = 'next' | 'end' | { step: string } | { loop: string } | { steps: string[] };
 
 /**
  * The rows the new editor draws, or null when the graph is not one it builds. Every visible step is a prompt step
  * whose answers and fields fit the editor's outcomes and outputs it can show (a step half way to named outcomes fits
- * when the journal has a matching entry for it, IMM-3197); no answer has links of its own. From the first step by
+ * when the journal has a matching entry for it, IMM-3197); answer links load as routes (below). From the first step by
  * position, Any links walk through every step once (IMM-3190):
  * - a step in no group is a plain row, followed by its Any targets;
  * - one step in a group of 2 or more is a sequential group: the members chained by Any, in that order;
@@ -497,9 +497,16 @@ export type LoadedRoute = 'next' | 'end' | { step: string } | { loop: string };
  *   plain row, whose Any then ends the run (`exit` end) instead of going to the next row;
  * - an answer of a step in a plain row or a sequential group may have links of its own (`routes`): one End link, one
  *   link to a row entry of the scope (a plain row's step, a sequential group's or a Repeat's first step, a for-each),
- *   or links to exactly the step's natural successors (next, even a split to a parallel group). Any other split of an
- *   answer is read-only, with a reason in `notes`, as is an answer link from a parallel group's step or a Repeat's
- *   (but its until). An answer with no links of its own follows its step's `exit`.
+ *   or links to exactly the step's natural successors (next, even a split to a parallel group). IMM-3564: links to several steps are a fan-out (`steps`), and a link may name any step of the scope,
+ *   inside a sequential group or a Repeat too; a parallel group's member and a Repeat's member (but its until, which the
+ *   Repeat holds) route their answers the same way. Read-only, with a reason in `notes`: a link for an answer the step does
+ *   not have, End mixed with step links, a link to a parallel group's join. An answer with no links of its own follows its
+ *   step's `exit`.
+ * IMM-3568, the load rule: rows are found by the Any walk as above. Every link the walk does not place loads as a route:
+ * several targets (a fan-out), inner targets (into a group or a Repeat), and back or skip links from any row. A scope is
+ * read-only only for the links the server refuses (into or out of another scope, End mixed with step links, an answer
+ * the step does not have) and for the links the editor cannot draw yet (into a parallel group's members or join), and for
+ * the non-link reasons (step kinds, fields, positions a save would have to move). No code path depends on IMM-3552.
  * Repeat comes first: a chain whose last step's Any goes back to its first, with exactly one answer leaving, is a Repeat.
  *
  * IMM-3247: every read-only shape pushes a reason naming it to `notes`. Two shapes once read-only now load:
@@ -611,6 +618,14 @@ export function rowsOf(
 	const after = new Map<LoadedRow, WorkflowStep[]>();
 	const again = (s: WorkflowStep) => fail(`“${s.name}” is reached a second time by a loop or a merge, ${cant}`);
 	const together = (es: WorkflowStep[]) => fail(`${es.map((e) => `“${e.name}”`).join(', ')} start at once without being exactly one parallel group, ${cant}`);
+	// IMM-3565: the row whose exits `entries` are, for a split that is no parallel group (its own route, below).
+	let prev: LoadedRow | undefined;
+	const parallelShape = (es: WorkflowStep[]) => {
+		const g = es[0].group_id;
+		if (!g || !es.every((e) => e.group_id === g) || members(g).length !== es.length) return false;
+		// A group whose members are chained (a link into the middle of it) is no parallel group: the split is a fan-out.
+		return !es.some((e) => targets(e).some((x) => x.group_id === g));
+	};
 	let start: WorkflowStep | undefined;
 	let entries = [first];
 	if (kindOf(first) === 'join') {
@@ -624,9 +639,11 @@ export function rowsOf(
 	for (;;) {
 	while (entries.length > 0) {
 		const head = entries[0];
-		// IMM-3247: a row (not a plain one: its loop is its exit, below) going on to a row entry already placed: a merge
-		// or a loop, which only the rows in position order can tell apart (below).
-		if (entries.length === 1 && seen.has(head.id) && rows.some((r) => entryOf(r) === head)) break;
+		// IMM-3247: a row going on to a step already placed: a merge or a loop, which only the rows in position order can
+		// tell apart (below). IMM-3565: a step inside a group or a Repeat is a target too.
+		if (entries.length === 1 && seen.has(head.id)) break;
+		// IMM-3565: Any to several steps that are no one parallel group: the row's own route; the walk goes on below.
+		if (entries.length > 1 && prev && !parallelShape(entries)) break;
 		// IMM-3247: a group of one entered alone is a plain row.
 		const solo = head.group_id && entries.length === 1 && members(head.group_id).length === 1 ? head.group_id : undefined;
 		if (entries.length === 1 && (!head.group_id || solo)) {
@@ -640,6 +657,7 @@ export function rowsOf(
 				rows.push(row);
 				entries = targets(head);
 				after.set(row, entries);
+				prev = row;
 				continue;
 			}
 			// Only a join is left here (other kinds are refused above): one no parallel group owns.
@@ -655,6 +673,7 @@ export function rowsOf(
 				rows.push(row);
 				entries = loop.next;
 				after.set(row, entries);
+				prev = row;
 				continue;
 			}
 			if (!visit(head)) return again(head);
@@ -662,12 +681,7 @@ export function rowsOf(
 			rows.push(row);
 			entries = targets(head);
 			after.set(row, entries);
-			// IMM-3237: Any back to an earlier row's entry (or the step itself) is a loop of the step's own output.
-			if (entries.length === 1 && seen.has(entries[0].id)) {
-				if (!rows.some((r) => entryOf(r) === entries[0])) return fail(`“${head.name}” goes back to a step inside a group or a Repeat, ${cant}`);
-				row.exit = { loop: entries[0].id };
-				entries = [];
-			}
+			prev = row;
 			continue;
 		}
 		const g = head.group_id;
@@ -690,6 +704,7 @@ export function rowsOf(
 			rows.push(row);
 			entries = targets(chain[chain.length - 1]);
 			after.set(row, entries);
+			prev = row;
 			continue;
 		}
 		// Parallel: the split reaches exactly the group's members, and each goes only to one shared join.
@@ -706,6 +721,7 @@ export function rowsOf(
 		rows.push(row);
 		entries = targets(join);
 		after.set(row, entries);
+		prev = row;
 	}
 	// IMM-3237: steps left once the walk ends go on at the lowest-positioned one. IMM-3247: the rows are then put in
 	// position order below, so a save moves nothing, and the rows' exits are worked out again there.
@@ -722,6 +738,9 @@ export function rowsOf(
 	rows.sort((a, b) => firstOf(a) - firstOf(b));
 	const flat = rows.flatMap((r) => [...(r.start ? [r.start] : []), ...r.steps, ...(r.join ? [r.join] : [])]);
 	if (flat.some((s, i) => s !== ordered[i])) return fail(`The steps are stored in an order the new editor can't show without moving them, ${cant}`);
+	// IMM-3237: every shown step's row and place in it.
+	const place = new Map<string, [number, number]>();
+	rows.forEach((r, i) => r.steps.forEach((s, k) => place.set(s.id, [i, k])));
 	for (let i = 0; i < rows.length; i++) {
 		const r = rows[i];
 		const to = after.get(r) ?? [];
@@ -732,58 +751,48 @@ export function rowsOf(
 			if (plain(r) && to.length === 1 && walked[walked.indexOf(r) + 1] !== rows[i + 1]) r.exit = { step: to[0].id };
 			continue;
 		}
-		// Only a plain row's step has a target of its own for its Any (flow.ts Then).
-		const target = to.length === 1 ? rows.findIndex((x) => entryOf(x) === to[0]) : -1;
-		if (!plain(r) || (to.length > 0 && target < 0)) {
-			const last = r.steps[r.steps.length - 1];
-			if (target >= 0 && target <= i) return fail(`“${last.name}” goes back to “${to[0].name}”, which only a single step can do in the new editor.`);
-			return fail(`“${last.name}” leads somewhere other than the step stored after it, which only a single step can do in the new editor.`);
-		}
-		r.exit = to.length === 0 ? 'end' : target > i ? { step: to[0].id } : { loop: to[0].id };
+		// IMM-3565: a plain row's step, a sequential group's last step, a for-each and a parallel group's join have a route of
+		// their own for their Any (flow.ts Then); a Repeat's last step goes back to its first.
+		const last = r.steps[r.steps.length - 1];
+		if (!(plain(r) || r.source || (r.group && r.mode && !r.until))) return fail(`“${last.name}” leads somewhere other than the step stored after it, which only a single step can do in the new editor.`);
+		if (to.length === 0) r.exit = 'end';
+		else if (to.every((t) => place.has(t.id) && rows[place.get(t.id)![0]].mode !== 'parallel')) {
+			const at = to.map((t) => place.get(t.id)![0]);
+			r.exit = to.length > 1 ? { steps: to.map((t) => t.id) } : at[0] > i ? { step: to[0].id } : { loop: to[0].id };
+		} else return fail(`“${last.name}” leads to a join or a member of a parallel group, which the new editor can't link to, ${cant}`);
 	}
 	// IMM-3237: every answer's own links (see above).
-	const place = new Map<string, [number, number]>();
-	rows.forEach((r, i) => r.steps.forEach((s, k) => place.set(s.id, [i, k])));
 	const natural = (row: number, k: number) => (k + 1 < rows[row].steps.length ? [rows[row].steps[k + 1]] : row + 1 < rows.length ? entriesIn(rows[row + 1]) : []);
 	for (const [id, answers] of own) {
 		const at = place.get(id);
 		// IMM-3247: a step no row shows is a parallel group's join or start (a for-each has no answers).
 		if (!at) return fail(`“${byId.get(id)!.name}” is a join with answer links of its own, ${cant}`);
 		const r = rows[at[0]];
-		if (r.until) {
-			if (until.has(id)) continue;
-			return fail(`“${byId.get(id)!.name}” is in a Repeat and sends an answer somewhere of its own, ${cant} Only the answer a Repeat stops on can.`);
-		}
+		// A Repeat's until is the answer the row itself accounts for; every other answer of a member routes as below.
+		if (r.until && until.has(id)) continue;
 		const s = r.steps[at[1]];
-		// IMM-3247: still read-only. A parallel group's steps take no targets in the editor (flow.ts routable) and planSave
-		// writes them no answer links: an answer leaving a branch early has no place in a group's columns yet.
-		if (r.source || r.mode === 'parallel') return fail(`“${s.name}” is in a parallel group and sends an answer somewhere of its own, ${cant}`);
 		const routes: Record<string, LoadedRoute> = {};
 		for (const [answer, to] of answers) {
 			const label = answersOf(s).find((a) => a.id === answer)?.label;
 			if (label === undefined) return fail(`“${s.name}” has a link for an answer it doesn't have, ${cant}`);
 			if (to.includes(null) && to.length > 1) return fail(`“${s.name}” both ends the run and goes on to a step on its answer “${label}”, ${cant}`);
-			const nat = natural(at[0], at[1]);
+			// IMM-3564: a member's natural successor is its own row's (a Repeat wraps round, a parallel member goes to the join).
+			const nat = r.until ? [r.steps[(at[1] + 1) % r.steps.length]] : r.mode === 'parallel' ? (r.join ? [r.join] : []) : natural(at[0], at[1]);
 			if (to.length === 1 && to[0] === null) routes[answer] = 'end';
 			else if (to.length === nat.length && nat.every((n) => to.includes(n))) routes[answer] = 'next';
-			else if (to.length === 1 && rows.some((x) => entryOf(x) === to[0])) {
-				const t = to[0]!;
-				routes[answer] = place.get(t.id)![0] > at[0] ? { step: t.id } : { loop: t.id };
-			} else {
-				notes?.push(
-					to.length > 1
-						? `“${s.name}” sends its answer “${label}” to several steps at once, which the new editor can't show yet.`
-						: `“${s.name}” sends its answer “${label}” to a step it can't go to directly (inside a group or a Repeat), which the new editor can't show yet.`
-				);
-				return null;
-			}
+			else if (to.every((t) => t && place.has(t.id))) {
+				// IMM-3564: any step of the scope, inside a group or a Repeat too; several make a fan-out.
+				const ids = (to as WorkflowStep[]).map((t) => t.id);
+				const back = (t: string) => place.get(t)![0] < at[0] || (place.get(t)![0] === at[0] && place.get(t)![1] <= at[1]);
+				routes[answer] = ids.length > 1 ? { steps: ids } : back(ids[0]) ? { loop: ids[0] } : { step: ids[0] };
+			} else return fail(`“${s.name}” sends its answer “${label}” to a step the new editor can't link to (a parallel group's join), ${cant}`);
 		}
 		r.routes = { ...r.routes, [id]: routes };
 	}
 	// IMM-3237: an answer with no links of its own follows its step's Any, so it leads where the step's exit does.
 	for (const r of rows) {
-		if (!r.exit) continue;
-		const s = r.steps[0];
+		if (!r.exit || r.source || r.mode === 'parallel') continue;
+		const s = r.steps[r.steps.length - 1];
 		const routes = { ...(r.routes?.[s.id] ?? {}) };
 		for (const a of answersOf(s)) routes[a.id] ??= r.exit;
 		r.routes = { ...r.routes, [s.id]: routes };
@@ -957,12 +966,14 @@ export function fromServer(
 	const thenOf = (t: LoadedRoute): Then | undefined => {
 		if (t === 'next') return undefined;
 		if (t === 'end') return 'end';
+		if ('steps' in t) return { steps: t.steps.map((x) => feRows.get(x) ?? x) };
 		return 'step' in t ? { step: feRows.get(t.step) ?? t.step } : { loop: feRows.get(t.loop) ?? t.loop };
 	};
 	const routeSteps = (made: StepNode[], r: LoadedRow) =>
 		made.forEach((n, k) => {
 			const s = r.steps[k];
-			const own = k === 0 && r.exit ? thenOf(r.exit) : undefined;
+			// IMM-3565: the Any of a plain row's step or a sequential group's last (a parallel group's and a for-each's are the row's).
+			const own = k === made.length - 1 && r.exit && r.mode !== 'parallel' ? thenOf(r.exit) : undefined;
 			if (own) n.then = own;
 			const routes = r.routes?.[s.id] ?? {};
 			n.outcomes = n.outcomes.map((o) => {
@@ -1003,7 +1014,9 @@ export function fromServer(
 				forEach.inputMap = {};
 				later.push(() => (forEach.body = [{ id: `row-${++rowCount}`, steps: [call] }]));
 			}
-			return { id, steps: [], forEach };
+			const row: Row = { id, steps: [], forEach };
+			if (r.exit) later.push(() => (row.then = thenOf(r.exit!)));
+			return row;
 		}
 		// IMM-3190: the row's server group and hidden joins, so a save keeps them.
 		if (r.group) ids.groups.set(id, r.group);
@@ -1015,7 +1028,12 @@ export function fromServer(
 		if (r.join) ids.steps.set(joinKey(id), r.join.id);
 		if (r.start) ids.steps.set(startKey(id), r.start.id);
 		// IMM-3194: a Repeat's until is its last step's answer, as the named outcome node() makes of it.
-		if (r.until) return { id, steps: r.steps.map(node), repeat: { untilOutcomeId: `saved-answer-${r.until}` } };
+		if (r.until) {
+			// IMM-3564: a member's other answers may lead elsewhere (routes, set once every row has its id).
+			const members = r.steps.map(node);
+			if (r.routes) later.push(() => routeSteps(members, r));
+			return { id, steps: members, repeat: { untilOutcomeId: `saved-answer-${r.until}` } };
+		}
 		// IMM-3193: a parallel group's rule is its join's; all_succeed (or none, as stored before rules) is the default.
 		const rule = r.join?.join_rule;
 		const waitFor: { waitFor?: WaitFor } = rule && rule !== 'all_succeed' ? { waitFor: rule } : {};
@@ -1024,7 +1042,10 @@ export function fromServer(
 		if (r.exit || r.routes) later.push(() => routeSteps(made, r));
 		// IMM-3228 (ADR 0006 3.5): a parallel group's join in a body may yield.
 		const joinYield = r.join?.yield && parentOf(r.join) !== null ? { joinYield: true } : {};
-		return { id, steps: made, ...(r.mode ? { mode: r.mode } : {}), ...waitFor, ...joinYield };
+		const row: Row = { id, steps: made, ...(r.mode ? { mode: r.mode } : {}), ...waitFor, ...joinYield };
+		// IMM-3565: a parallel group's own route is its join's Any.
+		if (r.exit && r.mode === 'parallel') later.push(() => (row.then = thenOf(r.exit!)));
+		return row;
 	};
 	// Read-only: every step in position order, one to a row, body steps included (positions are depth first).
 	const scope: LoadedScope = drawn ? top! : { rows: [...steps].sort((a, b) => a.position - b.position).map((s) => ({ steps: [s] })), bodies: new Map() };
@@ -1613,12 +1634,17 @@ export function planSave(flow: Flow, saved: Saved, ids: Ids, restore?: Map<strin
 		if (untilChoices(r).length === 0) return { problem: `Give “${title}” ${noun}s, so its Repeat knows when to stop, to save.` };
 		return { problem: `Pick the ${noun} of “${title}” its Repeat stops on to save.` };
 	}
-	// IMM-3237: every target is a row entry of its step's own scope (fixTargets keeps them so; this is the last check).
+	// IMM-3237: every target is a step (or for-each row) of its step's own scope (fixTargets keeps them so; this is the
+	// last check). IMM-3563: any step of the scope, and a for-each's or parallel group's own `then`.
 	for (const { rows } of scopes) {
-		const entries = new Set(rows.flatMap((r) => (rowEntry(r) === null ? [] : [rowEntry(r)!])));
-		for (const s of rows.flatMap((r) => r.steps)) {
-			const bad = [s.then, ...s.outcomes.map((o) => o.then)].some((t) => thenTarget(t) !== null && !entries.has(thenTarget(t)!));
-			if (bad) return { problem: `“${s.title.trim() || UNTITLED}” leads to a step that is not in its part of the workflow. Pick another target to save.` };
+		const entries = new Set(rows.flatMap((r) => (r.forEach ? [r.id] : r.steps.map((s) => s.id))));
+		const off = (t: Then | undefined) => thenTargets(t).some((id) => !entries.has(id));
+		for (const r of rows) {
+			if (r.forEach ? off(r.then) : false) return { problem: `“${r.forEach!.name.trim() || 'For each'}” leads to a step that is not in its part of the workflow. Pick another target to save.` };
+			if (!r.forEach && isParallel(r) && off(r.then)) return { problem: `A parallel group leads to a step that is not in its part of the workflow. Pick another target to save.` };
+			for (const s of r.steps) {
+				if ([s.then, ...s.outcomes.map((o) => o.then)].some(off)) return { problem: `“${s.title.trim() || UNTITLED}” leads to a step that is not in its part of the workflow. Pick another target to save.` };
+			}
 		}
 	}
 
@@ -2116,12 +2142,14 @@ export function planSave(flow: Flow, saved: Saved, ids: Ids, restore?: Map<strin
 	const untilWant = new Map<string, { outcome: string; to: string[] }>();
 	// IMM-3237: a step's natural successor, and a target as the editor ids it links to (next: the natural one; End: none).
 	const natural = new Map<string, string[]>();
-	const toOf = (t: Then | undefined, stepId: string): string[] => (t === undefined || t === 'next' ? (natural.get(stepId) ?? []) : t === 'end' ? [] : [thenTarget(t)!]);
+	const toOf = (t: Then | undefined, stepId: string): string[] => (t === undefined || t === 'next' ? (natural.get(stepId) ?? []) : t === 'end' ? [] : thenTargets(t));
 	for (const { rows } of scopes)
 		rows.forEach((r, i) => {
 			if (r.repeat) {
 				// Each step to the next, and the last back to the first: every outcome but the until goes round again.
 				r.steps.forEach((s, k) => want.set(s.id, [r.steps[(k + 1) % r.steps.length].id]));
+				// IMM-3563: a member's other answers may lead elsewhere; unrouted, they follow Any.
+				r.steps.forEach((s) => natural.set(s.id, want.get(s.id)!));
 				untilWant.set(r.steps[r.steps.length - 1].id, { outcome: untilOf(r)!.id, to: i + 1 < rows.length ? entriesOf(rows[i + 1]) : [] });
 				return;
 			}
@@ -2131,9 +2159,16 @@ export function planSave(flow: Flow, saved: Saved, ids: Ids, restore?: Map<strin
 			} else r.steps.slice(0, -1).forEach((s, k) => want.set(s.id, [r.steps[k + 1].id]));
 			want.set(exitOf(r), i + 1 < rows.length ? entriesOf(rows[i + 1]) : []);
 			// IMM-3237: a step's natural successor (its outcomes' `next`), and a plain row's own target for its Any.
-			if (r.forEach || isParallel(r)) return;
+			// IMM-3563: a for-each's and a parallel group's own `then` (its Any, or its join's), and a sequential group's last
+			// step's own; a parallel member's answers follow the join unless routed.
 			r.steps.forEach((s) => natural.set(s.id, want.get(s.id)!));
-			if (r.steps.length === 1 && r.steps[0].then) want.set(r.steps[0].id, toOf(r.steps[0].then, r.steps[0].id));
+			if (r.forEach || isParallel(r)) {
+				natural.set(exitOf(r), want.get(exitOf(r))!);
+				if (r.then) want.set(exitOf(r), toOf(r.then, exitOf(r)));
+				return;
+			}
+			const last = r.steps[r.steps.length - 1];
+			if (last.then) want.set(last.id, toOf(last.then, last.id));
 		});
 
 	// Each output changes only where it differs: an unlinked last exit (an End link there stays: it means the same),
@@ -2179,7 +2214,7 @@ export function planSave(flow: Flow, saved: Saved, ids: Ids, restore?: Map<strin
 	const sameTo = (a: string[], b: string[]) => a.length === b.length && a.every((x) => b.includes(x));
 	const holds = (have: WorkflowStepLink[], to: string[]) =>
 		to.length === 0 ? have.length === 1 && have[0].to_step_id === null : have.length === to.length && to.every((id) => have.some((l) => l.to_step_id !== null && l.to_step_id === keptId(id)));
-	const routing = new Set(everyRow.filter((r) => !r.forEach && !r.repeat && !isParallel(r)).flatMap((r) => r.steps.map((s) => s.id)));
+	const routing = new Set(everyRow.filter((r) => !r.forEach).flatMap((r) => r.steps.map((s) => s.id)));
 	for (const it of items) {
 		const serverId = keptId(it.id);
 		const mine = serverId ? answerLinks.filter((l) => l.from_step_id === serverId) : [];
@@ -2187,10 +2222,10 @@ export function planSave(flow: Flow, saved: Saved, ids: Ids, restore?: Map<strin
 		const own = new Map<string, string[]>();
 		const u = untilWant.get(it.id);
 		if (u) own.set(u.outcome, u.to);
-		else if (it.node && routing.has(it.id)) {
+		if (it.node && routing.has(it.id)) {
 			const any = want.get(it.id) ?? [];
 			for (const o of it.node.outcomes) {
-				if (o.label === null) continue;
+				if (o.label === null || o.id === u?.outcome) continue;
 				const to = toOf(o.then, it.id);
 				const answer = ids.answers.get(o.id);
 				const have = answer === undefined ? [] : mine.filter((l) => l.answer_id === answer);
@@ -2210,12 +2245,29 @@ export function planSave(flow: Flow, saved: Saved, ids: Ids, restore?: Map<strin
 			// Replaced by the first set below, or kept as they are: not unlinked first either way.
 			for (const l of have) keep.add(l.id);
 			if (holds(have, to)) continue;
+			// IMM-3563: a fan-out that keeps some targets changes by the difference (no output passes 10 links on the way).
+			const haveTo = have.map((l) => l.to_step_id);
+			if ((to.length > 1 || have.length > 1) && to.length > 0 && !haveTo.includes(null) && to.some((id) => haveTo.includes(keptId(id) ?? null))) {
+				const wanted = new Set(to.map((id) => keptId(id)));
+				for (const l of have) if (!wanted.has(l.to_step_id!)) links.push({ op: 'unlink', linkId: l.id });
+				for (const id of to) if (!haveTo.includes(keptId(id) ?? null)) writes.push({ op: 'link', stepId: it.id, to: id, add: true, answer: outcome });
+				continue;
+			}
 			if (to.length === 0) writes.push({ op: 'link', stepId: it.id, to: null, answer: outcome });
 			else to.forEach((id, k) => writes.push(k === 0 ? { op: 'link', stepId: it.id, to: id, answer: outcome } : { op: 'link', stepId: it.id, to: id, add: true, answer: outcome }));
 		}
 		for (const l of mine) if (!keep.has(l.id)) links.push({ op: 'unlink', linkId: l.id });
 		links.push(...writes);
 	}
+
+	// IMM-3563: an output holds at most 10 links, a parallel split counted (the row before a group, or its start).
+	const tooMany = (name: string) => ({ problem: `“${name}” leads to more than ${MAX_BRANCHES} steps. Remove some targets to save.` });
+	for (const it of items) {
+		const title = it.node?.title.trim() || (it.kind === 'forEach' ? it.row.forEach!.name.trim() || 'For each' : it.kind === 'step' ? UNTITLED : 'A parallel group');
+		if ((want.get(it.id)?.length ?? 0) > MAX_BRANCHES) return tooMany(title);
+		for (const o of it.node?.outcomes ?? []) if (toOf(o.then, it.id).length > MAX_BRANCHES) return tooMany(title);
+	}
+	for (const u of untilWant.values()) if (u.to.length > MAX_BRANCHES) return tooMany('A Repeat');
 
 	// IMM-3252: with a step being replaced, its remove comes after the links, and the moves after that: they place steps
 	// as the server holds them once the old step is gone.

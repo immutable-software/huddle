@@ -273,9 +273,9 @@ describe('runGraph: for-each bodies (IMM-3229)', () => {
 		expect([...takenRoutes(withOutcome, runGraph(withOutcome, of, top(kids), { children }).cards)]).toEqual([]);
 	});
 
-	it('draws no body cards until the selected item’s run is read, and none for an item that never started', () => {
+	it('draws the body cards as loading until the selected item’s run is read, and none for an item that never started (IMM-3555)', () => {
 		const g = runGraph(bodied, of, top([kid('k0', 0, 'running')]));
-		expect(g.cards.b).toBeUndefined();
+		expect(g.cards.b).toMatchObject({ state: 'pending', label: 'Loading', loading: true });
 		expect(g.follow).toEqual(['k0']);
 		expect(g.changed).toBe(false);
 		const skipped = runGraph(bodied, of, top([]));
@@ -296,7 +296,7 @@ describe('runGraph: for-each bodies (IMM-3229)', () => {
 		// A pick is keyed by the outer item's run, so another outer item starts on its own default.
 		const picked = runGraph(bodied, of, top(kids), { children: { k0, n1 }, selected: { [itemKey('k0', 'row-nest')]: 0 } });
 		expect(picked.rows['row-nest']).toMatchObject({ selected: 0 });
-		expect(picked.cards.i).toBeUndefined();
+		expect(picked.cards.i).toMatchObject({ loading: true, state: 'pending' });
 		expect(picked.follow).toEqual(['k0', 'n0']);
 	});
 
