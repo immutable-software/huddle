@@ -27,10 +27,10 @@
 		height: 18px;
 		padding: 0 8px;
 		border-radius: 9px;
-		border: 1px solid var(--border);
-		background: var(--surface);
-		color: var(--text-muted, var(--ink-dim));
-		font-weight: 500;
+		border: 1px solid var(--graph-card-border);
+		background: var(--page);
+		color: var(--ink-dim);
+		font-weight: 600;
 		font-size: 9.5px;
 		line-height: 18px;
 		font-family: inherit;
@@ -38,6 +38,16 @@
 	}
 
 	.terminal.lit {
+		border-color: var(--ink);
+		color: var(--ink);
+	}
+
+	.terminal[data-kind='start'] {
+		border-color: var(--tone-green);
+		color: var(--tone-green);
+	}
+
+	.terminal[data-kind='start'].lit {
 		border-color: var(--ink);
 		color: var(--ink);
 	}
@@ -58,10 +68,12 @@
 		position: absolute;
 		left: 50%;
 		top: calc(100% + 3px);
-		width: 6px;
-		height: 6px;
+		width: 7px;
+		height: 7px;
+		box-sizing: border-box;
 		transform: translateX(-50%);
 		border-radius: 50%;
-		background: var(--text-muted, var(--ink-dim));
+		border: 1.5px solid var(--graph-edge);
+		background: var(--page);
 	}
 </style>

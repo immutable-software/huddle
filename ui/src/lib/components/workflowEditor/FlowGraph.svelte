@@ -55,7 +55,7 @@
 	import { callFormView, callKey } from './serverFlow';
 	import { NAMING, type Naming, type Unnamed } from './history';
 	import SectionLabel from './SectionLabel.svelte';
-	import { bandAt, bandsOf, INITIAL_KEY, MAX_SECTIONS, placedRow, settleMove, shownBands, type SectionDraft, type SectionOps } from './sections';
+	import { bandAt, bandsOf, INITIAL_KEY, MAX_SECTIONS, placedRow, sectionItems, settleMove, shownBands, type SectionDraft, type SectionOps } from './sections';
 	import { branches as branchesOf, fallsThrough, parseRoute, routeKey, takenRoutes, type Branch } from './branches';
 	import { BRANCHES, BranchView, type ConnectSource } from './branchView.svelte';
 	import { edgeSpeed, scrollParent, visibleSpan } from './autoscroll';
@@ -709,16 +709,7 @@
 	/** IMM-3259: a top-level step's menu items for sections: start one here, or move a neighbouring boundary here. */
 	function sectionItemsOf(rowId: string): { label: string; run: () => void }[] | undefined {
 		if (!sectionOps || readonly || run) return undefined;
-		const index = shown.rows.findIndex((r) => r.id === rowId);
-		if (index < 0) return undefined;
-		const here = bands.find((b) => b.index === index);
-		const above = bandAt(bands, index);
-		const below = bands.find((b) => b.index > index);
-		const items: { label: string; run: () => void }[] = [];
-		if (!here && sections.length < MAX_SECTIONS) items.push({ label: 'New section here', run: () => sectionOps.add(rowId) });
-		if (above && !here) items.push({ label: `Start “${above.section.name}” here`, run: () => sectionOps.move(above.section.key, rowId) });
-		if (below && !here) items.push({ label: `Start “${below.section.name}” here`, run: () => sectionOps.move(below.section.key, rowId) });
-		return items;
+		return shown.rows.some((r) => r.id === rowId) ? sectionItems(shown, sections, bands, sectionOps, rowId) : undefined;
 	}
 
 	const DRAG_AFTER = 4;

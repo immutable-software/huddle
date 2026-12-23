@@ -4,8 +4,8 @@
 	import ValueList from './ValueList.svelte';
 	import { cardKindOf, fieldsOf, UNTITLED, type OutputFieldDraft, type StepNode } from './flow';
 
-	/** IMM-3584: one answer port of a card: its key, its name, whether it is the Failed answer, and its x on the card from the layout. */
-	export type CardPort = { key: string; label: string; fail: boolean; x: number };
+	/** IMM-3584: one answer port of a card: its key, its name, whether it is the Failed answer, and its x on the card from the layout, and `hi` when its name sits on the upper of two lines (a staggered fan-out, IMM-3583). */
+	export type CardPort = { key: string; label: string; fail: boolean; x: number; hi?: boolean };
 
 	/**
 	 * IMM-3584: the minimal workflow card (IMM-3552, option 1). A kind glyph and the title on one line, one dot per answer
@@ -50,6 +50,7 @@
 	const title = $derived(step.title || UNTITLED);
 	const fields = $derived(fieldsOf(step));
 	const labelled = $derived(ports.some((p) => p.label !== ''));
+	const stagger = $derived(ports.some((p) => p.hi));
 	const KIND_NAME = { prompt: 'Agent step', workflow: 'Workflow step', approval: 'Approval' } as const;
 	let root: HTMLElement | undefined = $state();
 	let height = $state(0);
@@ -72,6 +73,7 @@
 	class="card"
 	class:selected
 	class:labelled
+	class:stagger
 	style:--section={color}
 	role="button"
 	tabindex="0"
@@ -91,7 +93,7 @@
 		</div>
 	{/if}
 	{#each ports as p (p.key)}
-		<span class="port" class:fail={p.fail} style:left="{p.x}px" data-route={p.key} data-testid="port-{p.key}" data-fail={p.fail || undefined}>
+		<span class="port" class:fail={p.fail} class:hi={p.hi} style:left="{p.x}px" data-route={p.key} data-testid="port-{p.key}" data-fail={p.fail || undefined}>
 			{#if p.label !== ''}<span class="name" data-testid="port-label">{p.label}</span>{/if}
 			<span
 				class="dot"
@@ -116,10 +118,11 @@
 		box-sizing: border-box;
 		min-height: 20px;
 		padding: 3px;
-		border: 1px solid var(--border);
-		border-left: 3px solid var(--section, var(--border));
-		border-radius: 4px;
-		background: var(--surface);
+		border: 1px solid var(--graph-card-border);
+		border-left: 2.5px solid var(--section, var(--graph-card-border));
+		border-radius: 6px;
+		background: var(--page);
+		box-shadow: var(--graph-shadow);
 		color: var(--ink);
 		cursor: pointer;
 	}
@@ -127,6 +130,10 @@
 	.card.labelled {
 		min-height: 32px;
 		padding-bottom: 10px;
+	}
+
+	.card.stagger {
+		padding-bottom: 24px;
 	}
 
 	.card.selected,
@@ -142,6 +149,7 @@
 		margin: 0;
 		font-size: 11px;
 		line-height: 14px;
+		font-weight: 600;
 	}
 
 	.title {
@@ -174,23 +182,30 @@
 		margin-bottom: 1px;
 		font-size: 9px;
 		line-height: 11px;
+		font-weight: 500;
 		white-space: nowrap;
 		color: var(--ink-dim);
 	}
 
+	.port.hi .name {
+		margin-bottom: 13px;
+	}
+
 	.dot {
-		width: 6px;
-		height: 6px;
+		width: 7px;
+		height: 7px;
+		box-sizing: border-box;
 		border-radius: 50%;
-		background: var(--ink-dim);
+		border: 1.5px solid var(--graph-edge);
+		background: var(--page);
 		pointer-events: auto;
 	}
 
 	.port.fail .dot {
-		background: var(--tone-red);
+		border-color: var(--red);
 	}
 
 	.port.fail .name {
-		color: var(--tone-red);
+		color: var(--red);
 	}
 </style>

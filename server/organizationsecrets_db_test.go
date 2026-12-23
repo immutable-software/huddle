@@ -5,6 +5,8 @@ import (
 	"context"
 	"testing"
 
+	"github.com/jackc/pgx/v5/pgtype"
+
 	"github.com/andrewmyhre/huddle/db/sqlc"
 )
 
@@ -102,5 +104,57 @@ func TestOrganizationSecretsOverPostgres(t *testing.T) {
 	in.Body.Value = secretValue
 	if _, err := a.Set(sctx, in); err == nil {
 		t.Error("set in a deleted organization succeeded")
+	}
+}
+
+// TestOrganizationSecretsReachLaunchOverPostgres: an org secret reaches a
+// project of the organization through LaunchEnv, a project secret of the
+// same name wins, and a project of another organization gets none (IMM-3573).
+func TestOrganizationSecretsReachLaunchOverPostgres(t *testing.T) {
+	t.Parallel()
+	pool := testDBPool(t)
+	ctx := context.Background()
+	q := sqlc.New(pool)
+	box := testBox(t)
+	mk := func(slug string) (pgtype.UUID, pgtype.UUID) {
+		org, err := newUUID()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := q.CreateOrganization(ctx, sqlc.CreateOrganizationParams{ID: org, Slug: slug, Name: slug, CreatedBy: testSub}); err != nil {
+			t.Fatal(err)
+		}
+		proj, err := newUUID()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := pool.Exec(ctx, "INSERT INTO projects (id, slug, name, created_by, restrict_providers, organization_id) VALUES ($1, $2, $2, $3, false, $4)", proj, slug+"-p", testSub, org); err != nil {
+			t.Fatal(err)
+		}
+		return org, proj
+	}
+	orgA, projA := mk("launch-org-a")
+	_, projB := mk("launch-org-b")
+	oa := NewOrganizationSecretAPI(pool, box, allowAll{}, nil)
+	pa := NewProjectSecretAPI(pool, box, allowAll{}, nil)
+	sctx := noteRequestSession(ctx, &Session{UserID: testSub})
+	for name, value := range map[string]string{"ORG_ONLY": secretValue, "CLASH": secretValue + "-org"} {
+		in := &SetOrganizationSecretInput{OrgID: uuidString(orgA), Name: name}
+		in.Body.Value = value
+		if _, err := oa.Set(sctx, in); err != nil {
+			t.Fatal(err)
+		}
+	}
+	in := &SetProjectSecretInput{ProjectID: uuidString(projA), Name: "CLASH"}
+	in.Body.Value = secretValue + "-project"
+	if _, err := pa.Set(sctx, in); err != nil {
+		t.Fatal(err)
+	}
+	env, err := pa.LaunchEnv(ctx, projA)
+	if err != nil || env["ORG_ONLY"] != secretValue || env["CLASH"] != secretValue+"-project" || len(env) != 2 {
+		t.Fatalf("project A env = %v, %v", keysOf(env), err)
+	}
+	if envB, err := pa.LaunchEnv(ctx, projB); err != nil || len(envB) != 0 {
+		t.Fatalf("project B env = %v, %v, want none", keysOf(envB), err)
 	}
 }

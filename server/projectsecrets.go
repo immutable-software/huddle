@@ -245,7 +245,10 @@ type ListProjectAuditEventsOutput struct {
 // ProjectSecretAPI serves the project secret routes.
 type ProjectSecretAPI struct {
 	store projectSecretStore
-	box   *secretbox.Box
+	// orgOpen opens an organization's secrets for a launch (IMM-3573,
+	// OrganizationSecretAPI.OpenValues); nil launches with the project's own.
+	orgOpen func(ctx context.Context, org pgtype.UUID) (map[string]string, error)
+	box     *secretbox.Box
 	// authz decides the replace's own check (Secrets: Patch); nil refuses
 	// every replace.
 	authz Authorizer
@@ -261,6 +264,7 @@ func NewProjectSecretAPI(pool *pgxpool.Pool, box *secretbox.Box, authz Authorize
 	a := &ProjectSecretAPI{box: box, authz: authz, log: log.With(zap.String("scope", logging.ScopeAPI))}
 	if pool != nil {
 		a.store = pgSecretStore{Queries: sqlc.New(pool), pool: pool}
+		a.orgOpen = (&OrganizationSecretAPI{store: pgOrganizationSecretStore{Queries: sqlc.New(pool), pool: pool}, box: box, log: a.log}).OpenValues
 	}
 	return a
 }
@@ -534,31 +538,48 @@ func (a *ProjectSecretAPI) mayPatch(sub string, project, org pgtype.UUID) bool {
 // errSecretUnopenable is a launch refused because a stored secret does not
 // open with this server's key (it was sealed under another, or tampered
 // with). The text names the secret, never its bytes.
-type errSecretUnopenable struct{ name string }
+type errSecretUnopenable struct {
+	name string
+	// org: the secret is the organization's (IMM-3573), not the project's.
+	org bool
+}
 
 func (e errSecretUnopenable) Error() string {
+	if e.org {
+		return "the organization's secret " + e.name + " cannot be decrypted with this server's credentials key; an Organization Admin must set it again or delete it"
+	}
 	return "the project's secret " + e.name + " cannot be decrypted with this server's credentials key; set it again or delete it"
 }
 
-// LaunchEnv opens the project's secrets for a session's launch: name
-// to value. It is the only reader of a value. A secret that does not open
-// fails the whole launch (errSecretUnopenable): a launch silently missing a
-// variable is a harder failure to see. Nothing here logs a value.
+// LaunchEnv opens the secrets a session's launch receives: the project's
+// organization's, then the project's own, name to value. A project secret of
+// the same name wins (IMM-3573), so the merge is org first, project over it.
+// It is, with orgLaunchEnv, the only reader of a value. A secret that does
+// not open fails the whole launch (errSecretUnopenable): a launch silently
+// missing a variable is a harder failure to see. Nothing here logs a value.
+// Every launch path (create, resume, the session shell, a workflow step)
+// reads through this one function, so each gets the merged set.
 func (a *ProjectSecretAPI) LaunchEnv(ctx context.Context, project pgtype.UUID) (map[string]string, error) {
 	if a.store == nil {
 		return nil, nil
+	}
+	out, err := a.orgLaunchEnv(ctx, project)
+	if err != nil {
+		return nil, err
 	}
 	rows, err := a.store.ListProjectSecretValues(ctx, project)
 	if err != nil {
 		return nil, err
 	}
 	if len(rows) == 0 {
-		return nil, nil
+		return out, nil
 	}
 	if a.box == nil {
 		return nil, errors.New("project secrets: this server has no credentials key")
 	}
-	out := make(map[string]string, len(rows))
+	if out == nil {
+		out = make(map[string]string, len(rows))
+	}
 	for _, r := range rows {
 		plain, err := a.box.Open(r.ValueCiphertext, secretAAD(r.ID, project, r.Name))
 		if err != nil {
@@ -567,6 +588,27 @@ func (a *ProjectSecretAPI) LaunchEnv(ctx context.Context, project pgtype.UUID) (
 		out[r.Name] = string(plain)
 	}
 	return out, nil
+}
+
+// orgLaunchEnv opens the secrets of the organization that owns project, or
+// nil with none (or none wired). Only that organization's rows are read, so
+// a project never receives another organization's secret.
+func (a *ProjectSecretAPI) orgLaunchEnv(ctx context.Context, project pgtype.UUID) (map[string]string, error) {
+	if a.orgOpen == nil {
+		return nil, nil
+	}
+	p, err := a.store.GetProject(ctx, project)
+	if err != nil {
+		return nil, err
+	}
+	if !p.OrganizationID.Valid {
+		return nil, nil
+	}
+	env, err := a.orgOpen(ctx, p.OrganizationID)
+	if err != nil || len(env) == 0 {
+		return nil, err
+	}
+	return env, nil
 }
 
 // secretAADVersion opens a sealed value's additional data. A later change
