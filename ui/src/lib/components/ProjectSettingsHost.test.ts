@@ -17,6 +17,7 @@ import {
 	rotateProjectToken,
 	listProjectSecrets,
 	listProjectSecretAudit,
+	listInheritedSecrets,
 	listProjectEgress,
 	listDiscoveredEgress,
 	listEgressFloor,
@@ -83,6 +84,7 @@ vi.mock('$lib/api', async (importOriginal) => {
 		rotateProjectToken: vi.fn(),
 		listProjectSecrets: vi.fn(),
 		listProjectSecretAudit: vi.fn(),
+		listInheritedSecrets: vi.fn(),
 		listProjectEgress: vi.fn(),
 		listDiscoveredEgress: vi.fn(),
 		listEgressFloor: vi.fn(),
@@ -208,6 +210,7 @@ beforeEach(() => {
 	listProjectTokensMock.mockResolvedValue([]);
 	vi.mocked(listProjectSecrets).mockResolvedValue([]);
 	vi.mocked(listProjectSecretAudit).mockResolvedValue([]);
+	vi.mocked(listInheritedSecrets).mockResolvedValue([]);
 	vi.mocked(listProjectEgress).mockResolvedValue([]);
 	vi.mocked(listDiscoveredEgress).mockResolvedValue([]);
 	vi.mocked(getProjectInternetEgress).mockResolvedValue({ enabled: false });

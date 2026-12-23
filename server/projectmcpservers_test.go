@@ -443,6 +443,9 @@ func (r *mcpAuditReader) GetProject(ctx context.Context, id pgtype.UUID) (sqlc.P
 func (r *mcpAuditReader) ListProjectSecretNames(context.Context, pgtype.UUID) ([]sqlc.ListProjectSecretNamesRow, error) {
 	return nil, nil
 }
+func (r *mcpAuditReader) ListOrganizationSecretNames(context.Context, pgtype.UUID) ([]sqlc.ListOrganizationSecretNamesRow, error) {
+	return nil, nil
+}
 func (r *mcpAuditReader) ListProjectSecretValues(context.Context, pgtype.UUID) ([]sqlc.ListProjectSecretValuesRow, error) {
 	return nil, nil
 }

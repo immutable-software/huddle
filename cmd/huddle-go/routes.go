@@ -1168,6 +1168,12 @@ func registerProjectSecrets(router *server.Router, a *server.ProjectSecretAPI) e
 			Permission:  projectSecretsRead,
 		}, func(r *server.Router, op server.Operation) error { return server.Register(r, op, a.List) }},
 		{server.Operation{
+			OperationID: "list-project-organization-secrets", Method: http.MethodGet, Path: server.ProjectOrganizationSecretsPath,
+			Summary:     "List the organization secrets a project inherits, by name",
+			Description: "The names of the organization's secrets (IMM-3571), which every session launched in the project receives unless the project has a secret of the same name. Names only: no value, time or author, and no route returns a value. Needs Projects: Read in the project, so any member can see what the project inherits without OrganizationSecrets: Read; any token is refused.",
+			Permission:  projectSecretsRead,
+		}, func(r *server.Router, op server.Operation) error { return server.Register(r, op, a.ListInherited) }},
+		{server.Operation{
 			OperationID: "set-project-secret", Method: http.MethodPut, Path: server.ProjectSecretPath,
 			Summary:     "Set or replace a project secret",
 			Description: "Stores value, sealed, as the environment variable name in every session launched in the project from now on; a running session keeps what it started with: restart the session (POST .../restart, IMM-2641) to apply it now. The value is write-only: the answer carries the name only. Every value is redacted from the session's output and the harness's logs whatever its name (a value shorter than 8 characters is not). Needs Secrets: Create in the project, and Secrets: Patch too to replace an existing name's value (403 without it); every token (project, organization and install) is refused. 422 for a reserved or malformed name, an empty value or one over 8192 bytes, or a project that already has 50 secrets. Each change writes an audit event (kind secret).",

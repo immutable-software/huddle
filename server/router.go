@@ -200,6 +200,9 @@ const (
 	// ProjectSecretPath sets or deletes one. No route reads a value.
 	ProjectSecretsPath = ProjectPath + "/secrets"
 	ProjectSecretPath  = ProjectSecretsPath + "/{name}"
+	// ProjectOrganizationSecretsPath lists the names of the organization
+	// secrets a project inherits (IMM-3574). Names only.
+	ProjectOrganizationSecretsPath = ProjectPath + "/organization-secrets"
 	// ProjectMCPServersPath lists (GET) and registers (POST) a project's
 	// remote MCP servers, and ProjectMCPServerPath reads, edits and removes
 	// one (IMM-2673). No route returns a token or a client secret.

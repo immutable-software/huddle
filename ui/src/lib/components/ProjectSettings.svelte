@@ -50,6 +50,7 @@
 		canManageProfiles = false,
 		canManageIntegrations = false,
 		orgEmailHref = null,
+		orgSecretsHref = null,
 		mcpCallback = null,
 		onMcpCallbackHandled,
 		firstHref = null,
@@ -83,6 +84,8 @@
 		canManageIntegrations?: boolean;
 		// The organization's Email tab, when the caller may manage the organization (the MCP tab's Huddle Mail row links to it).
 		orgEmailHref?: string | null;
+		// The organization's Secrets page, for a caller who may manage it (IMM-3574).
+		orgSecretsHref?: string | null;
 		// What the MCP OAuth callback sent the browser back with, if anything.
 		mcpCallback?: McpCallback | null;
 		onMcpCallbackHandled?: () => void;
@@ -160,7 +163,7 @@
 			<DefaultPermissionMode scope={{ tier: 'project', id: project.id }} showIntro={false} />
 			<ProjectPermissionRules projectID={project.id} />
 		{:else if shown === 'secrets'}
-			<ProjectSecrets projectID={project.id} heading={false} />
+			<ProjectSecrets projectID={project.id} heading={false} {orgSecretsHref} />
 		{:else if shown === 'network'}
 			<ProjectNetwork projectID={project.id} canEdit={canEditEgress} {isGlobalAdmin} heading={false} />
 		{/if}

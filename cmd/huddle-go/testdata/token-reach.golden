@@ -358,7 +358,7 @@ POST /api/v1/projects/{projectID}/files/mkdir
 POST /api/v1/projects/{projectID}/files/move
 PUT /api/v1/projects/{projectID}/files/content
 
-## organization custom (Projects: Create+Read, AgentConversations: Read) (36)
+## organization custom (Projects: Create+Read, AgentConversations: Read) (37)
 DELETE /api/v1/projects/{projectID}/bindings/me
 DELETE /api/v1/projects/{projectID}/conversations/{conversationID}/hide
 DELETE /api/v1/projects/{projectID}/conversations/{conversationID}/pin
@@ -376,6 +376,7 @@ GET /api/v1/projects/{projectID}/image-proxy
 GET /api/v1/projects/{projectID}/instructions
 GET /api/v1/projects/{projectID}/labels
 GET /api/v1/projects/{projectID}/members
+GET /api/v1/projects/{projectID}/organization-secrets
 GET /api/v1/projects/{projectID}/personal-mcp
 GET /api/v1/projects/{projectID}/secrets
 GET /api/v1/projects/{projectID}/sessions
