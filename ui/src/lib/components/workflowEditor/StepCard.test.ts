@@ -7,6 +7,7 @@ import { stateLabel } from '$lib/workflowRunState';
 import { narrow } from '$lib/narrow.svelte';
 import type { CardRun } from './runGraph';
 import source from './StepCard.svelte?raw';
+import chipsSource from './PromptChips.svelte?raw';
 import runCss from './RunPill.svelte?raw';
 import StepCard from './StepCard.svelte';
 import type { StepNode } from './flow';
@@ -184,8 +185,8 @@ describe('StepCard: placeholders in the prompt (IMM-3200)', () => {
 		]);
 		const kinds = [...screen.getByTestId('prompt-text').querySelectorAll('.chip')].map((c) => c.className.split(' ').find((x) => ['input', 'value', 'bad'].includes(x)));
 		expect(kinds).toEqual(['input', 'value', 'bad', 'bad', 'bad', 'bad']);
-		expect(source).toMatch(/\.chip\.bad \{[^}]*color: var\(--red\);/);
-		expect(source).toMatch(/\.chip\.input \{[^}]*var\(--wf-input, var\(--tone-green\)\)/);
+		expect(chipsSource).toMatch(/\.chip\.bad \{[^}]*color: var\(--red\);/);
+		expect(chipsSource).toMatch(/\.chip\.input \{[^}]*var\(--wf-input, var\(--tone-green\)\)/);
 		// A valid name no input declares, under the cap: it is made on the prompt's next change.
 		expect(screen.getByText(/No input is called \{\{ghost\}\}; edit the prompt to add it\./)).toBeTruthy();
 		// The clamp still applies.
