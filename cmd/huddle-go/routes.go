@@ -118,6 +118,9 @@ type deps struct {
 	// projectSecrets is the project secrets API (Postgres, values sealed
 	// with the credentials key, IMM-2461). Registered like projects.
 	projectSecrets *server.ProjectSecretAPI
+	// organizationSecrets is the organization secrets API (IMM-3572):
+	// sealed with the same key, write-only.
+	organizationSecrets *server.OrganizationSecretAPI
 	// projectMCP is the project MCP server registry (IMM-2673).
 	projectMCP *server.ProjectMCPServerAPI
 	// projectSkills is a project's effective skills and its switch-offs
@@ -328,6 +331,7 @@ func registerRoutes(router *server.Router, d deps) error {
 		{d.installTokens != nil, func() error { return registerInstallTokens(router, d.installTokens) }},
 		{d.personalTokens != nil, func() error { return registerPersonalTokens(router, d.personalTokens) }},
 		{d.projectSecrets != nil, func() error { return registerProjectSecrets(router, d.projectSecrets) }},
+		{d.organizationSecrets != nil, func() error { return registerOrganizationSecrets(router, d.organizationSecrets) }},
 		{d.projectMCP != nil, func() error { return registerProjectMCPServers(router, d.projectMCP) }},
 		{d.projectSkills != nil, func() error { return registerProjectEffectiveSkills(router, d.projectSkills) }},
 		{d.skills != nil, func() error { return registerSkills(router, d.skills) }},
@@ -1183,6 +1187,49 @@ func registerProjectSecrets(router *server.Router, a *server.ProjectSecretAPI) e
 		}, func(r *server.Router, op server.Operation) error { return server.Register(r, op, a.AuditEvents) }},
 	} {
 		x.op.Tags = []string{"project-secrets"}
+		if err := x.h(router, x.op); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// The organization secret permissions (IMM-3572, epic IMM-3571): an
+// Organization Manager and above reads the names, an Organization Admin
+// (and so an Owner) sets, replaces and deletes. No token holds any of them.
+var (
+	organizationSecretsRead   = server.InOrganization(server.Permission{Resource: server.OrganizationSecrets, Verb: server.Read})
+	organizationSecretsSet    = server.InOrganization(server.Permission{Resource: server.OrganizationSecrets, Verb: server.Create})
+	organizationSecretsDelete = server.InOrganization(server.Permission{Resource: server.OrganizationSecrets, Verb: server.Delete})
+)
+
+// registerOrganizationSecrets registers the organization secret routes. No
+// route returns a value.
+func registerOrganizationSecrets(router *server.Router, a *server.OrganizationSecretAPI) error {
+	for _, x := range []struct {
+		op server.Operation
+		h  func(*server.Router, server.Operation) error
+	}{
+		{server.Operation{
+			OperationID: "list-organization-secrets", Method: http.MethodGet, Path: server.OrganizationSecretsPath,
+			Summary:     "List an organization's secrets, by name",
+			Description: "Names and who set them, never a value: no route returns one. Needs OrganizationSecrets: Read in the organization (an Organization Manager or above); every token (project, organization and install) is refused.",
+			Permission:  organizationSecretsRead,
+		}, func(r *server.Router, op server.Operation) error { return server.Register(r, op, a.List) }},
+		{server.Operation{
+			OperationID: "set-organization-secret", Method: http.MethodPut, Path: server.OrganizationSecretPath,
+			Summary:     "Set or replace an organization secret",
+			Description: "Stores value, sealed, under name for every project of the organization. The value is write-only: the answer carries the name only. Needs OrganizationSecrets: Create in the organization (an Organization Admin or Owner), and OrganizationSecrets: Patch too to replace an existing name's value (403 without it); every token (project, organization and install) is refused. 422 for a reserved or malformed name, an empty value or one over 8192 bytes, or an organization that already has 50 secrets. Each change writes an audit event (kind secret, in the organization's audit).",
+			Permission:  organizationSecretsSet,
+		}, func(r *server.Router, op server.Operation) error { return server.Register(r, op, a.Set) }},
+		{server.Operation{
+			OperationID: "delete-organization-secret", Method: http.MethodDelete, Path: server.OrganizationSecretPath,
+			Summary:     "Delete an organization secret",
+			Description: "404 for a name the organization does not have. Needs OrganizationSecrets: Delete in the organization (an Organization Admin or Owner); every token (project, organization and install) is refused. Writes an audit event (kind secret).",
+			Permission:  organizationSecretsDelete,
+		}, func(r *server.Router, op server.Operation) error { return server.Register(r, op, a.Delete) }},
+	} {
+		x.op.Tags = []string{"organization-secrets"}
 		if err := x.h(router, x.op); err != nil {
 			return err
 		}

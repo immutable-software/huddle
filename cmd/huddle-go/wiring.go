@@ -240,6 +240,7 @@ func specDeps(cd app.Deps) deps {
 		installTokens:            server.NewInstallTokenAPI(nil, nil),
 		personalTokens:           server.NewPersonalTokenAPI(nil, nil),
 		projectSecrets:           server.NewProjectSecretAPI(nil, nil, nil, nil),
+		organizationSecrets:      server.NewOrganizationSecretAPI(nil, nil, nil, nil),
 		projectMCP:               server.NewProjectMCPServerAPI(nil, nil),
 		projectSkills:            server.NewProjectEffectiveSkillAPI(nil, nil),
 		projectMCPOAuth:          mustMCPOAuth(),
@@ -530,6 +531,7 @@ func (w *wiring) buildStores(d *deps, cd app.Deps, cfg settings.Config, box *sec
 	// Project secrets (IMM-2461): sealed with the credentials key, opened
 	// only into a session's launch.
 	d.projectSecrets = server.NewProjectSecretAPI(pool, box, authz, log)
+	d.organizationSecrets = server.NewOrganizationSecretAPI(pool, box, authz, log)
 	d.sessionAPI.WithProjectSecrets(d.projectSecrets.LaunchEnv)
 	// The MCP proxy (IMM-2675): the API calls a project's remote MCP servers
 	// for its harnesses, so a pod never holds a credential. The client checks

@@ -6109,6 +6109,22 @@
         ],
         "type": "object"
       },
+      "ListOrganizationSecretsOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "secrets": {
+            "description": "By name. Never a value.",
+            "items": {
+              "$ref": "#/components/schemas/OrganizationSecret"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "secrets"
+        ],
+        "type": "object"
+      },
       "ListOrganizationTokensOutputBody": {
         "additionalProperties": false,
         "properties": {
@@ -7422,6 +7438,43 @@
           "allow_personal_mcp",
           "default_allow_personal_mcp",
           "explicit"
+        ],
+        "type": "object"
+      },
+      "OrganizationSecret": {
+        "additionalProperties": false,
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "created_by": {
+            "description": "The OIDC subject of the person who first set it.",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "updated_by": {
+            "description": "The OIDC subject of the person who last set it.",
+            "type": "string"
+          },
+          "value_set": {
+            "description": "Always true: a secret exists only with a value. The value itself is write-only and never returned.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "value_set",
+          "created_by",
+          "updated_by",
+          "created_at",
+          "updated_at"
         ],
         "type": "object"
       },
@@ -12071,6 +12124,38 @@
         },
         "required": [
           "allow_personal_mcp"
+        ],
+        "type": "object"
+      },
+      "SetOrganizationSecretInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "value": {
+            "description": "The value. Write-only: it is never returned. 1 to 8192 bytes of UTF-8 with no NUL. A value shorter than 8 characters is not redacted from the agent's output.",
+            "type": "string",
+            "writeOnly": true
+          }
+        },
+        "required": [
+          "value"
+        ],
+        "type": "object"
+      },
+      "SetOrganizationSecretOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "created": {
+            "description": "True when the name was new, false when an existing value was replaced.",
+            "type": "boolean"
+          },
+          "secret": {
+            "$ref": "#/components/schemas/OrganizationSecret",
+            "description": "The secret as stored. Never its value."
+          }
+        },
+        "required": [
+          "secret",
+          "created"
         ],
         "type": "object"
       },
@@ -22955,6 +23040,163 @@
         "tags": [
           "providers",
           "organizations"
+        ]
+      }
+    },
+    "/api/v1/orgs/{orgID}/secrets": {
+      "get": {
+        "description": "Names and who set them, never a value: no route returns one. Needs OrganizationSecrets: Read in the organization (an Organization Manager or above); every token (project, organization and install) is refused.",
+        "operationId": "list-organization-secrets",
+        "parameters": [
+          {
+            "description": "The organization's id or its slug.",
+            "in": "path",
+            "name": "orgID",
+            "required": true,
+            "schema": {
+              "description": "The organization's id or its slug.",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListOrganizationSecretsOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List an organization's secrets, by name",
+        "tags": [
+          "organization-secrets"
+        ]
+      }
+    },
+    "/api/v1/orgs/{orgID}/secrets/{name}": {
+      "delete": {
+        "description": "404 for a name the organization does not have. Needs OrganizationSecrets: Delete in the organization (an Organization Admin or Owner); every token (project, organization and install) is refused. Writes an audit event (kind secret).",
+        "operationId": "delete-organization-secret",
+        "parameters": [
+          {
+            "description": "The organization's id or its slug.",
+            "in": "path",
+            "name": "orgID",
+            "required": true,
+            "schema": {
+              "description": "The organization's id or its slug.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The environment variable the harness receives it as: upper-case letters, digits and underscores, not starting with a digit. Names starting HUDDLE_, ANTHROPIC_, CLAUDE_ or LD_, and HOME, PATH, NODE_OPTIONS and NODE_PATH, are reserved.",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "The environment variable the harness receives it as: upper-case letters, digits and underscores, not starting with a digit. Names starting HUDDLE_, ANTHROPIC_, CLAUDE_ or LD_, and HOME, PATH, NODE_OPTIONS and NODE_PATH, are reserved.",
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Delete an organization secret",
+        "tags": [
+          "organization-secrets"
+        ]
+      },
+      "put": {
+        "description": "Stores value, sealed, under name for every project of the organization. The value is write-only: the answer carries the name only. Needs OrganizationSecrets: Create in the organization (an Organization Admin or Owner), and OrganizationSecrets: Patch too to replace an existing name's value (403 without it); every token (project, organization and install) is refused. 422 for a reserved or malformed name, an empty value or one over 8192 bytes, or an organization that already has 50 secrets. Each change writes an audit event (kind secret, in the organization's audit).",
+        "operationId": "set-organization-secret",
+        "parameters": [
+          {
+            "description": "The organization's id or its slug.",
+            "in": "path",
+            "name": "orgID",
+            "required": true,
+            "schema": {
+              "description": "The organization's id or its slug.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The environment variable the harness receives it as: upper-case letters, digits and underscores, not starting with a digit. Names starting HUDDLE_, ANTHROPIC_, CLAUDE_ or LD_, and HOME, PATH, NODE_OPTIONS and NODE_PATH, are reserved.",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "The environment variable the harness receives it as: upper-case letters, digits and underscores, not starting with a digit. Names starting HUDDLE_, ANTHROPIC_, CLAUDE_ or LD_, and HOME, PATH, NODE_OPTIONS and NODE_PATH, are reserved.",
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetOrganizationSecretInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetOrganizationSecretOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Set or replace an organization secret",
+        "tags": [
+          "organization-secrets"
         ]
       }
     },

@@ -128,6 +128,11 @@ type orgRouteInvitationIn struct {
 	InvitationID string `path:"invitationID"`
 }
 
+type orgRouteSecretIn struct {
+	OrgID string `path:"orgID"`
+	Name  string `path:"name"`
+}
+
 // installGuardedRoutes is every route with {orgID} in its path
 // (cmd/huddle-go's TestOrganizationRoutesAreTheInstallGuardedSet pins that
 // this list equals the registry, so a new organization route fails there
@@ -140,6 +145,7 @@ var installGuardedRoutes = []string{
 	"DELETE /api/v1/orgs/{orgID}/mcp-servers/{serverID}",
 	"DELETE /api/v1/orgs/{orgID}/profiles/{profileID}",
 	"DELETE /api/v1/orgs/{orgID}/providers/{providerID}",
+	"DELETE /api/v1/orgs/{orgID}/secrets/{name}",
 	"DELETE /api/v1/orgs/{orgID}/skills/{skillID}",
 	"DELETE /api/v1/orgs/{orgID}/tokens/{tokenID}",
 	"DELETE /api/v1/orgs/{orgID}/workflows/{workflowID}",
@@ -163,6 +169,7 @@ var installGuardedRoutes = []string{
 	"GET /api/v1/orgs/{orgID}/provider-default",
 	"GET /api/v1/orgs/{orgID}/providers",
 	"GET /api/v1/orgs/{orgID}/providers/{providerID}/models",
+	"GET /api/v1/orgs/{orgID}/secrets",
 	"GET /api/v1/orgs/{orgID}/skills",
 	"GET /api/v1/orgs/{orgID}/skills/{skillID}",
 	"GET /api/v1/orgs/{orgID}/skills/{skillID}/bundle",
@@ -208,6 +215,7 @@ var installGuardedRoutes = []string{
 	"PUT /api/v1/orgs/{orgID}/personal-mcp",
 	"PUT /api/v1/orgs/{orgID}/profiles/{profileID}",
 	"PUT /api/v1/orgs/{orgID}/provider-default",
+	"PUT /api/v1/orgs/{orgID}/secrets/{name}",
 	"PUT /api/v1/orgs/{orgID}/skills/{skillID}/bundle",
 	"PUT /api/v1/orgs/{orgID}/workflows/{workflowID}/steps/layout",
 }
@@ -262,6 +270,9 @@ func TestGuardHidesInstallOrganizationFromEveryOrganizationRoute(t *testing.T) {
 				case strings.Contains(path, "{skillID}"):
 					err = Register(r, Operation{OperationID: id, Method: method, Path: path, Permission: perm},
 						func(context.Context, *orgRouteSkillIn) (*struct{}, error) { calls++; return nil, nil })
+				case strings.Contains(path, "{name}"):
+					err = Register(r, Operation{OperationID: id, Method: method, Path: path, Permission: perm},
+						func(context.Context, *orgRouteSecretIn) (*struct{}, error) { calls++; return nil, nil })
 				case strings.Contains(path, "{tokenID}"):
 					err = Register(r, Operation{OperationID: id, Method: method, Path: path, Permission: perm},
 						func(context.Context, *orgRouteTokenIn) (*struct{}, error) { calls++; return nil, nil })
@@ -278,7 +289,7 @@ func TestGuardHidesInstallOrganizationFromEveryOrganizationRoute(t *testing.T) {
 			}
 			h := mustBuild(t, r, zap.NewNop())
 			fill := func(path, org string) string {
-				p := strings.NewReplacer("{orgID}", org, "{providerID}", guardProjA, "{invitationID}", guardProjB, "{serverID}", guardProjA, "{skillID}", guardProjA, "{tokenID}", guardProjB).Replace(path)
+				p := strings.NewReplacer("{orgID}", org, "{providerID}", guardProjA, "{invitationID}", guardProjB, "{serverID}", guardProjA, "{skillID}", guardProjA, "{name}", "TV_URL", "{tokenID}", guardProjB).Replace(path)
 				return p
 			}
 			for _, key := range installGuardedRoutes {

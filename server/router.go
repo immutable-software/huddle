@@ -374,7 +374,12 @@ const (
 	// providers (IMM-2242).
 	// The organization's MCP servers (IMM-2742) and their sign-in routes.
 	OrganizationMCPServersPath = OrganizationPath + "/mcp-servers"
-	OrganizationMCPServerPath  = OrganizationMCPServersPath + "/{serverID}"
+	// OrganizationSecretsPath and OrganizationSecretPath are an
+	// organization's secrets (IMM-3572): the names, and one secret's write
+	// and delete. No route returns a value.
+	OrganizationSecretsPath   = OrganizationPath + "/secrets"
+	OrganizationSecretPath    = OrganizationSecretsPath + "/{name}"
+	OrganizationMCPServerPath = OrganizationMCPServersPath + "/{serverID}"
 	// An organization's skills (IMM-2877).
 	OrganizationSkillsPath      = OrganizationPath + "/skills"
 	OrganizationSkillPath       = OrganizationSkillsPath + "/{skillID}"

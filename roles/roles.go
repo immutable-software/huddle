@@ -122,6 +122,9 @@ func Resources() []server.ResourceDef {
 		// Workflow Manager. Starting and cancelling a run is Workflows: Run.
 		{Name: "WorkflowRuns"},
 		{Name: "Secrets"},
+		// An organization's secrets, which every project of it receives
+		// (IMM-3572, epic IMM-3571).
+		{Name: "OrganizationSecrets"},
 		// The session shell (IMM-3402, epic IMM-3396, docs/design/session-shell.md):
 		// Open starts a shell whose environment holds every project secret.
 		{Name: "SessionShell", Verbs: []server.Verb{"Open"}},
@@ -294,6 +297,10 @@ func Roles() []coredb.RoleDef {
 				"Projects: Create", "Projects: Patch", "Projects: Delete",
 				// So whoever creates projects can choose their providers.
 				"Providers: Read",
+				// The names (never the values) of the organization's secrets
+				// (IMM-3572): a manager can tell which variables every
+				// project of it receives.
+				"OrganizationSecrets: Read",
 			},
 		},
 		{
@@ -317,6 +324,10 @@ func Roles() []coredb.RoleDef {
 				// Manager's.
 				"OrganizationMCPServers: Read", "OrganizationMCPServers: Create",
 				"OrganizationMCPServers: Patch", "OrganizationMCPServers: Delete",
+				// Writing the organization's secrets (IMM-3572): every
+				// project of it receives them, so only an Organization
+				// Admin sets, replaces or deletes one.
+				"OrganizationSecrets: Create", "OrganizationSecrets: Patch", "OrganizationSecrets: Delete",
 				// The organization's skills reach every project of it
 				// (IMM-2877), so they are an Organization Admin's call.
 				"OrganizationSkills: Read", "OrganizationSkills: Create",

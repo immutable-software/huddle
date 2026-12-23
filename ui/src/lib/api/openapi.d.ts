@@ -2546,6 +2546,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/orgs/{orgID}/secrets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List an organization's secrets, by name
+         * @description Names and who set them, never a value: no route returns one. Needs OrganizationSecrets: Read in the organization (an Organization Manager or above); every token (project, organization and install) is refused.
+         */
+        get: operations["list-organization-secrets"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orgs/{orgID}/secrets/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set or replace an organization secret
+         * @description Stores value, sealed, under name for every project of the organization. The value is write-only: the answer carries the name only. Needs OrganizationSecrets: Create in the organization (an Organization Admin or Owner), and OrganizationSecrets: Patch too to replace an existing name's value (403 without it); every token (project, organization and install) is refused. 422 for a reserved or malformed name, an empty value or one over 8192 bytes, or an organization that already has 50 secrets. Each change writes an audit event (kind secret, in the organization's audit).
+         */
+        put: operations["set-organization-secret"];
+        post?: never;
+        /**
+         * Delete an organization secret
+         * @description 404 for a name the organization does not have. Needs OrganizationSecrets: Delete in the organization (an Organization Admin or Owner); every token (project, organization and install) is refused. Writes an audit event (kind secret).
+         */
+        delete: operations["delete-organization-secret"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/orgs/{orgID}/skills": {
         parameters: {
             query?: never;
@@ -8756,6 +8800,10 @@ export interface components {
              */
             unread: number;
         };
+        ListOrganizationSecretsOutputBody: {
+            /** @description By name. Never a value. */
+            secrets: components["schemas"]["OrganizationSecret"][];
+        };
         ListOrganizationTokensOutputBody: {
             /** @description Newest first, revoked and expired ones included. Never a secret. Only the organization's own tokens: its projects' tokens are listed under each project. */
             tokens: components["schemas"]["OrganizationToken"][];
@@ -9161,6 +9209,19 @@ export interface components {
             default_allow_personal_mcp: boolean;
             /** @description true when someone chose the value; false when it is the default. */
             explicit: boolean;
+        };
+        OrganizationSecret: {
+            /** Format: date-time */
+            created_at: string;
+            /** @description The OIDC subject of the person who first set it. */
+            created_by: string;
+            name: string;
+            /** Format: date-time */
+            updated_at: string;
+            /** @description The OIDC subject of the person who last set it. */
+            updated_by: string;
+            /** @description Always true: a secret exists only with a value. The value itself is write-only and never returned. */
+            value_set: boolean;
         };
         OrganizationToken: {
             /** Format: date-time */
@@ -10960,6 +11021,16 @@ export interface components {
         SetOrganizationPersonalMCPInputBody: {
             /** @description true: sessions in the organization's projects may attach their starter's personal MCP servers, where the project allows it too. false: none may. */
             allow_personal_mcp: boolean;
+        };
+        SetOrganizationSecretInputBody: {
+            /** @description The value. Write-only: it is never returned. 1 to 8192 bytes of UTF-8 with no NUL. A value shorter than 8 characters is not redacted from the agent's output. */
+            value: string;
+        };
+        SetOrganizationSecretOutputBody: {
+            /** @description True when the name was new, false when an existing value was replaced. */
+            created: boolean;
+            /** @description The secret as stored. Never its value. */
+            secret: components["schemas"]["OrganizationSecret"];
         };
         SetPersonalMCPOAuthClientInputBody: {
             /** @description The OAuth client id registered with the authorization server by hand. */
@@ -17763,6 +17834,108 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ListProviderModelsOutputBody"];
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-organization-secrets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The organization's id or its slug. */
+                orgID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListOrganizationSecretsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "set-organization-secret": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The organization's id or its slug. */
+                orgID: string;
+                /** @description The environment variable the harness receives it as: upper-case letters, digits and underscores, not starting with a digit. Names starting HUDDLE_, ANTHROPIC_, CLAUDE_ or LD_, and HOME, PATH, NODE_OPTIONS and NODE_PATH, are reserved. */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetOrganizationSecretInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SetOrganizationSecretOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "delete-organization-secret": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The organization's id or its slug. */
+                orgID: string;
+                /** @description The environment variable the harness receives it as: upper-case letters, digits and underscores, not starting with a digit. Names starting HUDDLE_, ANTHROPIC_, CLAUDE_ or LD_, and HOME, PATH, NODE_OPTIONS and NODE_PATH, are reserved. */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {

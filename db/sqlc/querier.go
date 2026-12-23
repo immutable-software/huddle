@@ -246,6 +246,7 @@ type Querier interface {
 	CountHuddleMailSendsByOrganization(ctx context.Context, arg CountHuddleMailSendsByOrganizationParams) (int64, error)
 	CountHuddleMailSendsBySession(ctx context.Context, arg CountHuddleMailSendsBySessionParams) (int64, error)
 	CountOrganizationProjects(ctx context.Context, organizationID pgtype.UUID) (int64, error)
+	CountOrganizationSecrets(ctx context.Context, organizationID pgtype.UUID) (int64, error)
 	// How many sessions of each project of the organization are on a branch
 	// naming an issue key, by key prefix, upper-cased (IMM-3382). The same rule
 	// as the session's linked issue: the second path segment starts with
@@ -443,6 +444,8 @@ type Querier interface {
 	DeleteOrganizationGitHubInstallations(ctx context.Context, organizationID pgtype.UUID) error
 	DeleteOrganizationInstructions(ctx context.Context, organizationID pgtype.UUID) (int64, error)
 	DeleteOrganizationIntegration(ctx context.Context, arg DeleteOrganizationIntegrationParams) (int64, error)
+	// A secret of another organization is not touched.
+	DeleteOrganizationSecret(ctx context.Context, arg DeleteOrganizationSecretParams) (int64, error)
 	// Rule 4: at most row_cap rows per person. Of a person's rows over the cap,
 	// the first to go are the read ones, oldest first; unread rows go only once
 	// no read row is left. Each batch re-counts, so the rows kept are always the
@@ -714,6 +717,8 @@ type Querier interface {
 	// The organization's effective project limit and how many projects it has,
 	// unlocked, for display. custom is true when the Admin has set one.
 	GetOrganizationProjectLimit(ctx context.Context, arg GetOrganizationProjectLimitParams) (GetOrganizationProjectLimitRow, error)
+	// The id of the organization's secret with this name. No rows: none.
+	GetOrganizationSecretID(ctx context.Context, arg GetOrganizationSecretIDParams) (pgtype.UUID, error)
 	// IMM-2730: an organization's default provider and model; no row is no
 	// default.
 	GetOrganizationSettings(ctx context.Context, organizationID pgtype.UUID) (GetOrganizationSettingsRow, error)
@@ -942,6 +947,7 @@ type Querier interface {
 	// The text an audit event's change replaced.
 	InsertOrganizationInstructionRevision(ctx context.Context, arg InsertOrganizationInstructionRevisionParams) error
 	InsertOrganizationMCPServer(ctx context.Context, arg InsertOrganizationMCPServerParams) (ProjectMcpServer, error)
+	InsertOrganizationSecret(ctx context.Context, arg InsertOrganizationSecretParams) error
 	InsertPersonalMCPServer(ctx context.Context, arg InsertPersonalMCPServerParams) (ProjectMcpServer, error)
 	// The insert half of EnsurePersonalOrganization (IMM-2733). A subject that
 	// already owns a personal organization is not an error: the conflict on
@@ -1385,6 +1391,10 @@ type Querier interface {
 	// IMM-3304: the id and slug of each project of an organization, for the
 	// organization's run list to check the caller's rights project by project.
 	ListOrganizationProjectRefs(ctx context.Context, organizationID pgtype.UUID) ([]ListOrganizationProjectRefsRow, error)
+	// What the API shows: never the ciphertext.
+	ListOrganizationSecretNames(ctx context.Context, organizationID pgtype.UUID) ([]ListOrganizationSecretNamesRow, error)
+	// The sealed values, for a session's launch only (IMM-3573).
+	ListOrganizationSecretValues(ctx context.Context, organizationID pgtype.UUID) ([]ListOrganizationSecretValuesRow, error)
 	// An organization's own tokens for the management API (IMM-2839), newest
 	// first, revoked and expired ones included. Never the secret's hash. The
 	// tokens of its projects are project tokens and are not listed.
@@ -1823,6 +1833,11 @@ type Querier interface {
 	// registrations of one name run one after the other. No rows: no such
 	// organization.
 	LockOrganizationForMCPServers(ctx context.Context, id pgtype.UUID) (pgtype.UUID, error)
+	// Locks the organization's row for the rest of the transaction, so two
+	// writes to one organization's secrets run one after the other (the count
+	// holds). No rows: no such organization (the install organization owns no
+	// secrets).
+	LockOrganizationForSecrets(ctx context.Context, id pgtype.UUID) (pgtype.UUID, error)
 	// One of the organization's installations, by its row id, locked against a
 	// concurrent link (a link insert takes a key-share lock on the row through
 	// project_integration_links.github_installation) until the transaction ends,
@@ -2094,6 +2109,8 @@ type Querier interface {
 	// caller lists every step of the workflow once; a step of another workflow
 	// named here is not touched.
 	ReorderWorkflowSteps(ctx context.Context, arg ReorderWorkflowStepsParams) (int64, error)
+	// A secret of another organization is not touched.
+	ReplaceOrganizationSecret(ctx context.Context, arg ReplaceOrganizationSecretParams) (int64, error)
 	// A secret of another project is not touched.
 	ReplaceProjectSecret(ctx context.Context, arg ReplaceProjectSecretParams) (int64, error)
 	// A re-upload: the name and description come from the new SKILL.md, so a
