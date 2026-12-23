@@ -229,6 +229,11 @@ const (
 	WorkflowSteps      Resource = "WorkflowSteps"      // Contributor
 	WorkflowRuns       Resource = "WorkflowRuns"       // Contributor (Read), project scope (IMM-3034)
 	Secrets            Resource = "Secrets"            // Secrets Manager
+	// OrganizationSecrets is an organization's secrets, which every project
+	// of it will receive (IMM-3572, epic IMM-3571): Organization Admin
+	// (Create, Patch, Delete), and Organization Manager and above read the
+	// names (Read). No token can hold it.
+	OrganizationSecrets Resource = "OrganizationSecrets"
 	// ProjectEgress is a project's egress allow-list and the discovery that
 	// feeds its picker (ADR 0002 D6).
 	ProjectEgress  Resource = "ProjectEgress"  // Contributor (Read); Organization Admin (Create, Delete)

@@ -494,6 +494,7 @@ func TestOrganizationRoutesAreTheInstallGuardedSet(t *testing.T) {
 		"DELETE /api/v1/orgs/{orgID}/permission-rules/{ruleID}",
 		"DELETE /api/v1/orgs/{orgID}/profiles/{profileID}",
 		"DELETE /api/v1/orgs/{orgID}/providers/{providerID}",
+		"DELETE /api/v1/orgs/{orgID}/secrets/{name}",
 		"DELETE /api/v1/orgs/{orgID}/skills/{skillID}",
 		"DELETE /api/v1/orgs/{orgID}/tokens/{tokenID}",
 		"DELETE /api/v1/orgs/{orgID}/workflows/{workflowID}",
@@ -525,6 +526,7 @@ func TestOrganizationRoutesAreTheInstallGuardedSet(t *testing.T) {
 		"GET /api/v1/orgs/{orgID}/provider-default",
 		"GET /api/v1/orgs/{orgID}/providers",
 		"GET /api/v1/orgs/{orgID}/providers/{providerID}/models",
+		"GET /api/v1/orgs/{orgID}/secrets",
 		"GET /api/v1/orgs/{orgID}/skills",
 		"GET /api/v1/orgs/{orgID}/skills/{skillID}",
 		"GET /api/v1/orgs/{orgID}/skills/{skillID}/bundle",
@@ -576,6 +578,7 @@ func TestOrganizationRoutesAreTheInstallGuardedSet(t *testing.T) {
 		"PUT /api/v1/orgs/{orgID}/personal-mcp",
 		"PUT /api/v1/orgs/{orgID}/profiles/{profileID}",
 		"PUT /api/v1/orgs/{orgID}/provider-default",
+		"PUT /api/v1/orgs/{orgID}/secrets/{name}",
 		"PUT /api/v1/orgs/{orgID}/skills/{skillID}/bundle",
 		"PUT /api/v1/orgs/{orgID}/workflows/{workflowID}/steps/layout",
 	}; !slices.Equal(got, want) {

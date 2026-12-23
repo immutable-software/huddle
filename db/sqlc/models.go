@@ -349,6 +349,17 @@ type OrganizationMcpSetting struct {
 	UpdatedAt        pgtype.Timestamptz
 }
 
+type OrganizationSecret struct {
+	ID              pgtype.UUID
+	OrganizationID  pgtype.UUID
+	Name            string
+	ValueCiphertext []byte
+	CreatedBy       string
+	UpdatedBy       string
+	CreatedAt       pgtype.Timestamptz
+	UpdatedAt       pgtype.Timestamptz
+}
+
 type OrganizationSetting struct {
 	OrganizationID         pgtype.UUID
 	DefaultProviderID      pgtype.UUID
