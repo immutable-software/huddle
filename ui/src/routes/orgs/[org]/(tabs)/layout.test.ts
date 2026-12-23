@@ -70,11 +70,11 @@ describe('organization layout (IMM-2365)', () => {
 		expect(screen.getByText('tab page')).toBeTruthy();
 	});
 
-	it('shows all fourteen tabs, in order, to an Organization Admin', async () => {
+	it('shows all fifteen tabs, in order, to an Organization Admin', async () => {
 		getMeMock.mockResolvedValue(acmeOwner);
 		render(Host, { layout: Layout, children: child });
 		await screen.findByTestId('section-menu');
-		expect(tabNames()).toEqual(['General', 'Projects', 'Providers', 'Instructions', 'Email', 'MCP Servers', 'Skills', 'Profiles', 'Integrations', 'Workflows', 'Permissions', 'Tokens', 'Roles and Access', 'Invitations']);
+		expect(tabNames()).toEqual(['General', 'Projects', 'Providers', 'Instructions', 'Secrets', 'Email', 'MCP Servers', 'Skills', 'Profiles', 'Integrations', 'Workflows', 'Permissions', 'Tokens', 'Roles and Access', 'Invitations']);
 	});
 
 	it('hides Roles and Access and Invitations from a Provider Manager', async () => {
@@ -129,6 +129,7 @@ describe('organization layout (IMM-2365)', () => {
 			'/orgs/acme/projects',
 			'/orgs/acme/providers',
 			'/orgs/acme/instructions',
+			'/orgs/acme/secrets',
 			'/orgs/acme/email',
 			'/orgs/acme/mcp-servers',
 			'/orgs/acme/skills',
@@ -148,6 +149,7 @@ describe('organization layout (IMM-2365)', () => {
 		['/orgs/acme/projects', 'Projects'],
 		['/orgs/acme/providers', 'Providers'],
 		['/orgs/acme/instructions', 'Instructions'],
+		['/orgs/acme/secrets', 'Secrets'],
 		['/orgs/acme/integrations', 'Integrations'],
 		['/orgs/acme/email', 'Email'],
 		['/orgs/acme/mcp-servers', 'MCP Servers'],
@@ -257,6 +259,16 @@ describe('tab helpers', () => {
 		expect(keys(providerManager)).not.toContain('instructions');
 		expect(keys(contributor)).not.toContain('instructions');
 		expect(keys(null)).not.toContain('instructions');
+	});
+
+	it('offers Secrets to an Organization Admin and Owner only (IMM-3574)', () => {
+		const keys = (m: Parameters<typeof orgTabs>[1]) => orgTabs(acme, m).map((t) => t.key);
+		expect(keys(acmeAdmin)).toContain('secrets');
+		expect(keys(acmeOwner)).toContain('secrets');
+		expect(keys(providerManager)).not.toContain('secrets');
+		expect(keys(contributor)).not.toContain('secrets');
+		expect(keys(null)).not.toContain('secrets');
+		expect(currentOrgTab('/orgs/acme/secrets')).toBe('secrets');
 	});
 
 	it('offers Email to an Organization Admin and Owner only (IMM-2753)', () => {

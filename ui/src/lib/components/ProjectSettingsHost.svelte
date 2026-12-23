@@ -145,6 +145,7 @@
 		canManageSkills={access.canManageSkills(project.id, project.organization_id)}
 		canManageProfiles={access.canManageProfiles(project.id, project.organization_id)}
 		canManageIntegrations={access.canManageIntegrations(project.id, project.organization_id)}
+		orgSecretsHref={orgPerms.canRename(project.organization_id) ? `${organizationHref({ slug: project.organization_slug })}/secrets` : null}
 		orgEmailHref={orgPerms.canManageEmail(project.organization_id) ? `${organizationHref({ slug: project.organization_slug })}/email` : null}
 		firstHref={firstPage ? projectSectionHref(project, firstPage.key) : null}
 		firstLabel={firstPage?.label ?? ''}

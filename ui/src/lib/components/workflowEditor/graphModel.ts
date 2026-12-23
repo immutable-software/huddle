@@ -128,6 +128,8 @@ export interface GraphOptions {
 	heights?: Record<string, number>;
 	/** The workflow's sections, for the top level's colours. */
 	sections?: SectionDraft[];
+	/** Extra width in px a step's card needs after its title (the run view's state icon, IMM-3553); none by default. */
+	trail?: (stepId: string) => number;
 }
 
 const END = '#end';
@@ -219,7 +221,7 @@ function build(flow: Flow, rows: Row[], scope: Scope, o: GraphOptions): GraphSco
 			const title = step.title || UNTITLED;
 			const labelled = ports.some((p) => p.label);
 			const values = fieldsOf(step).length > 0;
-			const w = Math.max(titleLineWidth(title), ports.reduce((a, p) => a + p.width, 0) + CARD.pad * 2);
+			const w = Math.max(titleLineWidth(title) + (o.trail?.(step.id) ?? 0), ports.reduce((a, p) => a + p.width, 0) + CARD.pad * 2);
 			owners.push({
 				node: make({
 					id: step.id,

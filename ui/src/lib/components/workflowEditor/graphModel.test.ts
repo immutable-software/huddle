@@ -129,6 +129,11 @@ const small = (): Flow => ({
 describe('graphModel options', () => {
 	const edgesOf = (m: GraphScope) => m.edges.map((e) => `${e.key}>${e.to}${e.back ? ' back' : ''}${e.fail ? ' fail' : ''}`);
 
+	it('widens a card by the room its trail needs (IMM-3553)', () => {
+		const w = (m: GraphScope) => m.nodes.find((n) => n.id === 'build')!.w;
+		expect(w(graphModel(small(), { trail: (id) => (id === 'build' ? 30 : 0) }))).toBe(w(graphModel(small())) + 30);
+	});
+
 	it('routes answers: target, Next, End, Fail', () => {
 		const m = graphModel(small());
 		expect(m.nodes.find((n) => n.id === 'plan')!.ports.map((p) => p.label)).toEqual(['Go', 'Stop', 'Failed', 'Other']);

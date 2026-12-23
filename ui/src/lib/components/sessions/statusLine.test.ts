@@ -55,6 +55,32 @@ describe('activityLabel (IMM-2854)', () => {
 		expect(activityLabel(ev('tool_started', 'usage', 'tool_finished', 'context_usage', 'tool_started', 'progress')).label).toBe('2 tool uses...');
 		expect(activityLabel(ev('thought', 'usage')).label).toBe('Thinking...');
 	});
+
+	// IMM-3593: the owner saw "0 tool uses..." under "Ran 4 tools". The starts came before a message and the
+	// finishes after it, so the trailing run held finishes only. Tools are counted by their call id.
+	const tool = (kind: string, id: string) => ({ kind, event: { agent_event: { [kind]: { tool_call_id: id } } } }) as unknown as LabEvent;
+
+	it('counts a trailing run of only finished tools by their distinct call ids (IMM-3593)', () => {
+		const burst = [tool('tool_started', 'a'), tool('tool_started', 'b'), tool('tool_started', 'c'), tool('tool_started', 'd'), { kind: 'message', event: null } as unknown as LabEvent];
+		expect(activityLabel([...burst, tool('tool_finished', 'a'), tool('tool_finished', 'b'), tool('tool_finished', 'c'), tool('tool_finished', 'd')])).toEqual({ kind: 'tool', label: '4 tool uses...' });
+		expect(activityLabel([...burst, tool('tool_finished', 'a')]).label).toBe('1 tool use...');
+	});
+
+	it('counts a mixed trailing run once per call id, a start and its finish being one tool', () => {
+		expect(activityLabel([tool('tool_started', 'a'), tool('tool_finished', 'a'), tool('tool_started', 'b')]).label).toBe('2 tool uses...');
+		expect(activityLabel([tool('tool_started', 'a'), tool('tool_started', 'b'), tool('tool_finished', 'a')]).label).toBe('2 tool uses...');
+		expect(activityLabel([tool('tool_started', 'a'), tool('tool_started', 'b'), tool('tool_finished', 'a'), tool('tool_finished', 'b')]).label).toBe('2 tool uses...');
+	});
+
+	it('says 1 tool use for a single tool, started or finished', () => {
+		expect(activityLabel([tool('tool_started', 'a')]).label).toBe('1 tool use...');
+		expect(activityLabel([tool('tool_finished', 'a')]).label).toBe('1 tool use...');
+	});
+
+	it('never says 0 tool uses: with no countable tool it reads Working...', () => {
+		expect(activityLabel(ev('message', 'tool_finished'))).toEqual({ kind: 'working', label: 'Working...' });
+		expect(activityLabel(ev('thought', 'tool_finished')).label).toBe('Working...');
+	});
 });
 
 describe('waiting on background tasks (IMM-2926)', () => {

@@ -2,7 +2,7 @@ import type { Me, Organization } from '$lib/api';
 import { canManageOrganizationTokens, organizationAccess, providerAccess } from '$lib/api';
 import { organizationHref } from '$lib/routing';
 
-export type OrgTabKey = 'details' | 'projects' | 'providers' | 'instructions' | 'email' | 'mcp' | 'skills' | 'profiles' | 'integrations' | 'workflows' | 'permissions' | 'tokens' | 'access' | 'invitations';
+export type OrgTabKey = 'details' | 'projects' | 'providers' | 'instructions' | 'secrets' | 'email' | 'mcp' | 'skills' | 'profiles' | 'integrations' | 'workflows' | 'permissions' | 'tokens' | 'access' | 'invitations';
 
 export type OrgTab = { key: OrgTabKey; label: string; href: string };
 
@@ -12,6 +12,7 @@ const SEGMENT: Record<OrgTabKey, string> = {
 	projects: 'projects',
 	providers: 'providers',
 	instructions: 'instructions',
+	secrets: 'secrets',
 	email: 'email',
 	mcp: 'mcp-servers',
 	skills: 'skills',
@@ -41,6 +42,8 @@ export function orgTabs(org: Pick<Organization, 'id' | 'slug'>, me: Me | null): 
 	];
 	if (providerAccess(me).canRead(org.id)) tabs.push({ key: 'providers', label: 'Providers', href: href('providers') });
 	if (organizationAccess(me).canRename(org.id)) tabs.push({ key: 'instructions', label: 'Instructions', href: href('instructions') });
+	// The Secrets tab is for an Organization Admin and Owner (IMM-3574): OrganizationSecrets: Create, Patch and Delete, held by the same roles as Organizations: Patch.
+	if (organizationAccess(me).canRename(org.id)) tabs.push({ key: 'secrets', label: 'Secrets', href: href('secrets') });
 	// The Email tab needs OrganizationIntegrations: Read, held by the same roles as
 	// Organizations: Patch (a test in index.test.ts pins that).
 	if (organizationAccess(me).canRename(org.id)) tabs.push({ key: 'email', label: 'Email', href: href('email') });

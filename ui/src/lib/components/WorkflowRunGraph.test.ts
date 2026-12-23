@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import WorkflowRunGraph from './WorkflowRunGraph.svelte';
 
-// The run's graph on the new editor's FlowGraph (IMM-3248). Behaviours ported from the xyflow graph's tests (IMM-3174).
+// The run's graph on the minimal graph (IMM-3553, was FlowGraph IMM-3248). Behaviours ported from the xyflow graph's tests (IMM-3174).
 const goto = vi.fn();
 vi.mock('$app/navigation', () => ({ goto: (...a: unknown[]) => goto(...a) }));
 afterEach(() => {
@@ -27,7 +27,10 @@ const snapshot = {
 };
 const ex = (step_id: string, status: string, over: Record<string, unknown> = {}) => ({ id: step_id + status, step_id, step_name: step_id, status, answer: '', error: '', seq: 0, ...over });
 const show = (status: string, steps: unknown[], snap: unknown = snapshot, extra: Record<string, unknown> = {}) => render(WorkflowRunGraph, { props: { run: { id: 'top', status, snapshot: snap, steps, ...extra } as any } });
-const card = (id: string) => document.querySelector(`[data-step-id="${id}"] [data-testid="step-card"]`) as HTMLElement;
+const card = (id: string) => document.querySelector(`[data-testid="minimal-card"][data-step="${id}"]`) as HTMLElement;
+/** A card's state in the run: the class its slot carries (`run-<state>`). */
+const stateOf = (id: string) => [...(card(id).closest('.slot')?.classList ?? [])].find((c) => c.startsWith('run-'))?.slice(4);
+const lines = (cls: string) => document.querySelectorAll(`[data-testid="line"].${cls}`).length;
 
 describe('WorkflowRunGraph', () => {
 	it('draws the snapshot steps on the editor graph, read-only, with no editing controls', async () => {
@@ -37,19 +40,20 @@ describe('WorkflowRunGraph', () => {
 		expect(screen.getByTestId('run-graph')).toBeTruthy();
 		expect(screen.queryByTestId('run-steps-fallback')).toBeNull();
 		expect(screen.queryByRole('button', { name: /Delete|Add a step|Edit prompt/ })).toBeNull();
-		expect(card('a').dataset.runState).toBe('pending');
+		expect(stateOf('a')).toBe('pending');
+		expect(screen.queryByTestId('edit-workflow')).toBeNull();
 	});
 
 	it('shows a finished step, an unreached one skipped, and a count of its rounds', async () => {
 		show('finished', [ex('a', 'finished', { answer: 'ok', answer_id: 'ok', seq: 0 }), ex('b', 'finished', { answer: 'Any', seq: 1 }), ex('a', 'finished', { id: 'a2', answer: 'ok', answer_id: 'ok', seq: 2 })]);
-		expect(card('a').dataset.runState).toBe('finished');
+		expect(stateOf('a')).toBe('finished');
 		expect(within(card('a')).getByTestId('run-rounds').textContent).toBe('×2');
-		expect(card('c').dataset.runState).toBe('skipped');
+		expect(stateOf('c')).toBe('skipped');
 	});
 
 	it('shows a failed step, and opens its details with the error and its session on a press (IMM-3549)', async () => {
 		show('failed', [ex('a', 'failed', { error: 'harness died', session_id: 'sess-9' })]);
-		expect(card('a').dataset.runState).toBe('failed');
+		expect(stateOf('a')).toBe('failed');
 		// No hover menu in the run view: a press on the card opens the details panel.
 		await fireEvent.pointerEnter(card('a'));
 		expect(screen.queryByTestId('run-step-menu')).toBeNull();
@@ -66,15 +70,35 @@ describe('WorkflowRunGraph', () => {
 
 	it('marks the running step, and the others pending', () => {
 		show('running', [ex('a', 'running')]);
-		expect(card('a').dataset.runState).toBe('running');
-		expect(card('b').dataset.runState).toBe('pending');
+		expect(stateOf('a')).toBe('running');
+		expect(stateOf('b')).toBe('pending');
 	});
 
 	it('marks the route a run took out of a step', async () => {
 		show('finished', [ex('a', 'finished', { answer: 'ok', answer_id: 'ok' })], { ...snapshot, links: [{ from_step_id: 'a', answer_id: 'ok' }] });
 		await screen.findByText('Code');
-		expect(screen.getAllByTestId('flow-end').length).toBeGreaterThan(0);
-		expect(document.querySelectorAll('[data-testid="output-node"]').length).toBeGreaterThan(0);
+		// The path taken is solid and the rest faint dashes; the port it left by is filled, and the End it reached is lit.
+		expect(lines('taken')).toBeGreaterThan(0);
+		expect(lines('idle')).toBeGreaterThan(0);
+		expect(document.querySelectorAll('[data-testid^="port-"][data-taken]').length).toBe(1);
+		expect(screen.getByTestId('terminal-end').classList.contains('lit')).toBe(true);
+		expect(screen.getByTestId('terminal-start').classList.contains('lit')).toBe(true);
+	});
+
+	it('lights Fail, in red, when a failed step leaves by it', async () => {
+		const snap = { ...snapshot, steps: [...snapshot.steps.slice(0, 2), { ...snapshot.steps[2], answers: [{ id: 'bad', label: 'Failed', condition: '' }] }] };
+		show('failed', [ex('a', 'finished', { answer: 'ok', answer_id: 'ok' }), ex('b', 'finished'), ex('c', 'failed', { error: 'x', answer: 'Failed', answer_id: 'bad' })], snap);
+		await screen.findByText('Code');
+		expect(screen.getByTestId('terminal-fail').classList.contains('lit')).toBe(true);
+		expect(screen.getByTestId('terminal-end').classList.contains('lit')).toBe(false);
+	});
+
+	it('draws a step that has not run faded, and a waiting one with its own class', async () => {
+		show('waiting', [ex('a', 'finished'), ex('b', 'waiting')]);
+		await screen.findByText('Code');
+		expect(stateOf('b')).toBe('waiting');
+		expect(within(card('b')).getByTestId('state-icon-waiting')).toBeTruthy();
+		expect(stateOf('c')).toBe('pending');
 	});
 });
 
@@ -126,8 +150,10 @@ describe('WorkflowRunGraph for-each items and child runs (IMM-3181, IMM-3229)', 
 				runHref: (id: string) => `/runs/${id}`
 			}
 		});
-		expect((await screen.findByTestId('frame-run')).textContent).toContain('1 of 3 items done');
-		expect(screen.getByTestId('frame-run').textContent).toContain('1 failed');
+		const head = (await screen.findByTestId('frame-run')).textContent ?? '';
+		expect(within(screen.getByTestId('frame-run')).getAllByTestId('item-pill').length).toBe(3);
+		expect(head).toContain('Pass 2 of 3');
+		expect(screen.getByTestId('pass-of').textContent).toBe('Pass 2 of 3');
 	});
 
 	it('links the item that needs an answer to its child run', async () => {
@@ -154,16 +180,16 @@ describe('WorkflowRunGraph for-each items and child runs (IMM-3181, IMM-3229)', 
 		render(WorkflowRunGraph, {
 			props: { run: { id: 'top', status: 'finished', snapshot: bodySnap, steps: [ex('each', 'finished', { id: 'e1', step_kind: 'for_each', output: out })], children: [kid('c1', 'e1', 'finished', 0), kid('c2', 'e1', 'finished', 1)] } as any, read }
 		});
-		await waitFor(() => expect(card('in').dataset.runState).toBe('finished'));
+		await waitFor(() => expect(stateOf('in')).toBe('finished'));
 		const before = card('in');
 		await fireEvent.click(screen.getAllByRole('option')[1]);
 		await waitFor(() => expect(read).toHaveBeenCalledWith('c2'));
 		// While the pass loads, the same card stays, as loading.
 		expect(card('in')).toBe(before);
-		expect(card('in').dataset.runState).toBe('pending');
+		expect(stateOf('in')).toBe('pending');
 		expect(card('in').textContent).toContain('loading');
 		release();
-		await waitFor(() => expect(card('in').dataset.runState).toBe('failed'));
+		await waitFor(() => expect(stateOf('in')).toBe('failed'));
 		expect(card('in')).toBe(before);
 	});
 
@@ -178,7 +204,7 @@ describe('WorkflowRunGraph for-each items and child runs (IMM-3181, IMM-3229)', 
 			}
 		});
 		await waitFor(() => expect(read).toHaveBeenCalledWith('c1'));
-		await waitFor(() => expect(card('in').dataset.runState).toBe('running'));
+		await waitFor(() => expect(stateOf('in')).toBe('running'));
 	});
 });
 
@@ -208,7 +234,7 @@ describe('WorkflowRunGraph fallback list (IMM-3248)', () => {
 		show('finished', [], { ...snapshot, steps: [], links: [] });
 		expect(screen.getByTestId('run-steps-fallback').textContent).toContain('no steps');
 	});
-	describe('collapsed Workflow step label (IMM-3548)', () => {
+	describe('Workflow step title (IMM-3548)', () => {
 		const CALLEE = '11111111-1111-4111-8111-111111111111';
 		const snap = (called: unknown, stepName?: string) => ({
 			...snapshot,
@@ -217,12 +243,9 @@ describe('WorkflowRunGraph fallback list (IMM-3248)', () => {
 			called
 		});
 		const label = async (snapshotIn: unknown, extra: Record<string, unknown> = {}) => {
-			localStorage.setItem('huddle.workflowCollapse.wf-run', JSON.stringify(['w1']));
 			show('finished', [], snapshotIn, { workflow_id: 'wf-run', ...extra });
-			const c = await screen.findByTestId('workflow-step-card');
-			return c.textContent ?? '';
+			return (await screen.findByTestId('minimal-card')).textContent ?? '';
 		};
-		afterEach(() => localStorage.clear());
 
 		it("names the callee from the snapshot's called map", async () => {
 			expect(await label(snap({ [CALLEE]: { name: 'Fix one issue' } }))).toContain('Run workflow: Fix one issue');
@@ -240,7 +263,6 @@ describe('the run view’s compact graph (IMM-3549)', () => {
 		show('running', [ex('a', 'finished', { started_at: '2026-12-21T10:00:00Z', finished_at: '2026-12-21T10:01:00Z' }), ex('b', 'running')]);
 		await screen.findByText('Code');
 		const a = card('a');
-		expect(a.classList.contains('compact')).toBe(true);
 		// IMM-3557: the kind leads the title as an icon, the state trails it; a step not started has no state icon.
 		expect(within(a).getByTestId('kind-icon-prompt').getAttribute('title')).toBe('Agent step');
 		expect(within(a).getByTestId('state-icon-finished').getAttribute('title')).toBe('Done');
@@ -249,19 +271,19 @@ describe('the run view’s compact graph (IMM-3549)', () => {
 		expect(within(card('c')).queryByTestId('state-icon-pending')).toBeNull();
 		expect(within(a).queryByTestId('prompt-text')).toBeNull();
 		expect(a.textContent).not.toContain('write it');
-		// Its outputs are still drawn, named, with their nodes.
-		expect(within(document.querySelector('[data-step-id="a"]') as HTMLElement).getByText('ok')).toBeTruthy();
+		// Its answer port is drawn, named.
+		expect(within(a).getAllByTestId('port-label').map((l) => l.textContent)).toContain('ok');
 	});
 
 	it('titles a Workflow step "Run workflow: <name>" from the run, and its step name moves to the details', async () => {
 		const CALLEE = '22222222-2222-4222-8222-222222222222';
 		const snap = { ...snapshot, steps: [{ id: 'w', name: 'Call fix', kind: 'sub_workflow', position: 0, prompt: '', answers: [], call_workflow_id: CALLEE, call_workflow_name: 'Fix one issue' }], links: [] };
 		show('running', [ex('w', 'running', { step_kind: 'sub_workflow' })], snap);
-		const c = await screen.findByTestId('workflow-step-card');
-		expect(within(c).getByTestId('workflow-run-title').textContent).toContain('Run workflow: Fix one issue');
+		const c = await screen.findByTestId('minimal-card');
+		expect(c.textContent).toContain('Run workflow: Fix one issue');
 		expect(within(c).getByTestId('kind-icon-workflow').getAttribute('title')).toBe('Runs another workflow');
 		expect(c.textContent).not.toContain('Call fix');
-		expect(c.dataset.runState).toBe('running');
+		expect(stateOf('w')).toBe('running');
 		expect(within(c).getByTestId('state-icon-running')).toBeTruthy();
 		await fireEvent.click(within(c).getByTestId('run-badge'));
 		const panel = await screen.findByTestId('run-step-panel');
@@ -283,7 +305,7 @@ describe('the run view’s compact graph (IMM-3549)', () => {
 		const CALLEE = '22222222-2222-4222-8222-222222222222';
 		const snap = { ...snapshot, steps: [{ id: 'w', name: 'Call fix', kind: 'sub_workflow', position: 0, prompt: '', answers: [], call_workflow_id: CALLEE, call_workflow_name: 'Fix one issue' }], links: [] };
 		render(WorkflowRunGraph, { props: { run: { id: 'top', status: 'running', snapshot: snap, steps: [] } as any, runHref: (id: string) => `/runs/${id}` } });
-		await screen.findByTestId('workflow-step-card');
+		await screen.findByTestId('minimal-card');
 		expect(screen.queryByTestId('open-child-run')).toBeNull();
 	});
 
@@ -295,7 +317,7 @@ describe('the run view’s compact graph (IMM-3549)', () => {
 		cleanup();
 		show('finished', [ex('a', 'finished')]);
 		expect(await screen.findByTestId('run-step-panel')).toBeTruthy();
-		expect(card('a').classList.contains('opened')).toBe(true);
+		expect(card('a').closest('.slot')?.classList.contains('opened')).toBe(true);
 	});
 
 	it('opens the details from the state pill with the keyboard, and gives focus back on close', async () => {
@@ -312,7 +334,7 @@ describe('the run view’s compact graph (IMM-3549)', () => {
 		expect(document.activeElement).toBe(badge);
 	});
 
-	it('marks a for-each whose items run as running, with its glyph and word', async () => {
+	it('marks a for-each whose items run as running, with its state and the pass strip in its header', async () => {
 		const snap = {
 			...snapshot,
 			steps: [
@@ -322,26 +344,23 @@ describe('the run view’s compact graph (IMM-3549)', () => {
 			links: [{ from_step_id: 'plan', to_step_id: 'each' }]
 		};
 		show('running', [ex('plan', 'finished'), ex('each', 'running', { id: 'e1', step_kind: 'for_each' })], snap, { children: [{ id: 'c1', parent_step_execution_id: 'e1', item_index: 0, status: 'running', workflow_name: 'Body', error: '' }] });
-		const frame = (await screen.findByTestId('frame-run')).closest('li') as HTMLElement;
-		expect(frame.classList.contains('run-frame')).toBe(true);
-		expect(frame.dataset.runState).toBe('running');
-		expect(screen.getByTestId('frame-run').textContent).toContain('Running');
-		// The compact header says its settings rather than offering them.
-		expect(screen.getByTestId('foreach-at').textContent).toMatch(/at a time/);
+		const frame = (await screen.findByTestId('foreach-frame')) as HTMLElement;
+		expect(frame.classList.contains('run-running')).toBe(true);
+		expect(within(frame).getByTestId('frame-run').dataset.runState).toBe('running');
+		expect(within(frame).getByTestId('pass-of').textContent).toBe('Pass 1 of 1');
+		// Nothing here edits the loop.
 		expect(screen.queryByRole('combobox', { name: 'Items at a time' })).toBeNull();
 	});
 
-	it('spans its pane with no frame or height cap and scrolls sideways, with a legend of the states', async () => {
+	it('is drawn by the minimal graph, which scrolls inside its own pane (IMM-3553)', async () => {
 		const src = (await import('./WorkflowRunGraph.svelte?raw')).default;
-		expect(src).toMatch(/\.viewport \{[^}]*overflow-x: auto;/);
-		expect(src).not.toMatch(/\.viewport \{[^}]*max-height/);
-		const graph = (await import('./workflowEditor/FlowGraph.svelte?raw')).default;
-		expect(graph).toMatch(/\.graph \{[^}]*width: max-content;[^}]*min-width: 100%;/);
-		// The graph's own smaller type, the editor's as well as the run's.
-		expect(graph).toMatch(/\.graph \{[^}]*--text-s: 0\.75rem;/);
+		expect(src).toMatch(/<MinimalGraph/);
+		expect(src).not.toMatch(/<FlowGraph/);
+		const graph = (await import('./workflowEditor/MinimalGraph.svelte?raw')).default;
+		expect(graph).toMatch(/\.pane \{[^}]*overflow: auto;/);
 		show('running', [ex('a', 'running')]);
 		await screen.findByText('Code');
-		const legend = screen.getByRole('list', { name: 'States' });
-		expect(within(legend).getAllByTestId('run-pill').map((p) => p.textContent?.trim())).toEqual(['Running', 'Needs answer', 'Done', 'Failed', 'Skipped', 'Not started']);
+		expect(screen.queryByRole('list', { name: 'States' })).toBeNull();
+		expect(screen.getByTestId('minimal-graph')).toBeTruthy();
 	});
 });

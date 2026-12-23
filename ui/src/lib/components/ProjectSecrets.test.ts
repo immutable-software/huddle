@@ -7,6 +7,10 @@ import {
 	listProjectSecretAudit,
 	listProjectSecrets,
 	setProjectSecret,
+	listInheritedSecrets,
+	listOrganizationSecrets,
+	setOrganizationSecret,
+	deleteOrganizationSecret,
 	type ProjectSecret
 } from '$lib/api';
 
@@ -17,7 +21,11 @@ vi.mock('$lib/api', async (importOriginal) => {
 		listProjectSecrets: vi.fn(),
 		listProjectSecretAudit: vi.fn(),
 		setProjectSecret: vi.fn(),
-		deleteProjectSecret: vi.fn()
+		deleteProjectSecret: vi.fn(),
+		listInheritedSecrets: vi.fn(),
+		listOrganizationSecrets: vi.fn(),
+		setOrganizationSecret: vi.fn(),
+		deleteOrganizationSecret: vi.fn()
 	};
 });
 
@@ -25,6 +33,11 @@ const listMock = vi.mocked(listProjectSecrets);
 const auditMock = vi.mocked(listProjectSecretAudit);
 const setMock = vi.mocked(setProjectSecret);
 const deleteMock = vi.mocked(deleteProjectSecret);
+const inheritedMock = vi.mocked(listInheritedSecrets);
+const orgListMock = vi.mocked(listOrganizationSecrets);
+const orgSetMock = vi.mocked(setOrganizationSecret);
+const orgDeleteMock = vi.mocked(deleteOrganizationSecret);
+const ORG = '44444444-4444-4444-8444-444444444444';
 const PROJECT = '33333333-3333-4333-8333-333333333333';
 // Looks like nothing in particular: the component must treat it as a secret anyway.
 const VALUE = 'http://tv.media.svc:8989/k/7f3a9c41e2';
@@ -46,6 +59,10 @@ beforeEach(() => {
 	]);
 	setMock.mockResolvedValue({ secret: secret('MOVIES_URL'), created: true });
 	deleteMock.mockResolvedValue(undefined);
+	inheritedMock.mockResolvedValue([]);
+	orgListMock.mockResolvedValue([secret('SHARED_KEY')]);
+	orgSetMock.mockResolvedValue({ secret: secret('NEW_KEY'), created: true });
+	orgDeleteMock.mockResolvedValue(undefined);
 });
 afterEach(cleanup);
 
@@ -261,5 +278,80 @@ describe('ProjectSecrets heading (IMM-3312)', () => {
 		render(ProjectSecrets, { projectID: PROJECT, heading: false });
 		await screen.findByRole('region', { name: 'Secrets' });
 		expect(screen.queryByRole('heading', { name: 'Secrets' })).toBeNull();
+	});
+});
+
+describe('ProjectSecrets, inherited organization secrets (IMM-3574)', () => {
+	it('lists the organization names read-only, marks one the project also has, and links admins to the org page', async () => {
+		inheritedMock.mockResolvedValue([{ name: 'SHARED_KEY' }, { name: 'TV_URL' }]);
+		render(ProjectSecrets, { projectID: PROJECT, orgSecretsHref: '/orgs/acme/secrets' });
+		const inh = await screen.findByRole('list', { name: 'From the organization' });
+		expect(inheritedMock).toHaveBeenCalledWith(undefined, PROJECT);
+		const shared = within(inh).getByText('SHARED_KEY').closest('li') as HTMLElement;
+		const clash = within(inh).getByText('TV_URL').closest('li') as HTMLElement;
+		expect(shared.textContent).not.toContain('Overridden by this project');
+		expect(clash.textContent).toContain('Overridden by this project');
+		// Read-only: no action buttons on an inherited row.
+		expect(within(inh).queryByRole('button')).toBeNull();
+		expect(screen.getByRole('link', { name: 'Manage the organization’s secrets' }).getAttribute('href')).toBe('/orgs/acme/secrets');
+		expect(screen.getByText(/needs a restart/)).toBeTruthy();
+	});
+
+	it('offers no link to a caller who cannot manage the organization, and shows nothing when none are inherited', async () => {
+		inheritedMock.mockResolvedValue([{ name: 'SHARED_KEY' }]);
+		render(ProjectSecrets, { projectID: PROJECT });
+		await screen.findByRole('list', { name: 'From the organization' });
+		expect(screen.queryByRole('link', { name: /organization’s secrets/ })).toBeNull();
+		cleanup();
+		inheritedMock.mockResolvedValue([]);
+		render(ProjectSecrets, { projectID: PROJECT });
+		await screen.findByRole('list', { name: 'Secrets' });
+		expect(screen.queryByText('From the organization')).toBeNull();
+	});
+
+	it('keeps the project’s own secrets when the inherited names cannot load', async () => {
+		inheritedMock.mockRejectedValue(new ApiError(500, 'GET', { status: 500, title: 'x', type: 'about:blank' }));
+		render(ProjectSecrets, { projectID: PROJECT });
+		await row('TV_URL');
+		expect((await screen.findByText('Could not load the organization’s secrets.')).textContent).toBeTruthy();
+	});
+});
+
+describe('ProjectSecrets, organization mode (IMM-3574)', () => {
+	it('lists the organization’s secrets through the organization routes, with no audit and no inherited list', async () => {
+		render(ProjectSecrets, { organizationID: ORG, heading: false });
+		const list = await screen.findByRole('list', { name: 'Secrets' });
+		expect(within(list).getByText('SHARED_KEY')).toBeTruthy();
+		expect(orgListMock).toHaveBeenCalledWith(undefined, ORG);
+		expect(listMock).not.toHaveBeenCalled();
+		expect(auditMock).not.toHaveBeenCalled();
+		expect(inheritedMock).not.toHaveBeenCalled();
+		expect(screen.getByRole('note').textContent).toContain('every project of it');
+	});
+
+	it('adds, replaces after confirming, and deletes against the organization, never the project', async () => {
+		render(ProjectSecrets, { organizationID: ORG, heading: false });
+		await row('SHARED_KEY');
+		await typeSecret('NEW_KEY', VALUE);
+		await waitFor(() => expect(orgSetMock).toHaveBeenCalledWith(undefined, ORG, 'NEW_KEY', VALUE));
+		expect(await screen.findByText(/NEW_KEY saved/)).toBeTruthy();
+		expect(document.body.innerHTML).not.toContain(VALUE);
+		await typeSecret('SHARED_KEY', VALUE);
+		await fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Replace' }));
+		await waitFor(() => expect(orgSetMock).toHaveBeenCalledWith(undefined, ORG, 'SHARED_KEY', VALUE));
+		const r = await row('SHARED_KEY');
+		await fireEvent.click(within(r).getByRole('button', { name: /Delete/ }));
+		await fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Delete' }));
+		await waitFor(() => expect(orgDeleteMock).toHaveBeenCalledWith(undefined, ORG, 'SHARED_KEY'));
+		expect(setMock).not.toHaveBeenCalled();
+		expect(deleteMock).not.toHaveBeenCalled();
+	});
+
+	it('says a refusal in the organization’s words', async () => {
+		orgSetMock.mockRejectedValue(new ApiError(403, 'PUT', { status: 403, title: 'Forbidden', type: 'about:blank' }));
+		render(ProjectSecrets, { organizationID: ORG, heading: false });
+		await row('SHARED_KEY');
+		await typeSecret('NEW_KEY', VALUE);
+		expect((await screen.findByText(/permission to change the organization’s secrets/)).textContent).toBeTruthy();
 	});
 });

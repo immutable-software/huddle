@@ -23,6 +23,7 @@
 		selected,
 		label,
 		phone = false,
+		compact = false,
 		onselect
 	}: {
 		items: readonly ItemView[];
@@ -30,6 +31,8 @@
 		selected?: number;
 		label: string;
 		phone?: boolean;
+		/** IMM-3553: pills one text line tall, for a for-each's header in the minimal graph. */
+		compact?: boolean;
 		onselect: (index: number) => void;
 	} = $props();
 
@@ -59,7 +62,7 @@
 	});
 </script>
 
-<div bind:this={strip} class="item-strip" class:phone role="listbox" aria-orientation="horizontal" aria-label={label} data-testid="item-strip">
+<div bind:this={strip} class="item-strip" class:phone class:compact role="listbox" aria-orientation="horizontal" aria-label={label} data-testid="item-strip">
 	{#each items as it, i (it.index)}
 		<button
 			type="button"
@@ -112,6 +115,16 @@
 		font-size: var(--text-s);
 		scroll-snap-align: start;
 		cursor: pointer;
+	}
+
+	.item-strip.compact {
+		padding: 0;
+	}
+
+	.item-strip.compact .item-pill {
+		min-height: 18px;
+		padding: 0 0.25rem;
+		font-size: 0.6875rem;
 	}
 
 	.item-pill:hover,
