@@ -123,7 +123,9 @@ func TestOrganizationRolesGrantExactly(t *testing.T) {
 		sort.Strings(out)
 		return out
 	}
-	orgManager := plus(pm, "Projects: Create", "Projects: Patch", "Projects: Delete", "Providers: Read")
+	orgManager := plus(pm, "Projects: Create", "Projects: Patch", "Projects: Delete", "Providers: Read",
+		// The names of the organization's secrets (IMM-3572).
+		"OrganizationSecrets: Read")
 	orgAdmin := plus(orgManager,
 		"Organizations: Read", "Organizations: Patch",
 		"RoleBindings: Read", "RoleBindings: Create", "RoleBindings: Delete",
@@ -138,7 +140,9 @@ func TestOrganizationRolesGrantExactly(t *testing.T) {
 		// The organization's always-allow rules (IMM-2906).
 		"OrganizationPermissionRules: Read", "OrganizationPermissionRules: Create", "OrganizationPermissionRules: Delete",
 		// The organization's integrations (IMM-2996).
-		"OrganizationIntegrations: Read", "OrganizationIntegrations: Create", "OrganizationIntegrations: Patch", "OrganizationIntegrations: Delete")
+		"OrganizationIntegrations: Read", "OrganizationIntegrations: Create", "OrganizationIntegrations: Patch", "OrganizationIntegrations: Delete",
+		// Writing the organization's secrets (IMM-3572).
+		"OrganizationSecrets: Create", "OrganizationSecrets: Patch", "OrganizationSecrets: Delete")
 	providerManager := []string{
 		"HarnessLab: Run",
 		"Providers: Create", "Providers: Delete", "Providers: Patch", "Providers: Read",

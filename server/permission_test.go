@@ -192,6 +192,7 @@ func TestResourceConstantsAreRegistered(t *testing.T) {
 		ProjectProfiles, OrganizationProfiles, InstallProfiles,
 		OrganizationPermissionRules, InstallPermissionRules, InstallEgressGrants, InstallDirectory,
 		OrganizationIntegrations, ProjectIntegrations, InstallIntegrations, WorkflowRuns, SessionShell,
+		OrganizationSecrets,
 	}
 	registered := map[Resource]bool{}
 	for _, r := range resourceRegistry().Names() {
