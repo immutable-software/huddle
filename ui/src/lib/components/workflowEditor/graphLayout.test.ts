@@ -5,7 +5,7 @@ import { workflowStepsServer } from '$lib/testing/workflowStepsServer';
 import { fromServer, type Saved } from './serverFlow';
 import type { Flow } from './flow';
 import { graphModel } from './graphModel';
-import { crossings, layoutGraph, overlaps, GAP_X, type GraphLayout } from './graphLayout';
+import { crossings, fitLayout, layoutGraph, overlaps, GAP_X, type GraphLayout } from './graphLayout';
 
 const files = import.meta.glob('./__epicflow__/*.steps.json', {
 	eager: true,
@@ -151,6 +151,59 @@ describe('graphLayout on small graphs', () => {
 		expect(into).toHaveLength(2);
 		const lanes = into.map((x) => x.pts[1].y);
 		expect(lanes[0]).toBe(lanes[1]);
+		expect(crossings(l)).toEqual([]);
+	});
+});
+
+describe('fitLayout (IMM-3583)', () => {
+	const models = Object.values(files).map((w) => ({ name: w.name, model: graphModel(load(w)) }));
+	const epic = models.reduce((a, b) => (JSON.stringify(b.model).length > JSON.stringify(a.model).length ? b : a));
+
+	it('splits nothing at 1280px and keeps the side by side width', () => {
+		const l = fitLayout(epic.model, 1280);
+		expect(l.split).toEqual([]);
+		expect(l.width).toBeCloseTo(layoutGraph(epic.model).width, 5);
+	});
+	for (const pane of [620, 390]) {
+		it(`splits the epic flow's fan-out at ${pane}px, about 440px wide`, () => {
+			const l = fitLayout(epic.model, pane);
+			expect(l.split.length).toBeGreaterThanOrEqual(1);
+			expect(l.width).toBeLessThan(layoutGraph(epic.model).width - 150);
+			expect(l.width).toBeGreaterThan(380);
+			expect(l.width).toBeLessThan(500);
+			expect(l.boxes.some((b) => b.ports.some((p) => p.hi))).toBe(true);
+		});
+	}
+	for (const pane of [1280, 620, 390]) {
+		for (const { name, model } of models) {
+			it(`${name} at ${pane}px: no overlap, no line behind a card, every box and line kept`, () => {
+				const l = fitLayout(model, pane);
+				expect(overlaps(l)).toEqual([]);
+				expect(crossings(l)).toEqual([]);
+				const base = layoutGraph(model);
+				expect(l.boxes.length).toBe(base.boxes.length);
+				expect(l.lines.length).toBe(base.lines.length);
+				for (const b of l.boxes) expect(b.x).toBeGreaterThanOrEqual(-0.01);
+				expect(l.width).toBeLessThanOrEqual(base.width + 0.01);
+			});
+		}
+	}
+	it('staggers a fan-out of 4 onto two alternating levels', () => {
+		const S = (id: string, position: number, answers: string[] = []) =>
+			({ id, name: id, prompt: id, position, kind: 'prompt', max_runs: 3, answers: answers.map((label) => ({ id: `${id}:${label}`, label, condition: '' })), output_fields: [] }) as unknown as WorkflowStep;
+		const ans = ['Alpha', 'Bravo', 'Charlie', 'Delta'];
+		const steps = [S('a', 0, ans), ...['t1', 't2', 't3', 't4'].map((id, i) => S(id, i + 1))];
+		const links = ans.map((x, i) => ({ id: `s${i}`, from_step_id: 'a', to_step_id: `t${i + 1}`, answer_id: `a:${x}` }) as WorkflowStepLink);
+		const model = graphModel(load({ steps, links }));
+		const wide = layoutGraph(model);
+		const l = fitLayout(model, wide.width - 20);
+		expect(l.split).toEqual(['a']);
+		const ys = ['t1', 't2', 't3', 't4'].map((id) => box(l, id).y);
+		expect(ys[0]).toBe(ys[2]);
+		expect(ys[1]).toBe(ys[3]);
+		expect(ys[1]).toBeGreaterThan(ys[0]);
+		expect(l.width).toBeLessThan(wide.width);
+		expect(overlaps(l)).toEqual([]);
 		expect(crossings(l)).toEqual([]);
 	});
 });
