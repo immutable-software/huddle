@@ -1442,6 +1442,7 @@
 						onselectrow={selectRow}
 						search={graphSearch}
 						onfields={editing ? (id, fields, unnamed) => stepEdit(id, fieldsChange(flowSteps(flow).find((x) => x.id === id)!, fields), unnamed) : undefined}
+						onthen={editing ? (stepId, outcomeId, then) => graphEdit(() => setThen(flow, stepId, outcomeId, then)) : undefined}
 						onforeach={editing ? (stepId, fieldId) => graphEdit(() => addForEach(flow, stepId, fieldId)) : undefined}
 						onmove={editing ? (id, target) => moveEdit({ stepId: id }, target) : undefined}
 						onmoverow={editing ? (id, target) => moveEdit({ rowId: id }, target) : undefined}
