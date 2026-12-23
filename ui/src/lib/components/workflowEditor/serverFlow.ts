@@ -468,7 +468,7 @@ export interface LoadedRow {
 }
 
 /** IMM-3237: a target as loaded, by server step id (see flow.ts Then). */
-export type LoadedRoute = 'next' | 'end' | { step: string } | { loop: string };
+export type LoadedRoute = 'next' | 'end' | { step: string } | { loop: string } | { steps: string[] };
 
 /**
  * The rows the new editor draws, or null when the graph is not one it builds. Every visible step is a prompt step
@@ -497,9 +497,11 @@ export type LoadedRoute = 'next' | 'end' | { step: string } | { loop: string };
  *   plain row, whose Any then ends the run (`exit` end) instead of going to the next row;
  * - an answer of a step in a plain row or a sequential group may have links of its own (`routes`): one End link, one
  *   link to a row entry of the scope (a plain row's step, a sequential group's or a Repeat's first step, a for-each),
- *   or links to exactly the step's natural successors (next, even a split to a parallel group). Any other split of an
- *   answer is read-only, with a reason in `notes`, as is an answer link from a parallel group's step or a Repeat's
- *   (but its until). An answer with no links of its own follows its step's `exit`.
+ *   or links to exactly the step's natural successors (next, even a split to a parallel group). IMM-3564: links to several steps are a fan-out (`steps`), and a link may name any step of the scope,
+ *   inside a sequential group or a Repeat too; a parallel group's member and a Repeat's member (but its until, which the
+ *   Repeat holds) route their answers the same way. Read-only, with a reason in `notes`: a link for an answer the step does
+ *   not have, End mixed with step links, a link to a parallel group's join. An answer with no links of its own follows its
+ *   step's `exit`.
  * Repeat comes first: a chain whose last step's Any goes back to its first, with exactly one answer leaving, is a Repeat.
  *
  * IMM-3247: every read-only shape pushes a reason naming it to `notes`. Two shapes once read-only now load:
@@ -750,33 +752,24 @@ export function rowsOf(
 		// IMM-3247: a step no row shows is a parallel group's join or start (a for-each has no answers).
 		if (!at) return fail(`“${byId.get(id)!.name}” is a join with answer links of its own, ${cant}`);
 		const r = rows[at[0]];
-		if (r.until) {
-			if (until.has(id)) continue;
-			return fail(`“${byId.get(id)!.name}” is in a Repeat and sends an answer somewhere of its own, ${cant} Only the answer a Repeat stops on can.`);
-		}
+		// A Repeat's until is the answer the row itself accounts for; every other answer of a member routes as below.
+		if (r.until && until.has(id)) continue;
 		const s = r.steps[at[1]];
-		// IMM-3247: still read-only. A parallel group's steps take no targets in the editor (flow.ts routable) and planSave
-		// writes them no answer links: an answer leaving a branch early has no place in a group's columns yet.
-		if (r.source || r.mode === 'parallel') return fail(`“${s.name}” is in a parallel group and sends an answer somewhere of its own, ${cant}`);
 		const routes: Record<string, LoadedRoute> = {};
 		for (const [answer, to] of answers) {
 			const label = answersOf(s).find((a) => a.id === answer)?.label;
 			if (label === undefined) return fail(`“${s.name}” has a link for an answer it doesn't have, ${cant}`);
 			if (to.includes(null) && to.length > 1) return fail(`“${s.name}” both ends the run and goes on to a step on its answer “${label}”, ${cant}`);
-			const nat = natural(at[0], at[1]);
+			// IMM-3564: a member's natural successor is its own row's (a Repeat wraps round, a parallel member goes to the join).
+			const nat = r.until ? [r.steps[(at[1] + 1) % r.steps.length]] : r.mode === 'parallel' ? (r.join ? [r.join] : []) : natural(at[0], at[1]);
 			if (to.length === 1 && to[0] === null) routes[answer] = 'end';
 			else if (to.length === nat.length && nat.every((n) => to.includes(n))) routes[answer] = 'next';
-			else if (to.length === 1 && rows.some((x) => entryOf(x) === to[0])) {
-				const t = to[0]!;
-				routes[answer] = place.get(t.id)![0] > at[0] ? { step: t.id } : { loop: t.id };
-			} else {
-				notes?.push(
-					to.length > 1
-						? `“${s.name}” sends its answer “${label}” to several steps at once, which the new editor can't show yet.`
-						: `“${s.name}” sends its answer “${label}” to a step it can't go to directly (inside a group or a Repeat), which the new editor can't show yet.`
-				);
-				return null;
-			}
+			else if (to.every((t) => t && place.has(t.id))) {
+				// IMM-3564: any step of the scope, inside a group or a Repeat too; several make a fan-out.
+				const ids = (to as WorkflowStep[]).map((t) => t.id);
+				const back = (t: string) => place.get(t)![0] < at[0] || (place.get(t)![0] === at[0] && place.get(t)![1] <= at[1]);
+				routes[answer] = ids.length > 1 ? { steps: ids } : back(ids[0]) ? { loop: ids[0] } : { step: ids[0] };
+			} else return fail(`“${s.name}” sends its answer “${label}” to a step the new editor can't link to (a parallel group's join), ${cant}`);
 		}
 		r.routes = { ...r.routes, [id]: routes };
 	}
@@ -957,6 +950,7 @@ export function fromServer(
 	const thenOf = (t: LoadedRoute): Then | undefined => {
 		if (t === 'next') return undefined;
 		if (t === 'end') return 'end';
+		if ('steps' in t) return { steps: t.steps.map((x) => feRows.get(x) ?? x) };
 		return 'step' in t ? { step: feRows.get(t.step) ?? t.step } : { loop: feRows.get(t.loop) ?? t.loop };
 	};
 	const routeSteps = (made: StepNode[], r: LoadedRow) =>
@@ -1015,7 +1009,12 @@ export function fromServer(
 		if (r.join) ids.steps.set(joinKey(id), r.join.id);
 		if (r.start) ids.steps.set(startKey(id), r.start.id);
 		// IMM-3194: a Repeat's until is its last step's answer, as the named outcome node() makes of it.
-		if (r.until) return { id, steps: r.steps.map(node), repeat: { untilOutcomeId: `saved-answer-${r.until}` } };
+		if (r.until) {
+			// IMM-3564: a member's other answers may lead elsewhere (routes, set once every row has its id).
+			const members = r.steps.map(node);
+			if (r.routes) later.push(() => routeSteps(members, r));
+			return { id, steps: members, repeat: { untilOutcomeId: `saved-answer-${r.until}` } };
+		}
 		// IMM-3193: a parallel group's rule is its join's; all_succeed (or none, as stored before rules) is the default.
 		const rule = r.join?.join_rule;
 		const waitFor: { waitFor?: WaitFor } = rule && rule !== 'all_succeed' ? { waitFor: rule } : {};
