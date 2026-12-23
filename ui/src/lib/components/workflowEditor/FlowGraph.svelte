@@ -443,7 +443,7 @@
 		// higher, so a turn never runs under a node whose own line drops further. A card with another beside it on that
 		// side (the middle of a sequential group) leaves through the gap under its row instead, below every card's own
 		// runs, in the row's slots: the outermost source first, so a run passing under a node is lower than that node's.
-		const srcOf = (b: Branch) => routes.find((el) => el.dataset.route === b.key);
+		const srcOf = (b: Branch) => routes.find((el) => el.dataset.route === b.route);
 		const rightward = (b: Branch) => b.side === 'right';
 		type Rect = ReturnType<typeof rel>;
 		/** IMM-3251: `group`, the row is a sequential group (several cards): its runs all leave under its frame. */
@@ -474,7 +474,9 @@
 			(e) => `${e.cell} ${rightward(e.b) ? 'r' : 'l'}`
 		)) {
 			list.sort((p, q) => (rightward(p.b) ? mid(q.s) - mid(p.s) : mid(p.s) - mid(q.s)));
-			list.forEach((e, i) => (e.y = Math.max(e.c.bottom, e.s.bottom, e.group ? e.r.bottom + GROUP_DROP : -Infinity) + 2 * EXIT + i * SLOT + (rightward(e.b) ? 0 : SLOT / 2)));
+			// IMM-3566: the connectors of one output leave its node together, so they share a run (and a rank).
+			const ranks = [...new Set(list.map((e) => e.b.route))];
+			list.forEach((e) => (e.y = Math.max(e.c.bottom, e.s.bottom, e.group ? e.r.bottom + GROUP_DROP : -Infinity) + 2 * EXIT + ranks.indexOf(e.b.route) * SLOT + (rightward(e.b) ? 0 : SLOT / 2)));
 		}
 		// A row's runs under it: rightward ones from the rightmost node first, then leftward ones from the leftmost.
 		for (const list of groupBy(
@@ -485,14 +487,15 @@
 			const base = Math.max(list[0].r.bottom + GROUP_DROP + 2 * EXIT, low + SLOT);
 			const right = list.filter((e) => rightward(e.b)).sort((p, q) => mid(q.s) - mid(p.s));
 			const left = list.filter((e) => !rightward(e.b)).sort((p, q) => mid(p.s) - mid(q.s));
-			[...right, ...left].forEach((e, i) => (e.y = base + i * SLOT));
+			const ranks = [...new Set([...right, ...left].map((e) => `${e.b.route} ${rightward(e.b)}`))];
+			[...right, ...left].forEach((e) => (e.y = base + ranks.indexOf(`${e.b.route} ${rightward(e.b)}`) * SLOT));
 		}
 		// Connectors into one side of the same row meet it each at its own height: forward ones, coming down, the inner
 		// lane highest; loops, coming up, the outer lane highest; so no last stretch is shared and none crosses a lane.
 		const entry = new Map<string, number>();
 		for (const list of groupBy(
 			exits.filter((e) => e.b.kind !== 'end'),
-			(e) => `${e.b.targetRow} ${e.b.kind}`
+			(e) => `${e.b.targetStep ?? e.b.targetRow} ${e.b.kind}`
 		)) {
 			list.sort((p, q) => (p.b.kind === 'forward' ? p.b.lane - q.b.lane : q.b.lane - p.b.lane));
 			list.forEach((e, i) => entry.set(e.b.key, i));
@@ -517,9 +520,13 @@
 			const within = inside(e);
 			const sx = mid(s);
 			const right = rightward(b);
-			const targetEl = b.kind === 'end' ? endEls.find((el) => el.dataset.end === (b.scope ?? '')) : rowEls.find((el) => el.dataset.rowId === b.targetRow);
+			// IMM-3566: a target card inside a group or Repeat is pointed at itself, from above its row; any other target by its row.
+			const cardEl = b.targetStep === null ? undefined : wrap.querySelector<HTMLElement>(`[data-step-id="${CSS.escape(b.targetStep)}"]`);
+			const targetRowEl = rowEls.find((el) => el.dataset.rowId === b.targetRow);
+			const targetEl = b.kind === 'end' ? endEls.find((el) => el.dataset.end === (b.scope ?? '')) : (cardEl ?? targetRowEl);
 			if (!targetEl) continue;
 			const t = rel(targetEl);
+			const rowTop = cardEl && targetRowEl ? rel(targetRowEl).top : t.top;
 			const boxes = [
 				...rowEls.filter((el) => (el.dataset.scope ?? null) === b.scope).map(rel),
 				...extraEls
@@ -533,8 +540,8 @@
 			// IMM-3251: into End's side at its middle (a scope's Ends meet there on their shared lane), else into the row.
 			// IMM-3276: a body's exit pip sits on its frame's border, so a lane does not run along the border to it: its last run
 			// is above the pip (EXIT_ABOVE), then it drops into the pip's top, with an arrowhead.
-			const exit = b.kind === 'end' && b.scope !== null;
-			const ty = exit ? Math.max(y, t.top - EXIT_ABOVE) : b.kind === 'end' ? (t.top + t.bottom) / 2 : Math.min(Math.min(t.top + 20, (t.top + t.bottom) / 2) + (entry.get(b.key) ?? 0) * ENTRY, t.bottom - 4);
+			const exit = (b.kind === 'end' && b.scope !== null) || !!cardEl;
+			const ty = cardEl ? rowTop - EXIT_ABOVE - (entry.get(b.key) ?? 0) * ENTRY : exit ? Math.max(y, t.top - EXIT_ABOVE) : b.kind === 'end' ? (t.top + t.bottom) / 2 : Math.min(Math.min(t.top + 20, (t.top + t.bottom) / 2) + (entry.get(b.key) ?? 0) * ENTRY, t.bottom - 4);
 			const label = reach.get(sideKey(b));
 			if (right) {
 				const lane = Math.max(...boxes.map((x) => x.right), label === undefined ? -Infinity : label + LABEL_GAP) + ROOM + b.lane * LANE;
@@ -631,7 +638,7 @@
 	}
 
 	/** IMM-3251 (run mode): whether the latest run took a route to this scope's End. */
-	const endTaken = (scope: Scope) => branchList.some((b) => b.kind === 'end' && b.scope === scope && branchView.taken.has(b.key));
+	const endTaken = (scope: Scope) => branchList.some((b) => b.kind === 'end' && b.scope === scope && branchView.taken.has(b.route));
 
 	/**
 	 * A drag: of a step (`id` the step's), or IMM-3224 of a whole row (`id` the row's). `problem` is why the point is no
@@ -1455,13 +1462,14 @@
 				<!-- svelte-ignore a11y_no_static_element_interactions -->
 				<g
 					class="branch {d.b.kind}"
-					class:taken={branchView.taken.has(d.b.key)}
+					class:taken={branchView.taken.has(d.b.route)}
 					class:hovered={branchView.hover === targetOf(d.b)}
 					data-branch={d.b.key}
+					data-route={d.b.route}
 					data-kind={d.b.kind}
 					data-lane={d.b.lane}
 					data-target={d.b.target ?? undefined}
-					data-taken={branchView.taken.has(d.b.key) ? '' : undefined}
+					data-taken={branchView.taken.has(d.b.route) ? '' : undefined}
 					onpointerenter={() => hoverBranch(d.b, true)}
 					onpointerleave={() => hoverBranch(d.b, false)}
 				>

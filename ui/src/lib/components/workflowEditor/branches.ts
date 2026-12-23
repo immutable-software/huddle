@@ -1,5 +1,5 @@
 import type { CardRun } from './runGraph';
-import { allRows, canRoute, canRouteAny, hasNamedOutcome, isGate, rowEntry, rowsIn, scopeOfStep, steps, thenTarget, thenTargets, type Flow, type Row, type Scope, type StepNode, type Then } from './flow';
+import { bodyOf, hasNamedOutcome, isGate, isParallel, mayRoute, rowEntry, steps, thenTargets, type Flow, type Row, type Scope, type StepNode, type Then } from './flow';
 
 /**
  * IMM-3238: the branches the editor draws, one per outcome, answer or step's own (Any) route whose target is not the
@@ -14,8 +14,13 @@ export type BranchKind = 'forward' | 'back' | 'end';
 export type Side = 'right' | 'left';
 
 export interface Branch {
-	/** The route's key: `<step id>:<outcome id>`, or `<step id>:any` for the step's own route (see routeKey). */
+	/**
+	 * What identifies the connector: its route's key (`<step id>:<outcome id>`, or `<step id>:any` for the step's own
+	 * route, see routeKey), plus `>` and the target when the route fans out to several (IMM-3566), so each is distinct.
+	 */
 	key: string;
+	/** IMM-3566: the route's key alone (routeKey): the output node the connector starts at, shared by a fan-out's connectors. */
+	route: string;
 	stepId: string;
 	/** Null for the step's own (Any) route. */
 	outcomeId: string | null;
@@ -26,6 +31,8 @@ export interface Branch {
 	target: string | null;
 	/** The row holding the target, whose box the connector points at; null for End. */
 	targetRow: string | null;
+	/** IMM-3566: the target's step id when it is a card inside a group or Repeat (or a parallel group): the connector points at that card, not the row box. */
+	targetStep: string | null;
 	scope: Scope;
 	/** Its step's row index in the scope, and the target's (IMM-3251: End's node, one past the last row). */
 	from: number;
@@ -62,32 +69,42 @@ export function fallsThrough(row: Row): boolean {
 }
 
 /**
- * IMM-3238: every drawn branch of the flow, in flow order, lanes assigned. Only routes the editor can set count (canRoute,
- * canRouteAny): a step in a parallel group or a Repeat has none, so nothing is drawn that the model would not save.
+ * IMM-3238: every drawn branch of the flow, in flow order, lanes assigned. IMM-3566: every output the model holds a route
+ * for (mayRoute), one branch per target (a fan-out draws one each, sharing its output's node); a target is any step of
+ * the scope (a card inside a group or Repeat points at that card), a for-each, or End; the row's own route of a
+ * for-each and a parallel group counts. Later is a forward branch (right), the same row or earlier a back one (left).
  */
 export function branches(flow: Flow): Branch[] {
 	const out: Branch[] = [];
-	for (const row of allRows(flow.rows)) {
-		for (const step of row.steps) {
-			const scope = scopeOfStep(flow, step.id);
-			const rows = scope === undefined ? undefined : rowsIn(flow.rows, scope);
-			if (!rows || scope === undefined) continue;
-			const from = rows.findIndex((r) => r.steps.some((s) => s.id === step.id));
-			const add = (outcomeId: string | null, label: string, then: Then | undefined) => {
-				const kind = thenKind(then);
-				// IMM-3562: a fan-out is not drawn until the editor offers one.
-				if (kind === 'next' || thenTargets(then).length > 1) return;
-				const target = thenTarget(then);
-				// IMM-3251: End is the scope's End node, after its last row.
-				const to = target === null ? rows.length : rows.findIndex((r) => rowEntry(r) === target);
-				// A target no longer in the scope draws nothing (fixTargets drops it on the next edit).
-				if (to < 0) return;
-				out.push({ key: routeKey(step.id, outcomeId), stepId: step.id, outcomeId, label, kind, target, targetRow: target === null ? null : rows[to].id, scope, from, to, side: kind === 'back' ? 'left' : 'right', lane: 0 });
+	const walk = (rows: Row[], scope: Scope) => {
+		rows.forEach((row, from) => {
+			const add = (stepId: string, outcomeId: string | null, label: string, then: Then | undefined, owner = stepId) => {
+				if (then === undefined || then === 'next' || !mayRoute(flow, owner, outcomeId)) return;
+				const route = routeKey(stepId, outcomeId);
+				const ids = then === 'end' ? [null] : [...new Set(thenTargets(then))];
+				const many = ids.length > 1;
+				for (const id of ids) {
+					// IMM-3251: End is the scope's End node, after its last row.
+					const to = id === null ? rows.length : rows.findIndex((r) => (r.forEach ? r.id === id : r.steps.some((s) => s.id === id)));
+					// A target no longer in the scope draws nothing (fixTargets drops it on the next edit).
+					if (to < 0) continue;
+					const kind: BranchKind = id === null ? 'end' : to > from ? 'forward' : 'back';
+					const holder = rows[to];
+					const targetStep = id !== null && !holder.forEach && id !== rowEntry(holder) ? id : null;
+					out.push({ key: many ? `${route}>${id}` : route, route, stepId, outcomeId, label, kind, target: id, targetRow: id === null ? null : holder.id, targetStep, scope, from, to, side: kind === 'back' ? 'left' : 'right', lane: 0 });
+				}
 			};
-			if (canRoute(flow, step.id)) for (const o of step.outcomes) if (o.label !== null) add(o.id, o.label.trim() || 'Unnamed', o.then);
-			if (canRouteAny(flow, step.id)) add(null, hasNamedOutcome(step) ? 'Other' : '', step.then);
-		}
-	}
+			if (row.forEach || isParallel(row)) add(row.id, null, '', row.then, row.forEach ? row.id : row.steps[0].id);
+			if (!row.forEach) {
+				for (const step of row.steps) {
+					for (const o of step.outcomes) if (o.label !== null) add(step.id, o.id, o.label.trim() || 'Unnamed', o.then);
+					if (!isGate(step)) add(step.id, null, hasNamedOutcome(step) ? 'Other' : '', step.then);
+				}
+			}
+			if (row.forEach) walk(bodyOf(row.forEach), row.id);
+		});
+	};
+	walk(flow.rows, null);
 	return assignLanes(out);
 }
 
@@ -120,11 +137,16 @@ function lanesOf(list: Branch[]): Branch[] {
 	type Span = { members: number[]; lo: number; hi: number; first: number; side: string };
 	const spans: Span[] = [];
 	const trunks = new Map<string, Span>();
+	const shared = new Map<string, number>();
+	const routeOf = (b: Branch) => `${b.route ?? b.key}|${b.side}`;
+	for (const b of list) shared.set(routeOf(b), (shared.get(routeOf(b)) ?? 0) + 1);
 	list.forEach((b, i) => {
 		const side = `${b.scope ?? ''}|${b.side}`;
 		const lo = Math.min(b.from, b.to);
 		const hi = Math.max(b.from, b.to);
-		const trunk = b.kind === 'end' ? trunks.get(side) : undefined;
+		// IMM-3566: a scope's Ends share one span; so do the connectors of one output that run down the same side.
+		const tk = b.kind === 'end' ? side : shared.get(routeOf(b))! > 1 ? `${side}|${b.route ?? b.key}` : undefined;
+		const trunk = tk === undefined ? undefined : trunks.get(tk);
 		if (trunk) {
 			trunk.members.push(i);
 			trunk.lo = Math.min(trunk.lo, lo);
@@ -133,7 +155,7 @@ function lanesOf(list: Branch[]): Branch[] {
 		}
 		const span = { members: [i], lo, hi, first: i, side };
 		spans.push(span);
-		if (b.kind === 'end') trunks.set(side, span);
+		if (tk !== undefined) trunks.set(tk, span);
 	});
 	spans.sort((x, y) => x.hi - x.lo - (y.hi - y.lo) || x.lo - y.lo || x.first - y.first);
 	const lanes = new Map<string, [number, number][][]>();
