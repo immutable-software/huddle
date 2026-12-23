@@ -1,12 +1,11 @@
 <script lang="ts">
 	import { getContext, onMount, tick } from 'svelte';
-	import { addField as withField, addOutcome as withOutcome, isListField, newField, newOutcome, newSubField, OUTPUT_TYPES, SUB_FIELD_TYPES, tidyOutcomes, typeMark, UNTITLED, type Outcome, type OutputFieldDraft, type OutputType, type RepeatRoute, type SubFieldDraft, type SubFieldType, type Then, type ThenChoice } from './flow';
-	import { conditionProblem, MAX_FIELD_DESCRIPTION, MAX_FIELD_LABEL, MAX_OUTPUT_FIELDS, OBJECT_EMPTY, OBJECT_FULL } from './fieldRules';
+	import { addField as withField, addOutcome as withOutcome, newField, newOutcome, tidyOutcomes, UNTITLED, type Outcome, type OutputFieldDraft, type RepeatRoute, type Then, type ThenChoice } from './flow';
+	import { conditionProblem } from './fieldRules';
 	import { autosize } from './autosize';
-	import { clearOf, panelOffset } from './panelPosition';
-	import { scrollParent } from './autoscroll';
 	import { routeKey } from './branches';
 	import OutputNode from './OutputNode.svelte';
+	import ValueList from './ValueList.svelte';
 	import { NAMING, type Naming, type Unnamed } from './history';
 
 	/**
@@ -16,9 +15,10 @@
 	 * outcome, drawn as just its fields with no header.
 	 *
 	 * Outcome and field names are edited in place like the step's title: click or tap to edit, Enter or leaving the
-	 * field saves, Escape cancels, and a new one left unnamed is dropped. Hovering, focusing or tapping a field shows
-	 * its toolbar (Text, Number, List, For each on a list, remove). Ghosts, shown with the step's other hover
-	 * controls, add a field under an outcome's fields (+ field) and an outcome at the bottom (+ Output, IMM-3250). Adding a
+	 * field saves, Escape cancels, and a new one left unnamed is dropped. IMM-3558: an output's fields are a ValueList,
+	 * rows of type then name flowing into columns, under a caption (OUTPUTS) that opens and closes them, closed on
+	 * every load (see there for the add row, the type menu, descriptions and drilling into an object). + Add Output (or + Add field) sits in the list's
+	 * next free slot, and a ghost shown with the step's other hover controls adds an outcome at the bottom (+ Answer, IMM-3250). Adding a
 	 * second outcome names the implicit one Done; removing back to a lone Done makes it implicit again.
 	 *
 	 * IMM-3230: an approval gate uses it twice. `mode` answers draws its answers: named outcomes with no fields (a gate's
@@ -41,11 +41,9 @@
 	 * disabled on a yielding step, saying why; a name the server would refuse (an input's, another step's variable,
 	 * a reserved one) is refused in place, in its words.
 	 *
-	 * IMM-3245: the types are Text, Number, Yes/no and Object, each optionally a list (IMM-3274). An object shows how many fields its
-	 * objects have ("3 fields"); pressing it expands them in place under the field, where each is named in place, given a
-	 * type from a small menu and removed, and "+ field" adds one up to the server's 20. A field's description is what
-	 * the agent reads: Describe in its toolbar, or a press on the description shown under it, edits it in place (Enter
-	 * or leaving saves, Shift+Enter adds a line, Escape cancels), as an input's description is edited.
+	 * IMM-3245: the types are Text, Number, Yes/no and Object, each optionally a list (IMM-3274). IMM-3558: ValueList
+	 * draws and edits the fields, objects' fields and descriptions; here, a field's name is checked against every
+	 * output's fields, and a change of one output's fields is made to the outcomes.
 	 *
 	 * IMM-3244: on a prompt step (`mode` outcomes) a named output's condition, the text telling the agent when to pick it,
 	 * shows as a small "if ..." line under its label. A press on it edits it in place, as a description is (emptied, it is
@@ -111,9 +109,6 @@
 		 */
 		compact?: boolean;
 	} = $props();
-
-	/** IMM-3234: a promotion just refused, with the server's words, shown under its field until the next edit. */
-	let varRefused: { id: string; text: string } | null = $state(null);
 
 	/** IMM-3230: what an outcome is called here. */
 	const OTHER_HINT = 'Other: when the agent picks none of the named outputs';
@@ -198,8 +193,8 @@
 	/** IMM-3230: the reason the field name being edited is refused, shown under it. */
 	let refused = $state('');
 
-	/** IMM-3245: also a field's description, or one of a list of objects' fields (`sub`) or its description (`subdesc`), by id. */
-	type Editing = { kind: 'field' | 'outcome' | 'description' | 'sub' | 'subdesc' | 'condition'; id: string };
+	/** An output's name or (IMM-3244) its condition, by id; a field's is ValueList's own. */
+	type Editing = { kind: 'outcome' | 'condition'; id: string };
 	let editing: Editing | null = $state(null);
 	/**
 	 * The field or outcome last pressed: its toolbar stays open until a press lands outside the outputs (IMM-3187). A
@@ -216,10 +211,8 @@
 	let clash = $state('');
 	const uid = $props.id();
 	let input: HTMLInputElement | HTMLTextAreaElement | undefined = $state();
-	/** IMM-3245: the lists of objects whose fields are shown, by field id. */
-	let open: string[] = $state([]);
-	/** IMM-3245: a list of objects whose 21st field was refused, with the server's words shown under its fields. */
-	let subRefused: string | null = $state(null);
+	/** IMM-3558: each output's fields, by output id. */
+	const lists: Record<string, ReturnType<typeof ValueList> | undefined> = {};
 
 	/**
 	 * Pressing a toolbar button or a ghost keeps focus where it is (IMM-3187). Otherwise the press blurs the name being
@@ -227,77 +220,19 @@
 	 */
 	const keepFocus = (e: PointerEvent) => e.preventDefault();
 
-	/**
-	 * IMM-3270: a field's panel is centred on its step and kept inside it, inside the graph's scroll box and clear of the
-	 * editor's floating right-hand panel (the toolbar over the graph's top-right corner). Placed when a field is entered,
-	 * focused or pressed (the panel is measured as it is about to show), and again for the selected field, which keeps its
-	 * panel open, when the step changes width or the window is resized.
-	 */
-	function place(row: HTMLElement) {
-		const tools = row.querySelector<HTMLElement>(':scope > .tools');
-		const box = row.closest<HTMLElement>('.step') ?? row.closest<HTMLElement>('.outcomes');
-		if (!tools || !box) return;
-		tools.style.left = '0px';
-		const b = box.getBoundingClientRect();
-		const r = row.getBoundingClientRect();
-		const scroller = scrollParent(row);
-		const page = scroller === document.scrollingElement || scroller === document.documentElement || scroller === document.body;
-		const s = page ? null : scroller.getBoundingClientRect();
-		const view = s ? { left: Math.max(0, s.left), right: Math.min(document.documentElement.clientWidth || window.innerWidth, s.right) } : { left: 0, right: document.documentElement.clientWidth || window.innerWidth };
-		const o = document.querySelector<HTMLElement>('[data-testid="editor-panel"]')?.getBoundingClientRect();
-		const top = r.bottom;
-		const fits = clearOf(view, o ? { left: o.left, right: o.right, top: o.top, bottom: o.bottom } : null, { top, bottom: top + tools.offsetHeight });
-		tools.style.left = `${panelOffset(r.left, tools.offsetWidth, { left: b.left, right: b.right }, fits)}px`;
-	}
-
-	const placeTools = (e: Event) => place(e.currentTarget as HTMLElement);
-	const placeSelected = () => {
-		if (selected && root) {
-			const row = root.querySelector<HTMLElement>('.field.selected');
-			if (row) place(row);
-		}
-	};
-
-	// The selected field's panel stays open, so it is placed again when its field, the list or the step changes.
-	$effect(() => {
-		void selected;
-		void outcomes;
-		void draft;
-		let live = true;
-		tick().then(() => live && placeSelected());
-		return () => {
-			live = false;
-		};
-	});
-
-	$effect(() => {
-		if (typeof ResizeObserver === 'undefined' || !root) return;
-		const step = root.closest<HTMLElement>('.step');
-		if (!step) return;
-		const ro = new ResizeObserver(placeSelected);
-		ro.observe(step);
-		return () => ro.disconnect();
-	});
-
 	function outside(e: PointerEvent) {
 		if (root && e.target instanceof Node && !root.contains(e.target)) selected = null;
 	}
 
-	const nameOf = (f: OutputFieldDraft) => f.label || 'Unnamed field';
 	const outcomeName = (o: Outcome) => o.label || `Unnamed ${noun}`;
-	/** IMM-3274: a list shows its type's glyph in brackets: `[Aa]` is a list of text. */
-	const markOf = (t: OutputType, list?: boolean) => typeMark(t, list);
-	const labelOf = (t: OutputType, list?: boolean) => {
-		const label = OUTPUT_TYPES.find((o) => o.value === t)?.label ?? '';
-		return list ? `${label} list` : label;
-	};
-	/** What an object's fields belong to: each item of a list of objects, or the object itself. */
-	const itemOf = (f: OutputFieldDraft) => (f.list ? `each ${nameOf(f)} item` : nameOf(f));
 	const isEditing = (kind: Editing['kind'], id: string) => editing?.kind === kind && editing.id === id;
 
 	/** IMM-3201: the page's registry of the name in progress, and whether a change of this component's own is being sent. */
 	const naming = getContext<Naming | undefined>(NAMING);
 	let sending = false;
+	/** IMM-3201: the outcomes just sent, until the page has them back (the next microtask), so a change right after builds on them. */
+	let sent: Outcome[] | null = null;
+	const cur = () => sent ?? outcomes;
 
 	/**
 	 * Every change to the outcomes goes through here, so a lone Done with fields is implicit whatever the edit (IMM-3196), unless it is a saved answer (IMM-3197).
@@ -305,6 +240,10 @@
 	 */
 	function change(next: Outcome[], unnamed?: Unnamed): Outcome[] {
 		const tidy = tidyOutcomes(next);
+		sent = tidy;
+		queueMicrotask(() => {
+			if (sent === tidy) sent = null;
+		});
 		sending = true;
 		try {
 			if (unnamed) onchange(tidy, unnamed);
@@ -314,31 +253,11 @@
 		}
 		return tidy;
 	}
-	const mapFields = (fn: (fields: OutputFieldDraft[]) => OutputFieldDraft[], from = outcomes) => from.map((o) => ({ ...o, fields: fn(o.fields) }));
-	const withoutField = (id: string, from = outcomes) => mapFields((fs) => fs.filter((f) => f.id !== id), from);
-	const withoutOutcome = (id: string, from = outcomes) => from.filter((o) => o.id !== id);
-	const findField = (id: string, from = outcomes) => from.flatMap((o) => o.fields).find((f) => f.id === id);
-	/** IMM-3245: a list of objects' field by id, and the field holding it. */
-	const findSub = (id: string, from = outcomes): { field: OutputFieldDraft; sub: SubFieldDraft } | undefined => {
-		for (const f of from.flatMap((o) => o.fields)) {
-			const sub = f.fields?.find((x) => x.id === id);
-			if (sub) return { field: f, sub };
-		}
-		return undefined;
-	};
-	/** IMM-3245: the outcomes with one list of objects' fields changed. */
-	const mapSubs = (fieldId: string, fn: (subs: SubFieldDraft[]) => SubFieldDraft[], from = outcomes) => mapFields((fs) => fs.map((f) => (f.id === fieldId ? { ...f, fields: fn(f.fields ?? []) } : f)), from);
-	/** IMM-3245: the outcomes with one list of objects' field changed. */
-	const updateSub = (id: string, patch: Partial<SubFieldDraft>, from = outcomes) => {
-		const at = findSub(id, from);
-		return at ? mapSubs(at.field.id, (ss) => ss.map((x) => (x.id === id ? { ...x, ...patch } : x)), from) : from;
-	};
-	const withoutSub = (id: string, from = outcomes) => {
-		const at = findSub(id, from);
-		return at ? mapSubs(at.field.id, (ss) => ss.filter((x) => x.id !== id), from) : from;
-	};
-	/** IMM-3201: a field or outcome added and not yet named: changes to it are part of its add. IMM-3245: or a list of objects' field. */
-	const blank = (id: string, from = outcomes) => findField(id, from)?.label === '' || from.find((o) => o.id === id)?.label === '' || findSub(id, from)?.sub.label === '';
+	const withoutOutcome = (id: string, from = cur()) => from.filter((o) => o.id !== id);
+	/** IMM-3201: an output added and not yet named: changes to it are part of its add. */
+	const blank = (id: string, from = cur()) => from.find((o) => o.id === id)?.label === '';
+	/** IMM-3558: the outcomes with one output's fields changed (ValueList's change). */
+	const fieldsChange = (outcomeId: string, fields: OutputFieldDraft[], unnamed?: Unnamed) => change(cur().map((o) => (o.id === outcomeId ? { ...o, fields } : o)), unnamed);
 
 	/**
 	 * IMM-3201: while an added field or outcome is named, the page may ask for its name to be finished before another
@@ -354,28 +273,26 @@
 
 	async function edit(kind: Editing['kind'], id: string, label: string) {
 		if (readonly) return;
-		varRefused = null;
 		// IMM-3201: a name being edited elsewhere in the outputs is finished first, not left behind half done.
-		if (editing && !isEditing(kind, id)) commit(true);
+		if (!isEditing(kind, id)) commit(true);
 		draft = label;
 		clash = '';
-		refused = '';
 		editing = { kind, id };
 		await tick();
 		input?.focus();
-		// IMM-3245: a description is added to, so the caret goes to its end; a name is replaced, so it is selected.
-		if (kind === 'description' || kind === 'subdesc' || kind === 'condition') input?.setSelectionRange(input.value.length, input.value.length);
+		// IMM-3244: a condition is added to, so the caret goes to its end; a name is replaced, so it is selected.
+		if (kind === 'condition') input?.setSelectionRange(input.value.length, input.value.length);
 		else input?.select();
 	}
 
-	/** Add a field to an outcome (null: the last) and start naming it. */
+	/** Add a field to an outcome (null: the last) and start naming it. IMM-3558: the output's ValueList adds and names it. */
 	export async function addField(outcomeId: string | null = null) {
 		// IMM-3201: a name being edited is committed first, so it is its own undo entry, not part of this add.
 		const base = commit(true);
-		const f = newField();
-		change(withField(base, outcomeId, f), 'add');
-		await tick();
-		await edit('field', f.id, '');
+		const target = outcomeId ?? base.at(-1)?.id;
+		const list = target === undefined ? undefined : lists[target];
+		if (list) return list.addField();
+		change(withField(base, outcomeId, newField()), 'add');
 	}
 
 	/** Add an outcome (the implicit one becomes Done) and start naming it. */
@@ -394,89 +311,61 @@
 	 * all its fields across outcomes, an outcome's among its outcomes. A clash is refused in place: the input turns red
 	 * and Enter keeps editing; leaving the input cancels, as Escape does, so nothing is left half-edited.
 	 */
-	function taken(kind: Editing['kind'], id: string, label: string): string {
-		if (label === '') return '';
-		if (kind === 'field') return outcomes.some((o) => o.fields.some((f) => f.id !== id && same(f.label, label))) ? 'Another field of this step is called that' : '';
-		return outcomes.some((o) => o.id !== id && same(o.label, label)) ? `Another ${noun} of this step is called that` : '';
+	const fieldTaken = (label: string, id: string) => (cur().some((o) => o.fields.some((f) => f.id !== id && same(f.label, label))) ? 'Another field of this step is called that' : '');
+	const outcomeTaken = (label: string, id: string) => (label !== '' && cur().some((o) => o.id !== id && same(o.label, label)) ? `Another ${noun} of this step is called that` : '');
+
+	/**
+	 * Saves the name being edited (`leaving`: cancels it when refused), and finishes a field's name in progress
+	 * (IMM-3558: in its ValueList). IMM-3201: returns the outcomes after it.
+	 */
+	function commit(leaving = false): Outcome[] {
+		for (const list of Object.values(lists)) list?.finish();
+		return commitOwn(leaving);
 	}
 
-	/** Saves the name being edited (`leaving`: cancels it when refused). IMM-3201: returns the outcomes after it. */
-	function commit(leaving = false): Outcome[] {
-		if (editing === null) return outcomes;
+	/** Saves the output name or condition being edited, without a field's. */
+	function commitOwn(leaving = false): Outcome[] {
+		if (editing === null) return cur();
 		const { kind, id } = editing;
-		// IMM-3245: a description keeps its lines, less trailing space; the server's 500 characters is the box's cap.
-		if (kind === 'description' || kind === 'subdesc') {
-			editing = null;
-			// IMM-3244: cut by code points, as the server counts, so an emoji is never split.
-			const description = Array.from(draft.replace(/\s+$/, '')).slice(0, MAX_FIELD_DESCRIPTION).join('');
-			const cur = kind === 'description' ? findField(id) : findSub(id)?.sub;
-			if (!cur || description === (cur.description ?? '')) return outcomes;
-			return change(kind === 'description' ? mapFields((fs) => fs.map((x) => (x.id === id ? { ...x, description } : x))) : updateSub(id, { description }));
-		}
 		// IMM-3244: an output's condition, trimmed as the server stores it; emptied, it is cleared. One the server would
 		// refuse is kept, so nothing typed is lost, and saving pauses on it.
 		if (kind === 'condition') {
 			editing = null;
 			const condition = draft.trim();
-			const o = outcomes.find((x) => x.id === id);
-			if (!o || condition === (o.condition ?? '')) return outcomes;
-			return change(outcomes.map((x) => (x.id === id ? { ...x, condition } : x)));
-		}
-		// IMM-3245: a list of objects' field: unique in its object, a blank new one dropped, a named one kept when emptied.
-		if (kind === 'sub') {
-			const at = findSub(id);
-			const label = draft.trim();
-			clash = at && label !== '' && at.field.fields!.some((x) => x.id !== id && same(x.label, label)) ? `Another field of ${nameOf(at.field)} is called that` : '';
-			if (clash) return leaving ? cancel() : outcomes;
-			editing = null;
-			if (!at) return outcomes;
-			if (label === '') return at.sub.label === '' ? change(withoutSub(id), 'drop') : outcomes;
-			return label !== at.sub.label ? change(updateSub(id, { label })) : outcomes;
+			const o = cur().find((x) => x.id === id);
+			if (!o || condition === (o.condition ?? '')) return cur();
+			return change(cur().map((x) => (x.id === id ? { ...x, condition } : x)));
 		}
 		const label = draft.trim();
-		clash = taken(kind, id, label);
-		// IMM-3230: a name the step may not use (a gate's comment) is refused as a clash is, with its reason shown.
-		refused = kind === 'field' && !clash && label !== '' && reserved ? reserved(label, id) : '';
-		if (refused) clash = refused;
-		if (clash) return leaving ? cancel() : outcomes;
+		clash = outcomeTaken(label, id);
+		if (clash) return leaving ? cancel() : cur();
 		editing = null;
-		if (kind === 'field') {
-			const f = findField(id);
-			if (!f) return outcomes;
-			// A field that never got a name is dropped; a named one keeps its name when emptied.
-			if (label === '') return f.label === '' ? change(withoutField(id), 'drop') : outcomes;
-			return label !== f.label ? change(mapFields((fs) => fs.map((x) => (x.id === id ? { ...x, label } : x)))) : outcomes;
-		}
-		const o = outcomes.find((x) => x.id === id);
-		if (!o) return outcomes;
-		if (label === '') return o.label === '' ? change(withoutOutcome(id), 'drop') : outcomes;
-		return label !== o.label ? change(outcomes.map((x) => (x.id === id ? { ...x, label } : x))) : outcomes;
+		const o = cur().find((x) => x.id === id);
+		if (!o) return cur();
+		if (label === '') return o.label === '' ? change(withoutOutcome(id), 'drop') : cur();
+		return label !== o.label ? change(cur().map((x) => (x.id === id ? { ...x, label } : x))) : cur();
 	}
 
-	/** Drops the edit (and the item, if it never got a name). IMM-3201: returns the outcomes after it. */
+	/** Drops the edit (and the outcome, if it never got a name). IMM-3201: returns the outcomes after it. */
 	function cancel(): Outcome[] {
-		if (editing === null) return outcomes;
+		if (editing === null) return cur();
 		const { kind, id } = editing;
 		editing = null;
 		clash = '';
-		refused = '';
-		if (kind === 'field' && findField(id)?.label === '') return change(withoutField(id), 'drop');
-		if (kind === 'sub' && findSub(id)?.sub.label === '') return change(withoutSub(id), 'drop');
-		if (kind === 'outcome' && outcomes.find((o) => o.id === id)?.label === '') return change(withoutOutcome(id), 'drop');
-		return outcomes;
+		if (kind === 'outcome' && cur().find((o) => o.id === id)?.label === '') return change(withoutOutcome(id), 'drop');
+		return cur();
 	}
 
 	/**
-	 * IMM-3201: removes a field or outcome. The one being named is cancelled first; a name in progress on another is
-	 * finished first, as its own edit, and the removal builds on what that left.
+	 * IMM-3201: removes an outcome. The one being named is cancelled first; a name in progress on another is finished
+	 * first, as its own edit, and the removal builds on what that left.
 	 */
-	function remove(kind: Editing['kind'], id: string) {
+	function remove(id: string) {
 		// IMM-3230: a gate's last answer stays.
-		if (kind === 'outcome' && !removable) return;
-		const base = isEditing(kind, id) ? cancel() : commit(true);
-		const present = kind === 'field' ? findField(id, base) !== undefined : base.some((o) => o.id === id);
-		if (!present) return;
-		change(kind === 'field' ? withoutField(id, base) : withoutOutcome(id, base), blank(id, base) ? 'drop' : undefined);
+		if (!removable) return;
+		const base = isEditing('outcome', id) ? cancel() : commit(true);
+		if (!base.some((o) => o.id === id)) return;
+		change(withoutOutcome(id, base), blank(id, base) ? 'drop' : undefined);
 	}
 
 	function key(e: KeyboardEvent) {
@@ -489,7 +378,7 @@
 		}
 	}
 
-	/** IMM-3275: in a description Enter saves, as leaving does (Ctrl or Cmd with it too); Shift+Enter adds a line. */
+	/** IMM-3275: in a condition Enter saves, as leaving does (Ctrl or Cmd with it too); Shift+Enter adds a line. */
 	function descriptionKey(e: KeyboardEvent) {
 		if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
 			e.preventDefault();
@@ -501,119 +390,21 @@
 		}
 	}
 
-	const isOpen = (id: string) => open.includes(id);
-	/** IMM-3245: shows or hides a list of objects' fields; a name in progress is finished first. */
-	function toggleOpen(id: string) {
-		if (editing) commit(true);
-		subRefused = null;
-		open = isOpen(id) ? open.filter((x) => x !== id) : [...open, id];
-	}
-	/** IMM-3245: "3 fields", what a list of objects' summary reads. */
-	const countWords = (n: number) => (n === 0 ? 'no fields' : n === 1 ? '1 field' : `${n} fields`);
-	const subName = (s: SubFieldDraft) => s.label || 'Unnamed field';
 	/** IMM-3245: the server's words as a sentence. */
 	const sentence = (words: string) => `${words[0].toUpperCase()}${words.slice(1)}.`;
 
-	/** IMM-3245: adds a field to a list of objects' objects and starts naming it; past the server's 20 it is refused, saying why. */
-	export async function addSub(fieldId: string) {
-		const base = commit(true);
-		const f = findField(fieldId, base);
-		if (!f) return;
-		if ((f.fields ?? []).length >= MAX_OUTPUT_FIELDS) {
-			subRefused = fieldId;
-			return;
-		}
-		subRefused = null;
-		if (!isOpen(fieldId)) open = [...open, fieldId];
-		const s = newSubField();
-		change(mapSubs(fieldId, (ss) => [...ss, s], base), 'add');
-		await tick();
-		await edit('sub', s.id, '');
-	}
-
-	/** IMM-3245: removes a list of objects' field; the one being named is cancelled first, another name finished first. */
-	function removeSub(id: string) {
-		subRefused = null;
-		const base = isEditing('sub', id) ? cancel() : commit(true);
-		if (!findSub(id, base)) return;
-		change(withoutSub(id, base), blank(id, base) ? 'drop' : undefined);
-	}
-
-	/** IMM-3245: a list of objects' field's type; retyping the one being named is part of its add. */
-	function relistSub(id: string, list: boolean) {
-		const base = editing && editing.id !== id ? commit(true) : outcomes;
-		const at = findSub(id, base);
-		if (!at || !!at.sub.list === list) return;
-		change(updateSub(id, { list }, base), blank(id, base) ? 'add' : undefined);
-	}
-	function retypeSub(id: string, type: SubFieldType) {
-		const base = editing && editing.id !== id ? commit(true) : outcomes;
-		const at = findSub(id, base);
-		if (!at || at.sub.type === type) return;
-		change(updateSub(id, { type }, base), blank(id, base) ? 'add' : undefined);
-	}
-
-	// A step that just got its first output (a field, or a new outcome, IMM-3196): start naming it.
+	// A step that just got a new outcome (IMM-3196): start naming it. A lone new field is named by its ValueList (autoname).
 	onMount(() => {
 		const unnamed = outcomes.find((o) => o.label === '');
-		const fields = outcomes.flatMap((o) => o.fields);
 		if (unnamed) edit('outcome', unnamed.id, '');
-		else if (fields.length === 1 && fields[0].label === '') edit('field', fields[0].id, '');
 	});
-
-	/** IMM-3234: promotes a field to a variable, or stops; a promotion the server would refuse is refused here, saying why. */
-	function toggleVariable(id: string) {
-		const base = editing && editing.id !== id ? commit(true) : outcomes;
-		const f = findField(id, base);
-		if (!f || !variables) return;
-		if (!f.variable) {
-			if (variables.blocked) return;
-			const why = variables.problem(id);
-			if (why) {
-				varRefused = { id, text: why };
-				return;
-			}
-		}
-		varRefused = null;
-		change(mapFields((fs) => fs.map((x) => (x.id !== id ? x : x.variable ? withoutVariable(x) : { ...x, variable: true })), base));
-	}
-
-	/** IMM-3234: a field no longer a variable; one never saved drops its pinned name too, so it follows its label again. */
-	const withoutVariable = (f: OutputFieldDraft): OutputFieldDraft => {
-		const { variable: _variable, ...rest } = f;
-		if (variables?.saved?.(f.id)) return rest;
-		const { name: _name, ...unpinned } = rest;
-		return unpinned;
-	};
-
-	/** IMM-3274: any type is a list or not; the toggle keeps the type and the object's fields. */
-	function relist(id: string) {
-		const base = editing && editing.id !== id ? commit(true) : outcomes;
-		const f = findField(id, base);
-		if (f === undefined) return;
-		change(
-			mapFields((fs) => fs.map((x) => (x.id === id ? (x.list ? (({ list: _list, ...rest }) => rest)(x) : { ...x, list: true }) : x)), base),
-			blank(id, base) ? 'add' : undefined
-		);
-	}
-
-	function retype(id: string, type: OutputType) {
-		// IMM-3201: retyping the field being named is part of its add; retyping another finishes that name first.
-		const base = editing && editing.id !== id ? commit(true) : outcomes;
-		if (findField(id, base) === undefined) return;
-		// IMM-3245: a field made a list of objects shows its objects' fields, so the first one can be added at once.
-		if (type === 'object' && !isOpen(id)) open = [...open, id];
-		change(
-			mapFields((fs) => fs.map((f) => (f.id === id ? { ...f, type } : f)), base),
-			blank(id, base) ? 'add' : undefined
-		);
-	}
+	/** IMM-3558: whether a ValueList starts naming its lone unnamed field when it mounts (the step's first output). */
+	const autoname = $derived(!outcomes.some((o) => o.label === '') && outcomes.flatMap((o) => o.fields).length === 1);
 </script>
 
-<svelte:window onpointerdown={outside} onresize={placeSelected} />
+<svelte:window onpointerdown={outside} />
 
 <section class="outcomes" class:answers={mode === 'answers'} class:compact aria-label="{mode === 'answers' ? 'Answers' : mode === 'fields' ? 'Values to fill in' : 'Outputs'} of {stepTitle}" data-testid={mode === 'outcomes' ? 'outcomes' : `gate-${mode}`} bind:this={root}>
-	{#if mode === 'fields' && !compact}<p class="caption">The person fills in</p>{/if}
 	<!-- IMM-3250: the outputs side by side along the card's bottom edge, each its label, its fields, then its node. -->
 	<div class="cols" class:wide={cols > 3}>
 		{#each outcomes as o (o.id)}
@@ -636,7 +427,7 @@
 									<button type="button" class="tool" onpointerdown={keepFocus} aria-label="Add when to pick {outcomeName(o)}" title="When the agent should pick this output" onclick={() => edit('condition', o.id, '')}>if…</button>
 								{/if}
 								{#if removable}
-									<button type="button" class="tool remove" onpointerdown={keepFocus} aria-label="Remove {noun} {outcomeName(o)}" onclick={() => remove('outcome', o.id)}>
+									<button type="button" class="tool remove" onpointerdown={keepFocus} aria-label="Remove {noun} {outcomeName(o)}" onclick={() => remove(o.id)}>
 										<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" fill="none" /></svg>
 									</button>
 								{/if}
@@ -660,140 +451,26 @@
 						{/if}
 					{/if}
 				{/if}
-				{#if o.fields.length > 0 && !(compact && o.label !== null)}
-					<ul class="fields" aria-label="Fields">
-						{#each o.fields as f (f.id)}
-							<li class="field" class:selected={selected === f.id} data-testid="output-field" data-type={f.type} onpointerenter={placeTools} onfocusin={placeTools} onpointerdown={(e) => { selected = f.id; placeTools(e); }}>
-								{#if readonly}
-									<span class="name text" class:unset={!f.label} title={nameOf(f)}>{nameOf(f)}</span>
-								{:else if isEditing('field', f.id)}
-									<input bind:this={input} bind:value={draft} class="name input" size={Math.max(8, draft.length + 1)} aria-label="Field name" aria-invalid={clash !== ''} aria-describedby="{uid}-clash" placeholder="Name" oninput={() => (clash = '')} onkeydown={key} onblur={() => commit(true)} />
-									<span id="{uid}-clash" class="visually-hidden" aria-live="polite">{clash}</span>
-									{#if refused}<span class="refused" role="alert">{refused}</span>{/if}
-								{:else}
-									<button type="button" class="name editable" class:unset={!f.label} aria-label="Edit field: {nameOf(f)}, {labelOf(f.type, f.list)}" title={nameOf(f)} onclick={() => edit('field', f.id, f.label)}>{nameOf(f)}</button>
-								{/if}
-								<span class="sep" aria-hidden="true">·</span>
-								<span class="mark" title={labelOf(f.type, f.list)} aria-hidden="true">{markOf(f.type, f.list)}</span>
-								{#if f.type === 'object'}
-									<!-- IMM-3245: how many fields its objects have; a press shows them in place, under the field. -->
-									<button type="button" class="subs-toggle" class:unset={(f.fields ?? []).length === 0} onpointerdown={keepFocus} aria-expanded={isOpen(f.id)} aria-controls="{uid}-more-{f.id}" aria-label="Fields of {itemOf(f)}: {countWords((f.fields ?? []).length)}" onclick={() => toggleOpen(f.id)}>{countWords((f.fields ?? []).length)}</button>
-								{/if}
-								{#if f.variable && variables}
-									<!-- IMM-3234: a promoted field reads as the variable later steps use. IMM-3244: a yes/no one renders true or false. -->
-									{@const vname = variables.name(f.id)}
-									<span class="var-mark" data-testid="variable-mark" title="Variable: later steps read it as {`{{${vname}}}`}{f.type === 'yes_no' ? ', which renders true or false' : ''}">{`{{${vname}}}`}</span>
-								{/if}
-								{#if varRefused?.id === f.id}<span class="refused" role="alert">{varRefused.text}</span>{/if}
-								{#if !readonly}
-									<div class="tools" role="toolbar" aria-label="Field {nameOf(f)}">
-										{#each OUTPUT_TYPES as t (t.value)}
-											<button type="button" class="tool" onpointerdown={keepFocus} aria-pressed={f.type === t.value} aria-label="{t.label} field" title={t.label} onclick={() => retype(f.id, t.value)}>{t.short ?? t.label}</button>
-										{/each}
-										<!-- IMM-3274: any type is a list or not. -->
-										<button type="button" class="tool list" onpointerdown={keepFocus} aria-pressed={f.list === true} aria-label="Make {nameOf(f)} a list" title={f.list ? 'A list: press to make it a single value' : 'Make a list of this type'} onclick={() => relist(f.id)}>List</button>
-										<!-- IMM-3191: a named outcome's list is missing when another outcome is chosen, so no for-each over it. -->
-										{#if isListField(f) && o.label === null && onforeach}
-											<button type="button" class="tool foreach" onpointerdown={keepFocus} aria-label="For each item of {nameOf(f)}" title="Run a workflow once for each item of this list" onclick={() => onforeach(f.id)}>⟳ For each</button>
-										{/if}
-										{#if variables}
-											<!-- IMM-3234: promote to a workflow variable; disabled on a yielding step, saying why. -->
-											{@const off = !f.variable && variables.blocked !== ''}
-											<button
-												type="button"
-												class="tool variable"
-												onpointerdown={keepFocus}
-												aria-pressed={f.variable === true}
-												aria-disabled={off || undefined}
-												aria-label="Make {nameOf(f)} a variable"
-												title={off ? variables.blocked : f.variable ? 'A variable: later steps read it by its name. Press to stop.' : 'Make a variable: later steps read it as {{name}}'}
-												onclick={() => !off && toggleVariable(f.id)}>Make variable</button>
-										{/if}
-										{#if !f.description}
-											<!-- IMM-3245: what the agent reads about the field, edited in place under it. -->
-											<button type="button" class="tool" onpointerdown={keepFocus} aria-label="Describe {nameOf(f)}" title="What the agent should put in this field" onclick={() => edit('description', f.id, '')}>Describe</button>
-										{/if}
-										<button type="button" class="tool remove" onpointerdown={keepFocus} aria-label="Remove field {nameOf(f)}" onclick={() => remove('field', f.id)}>
-											<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" fill="none" /></svg>
-										</button>
-									</div>
-								{/if}
-							</li>
-							{#if !compact && (f.description || isEditing('description', f.id) || (f.type === 'object' && isOpen(f.id)))}
-								<!-- IMM-3245: under the field, its description and a list of objects' fields, when shown. -->
-								<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-								<li class="more" id="{uid}-more-{f.id}" data-testid="field-more" aria-label="More of {nameOf(f)}" onpointerdown={() => (selected = null)}>
-									{#if isEditing('description', f.id)}
-										<textarea bind:this={input} bind:value={draft} class="description input" rows="1" maxlength={MAX_FIELD_DESCRIPTION} aria-label="Description of {nameOf(f)}" placeholder="What the agent should put here" use:autosize onkeydown={descriptionKey} onblur={() => commit(true)}></textarea>
-									{:else if f.description}
-										{#if readonly}
-											<p class="description text">{f.description}</p>
-										{:else}
-											<button type="button" class="description editable" aria-label="Edit description of {nameOf(f)}" onclick={() => edit('description', f.id, f.description ?? '')}>{f.description}</button>
-										{/if}
-									{/if}
-									{#if f.type === 'object' && isOpen(f.id)}
-										{@const subs = f.fields ?? []}
-										<div class="subs" role="group" aria-label="Fields of {itemOf(f)}" data-testid="sub-fields">
-											{#if subs.length === 0}<p class="subs-empty">{sentence(OBJECT_EMPTY)}</p>{/if}
-											<ul class="sub-list">
-												{#each subs as x (x.id)}
-													<li class="sub" data-testid="sub-field" data-type={x.type} data-list={x.list === true}>
-														<div class="sub-row">
-															{#if readonly}
-																<span class="sub-name text" class:unset={!x.label}>{subName(x)}</span>
-															{:else if isEditing('sub', x.id)}
-																<input bind:this={input} bind:value={draft} class="sub-name input" maxlength={MAX_FIELD_LABEL} aria-label="Name of a field of {itemOf(f)}" aria-invalid={clash !== ''} aria-describedby="{uid}-clash" placeholder="Name" oninput={() => (clash = '')} onkeydown={key} onblur={() => commit(true)} />
-																<span id="{uid}-clash" class="visually-hidden" aria-live="polite">{clash}</span>
-															{:else}
-																<button type="button" class="sub-name editable" class:unset={!x.label} aria-label="Edit field of {itemOf(f)}: {subName(x)}" title={subName(x)} onclick={() => edit('sub', x.id, x.label)}>{subName(x)}</button>
-															{/if}
-															<select class="sub-type" aria-label="Type of {subName(x)}" value={x.type} disabled={readonly} onchange={(e) => retypeSub(x.id, e.currentTarget.value as SubFieldType)}>
-																{#each SUB_FIELD_TYPES as t (t.value)}
-																	<option value={t.value}>{t.mark} {t.label}</option>
-																{/each}
-															</select>
-															<label class="sub-list" title="A list of this type">
-																<input type="checkbox" aria-label="List: {subName(x)}" checked={x.list === true} disabled={readonly} onchange={(e) => relistSub(x.id, e.currentTarget.checked)} />
-																List
-															</label>
-															{#if !readonly}
-																{#if !x.description && !isEditing('subdesc', x.id)}
-																	<button type="button" class="sub-tool" onpointerdown={keepFocus} aria-label="Describe {subName(x)}" title="What the agent should put in this field" onclick={() => edit('subdesc', x.id, '')}>
-																		<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M3 4h10M3 8h10M3 12h6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" fill="none" /></svg>
-																	</button>
-																{/if}
-																<button type="button" class="sub-tool remove" onpointerdown={keepFocus} aria-label="Remove {subName(x)} from {itemOf(f)}" onclick={() => removeSub(x.id)}>
-																	<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" fill="none" /></svg>
-																</button>
-															{/if}
-														</div>
-														{#if isEditing('subdesc', x.id)}
-															<textarea bind:this={input} bind:value={draft} class="description input" rows="1" maxlength={MAX_FIELD_DESCRIPTION} aria-label="Description of {subName(x)}" placeholder="What the agent should put here" use:autosize onkeydown={descriptionKey} onblur={() => commit(true)}></textarea>
-														{:else if x.description}
-															{#if readonly}
-																<p class="description text">{x.description}</p>
-															{:else}
-																<button type="button" class="description editable" aria-label="Edit description of {subName(x)}" onclick={() => edit('subdesc', x.id, x.description ?? '')}>{x.description}</button>
-															{/if}
-														{/if}
-													</li>
-												{/each}
-											</ul>
-											{#if !readonly}
-												{@const full = subs.length >= MAX_OUTPUT_FIELDS}
-												<button type="button" class="sub-add" onpointerdown={keepFocus} aria-disabled={full || undefined} aria-label="Add a field to {itemOf(f)}" title={full ? sentence(OBJECT_FULL) : undefined} onclick={() => addSub(f.id)}>+ field</button>
-												{#if subRefused === f.id}<p class="refused" role="alert">{sentence(OBJECT_FULL)}</p>{/if}
-											{/if}
-										</div>
-									{/if}
-								</li>
-							{/if}
-						{/each}
-					</ul>
-				{/if}
-				{#if !readonly && mode !== 'answers'}
-					<button type="button" class="ghost ghost-field" onpointerdown={keepFocus} aria-label={o.label === null ? `Add a field to ${stepTitle}` : `Add a field to output ${outcomeName(o)}`} onclick={() => addField(o.id)}>+ field</button>
+				{#if !(compact && o.label !== null) && (mode !== 'answers' || o.fields.length > 0)}
+					<!-- IMM-3558: the output's fields, compact rows in columns. -->
+					<ValueList
+						bind:this={lists[o.id]}
+						fields={o.fields}
+						owner={o.label === null ? stepTitle : `output ${outcomeName(o)}`}
+						{readonly}
+						taken={fieldTaken}
+						{reserved}
+						{variables}
+						onforeach={o.label === null ? onforeach : undefined}
+						{autoname}
+						addable={mode !== 'answers'}
+						sending={() => sending}
+						finishOwner={() => commitOwn(true)}
+						chips={compact}
+						caption={mode === 'fields' ? 'The person fills in' : o.label === null ? 'Outputs' : 'Fields'}
+						noun={mode === 'outcomes' && o.label === null ? 'Output' : 'field'}
+						onchange={(fields, unnamed) => fieldsChange(o.id, fields, unnamed)}
+					/>
 				{/if}
 				{#if nodes && (o.label !== null || own)}
 					<!-- IMM-3250: the output's node, under its label and fields: where its connector starts, and its target menu. -->
@@ -820,7 +497,7 @@
 	{/if}
 	{#if !readonly && mode !== 'fields'}
 		<div class="ghost-outcome-wrap">
-			<button type="button" class="ghost ghost-outcome" onpointerdown={keepFocus} aria-label="Add an {noun} to {stepTitle}" onclick={addOutcome}>+ {Noun}</button>
+			<button type="button" class="ghost ghost-outcome" onpointerdown={keepFocus} aria-label="Add an answer to {stepTitle}" onclick={addOutcome}>+ Answer</button>
 		</div>
 	{/if}
 </section>
@@ -892,46 +569,9 @@
 		padding: 0.1875rem 0.375rem 0;
 	}
 
-	.compact .fields {
-		display: flex;
-		flex-wrap: nowrap;
-		gap: 0.25rem;
-		width: max-content;
-		max-width: none;
-	}
-
-	.compact .field {
-		display: inline-flex;
-		align-items: baseline;
-		gap: 0.25rem;
-		padding: 0.0625rem 0.4375rem;
-		border-radius: 0.375rem;
-		background: var(--surface);
-		white-space: nowrap;
-	}
-
-	.compact .field > .name {
-		max-width: none;
-		overflow: visible;
-	}
-
-	.compact .field > .sep,
-	.compact .var-mark,
-	.compact .subs-toggle {
-		display: none;
-	}
-
 	/* IMM-3230: a gate's answers have no + field under them, so each keeps its own bottom space. */
 	.answers .outcome {
 		padding-bottom: 0.1875rem;
-	}
-
-	/* IMM-3230: what a gate's shared fields are, above them. */
-	.caption {
-		margin: 0;
-		padding: 0.1875rem 0.375rem 0;
-		color: var(--ink-dim);
-		font-size: var(--text-s);
 	}
 
 	/* IMM-3230: why a field name is refused (a gate's comment), under the name being edited. */
@@ -1015,88 +655,6 @@
 		display: none;
 	}
 
-	/* IMM-3250: an output's fields. IMM-3271: left aligned in one grid, so each row's name, type mark, count and
-	   variable mark line up in columns down the list (rows are subgrids of it). */
-	.fields {
-		display: grid;
-		grid-template-columns: minmax(0, max-content) auto auto auto auto;
-		justify-content: start;
-		justify-items: start;
-		column-gap: 0.1875rem;
-		width: 100%;
-		max-width: 100%;
-		min-width: 0;
-		gap: 0.125rem;
-		margin: 0;
-		padding: 0;
-		list-style: none;
-	}
-
-	.field {
-		position: relative;
-		display: grid;
-		grid-template-columns: subgrid;
-		grid-column: 1 / -1;
-		align-items: center;
-		justify-items: start;
-		min-width: 0;
-		max-width: 100%;
-	}
-
-	.field > .name {
-		grid-column: 1;
-	}
-
-	.field > .sep {
-		grid-column: 2;
-	}
-
-	.field > .mark {
-		grid-column: 3;
-	}
-
-	.field > .subs-toggle {
-		grid-column: 4;
-	}
-
-	.field > .var-mark {
-		grid-column: 5;
-	}
-
-	/* The field's cells share row 1 and a refusal is its own row under them, so it cannot push the later cells onto new rows. */
-	.field > .name,
-	.field > .sep,
-	.field > .mark,
-	.field > .subs-toggle,
-	.field > .var-mark {
-		grid-row: 1;
-	}
-
-	.field > .refused {
-		grid-column: 1 / -1;
-		grid-row: 2;
-	}
-
-	/* IMM-3250: a field's name and its type glyph never part: a name too long for its column ends in an ellipsis (its
-	   full name in its title). */
-	.field > .name:not(.input) {
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-	}
-
-	.sep {
-		color: var(--ink-dim);
-	}
-
-	.mark {
-		color: var(--wf-output, var(--tone-amber));
-		font-family: var(--font-mono);
-		font-size: 0.85em;
-		font-weight: var(--font-semibold);
-		white-space: nowrap;
-	}
-
 	.editable,
 	.input {
 		box-sizing: border-box;
@@ -1147,42 +705,6 @@
 		color: var(--red);
 	}
 
-	/* A field's toolbar floats below it, shown on hover, focus or a tap. IMM-3270: placeTools sets its left, centring it on the step. */
-	.tools {
-		position: absolute;
-		top: calc(100% + 0.125rem);
-		left: 0;
-		z-index: 3;
-		display: flex;
-		gap: 0.125rem;
-		padding: 0.125rem;
-		border: 1px solid var(--divider);
-		border-radius: var(--radius-xs);
-		background: var(--surface-raised);
-		box-shadow: 0 2px 8px var(--shadow);
-		opacity: 0;
-		pointer-events: none;
-		transition: opacity 120ms ease;
-		white-space: nowrap;
-	}
-
-	/* A bridge over the gap between the field and its toolbar, so moving down to it keeps the field hovered. */
-	.tools::after {
-		content: '';
-		position: absolute;
-		bottom: 100%;
-		left: 0;
-		right: 0;
-		height: 0.25rem;
-	}
-
-	.field.selected .tools,
-	.field:hover .tools,
-	.field:focus-within .tools {
-		opacity: 1;
-		pointer-events: auto;
-	}
-
 	.tool {
 		display: grid;
 		place-items: center;
@@ -1204,244 +726,15 @@
 		background: var(--hover);
 	}
 
-	.tool[aria-pressed='true'] {
-		background: color-mix(in srgb, var(--wf-output, var(--tone-amber)) 18%, transparent);
-		color: var(--wf-output, var(--tone-amber));
-		font-weight: var(--font-semibold);
-	}
 
-	/* IMM-3234: a promoted field's {{name}}, and its toggle, in the variable colour. */
-	.var-mark {
-		color: var(--wf-variable);
-		font-family: var(--font-mono);
-		font-size: 0.85em;
-		white-space: nowrap;
-	}
-
-	.tool.variable[aria-pressed='true'] {
-		background: color-mix(in srgb, var(--wf-variable) 9%, transparent);
-		color: var(--wf-variable);
-	}
-
-	.tool.variable[aria-disabled='true'] {
-		color: var(--ink-dim);
-		cursor: not-allowed;
-	}
-
+	/* IMM-3245: an output's tools are full touch targets on a touch screen. IMM-3244: and its name and condition, pressed to edit them. */
 	@media (pointer: coarse) {
-		.tool.variable {
-			min-width: var(--touch, 44px);
-			min-height: var(--touch, 44px);
-		}
-
-		/* IMM-3245: every toolbar button is a full touch target, so the toolbar wraps, centred under its field, within
-		   the screen (seven or more buttons on a 390px phone). */
-		.tool {
-			min-width: var(--touch, 44px);
-			min-height: var(--touch, 44px);
-		}
-
-		.tools {
-			flex-wrap: wrap;
-			justify-content: center;
-			width: max-content;
-			max-width: min(20rem, calc(100vw - 2rem));
-			white-space: normal;
-		}
-	}
-
-	/* IMM-3245: a list of objects' "3 fields", a quiet button after its type glyph. */
-	.subs-toggle {
-		margin: 0;
-		padding: 0 0.1875rem;
-		border: 1px solid transparent;
-		border-radius: var(--radius-xs);
-		background: transparent;
-		color: var(--ink-dim);
-		font: inherit;
-		font-size: 0.85em;
-		text-decoration: underline dotted;
-		white-space: nowrap;
-		cursor: pointer;
-	}
-
-	.subs-toggle.unset {
-		color: var(--red);
-	}
-
-	.subs-toggle:hover,
-	.subs-toggle:focus-visible,
-	.subs-toggle[aria-expanded='true'] {
-		border-color: color-mix(in srgb, var(--wf-output, var(--tone-amber)) 60%, transparent);
-		outline: none;
-	}
-
-	/* IMM-3245: a field's description and a list of objects' fields, under it across its column. */
-	.more {
-		box-sizing: border-box;
-		grid-column: 1 / -1;
-		justify-self: stretch;
-		min-width: 0;
-		padding: 0 0.1875rem 0.125rem;
-		text-align: left;
-	}
-
-	/* IMM-3245: a column showing a list of objects' fields is wide enough for them; the row wraps around it. */
-	.outcome:has(.subs) {
-		min-width: min(15rem, 100%);
-	}
-
-	.description {
-		display: block;
-		box-sizing: border-box;
-		width: 100%;
-		color: var(--ink-dim);
-		font-size: 0.85em;
-		white-space: pre-wrap;
-	}
-
-	.description.text {
-		margin: 0;
-	}
-
-	.description.input {
-		resize: none;
-		color: var(--ink);
-	}
-
-	.subs {
-		display: grid;
-		gap: 0.125rem;
-		margin-top: 0.125rem;
-		padding: 0.1875rem;
-		border: 1px solid var(--divider);
-		border-radius: var(--radius-xs);
-		background: var(--page);
-	}
-
-	.subs-empty {
-		margin: 0;
-		color: var(--ink-dim);
-		font-size: 0.85em;
-	}
-
-	.sub-list {
-		display: grid;
-		gap: 0.125rem;
-		margin: 0;
-		padding: 0;
-		list-style: none;
-	}
-
-	.sub-row {
-		display: flex;
-		align-items: center;
-		gap: 0.1875rem;
-		min-width: 0;
-	}
-
-	.sub-name {
-		flex: 1 1 auto;
-		min-width: 0;
-	}
-
-	.sub-name:not(.input) {
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-	}
-
-	.sub-list {
-		display: inline-flex;
-		align-items: center;
-		gap: 0.125rem;
-		font-size: var(--font-size-s, 0.75rem);
-	}
-	.sub-type {
-		flex: 0 1 auto;
-		min-width: 0;
-		max-width: 8.5rem;
-		height: 1.5rem;
-		padding: 0 0.125rem;
-		border: 1px solid var(--divider);
-		border-radius: var(--radius-xs);
-		background: var(--surface-raised);
-		color: var(--ink);
-		font: inherit;
-		font-size: 0.85em;
-	}
-
-	.sub-tool {
-		display: grid;
-		flex-shrink: 0;
-		place-items: center;
-		width: 1.5rem;
-		height: 1.5rem;
-		padding: 0;
-		border: 0;
-		border-radius: var(--radius-xs);
-		background: transparent;
-		color: var(--ink-dim);
-		cursor: pointer;
-	}
-
-	.sub-tool:hover,
-	.sub-tool:focus-visible {
-		background: var(--hover);
-		color: var(--ink);
-	}
-
-	.sub-tool.remove:hover,
-	.sub-tool.remove:focus-visible {
-		color: var(--red);
-	}
-
-	.sub-add {
-		justify-self: start;
-		padding: 0.05rem 0.1875rem;
-		border: 1px dashed color-mix(in srgb, var(--wf-output, var(--tone-amber)) 60%, transparent);
-		border-radius: var(--radius-xs);
-		background: transparent;
-		color: var(--wf-output, var(--tone-amber));
-		font: inherit;
-		font-size: 0.85em;
-		font-weight: var(--font-semibold);
-		cursor: pointer;
-	}
-
-	.sub-add[aria-disabled='true'] {
-		color: var(--ink-dim);
-		cursor: not-allowed;
-	}
-
-	/* IMM-3245: the new controls are full touch targets on a touch screen. IMM-3244: and the names and conditions pressed
-	   to edit them. */
-	@media (pointer: coarse) {
-		.subs-toggle,
-		.sub-type,
-		.sub-tool,
-		.sub-add,
-		.description.editable,
-		.sub-name.editable,
-		.name.editable,
+		.tool,
+		.label.editable,
 		.condition.editable {
 			min-width: var(--touch, 44px);
 			min-height: var(--touch, 44px);
 		}
-
-		.sub-tool {
-			width: var(--touch, 44px);
-			height: var(--touch, 44px);
-		}
-
-		.sub-type {
-			height: var(--touch, 44px);
-		}
-	}
-
-	.tool.foreach {
-		color: var(--wf-foreach, var(--tone-teal));
-		font-weight: var(--font-semibold);
 	}
 
 	.tool.remove:hover,
@@ -1449,8 +742,8 @@
 		color: var(--red);
 	}
 
-	/* The ghosts show with the step's other hover controls (or once it is tapped). + field keeps its line under the
-	   fields while hidden, so showing it never shifts the layout; + Outcome hangs from the section's bottom edge. */
+	/* The ghost shows with the step's other hover controls (or once it is tapped): + Answer hangs from the section's
+	   bottom edge. IMM-3558: + field is ValueList's. */
 	.ghost {
 		color: var(--wf-output, var(--tone-amber));
 		font: inherit;
@@ -1463,16 +756,7 @@
 		transition: opacity 120ms ease;
 	}
 
-	.ghost-field {
-		display: block;
-		margin: 0 auto 0.125rem;
-		padding: 0.05rem 0.1875rem;
-		border: 1px dashed transparent;
-		border-radius: var(--radius-xs);
-		background: transparent;
-	}
-
-	/* IMM-3250: + Output hangs from the section's bottom edge on the right, clear of the centred node. */
+	/* IMM-3250: + Answer hangs from the section's bottom edge on the right, clear of the centred node. */
 	.ghost-outcome-wrap {
 		position: absolute;
 		top: 100%;
@@ -1541,12 +825,6 @@
 	:global(.step.active) .ghost {
 		opacity: 1;
 		pointer-events: auto;
-	}
-
-	.ghost-field:hover,
-	.ghost-field:focus-visible {
-		border-color: color-mix(in srgb, var(--wf-output, var(--tone-amber)) 60%, transparent);
-		outline: none;
 	}
 
 	.ghost-outcome:hover,

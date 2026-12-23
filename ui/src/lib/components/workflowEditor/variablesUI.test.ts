@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/svelte';
+import { cleanup, fireEvent, screen, within } from '@testing-library/svelte';
+import { openValues, renderOpen as render } from '$lib/testing/openValues';
 import Outcomes from './Outcomes.svelte';
 import StepCard from './StepCard.svelte';
 import TemplateField from './TemplateField.svelte';

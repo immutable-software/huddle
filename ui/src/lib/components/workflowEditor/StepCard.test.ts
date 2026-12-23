@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/svelte';
+import { cleanup, fireEvent, screen, within } from '@testing-library/svelte';
+import { openValues, renderOpen as render } from '$lib/testing/openValues';
 import { createRawSnippet } from 'svelte';
 import type { WorkflowRunStep } from '$lib/api/workflowRuns';
 import { stateLabel } from '$lib/workflowRunState';
@@ -549,6 +550,8 @@ describe('StepCard: an approval gate (IMM-3230)', () => {
 		expect(name.getAttribute('aria-invalid')).toBe('true');
 		await fireEvent.input(name, { target: { value: 'Risk' } });
 		await fireEvent.keyDown(name, { key: 'Enter' });
+		// IMM-3558: Enter adds it and opens another add row; Escape drops that one.
+		await fireEvent.keyDown(await screen.findByRole('textbox', { name: 'Field name' }), { key: 'Escape' });
 		expect(now().gateFields!.map((f) => f.label)).toEqual(['Risk']);
 		expect(now().outcomes.every((o) => o.fields.length === 0)).toBe(true);
 		expect(within(screen.getByTestId('gate-fields')).getAllByTestId('output-field')).toHaveLength(1);
@@ -607,7 +610,9 @@ describe('StepCard: an approval gate (IMM-3230)', () => {
 		expect(screen.getByTestId('gate-fields').textContent).toContain('Risk');
 		expect(screen.getByTestId('gate-answers').textContent).toContain('Request changes');
 		// IMM-3250: the answers' nodes stay, focusable, with no menu.
-		const buttons = screen.queryAllByRole('button').filter((b) => !b.classList.contains('run-badge'));
+		// IMM-3558: and the caption that opens and closes the fields.
+		expect(screen.getByTestId('values-toggle').textContent).toBe('The person fills in');
+		const buttons = screen.queryAllByRole('button').filter((b) => !b.classList.contains('run-badge') && b.dataset.testid !== 'values-toggle');
 		expect(buttons.map((b) => [b.getAttribute('aria-label'), b.getAttribute('aria-disabled')])).toEqual([
 			['Output Approve', 'true'],
 			['Output Request changes', 'true']
