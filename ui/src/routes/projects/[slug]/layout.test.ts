@@ -421,9 +421,10 @@ describe('the Run form’s Permission mode on the Workflows page (IMM-3242)', ()
 		at('research', '', 'workflows');
 		open(WorkflowsPage);
 		await fireEvent.click(await screen.findByRole('button', { name: /^Run\.\.\. Issue flow/ }));
-		return (await screen.findByLabelText('Permission mode')) as HTMLSelectElement;
+		await fireEvent.click(await screen.findByRole('button', { name: /Permission mode/ }));
+		return within(await screen.findByRole('radiogroup', { name: 'Permission mode' })).getAllByRole('radio') as HTMLButtonElement[];
 	};
-	const disabled = (s: HTMLSelectElement) => [...s.options].filter((o) => o.disabled).map((o) => o.value);
+	const disabled = (rs: HTMLButtonElement[]) => rs.filter((r) => r.disabled).map((r) => r.textContent);
 
 	afterEach(async () => {
 		const actual = (await vi.importActual('$lib/api')) as typeof import('$lib/api');
@@ -439,9 +440,9 @@ describe('the Run form’s Permission mode on the Workflows page (IMM-3242)', ()
 	it('disables Auto and Auto-accept edits without PermissionRules: Create', async () => {
 		const actual = (await vi.importActual('$lib/api')) as typeof import('$lib/api');
 		vi.mocked(projectAccess).mockImplementation((me) => ({ ...actual.projectAccess(me), canReadPermissionRules: () => false, canCreatePermissionRules: () => false }));
-		const select = await modeSelect();
-		expect(disabled(select)).toEqual(['accept_edits', 'auto']);
-		expect(select.querySelector('option[value="auto"]')?.textContent).toBe('Auto (Needs the right to add always-allow rules)');
+		const radios = await modeSelect();
+		expect(disabled(radios)).toEqual(['Accept edits', 'Auto']);
+		expect(radios[3].title).toBe('Needs the right to add always-allow rules');
 	});
 });
 
@@ -624,9 +625,10 @@ describe('the Run form’s Permission mode on the Workflows page (IMM-3242)', ()
 		at('research', '', 'workflows');
 		open(WorkflowsPage);
 		await fireEvent.click(await screen.findByRole('button', { name: /^Run\.\.\. Issue flow/ }));
-		return (await screen.findByLabelText('Permission mode')) as HTMLSelectElement;
+		await fireEvent.click(await screen.findByRole('button', { name: /Permission mode/ }));
+		return within(await screen.findByRole('radiogroup', { name: 'Permission mode' })).getAllByRole('radio') as HTMLButtonElement[];
 	};
-	const disabled = (s: HTMLSelectElement) => [...s.options].filter((o) => o.disabled).map((o) => o.value);
+	const disabled = (rs: HTMLButtonElement[]) => rs.filter((r) => r.disabled).map((r) => r.textContent);
 
 	afterEach(async () => {
 		const actual = (await vi.importActual('$lib/api')) as typeof import('$lib/api');
@@ -642,9 +644,9 @@ describe('the Run form’s Permission mode on the Workflows page (IMM-3242)', ()
 	it('disables Auto and Auto-accept edits without PermissionRules: Create', async () => {
 		const actual = (await vi.importActual('$lib/api')) as typeof import('$lib/api');
 		vi.mocked(projectAccess).mockImplementation((me) => ({ ...actual.projectAccess(me), canReadPermissionRules: () => false, canCreatePermissionRules: () => false }));
-		const select = await modeSelect();
-		expect(disabled(select)).toEqual(['accept_edits', 'auto']);
-		expect(select.querySelector('option[value="auto"]')?.textContent).toBe('Auto (Needs the right to add always-allow rules)');
+		const radios = await modeSelect();
+		expect(disabled(radios)).toEqual(['Accept edits', 'Auto']);
+		expect(radios[3].title).toBe('Needs the right to add always-allow rules');
 	});
 });
 

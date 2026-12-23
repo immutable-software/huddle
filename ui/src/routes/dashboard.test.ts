@@ -1583,15 +1583,16 @@ describe('New session from a project, and the default project (IMM-2795)', () =>
 });
 
 describe('the + menu’s Run workflow: the Permission mode choice (IMM-3242)', () => {
-	/** Opens + then Run workflow, picks Issue flow, and returns the run form's Permission mode select. */
+	/** Opens + then Run workflow, picks Issue flow, and returns the run form's Permission mode segments. */
 	async function modeSelect() {
 		render(Harness);
 		await fireEvent.click(within(await ready()).getByRole('button', { name: 'New' }));
 		await fireEvent.click(screen.getByRole('menuitem', { name: 'Run workflow' }));
 		await fireEvent.click(await within(await screen.findByRole('list', { name: 'Workflows' })).findByRole('button', { name: 'Issue flow' }));
-		return (await screen.findByLabelText('Permission mode')) as HTMLSelectElement;
+		await fireEvent.click(await screen.findByRole('button', { name: /Permission mode/ }));
+		return within(await screen.findByRole('radiogroup', { name: 'Permission mode' })).getAllByRole('radio') as HTMLButtonElement[];
 	}
-	const disabled = (s: HTMLSelectElement) => [...s.options].filter((o) => o.disabled).map((o) => o.value);
+	const disabled = (rs: HTMLButtonElement[]) => rs.filter((r) => r.disabled).map((r) => r.textContent);
 
 	beforeEach(async () => {
 		const actual = await vi.importActual<typeof import('$lib/api')>('$lib/api');
@@ -1618,8 +1619,8 @@ describe('the + menu’s Run workflow: the Permission mode choice (IMM-3242)', (
 		// No fixed role holds Workflows: Run without Create, so the one right is taken away here.
 		const actual = await vi.importActual<typeof import('$lib/api')>('$lib/api');
 		vi.mocked(projectAccess).mockImplementation((m) => ({ ...actual.projectAccess(m), canReadPermissionRules: () => false, canCreatePermissionRules: () => false }));
-		const select = await modeSelect();
-		expect(disabled(select)).toEqual(['accept_edits', 'auto']);
-		expect(select.querySelector('option[value="auto"]')?.textContent).toBe('Auto (Needs the right to add always-allow rules)');
+		const radios = await modeSelect();
+		expect(disabled(radios)).toEqual(['Accept edits', 'Auto']);
+		expect(radios[3].title).toBe('Needs the right to add always-allow rules');
 	});
 });
