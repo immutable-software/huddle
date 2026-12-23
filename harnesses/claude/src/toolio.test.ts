@@ -164,3 +164,20 @@ describe('toolResultText', () => {
     expect(toolResultText(5)).toBe('');
   });
 });
+
+describe('a GitHub token learned after the start (IMM-3608)', () => {
+  it('is redacted in input and output once addSecrets has it, with its basic-auth form', () => {
+    const tok = 'ghs_refreshed0123456789abcdef';
+    const b64 = Buffer.from('x-access-token:' + tok).toString('base64');
+    const m = makeMapper({ secrets: [] });
+    const before = started(m.message(use('c0', { command: `echo ${tok}` })));
+    expect(before.inputJson).toContain(tok);
+    m.addSecrets([tok, b64]);
+    const s = started(m.message(use('c1', { command: `echo ${tok} ${b64}` })));
+    expect(s.inputJson).not.toContain(tok);
+    expect(s.inputJson).not.toContain(b64);
+    m.message(use('c2', {}));
+    const f = finished(m.message(result('c2', [{ type: 'text', text: `${tok}\n${b64}` }])));
+    expect(f.output).toBe('[redacted]\n[redacted]');
+  });
+});

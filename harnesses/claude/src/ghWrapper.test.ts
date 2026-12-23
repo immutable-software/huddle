@@ -3,6 +3,7 @@ import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, w
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { existsSync, readFileSync } from 'node:fs';
 import { repoGit, storeCredential } from './repoClone.js';
 import { CLAUDE_ENV_FILE, pathScript, shimDir, withGhWrapper } from './ghWrapper.js';
 
@@ -214,5 +215,47 @@ describe('withGhWrapper', () => {
 
   it('leaves PATH alone when the folder has no gh', () => {
     expect(withGhWrapper({ PATH: '/usr/bin' }, join(tmpdir(), 'no-such-shims'))).toEqual({ PATH: '/usr/bin' });
+  });
+});
+
+// IMM-3608: the wrapper leaves a marker when gh exits with its auth code, and
+// the CLAUDE_ENV_FILE script exports the default token from a stored file.
+describe('the gh wrapper and token refresh', () => {
+  it('leaves the marker on exit 4 and passes the exit code through', () => {
+    const mark = join(root, 'mark');
+    const r = gh(join(repos, 'a'), ['pr', 'list'], { HUDDLE_GITHUB_AUTH_MARK: mark, FAKE_GH_EXIT: '4' });
+    expect(r.status).toBe(4);
+    expect(r.token).toBe(TOK_A);
+    expect(r.stderr).toContain('to stderr');
+    expect(existsSync(mark)).toBe(true);
+    expect(readFileSync(mark, 'utf8')).toBe('');
+  });
+
+  it('leaves no marker on another exit, or without the variable', () => {
+    const mark = join(root, 'mark');
+    expect(gh(join(repos, 'a'), ['pr', 'list'], { HUDDLE_GITHUB_AUTH_MARK: mark, FAKE_GH_EXIT: '1' }).status).toBe(1);
+    expect(gh(join(repos, 'a'), ['pr', 'list'], { HUDDLE_GITHUB_AUTH_MARK: mark }).status).toBe(0);
+    expect(gh(join(repos, 'a'), ['pr', 'list'], { FAKE_GH_EXIT: '4' }).status).toBe(4);
+    expect(existsSync(mark)).toBe(false);
+  });
+
+  it('passes stdin through when it runs gh as a child', () => {
+    const mark = join(root, 'mark');
+    expect(gh(join(repos, 'a'), ['pr', 'create', '-F', '-'], { HUDDLE_GITHUB_AUTH_MARK: mark, FAKE_GH_STDIN: '1' }, 'the body\n').stdout).toContain('the body');
+  });
+
+  it('exports GH_TOKEN from the stored token file in the env script, and follows a refresh', async () => {
+    const dir = join(repos, 'a');
+    const file = join(dir, '.git', 'huddle-github-credential');
+    const run = () =>
+      execFileSync('sh', ['-c', `GH_TOKEN=launch; ${pathScript(SHIMS, file)} printf %s "$GH_TOKEN"`], { encoding: 'utf8' });
+    expect(run()).toBe(TOK_A);
+    await storeCredential(dir, 'marker-token-refreshed', repoGit);
+    expect(run()).toBe('marker-token-refreshed');
+    // No file (the repository was unlinked): the launch's value stands.
+    await storeCredential(dir, '', repoGit);
+    expect(run()).toBe('launch');
+    // The script holds the path, never the token.
+    expect(pathScript(SHIMS, file)).not.toContain(TOK_A);
   });
 });

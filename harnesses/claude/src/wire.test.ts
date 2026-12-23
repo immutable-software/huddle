@@ -494,6 +494,7 @@ const expected: Record<string, object> = {
         requestId: 'gh-1',
         error: 'e',
         tokens: [{ repositories: ['acme/app', 'acme/lib'], token: 'ghs_fixture', expiresAt: { seconds: 1700000000n, nanos: 5 } }],
+        failedRepositories: ['acme/web'],
       },
     },
   },

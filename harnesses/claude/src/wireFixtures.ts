@@ -864,6 +864,7 @@ export const wireFixtures: Record<string, WireFixture> = {
       tokens: [
         create(GitHubTokenSchema, { repositories: ['acme/app', 'acme/lib'], token: 'ghs_fixture', expiresAt: FIXED_AT }),
       ],
+      failedRepositories: ['acme/web'],
     }),
   }),
 

@@ -135,6 +135,13 @@
       "source": "agentdocs/pages/llms/secrets.md"
     },
     {
+      "slug": "agent/github",
+      "section": "Inside a session",
+      "title": "GitHub access",
+      "description": "Clones under /repos, the one-hour tokens and how they refresh mid-session.",
+      "source": "agentdocs/pages/llms/github.md"
+    },
+    {
       "slug": "agent/participants",
       "section": "Inside a session",
       "title": "Participants and approvals",

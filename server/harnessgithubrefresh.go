@@ -20,7 +20,10 @@ import (
 // over the project's links as they are now), so each installation gets one
 // token narrowed to its linked repositories with the launch's permissions,
 // never workflows; a repository unlinked since the launch is in no token's
-// list and an installation that no longer resolves has no token.
+// list and an installation that no longer resolves has no token. An
+// installation that resolves but fails to mint (GitHub down, suspended) has
+// its repositories in FailedRepositories, so the harness keeps their old
+// credentials rather than reading the gap as an unlink (IMM-3608).
 //
 // Nothing here stores or logs a token. The values go in the answer and the
 // run's scrubber (labScrubber.learn) and nowhere else: not an event, not the
@@ -128,6 +131,7 @@ func (r *sessionRun) mintGitHubTokens(res *harnessv1.GitHubTokens) {
 			// already logged the cause.
 			r.log.Warn("session: no GitHub tokens could be issued", zap.String("request_id", res.GetRequestId()), zap.Int("notices", len(notices)))
 			res.Error = githubTokensFailedText
+			res.FailedRepositories = append([]string(nil), launch.failed...)
 		}
 		// No notice: the project has no links now. An empty answer.
 		return
@@ -141,5 +145,8 @@ func (r *sessionRun) mintGitHubTokens(res *harnessv1.GitHubTokens) {
 			ExpiresAt:    timestamppb.New(t.expires),
 		})
 	}
-	r.log.Info("session: GitHub tokens issued", zap.String("request_id", res.GetRequestId()), zap.Int("tokens", len(res.Tokens)))
+	// An installation that failed to mint is still linked: the harness keeps
+	// the credential it has for these until it expires (IMM-3608).
+	res.FailedRepositories = append([]string(nil), launch.failed...)
+	r.log.Info("session: GitHub tokens issued", zap.String("request_id", res.GetRequestId()), zap.Int("tokens", len(res.Tokens)), zap.Int("failed_repositories", len(res.FailedRepositories)))
 }
