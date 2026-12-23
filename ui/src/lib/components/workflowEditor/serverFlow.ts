@@ -473,7 +473,7 @@ export type LoadedRoute = 'next' | 'end' | { step: string } | { loop: string } |
 /**
  * The rows the new editor draws, or null when the graph is not one it builds. Every visible step is a prompt step
  * whose answers and fields fit the editor's outcomes and outputs it can show (a step half way to named outcomes fits
- * when the journal has a matching entry for it, IMM-3197); no answer has links of its own. From the first step by
+ * when the journal has a matching entry for it, IMM-3197); answer links load as routes (below). From the first step by
  * position, Any links walk through every step once (IMM-3190):
  * - a step in no group is a plain row, followed by its Any targets;
  * - one step in a group of 2 or more is a sequential group: the members chained by Any, in that order;
@@ -502,6 +502,11 @@ export type LoadedRoute = 'next' | 'end' | { step: string } | { loop: string } |
  *   Repeat holds) route their answers the same way. Read-only, with a reason in `notes`: a link for an answer the step does
  *   not have, End mixed with step links, a link to a parallel group's join. An answer with no links of its own follows its
  *   step's `exit`.
+ * IMM-3568, the load rule: rows are found by the Any walk as above. Every link the walk does not place loads as a route:
+ * several targets (a fan-out), inner targets (into a group or a Repeat), and back or skip links from any row. A scope is
+ * read-only only for the links the server refuses (into or out of another scope, End mixed with step links, an answer
+ * the step does not have) and for the links the editor cannot draw yet (into a parallel group's members or join), and for
+ * the non-link reasons (step kinds, fields, positions a save would have to move). No code path depends on IMM-3552.
  * Repeat comes first: a chain whose last step's Any goes back to its first, with exactly one answer leaving, is a Repeat.
  *
  * IMM-3247: every read-only shape pushes a reason naming it to `notes`. Two shapes once read-only now load:

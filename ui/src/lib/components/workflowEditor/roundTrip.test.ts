@@ -1,7 +1,6 @@
 // IMM-3561: the load/save round-trip for every fixture graph (graphFixtures.ts), on the fake steps server.
 // Each fixture loads editable with no reasons, saves nothing unchanged, saves a prompt edit and a move of the last row
-// to the front and back (the links in between follow the new order), and keeps its link set (from, answer label, to). PENDING names the fixtures that load
-// read-only today: they run with it.fails, so a child that makes one load must remove its name here.
+// to the front and back (the links in between follow the new order), and keeps its link set (from, answer label, to).
 import { describe, it, expect } from 'vitest';
 import type { WorkflowStep } from '$lib/api/workflowSteps';
 import type { WorkflowStepLink } from '$lib/api/workflowLinks';
@@ -9,8 +8,6 @@ import { moveStep, steps as stepsOf, updateStep, type Flow } from './flow';
 import { workflowStepsServer } from '$lib/testing/workflowStepsServer';
 import { applyPlan, forgetGone, fromServer, goneRecords, markSaved, planSave, type Saved } from './serverFlow';
 import { GRAPHS } from './graphFixtures';
-
-export const PENDING = new Set<string>();
 
 /** The links as sorted text: `from [answer] > to`. */
 function linkSet(st: { steps: WorkflowStep[]; links: WorkflowStepLink[] }): string[] {
@@ -75,12 +72,5 @@ function roundTrip(name: string) {
 }
 
 describe('workflow editor round-trip (IMM-3561)', () => {
-	for (const name of Object.keys(GRAPHS)) {
-		const run = roundTrip(name);
-		if (PENDING.has(name)) it.fails(`${name} (pending)`, run);
-		else it(name, run);
-	}
-	it('every pending name is a fixture', () => {
-		for (const p of PENDING) expect(GRAPHS[p]).toBeDefined();
-	});
+	for (const name of Object.keys(GRAPHS)) it(name, roundTrip(name));
 });
