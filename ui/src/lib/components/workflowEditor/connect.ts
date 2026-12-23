@@ -1,4 +1,4 @@
-import { addTargetProblem, allRows, isParallel, rowsIn, scopeOfOwner, scopeOfRow, scopeOfStep, thenChoices, thenOfOutput, thenTargets, type Flow, type Scope, type Then } from './flow';
+import { addTargetProblem, allRows, isParallel, scopeOfOwner, scopeOfRow, scopeOfStep, nextEntries, targetsOf, thenChoices, thenTargets, type Flow, type Scope, type Then } from './flow';
 
 /**
  * IMM-3251: where an output dragged from its node (or picked by a tap, on a touch screen) may go. Pure: FlowGraph
@@ -27,20 +27,7 @@ export const connectKey = (t: ConnectTarget): string => ('step' in t ? t.step : 
  * (its step, a group's or a Repeat's first step, every step of a parallel group, or a for-each). None after the last row:
  * End is set as End.
  */
-export function nextKeys(flow: Flow, stepId: string): Set<string> {
-	const scope = scopeOfOwner(flow, stepId);
-	const rows = scope === undefined ? undefined : rowsIn(flow.rows, scope);
-	if (!rows) return new Set();
-	const at = rows.findIndex((r) => r.id === stepId || r.steps.some((s) => s.id === stepId));
-	const row = rows[at];
-	const i = row.steps.findIndex((s) => s.id === stepId);
-	if (!row.forEach && !isParallel(row) && i < row.steps.length - 1) return new Set([row.steps[i + 1].id]);
-	const next = rows[at + 1];
-	if (!next) return new Set();
-	if (next.forEach) return new Set([next.id]);
-	if (isParallel(next)) return new Set(next.steps.map((s) => s.id));
-	return next.steps.length > 0 ? new Set([next.steps[0].id]) : new Set();
-}
+export const nextKeys = (flow: Flow, stepId: string): Set<string> => new Set(nextEntries(flow, stepId));
 
 /**
  * IMM-3251: what dropping a step's output on a target sets, or why it may not (see the doc above). `stepId` is the
@@ -73,7 +60,7 @@ export function connectThen(flow: Flow, stepId: string, target: ConnectTarget, a
 	if (add) {
 		const problem = addTargetProblem(flow, stepId, add.outcomeId, id);
 		if (problem) return { problem };
-		const ids = [...thenTargets(thenOfOutput(flow, stepId, add.outcomeId)), id];
+		const ids = [...targetsOf(flow, stepId, add.outcomeId), id];
 		return { then: ids.length === 1 ? { step: id } : { steps: ids } };
 	}
 	// What the output goes to anyway is Next, except a member of a parallel group: that is one branch of it, not the group.

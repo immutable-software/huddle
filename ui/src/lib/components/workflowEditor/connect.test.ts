@@ -62,7 +62,7 @@ describe('connecting an output by pointing (IMM-3251)', () => {
 		expect(connectThen(f, 'x', { step: 'ship' })).toEqual({ problem: OTHER_SCOPE_HINT });
 		// A body step's own End is its body's.
 		expect(connectThen(f, 'x', { end: 'row-5' })).toEqual({ then: 'end' });
-			// A parallel member's answers route like any card's (IMM-3567); a step that is none has no target at all.
+		// A parallel member's answers route like any card's (IMM-3567); a step that is none has no target at all.
 		expect(connectThen(f, 'docs', { step: 'ship' })).toEqual({ then: { step: 'ship' } });
 		expect(connectThen(f, 'nobody', { step: 'ship' })).toEqual({ problem: NO_TARGET_HINT });
 	});
@@ -85,7 +85,8 @@ describe('adding a target by dropping (IMM-3567)', () => {
 
 	it('merges the drop into the output’s own targets', () => {
 		expect(connectThen(f(), 'review', { step: 'test' }, { outcomeId: 'o-ok' })).toEqual({ then: { steps: ['ship', 'test'] } });
-		expect(connectThen(f(), 'review', { step: 'plan' }, { outcomeId: 'o-again' })).toEqual({ then: { step: 'plan' } });
+		// An output going Next keeps Next's step (Build) as its first target.
+		expect(connectThen(f(), 'review', { step: 'plan' }, { outcomeId: 'o-again' })).toEqual({ then: { steps: ['build', 'plan'] } });
 		expect(connectThen(f(), 'review', { row: 'row-3' }, { outcomeId: 'o-ok' })).toEqual({ then: { steps: ['ship', 'build'] } });
 	});
 
@@ -93,10 +94,9 @@ describe('adding a target by dropping (IMM-3567)', () => {
 		expect(connectThen(f(), 'review', { end: null }, { outcomeId: 'o-ok' })).toEqual({ problem: END_ALONE_HINT });
 		expect(connectThen(f(), 'review', { step: 'ship' }, { outcomeId: 'o-ok' })).toEqual({ problem: 'Already a target of this output.' });
 		expect(connectThen(f(), 'review', { step: 'x' }, { outcomeId: 'o-ok' })).toEqual({ problem: OTHER_SCOPE_HINT });
-		const g = f();
-		g.rows[1].steps[0].outcomes[0].then = { steps: ['plan', 'build', 'test', 'docs', 'lint', 'row-5', 'fix', 'check', 'ship', 'review'] };
-		expect(connectThen(g, 'review', { step: 'plan' }, { outcomeId: 'o-ok' })).toEqual({ problem: 'Already a target of this output.' });
-		g.rows[1].steps[0].outcomes[0].then = { steps: ['build', 'test', 'docs', 'lint', 'row-5', 'fix', 'check', 'ship', 'review', 'plan'] };
-		expect(connectThen(g, 'review', { step: 'x' }, { outcomeId: 'o-ok' })).toEqual({ problem: OTHER_SCOPE_HINT });
+		// Eleven targets: the server takes ten.
+		const ids = Array.from({ length: 11 }, (_, i) => `t${i}`);
+		const many: Flow = { rows: [{ id: 'r', steps: [node('s', [out('o', 'O', { steps: ids.slice(0, 10) })])] }, ...ids.map((id) => ({ id: `r-${id}`, steps: [node(id)] }))] };
+		expect(connectThen(many, 's', { step: 't10' }, { outcomeId: 'o' })).toEqual({ problem: 'Not allowed: an output has at most 10 targets.' });
 	});
 });

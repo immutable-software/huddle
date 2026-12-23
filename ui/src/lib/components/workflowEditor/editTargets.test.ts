@@ -55,19 +55,20 @@ describe('targets of any output (IMM-3567)', () => {
 	});
 
 	it('adds and removes targets, one to ten, the last leaving next', () => {
+		// An output going Next keeps what Next enters (c, the group's first step) as its first target.
 		let f = addTarget(flow(), 'b', 'yes', 'z');
-		expect(step(f, 'b').outcomes[0].then).toEqual({ step: 'z' });
-		f = addTarget(f, 'b', 'yes', 'c');
+		expect(step(f, 'b').outcomes[0].then).toEqual({ steps: ['c', 'z'] });
 		f = addTarget(f, 'b', 'yes', 'a');
 		expect(step(f, 'b').outcomes[0].then).toEqual({ steps: ['a', 'c', 'z'] });
+		expect(addTarget(f, 'b', 'yes', 'c')).toBe(f);
 		expect(addTarget(f, 'b', 'yes', 'a')).toBe(f);
 		f = removeTarget(f, 'b', 'yes', 'c');
 		expect(step(f, 'b').outcomes[0].then).toEqual({ steps: ['a', 'z'] });
 		f = removeTarget(removeTarget(f, 'b', 'yes', 'a'), 'b', 'yes', 'z');
 		expect(step(f, 'b').outcomes[0].then).toBeUndefined();
 		expect(removeTarget(f, 'b', 'yes', 'z')).toBe(f);
-		// The row's own route too.
-		expect(addTarget(addTarget(flow(), 'r5', null, 'z'), 'r5', null, 'a').rows[4].then).toEqual({ steps: ['a', 'z'] });
+		// The row's own route too (a for-each's Next is Z).
+		expect(addTarget(flow(), 'r5', null, 'a').rows[4].then).toEqual({ steps: ['a', 'z'] });
 	});
 
 	it('refuses an 11th target and End beside targets, saying why', () => {
@@ -82,7 +83,7 @@ describe('targets of any output (IMM-3567)', () => {
 	});
 
 	it('keeps every link a move leaves standing, and undoes and redoes each edit', () => {
-		const f = addTarget(addTarget(flow(), 'b', 'yes', 'f'), 'b', 'yes', 'd');
+		const f = setThen(flow(), 'b', 'yes', { steps: ['d', 'f'] });
 		const moved = moveStep(f, 'z', { kind: 'row', before: 'r1' });
 		expect(step(moved, 'b').outcomes[0].then).toEqual({ steps: ['d', 'f'] });
 		// A step moved from a group to a row of its own, then a row: links to it follow it by id, named again by position.

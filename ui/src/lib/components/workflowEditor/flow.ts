@@ -1103,11 +1103,13 @@ function routeOk(r: Row, step: StepNode, outcomeId: string | null): boolean {
  * canRouteAny gate the UI by it.
  */
 export function mayRoute(flow: Flow, stepId: string, outcomeId: string | null): boolean {
-	const row = allRows(flow.rows).find((r) => (r.forEach ? r.id === stepId : r.steps.some((s) => s.id === stepId)));
+	// IMM-3567: a parallel group's own route is also named by its row id (as for-each's is), the key its node draws from.
+	const row = allRows(flow.rows).find((r) => (r.forEach ? r.id === stepId : r.steps.some((s) => s.id === stepId) || (isParallelRow(r) && r.id === stepId)));
 	if (!row) return false;
 	if (row.forEach) return outcomeId === null;
 	if (outcomeId === null && isParallelRow(row)) return true;
-	return routeOk(row, row.steps.find((s) => s.id === stepId)!, outcomeId);
+	const step = row.steps.find((s) => s.id === stepId);
+	return !!step && routeOk(row, step, outcomeId);
 }
 
 /** IMM-3237: one choice of a "then" select: its value as the select holds it, its words, and the target it is. */
@@ -1201,6 +1203,31 @@ function writeThen(flow: Flow, stepId: string, outcomeId: string | null, then: T
 /** IMM-3567: the scope an output's owner (a step, or a for-each's or a parallel group's row) sits in. */
 export const scopeOfOwner = (flow: Flow, id: string): Scope | undefined => (allRows(flow.rows).some((r) => rowRoutes(r) && r.id === id) ? scopeOfRow(flow, id) : scopeOfStep(flow, id));
 
+/**
+ * IMM-3567: the steps an output's Next enters, for a step or a for-each's or parallel group's row: the next step of its
+ * sequential group, else the next row's entry (its step, a group's or a Repeat's first step, every step of a parallel
+ * group, or a for-each). None after the last row: Next is End there.
+ */
+export function nextEntries(flow: Flow, id: string): string[] {
+	const at = routeAt(flow, id);
+	if (!at) return [];
+	const rowAt = at.rows.findIndex((r) => (rowRoutes(r) && r.id === id) || r.steps.some((s) => s.id === id));
+	const row = at.rows[rowAt];
+	const i = row.steps.findIndex((s) => s.id === id);
+	if (i >= 0 && !row.forEach && !isParallelRow(row) && i < row.steps.length - 1) return [row.steps[i + 1].id];
+	const next = at.rows[rowAt + 1];
+	if (!next) return [];
+	if (next.forEach) return [next.id];
+	if (isParallelRow(next)) return next.steps.map((s) => s.id);
+	return next.steps.length > 0 ? [next.steps[0].id] : [];
+}
+
+/** IMM-3567: where an output goes now, as step ids: its own targets, or what its Next enters; none for End. */
+export function targetsOf(flow: Flow, id: string, outcomeId: string | null): string[] {
+	const t = thenOfOutput(flow, id, outcomeId);
+	return t === undefined || t === 'next' ? nextEntries(flow, id) : thenTargets(t);
+}
+
 /** IMM-3567: an output's current `then`, wherever it is held. */
 export function thenOfOutput(flow: Flow, stepId: string, outcomeId: string | null): Then | undefined {
 	const row = allRows(flow.rows).find((r) => (rowRoutes(r) && r.id === stepId) || r.steps.some((s) => s.id === stepId));
@@ -1230,18 +1257,19 @@ export function addTargetProblem(flow: Flow, stepId: string, outcomeId: string |
 	if (!mayRoute(flow, stepId, outcomeId) || !thenChoices(flow, stepId).some((c) => thenTargets(c.then)[0] === target)) return 'Not allowed here.';
 	const cur = thenOfOutput(flow, stepId, outcomeId);
 	if (cur === 'end') return 'Not allowed: End stands alone. Pick the step instead.';
-	if (thenTargets(cur).includes(target)) return 'Already a target of this output.';
-	if (thenTargets(cur).length >= MAX_TARGETS) return `Not allowed: an output has at most ${MAX_TARGETS} targets.`;
+	const now = targetsOf(flow, stepId, outcomeId);
+	if (now.includes(target)) return 'Already a target of this output.';
+	if (now.length >= MAX_TARGETS) return `Not allowed: an output has at most ${MAX_TARGETS} targets.`;
 	return null;
 }
 
 /**
  * IMM-3567: the flow with one more target on an output (a step or for-each id; End has no part in it). An output going
- * Next or nowhere takes it as its only target. Unchanged when addTargetProblem says why not.
+ * Next keeps what Next enters as its first target(s). Unchanged when addTargetProblem says why not.
  */
 export function addTarget(flow: Flow, stepId: string, outcomeId: string | null, target: string): Flow {
 	if (addTargetProblem(flow, stepId, outcomeId, target) !== null) return flow;
-	const ids = [...thenTargets(thenOfOutput(flow, stepId, outcomeId)), target];
+	const ids = [...targetsOf(flow, stepId, outcomeId), target];
 	return setThen(flow, stepId, outcomeId, ids.length === 1 ? { step: ids[0] } : { steps: ids });
 }
 
