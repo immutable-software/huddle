@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import type { WorkflowStep } from '$lib/api/workflowSteps';
 import type { WorkflowStepLink } from '$lib/api/workflowLinks';
 import { workflowStepsServer } from '$lib/testing/workflowStepsServer';
-import { addOutcome, addRepeat, bodyOf, deleteStep, fixTargets, moveStep, newOutcome, setThen, steps, thenChoices, updateStep, type Flow, type StepNode } from './flow';
+import { addOutcome, addRepeat, bodyOf, canRouteAny, deleteStep, fixTargets, moveStep, newOutcome, setThen, steps, thenChoices, updateStep, type Flow, type StepNode } from './flow';
 import { pushHistory, redoHistory, undoHistory, type History } from './history';
 import { applyPlan, fromServer, planSave, type Ids, type Op, type Saved } from './serverFlow';
 
@@ -265,8 +265,9 @@ describe('targets in the model (IMM-3237)', () => {
 			['Back to Sign off', { loop: 'g' }],
 			['Go to Ship', { step: 'ship' }]
 		]);
-		// A step in a Repeat routes nothing: the Repeat owns its routing.
-		expect(thenChoices(addRepeat(flow, 'ship'), 'ship')).toEqual([]);
+		// IMM-3567: a step in a Repeat takes targets for its answers (the Repeat owns its Any and its until answer).
+		expect(thenChoices(addRepeat(flow, 'ship'), 'ship').length).toBeGreaterThan(2);
+		expect(canRouteAny(addRepeat(flow, 'ship'), 'ship')).toBe(false);
 		// Nor takes a target that is not one of its choices.
 		expect(setThen(flow, 'g', outcome(byTitle(flow, 'Sign off'), 'Approve').id, { step: 'nowhere' })).toBe(flow);
 	});
@@ -303,9 +304,10 @@ describe('targets in the model (IMM-3237)', () => {
 		// Plan moved after Sign off: Request changes now goes forward to it.
 		const moved = fixTargets(moveStep(flow, 'plan', { kind: 'row', before: null }));
 		expect(outcome(byTitle(moved, 'Sign off'), 'Request changes').then).toEqual({ step: 'plan' });
-		// Sign off put beside Ship in a parallel group: its answers route nothing.
+		// Sign off put beside Ship in a parallel group: its answers keep their targets (IMM-3567: mayRoute allows them, so
+		// fixTargets keeps them; this once asserted they were dropped), its Any is the join's and goes.
 		const grouped = fixTargets(moveStep(flow, 'g', { kind: 'beside', stepId: 'ship', side: 'after' }));
-		expect(byTitle(grouped, 'Sign off').outcomes.every((o) => o.then === undefined)).toBe(true);
+		expect(outcome(byTitle(grouped, 'Sign off'), 'Request changes').then).toEqual({ loop: 'plan' });
 		expect(byTitle(grouped, 'Sign off').then).toBeUndefined();
 		// Nothing to fix: the same flow.
 		expect(fixTargets(flow)).toBe(flow);
