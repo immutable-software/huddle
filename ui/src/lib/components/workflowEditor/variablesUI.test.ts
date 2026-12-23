@@ -2,7 +2,7 @@ import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { cleanup, fireEvent, screen, within } from '@testing-library/svelte';
 import { openValues, renderOpen as render } from '$lib/testing/openValues';
 import Outcomes from './Outcomes.svelte';
-import StepCard from './StepCard.svelte';
+import EditorStepPanel from './EditorStepPanel.svelte';
 import TemplateField from './TemplateField.svelte';
 import chipsSource from './PromptChips.svelte?raw';
 import templateFieldSource from './TemplateField.svelte?raw';
@@ -97,7 +97,7 @@ describe('the promote toggle on a field (IMM-3234)', () => {
 	});
 });
 
-/** A step card in a for-each body, with the page's help. */
+/** A step in the step panel (IMM-3610, was a StepCard) in a for-each body, with the page's help. */
 function card(step: StepNode, values: ValueOption[] = [], problem = '') {
 	const onchange = vi.fn();
 	const onyield = vi.fn();
@@ -107,8 +107,8 @@ function card(step: StepNode, values: ValueOption[] = [], problem = '') {
 		variableNames: () => new Set(['summary', 'note']),
 		variableProblem: () => problem
 	};
-	render(StepCard, {
-		props: { step, onchange, ondelete: vi.fn(), onyield },
+	render(EditorStepPanel, {
+		props: { step, flow: { rows: [{ id: 'r0', steps: [step] }] }, onchange, ondelete: vi.fn(), onclose: vi.fn(), onyield },
 		context: new Map([[PROMPT_HELP, help]])
 	});
 	return { onchange, onyield };
@@ -212,7 +212,7 @@ describe('variable chips (IMM-3234)', () => {
 			},
 			values
 		);
-		const chips = [...screen.getByTestId('prompt-text').querySelectorAll('.chip')] as HTMLElement[];
+		const chips = [...screen.getByTestId('prompt-chips').querySelectorAll('.chip')] as HTMLElement[];
 		expect(chips.map((c) => c.dataset.kind)).toEqual(['variable', 'unknown', 'unknown']);
 		expect(chips[0].className).toContain('variable');
 		expect(chips[0].title).toBe('Variable summary: Summary (from Plan)');
@@ -220,7 +220,7 @@ describe('variable chips (IMM-3234)', () => {
 		// Not by colour alone: a screen reader hears it is a variable.
 		expect(chips[0].nextElementSibling?.classList.contains('visually-hidden')).toBe(true);
 		expect(chips[0].nextElementSibling?.textContent).toBe(' (variable)');
-		expect(screen.getByTestId('prompt-text').textContent).toContain('{{summary}} (variable)');
+		expect(screen.getByTestId('prompt-chips').textContent).toContain('{{summary}} (variable)');
 		// Only the name no variable has is offered as an input.
 		expect(screen.getByText(/No input is called/).textContent).toContain('{{issue}}');
 		expect(screen.getByText(/No input is called/).textContent).not.toContain('{{note}}');

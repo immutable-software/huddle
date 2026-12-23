@@ -3,7 +3,7 @@ import { cleanup, fireEvent, screen, within } from '@testing-library/svelte';
 import { render as renderClosed } from '@testing-library/svelte';
 import { renderOpen as render } from '$lib/testing/openValues';
 import Outcomes from './Outcomes.svelte';
-import StepCard from './StepCard.svelte';
+import EditorStepPanel from './EditorStepPanel.svelte';
 import source from './Outcomes.svelte?raw';
 import valueSource from './ValueList.svelte?raw';
 import type { Outcome, OutputFieldDraft, StepNode } from './flow';
@@ -245,51 +245,43 @@ describe('outcomes (IMM-3196)', () => {
 	});
 });
 
-describe('a step gets outputs (IMM-3184, IMM-3196)', () => {
+describe('a step gets outputs (IMM-3184, IMM-3196; in the step panel since IMM-3610, was StepCard)', () => {
 	afterEach(cleanup);
 	const step: StepNode = { id: 's1', title: 'Triage', prompt: '', outcomes: [] };
+	const props = (s: StepNode, onchange: () => void) => ({ step: s, flow: { rows: [{ id: 'r0', steps: [s] }] }, onchange, ondelete: vi.fn(), onclose: vi.fn() });
 
-	it('has none by default, and the + Field ghost under the card adds the implicit outcome\'s first field, named straight away', async () => {
+	it('has none by default, and the + Field button adds the implicit outcome\'s first field', async () => {
 		const onchange = vi.fn();
-		const { rerender } = render(StepCard, { step, onchange, ondelete: vi.fn() });
+		const { rerender } = render(EditorStepPanel, props(step, onchange));
 		expect(screen.queryByTestId('outcomes')).toBeNull();
 		const ghost = screen.getByRole('button', { name: 'Add a field to Triage' });
 		expect(ghost.textContent).toBe('+ Field');
 		await fireEvent.click(ghost);
 		const outcomes = onchange.mock.lastCall![0].outcomes as Outcome[];
 		expect(outcomes).toEqual([{ id: expect.any(String), label: null, fields: [expect.objectContaining({ label: '', type: 'text' })] }]);
-		await rerender({ step: { ...step, outcomes }, onchange, ondelete: vi.fn() });
-		expect(document.activeElement).toBe(await screen.findByRole('textbox', { name: 'Field name' }));
-		expect(screen.getByTestId('step-card').classList.contains('joined')).toBe(true);
+		await rerender(props({ ...step, outcomes }, onchange));
+		expect(screen.getByRole('group', { name: 'Fields of Triage' })).toBeTruthy();
 	});
 
-	it('adds a field or an outcome from the more menu, and the menu removes them all', async () => {
+	it('removes all its outputs with one button, shown only once it has some', async () => {
 		const onchange = vi.fn();
-		const { rerender } = render(StepCard, { step: { ...step, outcomes: implicit(field('a', 'Blue')) }, onchange, ondelete: vi.fn() });
-		const more = () => fireEvent.click(screen.getByRole('button', { name: 'More actions for Triage' }));
-		await more();
-		await fireEvent.click(screen.getByRole('menuitem', { name: 'Add a field' }));
-		expect((onchange.mock.lastCall![0].outcomes as Outcome[])[0].fields.length).toBe(2);
-		await more();
-		await fireEvent.click(screen.getByRole('menuitem', { name: 'Add an answer' }));
-		const two = onchange.mock.lastCall![0].outcomes as Outcome[];
-		expect(two.map((o) => o.label)).toEqual(['Done', '']);
-		await rerender({ step: { ...step, outcomes: two }, onchange, ondelete: vi.fn() });
-		await more();
-		await fireEvent.click(screen.getByRole('menuitem', { name: 'Remove all outputs' }));
+		render(EditorStepPanel, props(step, onchange));
+		expect(screen.queryByRole('button', { name: 'Remove all outputs of Triage' })).toBeNull();
+		cleanup();
+		render(EditorStepPanel, props({ ...step, outcomes: implicit(field('a', 'Blue')) }, onchange));
+		await fireEvent.click(screen.getByRole('button', { name: 'Remove all outputs of Triage' }));
 		expect(onchange).toHaveBeenLastCalledWith({ outcomes: [] });
 	});
 
-	it('adds an outcome from the menu of a step with no outputs: just the new one, named straight away (IMM-3196)', async () => {
+	it('adds an outcome to a step with no outputs: just the new one (IMM-3196)', async () => {
 		const onchange = vi.fn();
-		const { rerender } = render(StepCard, { step, onchange, ondelete: vi.fn() });
-		await fireEvent.click(screen.getByRole('button', { name: 'More actions for Triage' }));
-		expect(screen.queryByRole('menuitem', { name: 'Remove all outputs' })).toBeNull();
-		await fireEvent.click(screen.getByRole('menuitem', { name: 'Add an answer' }));
+		const { rerender } = render(EditorStepPanel, props(step, onchange));
+		await fireEvent.click(screen.getByRole('button', { name: 'Add an answer to Triage' }));
 		const outcomes = onchange.mock.lastCall![0].outcomes as Outcome[];
 		expect(outcomes.map((o) => o.label)).toEqual(['']);
-		await rerender({ step: { ...step, outcomes }, onchange, ondelete: vi.fn() });
-		expect(document.activeElement).toBe(await screen.findByRole('textbox', { name: 'Output name' }));
+		await rerender(props({ ...step, outcomes }, onchange));
+		// The new output is listed, unnamed. (The card put it straight into naming; the panel's + Answer does not.)
+		expect(screen.getByRole('button', { name: 'Edit output: Unnamed output' })).toBeTruthy();
 	});
 
 	it('keeps a first outcome named Done with no fields, rather than letting it vanish (IMM-3196)', async () => {

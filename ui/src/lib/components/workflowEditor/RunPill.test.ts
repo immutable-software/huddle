@@ -41,6 +41,9 @@ describe('RunPill', () => {
 		expect(source).toMatch(/:global\(\.run-card\[data-run-state='waiting'\]\) \{[^}]*border: 2px solid var\(--run-tone\);/);
 		expect(source).toMatch(/:global\(\.run-card\[data-run-state='skipped'\]\) \{[^}]*border-style: dashed;/);
 		expect(source).toMatch(/:global\(\.run-card\[data-run-state='running'\]::before\),\s*:global\(\.run-frame\[data-run-state='running'\]::before\) \{[^}]*conic-gradient/);
+		// From StepCard.test.ts (IMM-3549, moved IMM-3610): the sweep stops and the waiting pulse stops without motion.
+		expect(source).toMatch(/:global\(\.run-card\[data-run-state='running'\]::before\)[\s\S]*?animation: run-card-sweep/);
+		expect(source).toMatch(/@media \(prefers-reduced-motion: reduce\) \{\s*:global\(\.run-card\[data-run-state='running'\]::before\),\s*:global\(\.run-frame\[data-run-state='running'\]::before\) \{\s*animation: none;\s*background: var\(--tone-blue\);\s*\}\s*:global\(\.run-card\[data-run-state='waiting'\]\) \{\s*animation: none;/);
 		expect(source).toMatch(/@media \(prefers-reduced-motion: reduce\) \{\s*\.spin \{\s*animation: none;/);
 	});
 });

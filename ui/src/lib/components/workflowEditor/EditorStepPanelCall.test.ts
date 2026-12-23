@@ -1,16 +1,16 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import type { ValueOption } from '$lib/workflowValues';
-import WorkflowStepCard from './WorkflowStepCard.svelte';
+import EditorStepPanel from './EditorStepPanel.svelte';
 import type { CalledWorkflow, ForEachCalls } from './calls';
-import type { StepNode } from './flow';
+import type { Flow, StepNode } from './flow';
 import { PROMPT_HELP, type PromptHelp } from './prompts';
 import callPanelSrc from './CallPanel.svelte?raw';
 import inputMappingSrc from './InputMapping.svelte?raw';
-import cardSrc from './WorkflowStepCard.svelte?raw';
+import panelSrc from './EditorStepPanel.svelte?raw';
 import pickerSrc from './WorkflowPicker.svelte?raw';
 
-// IMM-3227: the Workflow step card: picker, read-as-nested preview, input mapping (required, chips, scope in a body,
+// IMM-3227 (moved from WorkflowStepCard.test.ts, IMM-3610): the Workflow step's call form in the step panel: picker, read-as-nested preview, input mapping (required, chips, scope in a body,
 // limits, leftovers), the server's warnings and its answers as outcomes.
 
 const W1 = 'w1';
@@ -38,19 +38,20 @@ function setup(step: StepNode, opts: { calls?: ForEachCalls; values?: ValueOptio
 	const onchange = vi.fn();
 	const c = opts.calls ?? calls();
 	const help: PromptHelp = { values: () => opts.values ?? TOP, inputCount: () => 1 };
-	render(WorkflowStepCard, { props: { step, calls: c, onchange, ondelete: vi.fn(), inBody: opts.inBody, readonly: opts.readonly }, context: new Map([[PROMPT_HELP, help]]) });
+	const flow: Flow = { rows: [{ id: 'r0', steps: [step] }] };
+	render(EditorStepPanel, { props: { step, flow, calls: c, onchange, ondelete: vi.fn(), onclose: vi.fn(), inBody: opts.inBody, readonly: opts.readonly }, context: new Map([[PROMPT_HELP, help]]) });
 	return { onchange, calls: c };
 }
 
-describe('WorkflowStepCard (IMM-3227)', () => {
+describe('EditorStepPanel call form (IMM-3227)', () => {
 	afterEach(cleanup);
 
-	it('reads as a Workflow card in the step frame', () => {
+	it('reads as a Workflow step: its kind and glyph in the panel', () => {
 		setup(node());
-		const card = screen.getByTestId('workflow-step-card');
-		expect(card.dataset.kind).toBe('workflow');
-		expect(card.querySelector('.kind')!.textContent).toContain('Workflow');
-		expect(card.querySelector('.kind svg')).not.toBeNull();
+		const kind = screen.getByTestId('collapsed-kind');
+		expect(kind.dataset.kind).toBe('workflow');
+		expect(kind.textContent).toContain('Workflow');
+		expect(kind.querySelector('svg')).not.toBeNull();
 	});
 
 	describe('picker', () => {
@@ -254,7 +255,7 @@ describe('WorkflowStepCard (IMM-3227)', () => {
 		const coarse = (sel: string) => new RegExp(`@media \\(pointer: coarse\\) \\{\\s*\\.${sel} \\{[^}]*min-height: var\\(--touch, 44px\\);`);
 		expect(callPanelSrc).toMatch(coarse('action'));
 		expect(inputMappingSrc).toMatch(coarse('remove'));
-		expect(cardSrc).toMatch(coarse('add-answer'));
+		expect(panelSrc).toMatch(coarse('btn'));
 		expect(pickerSrc).toMatch(coarse('choice'));
 	});
 
