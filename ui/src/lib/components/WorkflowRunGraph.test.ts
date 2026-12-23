@@ -261,6 +261,17 @@ describe('the run view’s compact graph (IMM-3549)', () => {
 		expect(screen.queryByTestId('open-child-run')).toBeNull();
 	});
 
+	it('shows the run as it was left, with the same step open, when the page comes back to it (IMM-3557)', async () => {
+		show('finished', [ex('a', 'finished')]);
+		await screen.findByText('Code');
+		await fireEvent.click(within(card('a')).getByTestId('run-badge'));
+		await screen.findByTestId('run-step-panel');
+		cleanup();
+		show('finished', [ex('a', 'finished')]);
+		expect(await screen.findByTestId('run-step-panel')).toBeTruthy();
+		expect(card('a').classList.contains('opened')).toBe(true);
+	});
+
 	it('opens the details from the state pill with the keyboard, and gives focus back on close', async () => {
 		show('finished', [ex('a', 'finished')]);
 		await screen.findByText('Code');

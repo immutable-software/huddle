@@ -13,6 +13,8 @@
 	import { fromSnapshot } from './workflowEditor/fromSnapshot';
 	import { UNTITLED, type StepNode } from './workflowEditor/flow';
 	import { runGraph, type CardRun } from './workflowEditor/runGraph';
+	import { steps as flowSteps } from './workflowEditor/flow';
+	import { loadRunView, saveRunView } from './runViewState';
 
 	/**
 	 * A run's picture (IMM-3248, was IMM-3174): the run's own snapshot drawn on the new editor's graph (FlowGraph, run
@@ -41,7 +43,8 @@
 		organization,
 		answer,
 		gateBusy = false,
-		gateError = null
+		gateError = null,
+		panelOpen = $bindable(false)
 	}: {
 		run: Pick<WorkflowRunDetail, 'status' | 'snapshot' | 'steps'> & { workflow_id?: string } & { id?: string; children?: WorkflowRunDetail['children'] };
 		runHref?: (runID: string) => string;
@@ -57,6 +60,8 @@
 		answer?: (runID: string, executionID: string, answerID: string, comment: string, output: Record<string, unknown>) => void;
 		gateBusy?: boolean;
 		gateError?: string | null;
+		/** IMM-3557: whether a step's details are open, for the page's Escape (it goes up a level only when none is). */
+		panelOpen?: boolean;
 	} = $props();
 
 	const built = $derived(fromSnapshot(run.snapshot ?? { steps: [], links: [] }));
@@ -65,7 +70,9 @@
 	const states = $derived(deriveRunGraph(run));
 
 	// IMM-3229: each for-each's picked item, by selection key; unpicked shows runGraph's default.
-	let picks: Record<string, number> = $state({});
+	// IMM-3557: and what was open when the page last went into a child run of this one, restored here.
+	const restore = untrack(() => loadRunView(run.id));
+	let picks: Record<string, number> = $state(restore?.picks ?? {});
 	const kids = new ChildRuns((id) => (read ? read(id) : Promise.reject(new Error('No reader'))), untrack(() => pollMs));
 	const shown = $derived(drawn ? runGraph(built.flow, (id) => built.ids.steps.get(id), { ...run, children: run.children ?? null }, { children: kids.children, selected: picks }) : null);
 	$effect(() => {
@@ -94,6 +101,21 @@
 		return now && now.runID === opened.run ? now : opened.card;
 	});
 	let returnFocus: HTMLElement | null = null;
+	let restoredStep = restore?.step === undefined;
+	$effect(() => {
+		if (restoredStep || !shown) return;
+		restoredStep = true;
+		const want = restore?.step;
+		const step = want ? flowSteps(built.flow).find((x) => x.id === want.id) : undefined;
+		const card = want && shown.cards[want.id];
+		if (step && card && card.runID === want?.run) untrack(() => (opened = { step, run: card.runID, card }));
+	});
+	$effect(() => {
+		panelOpen = opened !== null;
+	});
+	$effect(() => {
+		saveRunView(run.id, { picks, step: opened ? { id: opened.step.id, run: opened.run } : undefined });
+	});
 	function openStep(step: StepNode, card: CardRun) {
 		if (!opened) returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
 		opened = { step, run: card.runID, card };
