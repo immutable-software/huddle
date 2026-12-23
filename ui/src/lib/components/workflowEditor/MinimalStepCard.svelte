@@ -4,6 +4,7 @@
 	import ValueList from './ValueList.svelte';
 	import { canForEach, cardKindOf, fieldsOf, UNTITLED, type OutputFieldDraft, type StepNode } from './flow';
 	import { TITLE_LINE } from './graphModel';
+	import type { Unnamed } from './history';
 
 	/** IMM-3584: one answer port of a card: its key, its name, whether it is the Failed answer, and its x on the card from the layout, and `hi` when its name sits on the upper of two lines (a staggered fan-out, IMM-3583). */
 	export type CardPort = { key: string; label: string; fail: boolean; x: number; hi?: boolean; taken?: boolean };
@@ -42,7 +43,7 @@
 		/** The card's height in px when it changes, so the layout re-runs when OUTPUTS opens. */
 		onresize?: (height: number) => void;
 		/** Edits to the values, when the list is editable. */
-		onfields?: (fields: OutputFieldDraft[]) => void;
+		onfields?: (fields: OutputFieldDraft[], unnamed?: Unnamed) => void;
 		/** IMM-3601: a for-each over one of its list values (the old card's "For each" on a list field); none hides it. */
 		onforeach?: (fieldId: string) => void;
 		/** After the title: the state icon and open button (IMM-3553, IMM-3557). */
@@ -94,7 +95,7 @@
 	<p class="head" style:gap="{TITLE_LINE.gap}px"><StepKindIcon kind={iconKind} size={TITLE_LINE.icon} /><span class="title" title={title}>{title}</span>{#if trail}{@render trail()}{/if}</p>
 	{#if fields.length > 0}
 		<div class="outputs" data-testid="minimal-outputs">
-			<ValueList {fields} owner={title} {readonly} open={outputsOpen} ontoggle={ontoggleoutputs} onchange={(f) => onfields?.(f)} addable={!readonly} onforeach={readonly ? undefined : onforeach} foreachable={(id) => canForEach(step, id)} />
+			<ValueList {fields} owner={title} {readonly} open={outputsOpen} ontoggle={ontoggleoutputs} onchange={(f, unnamed) => onfields?.(f, unnamed)} addable={!readonly} onforeach={readonly ? undefined : onforeach} foreachable={(id) => canForEach(step, id)} />
 		</div>
 	{/if}
 	{#each ports as p (p.key)}

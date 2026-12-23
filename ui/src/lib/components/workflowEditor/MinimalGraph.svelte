@@ -5,6 +5,7 @@
 	import CollapseToggle from './CollapseToggle.svelte';
 	import SectionLabel from './SectionLabel.svelte';
 	import { CollapseState } from './collapse.svelte';
+	import type { Unnamed } from './history';
 	import { rowKey, sectionKey, stepKey } from './search';
 	import StepKindIcon from './StepKindIcon.svelte';
 	import { allRows, bodyOf, canAddForEach, fieldsOf, moveProblem, UNTITLED, type DropTarget, type Flow, type OutputFieldDraft, type Row, type Scope, type StepNode } from './flow';
@@ -76,7 +77,7 @@
 		readonly?: boolean;
 		/** A press on an answer port (connecting, IMM-3588). */
 		onportdown?: (stepId: string, portKey: string, e: PointerEvent) => void;
-		onfields?: (stepId: string, fields: OutputFieldDraft[]) => void;
+		onfields?: (stepId: string, fields: OutputFieldDraft[], unnamed?: Unnamed) => void;
 		/** IMM-3601: a for-each over a step's list value, from the card's values list; only where one may be made (canAddForEach). */
 		onforeach?: (stepId: string, fieldId: string) => void;
 		/** A step dropped on a target: the page's move (one undo entry), as the row list's. */
@@ -470,9 +471,14 @@
 						<StepKindIcon kind="prompt" size={12} /><span class="ftitle">{box.node.title}</span>
 						{#if box.node.sub}<span class="fsub">{box.node.sub}</span>{/if}
 						{#if frameHead}{@render frameHead(f.id)}{/if}
-						<span class="fend">
+						<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+						<span class="fend" onclick={(e) => e.stopPropagation()}>
 							{#if !readonly && onadd && !box.node.folded}
-								<button type="button" class="fadd" aria-label="Add a step to {box.node.title}" title="Add a step" onpointerdown={(e) => e.stopPropagation()} onclick={() => onadd(f.id)}>
+								<button type="button" class="fadd" aria-label="Add a step to {box.node.title}" title="Add a step" onpointerdown={(e) => e.stopPropagation()} onclick={(e) => {
+									// IMM-3587: the add is not also a press on the header (which selects the for-each).
+									e.stopPropagation();
+									onadd(f.id);
+								}}>
 									<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M8 3v10M3 8h10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg>
 								</button>
 							{/if}
@@ -485,7 +491,7 @@
 		{/each}
 		<svg class="lines" width={layout.width} height={layout.height} aria-hidden="true">
 			{#each layout.lines as ln (ln.key + '>' + ln.to)}
-				<g class="line {lineClass?.(ln.key) ?? ''}" class:loop={ln.loop} class:fail={ln.fail} data-testid="line" data-line={ln.key}>
+				<g class="line {lineClass?.(ln.key) ?? ''}" class:loop={ln.loop} class:fail={ln.fail} data-testid="line" data-line={ln.key} data-to={ln.to}>
 					<path d={ln.d} fill="none" />
 					<path class="head" d={ln.head} />
 				</g>
@@ -527,7 +533,7 @@
 						onselect={() => onselect?.(b.id)}
 						onportdown={onportdown ? (key, e) => onportdown(b.id, key, e) : undefined}
 						onresize={(h) => resized(b, h)}
-						onfields={(f) => onfields?.(b.id, f)}
+						onfields={(f, u) => onfields?.(b.id, f, u)}
 						onforeach={onforeach && !readonly && canAddForEach(flow, b.id) ? (fieldId) => onforeach(b.id, fieldId) : undefined}
 						trail={cardTrail ? trail : undefined}
 					/>
@@ -571,7 +577,8 @@
 <style>
 	.pane {
 		overflow: auto;
-		padding: 8px;
+		/* IMM-3587: a page may start the graph lower (the editor, below its floating toolbar on a phone). */
+		padding: var(--flow-pad-top, 8px) 8px 8px;
 		box-sizing: border-box;
 		width: 100%;
 		min-height: 100%;
@@ -621,7 +628,8 @@
 		left: 0;
 		z-index: 3;
 		display: flex;
-		justify-content: flex-end;
+		/* IMM-3587: a page with its own controls over the graph's top-right corner puts these at the start. */
+		justify-content: var(--graph-chrome-align, flex-end);
 		padding: 0 0 4px;
 	}
 

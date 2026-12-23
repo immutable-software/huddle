@@ -13,6 +13,9 @@
 	import { workflowLinksRegistry, type GraphWarning, type WorkflowLinksRegistry } from '$lib/api/workflowLinks';
 	import { workflowGroupsRegistry, type WorkflowGroupsRegistry } from '$lib/api/workflowGroups';
 	import FlowGraph from '$lib/components/workflowEditor/FlowGraph.svelte';
+	import MinimalGraph from '$lib/components/workflowEditor/MinimalGraph.svelte';
+	import EditorStepPanel from '$lib/components/workflowEditor/EditorStepPanel.svelte';
+	import ForEachPanel from '$lib/components/workflowEditor/ForEachPanel.svelte';
 	import { addSection, fromServerSections, INITIAL_KEY, moveSection, placedRow, removeSection, sameSections, settleMove, settleSections, shownBands, toServerSections, updateSection, type SectionDraft, type SectionOps } from '$lib/components/workflowEditor/sections';
 	import InputsPanel from '$lib/components/workflowEditor/InputsPanel.svelte';
 	import Navigator from '$lib/components/workflowEditor/Navigator.svelte';
@@ -34,7 +37,7 @@
 	import { addRename, firstInputs, fromServerInputs, pendingRenames, resumeInputs, placeholders, renameInFlow, toServerInputs, usedInputs, type InputDraft } from '$lib/components/workflowEditor/inputs';
 	import { bodyValues, PROMPT_HELP, stepValues, withPromptInputs, type PromptHelp } from '$lib/components/workflowEditor/prompts';
 	import type { ForEachCalls } from '$lib/components/workflowEditor/ForEachBody.svelte';
-	import { addForEach, addRepeat, addStep, allRows, deleteStep, emptyFlow, forEachSource, giveRepeatOutcomes, isWorkflowStep, ITEM, moveRow, moveStep, removeForEach, scopeOfStep, setRepeatRounds, setRowYield, setThen, setYield, switchKind, fixTargets, unyieldCall, steps as flowSteps, UNTITLED, updateRow, updateStep, type DropTarget, type Flow, type StepChange, type StepNode } from '$lib/components/workflowEditor/flow';
+	import { addForEach, addRepeat, addStep, allRows, canAddForEach, deleteStep, emptyFlow, fieldsChange, forEachSource, giveRepeatOutcomes, isWorkflowStep, ITEM, moveRow, moveStep, removeForEach, scopeOfRow, scopeOfStep, setRepeatRounds, setRowYield, setThen, setYield, stepPlace, switchKind, fixTargets, unyieldCall, steps as flowSteps, UNTITLED, updateRow, updateStep, type DropTarget, type Flow, type StepChange, type StepNode } from '$lib/components/workflowEditor/flow';
 	import { calleeAnswers } from '$lib/components/workflowEditor/stopAnswer';
 	import { keepMap } from '$lib/components/workflowEditor/inputMap';
 	import { fromServerOutputs, outputProblems, outputsKey, outputSources, renameOutputSources, toServerOutputs, type OutputDraft } from '$lib/components/workflowEditor/outputs';
@@ -237,6 +240,27 @@
 			// Blocked storage: it is closed again next time.
 		}
 	}
+	/**
+	 * IMM-3587: where a step's (or a for-each's) panel starts on a desktop: below the floating toolbar, so its controls stay
+	 * in reach; null (the panel's own default) when the floating panel is open long enough that there is no room under it.
+	 */
+	let stepPanelTop = $state<number | null>(null);
+	$effect(() => {
+		const el = floatEl;
+		if (!el) return;
+		const place = () => {
+			const bottom = el.getBoundingClientRect().bottom;
+			stepPanelTop = bottom > 0 && bottom < window.innerHeight * 0.45 ? Math.round(bottom + 8) : null;
+		};
+		place();
+		const ro = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(place);
+		ro?.observe(el);
+		window.addEventListener('resize', place);
+		return () => {
+			ro?.disconnect();
+			window.removeEventListener('resize', place);
+		};
+	});
 	/** IMM-3257: the graph's scrolling box, which the navigator follows and scrolls. */
 	let graphAreaEl = $state<HTMLElement>();
 	/**
@@ -292,6 +316,9 @@
 		stopError = '';
 		// IMM-3214: another workflow's editor does not keep this one's agent stream.
 		stream = null;
+		// IMM-3587: nor its selection.
+		selected = null;
+		selectedRow = null;
 		// IMM-3191: only a workflow id; anything else gets no link back.
 		parent = parentID && isUUID(parentID) ? { href: `/orgs/${orgRef}/workflows/${parentID}/editor`, name: null } : null;
 		try {
@@ -486,6 +513,45 @@
 		const names = variablesOf(next, savedName).map((v) => v.name);
 		edit(next, change.prompt !== undefined ? withPromptInputs(inputs, change.prompt, (scopeOfStep(flow, id) ?? null) !== null, names) : inputs, undefined, draft);
 	}
+
+	/**
+	 * IMM-3587: the step (or the for-each, by its row id) selected on the minimal graph, whose panel is open: EditorStepPanel
+	 * for a step, ForEachPanel for a for-each. One at a time; gone with the step, in run mode, or when another workflow loads.
+	 */
+	let selected = $state<string | null>(null);
+	let selectedRow = $state<string | null>(null);
+	const selectedPlace = $derived(selected && !runMode ? stepPlace(flow, selected) : undefined);
+	const selectedForEach = $derived(selectedRow && !runMode ? allRows(flow.rows).find((r) => r.id === selectedRow && r.forEach) : undefined);
+	/**
+	 * IMM-3587: when the graph was last pressed with a pointer. A card picked by a press keeps focus (so the Delete key
+	 * reaches the graph); one picked with the keyboard hands focus to its panel's title.
+	 */
+	let pressedAt = 0;
+	let panelFocus = $state(true);
+	function selectStep(id: string | null) {
+		if (id) finishNaming();
+		panelFocus = Date.now() - pressedAt > 800;
+		selected = id;
+		selectedRow = null;
+	}
+	function selectRow(id: string) {
+		finishNaming();
+		selectedRow = id;
+		selected = null;
+	}
+	/** IMM-3587: a step deleted from its panel or with the Delete key: the page's delete (one undo entry), the panel closed. */
+	function deleteSelected(id: string) {
+		graphEdit(() => deleteStep(flow, id));
+		if (selected === id) selected = null;
+	}
+	/** IMM-3587: the row handlers the panels share (as FlowGraph's row labels had them). */
+	const rowHandlers = {
+		onrowchange: (id: string, change: Parameters<typeof updateRow>[2]) => graphEdit(() => updateRow(flow, id, change)),
+		ongiveoutcomes: (id: string) => graphEdit(() => giveRepeatOutcomes(flow, id)),
+		onrepeatrounds: (id: string, n: number) => graphEdit(() => setRepeatRounds(flow, id, n)),
+		onrowyield: (id: string, on: boolean) => graphEdit(() => setRowYield(flow, id, on)),
+		onrowthen: (id: string, then: Parameters<typeof setThen>[3]) => graphEdit(() => setThen(flow, id, null, then))
+	};
 
 	/** IMM-3234: the name a field is saved under on the server, if it has been saved. */
 	const savedName = (fieldId: string) => ids.fields.get(fieldId);
@@ -1093,9 +1159,11 @@
 		})
 	);
 
-	/** IMM-3234: a variable's row pressed: its step scrolled into view and outlined for a moment. */
+	/** IMM-3234: a variable's row pressed: its step scrolled into view and outlined for a moment (IMM-3587: and selected). */
 	function locate(stepId: string) {
-		const cell = document.querySelector<HTMLElement>(`[data-step-id="${CSS.escape(stepId)}"]`);
+		// IMM-3587: the step is selected (its panel opens) and its card on the minimal graph scrolled to.
+		if (!runMode) selectStep(stepId);
+		const cell = graphAreaEl?.querySelector<HTMLElement>(`[data-step="${CSS.escape(stepId)}"]`) ?? document.querySelector<HTMLElement>(`[data-step-id="${CSS.escape(stepId)}"]`);
 		if (!cell) return;
 		cell.scrollIntoView?.({ block: 'center', inline: 'center', behavior: 'smooth' });
 		cell.setAttribute('data-located', '');
@@ -1292,7 +1360,7 @@
 			: undefined} />
 {/snippet}
 
-<div class="editor" data-testid="workflow-editor-page" bind:this={editorEl}>
+<div class="editor" data-testid="workflow-editor-page" bind:this={editorEl} style:--step-panel-top={stepPanelTop === null ? undefined : `${stepPanelTop}px`}>
 	<header class="title-bar">
 		<!-- IMM-3246: back to the organization's workflows list. -->
 		<a class="back" href="/orgs/{page.params.org ?? ''}/workflows" data-testid="editor-back">Back to workflows</a>
@@ -1321,7 +1389,7 @@
 		<RunBar run={runMode ? run.current : null} live={run.live} {now} error={run.error} changed={shownRun?.changed ?? false} onback={backToEditing} />
 	{/if}
 	<div class="body">
-		<div class="graph-area" data-testid="workflow-graph" role="region" aria-label="Workflow graph" bind:this={graphAreaEl}>
+		<div class="graph-area" data-testid="workflow-graph" role="region" aria-label="Workflow graph" bind:this={graphAreaEl} onpointerdowncapture={() => (pressedAt = Date.now())}>
 			{#if view.kind === 'loading'}
 				<p class="status" role="status">Loading workflow…</p>
 			{:else if view.kind === 'error'}
@@ -1329,34 +1397,58 @@
 			{:else if view.kind === 'missing'}
 				<p class="status">There is no such organization, or you are not in it.</p>
 			{:else}
-				<FlowGraph
-					{flow}
-					{sections}
-					sectionOps={view.editable && !runMode ? sectionOps : undefined}
-					{sectionFocus}
-					collapseKey={page.params.workflowID}
-					readonly={!view.editable || runMode}
-					run={graphRun}
-					phone={narrow.current}
-					search={graphSearch}
-					onchange={stepEdit}
-					ondelete={(id) => graphEdit(() => deleteStep(flow, id))}
-					onmove={(id, target) => moveEdit({ stepId: id }, target)}
-					onmoverow={(id, target) => moveEdit({ rowId: id }, target)}
-					onadd={(scope) => graphEdit(() => addStep(flow, scope))}
-					onkind={(id, kind) => graphEdit(() => switchKind(flow, id, kind))}
-					onrowchange={(id, change) => graphEdit(() => updateRow(flow, id, change))}
-					onforeach={(stepId, fieldId) => graphEdit(() => addForEach(flow, stepId, fieldId))}
-					onremoveforeach={(id) => graphEdit(() => removeForEach(flow, id))}
-					onrepeat={(id) => graphEdit(() => addRepeat(flow, id))}
-					ongiveoutcomes={(id) => graphEdit(() => giveRepeatOutcomes(flow, id))}
-					onrepeatrounds={(id, n) => graphEdit(() => setRepeatRounds(flow, id, n))}
-					onthen={view.editable ? (stepId, outcomeId, then) => graphEdit(() => setThen(flow, stepId, outcomeId, then)) : undefined}
-					onyield={(id, on) => graphEdit(() => setYield(flow, id, on))}
-					onrowyield={(id, on) => graphEdit(() => setRowYield(flow, id, on))}
-					onunyieldcall={(id) => graphEdit(() => unyieldCall(flow, id))}
-					{calls}
-				/>
+				{#if runMode}
+					<!-- IMM-3213: run mode stays on FlowGraph: its hover menus answer gates and open the agent stream, and its for-each item strips pick the item drawn (IMM-3229). -->
+					<FlowGraph
+						{flow}
+						{sections}
+						{sectionFocus}
+						collapseKey={page.params.workflowID}
+						readonly
+						run={graphRun}
+						phone={narrow.current}
+						search={graphSearch}
+						onchange={stepEdit}
+						ondelete={(id) => graphEdit(() => deleteStep(flow, id))}
+						onmove={(id, target) => moveEdit({ stepId: id }, target)}
+						onmoverow={(id, target) => moveEdit({ rowId: id }, target)}
+						onadd={(scope) => graphEdit(() => addStep(flow, scope))}
+						onkind={(id, kind) => graphEdit(() => switchKind(flow, id, kind))}
+						onrowchange={rowHandlers.onrowchange}
+						onforeach={(stepId, fieldId) => graphEdit(() => addForEach(flow, stepId, fieldId))}
+						onremoveforeach={(id) => graphEdit(() => removeForEach(flow, id))}
+						onrepeat={(id) => graphEdit(() => addRepeat(flow, id))}
+						ongiveoutcomes={rowHandlers.ongiveoutcomes}
+						onrepeatrounds={rowHandlers.onrepeatrounds}
+						onthen={view.editable ? (stepId, outcomeId, then) => graphEdit(() => setThen(flow, stepId, outcomeId, then)) : undefined}
+						onyield={(id, on) => graphEdit(() => setYield(flow, id, on))}
+						onrowyield={rowHandlers.onrowyield}
+						onunyieldcall={(id) => graphEdit(() => unyieldCall(flow, id))}
+						{calls}
+					/>
+				{:else}
+					{@const editing = view.editable}
+					<!-- IMM-3587: the minimal graph (IMM-3552); a step's details open in its panel, a for-each's in its own. -->
+					<MinimalGraph
+						{flow}
+						{sections}
+						sectionOps={editing ? sectionOps : undefined}
+						{sectionFocus}
+						collapseKey={page.params.workflowID}
+						readonly={!editing}
+						selected={selectedPlace ? selected : null}
+						selectedRow={selectedForEach ? selectedRow : null}
+						onselect={selectStep}
+						onselectrow={selectRow}
+						search={graphSearch}
+						onfields={editing ? (id, fields, unnamed) => stepEdit(id, fieldsChange(flowSteps(flow).find((x) => x.id === id)!, fields), unnamed) : undefined}
+						onforeach={editing ? (stepId, fieldId) => graphEdit(() => addForEach(flow, stepId, fieldId)) : undefined}
+						onmove={editing ? (id, target) => moveEdit({ stepId: id }, target) : undefined}
+						onmoverow={editing ? (id, target) => moveEdit({ rowId: id }, target) : undefined}
+						onadd={editing ? (scope) => graphEdit(() => addStep(flow, scope)) : undefined}
+						ondelete={editing ? deleteSelected : undefined}
+					/>
+				{/if}
 			{/if}
 		</div>
 		{#if view.kind === 'ready'}
@@ -1396,6 +1488,55 @@
 			{#if stream}
 				<!-- IMM-3214: the step's agent stream, over the graph's bottom-right corner (a full-screen sheet on a phone). -->
 				<StreamPanel sessionID={stream.sessionID} stepName={stream.name} project={stream.project} organization={stream.project.organization_slug || orgSlug || view.orgRef} phone={narrow.current} above={floatEl} onclose={closeStream} />
+			{/if}
+			{#if selectedPlace}
+				{@const place = selectedPlace}
+				{@const id = place.step.id}
+				{@const editing = view.editable}
+				<!-- IMM-3587: the selected step's panel (a bottom sheet on a phone), with the handlers FlowGraph gave its cards. -->
+				<EditorStepPanel
+					step={place.step}
+					{flow}
+					readonly={!editing}
+					phone={narrow.current}
+					{calls}
+					inBody={place.inBody}
+					callForm={place.callForm}
+					runsSetting={place.runsSetting}
+					repeatRoute={place.repeatRoute}
+					onchange={(c, unnamed) => stepEdit(id, c, unnamed)}
+					ondelete={() => deleteSelected(id)}
+					onthen={editing ? (outcomeId, then) => graphEdit(() => setThen(flow, id, outcomeId, then)) : undefined}
+					onkind={editing ? (kind) => graphEdit(() => switchKind(flow, id, kind)) : undefined}
+					onyield={editing && place.inBody ? (on) => graphEdit(() => setYield(flow, id, on)) : undefined}
+					onrepeat={editing ? () => graphEdit(() => addRepeat(flow, id)) : undefined}
+					onrowchange={editing ? rowHandlers.onrowchange : undefined}
+					ongiveoutcomes={editing ? rowHandlers.ongiveoutcomes : undefined}
+					onrepeatrounds={editing ? rowHandlers.onrepeatrounds : undefined}
+					onrowyield={editing ? rowHandlers.onrowyield : undefined}
+					onrowthen={editing ? rowHandlers.onrowthen : undefined}
+					onforeach={editing && canAddForEach(flow, id) ? (fieldId) => graphEdit(() => addForEach(flow, id, fieldId)) : undefined}
+					autofocus={panelFocus}
+					onclose={() => (selected = null)} />
+			{:else if selectedForEach}
+				{@const row = selectedForEach}
+				{@const editing = view.editable}
+				<ForEachPanel
+					{row}
+					{flow}
+					{calls}
+					readonly={!editing}
+					phone={narrow.current}
+					inBody={(scopeOfRow(flow, row.id) ?? null) !== null}
+					onrowchange={rowHandlers.onrowchange}
+					onrowyield={editing ? rowHandlers.onrowyield : undefined}
+					onrowthen={editing ? rowHandlers.onrowthen : undefined}
+					onremoveforeach={editing ? (rowId) => {
+						graphEdit(() => removeForEach(flow, rowId));
+						selectedRow = null;
+					} : undefined}
+					onunyieldcall={editing ? (rowId) => graphEdit(() => unyieldCall(flow, rowId)) : undefined}
+					onclose={() => (selectedRow = null)} />
 			{/if}
 		{/if}
 	</div>
@@ -1672,6 +1813,8 @@
 		position: relative;
 		flex: 1 1 auto;
 		width: 100%;
+		/* IMM-3587: the floating toolbar covers the graph's top-right corner: the graph's Collapse all and Expand all go left. */
+		--graph-chrome-align: flex-start;
 		min-height: 0;
 		overflow: auto;
 		background: var(--page);
@@ -1690,7 +1833,8 @@
 	}
 
 	/* IMM-3234: the step a variable's row in the panel points at, outlined for a moment. */
-	.graph-area :global([data-step-id][data-located]) {
+	.graph-area :global([data-step-id][data-located]),
+	.graph-area :global([data-step][data-located]) {
 		outline: 2px solid var(--wf-variable);
 		outline-offset: 2px;
 		border-radius: var(--radius-xs);

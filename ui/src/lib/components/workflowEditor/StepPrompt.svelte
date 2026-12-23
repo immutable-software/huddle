@@ -15,8 +15,9 @@
 	 * opens a list of what the prompt may use: an ARIA combobox on the textarea, focus stays in the text.
 	 *
 	 * On the card (`always` off) the prompt is chips until pressed, then a field; Escape drops the edit, leaving the
-	 * field or Ctrl/Cmd+Enter saves it. In the panel (`always`) the field is always there, saved on leaving it, and a
-	 * line of chips shows under it once the prompt has placeholders.
+	 * field or Ctrl/Cmd+Enter saves it. In the panel (`always`) the field is there for a prompt without placeholders;
+	 * with placeholders it reads as chips, in full, until pressed (the same swap as the card, never both at once). It is
+	 * saved on leaving it, and grows with its text up to a cap, then scrolls.
 	 */
 	let {
 		step,
@@ -47,7 +48,14 @@
 	const view = $derived(promptView(step.prompt, step.id, help));
 	const empty = $derived(step.prompt.trim() === '');
 	const hasChips = $derived(view.parts.some((p) => 'raw' in p));
-	const open = $derived(always || editing);
+	/** In the panel a prompt with placeholders reads as chips until pressed, then becomes the field, as on the card. */
+	const reading = $derived(always && hasChips && !editing);
+	const open = $derived((always && !reading) || editing);
+
+	/** The card sizes the field with autosize; the panel's grows by CSS (field-sizing) up to a cap, then scrolls. */
+	function fit(el: HTMLTextAreaElement, panel: boolean) {
+		return panel ? {} : autosize(el);
+	}
 
 	let draft = $state('');
 	let input: HTMLTextAreaElement | undefined = $state();
@@ -155,7 +163,7 @@
 			bind:value={draft}
 			{id}
 			class="prompt field"
-			rows={always ? 3 : 1}
+			rows={1}
 			{readonly}
 			aria-label={label}
 			placeholder={gate ? 'What should the person check before answering?' : 'What should this step do?'}
@@ -165,7 +173,7 @@
 			aria-expanded={listOpen}
 			aria-controls={listID}
 			aria-activedescendant={listOpen ? optionID(active) : undefined}
-			use:autosize
+			use:fit={always}
 			oninput={() => track(true)}
 			onclick={() => track(true)}
 			onkeyup={(e) => {
@@ -187,10 +195,7 @@
 		<p class="sr-only" role="status">{listOpen ? `${matches.length} ${matches.length === 1 ? 'value' : 'values'} available` : ''}</p>
 	</div>
 {:else}
-	<button type="button" class="prompt editable" class:placeholder={empty} aria-label={empty ? `Add a ${promptWord}` : `Edit ${promptWord}`} aria-describedby={empty ? undefined : `prompt-${step.id}-text`} onclick={() => edit()}><span class="clamp" id="prompt-{step.id}-text" data-testid="prompt-text">{#if empty}Add a {promptWord}…{:else}<PromptChips {view} />{/if}</span></button>
-{/if}
-{#if always && hasChips}
-	<p class="preview" data-testid="prompt-chips"><PromptChips {view} /></p>
+	<button type="button" class="prompt editable" class:placeholder={empty} aria-label={empty ? `Add a ${promptWord}` : `Edit ${promptWord}`} aria-describedby={empty ? undefined : `prompt-${step.id}-text`} onclick={() => edit()}><span class="clamp" class:full={always} id="prompt-{step.id}-text" data-testid={always ? 'prompt-chips' : 'prompt-text'}>{#if empty}Add a {promptWord}…{:else}<PromptChips {view} />{/if}</span></button>
 {/if}
 {#if !editing && !readonly}
 	{#each view.fixes as [token, name] (token)}
@@ -265,17 +270,20 @@
 		padding: 0.25rem 0.375rem;
 		border-color: var(--divider);
 		background: var(--surface);
-		resize: vertical;
+		resize: none;
+		field-sizing: content;
+		min-height: calc(2 * 1.4em + 0.5rem + 2px);
+		max-height: calc(16 * 1.4em + 0.5rem + 2px);
+		overflow-y: auto;
 	}
 	.always .field:focus-visible {
 		border-color: var(--wf-step, var(--tone-blue));
 	}
-	.preview {
-		margin: 0;
-		padding: 0 var(--space-xxs);
-		font-size: var(--text-s);
-		white-space: pre-wrap;
-		overflow-wrap: anywhere;
+	.clamp.full {
+		display: block;
+		-webkit-line-clamp: unset;
+		line-clamp: unset;
+		overflow: visible;
 	}
 	.chip.bad {
 		padding: 0 0.1875rem;

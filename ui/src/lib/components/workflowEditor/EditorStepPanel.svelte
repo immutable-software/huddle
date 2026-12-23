@@ -11,11 +11,14 @@
 	import YieldToggle from './YieldToggle.svelte';
 	import KindLabel from './KindLabel.svelte';
 	import PanelRowSettings from './PanelRowSettings.svelte';
+	import OutputNode from './OutputNode.svelte';
+	import { routeKey } from './branches';
+	import { settingsSummary } from './settings';
 	import type { ForEachCalls } from './calls';
 	import type { Unnamed } from './history';
 	import { PROMPT_HELP, type PromptHelp } from './prompts';
 	import { fieldNames, PROMOTE_YIELD_HINT, renamedName, YIELD_PROMOTE_HINT } from './variables';
-	import { addField, addOutcome, canRepeat, canRouteAny, fieldsOf, GATE_COMMENT, isGate, isWorkflowStep, maxRunsOf, MAX_SHOW_OUTPUTS, promotes, showOutputProblem, thenChoices, UNTITLED, type CardKind, type Flow, type Outcome, type RepeatRoute, type RowChange, type StepChange, type StepNode, type Then } from './flow';
+	import { addField, addOutcome, canRepeat, canRouteAny, fieldsOf, GATE_COMMENT, isGate, isWorkflowStep, maxRunsOf, MAX_SHOW_OUTPUTS, promotes, showOutputProblem, thenChoices, timeLimitLabel, UNTITLED, type CardKind, type Flow, type Outcome, type RepeatRoute, type RowChange, type StepChange, type StepNode, type Then } from './flow';
 
 	/**
 	 * IMM-3586: a step's prompt, answers and routing, gate fields and settings, edited in a panel that opens when the step is
@@ -48,6 +51,8 @@
 		onrepeatrounds,
 		onrowyield,
 		onrowthen,
+		onforeach,
+		autofocus = true,
 		onclose
 	}: {
 		step: StepNode;
@@ -77,6 +82,10 @@
 		onrepeatrounds?: (rowId: string, rounds: number) => void;
 		onrowyield?: (rowId: string, on: boolean) => void;
 		onrowthen?: (rowId: string, then: Then) => void;
+		/** IMM-3587: a for-each over one of the step's list fields, from its outputs (as the old card's); none hides it. */
+		onforeach?: (fieldId: string) => void;
+		/** IMM-3587: the title takes focus as the panel opens (a step picked with the keyboard); off, focus stays where it is (a card pressed). */
+		autofocus?: boolean;
 		onclose: () => void;
 	} = $props();
 
@@ -94,9 +103,12 @@
 	let heading: HTMLInputElement | undefined = $state();
 	let announce = $state('');
 
-	// The title takes focus when the panel opens or another step is selected.
+	// The title takes focus when the panel opens or another step is selected (IMM-3587: only then, not on every edit of
+	// the step, which would pull focus out of a field being typed in).
+	const stepId = $derived(step.id);
 	$effect(() => {
-		void step.id;
+		void stepId;
+		if (!autofocus) return;
 		void tick().then(() => heading?.focus({ preventScroll: true }));
 	});
 	// IMM-3556's seam: the title is the panel's name, said again when it changes.
@@ -131,6 +143,7 @@
 		if (next !== step.title) onchange({ title: next });
 	}
 	const summaryOn = $derived(!gate && !workflow);
+	const summary = $derived([settingsSummary(step.settings), runsSetting && step.maxRuns !== undefined ? `runs at most ${step.maxRuns} times` : '', step.timeLimit !== undefined ? `time limit ${timeLimitLabel(step.timeLimit)}` : ''].filter((x) => !!x).join(' · '));
 	const gateFieldOutcomes = $derived<Outcome[]>((step.gateFields ?? []).length > 0 ? [{ id: `gate-fields-${step.id}`, label: null, fields: step.gateFields ?? [] }] : []);
 	const gateFieldsChange = (outcomes: Outcome[], unnamed?: Unnamed) => onchange({ gateFields: outcomes.flatMap((o) => o.fields) }, unnamed);
 	/**
@@ -240,13 +253,28 @@
 				</section>
 			{/if}
 		{/if}
-		<section aria-label="Answers">
-			<p class="cap">Answers</p>
+		<section aria-label={summaryOn ? 'Outputs' : 'Answers'}>
+			<p class="cap">{summaryOn ? 'Outputs' : 'Answers'}</p>
 			{#if step.outcomes.length === 0 && !readonly}
-				<button type="button" class="btn add" aria-label="Add an answer to {name}" onclick={() => onchange({ outcomes: addOutcome(step.outcomes) }, 'add')}>+ Answer</button>
+				<span class="row">
+					{#if summaryOn}
+						<!-- IMM-3587: as the old card's ghost + Field: the step's first output field. -->
+						<button type="button" class="btn add" aria-label="Add a field to {step.title}" onclick={() => onchange({ outcomes: addField([], null) }, 'add')}>+ Field</button>
+					{/if}
+					<button type="button" class="btn add" aria-label="Add an answer to {name}" onclick={() => onchange({ outcomes: addOutcome(step.outcomes) }, 'add')}>+ Answer</button>
+				</span>
 			{/if}
-			{#if step.outcomes.length > 0}
+			{#if step.outcomes.length > 0 && summaryOn}
+				<!-- IMM-3587: a prompt step's outputs as the old card had them: conditions (IMM-3244), promoting a field to a variable
+				     (IMM-3234), For each over a list field (IMM-3601) and the step's own route beside them (IMM-3237). -->
+				<Outcomes {readonly} {reserved} {variables} stepTitle={step.title} outcomes={step.outcomes} onchange={(outcomes, unnamed) => onchange({ outcomes }, unnamed)} {onforeach} {thens} stepId={step.id} {onthen} own ownThen={step.then} {ownThens} {repeatRoute} />
+			{:else if step.outcomes.length > 0}
 				<Outcomes {readonly} mode="answers" keepOne={gate} stepTitle={step.title} outcomes={step.outcomes} onchange={(outcomes, unnamed) => onchange({ outcomes }, unnamed)} {thens} stepId={step.id} {onthen} own={!gate} ownThen={step.then} {ownThens} {repeatRoute} />
+			{:else if !gate}
+				<!-- IMM-3587: a step with no outputs still has its own (Any) route, as the old card's node on its bottom edge. -->
+				<p class="row" data-testid="output-port">
+					<OutputNode name="Output of {name}" value={step.then} choices={ownThens} {readonly} route={routeKey(step.id, null)} repeat={repeatRoute ? { back: repeatRoute.first, name: repeatRoute.name } : undefined} onthen={onthen ? (t) => onthen(null, t) : undefined} />
+				</p>
 			{/if}
 		</section>
 		<PanelRowSettings {flow} {step} {readonly} {inBody} {onrowchange} {ongiveoutcomes} {onrepeatrounds} {onrowyield} {onrowthen} />
@@ -260,7 +288,10 @@
 				{/if}
 			</section>
 		{/if}
-		{#if summaryOn}
+		{#if summaryOn && readonly}
+			<!-- IMM-3587: read-only, the settings are their one-line summary (as the old card's), not the form. -->
+			{#if summary}<p class="settings-summary" data-testid="settings-summary">{summary}</p>{/if}
+		{:else if summaryOn}
 			<StepSettingsPanel id={step.id} settings={step.settings} stepTitle={name} maxRuns={runsSetting ? maxRunsOf(step) : undefined} onmaxruns={(maxRuns) => onchange({ maxRuns })} timeLimit={step.timeLimit} ontimelimit={(timeLimit) => onchange({ timeLimit })} onchange={(settings) => onchange({ settings })} onclose={() => {}} />
 		{/if}
 	</div>
@@ -269,7 +300,8 @@
 <style>
 	.step-panel {
 		position: fixed;
-		top: 6rem;
+		/* IMM-3587: a page may keep it below its own floating controls (the editor's toolbar). */
+		top: var(--step-panel-top, 6rem);
 		right: 1rem;
 		bottom: 1rem;
 		z-index: 40;
@@ -332,6 +364,8 @@
 	}
 	.body {
 		display: grid;
+		/* IMM-3587: one column no wider than the panel: a long prompt line wraps in its field, not past the edge. */
+		grid-template-columns: minmax(0, 1fr);
 		align-content: start;
 		gap: 0.625rem;
 		padding: 0.625rem 0.75rem;
@@ -401,5 +435,10 @@
 		.btn {
 			min-height: var(--touch, 44px);
 		}
+	}
+	.settings-summary {
+		margin: 0;
+		color: var(--ink-dim);
+		overflow-wrap: anywhere;
 	}
 </style>

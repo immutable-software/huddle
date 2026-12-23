@@ -77,10 +77,12 @@
 	const tabStop = $derived(lines.some((l) => l.item.id === focused) ? focused : current);
 
 	const esc = (s: string) => CSS.escape(s);
+	/** IMM-3587: a row by FlowGraph's mark, else the minimal graph's (a for-each's frame is `data-step` its row id). */
+	const rowEl = (root: HTMLElement, id: string) => root.querySelector<HTMLElement>(`[data-row-id="${esc(id)}"]`) ?? root.querySelector<HTMLElement>(`[data-testid="foreach-frame"][data-step="${esc(id)}"]`);
 	function targetOf(root: HTMLElement, item: OutlineItem): HTMLElement | null {
-		if (item.stepId) return root.querySelector<HTMLElement>(`[data-step-id="${esc(item.stepId)}"]`) ?? (item.rowId ? root.querySelector<HTMLElement>(`[data-row-id="${esc(item.rowId)}"]`) : null);
-		if (item.sectionKey) return root.querySelector<HTMLElement>(`[data-section="${esc(item.sectionKey)}"]`);
-		return item.rowId ? root.querySelector<HTMLElement>(`[data-row-id="${esc(item.rowId)}"]`) : null;
+		if (item.stepId) return root.querySelector<HTMLElement>(`[data-step-id="${esc(item.stepId)}"]`) ?? root.querySelector<HTMLElement>(`[data-testid="minimal-card"][data-step="${esc(item.stepId)}"]`) ?? (item.rowId ? rowEl(root, item.rowId) : null);
+		if (item.sectionKey) return root.querySelector<HTMLElement>(`[data-section="${esc(item.sectionKey)}"]`) ?? root.querySelector<HTMLElement>(`[data-band-label="${esc(item.sectionKey)}"]`);
+		return item.rowId ? rowEl(root, item.rowId) : null;
 	}
 
 	/** The last item whose top has passed the top of the graph's view (a little under it); binary search, as tops only grow. */
