@@ -3,7 +3,7 @@ import { arrowHead, orthoPath, type Pt } from './orthoPath';
 
 /**
  * IMM-3582: placement and orthogonal line routing for the minimal graph (IMM-3552), side by side (the responsive
- * stagger is IMM-3583). Pure, no DOM: a scope model (graphModel.ts) in, boxes, frames and line paths out, in one
+ * stagger is fitLayout, IMM-3583). Pure, no DOM: a scope model (graphModel.ts) in, boxes, frames and line paths out, in one
  * coordinate space (a for-each's inner scope is laid out recursively and sits inside its frame).
  *
  * x: Start over its steps; each later node under the mean x of the ports feeding it (the previous rank's when it has
@@ -22,12 +22,16 @@ export const FRAME = { header: 24, pad: 12 } as const;
 const CHANNEL = 14;
 const CHANNEL_STEP = 8;
 const LANE_TOP = 8;
+/** Space between a staggered row's two levels. */
+const STAGGER_DY = 8;
 
 export interface LayoutPort {
 	key: string;
 	x: number;
 	label: string;
 	fail: boolean;
+	/** Staggered: the answer name sits on the upper of two lines (IMM-3583). */
+	hi?: boolean;
 }
 
 export interface LayoutBox {
@@ -91,6 +95,18 @@ interface Item {
 	pw: number[];
 	px: number[];
 	inner?: GraphLayout;
+	/** Stagger level (IMM-3583): 1 sits below the row's level-0 cards. */
+	lvl?: number;
+	/** Staggered port centres, relative to the item. */
+	pc?: number[];
+	lab2?: boolean;
+}
+
+/** IMM-3583: which fan-outs to put on two levels, and where the candidates are collected. */
+interface StaggerOpts {
+	split?: Set<string>;
+	/** Filled by layoutScope: each step that fans out to 4 or more distinct steps in the next rank, with its side by side width. */
+	cands?: { id: string; w: number }[];
 }
 
 interface Route {
@@ -126,10 +142,10 @@ function shifted(l: GraphLayout, dx: number, dy: number): Pick<GraphLayout, 'box
 
 const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
 
-function layoutScope(scope: GraphScope): GraphLayout {
+function layoutScope(scope: GraphScope, opts: StaggerOpts): GraphLayout {
 	const items = new Map<string, Item>();
 	for (const node of scope.nodes) {
-		const inner = node.inner ? layoutScope(node.inner) : undefined;
+		const inner = node.inner ? layoutScope(node.inner, opts) : undefined;
 		const pw = node.ports.map((p) => p.width);
 		const item: Item = { node, rank: node.rank, x: 0, y: 0, w: node.w, h: node.h, pw, px: [], inner };
 		if (inner) {
@@ -158,7 +174,52 @@ function layoutScope(scope: GraphScope): GraphLayout {
 		straight.forEach((t, i) => t && (it.pw[i] = Math.max(it.pw[i], t.w + GAP_X)));
 		it.w = Math.max(it.w, it.pw.reduce((a, b) => a + b, 0) + CARD.pad * 2);
 	}
+	// Stagger: a step fanning out to 4+ distinct steps in the next rank can put them on two levels, alternating, and
+	// its answer names on two lines (5+ ports); its ports then sit only as far apart as the cards and names need.
 	for (const it of list) {
+		if (it.inner || it.pw.length < 4) continue;
+		const tgt = it.node.ports.map((_, i) => {
+			const mine = edges.filter((e) => e.from === it.node.id && portIndex(it, e.port) === i);
+			if (mine.length !== 1 || mine[0].back) return undefined;
+			const t = items.get(mine[0].to)!;
+			if (t.rank !== it.rank + 1 || t.node.kind === 'fail') return undefined;
+			return edges.filter((e) => e.from === it.node.id && e.to === t.node.id).length === 1 ? t : undefined;
+		});
+		if (tgt.filter(Boolean).length < 4) continue;
+		opts.cands?.push({ id: it.node.id, w: it.w });
+		if (!opts.split?.has(it.node.id)) continue;
+		let k = 0;
+		tgt.forEach((t) => t && (t.lvl = k++ % 2));
+		const lw = it.node.ports.map((p) => (p.label ? p.width - CARD.portPad : 0));
+		const two = it.node.ports.length >= 5;
+		const pc: number[] = [];
+		it.node.ports.forEach((_, i) => {
+			let x = CARD.pad + lw[i] / 2 + 3;
+			for (let j = 0; j < i; j++) {
+				let r = 0;
+				const d = i - j;
+				if (two) r = d === 1 ? 14 : d === 2 ? (lw[i] + lw[j]) / 2 + 6 : 0;
+				else if (d === 1) r = (lw[i] + lw[j]) / 2 + 6;
+				const a = tgt[j];
+				const b = tgt[i];
+				if (a && b) r = Math.max(r, a.lvl === b.lvl ? (a.w + b.w) / 2 + GAP_X : Math.max(a.w, b.w) / 2 + 6);
+				else if (a || b) r = Math.max(r, (a || b)!.w / 2 + 14);
+				x = Math.max(x, pc[j] + r);
+			}
+			pc.push(x);
+		});
+		const right = pc[pc.length - 1] + lw[lw.length - 1] / 2 + 3 + CARD.pad;
+		it.w = Math.max(it.node.w, right);
+		const sh = (it.w - right) / 2;
+		it.pc = pc.map((x) => x + sh);
+		it.lab2 = two;
+		if (two) it.h += 14;
+	}
+	for (const it of list) {
+		if (it.pc) {
+			it.px = it.pc;
+			continue;
+		}
 		let x = (it.w - it.pw.reduce((a, b) => a + b, 0)) / 2;
 		it.px = it.pw.map((w) => ((x += w), x - w / 2));
 	}
@@ -177,9 +238,13 @@ function layoutScope(scope: GraphScope): GraphLayout {
 		}
 		if (r > 1) row.sort((a, b) => want.get(a)! - want.get(b)!);
 		let x = r === 1 ? 0 : -Infinity;
+		// Staggered cards only keep clear of their own level; the level-0 and level-1 ports are spaced to clear each other.
+		const lastOf: Record<string, number> = {};
 		for (const it of row) {
-			it.x = r === 1 ? x : Math.max(want.get(it)! - it.w / 2, x);
-			x = it.x + it.w + GAP_X;
+			const L = it.lvl === undefined ? 'n' : String(it.lvl);
+			it.x = r === 1 ? x : Math.max(want.get(it)! - it.w / 2, lastOf[L] ?? -Infinity, L === 'n' ? x : -Infinity);
+			lastOf[L] = it.x + it.w + GAP_X;
+			x = Math.max(x, it.x + it.w + GAP_X);
 		}
 		if (r > 1 && row.length > 0) {
 			const shift = mean(row.map((it) => want.get(it)! - (it.x + it.w / 2)));
@@ -234,8 +299,12 @@ function layoutScope(scope: GraphScope): GraphLayout {
 	let y = 0;
 	const gapTop: number[] = [];
 	ranks.forEach((row, r) => {
-		const h = Math.max(0, ...row.map((it) => it.h));
-		for (const it of row) it.y = y + (h - it.h) / 2;
+		const up = row.filter((it) => it.lvl !== 1);
+		const dn = row.filter((it) => it.lvl === 1);
+		const hu = Math.max(0, ...up.map((it) => it.h));
+		const h = dn.length ? hu + STAGGER_DY + Math.max(...dn.map((it) => it.h)) : hu;
+		for (const it of up) it.y = y + (hu - it.h) / 2;
+		for (const it of dn) it.y = y + hu + STAGGER_DY;
 		y += h;
 		gapTop[r] = y;
 		y += GAP_Y + Math.max(0, gaps[r].length - 1) * LANE;
@@ -292,7 +361,7 @@ function layoutScope(scope: GraphScope): GraphLayout {
 			y: it.y,
 			w: it.w,
 			h: it.h,
-			ports: it.node.ports.map((p, i) => ({ key: p.key, x: x + it.px[i], label: p.label, fail: p.fail })),
+			ports: it.node.ports.map((p, i) => ({ key: p.key, x: x + it.px[i], label: p.label, fail: p.fail, ...(it.lab2 && i % 2 === 0 ? { hi: true } : {}) })),
 			node: it.node
 		});
 		if (it.inner) {
@@ -321,7 +390,25 @@ function layoutScope(scope: GraphScope): GraphLayout {
 
 /** IMM-3582: positions, frames and line paths of a graph scope, with every for-each's inner scope laid out inside its frame. */
 export function layoutGraph(scope: GraphScope): GraphLayout {
-	return layoutScope(scope);
+	return layoutScope(scope, {});
+}
+
+/**
+ * IMM-3583: the layout for a pane `paneWidth` px wide. Side by side first; while it is wider than the pane, the widest
+ * remaining fan-out (a step whose 4+ ports each feed a distinct step in the next rank) is split onto two levels, then
+ * the next, until it fits or none is left. `split` lists the stepped steps' ids. Pure; the renderer calls it on resize.
+ */
+export function fitLayout(model: GraphScope, paneWidth: number): GraphLayout & { split: string[] } {
+	const cands: { id: string; w: number }[] = [];
+	let layout = layoutScope(model, { cands });
+	const order = cands.map((c, i) => ({ ...c, i })).sort((a, b) => b.w - a.w || a.i - b.i);
+	const split = new Set<string>();
+	for (const c of order) {
+		if (layout.width <= paneWidth) break;
+		split.add(c.id);
+		layout = layoutScope(model, { split });
+	}
+	return { ...layout, split: [...split] };
 }
 
 const EPS = 0.01;
