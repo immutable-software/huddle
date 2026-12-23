@@ -298,11 +298,11 @@ describe('workflow editor page: load and save (IMM-3189)', () => {
 
 	it('shows a graph it cannot draw read-only, naming why, with nothing to edit', async () => {
 		const fields = [{ name: 'summary', label: 'Summary', type: 'text' as const, description: '' }];
-		const api = graph([step('a', 'Plan', 0, { output_fields: fields }), step('b', 'Build', 1), step('c', 'Check', 2)], [link('l1', 'a', 'b'), link('l2', 'a', 'c')]);
+		const api = graph([step('a', 'Plan', 0, { output_fields: fields }), step('b', 'Build', 1), step('c', 'Check', 2)], [link('l1', 'a', 'b'), link('l2', 'a', null), link('l3', 'b', 'c')]);
 		render(Page);
 		const note = await screen.findByRole('note');
 		// IMM-3247: the reason in plain words, and Export YAML where the classic editor's link was.
-		expect(note.textContent).toContain("“Build”, “Check” start at once without being exactly one parallel group, which the new editor can't show yet. It's shown read-only.");
+		expect(note.textContent).toContain("“Plan” both ends the run and goes on to a step, which the new editor can't show yet. It's shown read-only.");
 		expect(within(note).queryByRole('link')).toBeNull();
 		expect(within(note).getByRole('button', { name: 'Export YAML' })).toBeTruthy();
 		expect(stepTitles()).toHaveLength(3);
@@ -4819,8 +4819,8 @@ describe('workflow editor page: outputs, Export YAML and the back link (IMM-3246
 	});
 
 	it('exports a read-only workflow from the notice, saving nothing first (IMM-3247)', async () => {
-		// Plan splits to Ship and Check, in no group: read-only.
-		const server = workflowStepsServer([step('a', 'Plan', 0), step('b', 'Ship', 1), step('c', 'Check', 2)], [link('l1', 'a', 'b'), link('l2', 'a', 'c')], [], { workflow: declared });
+		// Plan both ends the run and goes on to Ship: read-only.
+		const server = workflowStepsServer([step('a', 'Plan', 0), step('b', 'Ship', 1), step('c', 'Check', 2)], [link('l1', 'a', 'b'), link('l2', 'a', null), link('l3', 'b', 'c')], [], { workflow: declared });
 		stepsMock.mockReturnValue(server.steps);
 		linksMock.mockReturnValue(server.links);
 		groupsMock.mockReturnValue(server.groups);
@@ -4832,7 +4832,7 @@ describe('workflow editor page: outputs, Export YAML and the back link (IMM-3246
 		});
 		render(Page);
 		const note = await screen.findByTestId('readonly-notice');
-		expect(note.textContent).toContain("“Ship”, “Check” start at once without being exactly one parallel group");
+		expect(note.textContent).toContain("“Plan” both ends the run and goes on to a step");
 		// The editing toolbar is not shown (IMM-3256: only Search is); Export YAML is, in the notice.
 		expect(within(screen.getByTestId('editor-toolbar')).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['Search']);
 		await fireEvent.click(within(note).getByRole('button', { name: 'Export YAML' }));
@@ -5135,8 +5135,8 @@ describe('workflow editor page: search (IMM-3256)', () => {
 	});
 
 	it('works on a read-only workflow', async () => {
-		// Plan splits to Ship and Check, in no group: read-only.
-		setup([step('a', 'Plan', 0), step('b', 'Ship', 1), step('c', 'Check', 2)], [link('l1', 'a', 'b'), link('l2', 'a', 'c')]);
+		// Plan both ends the run and goes on to Ship: read-only.
+		setup([step('a', 'Plan', 0), step('b', 'Ship', 1), step('c', 'Check', 2)], [link('l1', 'a', 'b'), link('l2', 'a', null), link('l3', 'b', 'c')]);
 		render(Page);
 		await screen.findByTestId('readonly-notice');
 		await fireEvent.click(await searchButton());
