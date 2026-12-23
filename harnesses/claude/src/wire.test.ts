@@ -484,6 +484,19 @@ const expected: Record<string, object> = {
   'proxy-token': {
     msg: { case: 'proxyToken', value: { requestId: 'proxy-1', token: 't.mac', ttlSeconds: 3600n, error: 'e' } },
   },
+  'github-tokens-request': {
+    msg: { case: 'githubTokensRequest', value: { requestId: 'gh-1' } },
+  },
+  'github-tokens': {
+    msg: {
+      case: 'githubTokens',
+      value: {
+        requestId: 'gh-1',
+        error: 'e',
+        tokens: [{ repositories: ['acme/app', 'acme/lib'], token: 'ghs_fixture', expiresAt: { seconds: 1700000000n, nanos: 5 } }],
+      },
+    },
+  },
   'skill-fetch': {
     msg: { case: 'skillFetch', value: { requestId: 'skill-1', skillId: 'aaaaaaaa-aaaa-4aaa-8aaa-000000000001' } },
   },

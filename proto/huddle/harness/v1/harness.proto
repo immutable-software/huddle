@@ -99,6 +99,8 @@ message ToHarness {
     AgentsResult agents_result = 17;
     // ProxyToken answers a ProxyTokenRequest (IMM-3319).
     ProxyToken proxy_token = 18;
+    // GitHubTokens answers a GitHubTokensRequest (IMM-3607).
+    GitHubTokens github_tokens = 19;
   }
 }
 
@@ -503,7 +505,48 @@ message FromHarness {
     StopAgentRequested stop_agent_requested = 22;
     // ProxyTokenRequest asks for a fresh egress proxy token (IMM-3319).
     ProxyTokenRequest proxy_token_request = 23;
+    // GitHubTokensRequest asks for fresh GitHub installation tokens for the
+    // session's linked repositories (IMM-3607).
+    GitHubTokensRequest github_tokens_request = 24;
   }
+}
+
+// GitHubTokensRequest asks the server for fresh GitHub installation tokens
+// (IMM-3607, epic IMM-3606). The launch's tokens last one hour; a harness
+// that outlives them asks again on its live stream, and answered with a
+// GitHubTokens. Minted exactly as at launch: the project's current links,
+// one token per installation, narrowed to its linked repositories, never
+// with the workflows permission. At most one request a minute is answered
+// per session. Only a launch that cloned linked repositories may send it.
+// Not stored.
+message GitHubTokensRequest {
+  // request_id is the harness's id, echoed on the answer; required.
+  string request_id = 1;
+}
+
+// GitHubTokens answers a GitHubTokensRequest (IMM-3607). The token values are
+// never logged, stored or put in an event. A repository unlinked since the
+// launch is in no token's list, and an installation that no longer resolves
+// has no token, so a harness drops the stored credential of any clone no
+// token names. A session that is stopping or has stopped, or asks too soon,
+// is answered with an error and no token.
+message GitHubTokens {
+  string request_id = 1;
+  // tokens is one per installation the project's links use now, in link
+  // order. The first is the one for GH_TOKEN.
+  repeated GitHubToken tokens = 2;
+  // error is a fixed text when no tokens were issued.
+  string error = 3;
+}
+
+// GitHubToken is one installation's token and the repositories it reaches.
+message GitHubToken {
+  // repositories are the full names (owner/name) the token is narrowed to.
+  repeated string repositories = 1;
+  // token is the installation token; never logged.
+  string token = 2;
+  // expires_at is when the token stops working.
+  google.protobuf.Timestamp expires_at = 3;
 }
 
 // ProxyTokenRequest asks the server for a fresh egress proxy token

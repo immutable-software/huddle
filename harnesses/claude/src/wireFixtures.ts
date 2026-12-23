@@ -41,6 +41,9 @@ import {
   WorktreeReportSchema,
   DispatchResultSchema,
   McpCallToolResultSchema,
+  GitHubTokenSchema,
+  GitHubTokensRequestSchema,
+  GitHubTokensSchema,
   ProxyTokenRequestSchema,
   ProxyTokenSchema,
   SkillBundleSchema,
@@ -846,6 +849,22 @@ export const wireFixtures: Record<string, WireFixture> = {
   'proxy-token': toHarness({
     case: 'proxyToken',
     value: create(ProxyTokenSchema, { requestId: 'proxy-1', token: 't.mac', ttlSeconds: 3600n, error: 'e' }),
+  }),
+
+  'github-tokens-request': fromHarness({
+    case: 'githubTokensRequest',
+    value: create(GitHubTokensRequestSchema, { requestId: 'gh-1' }),
+  }),
+
+  'github-tokens': toHarness({
+    case: 'githubTokens',
+    value: create(GitHubTokensSchema, {
+      requestId: 'gh-1',
+      error: 'e',
+      tokens: [
+        create(GitHubTokenSchema, { repositories: ['acme/app', 'acme/lib'], token: 'ghs_fixture', expiresAt: FIXED_AT }),
+      ],
+    }),
   }),
 
   'skill-fetch': fromHarness({

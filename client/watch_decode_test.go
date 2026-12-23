@@ -392,14 +392,14 @@ func protoKinds() []string {
 			// Nor are LoginUrl and LoginResult (IMM-2961): they come from a
 			// claude-login launch, which is no session, and the login relay
 			// (server/claudelogin.go) consumes them.
-			// Nor is a ProxyTokenRequest (IMM-3319): the server answers it
-			// with a ProxyToken on the stream and stores no event.
+			// Nor is a GitHubTokensRequest (IMM-3607) or a ProxyTokenRequest (IMM-3319): the server answers it
+			// with a GitHubTokens or a ProxyToken on the stream and stores no event.
 			// Nor is a GoalOutcome (IMM-3058): it is recorded on the session's
 			// goal and noticed, and stored as no event. Nor a GoalProposal
 			// (IMM-3060): it is kept as the pending proposal and noticed.
 			if name := string(fields.Get(i).Name()); name != skip && name != "dispatch_requested" && name != "dispatch_cancel" && name != "dispatch_detach" && name != "list_agents_requested" && name != "read_agent_requested" && name != "stop_agent_requested" && name != "worktree_report" && name != "branch_report" &&
 				name != "mcp_list_tools" && name != "mcp_call_tool" && name != "mcp_cancel" && name != "skill_fetch" && name != "skills_loaded" &&
-				name != "login_url" && name != "login_result" && name != "goal_outcome" && name != "goal_proposal" && name != "proxy_token_request" {
+				name != "login_url" && name != "login_result" && name != "goal_outcome" && name != "goal_proposal" && name != "proxy_token_request" && name != "github_tokens_request" {
 				out = append(out, name)
 			}
 		}

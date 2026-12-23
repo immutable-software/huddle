@@ -528,6 +528,14 @@ func wireFixtures() map[string]proto.Message {
 		"proxy-token": &harnessv1.ToHarness{Msg: &harnessv1.ToHarness_ProxyToken{
 			ProxyToken: &harnessv1.ProxyToken{RequestId: "proxy-1", Token: "t.mac", TtlSeconds: 3600, Error: "e"},
 		}},
+		"github-tokens-request": &harnessv1.FromHarness{Msg: &harnessv1.FromHarness_GithubTokensRequest{
+			GithubTokensRequest: &harnessv1.GitHubTokensRequest{RequestId: "gh-1"},
+		}},
+		"github-tokens": &harnessv1.ToHarness{Msg: &harnessv1.ToHarness_GithubTokens{
+			GithubTokens: &harnessv1.GitHubTokens{RequestId: "gh-1", Error: "e", Tokens: []*harnessv1.GitHubToken{
+				{Repositories: []string{"acme/app", "acme/lib"}, Token: "ghs_fixture", ExpiresAt: fixedAt},
+			}},
+		}},
 		"skill-fetch": &harnessv1.FromHarness{Msg: &harnessv1.FromHarness_SkillFetch{
 			SkillFetch: &harnessv1.SkillFetch{RequestId: "skill-1", SkillId: "aaaaaaaa-aaaa-4aaa-8aaa-000000000001"},
 		}},

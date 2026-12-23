@@ -218,6 +218,9 @@ type sessionRunner struct {
 	// harnessCLI is the harness CLI image a launch of a session injects
 	// (IMM-3087, HarnessInjector.ImageFor): "" for none. Nil injects none.
 	harnessCLI func(ctx context.Context, row sqlc.Session) (string, error)
+	// githubMint mints a running session's fresh GitHub tokens (IMM-3607);
+	// nil answers every request with an error.
+	githubMint githubTokenMinter
 	// goalProposal stores a goal the agent proposes (IMM-3060).
 	goalProposal func(ctx context.Context, id pgtype.UUID, objective, criteria, note, by string) error
 	store        sessionStore
@@ -846,9 +849,14 @@ type sessionRun struct {
 	skillsBusy atomic.Int32
 	// proxy is the launch's egress proxy settings, nil without the proxy
 	// (IMM-3319); serveProxyToken re-issues its token while the run is live.
-	proxy     *LaunchProxy
-	mcpLaunch mcpLaunch
-	mcpCalls  map[string]*mcpCall
+	proxy *LaunchProxy
+	// githubLaunched is whether the launch had linked repositories to clone,
+	// the only runs that may refresh GitHub tokens (IMM-3607); githubAskedAt
+	// is when the last refresh was allowed, under mu.
+	githubLaunched bool
+	githubAskedAt  time.Time
+	mcpLaunch      mcpLaunch
+	mcpCalls       map[string]*mcpCall
 	// mcpNoticed holds the MCP notices this run has raised, by server and
 	// slot ("<server>/auth" or "<server>/unreachable", see
 	// noticeMCPFailure), under mu: each is raised once per run (IMM-2678).
@@ -1374,7 +1382,8 @@ func (c *sessionRunner) launchSession(row sqlc.Session, p labPlan, first string,
 		},
 		// The provider's credential and every project secret the harness
 		// holds, whatever its name (IMM-2461).
-		scrub: newLabScrubber(append([][]byte{p.secret}, values...)...),
+		scrub:          newLabScrubber(append([][]byte{p.secret}, values...)...),
+		githubLaunched: len(p.github.clones) > 0,
 		log: c.log.With(zap.String("scope", logging.ScopeAPI), zap.String("session_id", id),
 			zap.String("project_id", project)),
 		ctx:            ctx,
@@ -2040,6 +2049,11 @@ func (r *sessionRun) drive(base context.Context, launcher LabLauncher) string {
 			if r.serveAgents(sess, m) {
 				// A list_agents, read_agent or stop_agent request (IMM-3097):
 				// answered from the session's own children. Not stored.
+				continue
+			}
+			if r.serveGitHubTokens(sess, m) {
+				// Fresh GitHub tokens (IMM-3607), minted as a launch's. Not
+				// stored: the answer holds token values.
 				continue
 			}
 			if r.serveProxyToken(sess, m) {
