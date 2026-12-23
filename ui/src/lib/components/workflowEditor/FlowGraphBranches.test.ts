@@ -925,3 +925,46 @@ describe('the line into the next item (IMM-3278)', () => {
 		expect(document.querySelector('.add-item')!.classList.contains('no-entry')).toBe(true);
 	});
 });
+
+describe('connectors to every target (IMM-3566)', () => {
+	afterEach(cleanup);
+	const tag = () => drawn().map((x) => [x.dataset.branch, x.dataset.route, x.dataset.kind, x.dataset.target ?? null]);
+	const sorted = (l: (string | null | undefined)[][]) => l.sort((p, q) => String(p[0]).localeCompare(String(q[0])));
+
+	it('answerFanOut: one connector per target, each from the answer’s node', async () => {
+		graph({
+			rows: [
+				{ id: 'ra', steps: [node('a', [out('X', 'X', { steps: ['b', 'c'] }), out('Y', 'Y', { step: 'd' })])] },
+				{ id: 'rb', steps: [node('b')] },
+				{ id: 'rc', steps: [node('c')] },
+				{ id: 'rd', steps: [node('d')] }
+			]
+		});
+		await vi.waitFor(() => expect(drawn()).toHaveLength(3));
+		expect(sorted(tag())).toEqual([
+			['a:X>b', 'a:X', 'forward', 'b'],
+			['a:X>c', 'a:X', 'forward', 'c'],
+			['a:Y', 'a:Y', 'forward', 'd']
+		]);
+		// The one node X has says it goes to both; the connectors start at it (data-route).
+		expect(document.querySelectorAll('[data-testid="output-node"][data-route="a:X"]')).toHaveLength(1);
+	});
+
+	it('answerIntoRepeatMiddle: the connector points at the card inside the Repeat', async () => {
+		graph({
+			rows: [
+				{ id: 'rep', steps: [node('a'), node('b', [out('s', 'Stop')])], repeat: { untilOutcomeId: 's' } },
+				{ id: 'rc', steps: [node('c', [out('bk', 'Back', { step: 'b' })])] }
+			]
+		});
+		await vi.waitFor(() => expect(drawn()).toHaveLength(1));
+		expect(tag()).toEqual([['c:bk', 'c:bk', 'back', 'b']]);
+		expect(document.querySelector('[data-step-id="b"]')).not.toBeNull();
+	});
+
+	it('backFromSeqLast: a sequential group’s last step goes back to an earlier row', async () => {
+		graph({ rows: [{ id: 'ra', steps: [node('a')] }, { id: 'g', mode: 'sequential', steps: [node('b'), node('c', [], { step: 'a' })] }] });
+		await vi.waitFor(() => expect(drawn()).toHaveLength(1));
+		expect(tag()).toEqual([['c:any', 'c:any', 'back', 'a']]);
+	});
+});
