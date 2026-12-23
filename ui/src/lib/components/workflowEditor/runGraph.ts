@@ -27,6 +27,8 @@ export interface CardRun {
 	runID?: string;
 	/** IMM-3229: the step as that run's snapshot holds it (a gate's answers and fields). */
 	step?: SnapStep;
+	/** IMM-3555: the step's run is not read yet (a for-each item's child run on its way): drawn pending, as Loading, so the card keeps its place. */
+	loading?: boolean;
 }
 
 type SnapStep = NonNullable<NonNullable<WorkflowRunDetail['snapshot']>['steps']>[number];
@@ -114,7 +116,7 @@ export function runGraph(flow: Flow, serverOf: (id: string) => string | undefine
 }
 
 /** IMM-3229: one scope's cards and rows from `run` (absent: a body whose item's run is not read yet), then its bodies. */
-function walk(rows: Row[], snap: SnapScope, run: RunRead | undefined, serverOf: (id: string) => string | undefined, items: ItemRuns, out: RunGraph) {
+function walk(rows: Row[], snap: SnapScope, run: RunRead | undefined, serverOf: (id: string) => string | undefined, items: ItemRuns, out: RunGraph, loading = false) {
 	const mapped = scopeIds(rows, serverOf);
 	const snapSteps = snap?.steps ?? [];
 	const snapIds = new Set(snapSteps.map((s) => s.id));
@@ -131,6 +133,17 @@ function walk(rows: Row[], snap: SnapScope, run: RunRead | undefined, serverOf: 
 			const executions = bySeq.filter((e) => e.step_id === serverId);
 			const step = snapSteps.find((s) => s.id === serverId);
 			out.cards[editorId] = { serverId, state: view.state, label: stateLabel[view.state], rounds: executions.length, executions, last: executions[executions.length - 1], view, runID: run.id, step };
+		}
+	}
+
+	if (!run && loading) {
+		// IMM-3555: the item's run is on its way: its cards are drawn as they will be (compact, same size), in a Loading state,
+		// so the body keeps its layout and only the states change when the run arrives.
+		for (const [editorId, serverId] of mapped) {
+			const step = snapSteps.find((s) => s.id === serverId);
+			if (!serverId || !step) continue;
+			const view: StepRunView = { state: 'pending', count: 0, answer: '', error: '', chosen: [] };
+			out.cards[editorId] = { serverId, state: 'pending', label: 'Loading', rounds: 0, executions: [], view, step, loading: true };
 		}
 	}
 
@@ -157,7 +170,7 @@ function walk(rows: Row[], snap: SnapScope, run: RunRead | undefined, serverOf: 
 			}
 			const child = item?.runID ? items.children?.[item.runID] : undefined;
 			if (item?.runID) out.follow.push(item.runID);
-			walk(body, child?.snapshot ?? snapStep?.body, child ? { ...child, id: child.id ?? item?.runID } : undefined, serverOf, items, out);
+			walk(body, child?.snapshot ?? snapStep?.body, child ? { ...child, id: child.id ?? item?.runID } : undefined, serverOf, items, out, !child && !!item?.runID);
 		} else if (row.repeat) {
 			// The round's state is that of the step that ran last (the highest `seq`).
 			const ran = row.steps.map((s) => out.cards[s.id]).filter((c): c is CardRun => c?.last !== undefined);

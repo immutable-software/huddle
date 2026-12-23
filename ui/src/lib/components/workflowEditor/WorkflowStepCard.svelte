@@ -120,7 +120,7 @@
 {#snippet badge(inline: boolean)}
 	{#if run}
 		<button type="button" class="run-badge" class:inline data-testid="run-badge" aria-label="{step.title || UNTITLED}: {run.label}{run.rounds > 1 ? `, round ${run.rounds}` : ''}. Show run details" aria-expanded={onopen ? opened : undefined} onclick={() => onopen?.()}>
-			<RunPill state={run.state} detail={run.state === 'running' ? elapsed(run.last?.started_at, undefined, now) : ''} rounds={run.rounds} />
+			<RunPill state={run.state} detail={run.loading ? 'loading' : run.state === 'running' ? elapsed(run.last?.started_at, undefined, now) : ''} rounds={run.rounds} />
 		</button>
 	{/if}
 {/snippet}
