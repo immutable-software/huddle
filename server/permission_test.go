@@ -66,6 +66,7 @@ func TestEveryPlanResourceIsKnown(t *testing.T) {
 		ProjectProfiles, OrganizationProfiles, InstallProfiles,
 		OrganizationPermissionRules, InstallPermissionRules, InstallEgressGrants, InstallDirectory,
 		OrganizationIntegrations, ProjectIntegrations, InstallIntegrations, WorkflowRuns, SessionShell,
+		OrganizationSecrets,
 	}
 	rs := resourceRegistry()
 	if len(resources) != len(rs.Names()) {
