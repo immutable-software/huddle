@@ -366,3 +366,64 @@ describe('the run view’s compact graph (IMM-3549)', () => {
 		expect(screen.getByTestId('minimal-graph')).toBeTruthy();
 	});
 });
+
+const A1 = '00000000-0000-4000-8000-0000000000a1';
+const A2 = '00000000-0000-4000-8000-0000000000a2';
+describe('WorkflowRunGraph Repeat rounds and call-form for-each (IMM-3600)', () => {
+	const st = (id: string, name: string, position: number, answers: unknown[] = []) => ({ id, name, position, prompt: 'go', profile: '', skill: '', answers });
+	const repeatSnap = {
+		name: 'Loop',
+		description: '',
+		workflow_id: 'w',
+		inputs: [],
+		steps: [st('a', 'Draft', 0), st('b', 'Review', 1, [{ id: A1, label: 'Yes', condition: '' }, { id: A2, label: 'No', condition: '' }]), st('z', 'Ship', 2)],
+		links: [
+			{ from_step_id: 'a', to_step_id: 'b' },
+			{ from_step_id: 'b', to_step_id: 'a' },
+			{ from_step_id: 'b', answer_id: A1, to_step_id: 'z' }
+		]
+	};
+
+	it('labels the loop line of a Repeat with its round and the most it may go', async () => {
+		show('running', [ex('a', 'finished', { seq: 0 }), ex('b', 'finished', { seq: 1 }), ex('a', 'finished', { id: 'a2', seq: 2 }), ex('b', 'running', { id: 'b2', seq: 3 })], repeatSnap);
+		await screen.findByText('Draft');
+		const note = await screen.findByTestId('line-note');
+		expect(note.textContent).toBe('round 2 of 3');
+		expect(document.querySelectorAll('[data-testid="line-note"]').length).toBe(1);
+	});
+
+	it('labels no round before the Repeat has started', async () => {
+		show('pending', [], repeatSnap);
+		await screen.findByText('Draft');
+		expect(screen.queryByTestId('line-note')).toBeNull();
+	});
+
+	const callSnap = {
+		name: 'Deliver',
+		description: '',
+		workflow_id: 'w',
+		inputs: [],
+		steps: [{ ...st('plan', 'Plan', 0), output_fields: [{ name: 'items', label: 'Items', type: 'text_list' }] }, { id: 'each', name: 'Burn down', kind: 'for_each', position: 1, prompt: '', answers: [], list_path: 'steps.plan.output.items', call_workflow_id: '00000000-0000-4000-8000-00000000bbbb', call_workflow_name: 'Issue flow' }],
+		links: [{ from_step_id: 'plan', to_step_id: 'each' }]
+	};
+	const kids = [
+		{ id: 'c1', parent_step_execution_id: 'e1', item_index: 0, status: 'finished', workflow_name: 'Issue flow', error: '', depth: 1 },
+		{ id: 'c2', parent_step_execution_id: 'e1', item_index: 1, status: 'failed', workflow_name: 'Issue flow', error: '', depth: 1 }
+	];
+	const out = { answer: 'Any', output: { count: 2, finished: 1, failed: 1, skipped: 0, items: [{ index: 0, run_id: 'c1', status: 'finished' }, { index: 1, run_id: 'c2', status: 'failed' }] } };
+
+	it('draws a call-form for-each as one Run workflow card in the shown pass state, not an empty frame', async () => {
+		show('failed', [ex('plan', 'finished'), ex('each', 'failed', { id: 'e1', step_kind: 'for_each', output: out })], callSnap, { children: kids });
+		const call = await screen.findByText('Run workflow: Issue flow');
+		const slot = call.closest('.slot') as HTMLElement;
+		expect(slot.classList.contains('run-failed')).toBe(true);
+		await fireEvent.click(screen.getAllByRole('option')[0]);
+		await waitFor(() => expect((screen.getByText('Run workflow: Issue flow').closest('.slot') as HTMLElement).classList.contains('run-finished')).toBe(true));
+	});
+
+	it('draws the call card not started when no pass has started', async () => {
+		show('running', [ex('plan', 'finished')], callSnap);
+		const call = await screen.findByText('Run workflow: Issue flow');
+		expect((call.closest('.slot') as HTMLElement).classList.contains('run-pending')).toBe(true);
+	});
+});

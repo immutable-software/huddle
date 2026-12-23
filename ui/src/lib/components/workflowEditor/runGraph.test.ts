@@ -72,16 +72,16 @@ describe('runGraph (IMM-3213)', () => {
 		expect(g.cards.b.rounds).toBe(3);
 		expect(g.cards.c.rounds).toBe(2);
 		expect(g.cards.b.state).toBe('running');
-		expect(g.rows['row-2']).toEqual({ kind: 'repeat', rounds: 3, state: 'running' });
+		expect(g.rows['row-2']).toEqual({ kind: 'repeat', rounds: 3, max: 3, state: 'running' });
 	});
 
 	it("gives a Repeat the state of the step that ran last, by seq", () => {
 		const failed = runGraph(flow, serverOf, run('failed', [exec('a', 'finished'), exec('b', 'finished'), exec('c', 'failed')]));
-		expect(failed.rows['row-2']).toEqual({ kind: 'repeat', rounds: 1, state: 'failed' });
+		expect(failed.rows['row-2']).toEqual({ kind: 'repeat', rounds: 1, max: 3, state: 'failed' });
 		const waiting = runGraph(flow, serverOf, run('waiting', [exec('a', 'finished'), exec('b', 'finished'), exec('c', 'finished'), exec('b', 'waiting')]));
-		expect(waiting.rows['row-2']).toEqual({ kind: 'repeat', rounds: 2, state: 'waiting' });
+		expect(waiting.rows['row-2']).toEqual({ kind: 'repeat', rounds: 2, max: 3, state: 'waiting' });
 		const none = runGraph(flow, serverOf, run('running', [exec('a', 'running')]));
-		expect(none.rows['row-2']).toEqual({ kind: 'repeat', rounds: 0, state: undefined });
+		expect(none.rows['row-2']).toEqual({ kind: 'repeat', rounds: 0, max: 3, state: undefined });
 	});
 
 	it("shows a parallel group's branches done of all, with its hidden join's state", () => {
@@ -130,7 +130,7 @@ describe('runGraph (IMM-3213)', () => {
 		const children = [0, 1].map((i) => ({ id: `child-${i}`, parent_step_execution_id: fe.id, item_index: i, status: i === 0 ? 'finished' : 'running', workflow_name: 'Each', error: '' }));
 		const g = runGraph(loaded, serverOf, run('running', [exec('a', 'finished'), fe], { children } as Partial<WorkflowRunDetail>));
 		expect(g.changed).toBe(false);
-		expect(g.cards[callKey('row-4')]).toBeUndefined();
+		expect(g.cards[callKey('row-4')]).toMatchObject({ called: true });
 		expect(g.rows['row-4']).toMatchObject({ kind: 'foreach', card: { serverId: 'fe', state: 'running' }, items: { total: 2, finished: 1 } });
 	});
 
@@ -325,5 +325,10 @@ describe('runGraph: for-each bodies (IMM-3229)', () => {
 		expect(g.follow).toEqual([]);
 		expect(g.rows['row-fe']).toMatchObject({ kind: 'foreach', selected: 1, call: { index: 1, runID: 'k1', status: 'failed' } });
 		expect(runGraph(call, of, run, { selected: { [itemKey('top', 'row-fe')]: 0 } }).rows['row-fe']).toMatchObject({ call: { index: 0, runID: 'k0', status: 'finished' } });
+		// IMM-3600: the call's Workflow card takes the shown pass's state.
+		expect(g.cards[callKey('row-fe')]).toMatchObject({ state: 'failed', called: true });
+		expect(runGraph(call, of, run, { selected: { [itemKey('top', 'row-fe')]: 0 } }).cards[callKey('row-fe')].state).toBe('finished');
+		const none = runGraph(call, of, { ...(run as object), steps: [] } as unknown as RunRead);
+		expect(none.cards[callKey('row-fe')]).toMatchObject({ state: 'pending', called: false });
 	});
 });
