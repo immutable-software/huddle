@@ -747,7 +747,7 @@
 		width: 0.6rem;
 		height: 0.6rem;
 		border-radius: 50%;
-		background: var(--tone-gray);
+		background: var(--pip-idle);
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
@@ -760,8 +760,13 @@
 		flex: none;
 	}
 
+	li[data-state='idle'] .pip,
+	li[data-state='stopped'] .pip {
+		background: var(--pip-idle);
+	}
+
 	li[data-state='needs-input'] .pip {
-		background: var(--tone-amber);
+		background: var(--pip-needs-input);
 	}
 
 	/* Working and starting show the branded H (IMM-2897), which takes its colour
@@ -773,12 +778,12 @@
 	}
 
 	li[data-state='unread'] .pip {
-		background: var(--tone-blue);
+		background: var(--pip-unread);
 	}
 
 	li[data-state='failed'] .pip,
 	li[data-state='interrupted'] .pip {
-		background: var(--tone-red);
+		background: var(--pip-failed);
 	}
 
 	/* Line 2: the details. The chips (PR, branch, issue, labels) are RowChips, at the row's right edge. */

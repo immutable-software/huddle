@@ -77,6 +77,12 @@
 	--tone-gray: light-dark(#4b5563, #cbd5e1);
 	--tone-red: light-dark(#b3261e, #fca5a5);
 	--tone-orange: light-dark(#c2410c, #fdba74);
+	/* IMM-3595: the session list's state pips, their own fills (the tones above colour text, so they stay dark).
+	   Idle is a quiet gray, unread a saturated blue, needs input an orange, so the three read apart at a glance. */
+	--pip-idle: light-dark(#d4d4d8, #52525b);
+	--pip-unread: light-dark(#2563eb, #60a5fa);
+	--pip-needs-input: light-dark(#f97316, #fb923c);
+	--pip-failed: var(--tone-red);
 	/* IMM-3359: a person's avatar in the session stream. Each person takes one of six (pale ground, dark letter) pairs,
 	   chosen from their subject (avatarColor.ts), so the colour is theirs in every session. Each pair is contrast
 	   checked for the letter in theme.test.ts. */
