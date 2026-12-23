@@ -348,7 +348,8 @@
 	/** IMM-3558: opens or closes the list; a name in progress is finished first. Closing goes back out of an object. */
 	function toggleShown() {
 		finishOwner?.();
-		if (editing) commit(true);
+		// IMM-3611: a value just added and not yet named stays (its name row waits in the list) rather than being dropped by the toggle.
+		if (editing && !blank(editing.id, fields)) commit(true);
 		menuFor = null;
 		shown = !shown;
 		if (!shown) drill = null;

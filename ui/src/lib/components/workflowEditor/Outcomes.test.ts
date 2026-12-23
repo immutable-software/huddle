@@ -250,7 +250,7 @@ describe('a step gets outputs (IMM-3184, IMM-3196; in the step panel since IMM-3
 	const step: StepNode = { id: 's1', title: 'Triage', prompt: '', outcomes: [] };
 	const props = (s: StepNode, onchange: () => void) => ({ step: s, flow: { rows: [{ id: 'r0', steps: [s] }] }, onchange, ondelete: vi.fn(), onclose: vi.fn() });
 
-	it('has none by default, and the + Field button adds the implicit outcome\'s first field', async () => {
+	it('has none by default, and the + Field button adds the implicit outcome\'s first field, named straight away', async () => {
 		const onchange = vi.fn();
 		const { rerender } = render(EditorStepPanel, props(step, onchange));
 		expect(screen.queryByTestId('outcomes')).toBeNull();
@@ -260,7 +260,7 @@ describe('a step gets outputs (IMM-3184, IMM-3196; in the step panel since IMM-3
 		const outcomes = onchange.mock.lastCall![0].outcomes as Outcome[];
 		expect(outcomes).toEqual([{ id: expect.any(String), label: null, fields: [expect.objectContaining({ label: '', type: 'text' })] }]);
 		await rerender(props({ ...step, outcomes }, onchange));
-		expect(await screen.findByRole('group', { name: 'Fields of Triage' })).toBeTruthy();
+		expect(document.activeElement).toBe(await screen.findByRole('textbox', { name: 'Field name' }));
 	});
 
 	it('removes all its outputs with one button, shown only once it has some', async () => {
@@ -280,8 +280,7 @@ describe('a step gets outputs (IMM-3184, IMM-3196; in the step panel since IMM-3
 		const outcomes = onchange.mock.lastCall![0].outcomes as Outcome[];
 		expect(outcomes.map((o) => o.label)).toEqual(['']);
 		await rerender(props({ ...step, outcomes }, onchange));
-		// The new output is listed, whether or not it is already being named (the card always named it; the panel may not).
-		expect(await screen.findAllByTestId('outcome')).toHaveLength(1);
+		expect(document.activeElement).toBe(await screen.findByRole('textbox', { name: 'Output name' }));
 	});
 
 	it('keeps a first outcome named Done with no fields, rather than letting it vanish (IMM-3196)', async () => {

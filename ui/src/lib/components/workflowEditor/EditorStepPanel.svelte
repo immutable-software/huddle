@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { getContext, tick } from 'svelte';
+	import { getContext, tick, untrack } from 'svelte';
 	import { inertOutside } from '$lib/inertOutside';
 	import StepPrompt from './StepPrompt.svelte';
 	import { previewNames } from '$lib/api/outputFields';
@@ -105,10 +105,15 @@
 
 	// The title takes focus when the panel opens or another step is selected (IMM-3587: only then, not on every edit of
 	// the step, which would pull focus out of a field being typed in).
+	// IMM-3611: only a change of step, not a re-run of the effect (a new props object, `autofocus` read again) which would
+	// pull focus out of a name just added (+ Field, + Answer) and so drop it.
 	const stepId = $derived(step.id);
+	let focusedFor: string | undefined;
 	$effect(() => {
-		void stepId;
-		if (!autofocus) return;
+		const id = stepId;
+		if (id === focusedFor) return;
+		focusedFor = id;
+		if (!untrack(() => autofocus)) return;
 		void tick().then(() => heading?.focus({ preventScroll: true }));
 	});
 	// IMM-3556's seam: the title is the panel's name, said again when it changes.
@@ -270,6 +275,10 @@
 				<Outcomes {readonly} {reserved} {variables} stepTitle={step.title} outcomes={step.outcomes} onchange={(outcomes, unnamed) => onchange({ outcomes }, unnamed)} {onforeach} {thens} stepId={step.id} {onthen} own ownThen={step.then} {ownThens} {repeatRoute} />
 			{:else if step.outcomes.length > 0}
 				<Outcomes {readonly} mode="answers" keepOne={gate} stepTitle={step.title} outcomes={step.outcomes} onchange={(outcomes, unnamed) => onchange({ outcomes }, unnamed)} {thens} stepId={step.id} {onthen} own={!gate} ownThen={step.then} {ownThens} {repeatRoute} />
+				{#if gate && !repeatRoute && !thens?.length}
+					<!-- IMM-3611, as the old card's note (IMM-3230): outside a Repeat, and unless each answer says where it goes, the run goes on to the next step whatever the answer. -->
+					<p class="settings-summary" data-testid="gate-continues">Every answer continues to the next step</p>
+				{/if}
 			{:else if !gate}
 				<!-- IMM-3587: a step with no outputs still has its own (Any) route, as the old card's node on its bottom edge. -->
 				<p class="row" data-testid="output-port">
