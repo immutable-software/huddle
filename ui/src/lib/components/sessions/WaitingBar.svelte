@@ -12,7 +12,7 @@
 	 * It presents the waiting state only: how a prompt is allowed (rules, modes)
 	 * stays in the prompt itself. Renders nothing when nothing waits.
 	 */
-	let { ctrl, s }: { ctrl: SessionController; s: Conv } = $props();
+	let { ctrl, s, pinned = 0 }: { ctrl: SessionController; s: Conv; /** The pinned follow-up area's height in px: the part of the viewport the card must be clear of to count as in view. */ pinned?: number } = $props();
 
 	const waiting = $derived(waitingFor(s.view));
 	const prompt = $derived(waiting.permissions[0]);
@@ -33,6 +33,47 @@
 			shownID = id;
 			error = null;
 		}
+	});
+
+	// IMM-3559: while the card this bar repeats is in view (clear of the pinned area) the bar does not show it, so
+	// there is one Allow/Deny on screen and the card's own controls are not covered. The page is the scroller, so the
+	// viewport is the root and the pinned area is cut off its bottom. Without IntersectionObserver the bar stays.
+	const cardID = $derived(prompt?.request_id ?? question?.request_id ?? '');
+	let cardVisible = $state(false);
+	$effect(() => {
+		const id = cardID;
+		const margin = pinned;
+		cardVisible = false;
+		if (!id || typeof IntersectionObserver === 'undefined') return;
+		const sel = `[data-request="${CSS.escape(id)}"]`;
+		const io = new IntersectionObserver(
+			(entries) => {
+				const last = entries[entries.length - 1];
+				if (last) cardVisible = last.isIntersecting;
+			},
+			{ rootMargin: `0px 0px -${Math.max(0, margin)}px 0px` }
+		);
+		let mo: MutationObserver | undefined;
+		const attach = () => {
+			const el = document.querySelector(sel);
+			if (!el) return false;
+			io.observe(el);
+			return true;
+		};
+		// The card may mount after the bar (entries load in); watch for it until found.
+		if (!attach()) {
+			mo = new MutationObserver(() => {
+				if (attach()) {
+					mo?.disconnect();
+					mo = undefined;
+				}
+			});
+			mo.observe(document.body, { childList: true, subtree: true });
+		}
+		return () => {
+			io.disconnect();
+			mo?.disconnect();
+		};
 	});
 
 	/** The input, whole: it wraps and scrolls, so the owner reads all of a command before Allow. */
@@ -64,7 +105,7 @@
 	}
 </script>
 
-{#if waiting.total > 0}
+{#if waiting.total > 0 && !cardVisible}
 	<section class="waiting" aria-label="Waiting for you" data-testid="waiting-bar">
 		<!-- This bar is where waiting shows (the stream status stays silent then, IMM-2854); it is the action surface. -->
 		{#if more > 0}<div class="head"><span class="more">+{more} more</span></div>{/if}
