@@ -1345,3 +1345,54 @@ export function fixTargets(flow: Flow): Flow {
 	const rows = fix(flow.rows);
 	return changed ? { rows } : flow;
 }
+
+/** IMM-3526: the steps a link loops back to (a `loop` target of a step's or an outcome's), which may run again. */
+export function loopTargets(flow: Flow): Set<string> {
+	return new Set(steps(flow).flatMap((s) => [s.then, ...s.outcomes.map((o) => o.then)].flatMap((t) => (t !== undefined && typeof t !== 'string' && 'loop' in t ? [t.loop] : []))));
+}
+
+/**
+ * IMM-3587: what the editor's step panel needs to know about a step from where it sits (as FlowGraph gave its cards): its
+ * row, whether it is in a for-each's body and is that body's call, whether its Settings show how many times it may run,
+ * and, for a Repeat's last step, the Repeat's own routing. Undefined when the flow has no such step.
+ */
+export function stepPlace(flow: Flow, stepId: string): { step: StepNode; row: Row; inBody: boolean; callForm: boolean; runsSetting: boolean; repeatRoute?: RepeatRoute } | undefined {
+	const at = locate(flow.rows, (r) => r.steps.some((s) => s.id === stepId));
+	if (!at) return undefined;
+	const row = at.rows[at.index];
+	const step = row.steps.find((s) => s.id === stepId)!;
+	const rp = row.forEach ? undefined : row.repeat;
+	const until = rp ? untilOf(row) : null;
+	const repeatRoute = rp && row.steps.length > 0 && repeatLast(row)?.id === stepId ? { first: row.steps[0].id, name: row.steps[0].title.trim() || UNTITLED, until: until?.id ?? null } : undefined;
+	return {
+		step,
+		row,
+		inBody: at.scope !== null,
+		callForm: at.scope !== null && stepId === callKey(at.scope),
+		runsSetting: rp === undefined && (loopTargets(flow).has(stepId) || step.maxRuns !== undefined),
+		...(repeatRoute ? { repeatRoute } : {})
+	};
+}
+
+/**
+ * IMM-3587: a step's values list edited on its minimal card (one flat list, fieldsOf) as the change the step takes: each
+ * field stays with the answer (or a gate's own fields) it belongs to, in the list's new order, and a new field joins the
+ * holder of the field before it (the first holder when it comes first).
+ */
+export function fieldsChange(step: StepNode, fields: OutputFieldDraft[]): StepChange {
+	const holders: { key: string; ids: Set<string> }[] = [
+		...(step.gateFields !== undefined ? [{ key: 'gate', ids: new Set(step.gateFields.map((f) => f.id)) }] : []),
+		...step.outcomes.map((o) => ({ key: o.id, ids: new Set(o.fields.map((f) => f.id)) }))
+	];
+	const lists = new Map<string, OutputFieldDraft[]>(holders.map((h) => [h.key, []]));
+	let last = holders.find((h) => h.ids.size > 0)?.key ?? holders[0]?.key;
+	for (const f of fields) {
+		const known = holders.find((h) => h.ids.has(f.id))?.key;
+		if (known) last = known;
+		if (last !== undefined) lists.get(last)!.push(f);
+	}
+	return {
+		...(step.gateFields !== undefined ? { gateFields: lists.get('gate')! } : {}),
+		outcomes: step.outcomes.map((o) => ({ ...o, fields: lists.get(o.id)! }))
+	};
+}

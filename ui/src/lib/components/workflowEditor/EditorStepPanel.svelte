@@ -11,11 +11,12 @@
 	import YieldToggle from './YieldToggle.svelte';
 	import KindLabel from './KindLabel.svelte';
 	import PanelRowSettings from './PanelRowSettings.svelte';
+	import { settingsSummary } from './settings';
 	import type { ForEachCalls } from './calls';
 	import type { Unnamed } from './history';
 	import { PROMPT_HELP, type PromptHelp } from './prompts';
 	import { fieldNames, PROMOTE_YIELD_HINT, renamedName, YIELD_PROMOTE_HINT } from './variables';
-	import { addField, addOutcome, canRepeat, canRouteAny, fieldsOf, GATE_COMMENT, isGate, isWorkflowStep, maxRunsOf, MAX_SHOW_OUTPUTS, promotes, showOutputProblem, thenChoices, UNTITLED, type CardKind, type Flow, type Outcome, type RepeatRoute, type RowChange, type StepChange, type StepNode, type Then } from './flow';
+	import { addField, addOutcome, canRepeat, canRouteAny, fieldsOf, GATE_COMMENT, isGate, isWorkflowStep, maxRunsOf, MAX_SHOW_OUTPUTS, promotes, showOutputProblem, thenChoices, timeLimitLabel, UNTITLED, type CardKind, type Flow, type Outcome, type RepeatRoute, type RowChange, type StepChange, type StepNode, type Then } from './flow';
 
 	/**
 	 * IMM-3586: a step's prompt, answers and routing, gate fields and settings, edited in a panel that opens when the step is
@@ -131,6 +132,7 @@
 		if (next !== step.title) onchange({ title: next });
 	}
 	const summaryOn = $derived(!gate && !workflow);
+	const summary = $derived([settingsSummary(step.settings), runsSetting && step.maxRuns !== undefined ? `runs at most ${step.maxRuns} times` : '', step.timeLimit !== undefined ? `time limit ${timeLimitLabel(step.timeLimit)}` : ''].filter((x) => !!x).join(' · '));
 	const gateFieldOutcomes = $derived<Outcome[]>((step.gateFields ?? []).length > 0 ? [{ id: `gate-fields-${step.id}`, label: null, fields: step.gateFields ?? [] }] : []);
 	const gateFieldsChange = (outcomes: Outcome[], unnamed?: Unnamed) => onchange({ gateFields: outcomes.flatMap((o) => o.fields) }, unnamed);
 	/**
@@ -260,7 +262,10 @@
 				{/if}
 			</section>
 		{/if}
-		{#if summaryOn}
+		{#if summaryOn && readonly}
+			<!-- IMM-3587: read-only, the settings are their one-line summary (as the old card's), not the form. -->
+			{#if summary}<p class="settings-summary" data-testid="settings-summary">{summary}</p>{/if}
+		{:else if summaryOn}
 			<StepSettingsPanel id={step.id} settings={step.settings} stepTitle={name} maxRuns={runsSetting ? maxRunsOf(step) : undefined} onmaxruns={(maxRuns) => onchange({ maxRuns })} timeLimit={step.timeLimit} ontimelimit={(timeLimit) => onchange({ timeLimit })} onchange={(settings) => onchange({ settings })} onclose={() => {}} />
 		{/if}
 	</div>
@@ -401,5 +406,10 @@
 		.btn {
 			min-height: var(--touch, 44px);
 		}
+	}
+	.settings-summary {
+		margin: 0;
+		color: var(--ink-dim);
+		overflow-wrap: anywhere;
 	}
 </style>

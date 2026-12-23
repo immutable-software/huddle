@@ -24,6 +24,55 @@ const inValues = (role: string, options: { name: string | RegExp }) =>
 		return screen.getByRole(role, options);
 	});
 
+/**
+ * IMM-3587: the editor draws the minimal graph. Its terminals and cards in drawn order (top to bottom, then left to right,
+ * by their laid-out place), each with its kind (start, end, fail, step) and its title.
+ */
+function drawn(root: HTMLElement = screen.getByTestId('minimal-graph')) {
+	const at = (el: HTMLElement) => ({ top: parseFloat(el.style.top || '0'), left: parseFloat(el.style.left || '0') });
+	const terms = [...root.querySelectorAll<HTMLElement>('[data-term]')].map((slot) => {
+		const t = slot.querySelector<HTMLElement>('[data-kind]')!;
+		return { kind: t.dataset.kind!, title: t.getAttribute('aria-label') ?? '', el: t, ...at(slot) };
+	});
+	const steps = [...root.querySelectorAll<HTMLElement>('[data-testid="minimal-card"]')].map((card) => ({ kind: 'step', title: card.querySelector('.title')?.textContent ?? '', el: card, ...at(card.parentElement!) }));
+	return [...terms, ...steps].sort((a, b) => a.top - b.top || a.left - b.left);
+}
+/** IMM-3587: the step titles drawn, in order. */
+const drawnTitles = () => drawn().filter((n) => n.kind === 'step').map((n) => n.title);
+/** IMM-3587: a step's card on the minimal graph, by its title (waits for it). */
+const findCard = (title: string) =>
+	waitFor(() => {
+		const card = screen.queryAllByTestId('minimal-card').find((c) => c.querySelector('.title')?.textContent === title);
+		if (!card) throw new Error(`no card titled ${title}`);
+		return card;
+	});
+const queryCard = (title: string) => screen.queryAllByTestId('minimal-card').find((c) => c.querySelector('.title')?.textContent === title) ?? null;
+/** IMM-3587: selects a step on the minimal graph (its card pressed) and gives its panel, where the old card's controls are. */
+async function openStep(title: string) {
+	await fireEvent.click(await findCard(title));
+	return within(await screen.findByRole('dialog', { name: title }));
+}
+/** IMM-3587: a for-each's frame on the minimal graph, by its name, and its settings panel (its header pressed). */
+const findFrame = (name: string) =>
+	waitFor(() => {
+		const frame = screen.queryAllByTestId('foreach-frame').find((f) => f.querySelector('.ftitle')?.textContent === name);
+		if (!frame) throw new Error(`no for-each named ${name}`);
+		return frame;
+	});
+async function openForEach(name: string) {
+	const frame = await findFrame(name);
+	await fireEvent.click(frame.querySelector<HTMLElement>('[data-fhead]')!);
+	return within(await screen.findByTestId('foreach-panel'));
+}
+/** IMM-3587: renames the step titled `from` in its panel, committing with Enter. */
+async function renameStep(from: string, to: string) {
+	const panel = await openStep(from);
+	const input = panel.getByRole('textbox', { name: 'Step title' });
+	await fireEvent.input(input, { target: { value: to } });
+	await fireEvent.keyDown(input, { key: 'Enter' });
+	return panel;
+}
+
 const route = vi.hoisted(() => ({ page: { params: { org: 'acme', workflowID: '11111111-1111-4111-8111-111111111111' } } }));
 vi.mock('$app/state', () => route);
 vi.mock('$app/navigation', () => ({ goto: vi.fn(), beforeNavigate: vi.fn() }));
@@ -149,31 +198,36 @@ describe('workflow editor page (IMM-3184)', () => {
 		registry(vi.fn().mockResolvedValue(flow));
 		render(Page);
 		await screen.findByRole('heading', { level: 1, name: 'Issue flow' });
-		const steps = within(screen.getByRole('list', { name: 'Workflow steps' })).getAllByTestId('flow-node');
-		expect(steps.map((s) => s.dataset.kind)).toEqual(['start', 'step']);
-		expect(steps[0].textContent).toContain('Start');
-		expect(steps[1].textContent).toContain('First step');
-		expect(steps.every((s) => !s.hasAttribute('draggable') && s.style.cssText === '')).toBe(true);
+		await findCard('First step');
+		// IMM-3587: the minimal graph: Start, the step, and where its one answer goes (End).
+		const steps = drawn();
+		expect(steps.map((s) => s.kind)).toEqual(['start', 'step', 'end']);
+		expect(steps[0].title).toBe('Start');
+		expect(steps[1].title).toBe('First step');
+		expect(steps.every((s) => !s.el.hasAttribute('draggable'))).toBe(true);
+		// A lone step has no place to move to: its menu offers no Move up or Move down.
+		await fireEvent.contextMenu(steps[1].el.parentElement!);
+		expect(screen.queryByRole('menuitem', { name: 'Move up' })).toBeNull();
+		expect(screen.queryByRole('menuitem', { name: 'Move down' })).toBeNull();
 	});
 
 	it('edits a step in place and deletes it, leaving Start', async () => {
 		registry(vi.fn().mockResolvedValue(flow));
 		render(Page);
-		await fireEvent.click(await screen.findByRole('button', { name: 'Edit title: First step' }));
-		const input = screen.getByRole('textbox', { name: 'Step title' });
-		await fireEvent.input(input, { target: { value: 'Plan' } });
-		await fireEvent.keyDown(input, { key: 'Enter' });
-		expect(screen.getByRole('button', { name: 'Edit title: Plan' })).toBeTruthy();
-		await fireEvent.click(screen.getByRole('button', { name: 'Delete Plan' }));
-		const left = within(screen.getByRole('list', { name: 'Workflow steps' })).getAllByTestId('flow-node');
-		expect(left.map((s) => s.dataset.kind)).toEqual(['start']);
+		// IMM-3587: the step's panel opens when its card is pressed; its title, and Delete, are there.
+		const panel = await renameStep('First step', 'Plan');
+		expect(await findCard('Plan')).toBeTruthy();
+		await fireEvent.click(panel.getByRole('button', { name: 'Delete Plan' }));
+		await waitFor(() => expect(drawn().map((s) => s.kind)).toEqual(['start', 'end']));
+		expect(screen.queryByTestId('editor-step-panel')).toBeNull();
 	});
 
 	it('draws no graph until the workflow loads', async () => {
 		registry(vi.fn().mockRejectedValue(new ApiError(404, 'GET')));
 		render(Page);
 		await screen.findByRole('alert');
-		expect(screen.queryByRole('list', { name: 'Workflow steps' })).toBeNull();
+		expect(screen.queryByTestId('minimal-graph')).toBeNull();
+		expect(screen.queryByTestId('minimal-card')).toBeNull();
 	});
 
 	it('says so when the workflow cannot be read', async () => {
@@ -198,23 +252,18 @@ describe('workflow editor page: load and save (IMM-3189)', () => {
 		registry(vi.fn().mockResolvedValue(flow));
 	});
 
+	/** IMM-3587: each drawn step's card text (its title, and its values list when it has one), in order. */
 	const stepTitles = () =>
-		within(screen.getByRole('list', { name: 'Workflow steps' }))
-			.getAllByTestId('flow-node')
-			.filter((s) => s.dataset.kind === 'step')
-			.map((s) => s.textContent ?? '');
+		drawn()
+			.filter((s) => s.kind === 'step')
+			.map((s) => s.el.textContent ?? '');
 
-	async function rename(from: string, to: string) {
-		await fireEvent.click(await screen.findByRole('button', { name: `Edit title: ${from}` }));
-		const input = screen.getByRole('textbox', { name: 'Step title' });
-		await fireEvent.input(input, { target: { value: to } });
-		await fireEvent.keyDown(input, { key: 'Enter' });
-	}
+	const rename = renameStep;
 
 	it('loads a sequence of steps in link order', async () => {
 		const api = graph([step('a', 'Plan', 1), step('b', 'Build', 0)], [link('l1', 'b', 'a')]);
 		render(Page);
-		await screen.findByRole('button', { name: 'Edit title: Build' });
+		await findCard('Build');
 		expect(stepTitles().map((t) => (t.includes('Build') ? 'Build' : t.includes('Plan') ? 'Plan' : t))).toEqual(['Build', 'Plan']);
 		expect(stepsMock).toHaveBeenCalledWith(acme.id, flow.id);
 		expect(linksMock).toHaveBeenCalledWith(acme.id, flow.id);
@@ -251,10 +300,10 @@ describe('workflow editor page: load and save (IMM-3189)', () => {
 	it('saves each committed change at once, with no timer, and not while typing (IMM-3201)', async () => {
 		const api = graph([step('a', 'Plan', 0)]);
 		render(Page);
-		await screen.findByRole('button', { name: 'Edit title: Plan' });
+		const card = await findCard('Plan');
 		vi.useFakeTimers({ toFake: ['setTimeout', 'setInterval'] });
 		try {
-			await fireEvent.click(screen.getByRole('button', { name: 'Edit title: Plan' }));
+			await fireEvent.click(card);
 			const input = screen.getByRole('textbox', { name: 'Step title' });
 			await fireEvent.input(input, { target: { value: 'Plan it' } });
 			expect(api.steps.patch).not.toHaveBeenCalled();
@@ -311,23 +360,29 @@ describe('workflow editor page: load and save (IMM-3189)', () => {
 		expect(stepTitles()[0]).toContain('Outputs1');
 		openValues();
 		expect(stepTitles()[0]).toContain('Summary');
-		// No way in to edit: no buttons in the graph (titles, prompts, outputs, actions, ghosts, Add step) but the output
-		// nodes (IMM-3250), focusable, with no menu and no target claimed, since the editor can't tell where they go, and
-		// each card's collapse toggle (IMM-3548) and (IMM-3558) its values' caption, which only change the view.
-		const list = screen.getByRole('list', { name: 'Workflow steps' });
-		expect(within(list).queryAllByRole('button').map((b) => [b.getAttribute('aria-label') ?? b.textContent, b.getAttribute('aria-haspopup')])).toEqual([
-			['Collapse step Plan', null],
+		// No way in to edit: no buttons in the graph but the cards themselves (IMM-3587: pressing one shows its details),
+		// the values' caption (IMM-3558) and Collapse all / Expand all (IMM-3603), which only change the view. No add, no
+		// + Section, no menus.
+		const graphEl = screen.getByTestId('minimal-graph');
+		expect(within(graphEl).queryAllByRole('button').map((b) => [b.getAttribute('aria-label') ?? b.textContent?.trim(), b.getAttribute('aria-haspopup')])).toEqual([
+			['Collapse all', null],
+			['Expand all', null],
+			['Plan, Agent step', null],
 			['Outputs', null],
-			['Output of Plan', null],
-			['Collapse step Build', null],
-			['Output of Build', null],
-			['Collapse step Check', null],
-			['Output of Check', null]
+			['Build, Agent step', null],
+			['Check, Agent step', null]
 		]);
 		expect(screen.queryByTestId('step-actions')).toBeNull();
 		expect(screen.queryByRole('textbox')).toBeNull();
-		await fireEvent.click(screen.getByText('Plan'));
-		expect(screen.queryByRole('textbox')).toBeNull();
+		// The details panel opens read-only: nothing in it takes an edit.
+		const panel = await openStep('Plan');
+		// Its buttons only close it or change the view: Close, the values' caption and the output node (no menu).
+		expect(panel.queryAllByRole('button').map((b) => [b.getAttribute('aria-label') ?? b.textContent?.trim(), b.getAttribute('aria-haspopup')])).toEqual([
+			['Close', null],
+			['Outputs1', null],
+			['Output of Plan', null]
+		]);
+		expect(panel.getAllByRole('textbox').every((t) => (t as HTMLInputElement).readOnly || t.getAttribute('aria-readonly') === 'true')).toBe(true);
 		await fireEvent.blur(window);
 		expect(screen.queryByTestId('save-status')).toBeNull();
 		expect(api.steps.patch).not.toHaveBeenCalled();
