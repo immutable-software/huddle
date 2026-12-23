@@ -46,7 +46,9 @@
 		finishOwner,
 		chips = false,
 		caption = 'Outputs',
-		noun = 'Output'
+		noun = 'Output',
+		open,
+		ontoggle
 	}: {
 		fields: OutputFieldDraft[];
 		/** IMM-3201: `unnamed` marks an add not yet named, or its undoing, so the page keeps the add and its name as one undo entry. */
@@ -79,6 +81,10 @@
 		caption?: string;
 		/** IMM-3558: what "+ Add ..." adds: "Output", or "field" for a named output's or a gate's. */
 		noun?: string;
+		/** IMM-3584: the open state when the owner drives it (a card whose layout sizes it); unset, the list keeps its own, closed on load. */
+		open?: boolean;
+		/** IMM-3584: told when the caption opens or closes the list. */
+		ontoggle?: (open: boolean) => void;
 	} = $props();
 
 	/** IMM-3558: the most rows a column has before the values flow into the next. */
@@ -101,6 +107,12 @@
 	let varRefused: { id: string; text: string } | null = $state(null);
 	/** IMM-3558: whether the list is open. Closed on every load, never remembered. */
 	let shown = $state(false);
+	$effect(() => {
+		if (open !== undefined && open !== shown) {
+			shown = open;
+			if (!open) drill = null;
+		}
+	});
 	/** IMM-3558: the object drilled into, by value id: the list shows its fields. */
 	let drill: string | null = $state(null);
 	/** IMM-3245: an object whose 21st field was refused, with the server's words shown under its fields. */
@@ -337,6 +349,7 @@
 		menuFor = null;
 		shown = !shown;
 		if (!shown) drill = null;
+		ontoggle?.(shown);
 	}
 
 	/** IMM-3558: drills into an object's fields, or (null) back out to the values; a name in progress is finished first. */
