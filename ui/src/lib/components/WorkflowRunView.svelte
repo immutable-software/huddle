@@ -13,6 +13,7 @@
 	import RunInputsPanel from './RunInputsPanel.svelte';
 	import RunPill from './workflowEditor/RunPill.svelte';
 	import { tick } from 'svelte';
+	import { goto } from '$app/navigation';
 
 	/**
 	 * One run (IMM-3036): its status, the inputs it was given, and each step execution in the order it ran, with
@@ -191,6 +192,24 @@
 	});
 	const shown = (v: unknown) => (v === null || v === undefined ? 'No value: its step did not run' : typeof v === 'string' ? v : JSON.stringify(v, null, 2));
 
+	/**
+	 * IMM-3557: Escape goes up a level from a child run, when nothing else is open (a step's details, the gates panel, a
+	 * dialog, a field). Taken in the capture phase, so the dashboard's own phone Escape (back to the list) sees it used.
+	 */
+	let up = $state('');
+	let panelOpen = $state(false);
+	function escapeUp(e: KeyboardEvent) {
+		if (e.key !== 'Escape' || e.defaultPrevented || !up || panelOpen || gatesOpen || confirming) return;
+		const t = e.target;
+		if (t instanceof Element && t.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"], [role="dialog"], dialog')) return;
+		e.preventDefault();
+		void goto(up);
+	}
+	$effect(() => {
+		window.addEventListener('keydown', escapeUp, true);
+		return () => window.removeEventListener('keydown', escapeUp, true);
+	});
+
 	/** IMM-3549: the gates waiting anywhere under the run: its own, its children's read so far, and those not read. */
 	const gateCount = $derived(gates.length + childGates.length + unread.length);
 	let gatesOpen = $state(false);
@@ -211,7 +230,10 @@
 
 <section class="run" aria-labelledby="run-heading" data-slot="workflow-run">
 	{#if chrome && back}<p><a class="back" href={back}>Back to runs</a></p>{/if}
-	{#if chrome && run && runHref && run.parent_run_id}<WorkflowRunBreadcrumb {projectID} {run} {back} {runHref} />{/if}
+	{#if run && runHref && run.parent_run_id}
+		<!-- IMM-3557: a child run keeps the page's top and grows the trail above it, on Home's pane too. -->
+		<WorkflowRunBreadcrumb {projectID} {run} back={chrome ? back : undefined} {runHref} bind:up />
+	{/if}
 	{#if missing}
 		<p role="alert">There is no such run in this project.</p>
 	{:else if error && !run}
@@ -268,7 +290,7 @@
 		{#if run.error}<p class="error" role="alert">{run.error}</p>{/if}
 		{#if (run.snapshot?.steps ?? []).length > 0}
 			<h3 class="visually-hidden">Graph</h3>
-			<WorkflowRunGraph {run} {runHref} {sessionHrefOf} {projectID} read={(id) => reg.get(id)} {pollMs} answer={canRun ? (rid, eid, a, c, o) => answer(eid, a, c, o, rid) : undefined} {gateBusy} {gateError} />
+			<WorkflowRunGraph {run} bind:panelOpen {runHref} {sessionHrefOf} {projectID} read={(id) => reg.get(id)} {pollMs} answer={canRun ? (rid, eid, a, c, o) => answer(eid, a, c, o, rid) : undefined} {gateBusy} {gateError} />
 		{/if}
 		{#if tooLarge}
 			<h3>Outputs</h3>

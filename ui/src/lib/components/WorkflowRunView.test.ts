@@ -3,6 +3,9 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/sve
 import { workflowRunsRegistry } from '$lib/api/workflowRuns';
 import WorkflowRunView from './WorkflowRunView.svelte';
 
+const goto = vi.hoisted(() => vi.fn());
+vi.mock('$app/navigation', () => ({ goto }));
+
 // The run page for child runs (IMM-3181): the breadcrumb up to the top run and a for-each step's items list.
 vi.mock('$lib/api/workflowRuns', async (importOriginal) => {
 	const actual = await importOriginal<typeof import('$lib/api/workflowRuns')>();
@@ -135,15 +138,53 @@ describe('the run page chrome (IMM-3350)', () => {
 		expect(await screen.findByRole('navigation', { name: 'Run ancestry' })).toBeTruthy();
 	});
 
-	it('with chrome off: no Back to runs, no ancestry breadcrumb, the heading for screen readers only', async () => {
+	it('with chrome off: no Back to runs, the heading for screen readers only', async () => {
 		show('leaf', { chrome: false });
 		const heading = await screen.findByRole('heading', { level: 2, name: 'Issue flow' });
 		expect(heading.classList.contains('visually-hidden')).toBe(true);
 		// The region keeps its name from the hidden heading.
 		expect(screen.getByRole('region', { name: 'Issue flow' })).toBeTruthy();
 		expect(screen.queryByRole('link', { name: 'Back to runs' })).toBeNull();
-		await new Promise((r) => setTimeout(r, 20));
-		expect(screen.queryByRole('navigation', { name: 'Run ancestry' })).toBeNull();
+	});
+});
+
+describe('going into a child run in place (IMM-3557)', () => {
+	const runs: Record<string, unknown> = {
+		top: { ...base, id: 'top', workflow_name: 'Epic flow', steps: [{ id: 'x1', step_id: 's', step_name: 'Implement', status: 'finished', seq: 1 }], children: [{ id: 'mid', parent_step_execution_id: 'x1', item_index: 1, item: 'two', status: 'finished', workflow_name: 'Epic flow: implement', error: '' }] },
+		mid: { ...base, id: 'mid', workflow_name: 'Epic flow: implement', parent_run_id: 'top', root_run_id: 'top' }
+	};
+	beforeEach(() => {
+		goto.mockClear();
+		get.mockImplementation(async (id: string) => runs[id]);
+	});
+
+	it('names each level by the step opened, and says where Back goes, on Home’s pane too', async () => {
+		show('mid', { chrome: false });
+		const nav = await screen.findByRole('navigation', { name: 'Run ancestry' });
+		await within(nav).findByText('Epic flow');
+		expect(within(nav).getAllByRole('link').map((a) => [a.textContent, a.getAttribute('href')])).toEqual([['Epic flow', '/p?tab=workflows&run=top']]);
+		expect(within(nav).getByText('Implement, item 2').getAttribute('aria-current')).toBe('page');
+		const back = screen.getByTestId('back-to-parent');
+		expect(back.textContent).toContain('Back to Epic flow');
+		expect(back.getAttribute('href')).toBe('/p?tab=workflows&run=top');
+	});
+
+	it('goes up a level on Escape, but not from a field or on a top run', async () => {
+		show('mid');
+		await within(await screen.findByRole('navigation', { name: 'Run ancestry' })).findByText('Epic flow');
+		await fireEvent.keyDown(document.body, { key: 'Escape' });
+		expect(goto).toHaveBeenCalledWith('/p?tab=workflows&run=top');
+		goto.mockClear();
+		const field = document.createElement('input');
+		document.body.append(field);
+		await fireEvent.keyDown(field, { key: 'Escape' });
+		expect(goto).not.toHaveBeenCalled();
+		field.remove();
+		cleanup();
+		show('top');
+		await screen.findByRole('heading', { level: 2, name: 'Epic flow' });
+		await fireEvent.keyDown(document.body, { key: 'Escape' });
+		expect(goto).not.toHaveBeenCalled();
 	});
 });
 

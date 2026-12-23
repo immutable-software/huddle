@@ -15,6 +15,8 @@
 	import KindLabel from './KindLabel.svelte';
 	import CollapseToggle from './CollapseToggle.svelte';
 	import RunPill from './RunPill.svelte';
+	import StepKindIcon from './StepKindIcon.svelte';
+	import StepStateButton from './StepStateButton.svelte';
 	import { elapsed, type CardRun } from './runGraph';
 	import { CALLEE_NAME, COLLAPSE, type CollapseState } from './collapse.svelte';
 
@@ -47,6 +49,7 @@
 		now = 0,
 		onopen,
 		compact = false,
+		openRun,
 		opened = false
 	}: {
 		step: StepNode;
@@ -79,6 +82,8 @@
 		onopen?: () => void;
 		/** IMM-3549: the run view's compact card: its type, state, "Run workflow: <name>" and its answers only. */
 		compact?: boolean;
+		/** IMM-3557: the run of the called workflow, when the step ran: its link, and the workflow's name for the button's label. */
+		openRun?: { href: string; name: string };
 		/** IMM-3549: its details are open in the page's panel. */
 		opened?: boolean;
 	} = $props();
@@ -150,7 +155,7 @@
 		</div>
 	{/if}
 	{#if compact}
-		<p class="kind kind-line"><KindLabel kind="workflow" />{#if step.yield}<YieldMark />{/if}{@render badge(true)}</p>
+		<!-- IMM-3557: the type leads the title, the state trails it (below). -->
 	{:else if onkind && !readonly}
 		<!-- IMM-3252: the type selector, in place of the kind label. -->
 		<div class="kind kind-row">
@@ -172,7 +177,7 @@
 	{/if}
 	{#if compact}
 	<!-- IMM-3549: the compact card's title is what it runs (the step's own name is in its details). -->
-	<p class="title" data-testid="workflow-run-title" title={runLabel}>{runLabel}</p>
+	<p class="title title-line" data-testid="workflow-run-title" title={runLabel}><StepKindIcon kind="workflow" /><span class="t">{runLabel}</span>{#if step.yield}<YieldMark />{/if}{#if openRun}<a class="open-run nodrag nopan" href={openRun.href} title="Open the run of {openRun.name}" aria-label="Open the run of {openRun.name}" data-testid="open-child-run"><svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 3H3.5A1.5 1.5 0 0 0 2 4.5v8A1.5 1.5 0 0 0 3.5 14h8a1.5 1.5 0 0 0 1.5-1.5v-3M9 2h5v5M14 2L7.5 8.5" /></svg></a>{/if}{#if run}<StepStateButton title={step.title} {run} {now} {opened} onopen={onopen} />{/if}</p>
 	{:else}
 	<p class="title" data-testid={collapsed ? 'collapsed-title' : undefined}>{step.title || UNTITLED}</p>
 	{/if}
@@ -364,6 +369,32 @@
 
 	.card.has-collapse > .title {
 		padding-right: 1.5rem;
+	}
+
+	.title-line {
+		display: flex;
+		align-items: center;
+		gap: var(--space-xxs);
+	}
+
+	.title-line .t {
+		min-width: 0;
+		overflow-wrap: anywhere;
+	}
+
+	.open-run {
+		display: inline-flex;
+		flex: none;
+		align-items: center;
+		padding: 0.125rem 0.1875rem;
+		border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+		border-radius: var(--radius-s, 4px);
+		color: var(--accent-text, var(--accent));
+	}
+
+	.open-run:hover,
+	.open-run:focus-visible {
+		background: color-mix(in srgb, var(--accent) 14%, transparent);
 	}
 
 	.kind-line {

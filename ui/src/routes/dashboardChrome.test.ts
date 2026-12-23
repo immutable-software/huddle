@@ -232,7 +232,7 @@ describe('Home shows no chrome in its main pane (IMM-3350)', () => {
 		for (const h of within(stage).queryAllByRole('heading')) expect(h.classList.contains('visually-hidden')).toBe(true);
 	});
 
-	it('a workflow run has no Back to runs, no ancestry breadcrumb and no visible heading', async () => {
+	it('a workflow run has no Back to runs and no visible heading; a child run grows its trail (IMM-3557)', async () => {
 		runs.get.mockReset().mockImplementation(async (id: string) =>
 			id === RUN ? { ...runDetail, parent_run_id: 'r-top', root_run_id: 'r-top' } : { ...runDetail, id: 'r-top', workflow_name: 'Deliver' }
 		);
@@ -243,7 +243,8 @@ describe('Home shows no chrome in its main pane (IMM-3350)', () => {
 		const heading = await within(runPane).findByRole('heading', { level: 2, name: 'Issue flow' });
 		expect(heading.classList.contains('visually-hidden')).toBe(true);
 		expect(within(runPane).queryByRole('link', { name: /Back to runs/ })).toBeNull();
-		await new Promise((r) => setTimeout(r, 20));
-		expect(within(runPane).queryByRole('navigation', { name: 'Run ancestry' })).toBeNull();
+		// The trail of a child run is the page's navigation into it, so it shows here, without a Runs link.
+		const nav = await within(runPane).findByRole('navigation', { name: 'Run ancestry' });
+		expect(within(nav).queryByRole('link', { name: 'Runs' })).toBeNull();
 	});
 });
