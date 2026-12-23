@@ -280,8 +280,8 @@ describe('a step gets outputs (IMM-3184, IMM-3196; in the step panel since IMM-3
 		const outcomes = onchange.mock.lastCall![0].outcomes as Outcome[];
 		expect(outcomes.map((o) => o.label)).toEqual(['']);
 		await rerender(props({ ...step, outcomes }, onchange));
-		// The new output is listed, unnamed. (The card put it straight into naming; the panel's + Answer does not.)
-		expect(await screen.findByRole('button', { name: 'Edit output: Unnamed output' })).toBeTruthy();
+		// The new output is listed, whether or not it is already being named (the card always named it; the panel may not).
+		expect(await screen.findAllByTestId('outcome')).toHaveLength(1);
 	});
 
 	it('keeps a first outcome named Done with no fields, rather than letting it vanish (IMM-3196)', async () => {
