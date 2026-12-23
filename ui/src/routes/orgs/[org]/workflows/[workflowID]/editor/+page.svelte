@@ -501,8 +501,15 @@
 	let selectedRow = $state<string | null>(null);
 	const selectedPlace = $derived(selected && !runMode ? stepPlace(flow, selected) : undefined);
 	const selectedForEach = $derived(selectedRow && !runMode ? allRows(flow.rows).find((r) => r.id === selectedRow && r.forEach) : undefined);
+	/**
+	 * IMM-3587: when the graph was last pressed with a pointer. A card picked by a press keeps focus (so the Delete key
+	 * reaches the graph); one picked with the keyboard hands focus to its panel's title.
+	 */
+	let pressedAt = 0;
+	let panelFocus = $state(true);
 	function selectStep(id: string | null) {
 		if (id) finishNaming();
+		panelFocus = Date.now() - pressedAt > 800;
 		selected = id;
 		selectedRow = null;
 	}
@@ -1361,7 +1368,7 @@
 		<RunBar run={runMode ? run.current : null} live={run.live} {now} error={run.error} changed={shownRun?.changed ?? false} onback={backToEditing} />
 	{/if}
 	<div class="body">
-		<div class="graph-area" data-testid="workflow-graph" role="region" aria-label="Workflow graph" bind:this={graphAreaEl}>
+		<div class="graph-area" data-testid="workflow-graph" role="region" aria-label="Workflow graph" bind:this={graphAreaEl} onpointerdowncapture={() => (pressedAt = Date.now())}>
 			{#if view.kind === 'loading'}
 				<p class="status" role="status">Loading workflow…</p>
 			{:else if view.kind === 'error'}
@@ -1488,6 +1495,7 @@
 					onrowyield={editing ? rowHandlers.onrowyield : undefined}
 					onrowthen={editing ? rowHandlers.onrowthen : undefined}
 					onforeach={editing && canAddForEach(flow, id) ? (fieldId) => graphEdit(() => addForEach(flow, id, fieldId)) : undefined}
+					autofocus={panelFocus}
 					onclose={() => (selected = null)} />
 			{:else if selectedForEach}
 				{@const row = selectedForEach}

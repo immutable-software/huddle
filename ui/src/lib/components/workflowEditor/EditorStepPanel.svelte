@@ -52,6 +52,7 @@
 		onrowyield,
 		onrowthen,
 		onforeach,
+		autofocus = true,
 		onclose
 	}: {
 		step: StepNode;
@@ -83,6 +84,8 @@
 		onrowthen?: (rowId: string, then: Then) => void;
 		/** IMM-3587: a for-each over one of the step's list fields, from its outputs (as the old card's); none hides it. */
 		onforeach?: (fieldId: string) => void;
+		/** IMM-3587: the title takes focus as the panel opens (a step picked with the keyboard); off, focus stays where it is (a card pressed). */
+		autofocus?: boolean;
 		onclose: () => void;
 	} = $props();
 
@@ -100,9 +103,12 @@
 	let heading: HTMLInputElement | undefined = $state();
 	let announce = $state('');
 
-	// The title takes focus when the panel opens or another step is selected.
+	// The title takes focus when the panel opens or another step is selected (IMM-3587: only then, not on every edit of
+	// the step, which would pull focus out of a field being typed in).
+	const stepId = $derived(step.id);
 	$effect(() => {
-		void step.id;
+		void stepId;
+		if (!autofocus) return;
 		void tick().then(() => heading?.focus({ preventScroll: true }));
 	});
 	// IMM-3556's seam: the title is the panel's name, said again when it changes.

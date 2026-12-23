@@ -63,8 +63,10 @@
 	$effect(() => {
 		nameDraft = fe.name;
 	});
+	// IMM-3587: only when another for-each is shown, not on every edit of this one.
+	const rowId = $derived(row.id);
 	$effect(() => {
-		void row.id;
+		void rowId;
 		void tick().then(() => heading?.focus({ preventScroll: true }));
 	});
 	$effect(() => {
