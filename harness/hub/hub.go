@@ -94,6 +94,8 @@ var (
 	ErrInvalidSkill = errors.New("hub: skill bundle has no request id")
 	// ErrInvalidProxyToken is RespondProxyToken for an answer with no request id.
 	ErrInvalidProxyToken = errors.New("hub: proxy token has no request id")
+	// ErrInvalidGitHubTokens is RespondGitHubTokens for an answer with no request id.
+	ErrInvalidGitHubTokens = errors.New("hub: github tokens answer has no request id")
 	// ErrInvalidLoginCode is SendLoginCode for an empty code.
 	ErrInvalidLoginCode = errors.New("hub: login code is empty")
 
@@ -660,6 +662,25 @@ func (s *Session) RespondProxyToken(ctx context.Context, result *harnessv1.Proxy
 		zap.String("request_id", result.GetRequestId()), zap.Bool("error", result.GetError() != ""))
 	return st.send(&harnessv1.ToHarness{
 		Msg: &harnessv1.ToHarness_ProxyToken{ProxyToken: result},
+	})
+}
+
+// RespondGitHubTokens answers a GitHubTokensRequest (IMM-3607); see
+// RespondMCPListTools. The tokens are never logged: the line names the
+// request and how many tokens, nothing of their values.
+func (s *Session) RespondGitHubTokens(ctx context.Context, result *harnessv1.GitHubTokens) error {
+	if result == nil || result.GetRequestId() == "" {
+		return ErrInvalidGitHubTokens
+	}
+	st := s.liveStream()
+	if st == nil {
+		return ErrNotConnected
+	}
+	s.log.Info("hub: github tokens", zap.String("launch", s.id),
+		zap.String("request_id", result.GetRequestId()), zap.Int("tokens", len(result.GetTokens())),
+		zap.Bool("error", result.GetError() != ""))
+	return st.send(&harnessv1.ToHarness{
+		Msg: &harnessv1.ToHarness_GithubTokens{GithubTokens: result},
 	})
 }
 

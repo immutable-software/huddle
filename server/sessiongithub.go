@@ -56,8 +56,10 @@ import (
 // restart mints new tokens, and the harness's clone step rewrites every
 // repository's stored credential from them (or removes it when the launch has
 // none). That clone step is the one place a stored credential is written.
-// There is no refresh inside a running pod (ADR 0004 8.2 option C is
-// deferred).
+// A running harness can ask the hub for fresh tokens (IMM-3607, ADR 0004 8.2
+// option C, harnessgithubrefresh.go): the same minter, the project's links as
+// they are now, at most once a minute per session, and every new value is
+// added to the run's scrubber.
 
 const (
 	// GitHubTokenEnv is the token for gh. With one installation it is also
@@ -436,6 +438,9 @@ func repoClonesUnsupportedNotice(clones []RepoClone, h *harnessv1.Hello) *Sessio
 // project's scoped GitHub token (IMM-3004); nil launches with none.
 func (a *SessionAPI) WithGitHubAccess(m *GitHubSessionAccess) *SessionAPI {
 	a.githubAccess = m
+	if a.runner != nil && m != nil {
+		a.runner.githubMint = m
+	}
 	return a
 }
 

@@ -426,6 +426,8 @@ D3 says linking a repository "grants them access". Today access means a secret d
 
 **Recommend A for tools (PR, issue, check state) plus B for push**: a token minted at launch and at every resume, scoped to the linked repositories, with contents read/write and pull requests only and **never `workflows`**. C moves to section 14 as later work and carries no points here. Because a leaked or abused token can push, require branch protection on the linked repositories' default branches (pull request required, no direct push) or, at minimum, have Huddle read the setting when linking and warn the admin and project manager if it is absent (the read is **unverified** as to which permission it needs). The project's UI says plainly that git access is a one-hour token in the pod, a weaker guarantee than the MCP tools. Open question O5 asks the owner to confirm.
 
+**Amended 2026-12-23 (IMM-3606, IMM-3607): option C, built.** A running harness asks the hub for fresh tokens when its launch tokens near their hour (`GitHubTokensRequest` on the harness stream, answered with `GitHubTokens`; `server/harnessgithubrefresh.go`). The server mints them through the same code as a launch (`GitHubSessionAccess.access` over the project's links as they are now), so the scoping is the launch's: one token per installation, narrowed to its linked repositories, contents and pull requests only, never `workflows`. A repository unlinked since the launch is in no token's list, and an installation that no longer resolves has no token. At most one answered request a minute per session; a stopped session or one launched with no linked repositories is refused. Token values go in the answer and the run's scrubber only: never a log line, an event or a stored row. The reasoning above stands: C is not stronger than B against a prompt-injected agent, it only keeps a long session working. The harness side is IMM-3608.
+
 ## 10. Slack (D6, D7)
 
 ### 10.1 Identity
@@ -527,4 +529,4 @@ Totals from the table: A 44, B 32, C 6, D 39, E 33, **154 points**. The Framewor
 
 ## 14. Not decided here
 
-No plugin protocol (D1); no hub-fed git credential helper (option C, 8.2), which is later work and not stronger than B; no second replica, leader election or cross-pod request handoff; no Slack read tools, Drive sharing, outside calendar invitations or GitHub merge tool; no secret rotation (`HUDDLE_CREDENTIALS_KEY` stays one key, and each new sealed column adds to what a rotation must re-seal).
+No plugin protocol (D1); a hub-fed git credential helper is built only as a refresh of the launch's token (option C, 8.2, amended 2026-12-23), not stronger than B; no second replica, leader election or cross-pod request handoff; no Slack read tools, Drive sharing, outside calendar invitations or GitHub merge tool; no secret rotation (`HUDDLE_CREDENTIALS_KEY` stays one key, and each new sealed column adds to what a rotation must re-seal).

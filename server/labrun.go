@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	harnessv1 "github.com/andrewmyhre/huddle/harness/gen/harnessv1"
@@ -365,6 +366,56 @@ type labScrubber struct {
 	// secrets are longest first, so a secret that contains another is
 	// replaced whole before the shorter one could cut it.
 	secrets []scrubSecret
+	// late holds secrets learned after the run started (a refreshed GitHub
+	// token, IMM-3607). It is shared by every copy of the scrubber, and nil
+	// for a zero one.
+	late *lateSecrets
+}
+
+// lateSecrets is the set of secrets a run learns mid-run; safe for use by
+// several goroutines.
+type lateSecrets struct {
+	mu   sync.RWMutex
+	list []scrubSecret
+	seen map[string]bool
+}
+
+// learn adds secrets to the scrub for the rest of the run. A short or known
+// one is left out, as at construction. Safe on a scrubber with no late set
+// (it does nothing).
+func (s labScrubber) learn(secrets ...[]byte) {
+	l := s.late
+	if l == nil {
+		return
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.seen == nil {
+		l.seen = map[string]bool{}
+	}
+	for _, secret := range secrets {
+		if len(secret) < labMinSecret || l.seen[string(secret)] {
+			continue
+		}
+		l.seen[string(secret)] = true
+		l.list = append(l.list, newScrubSecret(secret))
+	}
+}
+
+// all is the scrub's secrets, longest first: the launch's and any learned
+// since.
+func (s labScrubber) all() []scrubSecret {
+	if s.late == nil {
+		return s.secrets
+	}
+	s.late.mu.RLock()
+	defer s.late.mu.RUnlock()
+	if len(s.late.list) == 0 {
+		return s.secrets
+	}
+	out := append(append([]scrubSecret(nil), s.secrets...), s.late.list...)
+	sort.SliceStable(out, func(i, j int) bool { return len(out[i].raw) > len(out[j].raw) })
+	return out
 }
 
 // scrubSecret is one secret in the forms the scrub matches.
@@ -387,7 +438,7 @@ const (
 // value (runtime.SecretLines; the same rule as the harness and the local
 // driver).
 func newLabScrubber(secrets ...[]byte) labScrubber {
-	var s labScrubber
+	s := labScrubber{late: &lateSecrets{}}
 	seen := map[string]bool{}
 	add := func(secret []byte) {
 		if len(secret) < labMinSecret || seen[string(secret)] {
@@ -433,15 +484,16 @@ func newScrubSecret(secret []byte) scrubSecret {
 
 // text scrubs plain text.
 func (s labScrubber) text(t string) string {
-	if len(s.secrets) == 0 {
+	secrets := s.all()
+	if len(secrets) == 0 {
 		return scrubSplit(t, nil, scrubText)
 	}
-	raws := make([]string, len(s.secrets))
-	for i, x := range s.secrets {
+	raws := make([]string, len(secrets))
+	for i, x := range secrets {
 		raws[i] = x.raw
 	}
 	t = redactSpans(t, raws)
-	for _, x := range s.secrets {
+	for _, x := range secrets {
 		t = scrubSplit(t, x.runes, scrubText)
 	}
 	return t
@@ -495,7 +547,8 @@ func redactSpans(t string, needles []string) string {
 
 // json scrubs JSON text, keeping it valid.
 func (s labScrubber) json(b []byte) []byte {
-	if len(s.secrets) == 0 {
+	secrets := s.all()
+	if len(secrets) == 0 {
 		in := string(b)
 		if out := scrubSplit(in, nil, scrubJSON); out != in {
 			return []byte(out)
@@ -503,7 +556,7 @@ func (s labScrubber) json(b []byte) []byte {
 		return b
 	}
 	var escaped []string
-	for _, x := range s.secrets {
+	for _, x := range secrets {
 		for _, e := range x.escaped {
 			escaped = append(escaped, string(e))
 		}
@@ -511,7 +564,7 @@ func (s labScrubber) json(b []byte) []byte {
 	if out := redactSpans(string(b), escaped); out != string(b) {
 		b = []byte(out)
 	}
-	for _, x := range s.secrets {
+	for _, x := range secrets {
 		in := string(b)
 		if out := scrubSplit(in, x.runes, scrubJSON); out != in {
 			b = []byte(out)
