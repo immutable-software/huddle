@@ -133,7 +133,7 @@
 		if (!(e.target as HTMLElement).closest('[data-step], [data-route]')) onselect?.(null);
 	}}
 >
-	<div class="canvas" style:width="{layout.width}px" style:height="{layout.height}px">
+	<div class="plane" style:width="{layout.width}px" style:height="{layout.height}px">
 		{#each layout.frames as f (f.id)}
 			{@const box = loops.find((b) => b.id === f.id)}
 			{#if box}
@@ -193,7 +193,7 @@
 		min-height: 100%;
 	}
 
-	.canvas {
+	.plane {
 		position: relative;
 		margin: 0 auto;
 	}
