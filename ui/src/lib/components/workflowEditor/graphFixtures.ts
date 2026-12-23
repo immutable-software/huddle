@@ -85,12 +85,12 @@ export const GRAPHS: Record<string, Graph> = {
 	anyFanOut: graph([S('a', 0), S('b', 1), S('c', 2)], [L('a', 'b'), L('a', 'c')]),
 	answerFanOut: graph([S('a', 0, ['X', 'Y']), S('b', 1), S('c', 2), S('d', 3)], [L('a', 'b', 'X'), L('a', 'c', 'X'), L('a', 'd', 'Y')]),
 	answerIntoSeqMiddle: graph([S('a', 0, [], grouped(GA)), S('b', 1, [], grouped(GA)), S('c', 2, ['Back'])], [L('a', 'b'), L('b', 'c'), L('c', 'b', 'Back')]),
-	answerIntoRepeatMiddle: graph([S('a', 0, [], grouped(GA)), S('b', 1, ['Stop'], grouped(GA)), S('c', 2, ['Back'])], [L('a', 'b'), L('b', 'a'), L('b', 'c', 'Stop'), L('c', 'b', 'Back')]),
+	answerIntoRepeatMiddle: graph([S('a', 0), S('b', 1, ['Stop']), S('c', 2, ['Back'])], [L('a', 'b'), L('b', 'a'), L('b', 'c', 'Stop'), L('c', 'b', 'Back')]),
 	answerFromParallelMember: graph(
 		[S('s', 0), S('p1', 1, ['Bad'], grouped(GA)), S('p2', 2, [], grouped(GA)), join('j', 3), S('e', 4)],
 		[L('s', 'p1'), L('s', 'p2'), L('p1', 'j'), L('p2', 'j'), L('j', 'e'), L('p1', 'e', 'Bad')]
 	),
-	answerFromRepeatMember: graph([S('a', 0, ['Skip'], grouped(GA)), S('b', 1, ['Stop'], grouped(GA)), S('c', 2)], [L('a', 'b'), L('b', 'a'), L('b', 'c', 'Stop'), L('a', 'c', 'Skip')]),
+	answerFromRepeatMember: graph([S('a', 0, ['Skip']), S('b', 1, ['Stop']), S('c', 2)], [L('a', 'b'), L('b', 'a'), L('b', 'c', 'Stop'), L('a', 'c', 'Skip')]),
 	backFromSeqLast: graph([S('a', 0), S('b', 1, [], grouped(GA)), S('c', 2, [], grouped(GA))], [L('a', 'b'), L('b', 'c'), L('c', 'a')]),
 	// The list comes from a step of its own (src): a step with answers cannot hold a list field the for-each reads.
 	forEachSkip: graph(

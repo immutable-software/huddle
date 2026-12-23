@@ -158,12 +158,14 @@ describe('fromServer: per-answer links as targets (IMM-3237)', () => {
 		expect(planSave(flow, { steps: all, links }, ids)).toEqual({ ops: [] });
 	});
 
-	it('keeps an answer that splits to several steps read-only, saying why', () => {
+	it('loads an answer that splits to several steps as a fan-out (IMM-3564)', () => {
 		const all = [gate('g', 0, [answer(APPROVE, 'Approve')]), step('x', 1), step('y', 2)];
 		const links = [link('l1', 'g', 'x'), link('l2', 'x', 'y'), link('l3', 'g', 'x', APPROVE), link('l4', 'g', 'y', APPROVE)];
-		const { editable, reasons } = fromServer(all, links);
-		expect(editable).toBe(false);
-		expect(reasons).toEqual(['“Sign off” sends its answer “Approve” to several steps at once, which the new editor can\'t show yet.']);
+		const { flow, ids, editable, reasons } = fromServer(all, links);
+		expect(reasons).toEqual([]);
+		expect(editable).toBe(true);
+		expect(routes(flow.rows[0].steps[0])).toEqual([['Approve', { steps: ['x', 'y'] }]]);
+		expect(planSave(flow, { steps: all, links }, ids)).toEqual({ ops: [] });
 	});
 
 	it('still loads the Repeat shape as a Repeat', () => {
