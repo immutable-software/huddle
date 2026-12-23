@@ -1,5 +1,5 @@
 import type { CardRun } from './runGraph';
-import { allRows, canRoute, canRouteAny, hasNamedOutcome, isGate, rowEntry, rowsIn, scopeOfStep, steps, thenTarget, type Flow, type Row, type Scope, type StepNode, type Then } from './flow';
+import { allRows, canRoute, canRouteAny, hasNamedOutcome, isGate, rowEntry, rowsIn, scopeOfStep, steps, thenTarget, thenTargets, type Flow, type Row, type Scope, type StepNode, type Then } from './flow';
 
 /**
  * IMM-3238: the branches the editor draws, one per outcome, answer or step's own (Any) route whose target is not the
@@ -43,7 +43,7 @@ export const routeKey = (stepId: string, outcomeId: string | null): string => `$
 export function thenKind(t: Then | undefined): BranchKind | 'next' {
 	if (t === undefined || t === 'next') return 'next';
 	if (t === 'end') return 'end';
-	return 'step' in t ? 'forward' : 'back';
+	return 'loop' in t ? 'back' : 'forward';
 }
 
 /**
@@ -75,7 +75,8 @@ export function branches(flow: Flow): Branch[] {
 			const from = rows.findIndex((r) => r.steps.some((s) => s.id === step.id));
 			const add = (outcomeId: string | null, label: string, then: Then | undefined) => {
 				const kind = thenKind(then);
-				if (kind === 'next') return;
+				// IMM-3562: a fan-out is not drawn until the editor offers one.
+				if (kind === 'next' || thenTargets(then).length > 1) return;
 				const target = thenTarget(then);
 				// IMM-3251: End is the scope's End node, after its last row.
 				const to = target === null ? rows.length : rows.findIndex((r) => rowEntry(r) === target);
