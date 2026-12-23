@@ -21,7 +21,8 @@ export interface ConnectSource {
  */
 export interface ConnectHost {
 	press: (e: PointerEvent, src: ConnectSource) => void;
-	pick: (src: ConnectSource) => void;
+	/** `add`: the pick adds a target to the output's own (IMM-3567) instead of replacing them. */
+	pick: (src: ConnectSource, add?: boolean) => void;
 }
 
 export class BranchView {
