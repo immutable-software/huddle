@@ -4,6 +4,7 @@
 	import { isGlobalAdmin, type Me } from '$lib/api';
 	import { leftPane } from '$lib/leftPane.svelte';
 	import { narrow } from '$lib/narrow.svelte';
+	import { orgSelection } from '$lib/orgSelection.svelte';
 	import { RAIL_WIDTH, shell } from '$lib/shell.svelte';
 	import { barTitle } from '$lib/barTitle.svelte';
 	import SideMenuIcon from './SideMenuIcon.svelte';
@@ -35,6 +36,9 @@
 	const railed = $derived(!phone && shell.collapsed);
 	// Home (/) caps its content at --session-max-width, aligned left beside the side menu (IMM-3496, was IMM-3357).
 	const home = $derived(page.url.pathname === '/');
+	// A signed-out visitor at / sees the sign-in page full-page (IMM-3615): no side menu, rail, handle or account corner.
+	// The services below still run, they are what finds out nobody is signed in.
+	const bare = $derived(home && orgSelection.noUser === 'signed-out');
 	// The gear opens the Settings section (IMM-2941) for a global Admin, the only person it admits. Everyone else's
 	// settings are their own appearance, Account > Appearance, so the gear never leads to a page that refuses them.
 	const settingsHref = $derived(isGlobalAdmin(me) ? '/settings' : '/account/appearance');
@@ -156,6 +160,9 @@
 
 <ShellServices bind:me />
 
+{#if bare}
+	{@render children()}
+{:else}
 <div class="shell" class:phone class:railed class:home class:dragging data-pane={shell.pane} style:--left-w="{shell.paneWidth}px">
 	<!-- svelte-ignore a11y_no_noninteractive_element_interactions, a11y_click_events_have_key_events -->
 	<aside bind:this={leftEl} class="left" tabindex="-1" aria-label={railed ? 'Sidebar (collapsed)' : (entry?.label ?? 'Sidebar')} data-testid="left-pane" hidden={phone && shell.pane !== 'left'} onclick={onLeftClick} onkeydown={onLeftKey}>
@@ -212,6 +219,7 @@
 		</div>
 	</div>
 </div>
+{/if}
 
 <style>
 	[hidden] {
