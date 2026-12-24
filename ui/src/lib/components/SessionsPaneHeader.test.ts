@@ -232,6 +232,33 @@ describe('the header row', () => {
 		expect(bar.classList.contains('searching')).toBe(false);
 	});
 
+	it('the cancel button clears, blurs and collapses the search (IMM-3614)', async () => {
+		show({ me });
+		const bar = screen.getByTestId('sessions-pane-header').querySelector('.bar') as HTMLElement;
+		const box = screen.getByRole('searchbox') as HTMLInputElement;
+		expect(screen.queryByRole('button', { name: 'Cancel search' })).toBeNull();
+		box.focus();
+		await tick();
+		await fireEvent.input(box, { target: { value: 'abc' } });
+		await fireEvent.click(screen.getByRole('button', { name: 'Cancel search' }));
+		await tick();
+		expect(box.value).toBe('');
+		expect(document.activeElement).not.toBe(box);
+		expect(bar.classList.contains('searching')).toBe(false);
+		expect(screen.queryByRole('button', { name: 'Cancel search' })).toBeNull();
+	});
+
+	it('Escape clears the query too (IMM-3614)', async () => {
+		show({ me });
+		const box = screen.getByRole('searchbox') as HTMLInputElement;
+		box.focus();
+		await fireEvent.input(box, { target: { value: 'abc' } });
+		await fireEvent.keyDown(box, { key: 'Escape' });
+		await tick();
+		expect(box.value).toBe('');
+		expect(document.activeElement).not.toBe(box);
+	});
+
 	it('each button runs the same handler as before', async () => {
 		show({ me });
 		await fireEvent.click(screen.getByRole('button', { name: 'Filters' }));

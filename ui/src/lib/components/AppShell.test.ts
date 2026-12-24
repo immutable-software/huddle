@@ -704,6 +704,18 @@ describe('a phone (760px and under): one pane at a time', () => {
 			await waitFor(() => expect(document.activeElement).toBe(opener()));
 		});
 
+		it('never focuses a text field when the menu opens (IMM-3614)', async () => {
+			render(Shell);
+			await screen.findByTestId('shell-show-left');
+			const input = document.createElement('input');
+			input.type = 'search';
+			left().prepend(input);
+			await fireEvent.click(opener());
+			await waitFor(() => expect(left().contains(document.activeElement)).toBe(true));
+			expect(document.activeElement).not.toBe(input);
+			expect(document.activeElement?.tagName).not.toBe('INPUT');
+		});
+
 		it('does not take focus when the shell flips the pane itself', async () => {
 			render(Shell);
 			await screen.findByTestId('shell-show-left');
