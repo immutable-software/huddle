@@ -373,6 +373,14 @@
 	});
 	const missing = $derived(selectedID !== '' && sessions.lookedUp === selectedID && !sessions.rowOf(selectedID) && !pane.rowOf(selectedID) && !targetOf(selectedID));
 
+	// IMM-3613: a phone whose main pane would show nothing (the selected session or run is gone, or could not be read)
+	// shows the menu instead, as at a bare `/`. The New session form the person asked for (`?new=1`) is something.
+	let runUnavailable = $state(false);
+	const emptyMain = $derived(missing || (!!openRun && runUnavailable));
+	$effect(() => {
+		if (!phone || !emptyMain) return;
+		queueMicrotask(() => shell.showPane('left'));
+	});
 	// The session whose tabs the phone's bar shows: none until a session is open.
 	let ctrl: SessionController | null = $state(null);
 	// The open session's people (IMM-2607): the phone bar shows how many on the Participants tab.
@@ -621,6 +629,7 @@
 							sessionHrefOf={hrefOf}
 							editorHref={runProject?.organization_slug ? (id) => `/orgs/${runProject.organization_slug}/workflows/${id}/editor` : undefined}
 							chrome={false}
+							onunavailable={(gone) => (runUnavailable = gone)}
 						/>
 					</div>
 				{/if}
