@@ -24,6 +24,7 @@
 	<div class="left">
 		<div class="brand"><span class="mark" aria-hidden="true">H</span>Huddle</div>
 		<section class="card" aria-labelledby="si-title">
+			<span class="mark big" aria-hidden="true">H</span>
 			<h1 id="si-title">{shared ? 'Sign in to continue' : 'Sign in to Huddle'}</h1>
 			<p class="sub">{shared ? 'Someone shared this with you.' : 'New or returning, it is the same button.'}</p>
 			{#if failed}
@@ -82,13 +83,15 @@
 		display: grid;
 		grid-template-columns: 1fr 1fr;
 		min-height: 100dvh;
+		/* The page fills the viewport: a signed-out visitor has no app shell (AppShell.svelte). */
 		background: var(--page);
 		color: var(--ink);
 	}
 	.left {
 		display: flex;
 		flex-direction: column;
-		padding: var(--space-l) var(--space-xl);
+		padding: 1.75rem 3rem;
+		min-width: 0;
 	}
 	.brand {
 		display: flex;
@@ -107,14 +110,23 @@
 		justify-content: center;
 		font-weight: 800;
 	}
+	.mark.big {
+		width: 2.75rem;
+		height: 2.75rem;
+		border-radius: 0.8rem;
+		font-size: 1.4rem;
+		margin-bottom: var(--space-s);
+	}
+	/* The form block is centred in the left half, 380px wide as in the mockup. */
 	.card {
 		margin: auto;
-		width: min(100%, 22rem);
+		width: min(100%, 23.75rem);
 		display: grid;
 		gap: var(--space-m);
 	}
 	h1 {
-		font-size: 1.25rem;
+		font-size: 1.75rem;
+		letter-spacing: -0.02em;
 		margin: 0;
 	}
 	.sub {
@@ -194,16 +206,21 @@
 		color: var(--ink-dim);
 	}
 	.right {
-		background: var(--surface);
+		background: linear-gradient(160deg, color-mix(in srgb, var(--accent) 8%, var(--surface)), var(--surface));
 		display: flex;
 		flex-direction: column;
 		align-items: center;
 		justify-content: center;
-		padding: var(--space-xl);
+		padding: 3rem;
 		gap: var(--space-m);
+		min-width: 0;
+	}
+	/* The card and its caption share one column, 470px as in the mockup. */
+	.right > * {
+		width: min(100%, 29.4rem);
 	}
 	.shot {
-		width: min(100%, 26rem);
+		width: min(100%, 29.4rem);
 		background: var(--surface-raised);
 		border: var(--edge-control) solid var(--divider);
 		border-radius: var(--radius-l);
@@ -217,6 +234,9 @@
 		gap: var(--space-s);
 		padding: var(--space-s) var(--space-m);
 		border-bottom: var(--edge-control) solid var(--divider);
+	}
+	.bar b {
+		white-space: nowrap;
 	}
 	.bar span:last-child,
 	.who {
@@ -254,6 +274,7 @@
 		padding: 0 var(--space-xs);
 		font-family: var(--font-mono);
 		background: var(--surface);
+		white-space: nowrap;
 	}
 	.ask {
 		border: var(--edge-control) solid var(--pip-needs-input);
@@ -295,7 +316,7 @@
 	}
 	.quote {
 		margin: 0;
-		max-width: 26rem;
+		max-width: 29.4rem;
 		color: var(--ink-dim);
 	}
 	@media (max-width: 640px) {
@@ -304,6 +325,10 @@
 		}
 		.left {
 			padding: var(--space-m);
+		}
+		.card {
+			margin: 4rem 0 auto;
+			width: 100%;
 		}
 		.right {
 			display: none;
