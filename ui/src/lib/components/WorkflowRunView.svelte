@@ -37,7 +37,8 @@
 		runHref,
 		sessionHrefOf = sessionHref,
 		chrome = true,
-		editorHref
+		editorHref,
+		onunavailable
 	}: {
 		projectID: string;
 		runID: string;
@@ -55,6 +56,8 @@
 		chrome?: boolean;
 		/** IMM-3553: the editor page of a workflow (by id), for the Edit workflow link; unset, there is no link. */
 		editorHref?: (workflowID: string) => string | undefined;
+		/** IMM-3613: told whether the run could not be shown (it is gone, or it could not be read and none is held), for a phone to show its menu instead. */
+		onunavailable?: (unavailable: boolean) => void;
 	} = $props();
 
 	onMount(() => narrow.watch());
@@ -91,6 +94,11 @@
 			if (mine === seq) inFlight = false;
 		}
 	}
+	$effect(() => {
+		const gone = missing || (!!error && !run);
+		untrack(() => onunavailable?.(gone));
+		return () => untrack(() => onunavailable?.(false));
+	});
 	// Mount, and again for another run: start clean, so the old run's body never shows under the new id.
 	$effect(() => {
 		runID;
