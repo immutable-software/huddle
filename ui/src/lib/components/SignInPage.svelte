@@ -70,7 +70,7 @@
 				<div class="agent"><span class="who">Agent</span>It waits on a fixed 200 ms timeout before the cart total renders. On a slow runner the total arrives later.</div>
 				<div class="tools"><span class="t">Read cart.test.ts</span><span class="t">Bash npm test -- --repeat 20</span><span class="t">Edit cart.test.ts</span></div>
 				<div class="ask"><div class="q">Allow: git push origin fix/checkout-wait</div><div class="row"><span class="b primary">Allow</span><span class="b">Deny</span></div></div>
-				<div class="pr"><span class="chip">PR #214 · checks passing</span>Waits for the total instead of a timer; 20 of 20 runs green.</div>
+				<div class="pr"><span class="chip">PR 214 · checks passing</span>Waits for the total instead of a timer; 20 of 20 runs green.</div>
 			</div>
 		</div>
 		<p class="quote">Agents work in their own sandboxes. You answer, approve and merge, from any device.</p>
