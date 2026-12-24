@@ -65,7 +65,8 @@
 		if (!want) return;
 		focusNext = null;
 		queueMicrotask(() => {
-			if (pane === 'left') leftEl?.querySelector<HTMLElement>('a[href], button, input, [tabindex="0"]')?.focus();
+			// Never a text field (IMM-3614): focusing the search brings up a phone's keyboard. The first link or button, else the pane.
+			if (pane === 'left') (leftEl?.querySelector<HTMLElement>('a[href], button, [tabindex="0"]') ?? leftEl)?.focus();
 			else opener?.focus();
 		});
 	});
@@ -157,7 +158,7 @@
 
 <div class="shell" class:phone class:railed class:home class:dragging data-pane={shell.pane} style:--left-w="{shell.paneWidth}px">
 	<!-- svelte-ignore a11y_no_noninteractive_element_interactions, a11y_click_events_have_key_events -->
-	<aside bind:this={leftEl} class="left" aria-label={railed ? 'Sidebar (collapsed)' : (entry?.label ?? 'Sidebar')} data-testid="left-pane" hidden={phone && shell.pane !== 'left'} onclick={onLeftClick} onkeydown={onLeftKey}>
+	<aside bind:this={leftEl} class="left" tabindex="-1" aria-label={railed ? 'Sidebar (collapsed)' : (entry?.label ?? 'Sidebar')} data-testid="left-pane" hidden={phone && shell.pane !== 'left'} onclick={onLeftClick} onkeydown={onLeftKey}>
 		{#if railed}
 			<ShellRail {me} {settingsHref} />
 		{:else}

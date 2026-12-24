@@ -123,7 +123,14 @@
 		if (e.key !== 'Escape') return;
 		e.preventDefault();
 		e.stopPropagation();
-		e.currentTarget instanceof HTMLElement && e.currentTarget.blur();
+		cancelSearch(e.currentTarget as HTMLInputElement);
+	}
+	let searchEl = $state<HTMLInputElement>();
+	/** Cancel (IMM-3614): clear the query, blur the field (closing a phone's keyboard) and collapse it to its resting size. */
+	function cancelSearch(el: HTMLInputElement | undefined = searchEl) {
+		if (text !== '') onSearch('');
+		el?.blur();
+		searching = false;
 	}
 
 	// ---- Filters ----
@@ -243,7 +250,13 @@
 		<label class="search">
 			<span class="visually-hidden">Search sessions</span>
 			<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
-			<input type="search" placeholder="Search..." autocomplete="off" value={text} oninput={(e) => onSearch(e.currentTarget.value)} onfocus={() => (searching = true)} onblur={() => (searching = false)} onkeydown={onSearchKey} />
+			<input bind:this={searchEl} type="search" placeholder="Search..." autocomplete="off" value={text} oninput={(e) => onSearch(e.currentTarget.value)} onfocus={() => (searching = true)} onblur={() => (searching = false)} onkeydown={onSearchKey} />
+			{#if searching || text !== ''}
+				<!-- mousedown is held so the field keeps focus until the click, and the tools do not step back in under the pointer. -->
+				<button type="button" class="cancel" aria-label="Cancel search" title="Cancel search" data-testid="search-cancel" onmousedown={(e) => e.preventDefault()} onclick={() => cancelSearch()}>
+					<svg viewBox="0 0 10 10" width="10" height="10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M2 2l6 6M8 2l-6 6" /></svg>
+				</button>
+			{/if}
 		</label>
 
 		<div class="tools" data-testid="header-tools">
@@ -408,6 +421,22 @@
 		background: transparent;
 		border: 0;
 		outline: none;
+	}
+
+	.search .cancel {
+		flex: none;
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		min-width: calc(var(--control-h) - 2 * var(--edge-control));
+		min-height: calc(var(--control-h) - 2 * var(--edge-control));
+		margin-right: calc(-1 * var(--control-pad-x) / 2);
+		padding: 0;
+		color: var(--ink-dim);
+		background: none;
+		border: 0;
+		border-radius: 0.35rem;
+		cursor: pointer;
 	}
 
 	.search:focus-within {
