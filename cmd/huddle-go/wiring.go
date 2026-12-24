@@ -106,7 +106,9 @@ func (w *wiring) options() app.Options {
 			w.build(cd)
 			return w.access.Guard()
 		},
-		Middleware: w.access.Middleware(),
+		// The sign-in failure redirect (IMM-3616) is the app's, not Access's:
+		// Access is also the middleware of every test router.
+		Middleware: append(w.access.Middleware(), server.SignInFailureRedirect()),
 		SignIn: func(ctx context.Context, id server.Identity) error {
 			if w.gate == nil {
 				return errors.New("sign-in is not wired: no database")

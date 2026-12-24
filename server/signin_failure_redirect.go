@@ -9,7 +9,7 @@ import (
 // Google did not finish signing the person in.
 const SignInFailedPath = "/?sign_in=failed"
 
-// signInFailureRedirect turns every failed answer of core's sign-in callback
+// SignInFailureRedirect turns every failed answer of core's sign-in callback
 // into a redirect to SignInFailedPath. Core answers a denied consent, a state
 // mismatch, a token exchange error, a refused account or an unavailable
 // store with a JSON problem (4xx or 5xx); a browser that Google just sent
@@ -20,7 +20,7 @@ const SignInFailedPath = "/?sign_in=failed"
 // already set stay, notably the Set-Cookie that clears the state and
 // session cookies. A success (core's 302 to AfterSignInPath) passes
 // through untouched.
-func signInFailureRedirect() func(http.Handler) http.Handler {
+func SignInFailureRedirect() func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.Method != http.MethodGet || r.URL.Path != AuthCallbackPath {
