@@ -504,6 +504,7 @@ func (a *Access) Middleware() []func(http.Handler) http.Handler {
 		func(next http.Handler) http.Handler { return specPatch(OpenAPIPath, a.g.log)(next) },
 		viewTokenRedaction(),
 		skillUploadLimit(),
+		signInFailureRedirect(),
 		func(next http.Handler) http.Handler {
 			// Late-bound, like the stores: WithForwarder may come after.
 			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
