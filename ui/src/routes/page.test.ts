@@ -42,7 +42,7 @@ describe('landing page: sign-in and first run', () => {
 	it('signed out: offers a full-page sign-in link to /auth/google', async () => {
 		api.getMe.mockResolvedValue(null);
 		render(Page);
-		const link = await screen.findByRole('link', { name: 'Sign in with Google' });
+		const link = await screen.findByRole('link', { name: 'Continue with Google' });
 		expect(link.getAttribute('href')).toBe('/auth/google');
 		// Without this the SvelteKit router would try to render /auth/google
 		// itself and never reach the API.
@@ -56,14 +56,14 @@ describe('landing page: sign-in and first run', () => {
 		// One avatar menu, in the side menu footer (IMM-3063): the page has none of its own in the top bar.
 		expect(screen.queryByRole('button', { name: /Account menu/ })).toBeNull();
 		expect(container.querySelector('header.topbar img.avatar')).toBeNull();
-		expect(screen.queryByRole('link', { name: 'Sign in with Google' })).toBeNull();
+		expect(screen.queryByRole('link', { name: 'Continue with Google' })).toBeNull();
 	});
 
 	it('an API failure is an error, not a signed-out page', async () => {
 		api.getMe.mockRejectedValue(new Error('503'));
 		render(Page);
 		expect((await screen.findByRole('alert')).textContent).toContain('Could not reach Huddle');
-		expect(screen.queryByRole('link', { name: 'Sign in with Google' })).toBeNull();
+		expect(screen.queryByRole('link', { name: 'Continue with Google' })).toBeNull();
 	});
 
 	describe('first run (IMM-2249)', () => {

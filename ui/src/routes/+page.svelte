@@ -14,7 +14,6 @@
 		listProjects,
 		projectAccess,
 		sessionShellEnabled,
-		SIGN_IN_PATH,
 		type Me,
 		type Session,
 		type Organization,
@@ -23,6 +22,7 @@
 	import { narrow } from '$lib/narrow.svelte';
 	import type { ParticipantsController } from '$lib/components/sessions/participants.svelte';
 	import NewSessionForm from '$lib/components/NewSessionForm.svelte';
+	import SignInPage from '$lib/components/SignInPage.svelte';
 	import OrganizationForm from '$lib/components/OrganizationForm.svelte';
 	import BarTitle from '$lib/components/BarTitle.svelte';
 	import SessionBarActions from '$lib/components/sessions/SessionBarActions.svelte';
@@ -335,7 +335,9 @@
 	// its call count when its effect runs and yields to a showPane that happened after that.
 	$effect(() => {
 		if (!bareHome || !phone) return;
-		queueMicrotask(() => shell.showPane('left'));
+		// A signed-out visitor has no list: the sign-in page is the main pane (IMM-3615).
+		const which = view.kind === 'signed-out' ? 'main' : 'left';
+		queueMicrotask(() => shell.showPane(which));
 	});
 	// Escape on a phone returns from the session to the list, unless something in the session took the key.
 	function onWindowKey(e: KeyboardEvent) {
@@ -534,12 +536,7 @@
 		<p class="status">Loading your account...</p>
 	</main>
 {:else if view.kind === 'signed-out'}
-	<main>
-		<h1>Sessions</h1>
-		<p class="status">You are not signed in.</p>
-		<!-- A full page load: sign-in is a server redirect, not an app route. -->
-		<a class="button" href={SIGN_IN_PATH} data-sveltekit-reload>Sign in with Google</a>
-	</main>
+	<SignInPage />
 {:else if view.kind === 'error'}
 	<main>
 		<h1>Sessions</h1>
