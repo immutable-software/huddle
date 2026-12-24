@@ -81,7 +81,9 @@
 <style>
 	.si {
 		display: grid;
-		grid-template-columns: 1fr 1fr;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: 0;
+		justify-items: stretch;
 		min-height: 100dvh;
 		/* The page fills the viewport: a signed-out visitor has no app shell (AppShell.svelte). */
 		background: var(--page);
@@ -115,7 +117,7 @@
 		height: 2.75rem;
 		border-radius: 0.8rem;
 		font-size: 1.4rem;
-		margin-bottom: var(--space-s);
+		margin-bottom: var(--space-m);
 	}
 	/* The form block is centred in the left half, 380px wide as in the mockup. */
 	.card {
