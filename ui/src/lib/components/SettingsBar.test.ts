@@ -53,6 +53,16 @@ describe('the Settings bar (IMM-3618)', () => {
 		expect(sessionStorage.length).toBe(0);
 	});
 
+	it('Close names the session it returns to, and the phone × says so too (IMM-3619)', () => {
+		writeReturn({ href: '/?session=s1', scroll: 0, label: 'Ham shopping list' });
+		render(SettingsBar, { userID: 'u' });
+		expect(screen.getByTestId('settings-close').textContent).toContain('back to Ham shopping list');
+		cleanup();
+		narrowState.current = true;
+		render(SettingsBar, { userID: 'u' });
+		expect(screen.getByTestId('settings-close').getAttribute('aria-label')).toBe('Close settings, back to Ham shopping list');
+	});
+
 	it('Close with no return point goes to the last open session, else the sessions list', async () => {
 		writeLastSession('u', null, { session: 's7', project: 'p' });
 		render(SettingsBar, { userID: 'u' });

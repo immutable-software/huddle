@@ -2,7 +2,7 @@
 	import { onMount, type Snippet } from 'svelte';
 	import { page } from '$app/state';
 	import * as navigation from '$app/navigation';
-	import { isSettingsPath, settingsChrome, trackNavigation } from '$lib/settingsExit.svelte';
+	import { isSettingsPath, openSessionName, settingsChrome, trackNavigation } from '$lib/settingsExit.svelte';
 	import SettingsBar from './SettingsBar.svelte';
 	import { isGlobalAdmin, type Me } from '$lib/api';
 	import { leftPane } from '$lib/leftPane.svelte';
@@ -37,7 +37,7 @@
 	// IMM-3618: entering Settings records where from (per tab), leaving it forgets that.
 	// (Guarded: a test's stand-in for the router may not offer the hook.)
 	try {
-		navigation.beforeNavigate((nav) => trackNavigation(nav.from?.url ?? null, nav.to?.url ?? null, typeof window === 'undefined' ? 0 : window.scrollY));
+		navigation.beforeNavigate((nav) => trackNavigation(nav.from?.url ?? null, nav.to?.url ?? null, typeof window === 'undefined' ? 0 : window.scrollY, openSessionName.current));
 	} catch {
 		// No router, nothing to track.
 	}
