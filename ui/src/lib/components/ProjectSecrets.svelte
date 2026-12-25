@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { userDirectory } from '$lib/userDirectory.svelte';
 	import { settingsChrome } from '$lib/settingsExit.svelte';
 	import { onMount } from 'svelte';
 	import SettingsTable from '$lib/components/settings/SettingsTable.svelte';
@@ -396,7 +397,7 @@
 		<h3 class="audit-heading">Recent changes</h3>
 		<SettingsTable label="Recent changes" items={events} key={(e) => e.id} empty="">
 			{#snippet row(e)}
-				<span class="meta"><code>{e.subject}</code> {verbs[e.action] ?? e.action} by {e.actor}, {when(e.at)}</span>
+				<span class="meta"><code>{e.subject}</code> {verbs[e.action] ?? e.action} by {userDirectory.person(e.actor)}, {when(e.at)}</span>
 			{/snippet}
 		</SettingsTable>
 	{/if}

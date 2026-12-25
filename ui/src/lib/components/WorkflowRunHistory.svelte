@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { userDirectory } from '$lib/userDirectory.svelte';
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { workflowRunErrorText, workflowRunsRegistry, type ProjectWorkflow, type WorkflowRun } from '$lib/api/workflowRuns';
@@ -99,11 +100,11 @@
 			const ids = await listProjectMembers(client, project.id);
 			const names = new Map<string, string>();
 			try {
-				for (let i = 0; i < ids.length; i += 200) for (const u of await listUsers(client, ids.slice(i, i + 200))) names.set(u.subject, u.name || u.subject);
+				for (let i = 0; i < ids.length; i += 200) for (const u of await listUsers(client, ids.slice(i, i + 200))) names.set(u.subject, u.name || u.email || 'a former member');
 			} catch {
-				// Ids stand in for names.
+				// A neutral label stands in for names (never the id).
 			}
-			people = ids.map((id) => [id, names.get(id) ?? id] as [string, string]).sort((a, b) => a[1].localeCompare(b[1]));
+			people = ids.map((id) => [id, names.get(id) ?? 'a former member'] as [string, string]).sort((a, b) => a[1].localeCompare(b[1]));
 		} catch {
 			// The field stays a text field of the exact id.
 		}
@@ -167,7 +168,7 @@
 				{#if c.key === 'workflow'}<a href={projectWorkflowsHref(project, { run: r.id })}>{r.workflow_name}</a>
 				{:else if c.key === 'state'}<span class="state"><RunStateIcon status={r.status as RunStatus} />{RUN_STATUS_LABEL[r.status as RunStatus]}</span>
 				{:else if c.key === 'step'}{r.step_name ?? ''}{#if r.step_name && r.step_status}<span class="sub"> ({RUN_STATUS_LABEL[r.step_status as RunStatus] ?? r.step_status})</span>{/if}
-				{:else if c.key === 'by'}{names.get(r.started_by) ?? r.started_by}
+				{:else if c.key === 'by'}{userDirectory.person(r.started_by)}
 				{:else if c.key === 'started'}{when(r.created_at)}
 				{:else}{took(r)}{/if}
 			{/snippet}

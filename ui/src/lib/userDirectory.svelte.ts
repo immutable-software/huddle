@@ -120,12 +120,27 @@ export class UserDirectory {
 	}
 
 	/**
-	 * What to show for a subject: "you" (when meID is given and matches), a token as is, the name, else the subject.
+	 * What to show for a subject: "you" (when meID is given and matches), a token as is, the name, else the email, else "a former member" (IMM-3620: never the raw subject).
 	 * Lowercase because it sits mid-sentence ("by you"); author() is the standalone label, so it says "You".
 	 */
 	label(subject: string, meID?: string): string {
+		return this.person(subject, meID);
+	}
+
+	/**
+	 * A person in running text (IMM-3620): "you" for the viewer when meID is
+	 * given, a token as is, else the name, else the email, else "a former
+	 * member". A raw subject (an OIDC id) is never shown, not even while the
+	 * lookup is still pending; it asks for the subject so the name fills in.
+	 */
+	person(subject: string, meID?: string): string {
+		if (!subject) return '';
 		if (meID && subject === meID) return 'you';
-		return this.user(subject)?.name.trim() || subject;
+		if (isToken(subject)) return subject;
+		this.want([subject]);
+		const u = this.user(subject);
+		if (!u) return this.#known.has(subject) ? 'a former member' : 'someone';
+		return u.name.trim() || u.email?.trim() || 'a former member';
 	}
 
 	/**

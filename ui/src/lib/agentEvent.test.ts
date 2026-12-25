@@ -321,3 +321,18 @@ describe('sessionStream lists the volume mounts at the start (IMM-3182)', () => 
 		expect(entries.map((e) => e.type)).toEqual(['repo_clone', 'user']);
 	});
 });
+
+describe('question_answered summary names people (IMM-3620)', () => {
+	it('never shows the answerer subject', () => {
+		const subject = '115787957813394515032';
+		const e = {
+			event: { agent_event: { agent_id: 'a', seq: 1, question_answered: { request_id: 'q', outcome: 'QUESTION_OUTCOME_ANSWERED', answerer: subject, answers: [{ answer: 'yes' }] } } },
+			kind: 'question_answered',
+			received_at: '2026-11-14T00:00:00Z',
+			seq: 1
+		} as LabEvent;
+		const text = JSON.stringify(sessionStream([], [e]).map((x) => x.detail));
+		expect(text).not.toContain(subject);
+		expect(text).toContain('yes');
+	});
+});

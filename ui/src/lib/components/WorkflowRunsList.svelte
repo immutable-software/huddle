@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { userDirectory } from '$lib/userDirectory.svelte';
 	import { onMount, untrack } from 'svelte';
 	import { workflowRunErrorText, workflowRunsRegistry, type WorkflowRun } from '$lib/api/workflowRuns';
 	import { projectWorkflowsHref } from '$lib/routing';
@@ -72,7 +73,7 @@
 					<a href={projectWorkflowsHref(project, { run: r.id })}>
 						<span class="name">{r.workflow_name}</span>
 						<span class="status" data-status={r.status}>{r.status === 'waiting' ? 'waiting for approval' : r.status}</span>
-						<span class="meta">Started by {r.started_by} on {when(r.created_at)}{r.finished_at ? `, ended ${when(r.finished_at)}` : ''}</span>
+						<span class="meta">Started by {userDirectory.person(r.started_by)} on {when(r.created_at)}{r.finished_at ? `, ended ${when(r.finished_at)}` : ''}</span>
 					</a>
 				</li>
 			{/each}

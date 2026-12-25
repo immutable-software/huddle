@@ -1,3 +1,4 @@
+import { userDirectory } from '$lib/userDirectory.svelte';
 import type {
 	BackgroundTask,
 	SessionMessage,
@@ -465,7 +466,7 @@ function detailOf(e: LabEvent, names: Names): string {
 		case 'question_answered': {
 			const q = ae?.question_answered;
 			const answers = (q?.answers ?? []).map((a) => (a.discuss ? 'discuss' : (a.answer ?? ''))).join(' / ');
-			return join(': ', join(' by ', enumName(q?.outcome, 'QUESTION_OUTCOME_'), q?.answerer), answers);
+			return join(': ', join(' by ', enumName(q?.outcome, 'QUESTION_OUTCOME_'), userDirectory.person(q?.answerer ?? '')), answers);
 		}
 		case 'usage': {
 			// The model, tokens in and out, and the cost when the SDK gave one.

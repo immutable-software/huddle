@@ -971,9 +971,9 @@ describe('ActivityPanel prompts and questions (IMM-2208)', () => {
 		expect(screen.queryByRole('button', { name: 'Allow' })).toBeNull();
 		expect(screen.queryByRole('button', { name: 'Deny' })).toBeNull();
 		expect(document.querySelector('[role="alert"]')).toBeNull();
-		expect(document.querySelector('.short')?.textContent).toBe('Allowed by someone-else');
+		expect(document.querySelector('.short')?.textContent).toBe('Allowed by a former member');
 		await fireEvent.click(document.querySelector('.fold')!);
-		expect(document.querySelector('.outcome')?.textContent).toBe('Allowed by someone-else.');
+		expect(document.querySelector('.outcome')?.textContent).toBe('Allowed by a former member.');
 		expect(answerPermMock).not.toHaveBeenCalled();
 	});
 

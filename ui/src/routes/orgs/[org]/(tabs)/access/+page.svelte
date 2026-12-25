@@ -150,15 +150,9 @@
 			actionError={unbindError}
 		>
 			{#snippet row(b)}
-				{@const name = userDirectory.user(b.subject)?.name.trim()}
-				{@const you = ctx.me && b.subject === ctx.me.id ? ' (you)' : ''}
+				{@const mine = !!ctx.me && b.subject === ctx.me.id}
 				<span class="name">{b.role}</span>
-				{#if name}
-					<span class="person" title={userDirectory.title(b.subject)}>{name}{you}</span>
-					<span class="mono">{b.subject}</span>
-				{:else}
-					<span class="mono">{b.subject}{you}</span>
-				{/if}
+				<span class="person" title={userDirectory.title(b.subject)}>{mine ? userDirectory.author(b.subject, b.subject) : userDirectory.person(b.subject)}</span>
 				<span class="meta">{projectLabel(b.project_id)}</span>
 			{/snippet}
 			{#snippet actions(b)}
@@ -166,7 +160,7 @@
 					glyph="remove"
 					label="Remove"
 					variant="danger"
-					ariaLabel="Remove {b.role} from {userDirectory.label(b.subject)} in {projectLabel(b.project_id)}"
+					ariaLabel="Remove {b.role} from {userDirectory.label(b.subject, ctx.me?.id)} in {projectLabel(b.project_id)}"
 					onclick={() => unbind(org, b)}
 					disabled={busy}
 				/>
