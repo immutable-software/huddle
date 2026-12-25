@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { userDirectory } from '$lib/userDirectory.svelte';
 	import { onMount, tick, untrack } from 'svelte';
 	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
 	import SettingsTable from '$lib/components/settings/SettingsTable.svelte';
@@ -239,6 +240,11 @@
 
 	// ---- Block and unblock ----
 
+	/** An admin-listed user by name, else email, never the subject (IMM-3620). */
+	function userName(u: { name?: string; email?: string }): string {
+		return u.name?.trim() || u.email?.trim() || 'a former member';
+	}
+
 	function replaceUser(u: AdminUser) {
 		users = users.map((x) => (x.subject === u.subject ? u : x));
 	}
@@ -256,7 +262,7 @@
 			toBlock = null;
 		} catch (e) {
 			toBlock = null;
-			userError = reason(e, `${u.name || u.subject} could not be ${block ? 'blocked' : 'unblocked'}.`);
+			userError = reason(e, `${userName(u)} could not be ${block ? 'blocked' : 'unblocked'}.`);
 			focusIn(() => userAlert);
 		} finally {
 			busySubject = null;
@@ -295,7 +301,7 @@
 							<span class="meta">
 								{o.project_count} project{o.project_count === 1 ? '' : 's'}, {o.provider_count} provider{o.provider_count === 1 ? '' : 's'}, {o.member_count} member{o.member_count === 1 ? '' : 's'}
 							</span>
-							<span class="meta">Created by {o.created_by} on {day(o.created_at)}</span>
+							<span class="meta">Created by {userDirectory.person(o.created_by)} on {day(o.created_at)}</span>
 							<div class="limit">
 								<SettingsForm
 									label="Project limit of {o.name}"
@@ -427,7 +433,7 @@
 				{:else}
 					<SettingsTable label="Users" items={users} key={(u) => u.subject} actionError={userError} empty="There are no users.">
 						{#snippet row(u)}
-							<span class="name">{u.name || u.subject}</span>
+							<span class="name">{userName(u)}</span>
 							{#if u.admin}<span class="badge">Admin</span>{/if}
 							{#if u.blocked}<span class="badge bad">Blocked</span>{/if}
 							{#if u.email}<span class="mono">{u.email}</span>{/if}
@@ -438,9 +444,9 @@
 						{/snippet}
 						{#snippet actions(u)}
 							{#if u.blocked}
-								<SettingsAction glyph="resend" label="Unblock" ariaLabel="Unblock {u.name || u.subject}" disabled={busySubject === u.subject} onclick={() => act(u, false)} />
+								<SettingsAction glyph="resend" label="Unblock" ariaLabel="Unblock {userName(u)}" disabled={busySubject === u.subject} onclick={() => act(u, false)} />
 							{:else if u.subject !== me?.id && !u.admin}
-								<SettingsAction variant="danger" glyph="remove" label="Block" ariaLabel="Block {u.name || u.subject}" disabled={busySubject === u.subject} onclick={() => askBlock(u)} />
+								<SettingsAction variant="danger" glyph="remove" label="Block" ariaLabel="Block {userName(u)}" disabled={busySubject === u.subject} onclick={() => askBlock(u)} />
 							{/if}
 						{/snippet}
 					</SettingsTable>
@@ -451,7 +457,7 @@
 
 				{#if toBlock}
 					<ConfirmDialog
-						title="Block {toBlock.name || toBlock.subject}?"
+						title="Block {userName(toBlock)}?"
 						confirmLabel="Block user"
 						busyLabel="Blocking…"
 						busy={busySubject !== null}

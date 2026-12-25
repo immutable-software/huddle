@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { userDirectory } from '$lib/userDirectory.svelte';
 	import { onMount, untrack } from 'svelte';
 	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
 	import { ApiError } from '$lib/api';
@@ -289,7 +290,7 @@
 					<span class="inputs-slot"><RunInputsPanel inputs={run.inputs} declared={run.snapshot?.inputs ?? []} /></span>
 				{/if}
 			</div>
-			<p class="meta">Started by {run.started_by} on {when(run.created_at)}{run.finished_at ? `, ended ${when(run.finished_at)}` : ''}</p>
+			<p class="meta">Started by {userDirectory.person(run.started_by)} on {when(run.created_at)}{run.finished_at ? `, ended ${when(run.finished_at)}` : ''}</p>
 			{#if gatesOpen && gateCount > 0}
 				<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 				<div id="run-gates" class="gates" role="region" aria-label="Gates waiting for an answer" data-testid="run-gates" onkeydown={(e) => e.key === 'Escape' && closeGates()}>

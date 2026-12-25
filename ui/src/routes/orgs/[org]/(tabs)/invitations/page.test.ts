@@ -52,7 +52,8 @@ describe('invitations tab (IMM-2250, IMM-2365)', () => {
 		expect(row.textContent).toContain('new@example.com');
 		expect(row.textContent).toContain('Contributor');
 		expect(row.textContent).toContain('research');
-		expect(row.textContent).toContain('Invited by u-1');
+		expect(row.textContent).toContain('Invited by a former member');
+		expect(row.textContent).not.toContain('u-1');
 		expect(row.textContent).toContain('2026');
 		expect(listInvitesMock).toHaveBeenCalledWith(undefined, acme.id);
 	});

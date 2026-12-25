@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { userDirectory } from '$lib/userDirectory.svelte';
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { canCreateSession, canDeleteSession, canStopSession, createApiClient, dismissSession, getMe, listSessionPage, listUsers, resumeSession, setSessionArchived, setSessionHidden, problemText, ApiError, type Session, type SessionStatusFilter, type Me, type Project } from '$lib/api';
@@ -121,7 +122,7 @@
 			/* the ids stand in */
 		}
 	}
-	const who = (id: string) => (names[id] ? names[id] : id);
+	const who = (id: string) => (names[id] ? names[id] : userDirectory.person(id));
 
 	onMount(async () => {
 		// A failed /me leaves the rows enabled: the API decides, and says 403 on the row.

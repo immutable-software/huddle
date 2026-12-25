@@ -47,7 +47,7 @@ beforeEach(() => {
 });
 
 describe('roles and access tab', () => {
-	it('names each bound person with the id beside it and the email in the tooltip, and leaves a token as is (IMM-2202)', async () => {
+	it('names each bound person, never the id, with the email in the tooltip, and leaves a token as is (IMM-2202)', async () => {
 		listBindingsMock.mockResolvedValue([adminBinding, contribBinding, { subject: 'token:ci-agent', role: 'Contributor', project_id: research.id }]);
 		vi.mocked(listUsers).mockResolvedValue([
 			{ subject: 'u-1', name: 'Ada Example', email: 'ada@example.com' },
@@ -56,10 +56,10 @@ describe('roles and access tab', () => {
 		renderTab(Page);
 		const list = await screen.findByRole('list', { name: 'Role bindings' });
 		await waitFor(() => expect(within(list).getByText('Bob Example')).toBeTruthy());
-		expect(vi.mocked(listUsers).mock.calls.flatMap((c) => c[1])).toEqual(['u-1', 'u-2']);
+		expect(vi.mocked(listUsers).mock.calls.flatMap((c) => c[1]).sort()).toEqual(['u-1', 'u-2']);
 		const ada = within(list).getByText('Ada Example (you)');
 		expect(ada.getAttribute('title')).toBe('ada@example.com \u00b7 u-1');
-		expect(ada.nextElementSibling?.textContent).toBe('u-1');
+		expect(list.textContent).not.toContain('u-1');
 		expect(within(list).getByText('Bob Example').getAttribute('title')).toBe('bob@example.com \u00b7 u-2');
 		expect(within(list).getByText('token:ci-agent')).toBeTruthy();
 		expect(screen.getByRole('button', { name: 'Remove Contributor from Bob Example in research' })).toBeTruthy();
@@ -68,7 +68,7 @@ describe('roles and access tab', () => {
 	it('shows the bindings to an Organization Admin, marking the caller', async () => {
 		renderTab(Page);
 		const list = await screen.findByRole('list', { name: 'Role bindings' });
-		expect(within(list).getByText('u-1 (you)')).toBeTruthy();
+		expect(within(list).getByText('You')).toBeTruthy();
 		expect(within(list).getByText('Whole organization')).toBeTruthy();
 		expect(within(list).getByText('research')).toBeTruthy();
 		expect(listBindingsMock).toHaveBeenCalledWith(undefined, acme.id);
@@ -141,7 +141,7 @@ describe('roles and access tab', () => {
 
 	it('unbinds, naming the project of a project binding', async () => {
 		renderTab(Page);
-		fireEvent.click(await screen.findByRole('button', { name: 'Remove Contributor from u-2 in research' }));
+		fireEvent.click(await screen.findByRole('button', { name: 'Remove Contributor from a former member in research' }));
 		await waitFor(() =>
 			expect(unbindMock).toHaveBeenCalledWith(undefined, acme.id, { subject: 'u-2', role: 'Contributor', project: research.id })
 		);
@@ -152,7 +152,7 @@ describe('roles and access tab', () => {
 			new ApiError(409, 'DELETE', { type: 'about:blank', status: 409, title: 'Conflict', detail: 'the organization would have no Organization Owner' })
 		);
 		renderTab(Page);
-		fireEvent.click(await screen.findByRole('button', { name: 'Remove Organization Admin from u-1 in Whole organization' }));
+		fireEvent.click(await screen.findByRole('button', { name: 'Remove Organization Admin from you in Whole organization' }));
 		const alert = await screen.findByRole('alert');
 		expect(alert.textContent).toBe('That binding cannot be removed: the organization would have no Organization Owner');
 		// Beside the bindings, not at the top of the page, and focused.
