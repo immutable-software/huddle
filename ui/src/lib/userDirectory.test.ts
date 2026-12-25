@@ -19,16 +19,16 @@ function dir(answer: (s: string[]) => Promise<DirectoryUser[]>, now = () => 0) {
 }
 
 describe('UserDirectory (IMM-2202)', () => {
-	it('shows "you", a token as is, a name once resolved, and the raw subject otherwise', async () => {
+	it('shows "you", a token as is, a name once resolved, else email, else a neutral label (never the raw subject)', async () => {
 		const { d } = dir(async () => [ada, bob, blank]);
-		expect(d.label(ada.subject)).toBe(ada.subject);
+		expect(d.label(ada.subject)).toBe('someone');
 		d.want([ada.subject, bob.subject, blank.subject, 'never-signed-in']);
 		await settle();
 		expect(d.label(ada.subject)).toBe('Ada Example');
 		expect(d.label(ada.subject, ada.subject)).toBe('you');
 		expect(d.label(bob.subject, ada.subject)).toBe('Bob Example');
-		expect(d.label(blank.subject)).toBe(blank.subject);
-		expect(d.label('never-signed-in')).toBe('never-signed-in');
+		expect(d.label(blank.subject)).toBe('a former member');
+		expect(d.label('never-signed-in')).toBe('a former member');
 		expect(d.label('token:ci-agent', ada.subject)).toBe('token:ci-agent');
 		// A page that has not loaded /me yet passes an empty id: nothing is "you".
 		expect(d.label('', '')).toBe('');
@@ -65,7 +65,7 @@ describe('UserDirectory (IMM-2202)', () => {
 		d.want([ada.subject, wide, wide + '\u00e9', astral, astral + '\u{1F600}']);
 		await settle();
 		expect(lookup.mock.calls[0][0]).toEqual([ada.subject, wide, astral]);
-		expect(d.label(wide + '\u00e9')).toBe(wide + '\u00e9');
+		expect(d.label(wide + '\u00e9')).toBe('someone');
 	});
 
 	it('does not ask again for a subject while its answer is on the way', async () => {
@@ -101,7 +101,7 @@ describe('UserDirectory (IMM-2202)', () => {
 		);
 		d.want([ada.subject]);
 		await settle();
-		expect(d.label(ada.subject)).toBe(ada.subject);
+		expect(d.label(ada.subject)).toBe('someone');
 		fail = false;
 		t += RETRY_MS - 1;
 		d.want([ada.subject]);
@@ -141,7 +141,7 @@ describe('UserDirectory (IMM-2202)', () => {
 		d.want([ada.subject]);
 		await settle();
 		d.clear();
-		expect(d.label(ada.subject)).toBe(ada.subject);
+		expect(d.label(ada.subject)).toBe('someone');
 		d.want([ada.subject]);
 		await settle();
 		expect(lookup).toHaveBeenCalledTimes(2);
@@ -164,9 +164,9 @@ describe('UserDirectory (IMM-2202)', () => {
 		// The viewer's own name is unknown (blank here, unknown there): "You", never the email or the raw id.
 		expect(d.author(grace.subject, grace.subject)).toBe('You');
 		expect(d.author(unknownSubject, unknownSubject)).toBe('You');
-		// label() stays lowercase "you" mid-sentence and still shows the raw subject for an unknown one (the Sessions list).
+		// label() stays lowercase "you" mid-sentence and never shows the raw subject (IMM-3620).
 		expect(d.label(ada.subject, ada.subject)).toBe('you');
-		expect(d.label(unknownSubject)).toBe(unknownSubject);
+		expect(d.label(unknownSubject)).toBe('a former member');
 	});
 
 	it('retries a failed lookup once, RETRY_ONCE_MS after the failure, and then not again on its own', async () => {
@@ -210,5 +210,19 @@ describe('UserDirectory (IMM-2202)', () => {
 		} finally {
 			vi.useRealTimers();
 		}
+	});
+});
+
+describe('person (IMM-3620)', () => {
+	it('names a person by name, else email, else a neutral label, never the raw subject', async () => {
+		const { d } = dir(async (s) => [ada, grace].filter((u) => s.includes(u.subject)));
+		d.want([ada.subject, grace.subject, unknownSubject]);
+		expect(d.person(unknownSubject)).toBe('someone');
+		await settle();
+		expect(d.person(ada.subject)).toBe('Ada Example');
+		expect(d.person(grace.subject)).toBe('grace.hopper@example.com');
+		expect(d.person(unknownSubject)).toBe('a former member');
+		expect(d.person(ada.subject, ada.subject)).toBe('you');
+		expect(d.person('token:ci')).toBe('token:ci');
 	});
 });
