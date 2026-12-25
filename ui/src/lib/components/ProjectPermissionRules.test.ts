@@ -121,7 +121,7 @@ describe('ProjectPermissionRules (IMM-2417)', () => {
 	it('lists who added each rule and when', async () => {
 		render(ProjectPermissionRules, { projectID: PROJECT });
 		const row = (await screen.findByText('Bash(npm test)')).closest('li') as HTMLElement;
-		expect(row.textContent).toContain('Added by u1');
+		expect(row.textContent).toContain('Added by someone');
 		expect(row.textContent).toContain('2026');
 	});
 
@@ -364,7 +364,7 @@ describe.each([
 	it('lists the tier’s rules with tool, pattern, every call, who and when, with Delete and no tier label or switch', async () => {
 		render(ProjectPermissionRules, { scope });
 		const row = (await screen.findByText('Bash(npm test)')).closest('li') as HTMLElement;
-		expect(row.textContent).toContain('Added by u1');
+		expect(row.textContent).toContain('Added by someone');
 		expect(row.textContent).toContain('2026');
 		expect(within(row).getByRole('button', { name: 'Delete' })).toBeTruthy();
 		expect(within(row).queryByTestId('rule-tier')).toBeNull();

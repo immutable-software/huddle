@@ -277,12 +277,12 @@ describe('the switcher with a personal organization (IMM-2737)', () => {
 		expect(screen.queryByText('Whatever I renamed it')).toBeNull();
 	});
 
-	it("falls back to the owner's subject until the directory answers", async () => {
+	it("shows a neutral owner label (never the subject) until the directory answers", async () => {
 		api.listOrganizations.mockResolvedValue([mine, theirs]);
 		api.listUsers.mockReturnValue(new Promise(() => {}));
 		render(ShellHarness);
 		await fireEvent.click(await screen.findByRole('button', { name: /Personal/ }));
-		expect(screen.getAllByRole('menuitemradio').map((i) => i.textContent)).toEqual(['Personal', "u-2's projects"]);
+		expect(screen.getAllByRole('menuitemradio').map((i) => i.textContent)).toEqual(['Personal', "someone's projects"]);
 	});
 
 	it('every menu item is a 44px target and the divider is not an item', async () => {

@@ -100,7 +100,7 @@ describe('the runs list', () => {
 		show();
 		const list = await screen.findByRole('list', { name: 'Workflow runs' });
 		expect(within(list).getByRole('link', { name: /Newest/ }).getAttribute('href')).toBe('/projects/research/workflows?run=r-2&org=acme');
-		expect(list.textContent).toContain('Started by andrew');
+		expect(list.textContent).toContain('Started by someone');
 		await fireEvent.click(screen.getByRole('button', { name: 'Older runs' }));
 		await waitFor(() => expect(runs.page).toHaveBeenLastCalledWith({ before: 'cur1' }));
 		await waitFor(() => expect(screen.getAllByRole('link').map((a) => a.textContent).join('|')).toMatch(/Newest.*Older/));
