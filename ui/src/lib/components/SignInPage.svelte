@@ -24,7 +24,6 @@
 	<div class="left">
 		<div class="brand"><span class="mark" aria-hidden="true">H</span>Huddle</div>
 		<section class="card" aria-labelledby="si-title">
-			<span class="mark big" aria-hidden="true">H</span>
 			<h1 id="si-title">{shared ? 'Sign in to continue' : 'Sign in to Huddle'}</h1>
 			<p class="sub">{shared ? 'Someone shared this with you.' : 'New or returning, it is the same button.'}</p>
 			{#if failed}
@@ -111,13 +110,6 @@
 		align-items: center;
 		justify-content: center;
 		font-weight: 800;
-	}
-	.mark.big {
-		width: 2.75rem;
-		height: 2.75rem;
-		border-radius: 0.8rem;
-		font-size: 1.4rem;
-		margin-bottom: var(--space-m);
 	}
 	/* The form block is centred in the left half, 380px wide as in the mockup. */
 	.card {

@@ -17,6 +17,7 @@ describe('SignInPage', () => {
 	it('is the plain sign-in: Continue with Google is a full page load to the sign-in path', () => {
 		render(SignInPage);
 		expect(screen.getByRole('heading', { name: 'Sign in to Huddle' })).toBeTruthy();
+		expect(document.querySelectorAll('.mark')).toHaveLength(1);
 		expect(screen.getByText('New or returning, it is the same button.')).toBeTruthy();
 		expect(screen.getByText(/You get an account and name your organization next/)).toBeTruthy();
 		const go = screen.getByRole('link', { name: 'Continue with Google' });
