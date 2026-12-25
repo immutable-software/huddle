@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { settingsChrome } from '$lib/settingsExit.svelte';
 	import { onMount } from 'svelte';
 	import SettingsTable from '$lib/components/settings/SettingsTable.svelte';
 	import SettingsForm from '$lib/components/settings/SettingsForm.svelte';
@@ -188,6 +189,7 @@
 				? await setOrganizationSecret(undefined, organizationID, n, value)
 				: await setProjectSecret(undefined, projectID, n, value);
 			resetForm();
+			settingsChrome.restartNote = 'Secrets changed. Restart a running session to use them.';
 			notice = `${n} ${created ? 'saved' : 'replaced'}. Sessions started from now on get it; running ones keep what they started with.`;
 			await load();
 		} catch (e) {

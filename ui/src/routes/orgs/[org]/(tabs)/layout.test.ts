@@ -186,28 +186,17 @@ describe('organization layout (IMM-2365)', () => {
 });
 
 describe('the section menu (IMM-2941)', () => {
-	it('is in the left pane, not in the page, with Back above the entries and the organization name as its heading', async () => {
+	it('is in the left pane, not in the page, with no Back row and the organization name as its heading', async () => {
 		getMeMock.mockResolvedValue(acmeOwner);
 		render(Host, { layout: Layout, children: child });
 		await screen.findByTestId('section-menu');
 		const pane = screen.getByTestId('left-pane');
 		const menu = within(pane).getByRole('navigation', { name: 'Organization sections' });
-		expect(within(menu).getByRole('button', { name: /Back/ })).toBeTruthy();
+		expect(within(menu).queryByRole('button', { name: /Back/ })).toBeNull();
 		expect(within(menu).getByText('Acme')).toBeTruthy();
 		// The page itself carries no tab bar any more.
 		expect(screen.getAllByRole('navigation', { name: 'Organization sections' })).toHaveLength(1);
 		expect(pane.contains(screen.getByText('tab page'))).toBe(false);
-	});
-
-	it('goes back to the Organizations list on Back and on Escape', async () => {
-		getMeMock.mockResolvedValue(acmeOwner);
-		render(Host, { layout: Layout, children: child });
-		await screen.findByTestId('section-menu');
-		await fireEvent.click(screen.getByRole('button', { name: /Back/ }));
-		expect(gotoMock).toHaveBeenLastCalledWith('/orgs');
-		gotoMock.mockClear();
-		window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
-		expect(gotoMock).toHaveBeenCalledWith('/orgs');
 	});
 });
 

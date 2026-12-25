@@ -1,6 +1,9 @@
 <script lang="ts">
 	import { onMount, type Snippet } from 'svelte';
 	import { page } from '$app/state';
+	import * as navigation from '$app/navigation';
+	import { isSettingsPath, settingsChrome, trackNavigation } from '$lib/settingsExit.svelte';
+	import SettingsBar from './SettingsBar.svelte';
 	import { isGlobalAdmin, type Me } from '$lib/api';
 	import { leftPane } from '$lib/leftPane.svelte';
 	import { narrow } from '$lib/narrow.svelte';
@@ -31,8 +34,28 @@
 	 */
 	let { children }: { children: Snippet } = $props();
 
+	// IMM-3618: entering Settings records where from (per tab), leaving it forgets that.
+	// (Guarded: a test's stand-in for the router may not offer the hook.)
+	try {
+		navigation.beforeNavigate((nav) => trackNavigation(nav.from?.url ?? null, nav.to?.url ?? null, typeof window === 'undefined' ? 0 : window.scrollY));
+	} catch {
+		// No router, nothing to track.
+	}
+	// A note owed after Close (a change that needs a session restart), shown on the page it lands on, then dropped.
+	let note = $state('');
+	$effect(() => {
+		const text = settingsChrome.restartNote;
+		if (!text || isSettings) return;
+		note = text;
+		settingsChrome.restartNote = '';
+		const t = setTimeout(() => (note = ''), 8000);
+		return () => clearTimeout(t);
+	});
+
 	let me = $state<Me | null>(null);
 	const phone = $derived(narrow.current);
+	const isSettings = $derived(isSettingsPath(page.url.pathname));
+	const settingsBar = $derived(isSettings && settingsChrome.crumbs !== null);
 	const railed = $derived(!phone && shell.collapsed);
 	// Home (/) caps its content at --session-max-width, aligned left beside the side menu (IMM-3496, was IMM-3357).
 	const home = $derived(page.url.pathname === '/');
@@ -209,19 +232,41 @@
 						<SideMenuIcon />
 					{/if}
 				</button>
-				{#if titleContent}<div class="phone-title" data-testid="phone-title">{@render titleContent()}</div>{:else}<span class="phone-title"></span>{/if}
+				{#if settingsBar}<div class="phone-title" data-testid="phone-title"><SettingsBar userID={me?.id ?? ''} /></div>
+				{:else if titleContent}<div class="phone-title" data-testid="phone-title">{@render titleContent()}</div>{:else}<span class="phone-title"></span>{/if}
 				<!-- IMM-3446: the avatar ends the bar on every page, so it is right of the session bar's ... menu and at the top right of settings. -->
 				{#if me}<AccountCorner {me} placement="below" before={bell} />{/if}
 			</div>
 		{/if}
+		{#if settingsBar && !phone}<div class="settings-bar"><SettingsBar userID={me?.id ?? ''} /></div>{/if}
 		<div class="content">
 			{@render children()}
 		</div>
 	</div>
 </div>
 {/if}
+{#if note}<p class="note" role="status" data-testid="settings-note">{note}</p>{/if}
 
 <style>
+	.settings-bar {
+		padding: 0.25rem var(--space-l, 1rem);
+		border-bottom: 1px solid var(--divider);
+	}
+
+	.note {
+		position: fixed;
+		bottom: 1rem;
+		left: 50%;
+		transform: translateX(-50%);
+		z-index: 30;
+		margin: 0;
+		padding: 0.5rem 0.75rem;
+		border-radius: var(--radius-xs);
+		background: var(--ink);
+		color: var(--page);
+		font-size: 0.85rem;
+	}
+
 	[hidden] {
 		display: none !important;
 	}

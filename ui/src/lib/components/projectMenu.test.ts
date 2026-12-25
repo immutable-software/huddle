@@ -69,9 +69,8 @@ describe('ProjectMenuPane (IMM-3310)', () => {
 		expect(links.filter((a) => a.getAttribute('aria-current') === 'page').map((a) => a.textContent)).toEqual(['Providers']);
 	});
 
-	it('goes Back to the Projects list (IMM-3389)', async () => {
+	it('has no Back row (IMM-3618)', () => {
 		mount('general');
-		screen.getByRole('button', { name: /Back/ }).click();
-		expect(gotoMock).toHaveBeenCalledWith('/projects');
+		expect(screen.queryByRole('button', { name: /Back/ })).toBeNull();
 	});
 });

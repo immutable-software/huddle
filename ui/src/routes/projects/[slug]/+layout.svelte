@@ -4,6 +4,9 @@
 	import { page } from '$app/state';
 	import { ApiError, SIGN_IN_PATH, getMe, getProject, listProjects, type Me, type Project } from '$lib/api';
 	import Breadcrumb from '$lib/components/Breadcrumb.svelte';
+	import SettingsCrumbs from '$lib/components/SettingsCrumbs.svelte';
+	import { settingsRootHref, type SettingsCrumb } from '$lib/settingsExit.svelte';
+	import { projectSectionHref } from '$lib/routing';
 	import ProjectMenuPane from '$lib/components/ProjectMenuPane.svelte';
 	import { projectPageLabel } from '$lib/components/projectMenu';
 	import { setProjectContext } from '$lib/components/projectContext';
@@ -32,6 +35,21 @@
 	const pageName = $derived.by(() => {
 		const p = project;
 		return (current && projectPageLabel(current)) || p?.name || '';
+	});
+
+	/** Settings > Organization > Projects > Project > Page (IMM-3618); the Settings root links to what this caller may open. */
+	const crumbs = $derived.by((): SettingsCrumb[] => {
+		const p = project;
+		if (!p) return [];
+		const orgName = orgSelection.organizations.find((o) => o.id === p.organization_id)?.name ?? p.organization_slug;
+		const base = `/orgs/${encodeURIComponent(p.organization_slug)}`;
+		return [
+			{ label: 'Settings', href: settingsRootHref(me) },
+			{ label: orgName, href: base },
+			{ label: 'Projects', href: `${base}/projects` },
+			{ label: p.name, href: projectSectionHref(p, 'general') },
+			{ label: pageName }
+		];
 	});
 
 	let loading = $state(true);
@@ -170,6 +188,7 @@
 		<p class="error" role="alert">{error}</p>
 		<Breadcrumb items={[{ label: 'Projects', href: '/projects' }, { label: 'Project' }]} />
 	{:else if project}
+		<SettingsCrumbs items={crumbs} />
 		<ProjectMenuPane {project} {me} {current} />
 		<h1 class="visually-hidden">{pageName}</h1>
 		{#key project.id}

@@ -26,7 +26,7 @@ describe('the project pages in the Organizations section (IMM-2941)', () => {
 		await waitFor(() => expect(within(menu).getAllByRole('link').length).toBeGreaterThan(2));
 		expect(within(menu).getAllByRole('link').filter((a) => a.getAttribute('aria-current') === 'page').map((a) => a.textContent)).toEqual(['Projects']);
 		expect(within(menu).getByRole('link', { name: 'Projects' }).getAttribute('href')).toBe('/orgs/acme/projects');
-		expect(within(menu).getByRole('button', { name: /Back/ })).toBeTruthy();
+		expect(within(menu).queryByRole('button', { name: /Back/ })).toBeNull();
 	});
 
 	it('show no menu without a selected organization, so the default navigation stays', () => {

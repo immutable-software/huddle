@@ -14,6 +14,8 @@
 	import { isMultiOrg } from '$lib/routing';
 	import BarTitle from '$lib/components/BarTitle.svelte';
 	import { narrow } from '$lib/narrow.svelte';
+	import SettingsCrumbs from '$lib/components/SettingsCrumbs.svelte';
+	import { settingsRootHref, type SettingsCrumb } from '$lib/settingsExit.svelte';
 	import OrgMenuPane from '$lib/components/OrgMenuPane.svelte';
 	import { orgTabs, currentOrgTab } from '$lib/components/orgTabs';
 	import { setOrgContext } from '$lib/components/orgContext';
@@ -93,6 +95,12 @@
 	const title = $derived(
 		view.kind === 'ready' ? `${tabs.find((t) => t.key === current)?.label ?? 'Organization'} - ${view.org.name}` : 'Organization'
 	);
+	const crumbs = $derived.by((): SettingsCrumb[] => {
+		if (view.kind !== 'ready') return [];
+		const name = tabs.find((t) => t.key === current)?.label ?? 'Organization';
+		const here = { label: view.org.name, href: `/orgs/${encodeURIComponent(view.org.slug)}` };
+		return [{ label: 'Settings', href: settingsRootHref(me) }, current === 'details' ? { label: view.org.name } : here, ...(current === 'details' ? [] : [{ label: name }])];
+	});
 </script>
 
 <svelte:head><title>{title}</title></svelte:head>
@@ -115,6 +123,7 @@
 		</BarTitle>
 	{/if}
 	<div class="stack org-section">
+		<SettingsCrumbs items={crumbs} />
 		<OrgMenuPane {org} {me} {current} />
 
 		{@render children()}

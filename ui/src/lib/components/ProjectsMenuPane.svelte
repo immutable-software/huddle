@@ -2,6 +2,8 @@
 	import { onMount } from 'svelte';
 	import { getMe, type Me } from '$lib/api';
 	import { orgSelection } from '$lib/orgSelection.svelte';
+	import SettingsCrumbs from './SettingsCrumbs.svelte';
+	import { settingsRootHref } from '$lib/settingsExit.svelte';
 	import OrgMenuPane from './OrgMenuPane.svelte';
 
 	/**
@@ -18,4 +20,4 @@
 	});
 </script>
 
-{#if orgSelection.selected}<OrgMenuPane org={orgSelection.selected} {me} current="projects" />{/if}
+{#if orgSelection.selected}<SettingsCrumbs items={[{ label: 'Settings', href: settingsRootHref(me) }, { label: orgSelection.selected.name, href: `/orgs/${orgSelection.selected.slug}` }, { label: 'Projects' }]} /><OrgMenuPane org={orgSelection.selected} {me} current="projects" />{/if}
