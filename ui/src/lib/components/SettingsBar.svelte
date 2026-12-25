@@ -21,7 +21,7 @@
 	let open = $state(false);
 
 	const target = $derived.by(() => closeTarget(userID ? (readLastSession(userID, orgSelection.selectedID)?.session ?? null) : null));
-	const label = $derived(closeLabel(target.href));
+	const label = $derived(closeLabel(target.href, target.label));
 
 	async function close() {
 		const t = closeTarget(userID ? (readLastSession(userID, orgSelection.selectedID)?.session ?? null) : null);

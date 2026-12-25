@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { clearReturn, closeLabel, closeTarget, isSettingsPath, readReturn, RETURN_KEY, settingsChrome, settingsRootHref, trackNavigation, writeReturn } from './settingsExit.svelte';
+import { clearReturn, closeLabel, closeTarget, isSettingsPath, openSessionName, readReturn, RETURN_KEY, settingsChrome, settingsRootHref, trackNavigation, truncateName, writeReturn } from './settingsExit.svelte';
 
 beforeEach(() => sessionStorage.clear());
 afterEach(() => sessionStorage.clear());
@@ -59,6 +59,62 @@ describe('the return point (IMM-3618)', () => {
 		expect(closeLabel('/?session=s1&tab=files')).toBe('your session');
 		expect(closeLabel('/')).toBe('Sessions');
 		expect(closeLabel('/orgs/acme')).toBe('Orgs');
+	});
+});
+
+describe('the session name Close gives (IMM-3619)', () => {
+	const shopping = { id: 's1', name: 'Ham shopping list' };
+	const openShopping = () => openSessionName.set({ id: 's1', title: 'Ham shopping list', projectName: 'Cooking' });
+
+	it('is recorded with the return point when Settings is entered from a session', () => {
+		openShopping();
+		trackNavigation(at('/', '?session=s1&tab=files'), at('/projects/cooking/secrets'), 0, openSessionName.current);
+		expect(readReturn()).toEqual({ href: '/?session=s1&tab=files', scroll: 0, label: 'Ham shopping list' });
+		expect(closeLabel(readReturn()!.href, readReturn()!.label)).toBe('Ham shopping list');
+	});
+
+	it('uses the project name for an untitled session, as the session bar does', () => {
+		openSessionName.set({ id: 's1', title: '  ', projectName: 'Cooking' });
+		expect(openSessionName.current).toEqual({ id: 's1', name: 'Cooking' });
+	});
+
+	it('is kept while moving between settings pages, even though the session is no longer open', () => {
+		openShopping();
+		trackNavigation(at('/', '?session=s1'), at('/projects/cooking/secrets'), 0, openSessionName.current);
+		openSessionName.set(null);
+		trackNavigation(at('/projects/cooking/secrets'), at('/orgs/acme'), 0, null);
+		expect(readReturn()?.label).toBe('Ham shopping list');
+	});
+
+	it('falls back to "your session" when no name was kept', () => {
+		// Entered from a page that is not a session.
+		trackNavigation(at('/'), at('/settings'), 0, shopping);
+		expect(readReturn()).toEqual({ href: '/', scroll: 0 });
+		expect(closeLabel('/')).toBe('Sessions');
+		clearReturn();
+		// Entered from a session, but the open session is another one.
+		trackNavigation(at('/', '?session=s2'), at('/settings'), 0, shopping);
+		expect(readReturn()).toEqual({ href: '/?session=s2', scroll: 0 });
+		expect(closeLabel('/?session=s2', readReturn()?.label)).toBe('your session');
+		// No session open at all, or a session with no name.
+		openSessionName.set(null);
+		expect(openSessionName.current).toBeNull();
+		expect(closeLabel('/?session=s1', null)).toBe('your session');
+		expect(closeLabel('/?session=s1', '   ')).toBe('your session');
+	});
+
+	it('is cut with an ellipsis when it is long', () => {
+		const long = 'A very long session title that goes on and on and on';
+		const cut = truncateName(long);
+		expect([...cut].length).toBeLessThanOrEqual(32);
+		expect(cut.endsWith('…')).toBe(true);
+		expect(truncateName('Short')).toBe('Short');
+		expect(closeLabel('/?session=s1', long)).toBe(cut);
+	});
+
+	it('an entry with no name stores no label', () => {
+		writeReturn({ href: '/?session=s1', scroll: 0 });
+		expect(readReturn()).not.toHaveProperty('label');
 	});
 });
 

@@ -25,6 +25,7 @@
 	import SignInPage from '$lib/components/SignInPage.svelte';
 	import OrganizationForm from '$lib/components/OrganizationForm.svelte';
 	import BarTitle from '$lib/components/BarTitle.svelte';
+	import { openSessionName } from '$lib/settingsExit.svelte';
 	import SessionBarActions from '$lib/components/sessions/SessionBarActions.svelte';
 	import type { PipIssue } from '$lib/issuePip.svelte';
 	import SessionChipRow from '$lib/components/SessionChipRow.svelte';
@@ -387,6 +388,11 @@
 	let participants: ParticipantsController | null = $state(null);
 	const phone = $derived(narrow.current);
 	const barTarget = $derived(selectedID ? targetOf(selectedID) : null);
+	// The open session's name, for Close on Settings (IMM-3619): read when Settings is entered from it.
+	$effect(() => {
+		const s = ctrl?.session;
+		openSessionName.set(s && selectedID && s.id === selectedID && barTarget ? { id: selectedID, title: s.session.title, projectName: barTarget.projectName } : null);
+	});
 	// A phone's one top row (IMM-3104): the shell's bar holds the menu button, the name with its agent switcher, and the
 	// tabs, so the page draws no bar of its own once the session is open.
 	const ctrlNow = (): SessionController | null => ctrl;
