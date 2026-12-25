@@ -23,10 +23,9 @@ afterEach(cleanup);
 const menu = () => screen.getByRole('navigation', { name: 'Account sections' });
 
 describe('the Account layout (IMM-2941)', () => {
-	it('shows the page and, in the left pane, Back above Connections, Subscriptions, Tokens, Appearance and Activity', () => {
+	it('shows the page and, in the left pane, Connections, Subscriptions, Tokens, Appearance and Activity', () => {
 		render(Host, { layout: Layout, children: child });
 		expect(screen.getByText('the page')).toBeTruthy();
-		expect(within(menu()).getByRole('button', { name: /Back/ })).toBeTruthy();
 		expect(within(menu()).getAllByRole('link').map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
 			['Connections', '/account'],
 			['Subscriptions', '/account/subscriptions'],
@@ -47,12 +46,8 @@ describe('the Account layout (IMM-2941)', () => {
 		expect(leftPane.current?.level).toBe('section');
 	});
 
-	it('goes back to Sessions on Back and on Escape', async () => {
+	it('has no Back row: Close in the Settings bar leaves (IMM-3618)', () => {
 		render(Host, { layout: Layout, children: child });
-		await fireEvent.click(within(menu()).getByRole('button', { name: /Back/ }));
-		expect(nav.goto).toHaveBeenLastCalledWith('/');
-		nav.goto.mockClear();
-		window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
-		expect(nav.goto).toHaveBeenCalledWith('/');
+		expect(within(menu()).queryByRole('button')).toBeNull();
 	});
 });

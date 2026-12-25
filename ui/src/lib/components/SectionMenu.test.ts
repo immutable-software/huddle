@@ -21,15 +21,11 @@ afterEach(cleanup);
 const mount = (list = items) => render(SectionMenu, { title: 'Things', label: 'Thing sections', items: list });
 
 describe('the section menu (IMM-2941)', () => {
-	it('has Back above the entries, with an Esc hint badge', () => {
+	it('has no Back row: the Settings bar goes up and closes (IMM-3618)', () => {
 		mount();
 		const menu = screen.getByRole('navigation', { name: 'Thing sections' });
-		const back = within(menu).getByRole('button', { name: /Back/ });
-		expect(back.querySelector('kbd')?.textContent).toBe('Esc');
-		expect(back.getAttribute('aria-keyshortcuts')).toBe('Escape');
-		// Back comes before the first entry in the document.
-		const first = within(menu).getByRole('link', { name: 'Alpha' });
-		expect(back.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+		expect(within(menu).queryByRole('button')).toBeNull();
+		expect(within(menu).getByText('Things')).toBeTruthy();
 	});
 
 	it('lists the entries as links to their own addresses, the open one marked current', () => {
@@ -60,68 +56,8 @@ describe('the section menu (IMM-2941)', () => {
 		expect(screen.getByRole('list').children).toHaveLength(2);
 	});
 
-	it('goes back to Sessions when Back is pressed', async () => {
-		mount();
-		await fireEvent.click(screen.getByRole('button', { name: /Back/ }));
-		expect(nav.goto).toHaveBeenCalledTimes(1);
-		expect(nav.goto).toHaveBeenCalledWith('/');
-	});
-
-	it('goes back to backHref when one is given, on Back and on Escape (IMM-3298)', async () => {
-		render(SectionMenu, { title: 'Things', label: 'Thing sections', items, backHref: '/orgs' });
-		await fireEvent.click(screen.getByRole('button', { name: /Back/ }));
-		expect(nav.goto).toHaveBeenLastCalledWith('/orgs');
-		window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
-		expect(nav.goto).toHaveBeenCalledTimes(2);
-		expect(nav.goto).toHaveBeenLastCalledWith('/orgs');
-	});
-
-	it('goes back to Sessions on Escape, and claims the key', async () => {
-		mount();
-		const e = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
-		window.dispatchEvent(e);
-		expect(nav.goto).toHaveBeenCalledWith('/');
-		expect(e.defaultPrevented).toBe(true);
-	});
-
-	it('ignores Escape typed in a field', async () => {
-		mount();
-		const input = document.body.appendChild(document.createElement('input'));
-		const e = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
-		input.dispatchEvent(e);
-		expect(nav.goto).not.toHaveBeenCalled();
-		expect(e.defaultPrevented).toBe(false);
-		input.remove();
-	});
-
-	it('ignores Escape while a dialog is open', async () => {
-		mount();
-		const dialog = document.body.appendChild(document.createElement('div'));
-		dialog.setAttribute('role', 'alertdialog');
-		document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
-		expect(nav.goto).not.toHaveBeenCalled();
-		dialog.remove();
-	});
-
-	it('ignores Escape that something else already handled', async () => {
-		mount();
-		const inner = document.body.appendChild(document.createElement('button'));
-		inner.addEventListener('keydown', (ev) => ev.preventDefault());
-		inner.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
-		expect(nav.goto).not.toHaveBeenCalled();
-		inner.remove();
-	});
-
-	it('stops listening for Escape once the menu is gone', () => {
-		const { unmount } = mount();
-		unmount();
-		window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
-		expect(nav.goto).not.toHaveBeenCalled();
-	});
-
-	it('keeps 44px targets for Back and every entry, and marks the open one by more than colour', () => {
+	it('keeps 44px targets for every entry, and marks the open one by more than colour', () => {
 		const src = readFileSync('src/lib/components/SectionMenu.svelte', 'utf8');
-		expect(/\.back\s*{[^}]*min-height:\s*var\(--touch, 44px\)/.test(src)).toBe(true);
 		expect(/\ba\s*{[^}]*min-height:\s*var\(--touch, 44px\)/.test(src)).toBe(true);
 		expect(/a\[aria-current='page'\]\s*{[^}]*box-shadow: inset 3px/.test(src)).toBe(true);
 		expect(/@media \(forced-colors: active\)/.test(src)).toBe(true);

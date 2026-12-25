@@ -295,15 +295,14 @@ describe('no signed-in user (IMM-3078)', () => {
 });
 
 describe('the project menu in the left pane (IMM-3310, IMM-2941)', () => {
-	it('is the project\'s menu while a page shows, with the open page marked and Back to the Projects list (IMM-3389)', async () => {
+	it('is the project\'s menu while a page shows, with the open page marked and no Back row (IMM-3618)', async () => {
 		open();
 		await screen.findByText('Research', { selector: '.title' });
 		await waitFor(() => expect(leftPane.current?.label).toBe('Project'));
 		expect(leftPane.current?.level).toBe('section');
 		const menu = await screen.findByRole('navigation', { name: 'Project sections' });
 		expect(within(menu).getAllByRole('link').filter((a) => a.getAttribute('aria-current') === 'page').map((a) => a.textContent)).toEqual(['Sessions']);
-		await fireEvent.click(within(menu).getByRole('button', { name: /Back/ }));
-		expect(goto).toHaveBeenCalledWith('/projects');
+		expect(within(menu).queryByRole('button', { name: /Back/ })).toBeNull();
 		cleanup();
 		expect(leftPane.current).toBeNull();
 	});
@@ -499,15 +498,14 @@ describe('the page name (IMM-3311)', () => {
 });
 
 describe('the project menu in the left pane (IMM-3310, IMM-2941)', () => {
-	it('is the project\'s menu while a page shows, with the open page marked and Back to the Projects list (IMM-3389)', async () => {
+	it('is the project\'s menu while a page shows, with the open page marked and no Back row (IMM-3618)', async () => {
 		open();
 		await screen.findByText('Research', { selector: '.title' });
 		await waitFor(() => expect(leftPane.current?.label).toBe('Project'));
 		expect(leftPane.current?.level).toBe('section');
 		const menu = await screen.findByRole('navigation', { name: 'Project sections' });
 		expect(within(menu).getAllByRole('link').filter((a) => a.getAttribute('aria-current') === 'page').map((a) => a.textContent)).toEqual(['Sessions']);
-		await fireEvent.click(within(menu).getByRole('button', { name: /Back/ }));
-		expect(goto).toHaveBeenCalledWith('/projects');
+		expect(within(menu).queryByRole('button', { name: /Back/ })).toBeNull();
 		cleanup();
 		expect(leftPane.current).toBeNull();
 	});

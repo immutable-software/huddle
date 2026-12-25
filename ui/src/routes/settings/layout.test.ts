@@ -29,11 +29,10 @@ const menu = () => screen.getByRole('navigation', { name: 'Settings sections' })
 const names = () => within(menu()).getAllByRole('link').map((a) => a.textContent);
 
 describe('the Settings layout (IMM-2941)', () => {
-	it('shows the page and, in the left pane, the Settings menu with Back above it', async () => {
+	it('shows the page and, in the left pane, the Settings menu', async () => {
 		render(Host, { layout: Layout, children: child });
 		expect(screen.getByText('the page')).toBeTruthy();
 		expect(await within(menu()).findByRole('link', { name: 'Tokens' })).toBeTruthy();
-		expect(within(menu()).getByRole('button', { name: /Back/ })).toBeTruthy();
 		expect(names()).toEqual(['Organizations', 'Users', 'Images', 'MCP Servers', 'Skills', 'Providers', 'Integrations', 'Tokens', 'Profiles', 'Permissions', 'Directory', 'Protected namespaces', 'Activity']);
 	});
 
@@ -64,14 +63,5 @@ describe('the Settings layout (IMM-2941)', () => {
 	it('registers as a section menu, so a page that registers its own list wins over it', () => {
 		render(Host, { layout: Layout, children: child });
 		expect(leftPane.current?.level).toBe('section');
-	});
-
-	it('goes back to Sessions on Back and on Escape', async () => {
-		render(Host, { layout: Layout, children: child });
-		await fireEvent.click(within(menu()).getByRole('button', { name: /Back/ }));
-		expect(nav.goto).toHaveBeenLastCalledWith('/');
-		nav.goto.mockClear();
-		window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
-		expect(nav.goto).toHaveBeenCalledWith('/');
 	});
 });
