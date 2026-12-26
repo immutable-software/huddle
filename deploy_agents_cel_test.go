@@ -1115,12 +1115,10 @@ func agentsQuotaFitsTheDriver(t *testing.T, dir string) {
 	if dir == "prod" {
 		vol = 4
 	}
-	// Dev runs the session shell (IMM-3410): maxShells pods more, each
-	// requesting 100m and 256Mi (the most the shell policy admits).
-	shells := int64(0)
-	if dir == "dev" {
-		shells = 4
-	}
+	// Dev and prod both run the session shell (IMM-3410, prod: owner decision):
+	// maxShells pods more, each requesting 100m and 256Mi (the most the shell
+	// policy admits).
+	shells := int64(4)
 	pods := resource.MustParse(hard["pods"])
 	n := pods.Value() - 1 - vol - shells
 	if n != quotaHarnessPods {
