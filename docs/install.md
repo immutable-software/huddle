@@ -543,8 +543,9 @@ The admin's class list (`GET /api/v1/admin/integrations/volumes/storage-classes`
 | `api.imageRegistryScheme` | `http` | `http` or `https`, how the api talks to the registry to resolve digests. |
 | `api.providerEgress` | `160.79.104.0/23:443` | The external provider egress a harness pod may have, `cidr:port`. |
 | `api.privateProviderPort` | `9100` | Port of the private provider at `providerIP`. |
-| `api.agentMemoryRequest` | empty | Memory request of every agent container, a quantity such as `3Gi`; also a floor under an image's own request (never above its limit). Empty keeps the driver default (`512Mi`). Env `HUDDLE_RUNTIME_KUBERNETES_MEMORY_REQUEST` (IMM-3205). |
+| `api.agentMemoryRequest` | empty | Memory request of every agent container, a quantity such as `5Gi`; also a floor under an image's own request (never above its limit). Empty keeps the driver default (`512Mi`). Env `HUDDLE_RUNTIME_KUBERNETES_MEMORY_REQUEST` (IMM-3205). |
 | `api.agentPreferredNodes` | empty | Preferred (never required) node affinity for agent and login pods: `key Operator v1,v2` terms separated by `;` (operators `In`, `NotIn`, `Exists`, `DoesNotExist`), for example `node.immutablesoftware.dev/class NotIn laptop`. A bad term refuses API startup. Empty sets no affinity. Env `HUDDLE_RUNTIME_KUBERNETES_PREFERRED_NODES` (IMM-3205). |
+| `api.agentRequiredNodes` | empty | REQUIRED node affinity for agent and login pods, same syntax (terms ANDed into one selector term). A pod no node satisfies stays Pending. Needs the platform chart policy that admits required node affinity. For example `node.immutablesoftware.dev/class NotIn laptop`. Env `HUDDLE_RUNTIME_KUBERNETES_REQUIRED_NODES` (IMM-3621). |
 | `api.egressDiscovery` | `"true"` | Whether the api lists namespaces and Services for per-project egress rules. |
 | `api.egressFloorCIDRs` | `10.0.0.0/8,10.96.0.0/12,172.16.0.0/12` | The base of the egress floor; `nodeCIDRs` are appended. |
 | `api.attachmentPrivateCIDRs` | `10.96.0.0/12` | Private ranges attachment URLs may resolve to. |

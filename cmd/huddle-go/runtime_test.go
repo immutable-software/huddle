@@ -120,6 +120,7 @@ func TestKubeDriverRefusesIncompleteSettings(t *testing.T) {
 		"env label":       {"HUDDLE_RUNTIME_KUBERNETES_ENV", func(c *settings.Config) { c.KubeEnv = "not a label" }},
 		"memory request":  {"HUDDLE_RUNTIME_KUBERNETES_MEMORY_REQUEST", func(c *settings.Config) { c.KubeMemoryRequest = "lots" }},
 		"preferred nodes": {"HUDDLE_RUNTIME_KUBERNETES_PREFERRED_NODES", func(c *settings.Config) { c.KubePreferredNodes = "class Sideways laptop" }},
+		"required nodes":  {"HUDDLE_RUNTIME_KUBERNETES_REQUIRED_NODES", func(c *settings.Config) { c.KubeRequiredNodes = "class Sideways laptop" }},
 		"proxy no port":   {"HUDDLE_RUNTIME_KUBERNETES_EGRESS_PROXY", func(c *settings.Config) { c.KubeEgressProxy = "huddle-go-dev" }},
 		"proxy bad port":  {"HUDDLE_RUNTIME_KUBERNETES_EGRESS_PROXY", func(c *settings.Config) { c.KubeEgressProxy = "huddle-go-dev:70000" }},
 		"hub port":        {"HUDDLE_RUNTIME_KUBERNETES_HUB_PORT", func(c *settings.Config) { c.KubeHubPort = 0 }},

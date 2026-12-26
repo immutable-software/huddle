@@ -718,3 +718,35 @@ func TestShellHoldHeartbeat(t *testing.T) {
 	release()
 	release()
 }
+
+// IMM-3621: a shell pod does not inherit the driver's required node affinity
+// (the shell policy admits only preferred terms and one hostname pin).
+func TestShellPodDropsRequiredNodes(t *testing.T) {
+	t.Parallel()
+	d, _ := newDriverWith(t, func(o *Options) {
+		o.PreferredNodes = "a NotIn x"
+		o.RequiredNodes = "a NotIn x"
+	})
+	if na := d.Pod(launch, spec(), dial()).Spec.Affinity.NodeAffinity; na.RequiredDuringSchedulingIgnoredDuringExecution == nil {
+		t.Fatal("fixture: the agent pod has no required affinity")
+	}
+	m, err := NewShellManager(d, ShellConfig{Image: shShellImg, APINamespace: "x",
+		Planner: func(context.Context, shellpod.Request) (ShellPlan, error) { return ShellPlan{}, nil }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := shReq("u1")
+	for _, node := range []string{"", "node-a"} {
+		pod, _, _ := m.Build(ShellPlan{Spec: spec()}, req, node, "tok")
+		na := pod.Spec.Affinity.NodeAffinity
+		if len(na.PreferredDuringSchedulingIgnoredDuringExecution) != 1 {
+			t.Errorf("node %q: preferred terms = %+v, want the one kept", node, na.PreferredDuringSchedulingIgnoredDuringExecution)
+		}
+		if got := nodeOfPod(pod); got != node {
+			t.Errorf("node %q: pinned to %q", node, got)
+		}
+		if node == "" && na.RequiredDuringSchedulingIgnoredDuringExecution != nil {
+			t.Errorf("shell pod kept the required affinity: %+v", na.RequiredDuringSchedulingIgnoredDuringExecution)
+		}
+	}
+}
