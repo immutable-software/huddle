@@ -249,6 +249,11 @@ type Options struct {
 	// reads, for example "node.example/class NotIn laptop". Empty sets no
 	// affinity.
 	PreferredNodes string
+	// RequiredNodes is a required node affinity for harness and login pods
+	// (IMM-3621), in the form ParseRequiredNodes reads, for example
+	// "node.example/class NotIn laptop". A pod no node satisfies stays
+	// Pending. Empty sets none.
+	RequiredNodes string
 	// PollInterval is how often a handle reads its pod's phase.
 	PollInterval time.Duration
 	// StartDeadline is how long a pod may stay short of Running before it
@@ -284,7 +289,7 @@ type Driver struct {
 	resources corev1.ResourceRequirements
 	// memFloor is Options.MemoryRequest, zero when unset.
 	memFloor resource.Quantity
-	// affinity is Options.PreferredNodes, nil when unset.
+	// affinity is Options.PreferredNodes and RequiredNodes, nil when unset.
 	affinity *corev1.Affinity
 	poll     time.Duration
 	deadline time.Duration
@@ -413,7 +418,7 @@ func New(opts Options) (*Driver, error) {
 			return nil, fmt.Errorf("kube: memory request %q is not a positive quantity", q)
 		}
 	}
-	affinity, err := ParsePreferredNodes(opts.PreferredNodes)
+	affinity, err := buildAffinity(opts.PreferredNodes, opts.RequiredNodes)
 	if err != nil {
 		return nil, fmt.Errorf("kube: %w", err)
 	}

@@ -92,8 +92,8 @@ func TestEveryKeyIsDeclaredOnce(t *testing.T) {
 	}
 	// 34 settings before the files access mode (IMM-2422); a new key is a
 	// deliberate change here and in the deploy manifests' checks.
-	if len(want) != 70 {
-		t.Errorf("%d keys, want the 70 settings (notifications_closed_retention, notifications_read_retention, notifications_created_retention and notifications_row_cap, IMM-3440, runtime_kubernetes_egress_proxy, IMM-3319, files_volume_pod_max and files_volume_pod_image, IMM-3320, egress_proxy_url and egress_proxy_key, IMM-3318, 35, runtime_kubernetes_memory_request and runtime_kubernetes_preferred_nodes, IMM-3205, runtime_kubernetes_env, IMM-3203, sessions_access_mode, IMM-3134, sessions_child_retention, IMM-3115, sessions_repos_retention, IMM-3136, repo_workspace_class and repo_workspace_size, IMM-3134, runtime_kubernetes_harness_cli_image, IMM-3087, runtime_kubernetes_type_images, IMM-3053, claude_auth_storage_class, IMM-2956, public_url, invite_email_from and the three ses_* keys, IMM-2690, runtime_kubernetes_image_registry_scheme, IMM-2924, runtime_kubernetes_apiserver_egress, IMM-2763, files_broker_url and files_token, IMM-2425, runtime_kubernetes_egress_discovery, IMM-2462, and runtime_kubernetes_image_prefix, IMM-2482, and mcp_oauth_callback_url, IMM-2674, and org_provider_private_cidrs, IMM-2732, and runtime_kubernetes_egress_floor_cidrs, IMM-2762)", len(want))
+	if len(want) != 71 {
+		t.Errorf("%d keys, want the 71 settings (runtime_kubernetes_required_nodes, IMM-3621, notifications_closed_retention, notifications_read_retention, notifications_created_retention and notifications_row_cap, IMM-3440, runtime_kubernetes_egress_proxy, IMM-3319, files_volume_pod_max and files_volume_pod_image, IMM-3320, egress_proxy_url and egress_proxy_key, IMM-3318, 35, runtime_kubernetes_memory_request and runtime_kubernetes_preferred_nodes, IMM-3205, runtime_kubernetes_env, IMM-3203, sessions_access_mode, IMM-3134, sessions_child_retention, IMM-3115, sessions_repos_retention, IMM-3136, repo_workspace_class and repo_workspace_size, IMM-3134, runtime_kubernetes_harness_cli_image, IMM-3087, runtime_kubernetes_type_images, IMM-3053, claude_auth_storage_class, IMM-2956, public_url, invite_email_from and the three ses_* keys, IMM-2690, runtime_kubernetes_image_registry_scheme, IMM-2924, runtime_kubernetes_apiserver_egress, IMM-2763, files_broker_url and files_token, IMM-2425, runtime_kubernetes_egress_discovery, IMM-2462, and runtime_kubernetes_image_prefix, IMM-2482, and mcp_oauth_callback_url, IMM-2674, and org_provider_private_cidrs, IMM-2732, and runtime_kubernetes_egress_floor_cidrs, IMM-2762)", len(want))
 	}
 	for k := range want {
 		flag := strings.ReplaceAll(k, "_", "-")
@@ -131,6 +131,7 @@ func TestRuntimeConfig(t *testing.T) {
 	t.Setenv("HUDDLE_RUNTIME_KUBERNETES_ENV", " dev ")
 	t.Setenv("HUDDLE_RUNTIME_KUBERNETES_MEMORY_REQUEST", " 3Gi ")
 	t.Setenv("HUDDLE_RUNTIME_KUBERNETES_PREFERRED_NODES", " a/b NotIn laptop ")
+	t.Setenv("HUDDLE_RUNTIME_KUBERNETES_REQUIRED_NODES", " a/b NotIn laptop ")
 	t.Setenv("HUDDLE_RUNTIME_KUBERNETES_PROVIDER_EGRESS", "160.79.104.0/23:443")
 	t.Setenv("HUDDLE_RUNTIME_KUBERNETES_PRIVATE_PROVIDER_EGRESS", " 192.168.77.11/32:9100 ")
 	t.Setenv("HUDDLE_RUNTIME_KUBERNETES_APISERVER_EGRESS", " 192.168.77.10/32:6443 ")
@@ -139,7 +140,7 @@ func TestRuntimeConfig(t *testing.T) {
 	cfg = mustLoad(t)
 	if cfg.RuntimeDriver != RuntimeKubernetes || cfg.AgentsNamespace != "huddle-go-agents" ||
 		cfg.KubeImageRepo != "192.168.77.10:30500/huddle-go-harness" || cfg.KubeHubNamespace != "huddle-go-dev" ||
-		cfg.KubeHubPodLabels != "app.kubernetes.io/name=huddle-go-api" || cfg.KubeHubPort != 9090 || cfg.KubeEnv != "dev" || cfg.KubeMemoryRequest != "3Gi" || cfg.KubePreferredNodes != "a/b NotIn laptop" ||
+		cfg.KubeHubPodLabels != "app.kubernetes.io/name=huddle-go-api" || cfg.KubeHubPort != 9090 || cfg.KubeEnv != "dev" || cfg.KubeMemoryRequest != "3Gi" || cfg.KubePreferredNodes != "a/b NotIn laptop" || cfg.KubeRequiredNodes != "a/b NotIn laptop" ||
 		cfg.KubeProviderEgress != "160.79.104.0/23:443" || cfg.KubeStartDeadline != 45*time.Second ||
 		cfg.KubePrivateProviderEgress != "192.168.77.11/32:9100" || cfg.KubeAPIServerEgress != "192.168.77.10/32:6443" ||
 		cfg.HubListenAddr != "0.0.0.0:9091" || cfg.HubAdvertiseAddr != "huddle-go-api.huddle-go-dev.svc.cluster.local:9090" {

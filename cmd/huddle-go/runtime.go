@@ -91,6 +91,9 @@ func kubeDriver(client kubernetes.Interface, own string, cfg settings.Config, lo
 	if _, err := kube.ParsePreferredNodes(cfg.KubePreferredNodes); err != nil {
 		return nil, fmt.Errorf("HUDDLE_RUNTIME_KUBERNETES_PREFERRED_NODES: %w", err)
 	}
+	if _, err := kube.ParseRequiredNodes(cfg.KubeRequiredNodes); err != nil {
+		return nil, fmt.Errorf("HUDDLE_RUNTIME_KUBERNETES_REQUIRED_NODES: %w", err)
+	}
 	if q := cfg.KubeMemoryRequest; q != "" {
 		if v, err := resource.ParseQuantity(q); err != nil || v.Sign() <= 0 {
 			return nil, fmt.Errorf("HUDDLE_RUNTIME_KUBERNETES_MEMORY_REQUEST %q is not a positive quantity such as 3Gi", q)
@@ -155,6 +158,7 @@ func kubeDriver(client kubernetes.Interface, own string, cfg settings.Config, lo
 		OwnerBootID:      server.BootID(),
 		MemoryRequest:    cfg.KubeMemoryRequest,
 		PreferredNodes:   cfg.KubePreferredNodes,
+		RequiredNodes:    cfg.KubeRequiredNodes,
 		Hub:              kube.HubPeer{Namespace: hubNS, PodLabels: labels, Port: int32(cfg.KubeHubPort)},
 		EgressProxy:      proxyPeer,
 		Providers:        providers,

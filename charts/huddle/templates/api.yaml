@@ -140,6 +140,9 @@ spec:
             {{- with $a.agentPreferredNodes }}
             - { name: HUDDLE_RUNTIME_KUBERNETES_PREFERRED_NODES, value: {{ . | quote }} }
             {{- end }}
+            {{- with $a.agentRequiredNodes }}
+            - { name: HUDDLE_RUNTIME_KUBERNETES_REQUIRED_NODES, value: {{ . | quote }} }
+            {{- end }}
             - { name: HUDDLE_RUNTIME_KUBERNETES_HUB_PORT, value: {{ $a.hubPort | quote }} }
             - { name: HUDDLE_HUB_LISTEN_ADDR, value: {{ printf ":%v" $a.hubPort | quote }} }
             # Each replica advertises its own pod IP (IMM-3454), so a harness dials the replica that launched it. POD_IP must precede its use below.

@@ -6,8 +6,9 @@ agentsNamespace: huddle-go-prod-agents
 environment: prod
 api:
   replicas: 2   # owner decision after the dev soak (IMM-3470, 2026-12-17)
-  agentMemoryRequest: 3Gi
+  agentMemoryRequest: 5Gi
   agentPreferredNodes: "node.immutablesoftware.dev/class NotIn laptop"
+  agentRequiredNodes: "node.immutablesoftware.dev/class NotIn laptop"
   logLevel: info
 egressProxy:
   logLevel: info
