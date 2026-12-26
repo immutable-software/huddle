@@ -78,6 +78,7 @@ var prodFromDev = []struct{ dev, prod string }{
 	{"huddle-go-api-project-claims", "huddle-go-prod-api-project-claims"},
 	{"huddle-go-api-harness-pods", "huddle-go-prod-api-harness-pods"},
 	{"huddle-go-api-volume-broker-pods", "huddle-go-prod-api-volume-broker-pods"},
+	{"huddle-go-api-session-shell-pods", "huddle-go-prod-api-session-shell-pods"},
 	{"huddle-go-api-agents-claims", "huddle-go-prod-api-agents-claims"},
 	{"huddle-go-api-harness-netpols", "huddle-go-prod-api-harness-netpols"},
 	{"huddle-go-api-agents-serviceaccounts", "huddle-go-prod-api-agents-serviceaccounts"},
@@ -111,7 +112,7 @@ var prodOnly = []string{"deployer-guard-policy.yaml", "agents-observer-rbac.yaml
 // deployer guard, and the digest record ConfigMap with the Roles that let
 // the dev deployer write it and the prod deployer read it. Prod reads the
 // record in huddle-go-dev; it keeps none of its own.
-var devOnly = []string{"dev-deployer-guard-policy.yaml", "image-digests.yaml", "session-shell.yaml"}
+var devOnly = []string{"dev-deployer-guard-policy.yaml", "image-digests.yaml"}
 
 // prodFileValueOverrides are whole-value differences that hold in one file
 // only, so a dev value elsewhere is not touched. Empty since IMM-3114 took

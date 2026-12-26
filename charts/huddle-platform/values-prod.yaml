@@ -29,3 +29,9 @@ lanServices:
   - name: samba
     ports:
       - port: 445
+# The session shell (IMM-3396, IMM-3410): on in prod too (owner, 2026-12-26).
+# Both charts carry the flag and the cap, kept equal; the platform chart's
+# admission policy, NetworkPolicy and quota arrive with the API's flag.
+sessionShell:
+  enabled: true
+  maxShells: 4

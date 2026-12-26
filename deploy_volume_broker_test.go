@@ -289,9 +289,9 @@ func TestPerVolumeBrokersAreOnInProdAndOffInDev(t *testing.T) {
 		}
 	}
 	// The quota: 21 pods without the flag, 25 with it (maxVolumePods 4).
-	// Prod has the volume brokers, dev the session shells (IMM-3410).
-	// Dev's own quota also holds the 4 session shell pods (IMM-3410): 25.
-	for env, pods := range map[string]string{"dev": "25", "prod": "25"} {
+	// Prod has the volume brokers (21 + 4); dev and prod both have the 4 session
+	// shell pods (IMM-3410): dev 21 + 4 = 25, prod 21 + 4 + 4 = 29.
+	for env, pods := range map[string]string{"dev": "25", "prod": "29"} {
 		if !strings.Contains(mustChartManifest(t, env+"/agents-namespace.yaml"), "pods: \""+pods+"\"") {
 			t.Errorf("%s agents quota is not %s pods", env, pods)
 		}
