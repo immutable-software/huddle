@@ -15,6 +15,10 @@ import (
 // the harness pods and lets the pod reach only DNS, the internet and the
 // private ranges the install lists.
 
+// proxyOnByDefault is each environment's intended state of egressProxy.enabled
+// in its values file: dev is on (IMM-2985), prod stays off for now.
+var proxyOnByDefault = map[string]bool{"dev": true, "prod": false}
+
 func TestEgressProxyChartObjects(t *testing.T) {
 	t.Parallel()
 	appRequireHelm(t)
@@ -81,14 +85,19 @@ func TestEgressProxyChartObjects(t *testing.T) {
 }
 
 // With the proxy off nothing of it renders, and with no private CIDRs the
-// policy has no private egress rule.
+// policy has no private egress rule. The environments' own values decide the
+// default: dev has the proxy on (IMM-2985), prod still has it off.
 func TestEgressProxyChartSwitches(t *testing.T) {
 	t.Parallel()
 	appRequireHelm(t)
 	e := appEnvs[1]
 	for _, env := range appEnvs {
-		if out := string(appTemplate(t, env)); strings.Contains(out, "huddle-egress-proxy") {
-			t.Errorf("%s: the proxy must render nothing by default (no Secret exists until it is enabled)", env.name)
+		if out := string(appTemplate(t, env, "--set", "egressProxy.enabled=false")); strings.Contains(out, "huddle-egress-proxy") {
+			t.Errorf("%s: the proxy must render nothing when disabled (no Secret exists until it is enabled)", env.name)
+		}
+		def := strings.Contains(string(appTemplate(t, env)), "huddle-egress-proxy")
+		if want := proxyOnByDefault[env.name]; def != want {
+			t.Errorf("%s: the proxy renders by default = %v, want %v (see proxyOnByDefault)", env.name, def, want)
 		}
 	}
 	objs := appParse(t, e.name, appTemplate(t, e, "--set", "egressProxy.enabled=true"))
@@ -107,8 +116,18 @@ func TestEgressProxyChartWiresTheAPI(t *testing.T) {
 	t.Parallel()
 	appRequireHelm(t)
 	for _, e := range appEnvs {
-		off := string(appTemplate(t, e))
+		off := string(appTemplate(t, e, "--set", "egressProxy.enabled=false"))
 		on := string(appTemplate(t, e, "--set", "egressProxy.enabled=true"))
+		def := string(appTemplate(t, e))
+		if got := strings.Contains(def, "HUDDLE_EGRESS_PROXY_URL"); got != proxyOnByDefault[e.name] {
+			t.Errorf("%s: API gets proxy settings by default = %v, want %v", e.name, got, proxyOnByDefault[e.name])
+		}
+		if proxyOnByDefault[e.name] && def != on {
+			t.Errorf("%s: the default render must equal the proxy-on render", e.name)
+		}
+		if !proxyOnByDefault[e.name] && def != off {
+			t.Errorf("%s: the default render must equal the proxy-off render", e.name)
+		}
 		for name, out := range map[string]string{"off": off, "on": on} {
 			for _, kept := range []string{"HUDDLE_PROVIDER_PRIVATE_CIDRS", "HUDDLE_ORG_PROVIDER_PRIVATE_CIDRS"} {
 				if !strings.Contains(out, kept) {
@@ -136,8 +155,12 @@ func TestEgressProxyChartHarnessPolicyModes(t *testing.T) {
 	t.Parallel()
 	appRequireHelm(t)
 	for _, e := range appEnvs {
-		off := string(appTemplate(t, e))
+		off := string(appTemplate(t, e, "--set", "egressProxy.enabled=false"))
 		on := string(appTemplate(t, e, "--set", "egressProxy.enabled=true"))
+		def := string(appTemplate(t, e))
+		if proxyOnByDefault[e.name] != strings.Contains(def, "HUDDLE_RUNTIME_KUBERNETES_EGRESS_PROXY") {
+			t.Errorf("%s: the default must name the proxy peer exactly when the proxy is on (%v)", e.name, proxyOnByDefault[e.name])
+		}
 		if !strings.Contains(off, "HUDDLE_RUNTIME_KUBERNETES_PRIVATE_PROVIDER_EGRESS") || strings.Contains(off, "HUDDLE_RUNTIME_KUBERNETES_EGRESS_PROXY") {
 			t.Errorf("%s: proxy off must keep the provider pin and name no proxy peer", e.name)
 		}
