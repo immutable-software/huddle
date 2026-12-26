@@ -569,11 +569,11 @@ func TestSessionShellAllowsTwoAPIReplicas(t *testing.T) {
 	}
 }
 
-// The flag is on in dev (IMM-3410) and off in prod, in both charts, and the
+// The flag is on in dev (IMM-3410) and in prod (owner, 2026-12-26), in both charts, and the
 // two charts agree on it and on the cap: each chart's values.yaml under each env's
 // values file, and what the charts render (the platform's policy exactly when
 // the API gets HUDDLE_SHELL_MAX).
-func TestSessionShellIsOnInDevOffInProdAndEqualInBothCharts(t *testing.T) {
+func TestSessionShellIsOnInDevAndProdAndEqualInBothCharts(t *testing.T) {
 	t.Parallel()
 	type shellValues struct {
 		SessionShell struct {
@@ -599,7 +599,7 @@ func TestSessionShellIsOnInDevOffInProdAndEqualInBothCharts(t *testing.T) {
 		return on, max
 	}
 	for _, env := range []string{"dev", "prod"} {
-		wantOn := env == "dev"
+		wantOn := true
 		ao, am := read("huddle", env)
 		po, pm := read("huddle-platform", env)
 		if ao != wantOn || po != wantOn {

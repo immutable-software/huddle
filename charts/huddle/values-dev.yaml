@@ -13,8 +13,8 @@ egressProxy:
   logLevel: debug
 secrets:
   services: { name: dev-services }
-# The session shell (IMM-3396, IMM-3410): on in dev only. Prod stays off until
-# the owner turns it on. Both charts carry the flag and the cap, kept equal.
+# The session shell (IMM-3396, IMM-3410): on in dev and prod (prod: owner,
+# 2026-12-26). Both charts carry the flag and the cap, kept equal.
 sessionShell:
   enabled: true
   maxShells: 4

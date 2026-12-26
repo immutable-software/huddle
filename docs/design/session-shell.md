@@ -4,6 +4,8 @@ Design, 2026-12-15. A terminal button in the session header opens a shell in the
 
 **Status (2026-12-15).** Plan row 5 (IMM-3406) is built, off by default in dev and prod: the admission policy, the harness-pods skip, the shell NetworkPolicy shape, the apiserver CiliumNetworkPolicy selector, the quota and the single-replica guard, behind `sessionShell.enabled` in both charts (`docs/harness-runtime-kubernetes.md`, "Session shell pods"). The flag is `sessionShell.enabled`, not `shell.enabled`; the init container's image is `<registry>/huddle-go-shell` by digest; the shell container may request at most 100m and 256Mi.
 
+**Status (2026-12-26).** On in dev (IMM-3410) and in prod (owner decision 2026-12-26): `sessionShell.enabled: true`, `maxShells: 4` in both charts' `values-prod.yaml`. Prod takes it at the next manual prod deploy.
+
 ## 1. The shell pod
 
 **Image.** (a) The session's own image, so `kubectl`, `aws` and `git` are the agent's; or (b) a slim image, which lacks the agent's tools and defeats the use case. **Recommend (a)**, with the PTY server added as `harness-cli` is (IMM-3088): an init container from our image by digest copies a static `huddle-shell` into a read-only `emptyDir` at `/shell`, the command. Any catalog image works unchanged.
