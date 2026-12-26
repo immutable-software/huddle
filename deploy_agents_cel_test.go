@@ -349,6 +349,7 @@ func celDriverFor(t *testing.T, e deployEnv) *kube.Driver {
 		// carries the preferred affinity admission must admit.
 		MemoryRequest:  env["HUDDLE_RUNTIME_KUBERNETES_MEMORY_REQUEST"],
 		PreferredNodes: env["HUDDLE_RUNTIME_KUBERNETES_PREFERRED_NODES"],
+		RequiredNodes:  env["HUDDLE_RUNTIME_KUBERNETES_REQUIRED_NODES"],
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -473,6 +474,8 @@ func TestAgentsPolicyAdmitsTheDriversObjects(t *testing.T) {
 	mustAllow(t, "driver pod, server-defaulted", pods.eval(t, "CREATE", celAPIUser, defaulted(celPod(t)), nil))
 	if a := celPod(t).Spec.Affinity; a == nil || a.NodeAffinity == nil || len(a.NodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution) == 0 {
 		t.Errorf("the dev deploy's driver pod has no preferred node affinity: %+v (IMM-3205)", a)
+	} else if a.NodeAffinity.RequiredDuringSchedulingIgnoredDuringExecution == nil {
+		t.Errorf("the dev deploy's driver pod has no required node affinity: %+v (IMM-3621)", a)
 	}
 	scratch := celSpec()
 	scratch.Scratch = true
@@ -608,8 +611,15 @@ func TestAgentsPolicyRefusesPodMutants(t *testing.T) {
 		"priority class":           func(p *corev1.Pod) { p.Spec.PriorityClassName = "huddle-critical" },
 		"node name":                func(p *corev1.Pod) { p.Spec.NodeName = "node-a" },
 		"node selector":            func(p *corev1.Pod) { p.Spec.NodeSelector = map[string]string{"kubernetes.io/hostname": "x"} },
-		"required node affinity": func(p *corev1.Pod) {
-			p.Spec.Affinity = &corev1.Affinity{NodeAffinity: &corev1.NodeAffinity{RequiredDuringSchedulingIgnoredDuringExecution: &corev1.NodeSelector{}}}
+		// IMM-3621: label-based required node affinity is allowed (the driver
+		// sets one); pinning by node name or hostname is not.
+		"required node affinity by field": func(p *corev1.Pod) {
+			p.Spec.Affinity = &corev1.Affinity{NodeAffinity: &corev1.NodeAffinity{RequiredDuringSchedulingIgnoredDuringExecution: &corev1.NodeSelector{
+				NodeSelectorTerms: []corev1.NodeSelectorTerm{{MatchFields: []corev1.NodeSelectorRequirement{{Key: "metadata.name", Operator: corev1.NodeSelectorOpIn, Values: []string{"node-a"}}}}}}}}
+		},
+		"required node affinity by hostname": func(p *corev1.Pod) {
+			p.Spec.Affinity = &corev1.Affinity{NodeAffinity: &corev1.NodeAffinity{RequiredDuringSchedulingIgnoredDuringExecution: &corev1.NodeSelector{
+				NodeSelectorTerms: []corev1.NodeSelectorTerm{{MatchExpressions: []corev1.NodeSelectorRequirement{{Key: "kubernetes.io/hostname", Operator: corev1.NodeSelectorOpIn, Values: []string{"node-a"}}}}}}}}
 		},
 		"pod affinity":      func(p *corev1.Pod) { p.Spec.Affinity = &corev1.Affinity{PodAffinity: &corev1.PodAffinity{}} },
 		"pod anti-affinity": func(p *corev1.Pod) { p.Spec.Affinity = &corev1.Affinity{PodAntiAffinity: &corev1.PodAntiAffinity{}} },
@@ -1050,7 +1060,7 @@ const quotaHarnessPods = 20
 
 // quotaPodMemoryRequest is the per-pod memory request the quota is sized for:
 // api.agentMemoryRequest in values-dev.yaml and values-prod.yaml (IMM-3205).
-const quotaPodMemoryRequest = "3Gi"
+const quotaPodMemoryRequest = "5Gi"
 
 // TestAgentsQuotaFitsTheDriver pins both agents-namespace.yaml manifests to
 // the driver's per-pod sizes (IMM-2651). The quota holds quotaHarnessPods
@@ -1141,7 +1151,7 @@ func agentsQuotaFitsTheDriver(t *testing.T, dir string) {
 		shell resource.Quantity
 	}{
 		"requests.cpu": {kube.DefaultCPURequest, *broker.Requests.Cpu(), resource.MustParse("100m")},
-		// 3Gi is what dev and prod configure (api.agentMemoryRequest, IMM-3205),
+		// 5Gi is what dev and prod configure (api.agentMemoryRequest, IMM-3205),
 		// not the driver's 512Mi default: the quota must hold 20 such pods.
 		"requests.memory": {quotaPodMemoryRequest, *broker.Requests.Memory(), resource.MustParse("256Mi")},
 	} {

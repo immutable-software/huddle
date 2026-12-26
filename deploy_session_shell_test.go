@@ -460,7 +460,7 @@ func TestSessionShellObjectsAreRenderedOnlyWithTheFlag(t *testing.T) {
 			t.Errorf("platform chart with the flag off renders %q", s)
 		}
 	}
-	for _, s := range []string{`pods: "21"`, "requests.cpu: 5050m", "requests.memory: 61504Mi"} {
+	for _, s := range []string{`pods: "21"`, "requests.cpu: 5050m", "requests.memory: 102464Mi"} {
 		if !strings.Contains(off, s) {
 			t.Errorf("quota with the flag off lacks %q (unchanged)", s)
 		}
@@ -468,7 +468,7 @@ func TestSessionShellObjectsAreRenderedOnlyWithTheFlag(t *testing.T) {
 	on := helmWith(t, "huddle-platform", "sessionShell.enabled=true")
 	for _, s := range []string{
 		"name: huddle-go-api-session-shell-pods", "policyName: huddle-go-api-session-shell-pods", "not-a-session-shell", "name: isShell",
-		`pods: "25"`, "requests.cpu: 5450m", "requests.memory: 62528Mi",
+		`pods: "25"`, "requests.cpu: 5450m", "requests.memory: 103488Mi",
 		"r.ports[0].port == 7681",
 	} {
 		if !strings.Contains(on, s) {
@@ -480,14 +480,14 @@ func TestSessionShellObjectsAreRenderedOnlyWithTheFlag(t *testing.T) {
 	}
 	// The cap moves the quota: 4 shells by default, 6 here.
 	six := helmWithAll(t, "huddle-platform", "sessionShell.enabled=true", "sessionShell.maxShells=6")
-	for _, s := range []string{`pods: "27"`, "requests.cpu: 5650m", "requests.memory: 63040Mi"} {
+	for _, s := range []string{`pods: "27"`, "requests.cpu: 5650m", "requests.memory: 104000Mi"} {
 		if !strings.Contains(six, s) {
 			t.Errorf("quota with maxShells 6 lacks %q", s)
 		}
 	}
 	// Both features on add up.
 	both := helmWithAll(t, "huddle-platform", "sessionShell.enabled=true", "filesBroker.perVolumePods=true")
-	for _, s := range []string{`pods: "29"`, "requests.cpu: 5650m", "requests.memory: 62784Mi", "not-a-session-shell", "not-a-volume-broker"} {
+	for _, s := range []string{`pods: "29"`, "requests.cpu: 5650m", "requests.memory: 103744Mi", "not-a-session-shell", "not-a-volume-broker"} {
 		if !strings.Contains(both, s) {
 			t.Errorf("platform chart with both flags lacks %q", s)
 		}

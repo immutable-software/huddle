@@ -323,6 +323,12 @@ func (m *ShellManager) Build(plan ShellPlan, req shellpod.Request, node, token s
 			Limits:   corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("200m"), corev1.ResourceMemory: resource.MustParse("64Mi")},
 		},
 	}}
+	// IMM-3621: the driver's required node affinity keeps big agents off small
+	// nodes; a shell asks for 32Mi, and the shell policy admits only the
+	// preferred terms and the one hostname pin below.
+	if a := pod.Spec.Affinity; a != nil && a.NodeAffinity != nil {
+		a.NodeAffinity.RequiredDuringSchedulingIgnoredDuringExecution = nil
+	}
 	if node != "" {
 		a := pod.Spec.Affinity
 		if a == nil {

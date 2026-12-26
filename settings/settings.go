@@ -159,6 +159,9 @@ const (
 	// empty sets none. Both are checked when the API starts.
 	KubeMemoryRequestKey  = "runtime_kubernetes_memory_request"
 	KubePreferredNodesKey = "runtime_kubernetes_preferred_nodes"
+	// KubeRequiredNodesKey is the REQUIRED node affinity of harness and login
+	// pods, same syntax (IMM-3621); empty sets none.
+	KubeRequiredNodesKey = "runtime_kubernetes_required_nodes"
 	// HubListenAddrKey is where serve's HarnessHub gRPC server listens
 	// (DefaultHubListenAddr by default), on its own listener beside the
 	// HTTP one. HubAdvertiseAddrKey is the host:port each harness is told
@@ -368,7 +371,7 @@ var CoreKeys = []string{
 var AppKeys = []string{
 	SignupKey, CredentialsKeyKey, VolumesEnabledKey, FilesStorageClassKey, SessionsStorageClassKey,
 	FilesAccessModeKey, SessionsAccessModeKey, FilesSizeKey, SessionsSizeKey, RepoWorkspaceClassKey, RepoWorkspaceSizeKey, ClaudeAuthStorageClassKey, AgentsNamespaceKey, RuntimeDriverKey, KubeImageRepoKey, KubeImagePrefixKey, KubeImageRegistrySchemeKey, KubeTypeImagesKey, KubeHarnessCLIImageKey,
-	KubeHubNamespaceKey, KubeHubPodLabelsKey, KubeHubPortKey, KubeEgressProxyKey, KubeEnvKey, KubeMemoryRequestKey, KubePreferredNodesKey, HubListenAddrKey, HubAdvertiseAddrKey,
+	KubeHubNamespaceKey, KubeHubPodLabelsKey, KubeHubPortKey, KubeEgressProxyKey, KubeEnvKey, KubeMemoryRequestKey, KubePreferredNodesKey, KubeRequiredNodesKey, HubListenAddrKey, HubAdvertiseAddrKey,
 	KubeProviderEgressKey, KubePrivateProviderEgressKey, KubeAPIServerEgressKey, KubeEgressFloorCIDRsKey, KubeStartDeadlineKey, KubeLaunchEgressKey,
 	KubeEgressDiscoveryKey, LabClaudeImageKey, LabClaudeCommandKey, PermissionTimeoutKey, SessionsChildRetentionKey, NotificationClosedRetentionKey, NotificationReadRetentionKey, NotificationCreatedRetentionKey, NotificationRowCapKey, AttachmentOriginsKey,
 	AttachmentPrivateCIDRsKey, ProviderPrivateCIDRsKey, OrgProviderPrivateCIDRsKey, FilesBrokerURLKey, FilesTokenKey, FilesVolumePodImageKey, FilesVolumePodMaxKey, EgressProxyURLKey, EgressProxyKeyKey,
@@ -529,6 +532,8 @@ type Config struct {
 	KubeMemoryRequest string
 	// KubePreferredNodes is KubePreferredNodesKey, or empty.
 	KubePreferredNodes string
+	// KubeRequiredNodes is KubeRequiredNodesKey, or empty.
+	KubeRequiredNodes string
 	// HubListenAddr is where the hub gRPC server listens.
 	HubListenAddr string
 	// HubAdvertiseAddr is the hub dial target given to harnesses.
@@ -676,6 +681,7 @@ func (st *Set) Declare(i *app.Installer) error {
 		{KubeEnvKey, d.KubeEnv, "install name (for example dev or prod) set as the huddle-go/env label on harness pods, a label value; empty leaves the label off"},
 		{KubeMemoryRequestKey, d.KubeMemoryRequest, "memory request of every harness container, a quantity such as 3Gi, also the floor under an image's own request; empty keeps the driver default"},
 		{KubePreferredNodesKey, d.KubePreferredNodes, "preferred (never required) node affinity of harness pods as `key NotIn v1,v2` terms separated by ;, operators In, NotIn, Exists, DoesNotExist; empty sets none"},
+		{KubeRequiredNodesKey, d.KubeRequiredNodes, "REQUIRED node affinity of harness pods, same `key NotIn v1,v2` syntax as the preferred one; a pod no node satisfies stays Pending; empty sets none"},
 		{HubListenAddrKey, d.HubListenAddr, "where the HarnessHub gRPC server listens"},
 		{HubAdvertiseAddrKey, d.HubAdvertiseAddr, "host:port harnesses dial the hub at; required with the kubernetes driver, empty is 127.0.0.1 on the listening port"},
 		{KubeProviderEgressKey, d.KubeProviderEgress, "provider endpoints a harness may reach, as cidr:port,cidr:port"},
@@ -783,6 +789,7 @@ func (st *Set) Load() (Config, error) {
 		KubeEnv:                   strings.TrimSpace(s.String(KubeEnvKey)),
 		KubeMemoryRequest:         strings.TrimSpace(s.String(KubeMemoryRequestKey)),
 		KubePreferredNodes:        strings.TrimSpace(s.String(KubePreferredNodesKey)),
+		KubeRequiredNodes:         strings.TrimSpace(s.String(KubeRequiredNodesKey)),
 		HubListenAddr:             s.String(HubListenAddrKey),
 		HubAdvertiseAddr:          s.String(HubAdvertiseAddrKey),
 		KubeProviderEgress:        s.String(KubeProviderEgressKey),

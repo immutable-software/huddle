@@ -1702,6 +1702,48 @@ func TestPodPlacementAndMemoryRequest(t *testing.T) {
 	}
 }
 
+// IMM-3621: a required node affinity lands on harness and login pods, beside
+// the preferred one when both are set, and is absent when unset.
+func TestPodRequiredNodes(t *testing.T) {
+	t.Parallel()
+	plain, _, _ := newDriver(t)
+	if p := plain.Pod(launch, spec(), dial()); p.Spec.Affinity != nil {
+		t.Errorf("affinity = %+v with none configured", p.Spec.Affinity)
+	}
+	d, _ := newDriverWith(t, func(o *Options) {
+		o.RequiredNodes = "node.immutablesoftware.dev/class NotIn laptop"
+	})
+	for name, p := range map[string]*corev1.Pod{
+		"harness": d.Pod(launch, spec(), dial()),
+		"login":   d.Pod(launch, loginSpec(runtime.LoginActionLogin), dial()),
+	} {
+		na := p.Spec.Affinity.NodeAffinity
+		if len(na.PreferredDuringSchedulingIgnoredDuringExecution) != 0 || na.RequiredDuringSchedulingIgnoredDuringExecution == nil {
+			t.Fatalf("%s: affinity = %+v, want only a required selector", name, p.Spec.Affinity)
+		}
+		terms := na.RequiredDuringSchedulingIgnoredDuringExecution.NodeSelectorTerms
+		if len(terms) != 1 || len(terms[0].MatchExpressions) != 1 {
+			t.Fatalf("%s: terms = %+v", name, terms)
+		}
+		if e := terms[0].MatchExpressions[0]; e.Key != "node.immutablesoftware.dev/class" || e.Operator != corev1.NodeSelectorOpNotIn || len(e.Values) != 1 || e.Values[0] != "laptop" {
+			t.Errorf("%s: expression = %+v", name, e)
+		}
+	}
+	both, _ := newDriverWith(t, func(o *Options) {
+		o.PreferredNodes = "a NotIn x"
+		o.RequiredNodes = "b NotIn y; c Exists"
+	})
+	na := both.Pod(launch, spec(), dial()).Spec.Affinity.NodeAffinity
+	if len(na.PreferredDuringSchedulingIgnoredDuringExecution) != 1 || len(na.RequiredDuringSchedulingIgnoredDuringExecution.NodeSelectorTerms[0].MatchExpressions) != 2 {
+		t.Errorf("both = %+v, want one preferred term and one required term of two expressions", na)
+	}
+	for name, v := range map[string]string{"unknown operator": "class Sideways laptop", "In without values": "class In", "one word": "class"} {
+		if _, err := New(Options{Client: fake.NewClientset(), Namespace: ns, ImageRepo: repo, Hub: hub(), RequiredNodes: v}); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}
+
 // TestNewRefusesBadPlacement: a malformed affinity term, or a bad quantity refuses New, so the API will not start.
 func TestNewRefusesBadPlacement(t *testing.T) {
 	for name, mut := range map[string]func(*Options){

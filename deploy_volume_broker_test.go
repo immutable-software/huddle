@@ -69,7 +69,7 @@ func TestVolumeBrokerObjectsAreRenderedOnlyWithTheFlag(t *testing.T) {
 		t.Error("quota with the flag off must be unchanged")
 	}
 	on := helmWith(t, "huddle-platform", "filesBroker.perVolumePods=true,sessionShell.enabled=false")
-	for _, s := range []string{"name: huddle-go-api-volume-broker-pods", "not-a-volume-broker", `pods: "25"`, "requests.cpu: 5250m", "requests.memory: 61760Mi"} {
+	for _, s := range []string{"name: huddle-go-api-volume-broker-pods", "not-a-volume-broker", `pods: "25"`, "requests.cpu: 5250m", "requests.memory: 102720Mi"} {
 		if !strings.Contains(on, s) {
 			t.Errorf("platform chart with the flag on lacks %q", s)
 		}

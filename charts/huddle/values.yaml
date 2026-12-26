@@ -108,6 +108,11 @@ api:
   # agentPreferredNodes is a PREFERRED (never required) node affinity for agent
   # and login pods: `key NotIn v1,v2` terms separated by ";".
   agentPreferredNodes: ""
+  # agentRequiredNodes is a REQUIRED node affinity for agent and login pods
+  # (IMM-3621), same syntax: a pod no node satisfies stays Pending instead of
+  # landing on a small node and being evicted under memory pressure. Dev and
+  # prod set `node.immutablesoftware.dev/class NotIn laptop`.
+  agentRequiredNodes: ""
   # The base of the egress floor; the node CIDRs are appended.
   egressFloorCIDRs: "10.0.0.0/8,10.96.0.0/12,172.16.0.0/12"
   attachmentPrivateCIDRs: "10.96.0.0/12"
