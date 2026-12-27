@@ -18,6 +18,8 @@
 	const phone = $derived(narrow.current);
 	const shown = $derived(phone && crumbs.length > 2 ? crumbs.slice(-2) : crumbs);
 	const hidden = $derived(phone && crumbs.length > 2 ? crumbs.slice(0, -2) : []);
+	// The ... menu lists the hidden levels nearest first (the one just above the first shown crumb on top).
+	const hiddenNearest = $derived([...hidden].reverse());
 	let open = $state(false);
 
 	const target = $derived.by(() => closeTarget(userID ? (readLastSession(userID, orgSelection.selectedID)?.session ?? null) : null));
@@ -53,7 +55,7 @@
 						<button type="button" class="more" aria-label="Show the levels above" aria-expanded={open} aria-haspopup="true" onclick={() => (open = !open)}>…</button>
 						{#if open}
 							<ul class="levels" data-testid="settings-levels">
-								{#each hidden as c (c.label)}
+								{#each hiddenNearest as c (c.label)}
 									<li>{#if c.href}<a href={c.href} onclick={() => (open = false)}>{c.label}</a>{:else}<span>{c.label}</span>{/if}</li>
 								{/each}
 							</ul>
