@@ -86,7 +86,7 @@ describe('the Settings bar (IMM-3618)', () => {
 		expect(nav.goto).toHaveBeenCalledWith('/?session=s1');
 	});
 
-	it('on a phone collapses to ... > Project > Page, the ... listing the levels above, and Close is a bare x with a label', async () => {
+	it('on a phone collapses to ... > Project > Page, the ... listing the levels above nearest first, and Close is a bare x with a label', async () => {
 		narrowState.current = true;
 		writeReturn({ href: '/?session=s1', scroll: 0 });
 		render(SettingsBar, { userID: 'u' });
@@ -97,7 +97,7 @@ describe('the Settings bar (IMM-3618)', () => {
 		expect(close.getAttribute('aria-label')).toBe('Close settings, back to your session');
 		expect(close.textContent?.trim()).toBe('');
 		await fireEvent.click(within(bar).getByRole('button', { name: 'Show the levels above' }));
-		expect(within(screen.getByTestId('settings-levels')).getAllByRole('link').map((a) => a.textContent)).toEqual(['Settings', 'Acme', 'Projects']);
+		expect(within(screen.getByTestId('settings-levels')).getAllByRole('link').map((a) => a.textContent)).toEqual(['Projects', 'Acme', 'Settings']);
 		// Escape on a phone is the menu's, not Close.
 		window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
 		expect(nav.goto).not.toHaveBeenCalled();
