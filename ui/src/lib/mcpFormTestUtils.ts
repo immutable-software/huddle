@@ -29,3 +29,30 @@ export async function addHeader(scope: HTMLElement | Document, f: { name: string
 	await fillHeaderDialog(dialog, f);
 	await saveHeaderDialog(dialog);
 }
+
+/** Opens a server row's ⋯ menu (IMM-3631) and returns it. */
+export async function openRowMenu(row: HTMLElement) {
+	const more = within(row).getByRole('button', { name: /^Actions for / });
+	if (more.getAttribute('aria-expanded') !== 'true') await fireEvent.click(more);
+	return within(row).findByRole('menu');
+}
+
+/** The labels of a server row's ⋯ menu items, closing the menu again. */
+export async function menuLabels(row: HTMLElement): Promise<string[]> {
+	const menu = await openRowMenu(row);
+	const labels = within(menu).getAllByRole('menuitem').map((i) => i.textContent?.replace(/^\S\s?/, '').trim() ?? '');
+	await fireEvent.keyDown(menu, { key: 'Escape' });
+	return labels;
+}
+
+/** Opens a server row's ⋯ menu and picks the item `name` (a string is the exact label, minus its glyph). */
+export async function pickMenu(row: HTMLElement, name: string | RegExp) {
+	const menu = await openRowMenu(row);
+	const items = within(menu).getAllByRole('menuitem');
+	const hit = items.find((i) => {
+		const t = (i.textContent ?? '').replace(/^[^A-Za-z]+/, '').trim();
+		return typeof name === 'string' ? t === name : name.test(t);
+	});
+	if (!hit) throw new Error(`no menu item ${String(name)} (have ${items.map((i) => i.textContent?.trim()).join(', ')})`);
+	await fireEvent.click(hit);
+}

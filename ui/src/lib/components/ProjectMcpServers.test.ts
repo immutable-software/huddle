@@ -1,4 +1,4 @@
-import { addHeader, fillHeaderDialog, openHeaderDialog, saveHeaderDialog } from '$lib/mcpFormTestUtils';
+import { openRowMenu, pickMenu, menuLabels, addHeader, fillHeaderDialog, openHeaderDialog, saveHeaderDialog } from '$lib/mcpFormTestUtils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { projectSectionHref } from '$lib/routing';
@@ -96,7 +96,8 @@ afterEach(cleanup);
 const mount = (props: Record<string, unknown> = {}) => render(ProjectMcpServers, { projectID: PROJECT, project: { slug: 'research', organization_slug: 'acme' }, canManage: true, ...props });
 
 // Every button on a row but the Tools button, which only shows the project's choice of tools (IMM-2870).
-const controls = (el: HTMLElement) => within(el).queryAllByRole('button').map((b) => b.textContent?.trim()).filter((t) => !t?.startsWith('Tools'));
+// The row's own buttons (the ⋯ menu button is not one of its actions: menuLabels lists those).
+const controls = (el: HTMLElement) => within(el).queryAllByRole('button').filter((b) => !b.getAttribute('aria-label')?.startsWith('Actions for')).map((b) => b.textContent?.trim());
 
 async function row(name: string): Promise<HTMLElement> {
 	const list = await screen.findByRole('list', { name: 'MCP servers' });
@@ -110,33 +111,44 @@ describe('the list (IMM-2677)', () => {
 		expect(await screen.findByText('No MCP servers yet.')).toBeTruthy();
 	});
 
-	it('shows name, host, auth kind and detail, and a chip with an icon and a word for each status', async () => {
+	it('is one non-wrapping row per server with the status that is true for each case (IMM-3631)', async () => {
 		listMock.mockResolvedValue([
 			server({ name: 'a', status: 'connected', status_detail: '', oauth_connected: true }),
 			server({ id: '2', name: 'b', status: 'needs_auth' }),
-			server({ id: '3', name: 'c', status: 'error', status_detail: 'The server could not be reached.', auth_kind: 'header', url: 'https://c.example:8443/mcp' })
+			server({ id: '3', name: 'c', status: 'error', status_detail: 'The server could not be reached.', auth_kind: 'none', url: 'https://c.example:8443/mcp' }),
+			server({ id: '4', name: 'd', status: 'connected', auth_kind: 'none', url: 'https://d.example/mcp' })
 		]);
 		mount();
 		const a = await row('a');
-		expect(within(a).getByText(/Connected/).textContent).toContain('✓');
-		expect(a.textContent).toContain('api.monarch.com · OAuth');
+		expect(within(a).getByText('Connected')).toBeTruthy();
+		expect(a.textContent).toContain('api.monarch.com');
+		// The sign-in kind is not row text.
+		expect(a.textContent).not.toMatch(/OAuth|paste-back|No sign-in|client secret/);
 		const b = await row('b');
-		expect(within(b).getByText(/Needs sign-in/).textContent).toContain('!');
-		expect(b.textContent).toContain('Not connected: sign in to connect this server.');
+		expect(within(b).getByText('Sign in needed')).toBeTruthy();
+		expect(b.querySelector('.dot.signin')).not.toBeNull();
 		const c = await row('c');
-		expect(within(c).getByText(/Error/).textContent).toContain('✕');
-		expect(c.textContent).toContain('c.example:8443 · Header');
-		expect(c.textContent).toContain('The server could not be reached.');
-		// The word is in the text, not only a colour or a shape.
-		for (const li of [a, b, c]) expect(li.querySelector('.chip')?.textContent?.trim().length).toBeGreaterThan(3);
+		expect(within(c).getByText('Unreachable')).toBeTruthy();
+		expect(c.textContent).toContain('c.example:8443');
+		expect(c.querySelector('.dot.unreachable')?.getAttribute('title')).toContain('The server could not be reached.');
+		// A reachable server that needs no sign-in has no badge, and never says Connected.
+		const d = await row('d');
+		expect(d.querySelector('.chip')).toBeNull();
+		expect(within(d).queryByText('Connected')).toBeNull();
+		// Nothing on the row wraps: every text is truncated by the stylesheet, not broken per letter.
+		for (const li of [a, b, c, d]) {
+			expect(li.querySelector('.name')).not.toBeNull();
+			expect(li.querySelector('.host')).not.toBeNull();
+			expect(controls(li)).toEqual([]);
+		}
 	});
 
-	it('marks a disabled server and says when a client secret is set, never showing a value', async () => {
+	it('a disabled server has its switch off, and its row says nothing else', async () => {
 		listMock.mockResolvedValue([server({ enabled: false, client_secret_set: true })]);
 		mount();
 		const r = await row('monarch');
-		expect(within(r).getByText('Disabled')).toBeTruthy();
-		expect(r.textContent).toContain('client secret set');
+		expect(within(r).getByRole('switch', { name: /Enabled/ }).getAttribute('aria-checked')).toBe('false');
+		expect(r.textContent).not.toContain('client secret');
 	});
 
 	it('shows a load failure, and a 403 with its own words', async () => {
@@ -156,7 +168,8 @@ describe('read only, for a Contributor', () => {
 		mount({ canManage: false });
 		const r = await row('monarch');
 		expect(controls(r)).toEqual([]);
-		expect(within(r).queryByRole('checkbox')).toBeNull();
+		expect(await menuLabels(r)).toEqual(['Tools']);
+		expect(within(r).queryByRole('switch')).toBeNull();
 		expect(screen.queryByRole('form', { name: 'Add an MCP server' })).toBeNull();
 		expect(screen.queryByRole('button', { name: /Add server/ })).toBeNull();
 	});
@@ -171,19 +184,23 @@ describe('inherited servers (IMM-2742)', () => {
 		]);
 		mount();
 		const org = await row('wiki');
-		expect(within(org).getByText('Organization')).toBeTruthy();
+		expect(within(org).getByText('Org')).toBeTruthy();
 		expect(controls(org)).toEqual([]);
-		// The one control is the project's own choice (IMM-2745), not the server's enabled flag.
-		expect(within(org).getAllByRole('checkbox')).toHaveLength(1);
-		expect(within(org).getByRole('checkbox', { name: /Use in this project/ })).toBeTruthy();
+		// The one switch is the project's own choice (IMM-2745), not the server's enabled flag; the menu has Tools and the link.
+		expect(within(org).getAllByRole('switch')).toHaveLength(1);
+		expect(within(org).getByRole('switch', { name: /Use in this project/ })).toBeTruthy();
+		expect(await menuLabels(org)).toEqual(['Tools', 'Manage in Settings']);
 		const inst = await row('docs');
 		expect(within(inst).getByText('Install')).toBeTruthy();
 		expect(controls(inst)).toEqual([]);
+		expect(await menuLabels(inst)).toEqual(['Tools', 'Manage in Settings']);
+		await openRowMenu(inst);
+		expect(within(inst).getByRole('menuitem', { name: /Manage in Settings/ }).getAttribute('href')).toBe('/settings/mcp-servers');
 		// The project's own server keeps its controls and has no badge.
 		const own = await row('own');
 		expect(within(own).queryByText('Organization')).toBeNull();
-		expect(within(own).getByRole('button', { name: /Connect/ })).toBeTruthy();
-		expect(within(own).getByRole('checkbox')).toBeTruthy();
+		expect(await menuLabels(own)).toEqual(['Connect', 'Headers', 'Tools', 'Delete']);
+		expect(within(own).getByRole('switch', { name: /Enabled/ })).toBeTruthy();
 	});
 });
 
@@ -398,8 +415,7 @@ describe('the add form', () => {
 		patchMock.mockResolvedValue(server({ auth_kind: 'none', status: 'connected', headers: [{ name: 'X-Api-Key', secret: true, secret_name: 'MONARCH_KEY' }] }));
 		mount();
 		const r = await row('monarch');
-		expect(r.textContent).toContain('Headers: X-Api-Key (secret MONARCH_KEY), X-Tenant');
-		await fireEvent.click(within(r).getByRole('button', { name: 'Headers of monarch' }));
+		await pickMenu(r, 'Headers');
 		const edit = await screen.findByRole('form', { name: 'Headers of monarch' });
 		const dialog = await openHeaderDialog(edit, 'X-Api-Key');
 		expect((within(dialog).getByLabelText('Secret name') as HTMLInputElement).value).toBe('MONARCH_KEY');
@@ -419,7 +435,7 @@ describe('Connect and Reconnect', () => {
 	it('warns that every member acts as the caller, before anything is sent', async () => {
 		mount();
 		const r = await row('monarch');
-		await fireEvent.click(within(r).getByRole('button', { name: /^Connect/ }));
+		await pickMenu(r, /^Connect/);
 		const dialog = screen.getByRole('alertdialog', { name: 'Connect monarch?' });
 		expect(within(dialog).getByRole('note').textContent).toContain('Every member’s sessions in this project will act as you on api.monarch.com.');
 		expect(connectMock).not.toHaveBeenCalled();
@@ -431,7 +447,7 @@ describe('Connect and Reconnect', () => {
 	it('offers write access, off by default, and sends the choice', async () => {
 		mount({ navigate: vi.fn() });
 		const r = await row('monarch');
-		await fireEvent.click(within(r).getByRole('button', { name: /^Connect/ }));
+		await pickMenu(r, /^Connect/);
 		const box = screen.getByLabelText('Allow changes (write access)') as HTMLInputElement;
 		expect(box.checked).toBe(false);
 		await fireEvent.click(box);
@@ -442,10 +458,10 @@ describe('Connect and Reconnect', () => {
 	it('turns write access off again each time the dialog opens', async () => {
 		mount();
 		const r = await row('monarch');
-		await fireEvent.click(within(r).getByRole('button', { name: /^Connect/ }));
+		await pickMenu(r, /^Connect/);
 		await fireEvent.click(screen.getByLabelText('Allow changes (write access)'));
 		await fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Cancel' }));
-		await fireEvent.click(within(r).getByRole('button', { name: /^Connect/ }));
+		await pickMenu(r, /^Connect/);
 		expect((screen.getByLabelText('Allow changes (write access)') as HTMLInputElement).checked).toBe(false);
 	});
 
@@ -453,7 +469,7 @@ describe('Connect and Reconnect', () => {
 		const navigate = vi.fn();
 		mount({ navigate });
 		const r = await row('monarch');
-		await fireEvent.click(within(r).getByRole('button', { name: /^Connect/ }));
+		await pickMenu(r, /^Connect/);
 		await fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Connect' }));
 		await waitFor(() => expect(navigate).toHaveBeenCalledWith('https://auth.monarch.com/authorize?state=abc'));
 		expect(connectMock).toHaveBeenCalledWith(undefined, PROJECT, server().id, { allow_write: false });
@@ -463,8 +479,8 @@ describe('Connect and Reconnect', () => {
 		listMock.mockResolvedValue([server({ oauth_connected: true, status: 'needs_auth', status_detail: 'The sign-in expired and could not be renewed: reconnect.' })]);
 		mount();
 		const r = await row('monarch');
-		expect(within(r).getByRole('button', { name: /^Reconnect/ })).toBeTruthy();
-		await fireEvent.click(within(r).getByRole('button', { name: /^Reconnect/ }));
+		expect(await menuLabels(r)).toContain('Reconnect');
+		await pickMenu(r, /^Reconnect/);
 		expect(screen.getByRole('alertdialog', { name: 'Reconnect monarch?' })).toBeTruthy();
 	});
 
@@ -473,7 +489,7 @@ describe('Connect and Reconnect', () => {
 		const navigate = vi.fn();
 		mount({ navigate });
 		const r = await row('monarch');
-		await fireEvent.click(within(r).getByRole('button', { name: /^Connect/ }));
+		await pickMenu(r, /^Connect/);
 		await fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Connect' }));
 		expect((await screen.findByRole('alert')).textContent).toContain('not a plain https');
 		expect(navigate).not.toHaveBeenCalled();
@@ -486,7 +502,7 @@ describe('Connect and Reconnect', () => {
 			const navigate = vi.fn();
 			mount({ navigate });
 			const r = await row('monarch');
-			await fireEvent.click(within(r).getByRole('button', { name: /^Connect/ }));
+			await pickMenu(r, /^Connect/);
 			await fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Connect' }));
 			expect((await screen.findByRole('alert')).textContent).toContain('not a plain https');
 			expect(navigate).not.toHaveBeenCalled();
@@ -497,7 +513,7 @@ describe('Connect and Reconnect', () => {
 		connectMock.mockRejectedValue(problem(502, 'upstream said: secret-token-abc'));
 		mount();
 		const r = await row('monarch');
-		await fireEvent.click(within(r).getByRole('button', { name: /^Connect/ }));
+		await pickMenu(r, /^Connect/);
 		await fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Connect' }));
 		const alert = (await screen.findByRole('alert')).textContent;
 		expect(alert).toContain('could not be set up');
@@ -510,7 +526,7 @@ describe('Connect and Reconnect', () => {
 		connectMock.mockRejectedValue(problem(502, said, { code: 'oauth_refused', oauth_error: 'invalid_redirect_uri' }));
 		mount();
 		const r = await row('monarch');
-		await fireEvent.click(within(r).getByRole('button', { name: /^Connect/ }));
+		await pickMenu(r, /^Connect/);
 		await fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Connect' }));
 		const alert = await screen.findByRole('alert');
 		expect(alert.textContent).toBe(`The MCP server said: ${said}`);
@@ -522,7 +538,7 @@ describe('Connect and Reconnect', () => {
 		connectMock.mockRejectedValue(problem(502, 'Registration is closed for now.', { code: 'oauth_refused', oauth_error: 'temporarily_unavailable' }));
 		mount();
 		const r = await row('monarch');
-		await fireEvent.click(within(r).getByRole('button', { name: /^Connect/ }));
+		await pickMenu(r, /^Connect/);
 		await fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Connect' }));
 		expect((await screen.findByRole('alert')).textContent).toBe('The MCP server said: Registration is closed for now. Try again later.');
 	});
@@ -571,7 +587,7 @@ describe('connect failures show fixed text by status', () => {
 		connectMock.mockRejectedValue(problem(status, 'upstream: leaked-text'));
 		mount();
 		const r = await row('monarch');
-		await fireEvent.click(within(r).getByRole('button', { name: /^Connect/ }));
+		await pickMenu(r, /^Connect/);
 		await fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Connect' }));
 		const t = (await screen.findByRole('alert')).textContent ?? '';
 		expect(t).toMatch(text);
@@ -582,7 +598,7 @@ describe('connect failures show fixed text by status', () => {
 		connectMock.mockRejectedValue(problem(409, 'x'));
 		mount();
 		const r = await row('monarch');
-		await fireEvent.click(within(r).getByRole('button', { name: /^Connect/ }));
+		await pickMenu(r, /^Connect/);
 		await fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Connect' }));
 		await screen.findByRole('alert');
 		expect(screen.queryByRole('form', { name: /OAuth client/ })).toBeNull();
@@ -593,7 +609,7 @@ describe('the manual client form', () => {
 	async function needClient() {
 		connectMock.mockRejectedValueOnce(problem(409, 'no dynamic registration', { code: 'needs_manual_client' }));
 		const r = await row('monarch');
-		await fireEvent.click(within(r).getByRole('button', { name: /^Connect/ }));
+		await pickMenu(r, /^Connect/);
 		await fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Connect' }));
 		return await screen.findByRole('form', { name: 'OAuth client for monarch' });
 	}
@@ -669,12 +685,12 @@ describe('Disconnect, Delete and Enabled', () => {
 		listMock.mockResolvedValue([server({ oauth_connected: true, status: 'connected' })]);
 		mount();
 		const r = await row('monarch');
-		await fireEvent.click(within(r).getByRole('button', { name: /^Disconnect/ }));
+		await pickMenu(r, /^Disconnect/);
 		expect(disconnectMock).not.toHaveBeenCalled();
 		const dialog = screen.getByRole('alertdialog', { name: 'Disconnect monarch?' });
 		await fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
 		expect(disconnectMock).not.toHaveBeenCalled();
-		await fireEvent.click(within(r).getByRole('button', { name: /^Disconnect/ }));
+		await pickMenu(r, /^Disconnect/);
 		await fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Disconnect' }));
 		await waitFor(() => expect(disconnectMock).toHaveBeenCalledWith(undefined, PROJECT, server().id));
 		expect(await screen.findByText(/monarch disconnected/)).toBeTruthy();
@@ -689,11 +705,11 @@ describe('Disconnect, Delete and Enabled', () => {
 	it('deletes only after a confirm', async () => {
 		mount();
 		const r = await row('monarch');
-		await fireEvent.click(within(r).getByRole('button', { name: /^Delete/ }));
+		await pickMenu(r, /^Delete/);
 		expect(deleteMock).not.toHaveBeenCalled();
 		await fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Cancel' }));
 		expect(deleteMock).not.toHaveBeenCalled();
-		await fireEvent.click(within(r).getByRole('button', { name: /^Delete/ }));
+		await pickMenu(r, /^Delete/);
 		await fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Delete' }));
 		await waitFor(() => expect(deleteMock).toHaveBeenCalledWith(undefined, PROJECT, server().id));
 		expect(await screen.findByText(/monarch deleted/)).toBeTruthy();
@@ -703,7 +719,7 @@ describe('Disconnect, Delete and Enabled', () => {
 		deleteMock.mockRejectedValue(new ApiError(404, 'DELETE x'));
 		mount();
 		const r = await row('monarch');
-		await fireEvent.click(within(r).getByRole('button', { name: /^Delete/ }));
+		await pickMenu(r, /^Delete/);
 		listMock.mockResolvedValue([]);
 		await fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Delete' }));
 		expect(await screen.findByText('That server is already gone.')).toBeTruthy();
@@ -713,18 +729,18 @@ describe('Disconnect, Delete and Enabled', () => {
 	it('turns a server off and on', async () => {
 		mount();
 		const r = await row('monarch');
-		const box = within(r).getByRole('checkbox', { name: /Enabled/ }) as HTMLInputElement;
-		expect(box.checked).toBe(true);
+		const box = within(r).getByRole('switch', { name: /Enabled/ });
+		expect(box.getAttribute('aria-checked')).toBe('true');
 		await fireEvent.click(box);
 		await waitFor(() => expect(patchMock).toHaveBeenCalledWith(undefined, PROJECT, server().id, { enabled: false }));
-		expect(await within(await row('monarch')).findByText('Disabled')).toBeTruthy();
+		await waitFor(async () => expect(within(await row('monarch')).getByRole('switch', { name: /Enabled/ }).getAttribute('aria-checked')).toBe('false'));
 	});
 
 	it('shows a refused change', async () => {
 		patchMock.mockRejectedValue(new ApiError(403, 'PATCH x'));
 		mount();
 		const r = await row('monarch');
-		await fireEvent.click(within(r).getByRole('checkbox', { name: /Enabled/ }));
+		await fireEvent.click(within(r).getByRole('switch', { name: /Enabled/ }));
 		expect((await screen.findByRole('alert')).textContent).toContain('do not have permission to change');
 	});
 });
@@ -738,7 +754,7 @@ describe('Escape on a confirm (IMM-2803)', () => {
 			[/^Disconnect/, 'Disconnect monarch?'],
 			[/^Delete/, 'Delete monarch?']
 		] as const) {
-			await fireEvent.click(within(await row('monarch')).getByRole('button', { name: button }));
+			await pickMenu(await row('monarch'), button);
 			await fireEvent.keyDown(screen.getByRole('alertdialog', { name: title }), { key: 'Escape' });
 			expect(screen.queryByRole('alertdialog')).toBeNull();
 		}
@@ -753,7 +769,7 @@ describe('paste-back sign-in (IMM-2708)', () => {
 
 	async function openConnect(name = 'monarch') {
 		const r = await row(name);
-		await fireEvent.click(within(r).getByRole('button', { name: /^(Re)?[Cc]onnect/ }));
+		await pickMenu(r, /^(Re)?[Cc]onnect/);
 		return within(screen.getByRole('alertdialog'));
 	}
 
@@ -796,8 +812,7 @@ describe('paste-back sign-in (IMM-2708)', () => {
 		listMock.mockResolvedValue([server({ oauth_callback: 'loopback' })]);
 		mount();
 		const r = await row('monarch');
-		expect(r.textContent).toContain('paste-back sign-in');
-		await fireEvent.click(within(r).getByRole('button', { name: /^Paste address/ }));
+		await pickMenu(r, /^Paste address/);
 		const form = await screen.findByRole('form', { name: /Finish signing in/ });
 		expect(form.textContent).toContain('Start with Connect if you have not signed in yet.');
 		await fireEvent.input(within(form).getByRole('textbox'), { target: { value: `  ${LOOPBACK}\n` } });
@@ -811,7 +826,7 @@ describe('paste-back sign-in (IMM-2708)', () => {
 	it('asks for an address before sending anything', async () => {
 		listMock.mockResolvedValue([server({ oauth_callback: 'loopback' })]);
 		mount();
-		await fireEvent.click(within(await row('monarch')).getByRole('button', { name: /^Paste address/ }));
+		await pickMenu(await row('monarch'), /^Paste address/);
 		const form = await screen.findByRole('form', { name: /Finish signing in/ });
 		await fireEvent.click(within(form).getByRole('button', { name: 'Finish' }));
 		expect((await within(form).findByRole('alert')).textContent).toContain('Paste the address');
@@ -822,7 +837,7 @@ describe('paste-back sign-in (IMM-2708)', () => {
 		completeMock.mockRejectedValue(problem(410, 'this sign-in has expired or was already used: start it again with Connect'));
 		listMock.mockResolvedValue([server({ oauth_callback: 'loopback' })]);
 		mount();
-		await fireEvent.click(within(await row('monarch')).getByRole('button', { name: /^Paste address/ }));
+		await pickMenu(await row('monarch'), /^Paste address/);
 		const form = await screen.findByRole('form', { name: /Finish signing in/ });
 		const box = within(form).getByRole('textbox') as HTMLInputElement;
 		await fireEvent.input(box, { target: { value: LOOPBACK } });
@@ -838,7 +853,7 @@ describe('paste-back sign-in (IMM-2708)', () => {
 		completeMock.mockRejectedValueOnce(problem(422, 'that is not the sign-in page’s address: it should use port 33418'));
 		listMock.mockResolvedValue([server({ oauth_callback: 'loopback' })]);
 		mount();
-		await fireEvent.click(within(await row('monarch')).getByRole('button', { name: /^Paste address/ }));
+		await pickMenu(await row('monarch'), /^Paste address/);
 		const form = await screen.findByRole('form', { name: /Finish signing in/ });
 		const box = within(form).getByRole('textbox') as HTMLInputElement;
 		await fireEvent.input(box, { target: { value: 'http://127.0.0.1:8080/callback?code=C0DE&state=ST8' } });
@@ -858,7 +873,7 @@ describe('paste-back sign-in (IMM-2708)', () => {
 			problem(403, 'this sign-in was started by someone else')
 		]) {
 			completeMock.mockRejectedValueOnce(err);
-			await fireEvent.click(within(await row('monarch')).getByRole('button', { name: /^Paste address/ }));
+			await pickMenu(await row('monarch'), /^Paste address/);
 			const form = await screen.findByRole('form', { name: /Finish signing in/ });
 			const box = within(form).getByRole('textbox') as HTMLInputElement;
 			await fireEvent.input(box, { target: { value: LOOPBACK } });
@@ -870,7 +885,7 @@ describe('paste-back sign-in (IMM-2708)', () => {
 		const box = within(form).getByRole('textbox') as HTMLInputElement;
 		await fireEvent.input(box, { target: { value: LOOPBACK } });
 		await fireEvent.click(within(form).getByRole('button', { name: 'Cancel' }));
-		await fireEvent.click(within(await row('monarch')).getByRole('button', { name: /^Paste address/ }));
+		await pickMenu(await row('monarch'), /^Paste address/);
 		expect((within(await screen.findByRole('form', { name: /Finish signing in/ })).getByRole('textbox') as HTMLInputElement).value).toBe('');
 	});
 
@@ -901,7 +916,7 @@ describe('paste-back sign-in (IMM-2708)', () => {
 		completeMock.mockRejectedValue(problem(422, 'You said no <img src=x onerror=alert(1)>', { code: 'oauth_refused', oauth_error: 'access_denied' }));
 		listMock.mockResolvedValue([server({ oauth_callback: 'loopback' })]);
 		mount();
-		await fireEvent.click(within(await row('monarch')).getByRole('button', { name: /^Paste address/ }));
+		await pickMenu(await row('monarch'), /^Paste address/);
 		const form = await screen.findByRole('form', { name: /Finish signing in/ });
 		await fireEvent.input(within(form).getByRole('textbox'), { target: { value: '?error=access_denied' } });
 		await fireEvent.click(within(form).getByRole('button', { name: 'Finish' }));
@@ -914,13 +929,13 @@ describe('paste-back sign-in (IMM-2708)', () => {
 		completeMock.mockRejectedValue(problem(410, 'this sign-in has expired or was already used: start it again with Connect'));
 		listMock.mockResolvedValue([server({ oauth_callback: 'loopback' })]);
 		mount();
-		await fireEvent.click(within(await row('monarch')).getByRole('button', { name: /^Paste address/ }));
+		await pickMenu(await row('monarch'), /^Paste address/);
 		let form = await screen.findByRole('form', { name: /Finish signing in/ });
 		await fireEvent.input(within(form).getByRole('textbox'), { target: { value: LOOPBACK } });
 		await fireEvent.click(within(form).getByRole('button', { name: 'Finish' }));
 		await waitFor(() => expect(screen.queryByRole('form', { name: /Finish signing in/ })).toBeNull());
 		expect((await screen.findByRole('alert')).textContent).toContain('expired or was already used');
-		await fireEvent.click(within(await row('monarch')).getByRole('button', { name: /^Paste address/ }));
+		await pickMenu(await row('monarch'), /^Paste address/);
 		form = await screen.findByRole('form', { name: /Finish signing in/ });
 		await fireEvent.click(within(form).getByRole('button', { name: 'Cancel' }));
 		expect(screen.queryByRole('form', { name: /Finish signing in/ })).toBeNull();
@@ -929,8 +944,8 @@ describe('paste-back sign-in (IMM-2708)', () => {
 	it('offers Paste address for a loopback server only', async () => {
 		listMock.mockResolvedValue([server({ name: 'web' }), server({ id: '2', name: 'lb', oauth_callback: 'loopback' })]);
 		mount();
-		expect(within(await row('web')).queryByRole('button', { name: /^Paste address/ })).toBeNull();
-		expect(within(await row('lb')).getByRole('button', { name: /^Paste address/ })).toBeTruthy();
+		expect(await menuLabels(await row('web'))).not.toContain('Paste address');
+		expect(await menuLabels(await row('lb'))).toContain('Paste address');
 	});
 
 	it('a refused sign-in address is never opened', async () => {

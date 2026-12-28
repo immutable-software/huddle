@@ -1,4 +1,4 @@
-import { addHeader, fillHeaderDialog, openHeaderDialog, saveHeaderDialog } from '$lib/mcpFormTestUtils';
+import { pickMenu, menuLabels, addHeader, fillHeaderDialog, openHeaderDialog, saveHeaderDialog } from '$lib/mcpFormTestUtils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import PersonalMcpServers from './PersonalMcpServers.svelte';
@@ -97,58 +97,46 @@ describe('the personal list (IMM-2750)', () => {
 		expect(listMock).toHaveBeenCalledWith();
 	});
 
-	it('shows host, auth and the server’s own status detail, with a word and an icon per status, and no tier chip', async () => {
+	it('is one non-wrapping row per server: dot, name, host, status, switch and a ⋯ menu, with the right status for each case (IMM-3631)', async () => {
 		listMock.mockResolvedValue([
-			server({
-				name: 'my_a',
-				status: 'connected',
-				status_detail: '',
-				oauth_connected: true
-			}),
-			server({
-				id: '2',
-				name: 'my_b',
-				status: 'error',
-				status_detail: 'The server could not be reached.'
-			})
+			server({ name: 'my_a', status: 'connected', status_detail: '', oauth_connected: true }),
+			server({ id: '2', name: 'my_b', status: 'error', status_detail: 'The server could not be reached.' }),
+			server({ id: '3', name: 'my_c', status: 'needs_auth', oauth_connected: false }),
+			server({ id: '4', name: 'my_d', auth_kind: 'none', status: 'connected' })
 		]);
 		render(PersonalMcpServers);
 		const a = await row('my_a');
-		expect(within(a).getByText(/Connected/)).toBeTruthy();
+		expect(within(a).getByText('Connected')).toBeTruthy();
 		expect(a.textContent).toContain('wiki.example.com');
+		expect(a.textContent).not.toMatch(/paste-back|OAuth|No sign-in/);
+		expect(a.querySelector('.dot.connected')).not.toBeNull();
 		const b = await row('my_b');
-		expect(within(b).getByText(/Error/)).toBeTruthy();
-		expect(within(b).getByText('The server could not be reached.')).toBeTruthy();
-		expect(b.querySelector('.chip-tier')).toBeNull();
+		expect(within(b).getByText('Unreachable')).toBeTruthy();
+		expect(b.querySelector('.dot')?.getAttribute('title')).toContain('The server could not be reached.');
+		expect(b.querySelector('.chip.unreachable')).not.toBeNull();
+		expect(within(await row('my_c')).getByText('Sign in needed')).toBeTruthy();
+		// A reachable server with no sign-in has no badge at all, and no "Connected".
+		const d = await row('my_d');
+		expect(d.querySelector('.chip')).toBeNull();
+		expect(within(d).queryByText('Connected')).toBeNull();
+		// No wide button on the row: the switch and the ⋯ button only.
+		expect(within(a).getAllByRole('button').map((x) => x.getAttribute('aria-label'))).toEqual(['Actions for my_a']);
+		expect(within(a).getByRole('switch', { name: 'Enabled my_a' })).toBeTruthy();
 	});
 
-	it('shows Connect for a signed-out oauth server (no Disconnect) and Reconnect plus Disconnect for a connected one', async () => {
-		listMock.mockResolvedValue([
-			server(),
-			server({
-				id: '2',
-				name: 'my_b',
-				status: 'connected',
-				oauth_connected: true
-			})
-		]);
+	it('puts Connect, or Reconnect and Disconnect, in the ⋯ menu by whether the server is signed in', async () => {
+		listMock.mockResolvedValue([server(), server({ id: '2', name: 'my_b', status: 'connected', oauth_connected: true })]);
 		render(PersonalMcpServers);
-		const a = await row('my_wiki');
-		expect(within(a).getByRole('button', { name: /^Connect/ })).toBeTruthy();
-		expect(within(a).queryByRole('button', { name: /Reconnect/ })).toBeNull();
-		expect(within(a).queryByRole('button', { name: /Disconnect/ })).toBeNull();
-		const b = await row('my_b');
-		expect(within(b).getByRole('button', { name: /Reconnect/ })).toBeTruthy();
-		expect(within(b).getByRole('button', { name: /Disconnect/ })).toBeTruthy();
+		expect(await menuLabels(await row('my_wiki'))).toEqual(['Connect', 'Headers', 'Delete']);
+		expect(await menuLabels(await row('my_b'))).toEqual(['Reconnect', 'Disconnect', 'Headers', 'Delete']);
 	});
 
-	it('offers no Connect for a server with no sign-in, but still Delete and the enabled switch', async () => {
+	it('a server with no sign-in has Headers and Delete in the menu, and the Enabled switch', async () => {
 		listMock.mockResolvedValue([server({ auth_kind: 'none', status: 'connected' })]);
 		render(PersonalMcpServers);
 		const r = await row('my_wiki');
-		expect(within(r).queryByRole('button', { name: /Connect/ })).toBeNull();
-		expect(within(r).getByRole('button', { name: /Delete/ })).toBeTruthy();
-		expect(within(r).getByRole('checkbox')).toBeTruthy();
+		expect(await menuLabels(r)).toEqual(['Headers', 'Delete']);
+		expect(within(r).getByRole('switch', { name: /Enabled/ })).toBeTruthy();
 	});
 
 	it('shows the list error as text', async () => {
@@ -174,7 +162,7 @@ describe('connect, reconnect and disconnect', () => {
 	it('asks first, says only the user acts, then sends the browser to the sign-in address', async () => {
 		const navigate = vi.fn();
 		render(PersonalMcpServers, { navigate });
-		await fireEvent.click(within(await row('my_wiki')).getByRole('button', { name: /^Connect/ }));
+		await pickMenu(await row('my_wiki'), /^Connect/);
 		const dialog = await screen.findByRole('alertdialog', {
 			name: 'Connect my_wiki?'
 		});
@@ -189,7 +177,7 @@ describe('connect, reconnect and disconnect', () => {
 		connectMock.mockResolvedValue({ authorize_url: 'javascript:alert(1)' });
 		const navigate = vi.fn();
 		render(PersonalMcpServers, { navigate });
-		await fireEvent.click(within(await row('my_wiki')).getByRole('button', { name: /^Connect/ }));
+		await pickMenu(await row('my_wiki'), /^Connect/);
 		await fireEvent.click(
 			within(await screen.findByRole('alertdialog')).getByRole('button', {
 				name: 'Connect'
@@ -202,7 +190,7 @@ describe('connect, reconnect and disconnect', () => {
 	it('shows the server’s own refusal text when a connect is refused', async () => {
 		connectMock.mockRejectedValue(problem(502, 'invalid_scope: no such scope', { code: 'oauth_refused' }));
 		render(PersonalMcpServers, { navigate: vi.fn() });
-		await fireEvent.click(within(await row('my_wiki')).getByRole('button', { name: /^Connect/ }));
+		await pickMenu(await row('my_wiki'), /^Connect/);
 		await fireEvent.click(
 			within(await screen.findByRole('alertdialog')).getByRole('button', {
 				name: 'Connect'
@@ -214,7 +202,7 @@ describe('connect, reconnect and disconnect', () => {
 	it('opens the manual client form on a needs_manual_client 409', async () => {
 		connectMock.mockRejectedValue(problem(409, 'needs a client', { code: 'needs_manual_client' }));
 		render(PersonalMcpServers, { navigate: vi.fn() });
-		await fireEvent.click(within(await row('my_wiki')).getByRole('button', { name: /^Connect/ }));
+		await pickMenu(await row('my_wiki'), /^Connect/);
 		await fireEvent.click(
 			within(await screen.findByRole('alertdialog')).getByRole('button', {
 				name: 'Connect'
@@ -233,7 +221,7 @@ describe('connect, reconnect and disconnect', () => {
 	it('disconnects after a confirmation and reloads', async () => {
 		listMock.mockResolvedValue([server({ status: 'connected', oauth_connected: true })]);
 		render(PersonalMcpServers);
-		await fireEvent.click(within(await row('my_wiki')).getByRole('button', { name: /Disconnect/ }));
+		await pickMenu(await row('my_wiki'), 'Disconnect');
 		const dialog = await screen.findByRole('alertdialog', {
 			name: 'Disconnect my_wiki?'
 		});
@@ -247,11 +235,7 @@ describe('connect, reconnect and disconnect', () => {
 	it('finishes a paste-back sign-in and says so', async () => {
 		listMock.mockResolvedValue([server({ oauth_callback: 'loopback' })]);
 		render(PersonalMcpServers);
-		await fireEvent.click(
-			within(await row('my_wiki')).getByRole('button', {
-				name: /Paste address/
-			})
-		);
+		await pickMenu(await row('my_wiki'), 'Paste address');
 		const form = await screen.findByRole('form', {
 			name: 'Finish signing in to my_wiki'
 		});
@@ -320,13 +304,13 @@ describe('add, enable and remove', () => {
 
 	it('toggles enabled through the personal patch route', async () => {
 		render(PersonalMcpServers);
-		await fireEvent.click(within(await row('my_wiki')).getByRole('checkbox'));
+		await fireEvent.click(within(await row('my_wiki')).getByRole('switch'));
 		await waitFor(() => expect(patchMock).toHaveBeenCalledWith(undefined, '11111111-1111-4111-8111-111111111111', { enabled: false }));
 	});
 
 	it('deletes after a confirmation', async () => {
 		render(PersonalMcpServers);
-		await fireEvent.click(within(await row('my_wiki')).getByRole('button', { name: /Delete/ }));
+		await pickMenu(await row('my_wiki'), 'Delete');
 		const dialog = await screen.findByRole('alertdialog', {
 			name: 'Delete my_wiki?'
 		});
@@ -338,7 +322,7 @@ describe('add, enable and remove', () => {
 	it('shows a delete refusal and reloads on a 404', async () => {
 		deleteMock.mockRejectedValue(problem(404, 'gone'));
 		render(PersonalMcpServers);
-		await fireEvent.click(within(await row('my_wiki')).getByRole('button', { name: /Delete/ }));
+		await pickMenu(await row('my_wiki'), 'Delete');
 		await fireEvent.click(
 			within(await screen.findByRole('alertdialog')).getByRole('button', {
 				name: 'Delete'
@@ -355,10 +339,10 @@ describe('Escape on a confirm (IMM-2803)', () => {
 		render(PersonalMcpServers);
 		for (const [button, title] of [
 			[/^Reconnect/, 'Reconnect my_wiki?'],
-			[/Disconnect/, 'Disconnect my_wiki?'],
-			[/Delete/, 'Delete my_wiki?']
+			[/^Disconnect/, 'Disconnect my_wiki?'],
+			[/^Delete/, 'Delete my_wiki?']
 		] as const) {
-			await fireEvent.click(within(await row('my_wiki')).getByRole('button', { name: button }));
+			await pickMenu(await row('my_wiki'), button);
 			await fireEvent.keyDown(await screen.findByRole('alertdialog', { name: title }), { key: 'Escape' });
 			expect(screen.queryByRole('alertdialog')).toBeNull();
 		}
@@ -445,8 +429,7 @@ describe('custom headers (IMM-3623)', () => {
 		patchMock.mockResolvedValue({ ...s, headers: [s.headers![0], { name: 'X-Tenant', secret: false, value: 'other' }] });
 		render(PersonalMcpServers);
 		const r = await row('my_wiki');
-		expect(within(r).getByText('Headers: x-litellm-api-key (secret), X-Tenant, X-Old')).toBeTruthy();
-		await fireEvent.click(within(r).getByRole('button', { name: 'Headers of my_wiki' }));
+		await pickMenu(r, 'Headers');
 		const form = await screen.findByRole('form', { name: 'Headers of my_wiki' });
 		const dialog = await openHeaderDialog(form, 'x-litellm-api-key');
 		const secret = within(dialog).getByLabelText('Value') as HTMLInputElement;
@@ -474,7 +457,7 @@ describe('custom headers (IMM-3623)', () => {
 		listMock.mockResolvedValue([server({ auth_kind: 'none', headers: [{ name: 'X-Key', secret: true }] })]);
 		render(PersonalMcpServers);
 		const r = await row('my_wiki');
-		await fireEvent.click(within(r).getByRole('button', { name: 'Headers of my_wiki' }));
+		await pickMenu(r, 'Headers');
 		const form = await screen.findByRole('form', { name: 'Headers of my_wiki' });
 		await fireEvent.click(within(form).getByRole('button', { name: 'Secret X-Key' }));
 		await fireEvent.submit(form);

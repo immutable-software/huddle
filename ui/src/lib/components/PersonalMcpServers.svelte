@@ -4,6 +4,9 @@
 	import McpNameField from '$lib/components/McpNameField.svelte';
 	import McpOAuthSwitch from '$lib/components/McpOAuthSwitch.svelte';
 	import McpHeadersEditor from '$lib/components/McpHeadersEditor.svelte';
+	import McpServerRow, { type McpRowItem } from '$lib/components/McpServerRow.svelte';
+	import { mcpStatusOf } from '$lib/mcpStatus';
+	import { settingsGlyphs } from '$lib/components/settings/settingsGlyphs';
 	import SettingsAction from '$lib/components/settings/SettingsAction.svelte';
 	import { headerInputsOf, headerRowsOf, mcpHeadersProblem, type McpHeaderRow } from '$lib/mcpHeaders';
 	import { problemText, ApiError } from '$lib/api';
@@ -45,14 +48,8 @@
 		navigate?: (url: string) => void;
 	} = $props();
 
-	const AUTH_LABEL: Record<string, string> = { oauth: 'OAuth', none: 'No sign-in' };
 	// Text plus a shape, never colour alone.
 
-const STATUS: Record<string, { icon: string; label: string }> = {
-		connected: { icon: '✓', label: 'Connected' },
-		needs_auth: { icon: '!', label: 'Needs sign-in' },
-		error: { icon: '✕', label: 'Error' }
-	};
 
 	let servers: McpServer[] = $state([]);
 	let loading = $state(true);
@@ -392,6 +389,19 @@ const STATUS: Record<string, { icon: string; label: string }> = {
 		node.querySelector('button')?.focus();
 	}
 
+	// The ⋯ menu of a row (IMM-3631): the sign-in actions, Headers and Delete.
+	function menuItems(s: McpServer): McpRowItem[] {
+		const out: McpRowItem[] = [];
+		if (s.auth_kind === 'oauth') {
+			out.push({ id: 'connect', label: s.oauth_connected ? 'Reconnect' : 'Connect', glyph: settingsGlyphs.connect, run: () => ask('connect', s) });
+			if (s.oauth_callback === 'loopback') out.push({ id: 'paste', label: 'Paste address', glyph: settingsGlyphs.paste, run: () => openPending(s, null) });
+			if (s.oauth_connected) out.push({ id: 'disconnect', label: 'Disconnect', glyph: settingsGlyphs.disconnect, run: () => ask('disconnect', s) });
+		}
+		out.push({ id: 'headers', label: 'Headers', glyph: settingsGlyphs.edit, run: () => openHeaders(s) });
+		out.push({ id: 'delete', label: 'Delete', glyph: settingsGlyphs.remove, danger: true, run: () => ask('delete', s) });
+		return out;
+	}
+
 	// Brings a form into view and puts focus on its first field (or its first button when it has none).
 	function revealInput(node: HTMLElement) {
 		node.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
@@ -423,43 +433,17 @@ const STATUS: Record<string, { icon: string; label: string }> = {
 	{:else}
 		<ul class="list" aria-label="Your MCP servers">
 			{#each servers as s (s.id)}
-				{@const st = STATUS[s.status] ?? { icon: '?', label: s.status }}
-				<li class="row" class:dim={!s.enabled}>
-					<div class="row-head">
-						<code class="name">{s.name}</code>
-						<span class="chip chip-{s.status}"><span aria-hidden="true">{st.icon}</span> {st.label}</span>
-						{#if !s.enabled}<span class="chip chip-off">Disabled</span>{/if}
-					</div>
-					<p class="meta">{mcpHost(s.url)} · {AUTH_LABEL[s.auth_kind] ?? s.auth_kind}{s.client_secret_set ? ' · client secret set' : ''}{s.auth_kind === 'oauth' && s.oauth_callback === 'loopback' ? ' · paste-back sign-in' : ''}</p>
-					{#if s.headers && s.headers.length > 0}
-						<p class="meta">Headers: {s.headers.map((h) => (h.secret ? `${h.name} (secret)` : h.name)).join(', ')}</p>
-					{/if}
-					{#if s.status_detail}<p class="meta">{s.status_detail}</p>{/if}
-					<div class="row-actions">
-						{#if s.auth_kind === 'oauth'}
-							<button type="button" class="button" onclick={() => ask('connect', s)} disabled={busy}>
-								{s.oauth_connected ? 'Reconnect' : 'Connect'}<span class="sr-only"> {s.name}</span>
-							</button>
-							{#if s.oauth_callback === 'loopback'}
-								<button type="button" class="button" onclick={() => openPending(s, null)} disabled={busy}>
-									Paste address<span class="sr-only"> for {s.name}</span>
-								</button>
-							{/if}
-							{#if s.oauth_connected}
-								<button type="button" class="button" onclick={() => ask('disconnect', s)} disabled={busy}>
-									Disconnect<span class="sr-only"> {s.name}</span>
-								</button>
-							{/if}
-						{/if}
-						<SettingsAction glyph="edit" label="Headers" ariaLabel="Headers of {s.name}" disabled={busy} onclick={() => openHeaders(s)} />
-						<label class="check">
-							<input type="checkbox" checked={s.enabled} disabled={busy} onchange={(e) => toggle(s, e.currentTarget.checked)} />
-							<span>Enabled<span class="sr-only"> {s.name}</span></span>
-						</label>
-						<button type="button" class="button danger" onclick={() => ask('delete', s)} disabled={busy}>
-							Delete<span class="sr-only"> {s.name}</span>
-						</button>
-					</div>
+				<li class="row">
+					<McpServerRow
+						name={s.name}
+						host={mcpHost(s.url)}
+						status={mcpStatusOf(s)}
+						enabled={s.enabled}
+						dim={!s.enabled}
+						{busy}
+						items={menuItems(s)}
+						onswitch={(on) => toggle(s, on)}
+					/>
 				</li>
 			{/each}
 		</ul>
@@ -669,7 +653,6 @@ const STATUS: Record<string, { icon: string; label: string }> = {
 		min-width: 0;
 	}
 
-	.lede,
 	.empty {
 		margin: 0;
 		color: var(--ink-dim);
@@ -707,68 +690,19 @@ const STATUS: Record<string, { icon: string; label: string }> = {
 	}
 
 	.row {
-		display: grid;
-		gap: var(--space-xs, 0.25rem);
+		display: flex;
 		min-width: 0;
-		padding: var(--space-s, 0.5rem);
+		padding: var(--row-pad-y) var(--row-pad-x);
 		border: var(--edge-width) solid var(--border);
 		box-shadow: var(--shadow-card);
 		border-radius: var(--radius-xs);
 	}
 
-	.row.dim .name {
-		opacity: 0.7;
-	}
-
-	.row-head {
-		display: flex;
-		align-items: center;
-		flex-wrap: wrap;
-		gap: var(--space-s, 0.5rem);
-		min-width: 0;
-	}
-
-	.row-actions,
 	.form-actions {
 		display: flex;
 		align-items: center;
 		gap: var(--space-s, 0.5rem);
 		flex-wrap: wrap;
-	}
-
-	.name {
-		overflow-wrap: anywhere;
-	}
-
-	.chip {
-		display: inline-flex;
-		align-items: center;
-		gap: 0.3rem;
-		padding: 0.1rem 0.5rem;
-		border: 1px solid currentColor;
-		border-radius: 999px;
-		font-size: 0.85rem;
-		white-space: nowrap;
-	}
-
-	.chip-connected {
-		color: var(--tone-green, inherit);
-	}
-
-	.chip-needs_auth {
-		color: var(--tone-amber);
-	}
-
-	.chip-error {
-		color: var(--tone-red);
-	}
-
-	.chip-tier {
-		background: var(--surface-2, transparent);
-		border: 1px solid var(--border, currentColor);
-	}
-	.chip-off {
-		color: var(--ink-dim);
 	}
 
 	.meta,
@@ -838,14 +772,6 @@ const STATUS: Record<string, { icon: string; label: string }> = {
 		justify-content: center;
 	}
 
-	.sr-only {
-		position: absolute;
-		width: 1px;
-		height: 1px;
-		overflow: hidden;
-		clip-path: inset(50%);
-		white-space: nowrap;
-	}
 
 
 	/* Forced colours replace the tones and every border with system colours, so the
