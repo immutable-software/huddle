@@ -274,9 +274,9 @@
 
 	.icon.on,
 	.dsecret[aria-pressed='true'] {
-		background: var(--accent);
-		border-color: var(--accent);
-		color: #fff;
+		background: var(--surface-raised);
+		border-color: var(--accent-text);
+		color: var(--accent-text);
 	}
 
 	.headers :global(.button),
