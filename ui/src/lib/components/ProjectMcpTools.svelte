@@ -26,7 +26,7 @@
 		canManage?: boolean;
 		onclose: () => void;
 		/** What reading the tools showed: the error that made the server unreachable, or undefined when it answered. */
-		onreach?: (error: string | undefined) => void;
+		onreach?: (error: string | undefined, count: number) => void;
 	} = $props();
 
 	let loading = $state(true);
@@ -63,7 +63,7 @@
 			catalog = v.tools ?? [];
 			catalogError = v.tools_error;
 			adopt(v);
-			onreach?.(v.tools_error || undefined);
+			onreach?.(v.tools_error || undefined, (v.tools ?? []).length);
 		} catch (e) {
 			error = describe(e, 'read the tools');
 		} finally {
@@ -117,12 +117,11 @@
 			<p class="meta">
 				{#if all}Sessions load every tool, including ones the server adds later.{:else}Sessions load only the ticked tools. A tool the server adds later is not loaded until you tick it.{/if}
 			</p>
-			{#if !all}
-				<ul class="names" aria-label="Tools">
+			<ul class="names" aria-label="Tools">
 					{#each catalog as t (t.name)}
 						<li>
 							<label class="check">
-								<input type="checkbox" checked={ticked.includes(t.name)} disabled={!canManage || saving} onchange={(e) => tick(t.name, e.currentTarget.checked)} />
+								<input type="checkbox" checked={all || ticked.includes(t.name)} disabled={all || !canManage || saving} onchange={(e) => tick(t.name, e.currentTarget.checked)} />
 								<span><code>{t.name}</code>{#if t.description}<span class="meta"> {t.description}</span>{/if}</span>
 							</label>
 						</li>
@@ -130,14 +129,14 @@
 					{#each missing as n (n)}
 						<li>
 							<label class="check">
-								<input type="checkbox" checked disabled={!canManage || saving} onchange={(e) => tick(n, e.currentTarget.checked)} />
+								<input type="checkbox" checked disabled={all || !canManage || saving} onchange={(e) => tick(n, e.currentTarget.checked)} />
 								<span><code>{n}</code><span class="meta"> The server does not list this tool now.</span></span>
 							</label>
 						</li>
 					{/each}
-				</ul>
-				{#if ticked.length === 0}<p class="meta">Tick at least one tool, or choose All tools.</p>{/if}
-			{/if}
+			</ul>
+			{#if catalog.length === 0 && !catalogError}<p class="meta">The server returned no tools.</p>{/if}
+			{#if !all && ticked.length === 0}<p class="meta">Tick at least one tool, or choose All tools.</p>{/if}
 		{/if}
 	</div>
 </ConfirmDialog>

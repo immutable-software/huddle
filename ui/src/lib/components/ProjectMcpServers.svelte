@@ -13,7 +13,8 @@
 		needsManualClient,
 		connectErrorText,
 		completeErrorText,
-		type McpServer
+		type McpServer,
+		getMcpTools
 	} from '$lib/api/mcpServers';
 	import { mcpRegistry, mcpConnectWarning, type McpScope } from '$lib/api/mcpRegistry';
 	import ProjectHuddleMail from './ProjectHuddleMail.svelte';
@@ -489,6 +490,24 @@ const TIER_LABEL: Record<string, string> = { organization: 'Org', install: 'Inst
 
 	// What the tools dialogs found: a server whose tools could not be listed is unreachable, whatever the list said.
 	let toolsErrors: Record<string, string> = $state({});
+	// Each server's tool count from its last listing (IMM-3631). Only the project tier has a tools listing API; the
+	// organization and install lists show no count.
+	let toolCounts: Record<string, number> = $state({});
+	const countsAsked = new Set<string>();
+	// One listing per row, once, without blocking the page (listing dials the remote server).
+	$effect(() => {
+		if (tier !== 'project' || !projectID) return;
+		for (const s of servers) {
+			if (countsAsked.has(s.id)) continue;
+			countsAsked.add(s.id);
+			getMcpTools(undefined, projectID, s.id)
+				.then((v) => {
+					toolCounts = { ...toolCounts, [s.id]: (v.tools ?? []).length };
+					if (v.tools_error) toolsErrors = { ...toolsErrors, [s.id]: v.tools_error };
+				})
+				.catch(() => {});
+		}
+	});
 	// The Tools dialog, open for one server (IMM-3631).
 	let toolsFor: McpServer | null = $state(null);
 
@@ -631,6 +650,7 @@ const TIER_LABEL: Record<string, string> = { organization: 'Org', install: 'Inst
 					switchTitle="It is disabled at its own tier, so no project uses it."
 					dim={!isOn(s)}
 					{busy}
+					toolCount={toolCounts[s.id]}
 					items={menuItems(s)}
 					onswitch={(on) => (inherited ? useInProject(s, on) : toggle(s, on))}
 				/>
@@ -707,7 +727,8 @@ const TIER_LABEL: Record<string, string> = { organization: 'Org', install: 'Inst
 			serverName={t.name}
 			{canManage}
 			onclose={() => (toolsFor = null)}
-			onreach={(err) => {
+			onreach={(err, count) => {
+				toolCounts = { ...toolCounts, [t.id]: count };
 				const { [t.id]: _gone, ...rest } = toolsErrors;
 				toolsErrors = err ? { ...rest, [t.id]: err } : rest;
 			}}

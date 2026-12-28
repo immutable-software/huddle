@@ -186,6 +186,8 @@ describe('the organization page', () => {
 		expect(wiki.textContent).not.toContain('Inherited from');
 		// Which tools load is a project's choice (IMM-2870), so a tier's own page has no Tools button.
 		expect(await menuLabels(wiki)).not.toContain('Tools');
+		// No tools listing API at this tier, so no tool count either (IMM-3631).
+		expect(within(wiki).queryByTestId('mcp-tool-count')).toBeNull();
 		// Huddle Mail is the project's own opt-in, not this page's.
 		expect(screen.queryByText(/Huddle Mail/)).toBeNull();
 	});

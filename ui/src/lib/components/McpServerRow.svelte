@@ -35,6 +35,7 @@
 		dim = false,
 		items = [],
 		busy = false,
+		toolCount = undefined,
 		onswitch
 	}: {
 		name: string;
@@ -54,6 +55,8 @@
 		dim?: boolean;
 		items?: McpRowItem[];
 		busy?: boolean;
+		/** The server's tool count from its last listing; undefined where the tier has no tools listing (nothing shows). */
+		toolCount?: number;
 		onswitch?: (on: boolean) => void;
 	} = $props();
 
@@ -86,6 +89,11 @@
 	<span class="host" title={host}>{host}</span>
 	{#if tier}<span class="chip tier" title={tierTitle}>{tier}</span>{/if}
 	{#if status.label}<span class="chip {status.kind}" title={status.title}>{status.label}</span>{/if}
+	{#if toolCount !== undefined && status.kind !== 'unreachable'}
+		<span class="count" class:zero={toolCount === 0} title="{toolCount} {toolCount === 1 ? 'tool' : 'tools'}" data-testid="mcp-tool-count"
+			>{toolCount}{' '}<span class="cword">{toolCount === 1 ? 'tool' : 'tools'}</span></span
+		>
+	{/if}
 	<span class="spacer"></span>
 	{#if showSwitch}
 		<button
@@ -223,13 +231,23 @@
 	.chip.unreachable {
 		color: var(--tone-red);
 	}
+	.count {
+		flex: none;
+		color: var(--ink-dim);
+		font-size: var(--text-s);
+		white-space: nowrap;
+	}
+	.count.zero {
+		color: var(--tone-amber);
+	}
 
 	/* On a phone the badge words go (the dot keeps the meaning, and the title and the menu say the rest). */
 	@media (max-width: 520px) {
 		.chip.connected,
 		.chip.signin,
 		.chip.unreachable,
-		.stext {
+		.stext,
+		.cword {
 			display: none;
 		}
 	}

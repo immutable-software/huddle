@@ -55,7 +55,7 @@ describe('the tools dialog (IMM-2870, IMM-3631)', () => {
 		await open();
 		expect(getMock).toHaveBeenCalledWith(undefined, PROJECT, SERVER);
 		expect(getMock).toHaveBeenCalledTimes(1);
-		expect(onreach).toHaveBeenCalledWith(undefined);
+		expect(onreach).toHaveBeenCalledWith(undefined, 3);
 	});
 
 	it('Cancel closes it', async () => {
@@ -65,11 +65,13 @@ describe('the tools dialog (IMM-2870, IMM-3631)', () => {
 		expect(onclose).toHaveBeenCalled();
 	});
 
-	it('starts on All tools with the tool list hidden, and Save is off until something changes', async () => {
+	it('starts on All tools with the tool list shown read-only and included, and Save is off until something changes', async () => {
 		mount();
 		await open();
 		expect(isChecked(allSwitch())).toBe(true);
-		expect(screen.queryByRole('list', { name: 'Tools' })).toBeNull();
+		const boxes = within(screen.getByRole('list', { name: 'Tools' })).getAllByRole('checkbox') as HTMLInputElement[];
+		expect(boxes.map((b) => [b.checked, b.disabled])).toEqual([[true, true], [true, true], [true, true]]);
+		expect(onreach).toHaveBeenCalledWith(undefined, 3);
 		expect(isOff(screen.getByRole('button', { name: /Save tools/ }))).toBe(true);
 	});
 
@@ -85,6 +87,22 @@ describe('the tools dialog (IMM-2870, IMM-3631)', () => {
 		expect(isOff(screen.getByRole('button', { name: /Save tools/ }))).toBe(true);
 		await fireEvent.click(boxes[0]);
 		expect(isOff(screen.getByRole('button', { name: /Save tools/ }))).toBe(false);
+	});
+
+	it('says so when the server returned no tools', async () => {
+		getMock.mockResolvedValue(view({ tools: [] }));
+		mount();
+		await open();
+		expect(screen.getByText('The server returned no tools.')).toBeTruthy();
+		expect(onreach).toHaveBeenCalledWith(undefined, 0);
+	});
+
+	it('makes the list editable when All tools is turned off', async () => {
+		mount();
+		await open();
+		await fireEvent.click(allSwitch());
+		const boxes = within(screen.getByRole('list', { name: 'Tools' })).getAllByRole('checkbox') as HTMLInputElement[];
+		expect(boxes.every((b) => !b.disabled && !b.checked)).toBe(true);
 	});
 
 	it('saves exactly the ticked names and closes', async () => {
@@ -129,7 +147,7 @@ describe('the tools dialog (IMM-2870, IMM-3631)', () => {
 		mount();
 		await open();
 		expect(screen.getByRole('alert').textContent).toMatch(/Unreachable.*the server needs to be connected first/);
-		expect(onreach).toHaveBeenCalledWith('the server needs to be connected first');
+		expect(onreach).toHaveBeenCalledWith('the server needs to be connected first', 0);
 		// The saved name is still shown, so it can be kept or removed.
 		expect(within(screen.getByRole('list', { name: 'Tools' })).getByText('find_tasks')).toBeTruthy();
 	});
@@ -195,17 +213,27 @@ describe('the dialog from the project\'s server list (IMM-3631)', () => {
 		expect(await screen.findByRole('alertdialog', { name: 'Tools of wiki' })).toBeTruthy();
 	});
 
-	it('a server whose tools cannot be listed turns Unreachable in the list', async () => {
+	it('a server whose tools cannot be listed turns Unreachable in the list, with no count', async () => {
 		vi.mocked(listMcpServers).mockResolvedValue([server()]);
 		getMock.mockResolvedValue({ all: true, selected: [], tools_error: 'connection refused' });
 		render(ProjectMcpServers, { projectID: PROJECT, canManage: true });
 		const list = await screen.findByRole('list', { name: 'MCP servers' });
-		expect(within(list).queryByText('Unreachable')).toBeNull();
-		await fireEvent.click(within(list).getByRole('button', { name: 'Actions for todoist' }));
-		await fireEvent.click(await screen.findByRole('menuitem', { name: /Tools/ }));
-		await screen.findByRole('alertdialog', { name: 'Tools of todoist' });
-		await waitFor(() => expect(screen.queryByText(/Reading the server/)).toBeNull());
-		await fireEvent.click(screen.getByRole('button', { name: /Cancel/ }));
 		await waitFor(() => expect(within(list).getByText('Unreachable')).toBeTruthy());
+		expect(within(list).queryByTestId('mcp-tool-count')).toBeNull();
+	});
+
+	it('shows each row\'s tool count from one listing per row, and 0 tools in the warning style', async () => {
+		const other = '22222222-2222-4222-8222-222222222222';
+		vi.mocked(listMcpServers).mockResolvedValue([server(), server({ id: other, name: 'wiki', tier: 'organization' })]);
+		getMock.mockImplementation(async (_c, _p, id) => (id === other ? view({ tools: [] }) : view()));
+		render(ProjectMcpServers, { projectID: PROJECT, canManage: true });
+		const list = await screen.findByRole('list', { name: 'MCP servers' });
+		await waitFor(() => expect(within(list).getAllByTestId('mcp-tool-count')).toHaveLength(2));
+		const [a, b] = within(list).getAllByTestId('mcp-tool-count');
+		expect(a.textContent?.replace(/\s+/g, ' ').trim()).toBe('3 tools');
+		expect(b.textContent?.replace(/\s+/g, ' ').trim()).toBe('0 tools');
+		expect(b.classList.contains('zero')).toBe(true);
+		expect(a.classList.contains('zero')).toBe(false);
+		expect(getMock).toHaveBeenCalledTimes(2);
 	});
 });
