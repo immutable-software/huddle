@@ -519,3 +519,44 @@ func TestTieredServerChangesDropTierPermissionRules(t *testing.T) {
 		}
 	}
 }
+
+// IMM-3630: an organization's list shows the install's servers after its own,
+// tier install; an organization server of the same name takes the install
+// one's place; another organization's servers never show; a secret header's
+// value is never in the list.
+func TestOrganizationListIncludesInstallServers(t *testing.T) {
+	rig := newTieredRig(t)
+	post := func(path, body string) {
+		t.Helper()
+		if rec := rig.do(http.MethodPost, path, body); rec.Code != http.StatusCreated {
+			t.Fatalf("create %d %s", rec.Code, rec.Body)
+		}
+	}
+	post(AdminMCPServersPath, `{"name":"wiki","url":"https://api.example.com/mcp"}`)
+	post(AdminMCPServersPath, `{"name":"zeta","url":"https://api.example.com/mcp","auth_kind":"none","headers":[{"name":"X-Key","secret":true,"value":"s3cr3t-value"}]}`)
+	post(rig.orgPath(rig.orgA, ""), `{"name":"wiki","url":"https://api.example.com/own"}`)
+	otherOrgSrv, _ := newUUID()
+	rig.store.rows = append(rig.store.rows, sqlc.ProjectMcpServer{ID: otherOrgSrv, OrganizationID: rig.orgB, Name: "other", Url: "https://api.example.com/mcp", Transport: "http", AuthKind: "oauth", Enabled: true})
+	rec := rig.do(http.MethodGet, rig.orgPath(rig.orgA, ""), "")
+	if rec.Code != 200 {
+		t.Fatalf("list %d %s", rec.Code, rec.Body)
+	}
+	var out struct {
+		Servers []ProjectMCPServer `json:"servers"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	if len(out.Servers) != 2 {
+		t.Fatalf("servers %+v", out.Servers)
+	}
+	if s := out.Servers[0]; s.Name != "wiki" || s.Tier != MCPTierOrganization || s.URL != "https://api.example.com/own" {
+		t.Errorf("wiki %+v", s)
+	}
+	if s := out.Servers[1]; s.Name != "zeta" || s.Tier != MCPTierInstall || len(s.Headers) != 1 || s.Headers[0].Name != "X-Key" {
+		t.Errorf("zeta %+v", s)
+	}
+	if strings.Contains(rec.Body.String(), "s3cr3t-value") {
+		t.Error("a secret header value is in the list")
+	}
+}

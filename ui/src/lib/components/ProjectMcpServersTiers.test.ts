@@ -205,11 +205,44 @@ describe('the organization page', () => {
 		await waitFor(() => expect(navigate).toHaveBeenCalledWith('https://auth.example.com/authorize?state=abc'));
 	});
 
+	it('lists install servers read-only, with the inherited line and header names only (IMM-3630)', async () => {
+		stubRegistry([
+			server({ id: 'a', name: 'wiki' }),
+			server({
+				id: 'b',
+				name: 'keyed',
+				tier: 'install',
+				auth_kind: 'none',
+				headers: [{ name: 'X-Key', secret: true }]
+			})
+		]);
+		render(ProjectMcpServers, { scope, canManage: true });
+		const keyed = await row('keyed');
+		expect(within(keyed).getByText('Install')).toBeTruthy();
+		expect(within(keyed).getByText('Install').getAttribute('title')).toBe('Always on for every project of the organization.');
+		// Read-only: no switch, and the menu only links to where it is managed.
+		expect(controls(keyed)).toEqual([]);
+		expect(within(keyed).queryByRole('switch')).toBeNull();
+		expect(await menuLabels(keyed)).toEqual(['Manage in Settings']);
+		// The organization's own server keeps its controls and has no tier chip.
+		expect(await menuLabels(await row('wiki'))).toContain('Delete');
+	});
+
+	it('shows the organization server where it has the same name as an install one (IMM-3630)', async () => {
+		// The API lists one server per name: the organization's takes the install one's place.
+		stubRegistry([server({ id: 'a', name: 'wiki', tier: 'organization' })]);
+		render(ProjectMcpServers, { scope, canManage: true });
+		const wiki = await row('wiki');
+		expect(wiki.querySelector('.chip.tier')).toBeNull();
+		expect(await menuLabels(wiki)).toContain('Delete');
+	});
+
 	it('offers controls only on a row of its own tier, never on a stray row of another', async () => {
 		stubRegistry([server({ id: 'a', name: 'wiki' }), server({ id: 'b', name: 'strays', tier: 'install' })]);
 		render(ProjectMcpServers, { scope, canManage: true });
 		expect(await menuLabels(await row('wiki'))).toContain('Reconnect');
-		expect(within(await row('strays')).queryByRole('button')).toBeNull();
+		expect(controls(await row('strays'))).toEqual([]);
+		expect(await menuLabels(await row('strays'))).toEqual(['Manage in Settings']);
 		expect(within(await row('strays')).queryByRole('switch')).toBeNull();
 	});
 

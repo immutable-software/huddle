@@ -26,6 +26,7 @@
 		host,
 		status,
 		tier = '',
+		tierTitle = undefined,
 		enabled,
 		switchLabel = 'Enabled',
 		showSwitch = true,
@@ -41,6 +42,8 @@
 		status: McpStatus;
 		/** A chip for an inherited server ("Install", "Org"). */
 		tier?: string;
+		/** What the chip means (an install server is always on for an organization's projects). */
+		tierTitle?: string;
 		enabled: boolean;
 		/** "Enabled", or "Use in this project" for an inherited server. */
 		switchLabel?: string;
@@ -81,7 +84,7 @@
 	<span class="dot {status.kind}" title={status.title} role="img" aria-label={status.title}></span>
 	<code class="name" title={name}>{name}</code>
 	<span class="host" title={host}>{host}</span>
-	{#if tier}<span class="chip tier">{tier}</span>{/if}
+	{#if tier}<span class="chip tier" title={tierTitle}>{tier}</span>{/if}
 	{#if status.label}<span class="chip {status.kind}" title={status.title}>{status.label}</span>{/if}
 	<span class="spacer"></span>
 	{#if showSwitch}

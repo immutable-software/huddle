@@ -51,6 +51,12 @@
 	 * for this project only (the tier's own page edits it). At organization and
 	 * install tier the connect warning widens to everyone the tier reaches.
 	 *
+	 * IMM-3630: an organization's list also shows the install's servers, read-only
+	 * (the same inherited rows; header names only, never a value). An
+	 * organization may not switch one off for its projects, so the row says it is
+	 * always on. An organization server of the same name takes its place (the API
+	 * lists one per name).
+	 *
 	 * IMM-3624: every tier takes custom request headers (McpHeadersEditor), on
 	 * the add form and on a Headers form per server. A project server's secret
 	 * header names a secret its sessions receive (the project's or the
@@ -495,7 +501,7 @@ const TIER_LABEL: Record<string, string> = { organization: 'Org', install: 'Inst
 	// The ⋯ menu of a row (IMM-3631): an inherited server has Tools and a link to where it is managed; an own server
 	// has the sign-in actions, Headers, Tools (project tier) and Delete.
 	function menuItems(s: McpServer): McpRowItem[] {
-		const inherited = tier === 'project' && s.tier !== 'project';
+		const inherited = s.tier !== tier;
 		const out: McpRowItem[] = [];
 		if (!inherited && canManage && s.tier === tier) {
 			if (s.auth_kind === 'oauth') {
@@ -610,16 +616,17 @@ const TIER_LABEL: Record<string, string> = { organization: 'Org', install: 'Inst
 			{actionError}
 		>
 			{#snippet row(s)}
-				{@const inherited = tier === 'project' && s.tier !== 'project'}
+				{@const inherited = s.tier !== tier}
 				{@const own = canManage && s.tier === tier}
 				<McpServerRow
 					name={s.name}
 					host={mcpHost(s.url)}
 					status={mcpStatusOf(s, toolsErrors[s.id])}
 					tier={inherited ? (TIER_LABEL[s.tier] ?? s.tier) : ''}
+					tierTitle={inherited && tier === 'organization' ? 'Always on for every project of the organization.' : undefined}
 					enabled={inherited ? s.override_enabled !== false && s.enabled : s.enabled}
 					switchLabel={inherited ? 'Use in this project' : 'Enabled'}
-					showSwitch={inherited ? canManage : own}
+					showSwitch={inherited ? canManage && tier === 'project' : own}
 					switchDisabled={inherited && !s.enabled}
 					switchTitle="It is disabled at its own tier, so no project uses it."
 					dim={!isOn(s)}
