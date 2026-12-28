@@ -81,7 +81,7 @@ func TestMCPServerHeaderSecretRefsMigration(t *testing.T) {
 	}
 	// A header holds exactly one of a plain value, a sealed value and a reference.
 	ins := func(pos int, cols, vals string) error {
-		return exec(`INSERT INTO mcp_server_headers (server_id, position, name, `+cols+`, updated_by) VALUES ($1, $2, 'X-H'||$2::text, `+vals+`, 'u1')`, projNone, pos)
+		return exec(`INSERT INTO mcp_server_headers (server_id, position, name, `+cols+`, updated_by) VALUES ($1, $2::int, 'X-H'||$2::text, `+vals+`, 'u1')`, projNone, pos)
 	}
 	for name, err := range map[string]error{
 		"a reference and a plain value": ins(1, "secret_name, plain_value", "'K', 'v'"),
