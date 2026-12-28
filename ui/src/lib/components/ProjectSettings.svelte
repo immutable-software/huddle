@@ -140,7 +140,6 @@
 				callback={mcpCallback}
 				onCallbackHandled={onMcpCallbackHandled}
 				heading={false}
-				showIntro={false}
 			/>
 			{#if canEdit}
 				<PersonalMcpSwitch scope="project" id={project.id} />

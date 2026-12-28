@@ -67,7 +67,7 @@ func TestMCPURLPolicy(t *testing.T) {
 		{"one private answer among public ones", "https://mixed.example.com/mcp"},
 		{"name resolving to IPv6 unique local", "https://v6.example.com/mcp"},
 		// Shape.
-		{"http", "http://api.example.com/mcp"},
+		{"http to a private address", "http://10.1.2.3/mcp"},
 		{"ftp", "ftp://api.example.com/mcp"},
 		{"no scheme", "api.example.com/mcp"},
 		{"userinfo", "https://user:pw@api.example.com/mcp"},
@@ -122,12 +122,14 @@ func TestMCPURLPolicy(t *testing.T) {
 			t.Errorf("public url %q refused: %v", u, err)
 		}
 	}
-	// http is the test hook only.
-	if err := (mcpURLPolicy{resolve: mcpResolve, allowInsecure: true}).Validate(context.Background(), "http://api.example.com/mcp"); err != nil {
-		t.Errorf("http with the test hook = %v", err)
+	// http is admitted (IMM-3625), and the public-address check still applies to it.
+	if err := (mcpURLPolicy{resolve: mcpResolve}).Validate(context.Background(), "http://api.example.com/mcp"); err != nil {
+		t.Errorf("http = %v", err)
 	}
-	if err := (mcpURLPolicy{resolve: mcpResolve, allowInsecure: true}).Validate(context.Background(), "http://127.0.0.1/mcp"); err == nil {
-		t.Error("the test hook admitted a loopback address")
+	for _, u := range []string{"http://127.0.0.1/mcp", "http://10.0.0.5/mcp", "http://litellm.llm.svc.cluster.local/mcp", "http://user:pw@api.example.com/mcp", "http://api.example.com/mcp?k=v", "ftp://api.example.com/mcp"} {
+		if err := (mcpURLPolicy{resolve: mcpResolve}).Validate(context.Background(), u); err == nil {
+			t.Errorf("%q admitted", u)
+		}
 	}
 }
 
@@ -138,7 +140,7 @@ func TestMCPURLRefusalNames(t *testing.T) {
 	p := mcpTestPolicy()
 	for url, want := range map[string]string{
 		"https:///mcp":                    "no host",
-		"http://api.example.com/mcp":      "https",
+		"ftp://api.example.com/mcp":       "http or https",
 		"https://u:p@api.example.com/mcp": "user name or password",
 		"https://api.example.com/mcp?k=v": "query",
 		"https://127.0.0.1/mcp":           "not a public address",

@@ -21,7 +21,9 @@ export const settingsGlyphs = {
 	disconnect: '⊖',
 	paste: '⎘',
 	run: '▶',
-	show: '◉'
+	show: '◉',
+	secret: '✱',
+	trash: '🗑'
 } as const;
 
 export type SettingsGlyph = keyof typeof settingsGlyphs;

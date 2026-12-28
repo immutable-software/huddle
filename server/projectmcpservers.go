@@ -367,7 +367,7 @@ type ProjectMCPServer struct {
 	Tier             string      `json:"tier" enum:"install,organization,project,personal" doc:"Whose registry the server is in (IMM-2742): project (this project's own), organization (every project of the organization inherits it) or install (every project of the installation does). One shared connection serves everyone the tier reaches. A project's list shows the three, the nearest tier winning a name; personal servers are the owner's alone and never appear in it."`
 	OverrideEnabled  *bool       `json:"override_enabled,omitempty" doc:"A project's list only, for an inherited server: the project's own choice to use it (true) or not (false). Absent when the project has made none."`
 	EffectiveEnabled *bool       `json:"effective_enabled,omitempty" doc:"A project's list only: whether new sessions of the project are offered the server, the server's own enabled flag and the project's override together."`
-	URL              string      `json:"url" doc:"The server's https endpoint. It carries no credential: no user name, password or query."`
+	URL              string      `json:"url" doc:"The server's http or https endpoint. It carries no credential: no user name, password or query."`
 	Transport        string      `json:"transport" enum:"http,sse"`
 	AuthKind         string      `json:"auth_kind" enum:"oauth,header,none" doc:"oauth or none. header is the one-header kind that custom headers replaced (IMM-3624): every such server was migrated to none with a secret header, and a server shows header only when its credential could not be moved."`
 	OAuthCallback    string      `json:"oauth_callback" enum:"web,loopback" doc:"auth_kind oauth only. web: the sign-in returns to Huddle's own callback address. loopback: for a provider that refuses that address, it returns to http://127.0.0.1:33418/callback, which the browser cannot load, and the person pastes that page's address back into Huddle (paste-back sign-in)."`
@@ -412,7 +412,7 @@ type CreateProjectMCPServerInput struct {
 	ProjectID string `path:"projectID" doc:"The project's id or its slug."`
 	Body      struct {
 		Name          string           `json:"name" doc:"1 to 20 lower-case letters, digits or single underscores between them (no \"__\", no trailing underscore), starting with a letter. The server's tools are mcp__name__tool. Not huddle."`
-		URL           string           `json:"url" doc:"The server's endpoint: https, a public host, no user name, password or query. Refused when the host is, or resolves to, a loopback, private, link-local, shared, multicast or cluster address."`
+		URL           string           `json:"url" doc:"The server's endpoint: http or https, a public host, no user name, password or query. Refused when the host is, or resolves to, a loopback, private, link-local, shared, multicast or cluster address."`
 		Transport     string           `json:"transport,omitempty" enum:"http,sse" default:"http" doc:"Streamable HTTP or SSE."`
 		AuthKind      string           `json:"auth_kind,omitempty" enum:"oauth,none" default:"oauth" doc:"oauth (the default): connected with a sign-in. none: no sign-in, for a server that takes an API key in a custom header (headers). The former header kind is replaced by a secret header (IMM-3624)."`
 		OAuthCallback string           `json:"oauth_callback,omitempty" enum:"web,loopback" default:"web" doc:"auth_kind oauth only: web (the default) or loopback, the paste-back sign-in for a provider that refuses Huddle's callback address."`

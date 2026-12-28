@@ -25,6 +25,8 @@
 		confirmLabel,
 		busyLabel,
 		cancelLabel = 'Cancel',
+		confirmGlyph,
+		cancelGlyph,
 		busy = false,
 		danger = true,
 		confirmDisabled = false,
@@ -43,6 +45,10 @@
 		busyLabel: string;
 		/** The cancel button's label (a notice with one button may call it Close). */
 		cancelLabel?: string;
+		/** A glyph left of the confirm label (docs/design-guidelines.md: a glyph on every button). */
+		confirmGlyph?: string;
+		/** A glyph left of the cancel label. */
+		cancelGlyph?: string;
 		busy?: boolean;
 		/** Style the confirm as destructive (the default). */
 		danger?: boolean;
@@ -124,9 +130,9 @@
 		<h2 id={titleID}>{title}</h2>
 		<div id={bodyID} class="body">{@render children()}</div>
 		<div class="actions">
-			<button type="button" class="button" data-cancel onclick={oncancel} disabled={busy}>{cancelLabel}</button>
+			<button type="button" class="button" data-cancel onclick={oncancel} disabled={busy}>{#if cancelGlyph}<span class="glyph" aria-hidden="true">{cancelGlyph}</span>{/if}{cancelLabel}</button>
 			{#if !hideConfirm}
-				<button type="button" class="button" class:danger data-confirm onclick={onconfirm} disabled={busy || confirmDisabled}>{busy ? busyLabel : confirmLabel}</button>
+				<button type="button" class="button" class:danger data-confirm onclick={onconfirm} disabled={busy || confirmDisabled}>{#if confirmGlyph}<span class="glyph" aria-hidden="true">{confirmGlyph}</span>{/if}{busy ? busyLabel : confirmLabel}</button>
 			{/if}
 		</div>
 	</div>
@@ -192,6 +198,14 @@
 	/* One compact control high, like every .button (IMM-3352). */
 	.actions :global(.button) {
 		min-height: var(--control-h);
+	}
+
+	.glyph {
+		display: inline-block;
+		min-width: 0.8em;
+		margin-right: 0.3em;
+		text-align: center;
+		line-height: 1;
 	}
 
 	.actions {

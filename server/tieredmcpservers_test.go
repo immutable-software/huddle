@@ -151,7 +151,7 @@ func TestTieredRegistryRefusals(t *testing.T) {
 			"reserved":        `{"name":"huddle","url":"https://api.example.com/mcp"}`,
 			"bad name":        `{"name":"Wiki","url":"https://api.example.com/mcp"}`,
 			"private url":     `{"name":"wiki","url":"https://rebind.example.com/mcp"}`,
-			"http url":        `{"name":"wiki","url":"http://api.example.com/mcp"}`,
+			"http private":    `{"name":"wiki","url":"http://rebind.example.com/mcp"}`,
 			"header auth":     `{"name":"wiki","url":"https://api.example.com/mcp","auth_kind":"header"}`,
 			"header fields":   `{"name":"wiki","url":"https://api.example.com/mcp","header_name":"X-Key"}`,
 			"loopback none":   `{"name":"wiki","url":"https://api.example.com/mcp","auth_kind":"none","oauth_callback":"loopback"}`,

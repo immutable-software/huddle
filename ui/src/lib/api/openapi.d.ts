@@ -7459,7 +7459,7 @@ export interface components {
              * @enum {string}
              */
             transport: "http" | "sse";
-            /** @description The server's endpoint: https, a public host, no user name, password or query. Refused when the host is, or resolves to, a loopback, private, link-local, shared, multicast or cluster address. */
+            /** @description The server's endpoint: http or https, a public host, no user name, password or query. Refused when the host is, or resolves to, a loopback, private, link-local, shared, multicast or cluster address. */
             url: string;
         };
         CreatePersonalTokenInputBody: {
@@ -7506,7 +7506,7 @@ export interface components {
              * @enum {string}
              */
             transport: "http" | "sse";
-            /** @description The server's endpoint: https, a public host, no user name, password or query. Refused when the host is, or resolves to, a loopback, private, link-local, shared, multicast or cluster address. */
+            /** @description The server's endpoint: http or https, a public host, no user name, password or query. Refused when the host is, or resolves to, a loopback, private, link-local, shared, multicast or cluster address. */
             url: string;
         };
         CreateProjectPermissionRuleInputBody: {
@@ -10182,7 +10182,7 @@ export interface components {
             updated_at: string;
             /** @description The OIDC subject of the person who last changed it. */
             updated_by: string;
-            /** @description The server's https endpoint. It carries no credential: no user name, password or query. */
+            /** @description The server's http or https endpoint. It carries no credential: no user name, password or query. */
             url: string;
         };
         ProjectMCPServerOutputBody: {
@@ -11373,7 +11373,7 @@ export interface components {
              * @enum {string}
              */
             transport: "http" | "sse";
-            /** @description The server's endpoint: https, a public host, no user name, password or query. Refused when the host is, or resolves to, a loopback, private, link-local, shared, multicast or cluster address. */
+            /** @description The server's endpoint: http or https, a public host, no user name, password or query. Refused when the host is, or resolves to, a loopback, private, link-local, shared, multicast or cluster address. */
             url: string;
         };
         TieredMCPServerPatch: {

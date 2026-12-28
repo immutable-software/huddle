@@ -296,16 +296,16 @@ describe('the opening paragraph (IMM-3333)', () => {
 		stubRegistry([server()]);
 		const { unmount } = render(ProjectMcpServers, { scope: { tier: 'organization', id: 'acme' }, canManage: true });
 		await row('wiki');
-		expect(screen.getByText(/Remote MCP servers registered here are inherited by every project of this organization/)).toBeTruthy();
+		expect(screen.queryByText(/Remote MCP servers registered here/)).toBeNull();
 		unmount();
 		stubRegistry([server({ tier: 'install' })]);
 		render(ProjectMcpServers, { scope: { tier: 'install' }, canManage: true });
 		await row('wiki');
-		expect(screen.getByText(/inherited by every project of every organization on this installation/)).toBeTruthy();
+		expect(screen.queryByText(/inherited by every project of every organization/)).toBeNull();
 	});
 
-	it('is off on a project page that passes showIntro={false}', async () => {
-		render(ProjectMcpServers, { projectID: PROJECT, canManage: true, showIntro: false });
+	it('has no intro on a project page either', async () => {
+		render(ProjectMcpServers, { projectID: PROJECT, canManage: true });
 		await screen.findByRole('button', { name: 'Add server...' });
 		expect(screen.queryByText(/Remote MCP servers give/)).toBeNull();
 	});

@@ -2435,7 +2435,7 @@
             "type": "string"
           },
           "url": {
-            "description": "The server's endpoint: https, a public host, no user name, password or query. Refused when the host is, or resolves to, a loopback, private, link-local, shared, multicast or cluster address.",
+            "description": "The server's endpoint: http or https, a public host, no user name, password or query. Refused when the host is, or resolves to, a loopback, private, link-local, shared, multicast or cluster address.",
             "type": "string"
           }
         },
@@ -2557,7 +2557,7 @@
             "type": "string"
           },
           "url": {
-            "description": "The server's endpoint: https, a public host, no user name, password or query. Refused when the host is, or resolves to, a loopback, private, link-local, shared, multicast or cluster address.",
+            "description": "The server's endpoint: http or https, a public host, no user name, password or query. Refused when the host is, or resolves to, a loopback, private, link-local, shared, multicast or cluster address.",
             "type": "string"
           }
         },
@@ -9941,7 +9941,7 @@
             "type": "string"
           },
           "url": {
-            "description": "The server's https endpoint. It carries no credential: no user name, password or query.",
+            "description": "The server's http or https endpoint. It carries no credential: no user name, password or query.",
             "type": "string"
           }
         },
@@ -13033,7 +13033,7 @@
             "type": "string"
           },
           "url": {
-            "description": "The server's endpoint: https, a public host, no user name, password or query. Refused when the host is, or resolves to, a loopback, private, link-local, shared, multicast or cluster address.",
+            "description": "The server's endpoint: http or https, a public host, no user name, password or query. Refused when the host is, or resolves to, a loopback, private, link-local, shared, multicast or cluster address.",
             "type": "string"
           }
         },

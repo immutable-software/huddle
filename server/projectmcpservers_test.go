@@ -1058,7 +1058,7 @@ func TestMCPServerAuditIsTheSameTransaction(t *testing.T) {
 func TestMCPServerCreateRefusesSSRF(t *testing.T) {
 	t.Parallel()
 	rig := newMCPRegistryRig(t)
-	for _, u := range []string{"https://127.0.0.1/mcp", "https://rebind.example.com/mcp", "http://api.example.com/mcp", "https://user:pw@api.example.com/mcp"} {
+	for _, u := range []string{"https://127.0.0.1/mcp", "https://rebind.example.com/mcp", "http://127.0.0.1/mcp", "https://user:pw@api.example.com/mcp"} {
 		rec := rig.create(mcpBody("x", u))
 		if rec.Code != http.StatusUnprocessableEntity {
 			t.Errorf("%s = %d, want 422: %s", u, rec.Code, rec.Body)

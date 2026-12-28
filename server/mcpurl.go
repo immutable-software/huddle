@@ -18,8 +18,8 @@ import (
 // token, so a member who may register a server must not be able to aim that
 // call at the cluster, the LAN or the host: an SSRF. The checks:
 //
-//   - https only. http is allowed only through mcpURLPolicy.allowInsecure,
-//     which no route sets (a test sets it).
+//   - http or https (IMM-3625: the owner allows plain http). Only the scheme
+//     is relaxed: the public-address check below applies to both.
 //   - no userinfo, query or fragment: a credential in a url would be stored,
 //     audited and shown to every member in the clear; a header secret is the
 //     place for one.
@@ -93,8 +93,6 @@ func (e errMCPURL) Error() string { return string(e) }
 
 // mcpURLPolicy decides which urls are acceptable.
 type mcpURLPolicy struct {
-	// allowInsecure admits http. Only tests set it.
-	allowInsecure bool
 	// personal is the policy of a user's own servers. A user has no header
 	// secret to name, so the advice differs, and any signed-in user may call
 	// Validate, so it must not tell an unresolvable host from a non-public
@@ -154,13 +152,8 @@ func (p mcpURLPolicy) Validate(ctx context.Context, raw string) error {
 	if err != nil {
 		return errMCPURL("the url is not valid")
 	}
-	switch {
-	case u.Scheme == "https":
-	case u.Scheme == "http" && p.allowInsecure:
-	case u.Scheme == "http":
-		return errMCPURL("the url must use https")
-	default:
-		return errMCPURL("the url must use https")
+	if u.Scheme != "https" && u.Scheme != "http" {
+		return errMCPURL("the url must use http or https")
 	}
 	if u.User != nil {
 		return errMCPURL("the url may not carry a user name or password" + p.credentialAdvice())

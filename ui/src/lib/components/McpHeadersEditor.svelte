@@ -1,11 +1,16 @@
 <script lang="ts">
+	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
 	import SettingsAction from '$lib/components/settings/SettingsAction.svelte';
+	import { settingsGlyphs } from '$lib/components/settings/settingsGlyphs';
+	import { mcpHeaderProblem } from '$lib/mcpRules';
 	import { MCP_HEADERS_MAX, type McpHeaderRow } from '$lib/mcpHeaders';
 
 	/**
-	 * The Headers list of an MCP server's form (IMM-3623): rows of name, value and a Secret toggle, with add and remove.
-	 * A secret value is typed into a password field and is write-only: a stored one shows as blank, and leaving it blank
-	 * keeps it. Turning Secret off or on for a stored row forgets the stored value, so a new one must be entered.
+	 * The Headers list of an MCP server's form (IMM-3623, IMM-3625): one row per header, never wrapping: the name and
+	 * the value truncated with an ellipsis (a secret value as dots), a Secret toggle and a trash button. Tapping a row
+	 * (or Add header) opens a dialog with Name, Value, a Secret toggle, Save and Cancel; Escape or Cancel closes it with
+	 * nothing changed and focus goes back to the row. A secret value is write-only: a stored one shows as blank, and
+	 * leaving it blank keeps it. Turning Secret off or on for a stored row forgets the stored value.
 	 *
 	 * With `refs` (a project server, IMM-3624) a secret row names a secret the project's sessions receive instead of
 	 * holding a value: its field takes the secret's name, offered from `secretNames`, and the value is never typed here.
@@ -24,76 +29,91 @@
 		secretNames?: string[];
 	} = $props();
 
-	function add() {
-		rows = [...rows, { name: '', value: '', secret: false, stored: false }];
+	/** The open dialog: the row's index (null for a new header) and the draft being edited. */
+	let dialog = $state<{ index: number | null; draft: McpHeaderRow } | null>(null);
+	let dialogError = $state<string | null>(null);
+
+	function openAdd() {
+		dialog = { index: null, draft: { name: '', value: '', secret: false, stored: false } };
+		dialogError = null;
+	}
+
+	function openEdit(i: number) {
+		dialog = { index: i, draft: { ...rows[i] } };
+		dialogError = null;
+	}
+
+	function close() {
+		dialog = null;
+		dialogError = null;
 	}
 
 	function remove(i: number) {
 		rows = rows.filter((_, j) => j !== i);
 	}
 
+	/** Secret changes what the value field means (a value or a secret's name), so a change starts it empty. */
+	function flip(r: McpHeaderRow, secret: boolean): McpHeaderRow {
+		return { ...r, secret, stored: false, value: r.stored || refs ? '' : r.value };
+	}
+
 	function setSecret(i: number, secret: boolean) {
-		// With refs the field changes meaning (a value or a secret's name), so it starts empty.
-		rows = rows.map((r, j) => (j === i ? { ...r, secret, stored: false, value: r.stored || refs ? '' : r.value } : r));
+		rows = rows.map((r, j) => (j === i ? flip(r, secret) : r));
+	}
+
+	function save() {
+		if (!dialog) return;
+		const name = dialog.draft.name.trim();
+		const problem = mcpHeaderProblem(name);
+		if (problem) {
+			dialogError = problem;
+			return;
+		}
+		const clash = rows.findIndex((r, j) => j !== dialog!.index && r.name.trim().toLowerCase() === name.toLowerCase());
+		if (clash >= 0) {
+			dialogError = `${name} is listed twice.`;
+			return;
+		}
+		const next = { ...dialog.draft, name };
+		rows = dialog.index === null ? [...rows, next] : rows.map((r, j) => (j === dialog!.index ? next : r));
+		close();
+	}
+
+	function shown(r: McpHeaderRow): string {
+		if (r.secret && !refs) return r.stored || r.value !== '' ? '••••••••' : '';
+		return r.value;
 	}
 </script>
 
 <fieldset class="headers">
 	<legend>Headers</legend>
-	<p class="note" id="{idPrefix}-note">
-		{#if refs}
-			Sent on every request to the server, for example an API key for a gateway. A secret header sends the value of a
-			project or organization secret, named here; the value is never shown.
-		{:else}
-			Sent on every request to the server, for example an API key for a gateway. A secret value is write-only: once saved it
-			is never shown again.
-		{/if}
-	</p>
 	{#each rows as row, i (i)}
 		<div class="hrow">
-			<input
-				type="text"
-				class="hname"
-				bind:value={row.name}
-				aria-label="Header {i + 1} name"
-				placeholder="X-Api-Key"
-				maxlength="64"
-				autocomplete="off"
-				autocapitalize="off"
-				spellcheck="false"
+			<button
+				type="button"
+				class="hmain"
+				aria-label="Edit header {row.name}"
 				{disabled}
-			/>
-			{#if refs && row.secret}
-				<input
-					type="text"
-					class="hvalue"
-					bind:value={row.value}
-					aria-label="Header {i + 1} secret name"
-					placeholder="SECRET_NAME"
-					list="{idPrefix}-secrets"
-					autocomplete="off"
-					autocapitalize="characters"
-					spellcheck="false"
-					{disabled}
-				/>
-			{:else}
-				<input
-					type={row.secret ? 'password' : 'text'}
-					class="hvalue"
-					bind:value={row.value}
-					aria-label="Header {i + 1} value"
-					placeholder={row.secret && row.stored ? 'set, blank keeps it' : 'value'}
-					autocomplete="off"
-					autocapitalize="off"
-					spellcheck="false"
-					{disabled}
-				/>
-			{/if}
-			<label class="hsecret">
-				<input type="checkbox" checked={row.secret} onchange={(e) => setSecret(i, e.currentTarget.checked)} {disabled} />
-				<span>Secret<span class="sr-only"> header {i + 1}</span></span>
-			</label>
-			<SettingsAction glyph="remove" label="Remove" ariaLabel="Remove header {i + 1}" {disabled} onclick={() => remove(i)} />
+				onclick={() => openEdit(i)}
+			>
+				<span class="hname">{row.name}</span>
+				<span class="hvalue" class:dots={row.secret && !refs}>{shown(row)}</span>
+			</button>
+			<button
+				type="button"
+				class="icon"
+				class:on={row.secret}
+				aria-pressed={row.secret}
+				aria-label="Secret {row.name}"
+				title="Secret"
+				{disabled}
+				onclick={() => setSecret(i, !row.secret)}
+			>
+				<span aria-hidden="true">{settingsGlyphs.secret}</span>
+			</button>
+			<button type="button" class="icon" aria-label="Remove header {row.name}" title="Remove" {disabled} onclick={() => remove(i)}>
+				<span aria-hidden="true">{settingsGlyphs.trash}</span>
+			</button>
 		</div>
 	{/each}
 	{#if refs}
@@ -102,9 +122,75 @@
 		</datalist>
 	{/if}
 	<div>
-		<SettingsAction glyph="add" label="Add header" disabled={disabled || rows.length >= MCP_HEADERS_MAX} onclick={add} />
+		<SettingsAction glyph="add" label="Add header" disabled={disabled || rows.length >= MCP_HEADERS_MAX} onclick={openAdd} />
 	</div>
 </fieldset>
+
+{#if dialog}
+	{@const d = dialog.draft}
+	<ConfirmDialog
+		title={dialog.index === null ? 'Add header' : 'Edit header'}
+		confirmLabel="Save"
+		confirmGlyph={settingsGlyphs.save}
+		cancelGlyph={settingsGlyphs.cancel}
+		danger={false}
+		busyLabel="Saving…"
+		oncancel={close}
+		onconfirm={save}
+	>
+		<div class="dfield">
+			<label for="{idPrefix}-dname">Name</label>
+			<input
+				id="{idPrefix}-dname"
+				type="text"
+				value={d.name}
+				oninput={(e) => (dialog!.draft.name = e.currentTarget.value)}
+				placeholder="X-Api-Key"
+				maxlength="64"
+				autocomplete="off"
+				autocapitalize="off"
+				spellcheck="false"
+			/>
+		</div>
+		<div class="dfield">
+			{#if refs && d.secret}
+				<label for="{idPrefix}-dvalue">Secret name</label>
+				<input
+					id="{idPrefix}-dvalue"
+					type="text"
+					value={d.value}
+					oninput={(e) => (dialog!.draft.value = e.currentTarget.value)}
+					placeholder="SECRET_NAME"
+					list="{idPrefix}-secrets"
+					autocomplete="off"
+					autocapitalize="characters"
+					spellcheck="false"
+				/>
+			{:else}
+				<label for="{idPrefix}-dvalue">Value</label>
+				<input
+					id="{idPrefix}-dvalue"
+					type={d.secret ? 'password' : 'text'}
+					value={d.value}
+					oninput={(e) => (dialog!.draft.value = e.currentTarget.value)}
+					placeholder={d.secret && d.stored ? 'set, blank keeps it' : ''}
+					autocomplete="off"
+					autocapitalize="off"
+					spellcheck="false"
+				/>
+			{/if}
+		</div>
+		<button
+			type="button"
+			class="button dsecret"
+			aria-pressed={d.secret}
+			onclick={() => (dialog!.draft = flip(dialog!.draft, !dialog!.draft.secret))}
+		>
+			<span aria-hidden="true">{settingsGlyphs.secret}</span> Secret
+		</button>
+		{#if dialogError}<p class="derror" role="alert">{dialogError}</p>{/if}
+	</ConfirmDialog>
+{/if}
 
 <style>
 	.headers {
@@ -121,58 +207,106 @@
 		padding: 0;
 	}
 
-	.note {
-		margin: 0;
-		color: var(--ink-dim);
-		font-size: 0.85rem;
-	}
-
+	/* One line each, at the stream's small size: a name and a value that do not fit are cut with an ellipsis. */
 	.hrow {
 		display: flex;
-		flex-wrap: wrap;
+		flex-wrap: nowrap;
 		align-items: center;
 		gap: var(--space-xs, 0.25rem);
 		min-width: 0;
+		font-size: var(--text-s);
 	}
 
-	.hrow input[type='text'],
-	.hrow input[type='password'] {
-		font: inherit;
-		min-height: 44px;
-		color: var(--ink);
-		box-sizing: border-box;
+	.hmain {
+		display: flex;
+		flex: 1 1 0;
+		align-items: center;
+		gap: 0.5rem;
 		min-width: 0;
+		min-height: var(--control-h);
+		padding: 0 var(--control-pad-x, 0.6rem);
+		border: var(--edge-width, 1px) solid var(--border);
+		border-radius: var(--radius-s, 4px);
+		background: var(--surface);
+		color: var(--ink);
+		font: inherit;
+		text-align: left;
+		cursor: pointer;
+	}
+
+	.hname,
+	.hvalue {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
 	}
 
 	.hname {
-		flex: 1 1 9rem;
-		max-width: 14rem;
+		flex: 0 1 40%;
+		font-weight: var(--font-semibold);
 	}
 
 	.hvalue {
-		flex: 2 1 12rem;
-		max-width: 20rem;
+		flex: 1 1 0;
+		color: var(--ink-dim);
 	}
 
-	.hsecret {
+	.hvalue.dots {
+		letter-spacing: 0.05em;
+	}
+
+	.icon {
+		flex: none;
 		display: inline-flex;
 		align-items: center;
-		gap: 0.3rem;
+		justify-content: center;
+		min-width: var(--control-h);
+		min-height: var(--control-h);
+		padding: 0;
+		border: var(--edge-width, 1px) solid var(--border);
+		border-radius: var(--radius-s, 4px);
+		background: var(--surface);
+		color: var(--ink);
+		font: inherit;
+		cursor: pointer;
 	}
 
-	.headers :global(.button) {
+	.icon.on,
+	.dsecret[aria-pressed='true'] {
+		background: var(--accent);
+		border-color: var(--accent);
+		color: #fff;
+	}
+
+	.headers :global(.button),
+	.dsecret {
 		min-height: var(--control-h);
 		display: inline-flex;
 		align-items: center;
 		gap: 0.3rem;
 	}
 
-	.sr-only {
-		position: absolute;
-		width: 1px;
-		height: 1px;
-		overflow: hidden;
-		clip-path: inset(50%);
-		white-space: nowrap;
+	.dsecret {
+		justify-self: start;
+	}
+
+	.dfield {
+		display: grid;
+		gap: var(--space-xxs, 0.15rem);
+	}
+
+	.dfield label {
+		font-weight: var(--font-semibold);
+	}
+
+	.dfield input {
+		box-sizing: border-box;
+		width: 100%;
+		min-width: 0;
+	}
+
+	.derror {
+		color: var(--tone-red) !important;
 	}
 </style>

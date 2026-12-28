@@ -423,7 +423,7 @@ func TestPersonalMCPServerChecksTheAddress(t *testing.T) {
 	t.Parallel()
 	rig := newPersonalMCPRig(t)
 	for _, u := range []string{
-		"http://api.example.com/mcp", "https://127.0.0.1/mcp", "https://10.1.2.3/mcp", "https://rebind.example.com/mcp",
+		"http://127.0.0.1/mcp", "https://127.0.0.1/mcp", "https://10.1.2.3/mcp", "https://rebind.example.com/mcp",
 		"https://mixed.example.com/mcp", "https://169.254.169.254/latest", "https://redis/mcp", "https://x.cluster.local/mcp",
 		"https://user:pw@api.example.com/mcp", "https://api.example.com/mcp?token=1", "https://[::1]/mcp",
 	} {
@@ -435,7 +435,7 @@ func TestPersonalMCPServerChecksTheAddress(t *testing.T) {
 		t.Fatalf("%d servers stored from refused urls", n)
 	}
 	s := rig.create(pmUserA, "my_ok")
-	for _, u := range []string{"https://127.0.0.1/mcp", "https://rebind.example.com/mcp", "http://api.example.com/mcp"} {
+	for _, u := range []string{"https://127.0.0.1/mcp", "https://rebind.example.com/mcp", "http://rebind.example.com/mcp"} {
 		if rec := rig.do(pmUserA, http.MethodPatch, pmPath(MeMCPServerPath, s.ID), `{"url":"`+u+`"}`); rec.Code != http.StatusUnprocessableEntity {
 			t.Errorf("patch to %s = %d, want 422: %s", u, rec.Code, rec.Body)
 		}
