@@ -2390,7 +2390,7 @@
         "properties": {
           "auth_kind": {
             "default": "oauth",
-            "description": "oauth (the default): connected with a sign-in. none. A header credential is not available to a personal server.",
+            "description": "oauth (the default): connected with a sign-in. none: no sign-in, for a server that takes an API key in a custom header (headers).",
             "enum": [
               "oauth",
               "none"
@@ -2400,6 +2400,17 @@
           "enabled": {
             "default": true,
             "type": "boolean"
+          },
+          "headers": {
+            "description": "Custom request headers sent on every call to the server, besides the sign-in's. A secret header needs its value here.",
+            "items": {
+              "$ref": "#/components/schemas/MCPHeaderInput"
+            },
+            "maxItems": 10,
+            "type": [
+              "array",
+              "null"
+            ]
           },
           "name": {
             "description": "Starts with my_, then lower-case letters, digits or single underscores between them; at most 20 characters in all (so 17 after my_), no trailing underscore. The server's tools are mcp__my_\u003cname\u003e__tool.",
@@ -6742,6 +6753,49 @@
         ],
         "type": "object"
       },
+      "MCPHeader": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "secret": {
+            "description": "true: the value is stored sealed and never returned.",
+            "type": "boolean"
+          },
+          "value": {
+            "description": "A plain header's value. Never present for a secret header.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "secret"
+        ],
+        "type": "object"
+      },
+      "MCPHeaderInput": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "The header's name: an HTTP token of at most 64 characters. Refused: the headers that frame or route a request (Host, Content-Length, Connection, Transfer-Encoding and the like), the MCP protocol's own (Accept, Content-Type, Mcp-Session-Id, MCP-Protocol-Version, Last-Event-ID), and Authorization when auth_kind is oauth. Unique per server, ignoring case.",
+            "maxLength": 64,
+            "type": "string"
+          },
+          "secret": {
+            "description": "true: the value is sealed and never returned (an API key). false (the default): the value is plain, shown on every read.",
+            "type": "boolean"
+          },
+          "value": {
+            "description": "The header's value. For a secret header it is write-only: never returned. On a patch, a secret header sent with no value keeps the value it has, unless the url changes in the same patch.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
       "MCPToolInfo": {
         "additionalProperties": false,
         "properties": {
@@ -8055,6 +8109,14 @@
           },
           "enabled": {
             "type": "boolean"
+          },
+          "headers": {
+            "description": "The whole new list of custom headers (an empty list removes them all); absent leaves them as they are. A secret header sent with no value keeps its stored value, unless the url changes in the same patch. A new url with no headers here drops the secret headers and keeps the plain ones.",
+            "items": {
+              "$ref": "#/components/schemas/MCPHeaderInput"
+            },
+            "maxItems": 10,
+            "type": "array"
           },
           "oauth_callback": {
             "description": "web or loopback (auth_kind oauth only). Changing it drops the server's OAuth connection, the registered client included; connect again afterwards.",
@@ -9795,6 +9857,16 @@
           "header_value_set": {
             "description": "An organization or install server with auth_kind header: true when its sealed header credential is stored. Write-only: the value is never returned.",
             "type": "boolean"
+          },
+          "headers": {
+            "description": "A personal server's custom request headers (IMM-3623), in the order they are sent. A secret header's value is never returned.",
+            "items": {
+              "$ref": "#/components/schemas/MCPHeader"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           },
           "id": {
             "format": "uuid",

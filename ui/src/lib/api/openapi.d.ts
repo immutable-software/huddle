@@ -7436,13 +7436,15 @@ export interface components {
         };
         CreatePersonalMCPServerInputBody: {
             /**
-             * @description oauth (the default): connected with a sign-in. none. A header credential is not available to a personal server.
+             * @description oauth (the default): connected with a sign-in. none: no sign-in, for a server that takes an API key in a custom header (headers).
              * @default oauth
              * @enum {string}
              */
             auth_kind: "oauth" | "none";
             /** @default true */
             enabled: boolean;
+            /** @description Custom request headers sent on every call to the server, besides the sign-in's. A secret header needs its value here. */
+            headers?: components["schemas"]["MCPHeaderInput"][] | null;
             /** @description Starts with my_, then lower-case letters, digits or single underscores between them; at most 20 characters in all (so 17 after my_), no trailing underscore. The server's tools are mcp__my_<name>__tool. */
             name: string;
             /**
@@ -8982,6 +8984,21 @@ export interface components {
         ListWorkflowsOutputBody: {
             workflows: components["schemas"]["Workflow"][] | null;
         };
+        MCPHeader: {
+            name: string;
+            /** @description true: the value is stored sealed and never returned. */
+            secret: boolean;
+            /** @description A plain header's value. Never present for a secret header. */
+            value?: string;
+        };
+        MCPHeaderInput: {
+            /** @description The header's name: an HTTP token of at most 64 characters. Refused: the headers that frame or route a request (Host, Content-Length, Connection, Transfer-Encoding and the like), the MCP protocol's own (Accept, Content-Type, Mcp-Session-Id, MCP-Protocol-Version, Last-Event-ID), and Authorization when auth_kind is oauth. Unique per server, ignoring case. */
+            name: string;
+            /** @description true: the value is sealed and never returned (an API key). false (the default): the value is plain, shown on every read. */
+            secret?: boolean;
+            /** @description The header's value. For a secret header it is write-only: never returned. On a patch, a secret header sent with no value keeps the value it has, unless the url changes in the same patch. */
+            value?: string;
+        };
         MCPToolInfo: {
             /** @description The server's own description, cut to 300 characters. */
             description?: string;
@@ -9482,6 +9499,8 @@ export interface components {
              */
             auth_kind?: "oauth" | "none";
             enabled?: boolean;
+            /** @description The whole new list of custom headers (an empty list removes them all); absent leaves them as they are. A secret header sent with no value keeps its stored value, unless the url changes in the same patch. A new url with no headers here drops the secret headers and keeps the plain ones. */
+            headers?: components["schemas"]["MCPHeaderInput"][];
             /**
              * @description web or loopback (auth_kind oauth only). Changing it drops the server's OAuth connection, the registered client included; connect again afterwards.
              * @enum {string}
@@ -10127,6 +10146,8 @@ export interface components {
             header_secret_name?: string;
             /** @description An organization or install server with auth_kind header: true when its sealed header credential is stored. Write-only: the value is never returned. */
             header_value_set?: boolean;
+            /** @description A personal server's custom request headers (IMM-3623), in the order they are sent. A secret header's value is never returned. */
+            headers?: components["schemas"]["MCPHeader"][] | null;
             /** Format: uuid */
             id: string;
             /** @description The tool prefix: the server's tools are mcp__name__tool. Fixed once created. */
