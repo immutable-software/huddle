@@ -1,3 +1,4 @@
+import { menuLabels, pickMenu } from '$lib/mcpFormTestUtils';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { screen, fireEvent, waitFor, within } from '@testing-library/svelte';
 import Page from './+page.svelte';
@@ -71,7 +72,7 @@ describe('organization MCP servers tab (IMM-2745)', () => {
 		expect(within(list).getByText('wiki', { selector: 'code' })).toBeTruthy();
 		expect(registryMock).toHaveBeenCalledWith({ tier: 'organization', id: acme.id });
 		expect(reg.list).toHaveBeenCalled();
-		expect(screen.getByRole('button', { name: /Connect/ })).toBeTruthy();
+		expect(await menuLabels(within(list).getByText('wiki', { selector: 'code' }).closest('li') as HTMLElement)).toContain('Connect');
 	});
 
 	it.each([
@@ -97,7 +98,7 @@ describe('organization MCP servers tab (IMM-2745)', () => {
 	it('warns about the whole organization when Connect is pressed', async () => {
 		stub();
 		renderTab(Page);
-		await fireEvent.click(await screen.findByRole('button', { name: /Connect/ }));
+		await pickMenu((await screen.findByText('wiki', { selector: 'code' })).closest('li') as HTMLElement, 'Connect');
 		const dialog = await screen.findByRole('alertdialog', { name: 'Connect wiki?' });
 		expect(within(dialog).getByRole('note').textContent).toContain('Every member of this organization will act as you');
 	});

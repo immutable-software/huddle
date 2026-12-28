@@ -1,4 +1,4 @@
-import { fillHeaderDialog, openHeaderDialog, saveHeaderDialog } from '$lib/mcpFormTestUtils';
+import { menuLabels, fillHeaderDialog, openHeaderDialog, saveHeaderDialog } from '$lib/mcpFormTestUtils';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within, cleanup } from '@testing-library/svelte';
 import Fixture from '$lib/testing/ProjectSettingsFixture.svelte';
@@ -608,9 +608,10 @@ describe('project MCP servers tab', () => {
 		listProjectsMock.mockResolvedValue([research]);
 		await openPage('mcp');
 		expect(await within(mcpPanel()).findByText('monarch', { selector: 'code' })).toBeTruthy();
-		// The Tools button only shows the project's choice of tools (IMM-2870); it changes nothing.
-		const buttons = within(mcpPanel()).queryAllByRole('button').map((b) => b.textContent?.trim() ?? '');
-		expect(buttons.filter((t) => !t.startsWith('Tools'))).toEqual([]);
+		// The ⋯ menu only has Tools, the project's choice of tools (IMM-2870); it changes nothing.
+		const buttons = within(mcpPanel()).queryAllByRole('button').filter((b) => !b.getAttribute('aria-label')?.startsWith('Actions for'));
+		expect(buttons).toEqual([]);
+		expect(await menuLabels(within(mcpPanel()).getByText('monarch', { selector: 'code' }).closest('li') as HTMLElement)).toEqual(['Tools']);
 		expect(within(mcpPanel()).queryByRole('form')).toBeNull();
 	});
 
@@ -618,7 +619,7 @@ describe('project MCP servers tab', () => {
 		getMeMock.mockResolvedValue(projectManager);
 		listProjectsMock.mockResolvedValue([research]);
 		await openPage('mcp');
-		expect(await within(mcpPanel()).findByRole('button', { name: /^Connect/ })).toBeTruthy();
+		expect(await menuLabels((await within(mcpPanel()).findByText('monarch', { selector: 'code' })).closest('li') as HTMLElement)).toContain('Connect');
 		expect(within(mcpPanel()).getByRole('button', { name: 'Add server...' })).toBeTruthy();
 	});
 
@@ -656,7 +657,7 @@ describe('project MCP servers tab', () => {
 		] as const) {
 			getMeMock.mockResolvedValue(me);
 			await openPage('mcp');
-			await within(mcpPanel()).findByRole('switch');
+			await within(mcpPanel()).findAllByRole('switch');
 			expect(within(mcpPanel()).queryByRole('link', { name: /Email settings/ })?.getAttribute('href') ?? null).toBe(href);
 			cleanup();
 		}

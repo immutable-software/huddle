@@ -1,3 +1,4 @@
+import { menuLabels, pickMenu } from '$lib/mcpFormTestUtils';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within, cleanup } from '@testing-library/svelte';
 import { tick } from 'svelte';
@@ -904,7 +905,7 @@ describe('the installation’s MCP servers tab (IMM-2745)', () => {
 		expect(within(wiki).getByText('docs', { selector: 'code' })).toBeTruthy();
 		expect(registryMock).toHaveBeenCalledWith({ tier: 'install' });
 		expect(screen.getByRole('region', { name: 'MCP servers' })).toBeTruthy();
-		fireEvent.click(screen.getByRole('button', { name: /Connect/ }));
+		await pickMenu(within(wiki).getByText('docs', { selector: 'code' }).closest('li') as HTMLElement, 'Connect');
 		const dialog = await screen.findByRole('alertdialog', { name: 'Connect docs?' });
 		expect(within(dialog).getByRole('note').textContent).toContain('Every user of this installation will act as');
 	});

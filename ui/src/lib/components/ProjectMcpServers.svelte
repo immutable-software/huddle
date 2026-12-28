@@ -13,11 +13,14 @@
 		needsManualClient,
 		connectErrorText,
 		completeErrorText,
-		type McpServer
+		type McpServer,
+		getMcpTools
 	} from '$lib/api/mcpServers';
 	import { mcpRegistry, mcpConnectWarning, type McpScope } from '$lib/api/mcpRegistry';
 	import ProjectHuddleMail from './ProjectHuddleMail.svelte';
 	import ProjectMcpTools from './ProjectMcpTools.svelte';
+	import McpServerRow, { type McpRowItem } from './McpServerRow.svelte';
+	import { mcpStatusOf } from '$lib/mcpStatus';
 	import { isSecureAddress, keepPastedAddress } from '$lib/mcpSignIn';
 	import { projectSectionHref } from '$lib/routing';
 	import { mcpCallbackText, type McpCallback } from '$lib/mcpCallback';
@@ -25,7 +28,7 @@
 	import McpNameField from '$lib/components/McpNameField.svelte';
 	import McpOAuthSwitch from '$lib/components/McpOAuthSwitch.svelte';
 	import McpHeadersEditor from '$lib/components/McpHeadersEditor.svelte';
-	import { headerInputsOf, headerRowsOf, headerSummary, mcpHeadersProblem, type McpHeaderRow } from '$lib/mcpHeaders';
+	import { headerInputsOf, headerRowsOf, mcpHeadersProblem, type McpHeaderRow } from '$lib/mcpHeaders';
 
 	/**
 	 * A project's remote MCP servers (IMM-2677, epic IMM-2672): which servers
@@ -100,20 +103,12 @@
 	const reg = $derived(mcpRegistry(sc));
 	const OWNER = { project: 'this project’s', organization: 'this organization’s', install: 'the installation’s' } as const;
 
-	const AUTH_LABEL: Record<string, string> = { oauth: 'OAuth', header: 'Header', none: 'No sign-in' };
 	// Text plus a shape, never colour alone.
 	// An inherited server is managed where it was registered: the organization's
 // or the Admin's page, not this project's, so its row is read-only here
 // (the project routes answer 404 for it, IMM-2742).
-const TIER_LABEL: Record<string, string> = { organization: 'Organization', install: 'Install' };
-	// Where an inherited server is managed, for the line under its name.
-	const MANAGED_AT: Record<string, string> = { organization: 'the organization’s MCP servers tab', install: 'Settings' };
+const TIER_LABEL: Record<string, string> = { organization: 'Org', install: 'Install' };
 
-const STATUS: Record<string, { icon: string; label: string }> = {
-		connected: { icon: '✓', label: 'Connected' },
-		needs_auth: { icon: '!', label: 'Needs sign-in' },
-		error: { icon: '✕', label: 'Error' }
-	};
 
 	let servers: McpServer[] = $state([]);
 	let loading = $state(true);
@@ -493,6 +488,58 @@ const STATUS: Record<string, { icon: string; label: string }> = {
 		}
 	}
 
+	// What the tools dialogs found: a server whose tools could not be listed is unreachable, whatever the list said.
+	let toolsErrors: Record<string, string> = $state({});
+	// Each server's tool count from its last listing (IMM-3631). Only the project tier has a tools listing API; the
+	// organization and install lists show no count.
+	let toolCounts: Record<string, number> = $state({});
+	const countsAsked = new Set<string>();
+	// One listing per row, once, without blocking the page (listing dials the remote server).
+	$effect(() => {
+		if (tier !== 'project' || !projectID) return;
+		for (const s of servers) {
+			if (countsAsked.has(s.id)) continue;
+			countsAsked.add(s.id);
+			getMcpTools(undefined, projectID, s.id)
+				.then((v) => {
+					toolCounts = { ...toolCounts, [s.id]: (v.tools ?? []).length };
+					if (v.tools_error) toolsErrors = { ...toolsErrors, [s.id]: v.tools_error };
+				})
+				.catch(() => {});
+		}
+	});
+	// The Tools dialog, open for one server (IMM-3631).
+	let toolsFor: McpServer | null = $state(null);
+
+	function manageHref(s: McpServer): string | undefined {
+		if (s.tier === 'install') return '/settings/mcp-servers';
+		if (s.tier === 'organization' && project?.organization_slug) return `/orgs/${project.organization_slug}/mcp-servers`;
+		return undefined;
+	}
+
+	// The ⋯ menu of a row (IMM-3631): an inherited server has Tools and a link to where it is managed; an own server
+	// has the sign-in actions, Headers, Tools (project tier) and Delete.
+	function menuItems(s: McpServer): McpRowItem[] {
+		const inherited = s.tier !== tier;
+		const out: McpRowItem[] = [];
+		if (!inherited && canManage && s.tier === tier) {
+			if (s.auth_kind === 'oauth') {
+				out.push({ id: 'connect', label: s.oauth_connected ? 'Reconnect' : 'Connect', glyph: settingsGlyphs.connect, run: () => ask('connect', s) });
+				if (s.oauth_callback === 'loopback') out.push({ id: 'paste', label: 'Paste address', glyph: settingsGlyphs.paste, run: () => openPending(s, null) });
+				if (s.oauth_connected) out.push({ id: 'disconnect', label: 'Disconnect', glyph: settingsGlyphs.disconnect, run: () => ask('disconnect', s) });
+			}
+			out.push({ id: 'headers', label: 'Headers', glyph: settingsGlyphs.edit, run: () => openHeaders(s) });
+		}
+		if (tier === 'project') out.push({ id: 'tools', label: 'Tools', glyph: settingsGlyphs.show, run: () => (toolsFor = s) });
+		if (inherited) {
+			const href = manageHref(s);
+			if (href) out.push({ id: 'manage', label: 'Manage in Settings', glyph: settingsGlyphs.open, href });
+		} else if (canManage && s.tier === tier) {
+			out.push({ id: 'delete', label: 'Delete', glyph: settingsGlyphs.remove, danger: true, run: () => ask('delete', s) });
+		}
+		return out;
+	}
+
 	// Whether a server is on for new sessions of this project.
 	const isOn = (s: McpServer) => s.effective_enabled ?? s.enabled;
 
@@ -588,65 +635,25 @@ const STATUS: Record<string, { icon: string; label: string }> = {
 			{actionError}
 		>
 			{#snippet row(s)}
-				{@const st = STATUS[s.status] ?? { icon: '?', label: s.status }}
 				{@const inherited = s.tier !== tier}
-				<span class="server" class:dim={!isOn(s)} data-tier={s.tier}>
-					<code class="name">{s.name}</code>
-					<span class="chip chip-{s.status}"><span aria-hidden="true">{st.icon}</span> {st.label}</span>
-					{#if !s.enabled}<span class="chip chip-off">Disabled</span>{:else if s.override_enabled === false}<span class="chip chip-off">Off in this project</span>{/if}
-					{#if inherited}
-						<span class="chip chip-tier" data-tier={s.tier}>{TIER_LABEL[s.tier] ?? s.tier}</span>
-					{/if}
-				</span>
-				<span class="meta">{mcpHost(s.url)} · {AUTH_LABEL[s.auth_kind] ?? s.auth_kind}{s.client_secret_set ? ' · client secret set' : ''}{s.auth_kind === 'oauth' && s.oauth_callback === 'loopback' ? ' · paste-back sign-in' : ''}</span>
-				{#if s.status_detail}<span class="meta">{s.status_detail}</span>{/if}
-				{#if s.headers && s.headers.length > 0}<span class="meta">Headers: {headerSummary(s.headers)}</span>{/if}
-				{#if tier === 'project'}
-					<!-- Which of the server's tools this project's sessions load (IMM-2870); its own and inherited servers alike. -->
-					<div class="tools"><ProjectMcpTools {projectID} serverID={s.id} serverName={s.name} {canManage} /></div>
-				{/if}
-				{#if inherited}
-					<span class="meta">Inherited from the {s.tier}. Manage it in {MANAGED_AT[s.tier] ?? 'its own tier'}.</span>
-					{#if canManage && !s.enabled}<span class="meta">It is disabled at its own tier, so no project uses it.</span>{:else if tier === 'organization'}<span class="meta">Always on for every project of the organization.</span>{/if}
-				{/if}
-			{/snippet}
-			{#snippet actions(s)}
-				{@const inherited = s.tier !== tier}
-				{#if inherited}
-					{#if canManage && tier === 'project'}
-						<label class="check">
-							<input
-								type="checkbox"
-								checked={s.override_enabled !== false}
-								disabled={busy || !s.enabled}
-								onchange={(e) => useInProject(s, e.currentTarget.checked)}
-							/>
-							<span>Use in this project<span class="sr-only"> {s.name}</span></span>
-						</label>
-					{/if}
-				{:else if canManage && s.tier === tier}
-					{#if s.auth_kind === 'oauth'}
-						<SettingsAction
-							glyph="connect"
-							label={s.oauth_connected ? 'Reconnect' : 'Connect'}
-							ariaLabel="{s.oauth_connected ? 'Reconnect' : 'Connect'} {s.name}"
-							disabled={busy}
-							onclick={() => ask('connect', s)}
-						/>
-						{#if s.oauth_callback === 'loopback'}
-							<SettingsAction glyph="paste" label="Paste address" ariaLabel="Paste address for {s.name}" disabled={busy} onclick={() => openPending(s, null)} />
-						{/if}
-						{#if s.oauth_connected}
-							<SettingsAction glyph="disconnect" label="Disconnect" ariaLabel="Disconnect {s.name}" disabled={busy} onclick={() => ask('disconnect', s)} />
-						{/if}
-					{/if}
-					<SettingsAction glyph="edit" label="Headers" ariaLabel="Headers of {s.name}" disabled={busy} onclick={() => openHeaders(s)} />
-					<label class="check">
-						<input type="checkbox" checked={s.enabled} disabled={busy} onchange={(e) => toggle(s, e.currentTarget.checked)} />
-						<span>Enabled<span class="sr-only"> {s.name}</span></span>
-					</label>
-					<SettingsAction variant="danger" glyph="remove" label="Delete" ariaLabel="Delete {s.name}" disabled={busy} onclick={() => ask('delete', s)} />
-				{/if}
+				{@const own = canManage && s.tier === tier}
+				<McpServerRow
+					name={s.name}
+					host={mcpHost(s.url)}
+					status={mcpStatusOf(s, toolsErrors[s.id])}
+					tier={inherited ? (TIER_LABEL[s.tier] ?? s.tier) : ''}
+					tierTitle={inherited && tier === 'organization' ? 'Always on for every project of the organization.' : undefined}
+					enabled={inherited ? s.override_enabled !== false && s.enabled : s.enabled}
+					switchLabel={inherited ? 'Use in this project' : 'Enabled'}
+					showSwitch={inherited ? canManage && tier === 'project' : own}
+					switchDisabled={inherited && !s.enabled}
+					switchTitle="It is disabled at its own tier, so no project uses it."
+					dim={!isOn(s)}
+					{busy}
+					toolCount={toolCounts[s.id]}
+					items={menuItems(s)}
+					onswitch={(on) => (inherited ? useInProject(s, on) : toggle(s, on))}
+				/>
 			{/snippet}
 		</SettingsTable>
 	{/if}
@@ -710,6 +717,22 @@ const STATUS: Record<string, { icon: string; label: string }> = {
 				<p>The server and its sign-in are removed. A running session keeps the servers it started with.</p>
 			</ConfirmDialog>
 		{/if}
+	{/if}
+
+	{#if toolsFor}
+		{@const t = toolsFor}
+		<ProjectMcpTools
+			{projectID}
+			serverID={t.id}
+			serverName={t.name}
+			{canManage}
+			onclose={() => (toolsFor = null)}
+			onreach={(err, count) => {
+				toolCounts = { ...toolCounts, [t.id]: count };
+				const { [t.id]: _gone, ...rest } = toolsErrors;
+				toolsErrors = err ? { ...rest, [t.id]: err } : rest;
+			}}
+		/>
 	{/if}
 
 	{#if editing}
@@ -870,55 +893,6 @@ const STATUS: Record<string, { icon: string; label: string }> = {
 		overflow-wrap: anywhere;
 	}
 
-	.server {
-		display: inline-flex;
-		align-items: center;
-		flex-wrap: wrap;
-		gap: var(--space-s);
-		min-width: 0;
-	}
-
-	.server.dim .name {
-		opacity: 0.7;
-	}
-
-	.tools {
-		flex-basis: 100%;
-		min-width: 0;
-	}
-
-	.chip {
-		display: inline-flex;
-		align-items: center;
-		gap: 0.3rem;
-		padding: 0.1rem 0.5rem;
-		border: 1px solid currentColor;
-		border-radius: 999px;
-		font-size: var(--text-s);
-		white-space: nowrap;
-	}
-
-	.chip-connected {
-		color: var(--tone-green, inherit);
-	}
-
-	.chip-needs_auth {
-		color: var(--tone-amber);
-	}
-
-	.chip-error {
-		color: var(--tone-red);
-	}
-
-	.chip-tier {
-		background: var(--surface-2, transparent);
-		border: 1px solid var(--border, currentColor);
-	}
-
-	.chip-off {
-		color: var(--ink-dim);
-	}
-
 	.mcp :global(input[type='text']),
 	.mcp :global(input[type='password']),
 	.mcp :global(select) {
@@ -953,14 +927,6 @@ const STATUS: Record<string, { icon: string; label: string }> = {
 		line-height: 1;
 	}
 
-	.sr-only {
-		position: absolute;
-		width: 1px;
-		height: 1px;
-		overflow: hidden;
-		clip-path: inset(50%);
-		white-space: nowrap;
-	}
 
 	/* Forced colours replace the tones and every border with system colours, so the chips and dialogs keep their
 	   outlines. The one thing a colour alone marked is an invalid field, so it gets an outline the system draws too. */

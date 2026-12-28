@@ -1,4 +1,4 @@
-import { fillHeaderDialog, openHeaderDialog, saveHeaderDialog } from '$lib/mcpFormTestUtils';
+import { openRowMenu, pickMenu, menuLabels, fillHeaderDialog, openHeaderDialog, saveHeaderDialog } from '$lib/mcpFormTestUtils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import ProjectMcpServers from './ProjectMcpServers.svelte';
@@ -57,7 +57,7 @@ const server = (over: Partial<McpServer> = {}): McpServer => ({
 });
 
 // Every button on a row but the Tools button, which only shows the project's choice of tools (IMM-2870).
-const controls = (el: HTMLElement) => within(el).queryAllByRole('button').map((b) => b.textContent?.trim()).filter((t) => !t?.startsWith('Tools'));
+const controls = (el: HTMLElement) => within(el).queryAllByRole('button').filter((b) => !b.getAttribute('aria-label')?.startsWith('Actions for')).map((b) => b.textContent?.trim());
 
 async function row(name: string): Promise<HTMLElement> {
 	const list = await screen.findByRole('list', { name: 'MCP servers' });
@@ -85,27 +85,25 @@ describe('a project’s inherited servers', () => {
 		listMock.mockResolvedValue(inherited());
 		render(ProjectMcpServers, { projectID: PROJECT, canManage: true });
 		const wiki = await row('wiki');
-		expect(within(wiki).getByText('Organization')).toBeTruthy();
-		expect(wiki.textContent).toContain('Inherited from the organization. Manage it in the organization’s MCP servers tab.');
+		expect(within(wiki).getByText('Org')).toBeTruthy();
+		expect(await menuLabels(wiki)).toEqual(['Tools']);
 		const docs = await row('docs');
 		expect(within(docs).getByText('Install')).toBeTruthy();
-		expect(docs.textContent).toContain('Inherited from the install. Manage it in Settings.');
+		expect(await menuLabels(docs)).toEqual(['Tools', 'Manage in Settings']);
 		const own = await row('own');
-		expect(within(own).queryByText('Organization')).toBeNull();
+		expect(within(own).queryByText('Org')).toBeNull();
 		expect(within(own).queryByText('Install')).toBeNull();
 		expect(own.textContent).not.toContain('Inherited from');
-		expect(within(own).queryByRole('checkbox', { name: /Use in this project/ })).toBeNull();
+		expect(within(own).queryByRole('switch', { name: /Use in this project/ })).toBeNull();
 	});
 
 	it('shows the switch on for an untouched server, off with a chip for an overridden one', async () => {
 		listMock.mockResolvedValue(inherited());
 		render(ProjectMcpServers, { projectID: PROJECT, canManage: true });
 		const wiki = await row('wiki');
-		expect((within(wiki).getByRole('checkbox', { name: /Use in this project/ }) as HTMLInputElement).checked).toBe(true);
-		expect(within(wiki).queryByText('Off in this project')).toBeNull();
-		const docs = await row('docs');
-		expect((within(docs).getByRole('checkbox', { name: /Use in this project/ }) as HTMLInputElement).checked).toBe(false);
-		expect(within(docs).getByText('Off in this project')).toBeTruthy();
+		expect(within(wiki).getByRole('switch', { name: /Use in this project/ }).getAttribute('aria-checked')).toBe('true');
+				const docs = await row('docs');
+		expect(within(docs).getByRole('switch', { name: /Use in this project/ }).getAttribute('aria-checked')).toBe('false');
 		expect(docs.querySelector('.dim')).not.toBeNull();
 		expect(wiki.querySelector('.dim')).toBeNull();
 	});
@@ -115,14 +113,14 @@ describe('a project’s inherited servers', () => {
 		overrideMock.mockResolvedValueOnce(server({ id: 'a', name: 'wiki', override_enabled: false, effective_enabled: false }));
 		render(ProjectMcpServers, { projectID: PROJECT, canManage: true });
 		let wiki = await row('wiki');
-		await fireEvent.click(within(wiki).getByRole('checkbox', { name: /Use in this project/ }));
+		await fireEvent.click(within(wiki).getByRole('switch', { name: /Use in this project/ }));
 		await waitFor(() => expect(overrideMock).toHaveBeenCalledWith(undefined, PROJECT, 'a', false));
 		wiki = await row('wiki');
-		await waitFor(() => expect(within(wiki).getByText('Off in this project')).toBeTruthy());
+		await waitFor(() => expect(within(wiki).getByRole('switch', { name: /Use in this project/ }).getAttribute('aria-checked')).toBe('false'));
 		overrideMock.mockResolvedValueOnce(server({ id: 'a', name: 'wiki' }));
-		await fireEvent.click(within(wiki).getByRole('checkbox', { name: /Use in this project/ }));
+		await fireEvent.click(within(wiki).getByRole('switch', { name: /Use in this project/ }));
 		await waitFor(() => expect(overrideMock).toHaveBeenLastCalledWith(undefined, PROJECT, 'a', true));
-		await waitFor(() => expect(within(wiki).queryByText('Off in this project')).toBeNull());
+		await waitFor(() => expect(within(wiki).getByRole('switch', { name: /Use in this project/ }).getAttribute('aria-checked')).toBe('true'));
 		expect(registryMock).toHaveBeenCalled();
 	});
 
@@ -130,18 +128,18 @@ describe('a project’s inherited servers', () => {
 		listMock.mockResolvedValue(inherited());
 		render(ProjectMcpServers, { projectID: PROJECT, canManage: true });
 		const dead = await row('dead');
-		expect((within(dead).getByRole('checkbox', { name: /Use in this project/ }) as HTMLInputElement).disabled).toBe(true);
-		expect(within(dead).getByText('Disabled')).toBeTruthy();
-		expect(dead.textContent).toContain('It is disabled at its own tier, so no project uses it.');
+		expect((within(dead).getByRole('switch', { name: /Use in this project/ }) as HTMLButtonElement).disabled).toBe(true);
+		expect(within(dead).getByRole('switch', { name: /Use in this project/ }).getAttribute('title')).toBe('It is disabled at its own tier, so no project uses it.');
 	});
 
 	it('offers a member who cannot manage the project the labels and no switch', async () => {
 		listMock.mockResolvedValue(inherited());
 		render(ProjectMcpServers, { projectID: PROJECT, canManage: false });
 		const wiki = await row('wiki');
-		expect(within(wiki).getByText('Organization')).toBeTruthy();
-		expect(within(wiki).queryByRole('checkbox')).toBeNull();
+		expect(within(wiki).getByText('Org')).toBeTruthy();
+		expect(within(wiki).queryByRole('switch')).toBeNull();
 		expect(controls(wiki)).toEqual([]);
+		expect(await menuLabels(wiki)).toEqual(['Tools']);
 	});
 
 	it('shows a refusal, and reads the list again so the switch is not left lying', async () => {
@@ -149,7 +147,7 @@ describe('a project’s inherited servers', () => {
 		overrideMock.mockRejectedValueOnce(new ApiError(403, 'PUT x'));
 		render(ProjectMcpServers, { projectID: PROJECT, canManage: true });
 		const wiki = await row('wiki');
-		await fireEvent.click(within(wiki).getByRole('checkbox', { name: /Use in this project/ }));
+		await fireEvent.click(within(wiki).getByRole('switch', { name: /Use in this project/ }));
 		expect((await screen.findByRole('alert')).textContent).toContain('do not have permission to change this project’s MCP servers');
 		await waitFor(() => expect(listMock).toHaveBeenCalledTimes(2));
 	});
@@ -181,13 +179,15 @@ describe('the organization page', () => {
 		const wiki = await row('wiki');
 		expect(registryMock).toHaveBeenCalledWith(scope);
 		expect(reg.list).toHaveBeenCalled();
-		expect(within(wiki).getByRole('button', { name: /Connect/ })).toBeTruthy();
-		expect(within(wiki).getByRole('button', { name: /Delete/ })).toBeTruthy();
+		expect(await menuLabels(wiki)).toContain('Connect');
+		expect(await menuLabels(wiki)).toContain('Delete');
 		// A row at its own tier has no tier chip and no "use in this project" switch.
-		expect(within(wiki).queryByText('Organization')).toBeNull();
+		expect(within(wiki).queryByText('Org')).toBeNull();
 		expect(wiki.textContent).not.toContain('Inherited from');
 		// Which tools load is a project's choice (IMM-2870), so a tier's own page has no Tools button.
-		expect(within(wiki).queryByRole('button', { name: /Tools/ })).toBeNull();
+		expect(await menuLabels(wiki)).not.toContain('Tools');
+		// No tools listing API at this tier, so no tool count either (IMM-3631).
+		expect(within(wiki).queryByTestId('mcp-tool-count')).toBeNull();
 		// Huddle Mail is the project's own opt-in, not this page's.
 		expect(screen.queryByText(/Huddle Mail/)).toBeNull();
 	});
@@ -197,7 +197,7 @@ describe('the organization page', () => {
 		const navigate = vi.fn();
 		render(ProjectMcpServers, { scope, canManage: true, navigate });
 		const wiki = await row('wiki');
-		await fireEvent.click(within(wiki).getByRole('button', { name: /Connect/ }));
+		await pickMenu(wiki, 'Connect');
 		const dialog = await screen.findByRole('alertdialog', { name: 'Connect wiki?' });
 		const note = within(dialog).getByRole('note').textContent ?? '';
 		expect(note).toContain('Every member of this organization will act as you on wiki.example.com, in every project of the organization.');
@@ -221,13 +221,13 @@ describe('the organization page', () => {
 		render(ProjectMcpServers, { scope, canManage: true });
 		const keyed = await row('keyed');
 		expect(within(keyed).getByText('Install')).toBeTruthy();
-		expect(keyed.textContent).toContain('Inherited from the install. Manage it in Settings.');
-		expect(keyed.textContent).toContain('Always on for every project of the organization.');
-		expect(keyed.textContent).toContain('X-Key');
-		expect(within(keyed).queryByRole('button')).toBeNull();
-		expect(within(keyed).queryByRole('checkbox')).toBeNull();
-		// The organization's own server keeps its controls and has no inherited line.
-		expect(within(await row('wiki')).getByRole('button', { name: /Delete/ })).toBeTruthy();
+		expect(within(keyed).getByText('Install').getAttribute('title')).toBe('Always on for every project of the organization.');
+		// Read-only: no switch, and the menu only links to where it is managed.
+		expect(controls(keyed)).toEqual([]);
+		expect(within(keyed).queryByRole('switch')).toBeNull();
+		expect(await menuLabels(keyed)).toEqual(['Manage in Settings']);
+		// The organization's own server keeps its controls and has no tier chip.
+		expect(await menuLabels(await row('wiki'))).toContain('Delete');
 	});
 
 	it('shows the organization server where it has the same name as an install one (IMM-3630)', async () => {
@@ -235,16 +235,17 @@ describe('the organization page', () => {
 		stubRegistry([server({ id: 'a', name: 'wiki', tier: 'organization' })]);
 		render(ProjectMcpServers, { scope, canManage: true });
 		const wiki = await row('wiki');
-		expect(wiki.textContent).not.toContain('Inherited from');
-		expect(within(wiki).getByRole('button', { name: /Delete/ })).toBeTruthy();
+		expect(wiki.querySelector('.chip.tier')).toBeNull();
+		expect(await menuLabels(wiki)).toContain('Delete');
 	});
 
 	it('offers controls only on a row of its own tier, never on a stray row of another', async () => {
 		stubRegistry([server({ id: 'a', name: 'wiki' }), server({ id: 'b', name: 'strays', tier: 'install' })]);
 		render(ProjectMcpServers, { scope, canManage: true });
-		expect(within(await row('wiki')).getByRole('button', { name: /Connect|Reconnect/ })).toBeTruthy();
-		expect(within(await row('strays')).queryByRole('button')).toBeNull();
-		expect(within(await row('strays')).queryByRole('checkbox')).toBeNull();
+		expect(await menuLabels(await row('wiki'))).toContain('Reconnect');
+		expect(controls(await row('strays'))).toEqual([]);
+		expect(await menuLabels(await row('strays'))).toEqual(['Manage in Settings']);
+		expect(within(await row('strays')).queryByRole('switch')).toBeNull();
 	});
 
 	it('adds a server with a sealed secret header: a value, not a project secret (IMM-3624)', async () => {
@@ -277,9 +278,8 @@ describe('the organization page', () => {
 		vi.mocked(reg.patch).mockResolvedValueOnce(server({ auth_kind: 'none', headers: [{ name: 'X-Key', secret: true }] }));
 		render(ProjectMcpServers, { scope, canManage: true });
 		const wiki = await row('wiki');
-		expect(wiki.textContent).toContain('Headers: X-Key (secret), X-Tenant');
 		expect(wiki.textContent).not.toContain('acme');
-		await fireEvent.click(within(wiki).getByRole('button', { name: 'Headers of wiki' }));
+		await pickMenu(wiki, 'Headers');
 		const form = await screen.findByRole('form', { name: 'Headers of wiki' });
 		const dialog = await openHeaderDialog(form, 'X-Key');
 		expect((within(dialog).getByLabelText('Value') as HTMLInputElement).value).toBe('');
@@ -295,7 +295,7 @@ describe('the organization page', () => {
 		vi.mocked(reg.patch).mockRejectedValueOnce(new ApiError(403, 'PATCH x'));
 		render(ProjectMcpServers, { scope, canManage: true });
 		const wiki = await row('wiki');
-		await fireEvent.click(within(wiki).getByRole('checkbox', { name: /Enabled/ }));
+		await fireEvent.click(within(wiki).getByRole('switch', { name: /Enabled/ }));
 		expect((await screen.findByRole('alert')).textContent).toContain('do not have permission to change this organization’s MCP servers');
 	});
 });
@@ -307,7 +307,7 @@ describe('the Admin page', () => {
 		stubRegistry([server({ tier: 'install', status: 'needs_auth', oauth_connected: false })]);
 		render(ProjectMcpServers, { scope, canManage: true });
 		const wiki = await row('wiki');
-		await fireEvent.click(within(wiki).getByRole('button', { name: /Connect/ }));
+		await pickMenu(wiki, 'Connect');
 		const dialog = await screen.findByRole('alertdialog', { name: 'Connect wiki?' });
 		const note = within(dialog).getByRole('note').textContent ?? '';
 		expect(note).toContain('Every user of this installation will act as the account you sign in with on wiki.example.com');
@@ -320,7 +320,7 @@ describe('the Admin page', () => {
 		render(ProjectMcpServers, { scope, canManage: true });
 		expect(registryMock).toHaveBeenCalledWith(scope);
 		const wiki = await row('wiki');
-		await fireEvent.click(within(wiki).getByRole('checkbox', { name: /Enabled/ }));
+		await fireEvent.click(within(wiki).getByRole('switch', { name: /Enabled/ }));
 		expect((await screen.findByRole('alert')).textContent).toContain('do not have permission to change the installation’s MCP servers');
 	});
 });
