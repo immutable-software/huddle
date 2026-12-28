@@ -412,7 +412,7 @@ type CreateProjectMCPServerInput struct {
 	ProjectID string `path:"projectID" doc:"The project's id or its slug."`
 	Body      struct {
 		Name          string           `json:"name" doc:"1 to 20 lower-case letters, digits or single underscores between them (no \"__\", no trailing underscore), starting with a letter. The server's tools are mcp__name__tool. Not huddle."`
-		URL           string           `json:"url" doc:"The server's endpoint: http or https, a public host, no user name, password or query. Refused when the host is, or resolves to, a loopback, private, link-local, shared, multicast or cluster address."`
+		URL           string           `json:"url" doc:"The server's endpoint: http or https, no user name, password, query or fragment. Private, loopback and cluster addresses are allowed; only a malformed address is refused."`
 		Transport     string           `json:"transport,omitempty" enum:"http,sse" default:"http" doc:"Streamable HTTP or SSE."`
 		AuthKind      string           `json:"auth_kind,omitempty" enum:"oauth,none" default:"oauth" doc:"oauth (the default): connected with a sign-in. none: no sign-in, for a server that takes an API key in a custom header (headers). The former header kind is replaced by a secret header (IMM-3624)."`
 		OAuthCallback string           `json:"oauth_callback,omitempty" enum:"web,loopback" default:"web" doc:"auth_kind oauth only: web (the default) or loopback, the paste-back sign-in for a provider that refuses Huddle's callback address."`

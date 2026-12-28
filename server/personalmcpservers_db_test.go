@@ -862,9 +862,9 @@ func TestPersonalMCPServerAddressAndCredentialAnswers(t *testing.T) {
 		}
 	}
 	var details []string
-	for _, u := range []string{"https://nowhere.example.net/mcp", "https://rebind.example.com/mcp", "https://10.1.2.3/mcp"} {
+	for _, u := range []string{"https://nowhere.example.net/mcp", "https://empty.example.com/mcp", "https://[fe80::1%25eth0]/mcp"} {
 		rec := rig.do(pmUserA, http.MethodPost, MeMCPServersPath, mcpBody("my_p", u))
-		if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "the address is not reachable as a public address") {
+		if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "the address is not reachable") {
 			t.Errorf("create with %s = %d: %s, want the generic address answer", u, rec.Code, rec.Body)
 		}
 		details = append(details, rec.Body.String())

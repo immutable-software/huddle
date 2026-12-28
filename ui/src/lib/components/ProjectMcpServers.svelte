@@ -524,7 +524,7 @@ const STATUS: Record<string, { icon: string; label: string }> = {
 			error={formError}
 			novalidate
 		>
-			<SettingsField id="mcp-url" label="Server address" help="A public http or https address." error={urlProblem}>
+			<SettingsField id="mcp-url" label="Server address" help="An http or https address." error={urlProblem}>
 				{#snippet children(describedby)}
 					<input
 						id="mcp-url"

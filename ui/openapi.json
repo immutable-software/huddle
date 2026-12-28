@@ -2435,7 +2435,7 @@
             "type": "string"
           },
           "url": {
-            "description": "The server's endpoint: http or https, a public host, no user name, password or query. Refused when the host is, or resolves to, a loopback, private, link-local, shared, multicast or cluster address.",
+            "description": "The server's endpoint: http or https, no user name, password, query or fragment. Private, loopback and cluster addresses are allowed; only a malformed address is refused.",
             "type": "string"
           }
         },
@@ -2557,7 +2557,7 @@
             "type": "string"
           },
           "url": {
-            "description": "The server's endpoint: http or https, a public host, no user name, password or query. Refused when the host is, or resolves to, a loopback, private, link-local, shared, multicast or cluster address.",
+            "description": "The server's endpoint: http or https, no user name, password, query or fragment. Private, loopback and cluster addresses are allowed; only a malformed address is refused.",
             "type": "string"
           }
         },
@@ -13033,7 +13033,7 @@
             "type": "string"
           },
           "url": {
-            "description": "The server's endpoint: http or https, a public host, no user name, password or query. Refused when the host is, or resolves to, a loopback, private, link-local, shared, multicast or cluster address.",
+            "description": "The server's endpoint: http or https, no user name, password, query or fragment. Private, loopback and cluster addresses are allowed; only a malformed address is refused.",
             "type": "string"
           }
         },

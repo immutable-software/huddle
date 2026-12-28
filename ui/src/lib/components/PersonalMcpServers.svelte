@@ -641,7 +641,7 @@ const STATUS: Record<string, { icon: string; label: string }> = {
 				aria-invalid={urlProblem ? 'true' : undefined}
 				aria-describedby={urlProblem ? 'mcp-url-note mcp-url-error' : 'mcp-url-note'}
 			/>
-			<p class="field-note" id="mcp-url-note">A public http or https address.</p>
+			<p class="field-note" id="mcp-url-note">An http or https address.</p>
 			{#if urlProblem}<p class="field-error" id="mcp-url-error">{urlProblem}</p>{/if}
 		</div>
 		<McpNameField id="mcp-name" bind:value={name} rule={mcpPersonalNameProblem} error={nameProblem} onblur={() => (touched.name = true)} maxlength={MCP_NAME_MAX + 10} />

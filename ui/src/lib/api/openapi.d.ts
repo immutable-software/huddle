@@ -7459,7 +7459,7 @@ export interface components {
              * @enum {string}
              */
             transport: "http" | "sse";
-            /** @description The server's endpoint: http or https, a public host, no user name, password or query. Refused when the host is, or resolves to, a loopback, private, link-local, shared, multicast or cluster address. */
+            /** @description The server's endpoint: http or https, no user name, password, query or fragment. Private, loopback and cluster addresses are allowed; only a malformed address is refused. */
             url: string;
         };
         CreatePersonalTokenInputBody: {
@@ -7506,7 +7506,7 @@ export interface components {
              * @enum {string}
              */
             transport: "http" | "sse";
-            /** @description The server's endpoint: http or https, a public host, no user name, password or query. Refused when the host is, or resolves to, a loopback, private, link-local, shared, multicast or cluster address. */
+            /** @description The server's endpoint: http or https, no user name, password, query or fragment. Private, loopback and cluster addresses are allowed; only a malformed address is refused. */
             url: string;
         };
         CreateProjectPermissionRuleInputBody: {
@@ -11373,7 +11373,7 @@ export interface components {
              * @enum {string}
              */
             transport: "http" | "sse";
-            /** @description The server's endpoint: http or https, a public host, no user name, password or query. Refused when the host is, or resolves to, a loopback, private, link-local, shared, multicast or cluster address. */
+            /** @description The server's endpoint: http or https, no user name, password, query or fragment. Private, loopback and cluster addresses are allowed; only a malformed address is refused. */
             url: string;
         };
         TieredMCPServerPatch: {
