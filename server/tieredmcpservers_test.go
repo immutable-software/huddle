@@ -533,9 +533,9 @@ func TestOrganizationListIncludesInstallServers(t *testing.T) {
 		}
 	}
 	post(AdminMCPServersPath, `{"name":"wiki","url":"https://api.example.com/mcp"}`)
-	post(AdminMCPServersPath, `{"name":"zeta","url":"https://z.example.com/mcp","auth_kind":"none","headers":[{"name":"X-Key","secret":true,"value":"s3cr3t-value"}]}`)
-	post(rig.orgPath(rig.orgA, ""), `{"name":"wiki","url":"https://own.example.com/mcp"}`)
-	post(rig.orgPath(rig.orgB, ""), `{"name":"other","url":"https://b.example.com/mcp"}`)
+	post(AdminMCPServersPath, `{"name":"zeta","url":"https://api.example.com/mcp","auth_kind":"none","headers":[{"name":"X-Key","secret":true,"value":"s3cr3t-value"}]}`)
+	post(rig.orgPath(rig.orgA, ""), `{"name":"wiki","url":"https://api.example.com/own"}`)
+	post(rig.orgPath(rig.orgB, ""), `{"name":"other","url":"https://api.example.com/mcp"}`)
 	rec := rig.do(http.MethodGet, rig.orgPath(rig.orgA, ""), "")
 	if rec.Code != 200 {
 		t.Fatalf("list %d %s", rec.Code, rec.Body)
@@ -549,7 +549,7 @@ func TestOrganizationListIncludesInstallServers(t *testing.T) {
 	if len(out.Servers) != 2 {
 		t.Fatalf("servers %+v", out.Servers)
 	}
-	if s := out.Servers[0]; s.Name != "wiki" || s.Tier != MCPTierOrganization || s.URL != "https://own.example.com/mcp" {
+	if s := out.Servers[0]; s.Name != "wiki" || s.Tier != MCPTierOrganization || s.URL != "https://api.example.com/own" {
 		t.Errorf("wiki %+v", s)
 	}
 	if s := out.Servers[1]; s.Name != "zeta" || s.Tier != MCPTierInstall || len(s.Headers) != 1 || s.Headers[0].Name != "X-Key" {
