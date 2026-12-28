@@ -5,7 +5,7 @@
 - This session: Read /tmp/huddle-agent/session.md first. It lists what THIS session has (MCP servers, network, secrets by name, integrations), MCP servers update live; other facts are as of its start, and a change to them needs a Restart.
 - [Files and sync](llms/files.md): /workspace, the project's Files tab, what persists, what you cannot mount.
 - [MCP servers](llms/mcp.md): project, organization, install and personal tools, and who can add one.
-- [Network](llms/network.md): what you can reach, how a person widens it (the Network tab), Kubernetes access if enabled.
+- [Network](llms/network.md): what you can reach, how a person widens it (the installation's operator), Kubernetes access if enabled.
 - [Kubernetes access](llms/kubernetes.md): the pod's ServiceAccount token, namespaces and roles, checking permissions with kubectl auth can-i, the API without kubectl, and what to ask an Organization Admin for.
 - [GitHub access](llms/github.md): clones under /repos, the one-hour tokens and how they refresh mid-session, what to avoid.
 - [Secrets](llms/secrets.md): project secrets as environment variables, and how to treat them.

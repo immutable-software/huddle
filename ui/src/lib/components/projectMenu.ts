@@ -17,7 +17,6 @@ const ORDER: { key: ProjectSectionKey; label: string }[] = [
 	{ key: 'tokens', label: 'Tokens' },
 	{ key: 'permissions', label: 'Permissions' },
 	{ key: 'secrets', label: 'Secrets' },
-	{ key: 'network', label: 'Network' },
 	{ key: 'mcp', label: 'MCP Servers' },
 	{ key: 'skills', label: 'Skills' },
 	{ key: 'profiles', label: 'Profiles' },

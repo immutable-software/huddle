@@ -7,7 +7,6 @@
 	import PersonalMcpSwitch from './PersonalMcpSwitch.svelte';
 	import ProjectPermissionRules from './ProjectPermissionRules.svelte';
 	import DefaultPermissionMode from './DefaultPermissionMode.svelte';
-	import ProjectNetwork from './ProjectNetwork.svelte';
 	import ProjectMcpServers from './ProjectMcpServers.svelte';
 	import ProjectSkills from './ProjectSkills.svelte';
 	import ProjectProfiles from './ProjectProfiles.svelte';
@@ -28,7 +27,7 @@
 	 * The other pages already act on their own (save a default, mint or revoke
 	 * a token, delete a rule), so each keeps its own buttons.
 	 *
-	 * To add a page (Network, Secrets): an entry in PROJECT_SETTINGS_TABS with
+	 * To add a page (Secrets): an entry in PROJECT_SETTINGS_TABS with
 	 * kind 'own', a panel block below, and a route and menu entry.
 	 */
 	let {
@@ -42,8 +41,6 @@
 		onDirtyChange,
 		onDefaultSaved,
 		canEdit = true,
-		canEditEgress = false,
-		isGlobalAdmin = false,
 		canEditImages = false,
 		canManageMcp = false,
 		canManageSkills = false,
@@ -68,10 +65,6 @@
 		onDefaultSaved?: () => void;
 		// Whether the caller may use the self-saving sections (Projects: Patch).
 		canEdit?: boolean;
-		// Whether the caller may change the egress allow-list (ProjectEgress: Create, Delete).
-		canEditEgress?: boolean;
-		// Whether the caller is the global Admin, who sees the Protected namespaces section (IMM-2915).
-		isGlobalAdmin?: boolean;
 		// Whether the caller may allow, remove and set the default image (ProjectImages: Create, Patch, Delete).
 		canEditImages?: boolean;
 		// Whether the caller may register, connect and remove MCP servers (ProjectMCPServers: Create, Patch, Delete).
@@ -163,8 +156,6 @@
 			<ProjectPermissionRules projectID={project.id} />
 		{:else if shown === 'secrets'}
 			<ProjectSecrets projectID={project.id} heading={false} {orgSecretsHref} />
-		{:else if shown === 'network'}
-			<ProjectNetwork projectID={project.id} canEdit={canEditEgress} {isGlobalAdmin} heading={false} />
 		{/if}
 	{/key}
 </div>

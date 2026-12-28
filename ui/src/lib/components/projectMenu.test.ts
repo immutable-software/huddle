@@ -18,7 +18,7 @@ const project = { id: 'p-1', slug: 'research', name: 'Research', organization_id
 const as = (role: string, domain: string): Me => ({ id: 'u', roles: [{ role, domain }] }) as unknown as Me;
 const labels = (me: Me | null) => projectMenuItems(project, me).map((i) => i.label);
 
-const ALL = ['General', 'Sessions', 'Workflows', 'Files', 'Providers', 'Instructions', 'Images', 'Tokens', 'Permissions', 'Secrets', 'Network', 'MCP Servers', 'Skills', 'Profiles', 'Integrations'];
+const ALL = ['General', 'Sessions', 'Workflows', 'Files', 'Providers', 'Instructions', 'Images', 'Tokens', 'Permissions', 'Secrets', 'MCP Servers', 'Skills', 'Profiles', 'Integrations'];
 const MEMBER_PAGES = ['Images', 'MCP Servers', 'Skills', 'Profiles', 'Integrations'];
 
 beforeEach(() => {
@@ -41,7 +41,7 @@ describe('the project menu items per permission level (IMM-3310)', () => {
 		const got = labels(as('Contributor', 'p-1'));
 		expect(got).toContain('Sessions');
 		expect(got).toContain('Files');
-		for (const hidden of ['General', 'Providers', 'Instructions', 'Tokens', 'Permissions', 'Secrets', 'Network']) expect(got).not.toContain(hidden);
+		for (const hidden of ['General', 'Providers', 'Instructions', 'Tokens', 'Permissions', 'Secrets']) expect(got).not.toContain(hidden);
 	});
 
 	it('shows only Sessions and the member pages when /me is unknown, and never Kubernetes or Default model', () => {
@@ -64,7 +64,7 @@ describe('ProjectMenuPane (IMM-3310)', () => {
 		const links = within(menu).getAllByRole('link');
 		expect(links.map((a) => a.textContent)).toEqual(ALL);
 		expect(links.map((a) => a.getAttribute('href'))).toEqual(
-			['general', 'sessions', 'workflows', 'files', 'providers', 'instructions', 'images', 'tokens', 'permissions', 'secrets', 'network', 'mcp-servers', 'skills', 'profiles', 'integrations'].map((s) => `/projects/research/${s}?org=acme`)
+			['general', 'sessions', 'workflows', 'files', 'providers', 'instructions', 'images', 'tokens', 'permissions', 'secrets', 'mcp-servers', 'skills', 'profiles', 'integrations'].map((s) => `/projects/research/${s}?org=acme`)
 		);
 		expect(links.filter((a) => a.getAttribute('aria-current') === 'page').map((a) => a.textContent)).toEqual(['Providers']);
 	});

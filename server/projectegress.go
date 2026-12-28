@@ -186,6 +186,10 @@ type ProjectEgressAPI struct {
 	// builds a project's custom CIDR rules only if every one lies inside the
 	// floor; nil means they cannot be read.
 	nodeIPs func() ([]string, error)
+	// globalAdmin says whether a subject is the global Admin (IMM-3627).
+	// The project-level write routes answer only that caller; nil refuses
+	// everyone. Reads and the launch policy do not use it.
+	globalAdmin func(sub string) (bool, error)
 	// floorSource lists the floor's live namespaces for the Admin's grant
 	// picker (IMM-2914); nil while discovery is off.
 	floorSource EgressFloorSource
@@ -236,6 +240,30 @@ func (a *ProjectEgressAPI) floorStale(project pgtype.UUID) string {
 		return "node addresses " + strings.Join(out, ", ") + " are outside the CIDR floor, so a CIDR containing them would open them"
 	}
 	return ""
+}
+
+// WithGlobalAdmin sets how the write routes tell the global Admin (IMM-3627).
+// Network settings left Project settings: a project's allow-list and internet
+// switch are changed here by the global Admin only, and the rules already
+// stored keep applying to every launch and running session.
+func (a *ProjectEgressAPI) WithGlobalAdmin(f func(sub string) (bool, error)) *ProjectEgressAPI {
+	a.globalAdmin = f
+	return a
+}
+
+// requireGlobalAdmin is the check every project-level write route makes after
+// it has a session. 403 for anyone else, an Organization Owner included.
+func (a *ProjectEgressAPI) requireGlobalAdmin(ctx context.Context, sub string) error {
+	if a.globalAdmin != nil {
+		ok, err := a.globalAdmin(sub)
+		if err != nil {
+			return a.internal(ctx, "read global admin binding", err)
+		}
+		if ok {
+			return nil
+		}
+	}
+	return huma.Error403Forbidden("a project's network access is no longer set in Project settings; only the global Admin can change its stored rules")
 }
 
 // WithCIDRFloor sets the cluster ranges a custom CIDR rule may never open
@@ -365,6 +393,9 @@ func (a *ProjectEgressAPI) Add(ctx context.Context, in *AddProjectEgressInput) (
 	if !ok {
 		return nil, errEgressCaller()
 	}
+	if err := a.requireGlobalAdmin(ctx, s.UserID); err != nil {
+		return nil, err
+	}
 	e := egress.Entry{Cluster: in.Body.Kind == egressKindCluster, Namespace: in.Body.Namespace, Service: in.Body.Service, Port: in.Body.Port}
 	if err := checkEgressShape(in.Body.Kind, e); err != nil {
 		return nil, err
@@ -463,6 +494,9 @@ func (a *ProjectEgressAPI) Delete(ctx context.Context, in *ProjectEgressEntryInp
 	s, ok := SessionFromContext(ctx)
 	if !ok {
 		return nil, errEgressCaller()
+	}
+	if err := a.requireGlobalAdmin(ctx, s.UserID); err != nil {
+		return nil, err
 	}
 	project, err := parseProjectID(in.ProjectID)
 	if err != nil {

@@ -208,7 +208,7 @@ func TestProjectInternetEgressOverPostgres(t *testing.T) {
 	if _, err := q.CreateProject(ctx, sqlc.CreateProjectParams{ID: project, Slug: "internet-egress", Name: "internet", CreatedBy: testSub, OrganizationID: db.DefaultOrganization()}); err != nil {
 		t.Fatal(err)
 	}
-	a := NewProjectEgressAPI(pool, nil, nil)
+	a := NewProjectEgressAPI(pool, nil, nil).WithGlobalAdmin(func(string) (bool, error) { return true, nil })
 	sctx := noteRequestSession(ctx, &Session{UserID: testSub})
 	in := &ProjectEgressInput{ProjectID: uuidString(project)}
 	if out, err := a.GetInternet(ctx, in); err != nil || out.Body.Enabled {

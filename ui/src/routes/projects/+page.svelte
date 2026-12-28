@@ -13,7 +13,6 @@
 		listOrganizationProviderModels,
 		getMe,
 		projectAccess,
-		isGlobalAdmin,
 		providerAccess,
 		organizationAccess,
 		problemText,
@@ -92,8 +91,6 @@
 	// actions stay hidden; the API still enforces everything, so the 403
 	// handling below is the real boundary.
 	let access = $state<ProjectAccess>(projectAccess(null));
-	// The global Admin sees the Protected namespaces section of the Network tab (IMM-2915); hiding only, the API refuses everyone else.
-	let globalAdmin = $state(false);
 
 	// The API's own explanation (the problem body's detail and field errors)
 	// when it gave one; otherwise a plain sentence, never the raw operation.
@@ -155,13 +152,11 @@
 		try {
 			const me = await getMe();
 			access = projectAccess(me);
-			globalAdmin = isGlobalAdmin(me);
 			providerPerms = providerAccess(me);
 			orgPerms = organizationAccess(me);
 			multiOrg = isMultiOrg(me);
 		} catch {
 			access = projectAccess(null);
-			globalAdmin = false;
 			providerPerms = providerAccess(null);
 			orgPerms = organizationAccess(null);
 		}
@@ -286,7 +281,6 @@
 			// when it was the only way in, must go with it.
 			const me = await getMe().catch(() => null);
 			access = projectAccess(me);
-			globalAdmin = isGlobalAdmin(me);
 			await load();
 		} catch (e) {
 			toLeave = null;

@@ -28,7 +28,7 @@ func TestProjectEgressOverPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	targets := &fakeTargets{}
-	a := NewProjectEgressAPI(pool, targets, nil)
+	a := NewProjectEgressAPI(pool, targets, nil).WithGlobalAdmin(func(string) (bool, error) { return true, nil })
 	sctx := noteRequestSession(ctx, &Session{UserID: testSub})
 	pid := uuidString(project)
 	add := func(kind, ns, svc string, port int32) error {

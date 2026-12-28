@@ -318,7 +318,8 @@ describe('the project pages\' links (IMM-3310)', () => {
 		['default', 'sessions', 'providers'],
 		['kubernetes', 'sessions', 'general'],
 		['mcp', 'general', 'mcp'],
-		['network', 'general', 'network'],
+		['network', 'general', 'general'],
+		['network', 'sessions', 'general'],
 		['bogus', 'general', 'general'],
 		['bogus', 'sessions', 'sessions'],
 		[null, 'sessions', 'sessions']

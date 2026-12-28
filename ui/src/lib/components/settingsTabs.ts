@@ -1,6 +1,6 @@
 /**
  * The tabs of a project's edit page (IMM-2459). This list is the seam: a new
- * tab (Network, Secrets) is one more entry here plus its own component in
+ * tab (Secrets) is one more entry here plus its own component in
  * ProjectSettings' panel map, and touches no other tab.
  *
  * `form` tabs are panes of the one ProjectForm (a single Save, one PATCH of
@@ -20,7 +20,6 @@ export const PROJECT_SETTINGS_TABS = [
 	{ key: 'tokens', label: 'Tokens', kind: 'own' },
 	{ key: 'permissions', label: 'Permissions', kind: 'own' },
 	{ key: 'secrets', label: 'Secrets', kind: 'own' },
-	{ key: 'network', label: 'Network', kind: 'own' },
 	{ key: 'mcp', label: 'MCP servers', kind: 'member' },
 	{ key: 'skills', label: 'Skills', kind: 'member' },
 	{ key: 'profiles', label: 'Profiles', kind: 'member' },
