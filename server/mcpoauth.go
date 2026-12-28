@@ -60,7 +60,7 @@ import (
 //
 // Network. Every request mcpauth makes goes through mcpclient.SafeTransport:
 // the name is resolved through LookupMCPHost, every address is checked with
-// CheckMCPAddr, and the checked address is dialled itself, so neither a
+// CheckMCPServerAddr, and the checked address is dialled itself, so neither a
 // private address nor a rebinding answer is ever connected to.
 
 // The paths of the OAuth routes.
@@ -150,7 +150,7 @@ type MCPOAuthConfig struct {
 	Authorizer Authorizer
 	// HTTP, AllowHTTP and LookupHost are for tests. Nil HTTP gets
 	// mcpclient.SafeTransport over LookupHost (nil is LookupMCPHost) and
-	// CheckMCPAddr.
+	// CheckMCPServerAddr.
 	HTTP       *http.Client
 	AllowHTTP  bool
 	LookupHost func(ctx context.Context, host string) ([]netip.Addr, error)
@@ -159,7 +159,7 @@ type MCPOAuthConfig struct {
 }
 
 // NewMCPOAuthAPI builds the OAuth routes' handlers. Every url mcpauth fetches
-// goes through LookupMCPHost and CheckMCPAddr, the check the registry used
+// goes through LookupMCPHost and CheckMCPServerAddr, the check the registry used
 // on the server's own url, so discovery cannot be steered at a private host.
 func NewMCPOAuthAPI(c MCPOAuthConfig) (*MCPOAuthAPI, error) {
 	log := c.Log
@@ -174,7 +174,7 @@ func NewMCPOAuthAPI(c MCPOAuthConfig) (*MCPOAuthAPI, error) {
 	}
 	hc := c.HTTP
 	if hc == nil && !c.AllowHTTP {
-		hc = &http.Client{Transport: mcpclient.SafeTransport(mcpclient.Options{CheckAddr: CheckMCPAddr, LookupHost: lookup})}
+		hc = &http.Client{Transport: mcpclient.SafeTransport(mcpclient.Options{CheckAddr: CheckMCPServerAddr, LookupHost: lookup})}
 	}
 	store := &mcpOAuthStore{db: c.DB, box: c.Box, locker: c.Locker}
 	cl, err := mcpauth.New(mcpauth.Options{
@@ -198,7 +198,7 @@ func checkMCPAuthURL(ctx context.Context, u *url.URL, allowHTTP bool, lookup fun
 	}
 	host := u.Hostname()
 	if addr, err := netip.ParseAddr(host); err == nil {
-		return CheckMCPAddr(addr)
+		return CheckMCPServerAddr(addr)
 	}
 	lctx, cancel := context.WithTimeout(ctx, mcpDNSTimeout)
 	defer cancel()
@@ -207,7 +207,7 @@ func checkMCPAuthURL(ctx context.Context, u *url.URL, allowHTTP bool, lookup fun
 		return errors.New("the host could not be resolved")
 	}
 	for _, a := range addrs {
-		if err := CheckMCPAddr(a); err != nil {
+		if err := CheckMCPServerAddr(a); err != nil {
 			return err
 		}
 	}
@@ -614,7 +614,7 @@ func (a *MCPOAuthAPI) mcpauthFailure(ctx context.Context, what string, err error
 		return mcpCodedError{Status: http.StatusConflict, Title: "Conflict", Code: "needs_manual_client",
 			Detail: "this server has no dynamic client registration; set a client id and secret on it (PATCH .../oauth-client) and connect again"}
 	case errors.Is(err, mcpauth.ErrBlockedURL):
-		return huma.Error422UnprocessableEntity("the server's authorization endpoints are not public addresses")
+		return huma.Error422UnprocessableEntity("the server's authorization endpoints are not valid addresses")
 	case oe != nil && oe.Description != "":
 		return mcpCodedError{Status: http.StatusBadGateway, Title: "Bad Gateway",
 			Detail: truncateChars(oe.Description, mcpOAuthDetailMax), Code: mcpCodeOAuthRefused, OAuthError: oe.Code}

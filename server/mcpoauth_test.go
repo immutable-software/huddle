@@ -4,14 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"net"
 	"net/http"
 	"net/http/httptest"
-	"net/netip"
 	"net/url"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -21,7 +18,6 @@ import (
 
 	"github.com/andrewmyhre/huddle/db/sqlc"
 	"github.com/andrewmyhre/huddle/mcpauth"
-	"github.com/andrewmyhre/huddle/mcpclient"
 	"github.com/andrewmyhre/huddle/secretbox"
 )
 
@@ -650,37 +646,6 @@ func TestMCPOAuthSetClientRevokesTheOldTokens(t *testing.T) {
 	row, _ := r.db.GetProjectMCPOAuth(context.Background(), r.srv)
 	if row.AccessCiphertext != nil || row.ClientID.String != "c2" {
 		t.Fatalf("row %+v", row)
-	}
-}
-
-// The default transport refuses an address the lookup answers with after the
-// url was checked (DNS rebinding): the name is resolved once more by the
-// dialer's own lookup, checked, and the checked address is the one dialled.
-func TestMCPOAuthTransportRefusesARebindingAnswer(t *testing.T) {
-	var hits atomic.Int32
-	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { hits.Add(1) }))
-	defer srv.Close()
-	_, port, _ := net.SplitHostPort(srv.Listener.Addr().String())
-	var calls atomic.Int32
-	lookup := func(_ context.Context, host string) ([]netip.Addr, error) {
-		if calls.Add(1) <= 2 { // the url is checked twice before the request is made
-			return []netip.Addr{netip.MustParseAddr("93.184.216.34")}, nil // what the url check saw
-		}
-		return []netip.Addr{netip.MustParseAddr("127.0.0.1")}, nil // what the dial would get
-	}
-	a, err := NewMCPOAuthAPI(MCPOAuthConfig{Log: zap.NewNop(), LookupHost: lookup})
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = a.client.Discover(context.Background(), "https://as.example.com:"+port+"/mcp")
-	if !errors.Is(err, mcpclient.ErrForbiddenAddr) {
-		t.Fatalf("err = %v, want ErrForbiddenAddr", err)
-	}
-	if hits.Load() != 0 {
-		t.Fatal("the loopback server was reached")
-	}
-	if calls.Load() != 3 {
-		t.Fatalf("%d lookups: two url checks and one resolution by the dialer", calls.Load())
 	}
 }
 

@@ -1,3 +1,4 @@
+import { fillHeaderDialog, openHeaderDialog, saveHeaderDialog } from '$lib/mcpFormTestUtils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import ProjectMcpServers from './ProjectMcpServers.svelte';
@@ -219,18 +220,17 @@ describe('the organization page', () => {
 		render(ProjectMcpServers, { scope, canManage: true });
 		await fireEvent.click(await screen.findByRole('button', { name: 'Add server...' }));
 		const form = await screen.findByRole('form', { name: 'Add an MCP server' });
-		expect(within(form).getByRole('radio', { name: 'OAuth' })).toBeTruthy();
-		expect(within(form).getByRole('radio', { name: 'None' })).toBeTruthy();
+		expect(within(form).getByRole('switch', { name: 'OAuth' })).toBeTruthy();
 		expect(within(form).queryByRole('radio', { name: /header/ })).toBeNull();
 		await fireEvent.input(within(form).getByLabelText('Server address'), { target: { value: 'https://notes.example.com/mcp' } });
-		await fireEvent.input(within(form).getByLabelText('Server name'), { target: { value: 'notes' } });
-		await fireEvent.click(within(form).getByRole('radio', { name: 'None' }));
-		await fireEvent.click(within(form).getByRole('button', { name: 'Add header' }));
-		await fireEvent.input(within(form).getByLabelText('Header 1 name'), { target: { value: 'X-Litellm-Api-Key' } });
-		await fireEvent.click(within(form).getByRole('checkbox', { name: 'Secret header 1' }));
-		const value = within(form).getByLabelText('Header 1 value') as HTMLInputElement;
+		await fireEvent.input(within(form).getByLabelText('Name'), { target: { value: 'notes' } });
+		await fireEvent.click(within(form).getByRole('switch', { name: 'OAuth' }));
+		const dialog = await openHeaderDialog(form, 'add');
+		await fillHeaderDialog(dialog, { name: 'X-Litellm-Api-Key', secret: true });
+		const value = within(dialog).getByLabelText('Value') as HTMLInputElement;
 		expect(value.type).toBe('password');
 		await fireEvent.input(value, { target: { value: 'sk-org' } });
+		await saveHeaderDialog(dialog);
 		await fireEvent.click(within(form).getByRole('button', { name: 'Add server' }));
 		await waitFor(() => expect(reg.create).toHaveBeenCalled());
 		expect(vi.mocked(reg.create).mock.calls[0][0]).toMatchObject({
@@ -249,8 +249,10 @@ describe('the organization page', () => {
 		expect(wiki.textContent).not.toContain('acme');
 		await fireEvent.click(within(wiki).getByRole('button', { name: 'Headers of wiki' }));
 		const form = await screen.findByRole('form', { name: 'Headers of wiki' });
-		expect((within(form).getByLabelText('Header 1 value') as HTMLInputElement).value).toBe('');
-		await fireEvent.click(within(form).getByRole('button', { name: 'Remove header 2' }));
+		const dialog = await openHeaderDialog(form, 'X-Key');
+		expect((within(dialog).getByLabelText('Value') as HTMLInputElement).value).toBe('');
+		await fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+		await fireEvent.click(within(form).getByRole('button', { name: 'Remove header X-Tenant' }));
 		await fireEvent.submit(form);
 		await waitFor(() => expect(reg.patch).toHaveBeenCalledWith('11111111-1111-4111-8111-111111111111', { headers: [{ name: 'X-Key', secret: true }] }));
 		expect(await screen.findByText('Headers of wiki saved. Sessions started from now on send them.')).toBeTruthy();
@@ -296,16 +298,16 @@ describe('the opening paragraph (IMM-3333)', () => {
 		stubRegistry([server()]);
 		const { unmount } = render(ProjectMcpServers, { scope: { tier: 'organization', id: 'acme' }, canManage: true });
 		await row('wiki');
-		expect(screen.getByText(/Remote MCP servers registered here are inherited by every project of this organization/)).toBeTruthy();
+		expect(screen.queryByText(/Remote MCP servers registered here/)).toBeNull();
 		unmount();
 		stubRegistry([server({ tier: 'install' })]);
 		render(ProjectMcpServers, { scope: { tier: 'install' }, canManage: true });
 		await row('wiki');
-		expect(screen.getByText(/inherited by every project of every organization on this installation/)).toBeTruthy();
+		expect(screen.queryByText(/inherited by every project of every organization/)).toBeNull();
 	});
 
-	it('is off on a project page that passes showIntro={false}', async () => {
-		render(ProjectMcpServers, { projectID: PROJECT, canManage: true, showIntro: false });
+	it('has no intro on a project page either', async () => {
+		render(ProjectMcpServers, { projectID: PROJECT, canManage: true });
 		await screen.findByRole('button', { name: 'Add server...' });
 		expect(screen.queryByText(/Remote MCP servers give/)).toBeNull();
 	});

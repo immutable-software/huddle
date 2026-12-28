@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { onMount, untrack } from 'svelte';
 	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
+	import McpNameField from '$lib/components/McpNameField.svelte';
+	import McpOAuthSwitch from '$lib/components/McpOAuthSwitch.svelte';
 	import McpHeadersEditor from '$lib/components/McpHeadersEditor.svelte';
 	import SettingsAction from '$lib/components/settings/SettingsAction.svelte';
 	import { headerInputsOf, headerRowsOf, mcpHeadersProblem, type McpHeaderRow } from '$lib/mcpHeaders';
@@ -90,7 +92,7 @@ const STATUS: Record<string, { icon: string; label: string }> = {
 	let editRows: McpHeaderRow[] = $state([]);
 	let editError: string | null = $state(null);
 
-	const nameProblem = $derived(touched.name || name !== '' ? mcpPersonalNameProblem(name) : null);
+	const nameProblem = $derived(touched.name ? mcpPersonalNameProblem(name) : null);
 	const urlProblem = $derived(touched.url || url !== '' ? mcpUrlProblem(url.trim()) : null);
 	const clientIDProblem = $derived(clientTouched && clientID.trim() === '' ? 'Enter the client id.' : null);
 
@@ -399,12 +401,6 @@ const STATUS: Record<string, { icon: string; label: string }> = {
 
 <section class="mcp" aria-labelledby="mcp-heading">
 	<h2 id="mcp-heading">Connections</h2>
-	<p class="lede">
-		Your own accounts on remote MCP servers. Only you can see or use them, and a session you start can use them under the
-		rules for personal servers (sessions with other people in them leave them out unless you keep them on). Servers
-		of an organization, a project or this installation are managed in that organization’s, project’s or Settings.
-	</p>
-
 	{#if callbackNote}
 		<p class={callbackNote.ok ? 'notice' : 'error'} role={callbackNote.ok ? 'status' : 'alert'}>
 			<span aria-hidden="true">{callbackNote.ok ? '✓' : '✕'}</span>
@@ -645,34 +641,11 @@ const STATUS: Record<string, { icon: string; label: string }> = {
 				aria-invalid={urlProblem ? 'true' : undefined}
 				aria-describedby={urlProblem ? 'mcp-url-note mcp-url-error' : 'mcp-url-note'}
 			/>
-			<p class="field-note" id="mcp-url-note">https only, a public address, no user name, password or query string.</p>
+			<p class="field-note" id="mcp-url-note">An http or https address.</p>
 			{#if urlProblem}<p class="field-error" id="mcp-url-error">{urlProblem}</p>{/if}
 		</div>
-		<div class="field">
-			<label for="mcp-name">Server name</label>
-			<input
-				id="mcp-name"
-				type="text"
-				bind:value={name}
-				onblur={() => (touched.name = true)}
-				maxlength={MCP_NAME_MAX + 10}
-				autocomplete="off"
-				autocapitalize="off"
-				spellcheck="false"
-				aria-invalid={nameProblem ? 'true' : undefined}
-				aria-describedby={nameProblem ? 'mcp-name-note mcp-name-error' : 'mcp-name-note'}
-			/>
-			<p class="field-note" id="mcp-name-note">
-				Starts with {MCP_PERSONAL_PREFIX}, then lower-case letters, digits and single underscores, at most {MCP_NAME_MAX} characters in all. Its tools are named
-				mcp__{MCP_PERSONAL_PREFIX}name__tool. It cannot be changed later.
-			</p>
-			{#if nameProblem}<p class="field-error" id="mcp-name-error">{nameProblem}</p>{/if}
-		</div>
-		<fieldset class="field">
-			<legend>Sign-in</legend>
-			<label class="check"><input type="radio" name="mcp-auth" value="oauth" bind:group={authKind} /> <span>OAuth</span></label>
-			<label class="check"><input type="radio" name="mcp-auth" value="none" bind:group={authKind} /> <span>None</span></label>
-		</fieldset>
+		<McpNameField id="mcp-name" bind:value={name} rule={mcpPersonalNameProblem} error={nameProblem} onblur={() => (touched.name = true)} maxlength={MCP_NAME_MAX + 10} />
+		<McpOAuthSwitch checked={authKind === 'oauth'} disabled={busy} onchange={(on) => (authKind = on ? 'oauth' : 'none')} />
 		<McpHeadersEditor bind:rows={headers} idPrefix="mcp-add-headers" disabled={busy} />
 		<div class="field">
 			<label for="mcp-transport">Transport</label>
@@ -825,8 +798,7 @@ const STATUS: Record<string, { icon: string; label: string }> = {
 		border: 0;
 	}
 
-	.field label,
-	.field legend {
+	.field label {
 		font-weight: var(--font-semibold);
 		padding: 0;
 	}

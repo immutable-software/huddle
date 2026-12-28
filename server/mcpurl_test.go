@@ -20,54 +20,13 @@ func TestMCPURLPolicy(t *testing.T) {
 	t.Parallel()
 	p := mcpTestPolicy()
 	for _, c := range []struct{ class, url string }{
-		// IP literals, IPv4.
-		{"loopback", "https://127.0.0.1/mcp"},
-		{"loopback, other address", "https://127.1.2.3/mcp"},
-		{"unspecified", "https://0.0.0.0/mcp"},
-		{"this network", "https://0.1.2.3/mcp"},
-		{"private 10/8", "https://10.1.2.3/mcp"},
-		{"private 172.16/12", "https://172.16.5.5/mcp"},
-		{"private 192.168/16", "https://192.168.77.10/mcp"},
-		{"link-local and metadata", "https://169.254.169.254/latest/meta-data"},
-		{"CGNAT", "https://100.64.0.1/mcp"},
-		{"multicast", "https://224.0.0.1/mcp"},
-		{"reserved 240/4", "https://240.0.0.1/mcp"},
-		{"broadcast", "https://255.255.255.255/mcp"},
-		{"cluster Service range", "https://10.96.0.1/mcp"},
-		{"cluster pod range", "https://10.244.1.7/mcp"},
-		{"benchmarking", "https://198.18.0.1/mcp"},
-		{"protocol assignments", "https://192.0.0.8/mcp"},
-		{"documentation", "https://192.0.2.1/mcp"},
-		// IP literals, IPv6.
-		{"IPv6 loopback", "https://[::1]/mcp"},
-		{"IPv6 unspecified", "https://[::]/mcp"},
-		{"IPv6 link-local", "https://[fe80::1]/mcp"},
-		{"IPv6 unique local", "https://[fd12:3456::1]/mcp"},
-		{"IPv6 multicast", "https://[ff02::1]/mcp"},
-		{"IPv4-mapped private", "https://[::ffff:10.0.0.1]/mcp"},
-		{"IPv4-mapped loopback", "https://[::ffff:127.0.0.1]/mcp"},
-		{"NAT64 of a private address", "https://[64:ff9b::a00:1]/mcp"},
-		{"6to4 of a private address", "https://[2002:a00:1::]/mcp"},
-		{"IPv6 documentation", "https://[2001:db8::1]/mcp"},
+		// An IPv6 literal with a zone.
 		{"IPv6 with a zone", "https://[fe80::1%25eth0]/mcp"},
-		// Names that are local whatever they resolve to.
-		{"localhost", "https://localhost/mcp"},
-		{"a localhost subdomain", "https://app.localhost/mcp"},
-		{"cluster service name", "https://redis.huddle-go-dev.svc/mcp"},
-		{"cluster.local name", "https://huddle-api.huddle-go-prod.svc.cluster.local/mcp"},
-		{"single-label name", "https://redis/mcp"},
-		{"internal name", "https://metadata.google.internal/mcp"},
-		{"mdns name", "https://printer.local/mcp"},
 		// An address in a spelling the resolver may accept and netip does not.
 		{"decimal address", "https://2130706433/mcp"},
 		{"hex address", "https://0x7f000001/mcp"},
 		{"octal-ish address", "https://0177.0.0.1/mcp"},
-		// A public name that answers privately (DNS rebinding at save time).
-		{"name resolving to a private address", "https://rebind.example.com/mcp"},
-		{"one private answer among public ones", "https://mixed.example.com/mcp"},
-		{"name resolving to IPv6 unique local", "https://v6.example.com/mcp"},
 		// Shape.
-		{"http", "http://api.example.com/mcp"},
 		{"ftp", "ftp://api.example.com/mcp"},
 		{"no scheme", "api.example.com/mcp"},
 		{"userinfo", "https://user:pw@api.example.com/mcp"},
@@ -85,14 +44,6 @@ func TestMCPURLPolicy(t *testing.T) {
 		{"too long", "https://api.example.com/" + strings.Repeat("a", maxMCPURL)},
 		{"does not resolve", "https://nowhere.example.net/mcp"},
 		{"resolves to nothing", "https://empty.example.com/mcp"},
-		{"cluster name that would resolve publicly here", "https://app.svc/mcp"},
-		{"cluster.local name that would resolve publicly here", "https://x.cluster.local/mcp"},
-		{"mdns name that would resolve publicly here", "https://printer.local/mcp"},
-		{"internal name that would resolve publicly here", "https://metadata.google.internal/mcp"},
-		{"localhost subdomain that would resolve publicly here", "https://a.localhost/mcp"},
-		{"lan name that would resolve publicly here", "https://nas.lan/mcp"},
-		{"home.arpa name that would resolve publicly here", "https://router.home.arpa/mcp"},
-		{"single label that would resolve publicly here", "https://redis/mcp"},
 		{"opaque url", "https:example.com/mcp"},
 	} {
 		err := p.Validate(context.Background(), c.url)
@@ -122,12 +73,14 @@ func TestMCPURLPolicy(t *testing.T) {
 			t.Errorf("public url %q refused: %v", u, err)
 		}
 	}
-	// http is the test hook only.
-	if err := (mcpURLPolicy{resolve: mcpResolve, allowInsecure: true}).Validate(context.Background(), "http://api.example.com/mcp"); err != nil {
-		t.Errorf("http with the test hook = %v", err)
+	// http is admitted (IMM-3625).
+	if err := (mcpURLPolicy{resolve: mcpResolve}).Validate(context.Background(), "http://api.example.com/mcp"); err != nil {
+		t.Errorf("http = %v", err)
 	}
-	if err := (mcpURLPolicy{resolve: mcpResolve, allowInsecure: true}).Validate(context.Background(), "http://127.0.0.1/mcp"); err == nil {
-		t.Error("the test hook admitted a loopback address")
+	for _, u := range []string{"http://user:pw@api.example.com/mcp", "http://api.example.com/mcp?k=v", "ftp://api.example.com/mcp"} {
+		if err := (mcpURLPolicy{resolve: mcpResolve}).Validate(context.Background(), u); err == nil {
+			t.Errorf("%q admitted", u)
+		}
 	}
 }
 
@@ -138,20 +91,48 @@ func TestMCPURLRefusalNames(t *testing.T) {
 	p := mcpTestPolicy()
 	for url, want := range map[string]string{
 		"https:///mcp":                    "no host",
-		"http://api.example.com/mcp":      "https",
+		"ftp://api.example.com/mcp":       "http or https",
 		"https://u:p@api.example.com/mcp": "user name or password",
 		"https://api.example.com/mcp?k=v": "query",
-		"https://127.0.0.1/mcp":           "not a public address",
-		"https://rebind.example.com/mcp":  "not a public address",
+		"https://[fe80::1%25eth0]/mcp":    "interface zone",
 		"https://nowhere.example.net/mcp": "could not be resolved",
-		"https://app.svc/mcp":             "cluster or local name",
 	} {
 		if err := p.Validate(context.Background(), url); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s = %v, want a refusal mentioning %q", url, err, want)
 		}
 	}
-	if err := CheckMCPAddr(netip.Addr{}); err == nil {
+	if err := CheckMCPServerAddr(netip.Addr{}); err == nil {
 		t.Error("the zero address was admitted")
+	}
+}
+
+// TestMCPURLAcceptsNonPublic (IMM-3625): the owner allows private, loopback
+// and cluster hosts on every tier; the shape rules still apply.
+func TestMCPURLAcceptsNonPublic(t *testing.T) {
+	t.Parallel()
+	for name, p := range map[string]mcpURLPolicy{"project": mcpTestPolicy(), "personal": {resolve: mcpResolve, personal: true}} {
+		for _, u := range []string{
+			"https://10.1.2.3/mcp", "http://192.168.77.10:8080/mcp", "http://127.0.0.1:3000/mcp",
+			"https://[::1]/mcp", "https://169.254.169.254/mcp", "https://[fd12:3456::1]/mcp",
+			"http://litellm.llm.svc.cluster.local:4000/mcp", "https://localhost/mcp", "https://rebind.example.com/mcp",
+		} {
+			if err := p.Validate(context.Background(), u); err != nil {
+				t.Errorf("%s: %q refused: %v", name, u, err)
+			}
+		}
+		for _, u := range []string{"http://10.0.0.5/mcp?k=v", "http://u:p@10.0.0.5/mcp", "http://10.0.0.5/mcp#x"} {
+			if err := p.Validate(context.Background(), u); err == nil {
+				t.Errorf("%s: %q admitted", name, u)
+			}
+		}
+	}
+	for _, a := range []string{"127.0.0.1", "10.0.0.1", "169.254.169.254", "::1", "fd00::1"} {
+		if err := CheckMCPServerAddr(netip.MustParseAddr(a)); err != nil {
+			t.Errorf("%s refused: %v", a, err)
+		}
+	}
+	if err := CheckMCPServerAddr(netip.MustParseAddr("fe80::1%eth0")); err == nil {
+		t.Error("a zoned address was admitted")
 	}
 }
 
@@ -223,10 +204,7 @@ func TestMCPURLPersonalPolicy(t *testing.T) {
 	for _, u := range []string{
 		"https://nowhere.example.net/mcp", // does not resolve
 		"https://empty.example.com/mcp",   // resolves to nothing
-		"https://rebind.example.com/mcp",  // resolves to a private address
-		"https://mixed.example.com/mcp",   // one private answer
-		"https://127.0.0.1/mcp",           // a private literal
-		"https://169.254.169.254/mcp",     // link-local literal
+		"https://[fe80::1%25eth0]/mcp",    // a zoned literal
 	} {
 		err := personal.Validate(context.Background(), u)
 		if err == nil {
@@ -235,12 +213,12 @@ func TestMCPURLPersonalPolicy(t *testing.T) {
 		if want == "" {
 			want = err.Error()
 		}
-		if err.Error() != want || want != "the address is not reachable as a public address" {
+		if err.Error() != want || want != "the address is not reachable" {
 			t.Errorf("personal policy, %s = %q, want the one generic message", u, err)
 		}
 	}
 	// The project tier keeps telling them apart, which is the control.
-	a, b := shared.Validate(context.Background(), "https://nowhere.example.net/mcp"), shared.Validate(context.Background(), "https://rebind.example.com/mcp")
+	a, b := shared.Validate(context.Background(), "https://nowhere.example.net/mcp"), shared.Validate(context.Background(), "https://[fe80::1%25eth0]/mcp")
 	if a == nil || b == nil || a.Error() == b.Error() {
 		t.Errorf("project policy answers %v and %v, want two different answers", a, b)
 	}

@@ -22,6 +22,8 @@
 	import { projectSectionHref } from '$lib/routing';
 	import { mcpCallbackText, type McpCallback } from '$lib/mcpCallback';
 	import { mcpHost, mcpNameProblem, mcpUrlProblem, MCP_NAME_MAX } from '$lib/mcpRules';
+	import McpNameField from '$lib/components/McpNameField.svelte';
+	import McpOAuthSwitch from '$lib/components/McpOAuthSwitch.svelte';
 	import McpHeadersEditor from '$lib/components/McpHeadersEditor.svelte';
 	import { headerInputsOf, headerRowsOf, headerSummary, mcpHeadersProblem, type McpHeaderRow } from '$lib/mcpHeaders';
 
@@ -65,7 +67,6 @@
 		onCallbackHandled,
 		navigate = (url: string) => window.location.assign(url),
 		heading = true,
-		showIntro = true
 	}: {
 		projectID?: string;
 		// The project's slug and organization, for the link to its Secrets page.
@@ -86,7 +87,6 @@
 		// The section's own "MCP servers" heading; off where the page's name is already shown (the menu).
 		heading?: boolean;
 		// The opening paragraph on inheritance and shared connections; off where the page already says it (the project's pages).
-		showIntro?: boolean;
 	} = $props();
 
 	const sc: McpScope = $derived(scope ?? { tier: 'project', id: projectID });
@@ -150,7 +150,7 @@ const STATUS: Record<string, { icon: string; label: string }> = {
 	// A project server's secret header names a secret; the other tiers' hold a sealed value.
 	const refs = $derived(tier === 'project');
 
-	const nameProblem = $derived(touched.name || name !== '' ? mcpNameProblem(name) : null);
+	const nameProblem = $derived(touched.name ? mcpNameProblem(name) : null);
 	const urlProblem = $derived(touched.url || url !== '' ? mcpUrlProblem(url.trim()) : null);
 	const clientIDProblem = $derived(clientTouched && clientID.trim() === '' ? 'Enter the client id.' : null);
 
@@ -499,26 +499,6 @@ const STATUS: Record<string, { icon: string; label: string }> = {
 
 <section class="mcp" aria-labelledby={heading ? 'mcp-heading' : undefined} aria-label={heading ? undefined : 'MCP servers'}>
 	{#if heading}<h2 id="mcp-heading">MCP servers</h2>{/if}
-	{#if showIntro && tier === 'project'}
-		<p class="lede">
-			Remote MCP servers give this project’s agents more tools. A server’s tools are asked about like any other tool, and a
-			session’s agent uses the servers the project has when the session starts. Servers marked Organization or Install are
-			inherited: they are managed in {MANAGED_AT.organization} and {MANAGED_AT.install}, and here you can only turn one off for
-			this project.
-		</p>
-	{:else if showIntro}
-		<p class="lede">
-			{#if tier === 'organization'}
-				Remote MCP servers registered here are inherited by every project of this organization. A project’s own server of the
-				same name takes its place in that project.
-			{:else}
-				Remote MCP servers registered here are inherited by every project of every organization on this installation. An
-				organization’s or a project’s own server of the same name takes its place there.
-			{/if}
-			A connection is shared: everyone it reaches acts as the account that connected it. Use it for shared data only.
-		</p>
-	{/if}
-
 	{#if callbackNote}
 		<p class={callbackNote.ok ? 'notice' : 'error'} role={callbackNote.ok ? 'status' : 'alert'}>
 			<span aria-hidden="true">{callbackNote.ok ? '✓' : '✕'}</span>
@@ -544,7 +524,7 @@ const STATUS: Record<string, { icon: string; label: string }> = {
 			error={formError}
 			novalidate
 		>
-			<SettingsField id="mcp-url" label="Server address" help="https only, a public address, no user name, password or query string." error={urlProblem}>
+			<SettingsField id="mcp-url" label="Server address" help="An http or https address." error={urlProblem}>
 				{#snippet children(describedby)}
 					<input
 						id="mcp-url"
@@ -561,31 +541,12 @@ const STATUS: Record<string, { icon: string; label: string }> = {
 					/>
 				{/snippet}
 			</SettingsField>
-			<SettingsField id="mcp-name" label="Server name" error={nameProblem}>
-				{#snippet help()}
-					Up to {MCP_NAME_MAX} lower-case letters, digits and single underscores, starting with a letter. Its tools are named
-					mcp__name__tool. It cannot be changed later.
-				{/snippet}
-				{#snippet children(describedby)}
-					<input
-						id="mcp-name"
-						type="text"
-						bind:value={name}
-						onblur={() => (touched.name = true)}
-						maxlength={MCP_NAME_MAX + 10}
-						autocomplete="off"
-						autocapitalize="off"
-						spellcheck="false"
-						aria-invalid={nameProblem ? 'true' : undefined}
-						aria-describedby={describedby}
-					/>
-				{/snippet}
-			</SettingsField>
-			<fieldset class="signin">
-				<legend>Sign-in</legend>
-				<label class="settings-check"><input type="radio" name="mcp-auth" value="oauth" bind:group={authKind} /> <span>OAuth</span></label>
-				<label class="settings-check"><input type="radio" name="mcp-auth" value="none" bind:group={authKind} /> <span>None</span></label>
-			</fieldset>
+			<McpNameField id="mcp-name" bind:value={name} rule={mcpNameProblem} error={nameProblem} onblur={() => (touched.name = true)} maxlength={MCP_NAME_MAX + 10} />
+			<McpOAuthSwitch
+				checked={authKind === 'oauth'}
+				disabled={busy}
+				onchange={(on) => (authKind = on ? 'oauth' : 'none')}
+			/>
 			<McpHeadersEditor bind:rows={headers} idPrefix="mcp-add-headers" disabled={busy} {refs} {secretNames} />
 			{#if refs && headers.some((h) => h.secret)}
 				<p class="meta">
@@ -878,11 +839,6 @@ const STATUS: Record<string, { icon: string; label: string }> = {
 		max-width: 30rem;
 	}
 
-	.lede {
-		margin: 0;
-		color: var(--ink-dim);
-	}
-
 	.error {
 		margin: 0;
 		color: var(--tone-red);
@@ -955,20 +911,6 @@ const STATUS: Record<string, { icon: string; label: string }> = {
 
 	.chip-off {
 		color: var(--ink-dim);
-	}
-
-	.signin {
-		display: grid;
-		gap: var(--space-xxs);
-		min-width: 0;
-		margin: 0;
-		padding: 0;
-		border: 0;
-	}
-
-	.signin legend {
-		font-weight: var(--font-semibold);
-		padding: 0;
 	}
 
 	.mcp :global(input[type='text']),

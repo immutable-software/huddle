@@ -32,16 +32,16 @@ export function mcpPersonalNameProblem(name: string): string | null {
 	return mcpNameProblem(name);
 }
 
-/** Why a url is refused, or null: https, no user name or password, no query. */
+/** Why a url is refused, or null: http or https (IMM-3625), no user name or password, no query. */
 export function mcpUrlProblem(raw: string): string | null {
 	if (raw === '') return 'Enter the server’s address.';
 	let u: URL;
 	try {
 		u = new URL(raw);
 	} catch {
-		return 'That is not a web address. Start with https://.';
+		return 'That is not a web address. Start with http:// or https://.';
 	}
-	if (u.protocol !== 'https:') return 'The address must start with https://.';
+	if (u.protocol !== 'https:' && u.protocol !== 'http:') return 'The address must start with http:// or https://.';
 	if (u.username !== '' || u.password !== '') return 'The address cannot carry a user name or password.';
 	if (raw.split('#')[0].includes('?')) return 'The address cannot have a query string (anything after ?).';
 	return null;

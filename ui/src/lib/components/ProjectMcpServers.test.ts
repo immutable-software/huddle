@@ -1,3 +1,4 @@
+import { addHeader, fillHeaderDialog, openHeaderDialog, saveHeaderDialog } from '$lib/mcpFormTestUtils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { projectSectionHref } from '$lib/routing';
@@ -194,7 +195,7 @@ describe('the add form', () => {
 		mount();
 		await row('monarch');
 		await openForm();
-		expect((within(form()).getByLabelText('OAuth') as HTMLInputElement).checked).toBe(true);
+		expect(within(form()).getByRole('switch', { name: 'OAuth' }).getAttribute('aria-checked')).toBe('true');
 		expect((within(form()).getByLabelText('Transport') as HTMLSelectElement).value).toBe('http');
 	});
 
@@ -202,9 +203,15 @@ describe('the add form', () => {
 		mount();
 		await row('monarch');
 		await openForm();
-		const name = within(form()).getByLabelText('Server name') as HTMLInputElement;
+		const name = within(form()).getByLabelText('Name') as HTMLInputElement;
 		expect(name.getAttribute('aria-invalid')).toBeNull();
 		await fireEvent.input(name, { target: { value: 'Bad__name' } });
+		const preview = screen.getByTestId('mcp-name-preview');
+		expect(preview.textContent).toBe('mcp__Bad__name__tool');
+		expect(preview.classList.contains('invalid')).toBe(true);
+		// The rule's message shows when the person leaves the field.
+		expect(screen.queryByText(/starts with a lower-case letter/)).toBeNull();
+		await fireEvent.blur(name);
 		const reason = screen.getByText(/starts with a lower-case letter/);
 		expect(name.getAttribute('aria-invalid')).toBe('true');
 		expect(name.getAttribute('aria-describedby')).toContain(reason.id);
@@ -217,6 +224,11 @@ describe('the add form', () => {
 		await fireEvent.input(name, { target: { value: 'ok_name' } });
 		expect(screen.queryByText(/reserved|double underscore|at most 20/)).toBeNull();
 		expect(name.getAttribute('aria-invalid')).toBeNull();
+		expect(preview.textContent).toBe('mcp__ok_name__tool');
+		expect(preview.classList.contains('invalid')).toBe(false);
+		await fireEvent.input(name, { target: { value: '' } });
+		expect(preview.textContent).toBe('mcp__<name>__tool');
+		expect(preview.classList.contains('invalid')).toBe(false);
 	});
 
 	it('shows the address rule, tied to the field', async () => {
@@ -226,7 +238,9 @@ describe('the add form', () => {
 		const url = within(form()).getByLabelText('Server address') as HTMLInputElement;
 		expect(url.getAttribute('aria-invalid')).toBeNull();
 		await fireEvent.input(url, { target: { value: 'http://x.example/mcp' } });
-		expect(screen.getByText('The address must start with https://.')).toBeTruthy();
+		expect(url.getAttribute('aria-invalid')).toBeNull();
+		await fireEvent.input(url, { target: { value: 'ftp://x.example/mcp' } });
+		expect(screen.getByText('The address must start with http:// or https://.')).toBeTruthy();
 		expect(url.getAttribute('aria-invalid')).toBe('true');
 		expect(url.getAttribute('aria-describedby')).toContain('mcp-url-error');
 		await fireEvent.input(url, { target: { value: 'https://x.example/mcp?k=1' } });
@@ -251,24 +265,28 @@ describe('the add form', () => {
 		await row('monarch');
 		await openForm();
 		const set = async (label: string, value: string) => fireEvent.input(within(form()).getByLabelText(label), { target: { value } });
-		await fireEvent.click(within(form()).getByRole('button', { name: 'Add header' }));
-		await fireEvent.click(within(form()).getByRole('checkbox', { name: 'Secret header 1' }));
+		await addHeader(form(), { name: 'X-Key', secret: true, value: 'OK_SECRET' });
 		await set('Server address', 'https://ok.example/mcp');
-		await set('Server name', 'okname');
-		await set('Header 1 name', 'X-Key');
-		await set('Header 1 secret name', 'OK_SECRET');
+		await set('Name', 'okname');
 		// Each in turn is the only wrong one.
 		for (const [label, bad, good] of [
-			['Server name', 'Bad', 'okname'],
-			['Server address', 'http://x', 'https://ok.example/mcp'],
-			['Header 1 name', 'bad header', 'X-Key'],
-			['Header 1 secret name', 'lower', 'OK_SECRET']
+			['Name', 'Bad', 'okname'],
+			['Server address', 'ftp://x', 'https://ok.example/mcp']
 		]) {
 			await set(label, bad);
 			await fireEvent.submit(form());
 			expect(createMock, label).not.toHaveBeenCalled();
 			await set(label, good);
 		}
+		// A bad secret name is the only wrong thing.
+		const dialog = await openHeaderDialog(form(), 'X-Key');
+		await fillHeaderDialog(dialog, { value: 'lower' });
+		await saveHeaderDialog(dialog);
+		await fireEvent.submit(form());
+		expect(createMock, 'secret name').not.toHaveBeenCalled();
+		const again = await openHeaderDialog(form(), 'X-Key');
+		await fillHeaderDialog(again, { value: 'OK_SECRET' });
+		await saveHeaderDialog(again);
 		await fireEvent.submit(form());
 		await waitFor(() => expect(createMock).toHaveBeenCalledTimes(1));
 	});
@@ -287,7 +305,7 @@ describe('the add form', () => {
 		await row('monarch');
 		await openForm();
 		await fireEvent.input(within(form()).getByLabelText('Server address'), { target: { value: ' https://notes.example/mcp ' } });
-		await fireEvent.input(within(form()).getByLabelText('Server name'), { target: { value: 'notes' } });
+		await fireEvent.input(within(form()).getByLabelText('Name'), { target: { value: 'notes' } });
 		await fireEvent.submit(form());
 		await waitFor(() =>
 			expect(createMock).toHaveBeenCalledWith(undefined, PROJECT, {
@@ -302,7 +320,7 @@ describe('the add form', () => {
 		expect(await screen.findByText('notes added. Connect it to sign in.')).toBeTruthy();
 		await waitFor(() => expect(screen.queryByRole('form', { name: 'Add an MCP server' })).toBeNull());
 		await openForm();
-		expect((within(form()).getByLabelText('Server name') as HTMLInputElement).value).toBe('');
+		expect((within(form()).getByLabelText('Name') as HTMLInputElement).value).toBe('');
 	});
 
 	it('sends the address and name trimmed', async () => {
@@ -310,7 +328,7 @@ describe('the add form', () => {
 		await row('monarch');
 		await openForm();
 		await fireEvent.input(within(form()).getByLabelText('Server address'), { target: { value: '   https://pad.example/mcp  ' } });
-		await fireEvent.input(within(form()).getByLabelText('Server name'), { target: { value: 'padded' } });
+		await fireEvent.input(within(form()).getByLabelText('Name'), { target: { value: 'padded' } });
 		await fireEvent.submit(form());
 		await waitFor(() => expect(createMock).toHaveBeenCalled());
 		expect(createMock.mock.calls[0][2].url).toBe('https://pad.example/mcp');
@@ -322,12 +340,12 @@ describe('the add form', () => {
 		await row('monarch');
 		await openForm();
 		await fireEvent.input(within(form()).getByLabelText('Server address'), { target: { value: 'https://internal.example/mcp' } });
-		await fireEvent.input(within(form()).getByLabelText('Server name'), { target: { value: 'internal' } });
+		await fireEvent.input(within(form()).getByLabelText('Name'), { target: { value: 'internal' } });
 		await fireEvent.submit(form());
 		const err = await screen.findByText('url host resolves to a private address');
 		expect(err.getAttribute('role')).toBe('alert');
 		expect(form().getAttribute('aria-describedby')).toBe(err.id);
-		expect((within(form()).getByLabelText('Server name') as HTMLInputElement).value).toBe('internal');
+		expect((within(form()).getByLabelText('Name') as HTMLInputElement).value).toBe('internal');
 	});
 
 	it('a secret header names a project or organization secret, offered by name, never a value (IMM-3624)', async () => {
@@ -337,21 +355,24 @@ describe('the add form', () => {
 		await row('monarch');
 		await openForm();
 		expect(within(form()).queryByRole('radio', { name: /header/ })).toBeNull();
-		await fireEvent.click(within(form()).getByRole('button', { name: 'Add header' }));
-		await fireEvent.click(within(form()).getByRole('checkbox', { name: 'Secret header 1' }));
+		const dialog = await openHeaderDialog(form(), 'add');
+		await fillHeaderDialog(dialog, { secret: true });
 		await waitFor(() =>
 			expect([...document.querySelectorAll('#mcp-add-headers-secrets option')].map((o) => o.getAttribute('value'))).toEqual(['MONARCH_KEY', 'ORG_KEY'])
 		);
+		expect((within(dialog).getByLabelText('Secret name') as HTMLInputElement).type).toBe('text');
+		await fillHeaderDialog(dialog, { name: 'X-Api-Key' });
+		await saveHeaderDialog(dialog);
 		expect(within(form()).getByRole('link', { name: 'Open the Secrets page' }).getAttribute('href')).toBe(projectSectionHref({ slug: 'research', organization_slug: 'acme' }, 'secrets'));
-		expect((within(form()).getByLabelText('Header 1 secret name') as HTMLInputElement).type).toBe('text');
 		await fireEvent.input(within(form()).getByLabelText('Server address'), { target: { value: 'https://k.example/mcp' } });
-		await fireEvent.input(within(form()).getByLabelText('Server name'), { target: { value: 'keyed' } });
-		await fireEvent.click(within(form()).getByRole('radio', { name: 'None' }));
-		await fireEvent.input(within(form()).getByLabelText('Header 1 name'), { target: { value: 'X-Api-Key' } });
+		await fireEvent.input(within(form()).getByLabelText('Name'), { target: { value: 'keyed' } });
+		await fireEvent.click(within(form()).getByRole('switch', { name: 'OAuth' }));
 		await fireEvent.submit(form());
 		expect(createMock).not.toHaveBeenCalled();
 		expect(screen.getByText('Name the secret whose value X-Api-Key sends.')).toBeTruthy();
-		await fireEvent.input(within(form()).getByLabelText('Header 1 secret name'), { target: { value: 'ORG_KEY' } });
+		const named = await openHeaderDialog(form(), 'X-Api-Key');
+		await fillHeaderDialog(named, { value: 'ORG_KEY' });
+		await saveHeaderDialog(named);
 		await fireEvent.submit(form());
 		await waitFor(() => expect(createMock).toHaveBeenCalled());
 		expect(createMock.mock.calls[0][2]).toMatchObject({ auth_kind: 'none', headers: [{ name: 'X-Api-Key', secret: true, secret_name: 'ORG_KEY' }] });
@@ -363,10 +384,11 @@ describe('the add form', () => {
 		mount({ canLinkSecrets: false });
 		await row('monarch');
 		await openForm();
-		await fireEvent.click(within(form()).getByRole('button', { name: 'Add header' }));
-		await fireEvent.click(within(form()).getByRole('checkbox', { name: 'Secret header 1' }));
+		const dialog = await openHeaderDialog(form(), 'add');
+		await fillHeaderDialog(dialog, { name: 'X-Key', secret: true });
+		expect(within(dialog).getByLabelText('Secret name')).toBeTruthy();
+		await saveHeaderDialog(dialog);
 		expect(within(form()).queryByRole('link')).toBeNull();
-		expect(within(form()).getByLabelText('Header 1 secret name')).toBeTruthy();
 	});
 
 	it('edits a project server’s headers: a secret reference round-trips by name, and a header is removed', async () => {
@@ -379,8 +401,10 @@ describe('the add form', () => {
 		expect(r.textContent).toContain('Headers: X-Api-Key (secret MONARCH_KEY), X-Tenant');
 		await fireEvent.click(within(r).getByRole('button', { name: 'Headers of monarch' }));
 		const edit = await screen.findByRole('form', { name: 'Headers of monarch' });
-		expect((within(edit).getByLabelText('Header 1 secret name') as HTMLInputElement).value).toBe('MONARCH_KEY');
-		await fireEvent.click(within(edit).getByRole('button', { name: 'Remove header 2' }));
+		const dialog = await openHeaderDialog(edit, 'X-Api-Key');
+		expect((within(dialog).getByLabelText('Secret name') as HTMLInputElement).value).toBe('MONARCH_KEY');
+		await fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+		await fireEvent.click(within(edit).getByRole('button', { name: 'Remove header X-Tenant' }));
 		await fireEvent.submit(edit);
 		await waitFor(() =>
 			expect(patchMock).toHaveBeenCalledWith(undefined, PROJECT, '11111111-1111-4111-8111-111111111111', {
@@ -942,7 +966,7 @@ describe('ProjectMcpServers heading (IMM-3312)', () => {
 
 describe('the add form behind a button (IMM-3333)', () => {
 	it('has no opening paragraph, hides the form until Add server..., and puts it above the list', async () => {
-		mount({ showIntro: false });
+		mount();
 		const list = await screen.findByRole('list', { name: 'MCP servers' });
 		expect(screen.queryByText(/Remote MCP servers/)).toBeNull();
 		expect(screen.queryByRole('form', { name: 'Add an MCP server' })).toBeNull();
@@ -967,7 +991,7 @@ describe('the add form behind a button (IMM-3333)', () => {
 		await fireEvent.click(button);
 		const form = screen.getByRole('form', { name: 'Add an MCP server' });
 		await fireEvent.input(within(form).getByLabelText('Server address'), { target: { value: 'https://notes.example/mcp' } });
-		await fireEvent.input(within(form).getByLabelText('Server name'), { target: { value: 'notes' } });
+		await fireEvent.input(within(form).getByLabelText('Name'), { target: { value: 'notes' } });
 		await fireEvent.submit(form);
 		await waitFor(() => expect(screen.queryByRole('form', { name: 'Add an MCP server' })).toBeNull());
 		await waitFor(() => expect(document.activeElement).toBe(button));
