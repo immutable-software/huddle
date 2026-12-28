@@ -1,4 +1,4 @@
-# Generated from charts/huddle/values-prod.yaml of commit 8dc4c341aaa1786e4df21ddba57982df19e6060d,
+# Generated from charts/huddle/values-prod.yaml of commit 3d04488eedf11793fca7f482d74c20b35dd3a3b9,
 # nested under the dependency name. Do not edit by hand.
 huddle:
   # prod: namespace huddle-go-prod. Only what differs from values.yaml.
@@ -9,8 +9,9 @@ huddle:
   environment: prod
   api:
     replicas: 2   # owner decision after the dev soak (IMM-3470, 2026-12-17)
-    agentMemoryRequest: 3Gi
+    agentMemoryRequest: 5Gi
     agentPreferredNodes: "node.immutablesoftware.dev/class NotIn laptop"
+    agentRequiredNodes: "node.immutablesoftware.dev/class NotIn laptop"
     logLevel: info
   egressProxy:
     logLevel: info
@@ -21,3 +22,9 @@ huddle:
   filesBroker:
     perVolumePods: true
     maxVolumePods: 4
+  # The session shell (IMM-3396, IMM-3410): on in prod too (owner, 2026-12-26).
+  # Both charts carry the flag and the cap, kept equal; the platform chart's
+  # admission policy, NetworkPolicy and quota arrive with the API's flag.
+  sessionShell:
+    enabled: true
+    maxShells: 4
