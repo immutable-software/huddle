@@ -1,3 +1,4 @@
+import { fillHeaderDialog, openHeaderDialog, saveHeaderDialog } from '$lib/mcpFormTestUtils';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within, cleanup } from '@testing-library/svelte';
 import Fixture from '$lib/testing/ProjectSettingsFixture.svelte';
@@ -631,9 +632,10 @@ describe('project MCP servers tab', () => {
 			await openPage('mcp');
 			fireEvent.click(await within(mcpPanel()).findByRole('button', { name: 'Add server...' }));
 			const form = await within(mcpPanel()).findByRole('form', { name: 'Add an MCP server' });
-			fireEvent.click(within(form).getByRole('button', { name: 'Add header' }));
-			fireEvent.click(await within(form).findByLabelText(/^Secret/));
-			await within(form).findByLabelText('Header 1 secret name');
+			const dialog = await openHeaderDialog(form, 'add');
+			await fillHeaderDialog(dialog, { name: 'X-Key', secret: true });
+			await within(dialog).findByLabelText('Secret name');
+			await saveHeaderDialog(dialog);
 			expect(within(form).queryByRole('link', { name: 'Open the Secrets page' }) !== null).toBe(link);
 			cleanup();
 		}

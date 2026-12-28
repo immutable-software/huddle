@@ -1,3 +1,4 @@
+import { addHeader, fillHeaderDialog, openHeaderDialog, saveHeaderDialog } from '$lib/mcpFormTestUtils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import PersonalMcpServers from './PersonalMcpServers.svelte';
@@ -274,7 +275,7 @@ describe('add, enable and remove', () => {
 		await fireEvent.input(screen.getByLabelText('Server address'), {
 			target: { value: url }
 		});
-		await fireEvent.input(screen.getByLabelText('Server name'), {
+		await fireEvent.input(screen.getByLabelText('Name'), {
 			target: { value: name }
 		});
 	};
@@ -282,8 +283,8 @@ describe('add, enable and remove', () => {
 	it('adds a server by the personal route with a my_ name, and offers only OAuth or none', async () => {
 		render(PersonalMcpServers);
 		await screen.findByRole('list');
-		const radios = screen.getAllByRole('radio').map((r) => (r as HTMLInputElement).value);
-		expect(radios).toEqual(['oauth', 'none']);
+		expect(screen.queryAllByRole('radio')).toHaveLength(0);
+		expect(screen.getByRole('switch', { name: 'OAuth' }).getAttribute('aria-checked')).toBe('true');
 		await fill('my_notes', 'https://notes.example.com/mcp');
 		await fireEvent.submit(screen.getByRole('form', { name: 'Add a personal MCP server' }));
 		await waitFor(() =>
@@ -389,22 +390,20 @@ describe('the sign-in outcome', () => {
 describe('custom headers (IMM-3623)', () => {
 	const fill = async (name: string, url: string) => {
 		await fireEvent.input(screen.getByLabelText('Server address'), { target: { value: url } });
-		await fireEvent.input(screen.getByLabelText('Server name'), { target: { value: name } });
+		await fireEvent.input(screen.getByLabelText('Name'), { target: { value: name } });
 	};
 
 	it('adds a server with a secret and a plain header', async () => {
 		render(PersonalMcpServers);
 		await screen.findByRole('list');
 		await fill('my_gateway', 'https://llm.example.com/mcp');
-		await fireEvent.click(screen.getAllByRole('radio')[1]);
-		await fireEvent.click(screen.getByRole('button', { name: /Add header/ }));
-		await fireEvent.click(screen.getByRole('button', { name: /Add header/ }));
-		await fireEvent.input(screen.getByLabelText('Header 1 name'), { target: { value: 'x-litellm-api-key' } });
-		await fireEvent.input(screen.getByLabelText('Header 1 value'), { target: { value: 'sk-123' } });
-		await fireEvent.click(screen.getByRole('checkbox', { name: 'Secret header 1' }));
-		expect((screen.getByLabelText('Header 1 value') as HTMLInputElement).type).toBe('password');
-		await fireEvent.input(screen.getByLabelText('Header 2 name'), { target: { value: 'X-Tenant' } });
-		await fireEvent.input(screen.getByLabelText('Header 2 value'), { target: { value: 'acme' } });
+		await fireEvent.click(screen.getByRole('switch', { name: 'OAuth' }));
+		expect(screen.getByRole('switch', { name: 'OAuth' }).getAttribute('aria-checked')).toBe('false');
+		const dialog = await openHeaderDialog(document);
+		await fillHeaderDialog(dialog, { name: 'x-litellm-api-key', secret: true, value: 'sk-123' });
+		expect((within(dialog).getByLabelText('Value') as HTMLInputElement).type).toBe('password');
+		await saveHeaderDialog(dialog);
+		await addHeader(document, { name: 'X-Tenant', value: 'acme' });
 		await fireEvent.submit(screen.getByRole('form', { name: 'Add a personal MCP server' }));
 		await waitFor(() =>
 			expect(createMock).toHaveBeenCalledWith(undefined, {
@@ -426,9 +425,7 @@ describe('custom headers (IMM-3623)', () => {
 		render(PersonalMcpServers);
 		await screen.findByRole('list');
 		await fill('my_gateway', 'https://llm.example.com/mcp');
-		await fireEvent.click(screen.getByRole('button', { name: /Add header/ }));
-		await fireEvent.input(screen.getByLabelText('Header 1 name'), { target: { value: 'Authorization' } });
-		await fireEvent.input(screen.getByLabelText('Header 1 value'), { target: { value: 'Bearer x' } });
+		await addHeader(document, { name: 'Authorization', value: 'Bearer x' });
 		await fireEvent.submit(screen.getByRole('form', { name: 'Add a personal MCP server' }));
 		expect(await screen.findByText(/Authorization is the OAuth sign-in’s own/)).toBeTruthy();
 		expect(createMock).not.toHaveBeenCalled();
@@ -451,11 +448,16 @@ describe('custom headers (IMM-3623)', () => {
 		expect(within(r).getByText('Headers: x-litellm-api-key (secret), X-Tenant, X-Old')).toBeTruthy();
 		await fireEvent.click(within(r).getByRole('button', { name: 'Headers of my_wiki' }));
 		const form = await screen.findByRole('form', { name: 'Headers of my_wiki' });
-		const secret = within(form).getByLabelText('Header 1 value') as HTMLInputElement;
+		const dialog = await openHeaderDialog(form, 'x-litellm-api-key');
+		const secret = within(dialog).getByLabelText('Value') as HTMLInputElement;
 		expect(secret.value).toBe('');
 		expect(secret.type).toBe('password');
-		await fireEvent.input(within(form).getByLabelText('Header 2 value'), { target: { value: 'other' } });
-		await fireEvent.click(within(form).getByRole('button', { name: 'Remove header 3' }));
+		await fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+		await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+		const plain = await openHeaderDialog(form, 'X-Tenant');
+		await fillHeaderDialog(plain, { value: 'other' });
+		await saveHeaderDialog(plain);
+		await fireEvent.click(within(form).getByRole('button', { name: 'Remove header X-Old' }));
 		await fireEvent.submit(form);
 		await waitFor(() =>
 			expect(patchMock).toHaveBeenCalledWith(undefined, s.id, {
@@ -474,7 +476,7 @@ describe('custom headers (IMM-3623)', () => {
 		const r = await row('my_wiki');
 		await fireEvent.click(within(r).getByRole('button', { name: 'Headers of my_wiki' }));
 		const form = await screen.findByRole('form', { name: 'Headers of my_wiki' });
-		await fireEvent.click(within(form).getByRole('checkbox', { name: 'Secret header 1' }));
+		await fireEvent.click(within(form).getByRole('button', { name: 'Secret X-Key' }));
 		await fireEvent.submit(form);
 		expect(await within(form).findByText('Enter a value for X-Key.')).toBeTruthy();
 		expect(patchMock).not.toHaveBeenCalled();

@@ -17,16 +17,21 @@ describe('mcpNameProblem (the API rule: ^[a-z]([a-z0-9]|_[a-z0-9])*$, at most 20
 	])('refuses %j with its reason', (n, reason) => expect(mcpNameProblem(n)).toMatch(reason));
 });
 
-describe('mcpUrlProblem (https, no credentials, no query)', () => {
+describe('mcpUrlProblem (http or https, no credentials, no query)', () => {
 	it('accepts an https address with a path, and a ? that is only in the fragment', () => {
 		expect(mcpUrlProblem('https://api.monarch.com/mcp')).toBeNull();
 		expect(mcpUrlProblem('https://api.monarch.com/mcp#a?b')).toBeNull();
 	});
 
+	it('accepts http (IMM-3625)', () => {
+		expect(mcpUrlProblem('http://api.monarch.com/mcp')).toBeNull();
+	});
+
 	it.each([
 		['', /Enter the server/],
 		['monarch', /not a web address/],
-		['http://api.monarch.com/mcp', /https:\/\//],
+		['ftp://api.monarch.com/mcp', /http:\/\/ or https:\/\//],
+		['http://user:pw@api.monarch.com/mcp', /user name or password/],
 		['https://user:pw@api.monarch.com/mcp', /user name or password/],
 		['https://user@api.monarch.com/mcp', /user name or password/],
 		['https://:pw@api.monarch.com/mcp', /user name or password/],
