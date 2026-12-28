@@ -170,8 +170,8 @@ func TestTieredRegistryRefusals(t *testing.T) {
 	if n := len(rig.store.rows); n != 2 {
 		t.Errorf("%d rows, want 2", n)
 	}
-	// A patch cannot turn a server into a header server without its header
-	// and its value (tieredmcpserverheader_test.go has the rest).
+	// A patch cannot turn a server into a header server: custom headers
+	// replace that kind (tieredmcpserverheader_test.go has the rest).
 	id := rig.store.rows[0].ID
 	if rec := rig.do(http.MethodPatch, rig.orgPath(rig.orgA, "/"+uuidString(id)), `{"auth_kind":"header"}`); rec.Code != http.StatusUnprocessableEntity {
 		t.Errorf("patch to header: %d %s", rec.Code, rec.Body)
@@ -381,20 +381,20 @@ func TestMCPRealmPermissionAndScope(t *testing.T) {
 	}
 }
 
-// The handler refuses a header server with no header or value whatever the
-// schema let through, and the install organization's id as an organization.
+// The handler refuses the former header kind whatever the schema let
+// through, and the install organization's id as an organization.
 func TestTieredHandlersRefuseWhatTheSchemaMightNot(t *testing.T) {
 	rig := newTieredRig(t)
 	ctx := noteRequestSession(t.Context(), &Session{UserID: testSub})
 	in := &CreateInstallMCPServerInput{}
 	in.Body.Name, in.Body.URL, in.Body.AuthKind = "wiki", "https://api.example.com/mcp", "header"
-	if _, err := rig.api.CreateInstall(ctx, in); err == nil || !strings.Contains(err.Error(), "needs header_name") {
+	if _, err := rig.api.CreateInstall(ctx, in); err == nil || !strings.Contains(err.Error(), "replaced by custom headers") {
 		t.Errorf("header create: %v", err)
 	}
 	if _, err := rig.api.CreateInstall(ctx, &CreateInstallMCPServerInput{Body: TieredMCPServerFields{Name: "wiki", URL: "https://api.example.com/mcp"}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := rig.api.PatchInstall(ctx, &PatchInstallMCPServerInput{ServerID: uuidString(rig.store.rows[0].ID), Body: TieredMCPServerPatch{AuthKind: ptr("header")}}); err == nil || !strings.Contains(err.Error(), "needs header_name") {
+	if _, err := rig.api.PatchInstall(ctx, &PatchInstallMCPServerInput{ServerID: uuidString(rig.store.rows[0].ID), Body: TieredMCPServerPatch{AuthKind: ptr("header")}}); err == nil || !strings.Contains(err.Error(), "replaced by custom headers") {
 		t.Errorf("header patch: %v", err)
 	}
 	rig.store.orgs[mustUUID(t, db.InstallOrganizationID)] = true

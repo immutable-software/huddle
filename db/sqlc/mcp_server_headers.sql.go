@@ -11,6 +11,20 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const clearLegacyMCPHeaderAuth = `-- name: ClearLegacyMCPHeaderAuth :execrows
+UPDATE project_mcp_servers SET auth_kind = 'none', header_name = NULL, header_secret_name = NULL
+WHERE id = $1 AND auth_kind = 'header'
+`
+
+// Turns a migrated header server into auth_kind none (IMM-3624).
+func (q *Queries) ClearLegacyMCPHeaderAuth(ctx context.Context, id pgtype.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, clearLegacyMCPHeaderAuth, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const deleteMCPServerHeaders = `-- name: DeleteMCPServerHeaders :exec
 DELETE FROM mcp_server_headers WHERE server_id = $1
 `
@@ -20,10 +34,31 @@ func (q *Queries) DeleteMCPServerHeaders(ctx context.Context, serverID pgtype.UU
 	return err
 }
 
+const hasMergedSecretNamed = `-- name: HasMergedSecretNamed :one
+SELECT (EXISTS (SELECT 1 FROM project_secrets ps WHERE ps.project_id = $1 AND ps.name = $2)
+    OR EXISTS (SELECT 1 FROM organization_secrets os JOIN projects p ON p.organization_id = os.organization_id
+        WHERE p.id = $1 AND os.name = $2))::boolean AS found
+`
+
+type HasMergedSecretNamedParams struct {
+	ProjectID pgtype.UUID
+	Name      string
+}
+
+// Whether a session of the project receives a secret of this name: the
+// project's own, or its organization's (IMM-3598). A header naming one is
+// checked with this when it is set.
+func (q *Queries) HasMergedSecretNamed(ctx context.Context, arg HasMergedSecretNamedParams) (bool, error) {
+	row := q.db.QueryRow(ctx, hasMergedSecretNamed, arg.ProjectID, arg.Name)
+	var found bool
+	err := row.Scan(&found)
+	return found, err
+}
+
 const insertMCPServerHeader = `-- name: InsertMCPServerHeader :exec
-INSERT INTO mcp_server_headers (server_id, position, name, plain_value, value_ciphertext, updated_by)
-VALUES ($1, $2, $3, $4, $5,
-    $6)
+INSERT INTO mcp_server_headers (server_id, position, name, plain_value, value_ciphertext, secret_name, updated_by)
+VALUES ($1, $2, $3, $4, $5, $6,
+    $7)
 `
 
 type InsertMCPServerHeaderParams struct {
@@ -32,6 +67,7 @@ type InsertMCPServerHeaderParams struct {
 	Name            string
 	PlainValue      pgtype.Text
 	ValueCiphertext []byte
+	SecretName      pgtype.Text
 	UpdatedBy       string
 }
 
@@ -42,14 +78,58 @@ func (q *Queries) InsertMCPServerHeader(ctx context.Context, arg InsertMCPServer
 		arg.Name,
 		arg.PlainValue,
 		arg.ValueCiphertext,
+		arg.SecretName,
 		arg.UpdatedBy,
 	)
 	return err
 }
 
+const listLegacyTierHeaderServers = `-- name: ListLegacyTierHeaderServers :many
+SELECT s.id, s.header_name, s.updated_by, hs.value_ciphertext
+FROM project_mcp_servers s
+JOIN mcp_server_header_secrets hs ON hs.server_id = s.id
+WHERE s.auth_kind = 'header' AND s.project_id IS NULL AND s.owner_user_id IS NULL
+ORDER BY s.id
+FOR UPDATE OF s
+`
+
+type ListLegacyTierHeaderServersRow struct {
+	ID              pgtype.UUID
+	HeaderName      pgtype.Text
+	UpdatedBy       string
+	ValueCiphertext []byte
+}
+
+// The organization and install servers still on auth_kind header, with
+// their sealed credential, locked for MigrateMCPTierHeaders (IMM-3624).
+func (q *Queries) ListLegacyTierHeaderServers(ctx context.Context) ([]ListLegacyTierHeaderServersRow, error) {
+	rows, err := q.db.Query(ctx, listLegacyTierHeaderServers)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListLegacyTierHeaderServersRow
+	for rows.Next() {
+		var i ListLegacyTierHeaderServersRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.HeaderName,
+			&i.UpdatedBy,
+			&i.ValueCiphertext,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listMCPServerHeaders = `-- name: ListMCPServerHeaders :many
 
-SELECT server_id, position, name, plain_value, value_ciphertext, updated_by, updated_at FROM mcp_server_headers
+SELECT server_id, position, name, plain_value, value_ciphertext, updated_by, updated_at, secret_name FROM mcp_server_headers
 WHERE server_id = $1
 ORDER BY position
 `
@@ -75,6 +155,52 @@ func (q *Queries) ListMCPServerHeaders(ctx context.Context, serverID pgtype.UUID
 			&i.ValueCiphertext,
 			&i.UpdatedBy,
 			&i.UpdatedAt,
+			&i.SecretName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listMCPServerHeadersInRealm = `-- name: ListMCPServerHeadersInRealm :many
+SELECT h.server_id, h.position, h.name, h.plain_value, h.value_ciphertext, h.updated_by, h.updated_at, h.secret_name FROM mcp_server_headers h
+JOIN project_mcp_servers s ON s.id = h.server_id
+WHERE s.project_id IS NOT DISTINCT FROM $1
+  AND s.organization_id IS NOT DISTINCT FROM $2
+  AND s.owner_user_id IS NULL
+ORDER BY h.server_id, h.position
+`
+
+type ListMCPServerHeadersInRealmParams struct {
+	ProjectID      pgtype.UUID
+	OrganizationID pgtype.UUID
+}
+
+// Every header of an organization's or the install's servers, for that
+// tier's list (IMM-3624). The realm is ListMCPServersInRealm's.
+func (q *Queries) ListMCPServerHeadersInRealm(ctx context.Context, arg ListMCPServerHeadersInRealmParams) ([]McpServerHeader, error) {
+	rows, err := q.db.Query(ctx, listMCPServerHeadersInRealm, arg.ProjectID, arg.OrganizationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []McpServerHeader
+	for rows.Next() {
+		var i McpServerHeader
+		if err := rows.Scan(
+			&i.ServerID,
+			&i.Position,
+			&i.Name,
+			&i.PlainValue,
+			&i.ValueCiphertext,
+			&i.UpdatedBy,
+			&i.UpdatedAt,
+			&i.SecretName,
 		); err != nil {
 			return nil, err
 		}
@@ -87,7 +213,7 @@ func (q *Queries) ListMCPServerHeaders(ctx context.Context, serverID pgtype.UUID
 }
 
 const listPersonalMCPServerHeaders = `-- name: ListPersonalMCPServerHeaders :many
-SELECT h.server_id, h.position, h.name, h.plain_value, h.value_ciphertext, h.updated_by, h.updated_at FROM mcp_server_headers h
+SELECT h.server_id, h.position, h.name, h.plain_value, h.value_ciphertext, h.updated_by, h.updated_at, h.secret_name FROM mcp_server_headers h
 JOIN project_mcp_servers s ON s.id = h.server_id
 WHERE s.owner_user_id = $1
 ORDER BY h.server_id, h.position
@@ -111,6 +237,45 @@ func (q *Queries) ListPersonalMCPServerHeaders(ctx context.Context, ownerUserID 
 			&i.ValueCiphertext,
 			&i.UpdatedBy,
 			&i.UpdatedAt,
+			&i.SecretName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listProjectMCPServerHeaders = `-- name: ListProjectMCPServerHeaders :many
+SELECT h.server_id, h.position, h.name, h.plain_value, h.value_ciphertext, h.updated_by, h.updated_at, h.secret_name FROM mcp_server_headers h
+JOIN project_mcp_servers s ON s.id = h.server_id
+WHERE s.project_id = $1
+ORDER BY h.server_id, h.position
+`
+
+// Every header of the project's own servers, for the project's list (IMM-3624).
+// An inherited server's headers are its tier's, shown on that tier's list.
+func (q *Queries) ListProjectMCPServerHeaders(ctx context.Context, projectID pgtype.UUID) ([]McpServerHeader, error) {
+	rows, err := q.db.Query(ctx, listProjectMCPServerHeaders, projectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []McpServerHeader
+	for rows.Next() {
+		var i McpServerHeader
+		if err := rows.Scan(
+			&i.ServerID,
+			&i.Position,
+			&i.Name,
+			&i.PlainValue,
+			&i.ValueCiphertext,
+			&i.UpdatedBy,
+			&i.UpdatedAt,
+			&i.SecretName,
 		); err != nil {
 			return nil, err
 		}

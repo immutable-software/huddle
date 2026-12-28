@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { projectSectionHref } from '$lib/routing';
 import ProjectMcpServers from './ProjectMcpServers.svelte';
-import { ApiError, listProjectSecrets } from '$lib/api';
+import { ApiError, listInheritedSecrets, listProjectSecrets } from '$lib/api';
 import {
 	completeMcpOAuth,
 	connectMcpServer,
@@ -18,7 +18,7 @@ import {
 
 vi.mock('$lib/api', async (importOriginal) => {
 	const actual = (await importOriginal()) as Record<string, unknown>;
-	return { ...actual, listProjectSecrets: vi.fn() };
+	return { ...actual, listProjectSecrets: vi.fn(), listInheritedSecrets: vi.fn().mockResolvedValue([]) };
 });
 vi.mock('$lib/api/mcpServers', async (importOriginal) => {
 	const actual = (await importOriginal()) as Record<string, unknown>;
@@ -52,6 +52,7 @@ const completeMock = vi.mocked(completeMcpOAuth);
 const disconnectMock = vi.mocked(disconnectMcpServer);
 const clientMock = vi.mocked(setMcpClient);
 const secretsMock = vi.mocked(listProjectSecrets);
+const orgSecretsMock = vi.mocked(listInheritedSecrets);
 const PROJECT = '33333333-3333-4333-8333-333333333333';
 
 const server = (over: Partial<McpServer> = {}): McpServer => ({
@@ -250,17 +251,18 @@ describe('the add form', () => {
 		await row('monarch');
 		await openForm();
 		const set = async (label: string, value: string) => fireEvent.input(within(form()).getByLabelText(label), { target: { value } });
-		await fireEvent.click(within(form()).getByLabelText('A secret in a request header'));
+		await fireEvent.click(within(form()).getByRole('button', { name: 'Add header' }));
+		await fireEvent.click(within(form()).getByRole('checkbox', { name: 'Secret header 1' }));
 		await set('Server address', 'https://ok.example/mcp');
 		await set('Server name', 'okname');
-		await set('Header name', 'X-Key');
-		await set('Project secret', 'OK_SECRET');
+		await set('Header 1 name', 'X-Key');
+		await set('Header 1 secret name', 'OK_SECRET');
 		// Each in turn is the only wrong one.
 		for (const [label, bad, good] of [
 			['Server name', 'Bad', 'okname'],
 			['Server address', 'http://x', 'https://ok.example/mcp'],
-			['Header name', 'bad header', 'X-Key'],
-			['Project secret', 'lower', 'OK_SECRET']
+			['Header 1 name', 'bad header', 'X-Key'],
+			['Header 1 secret name', 'lower', 'OK_SECRET']
 		]) {
 			await set(label, bad);
 			await fireEvent.submit(form());
@@ -271,13 +273,13 @@ describe('the add form', () => {
 		await waitFor(() => expect(createMock).toHaveBeenCalledTimes(1));
 	});
 
-	it('reads the project secrets only once header auth is chosen', async () => {
+	it('reads the secret names only once the form is open', async () => {
 		mount();
 		await row('monarch');
-		await openForm();
 		expect(secretsMock).not.toHaveBeenCalled();
-		await fireEvent.click(within(form()).getByLabelText('A secret in a request header'));
+		await openForm();
 		await waitFor(() => expect(secretsMock).toHaveBeenCalledTimes(1));
+		expect(orgSecretsMock).toHaveBeenCalledTimes(1);
 	});
 
 	it('adds an OAuth server, clears the form and points at Connect', async () => {
@@ -328,35 +330,64 @@ describe('the add form', () => {
 		expect((within(form()).getByLabelText('Server name') as HTMLInputElement).value).toBe('internal');
 	});
 
-	it('header auth asks for the header and a project secret, offering the existing names, never values', async () => {
+	it('a secret header names a project or organization secret, offered by name, never a value (IMM-3624)', async () => {
 		secretsMock.mockResolvedValue([{ name: 'MONARCH_KEY' } as never]);
+		orgSecretsMock.mockResolvedValue([{ name: 'ORG_KEY' } as never]);
 		mount({ canLinkSecrets: true });
 		await row('monarch');
 		await openForm();
-		await fireEvent.click(within(form()).getByLabelText('A secret in a request header'));
-		await waitFor(() => expect(document.querySelector('#mcp-secret-names option')?.getAttribute('value')).toBe('MONARCH_KEY'));
+		expect(within(form()).queryByRole('radio', { name: /header/ })).toBeNull();
+		await fireEvent.click(within(form()).getByRole('button', { name: 'Add header' }));
+		await fireEvent.click(within(form()).getByRole('checkbox', { name: 'Secret header 1' }));
+		await waitFor(() =>
+			expect([...document.querySelectorAll('#mcp-add-headers-secrets option')].map((o) => o.getAttribute('value'))).toEqual(['MONARCH_KEY', 'ORG_KEY'])
+		);
 		expect(within(form()).getByRole('link', { name: 'Open the Secrets page' }).getAttribute('href')).toBe(projectSectionHref({ slug: 'research', organization_slug: 'acme' }, 'secrets'));
+		expect((within(form()).getByLabelText('Header 1 secret name') as HTMLInputElement).type).toBe('text');
 		await fireEvent.input(within(form()).getByLabelText('Server address'), { target: { value: 'https://k.example/mcp' } });
 		await fireEvent.input(within(form()).getByLabelText('Server name'), { target: { value: 'keyed' } });
+		await fireEvent.click(within(form()).getByRole('radio', { name: 'None' }));
+		await fireEvent.input(within(form()).getByLabelText('Header 1 name'), { target: { value: 'X-Api-Key' } });
 		await fireEvent.submit(form());
 		expect(createMock).not.toHaveBeenCalled();
-		expect(screen.getByText('Enter the header’s name.')).toBeTruthy();
-		expect(screen.getByText('Name the project secret that holds the header’s value.')).toBeTruthy();
-		await fireEvent.input(within(form()).getByLabelText('Header name'), { target: { value: 'X-Api-Key' } });
-		await fireEvent.input(within(form()).getByLabelText('Project secret'), { target: { value: 'MONARCH_KEY' } });
+		expect(screen.getByText('Name the secret whose value X-Api-Key sends.')).toBeTruthy();
+		await fireEvent.input(within(form()).getByLabelText('Header 1 secret name'), { target: { value: 'ORG_KEY' } });
 		await fireEvent.submit(form());
 		await waitFor(() => expect(createMock).toHaveBeenCalled());
-		expect(createMock.mock.calls[0][2]).toMatchObject({ auth_kind: 'header', header_name: 'X-Api-Key', header_secret_name: 'MONARCH_KEY' });
+		expect(createMock.mock.calls[0][2]).toMatchObject({ auth_kind: 'none', headers: [{ name: 'X-Api-Key', secret: true, secret_name: 'ORG_KEY' }] });
 	});
 
 	it('does not link the Secrets page to a caller who cannot open it, and still works when secrets cannot be listed', async () => {
 		secretsMock.mockRejectedValue(new ApiError(403, 'GET x'));
+		orgSecretsMock.mockRejectedValue(new ApiError(403, 'GET x'));
 		mount({ canLinkSecrets: false });
 		await row('monarch');
 		await openForm();
-		await fireEvent.click(within(form()).getByLabelText('A secret in a request header'));
+		await fireEvent.click(within(form()).getByRole('button', { name: 'Add header' }));
+		await fireEvent.click(within(form()).getByRole('checkbox', { name: 'Secret header 1' }));
 		expect(within(form()).queryByRole('link')).toBeNull();
-		expect(within(form()).getByLabelText('Project secret')).toBeTruthy();
+		expect(within(form()).getByLabelText('Header 1 secret name')).toBeTruthy();
+	});
+
+	it('edits a project server’s headers: a secret reference round-trips by name, and a header is removed', async () => {
+		listMock.mockResolvedValue([
+			server({ auth_kind: 'none', status: 'connected', headers: [{ name: 'X-Api-Key', secret: true, secret_name: 'MONARCH_KEY' }, { name: 'X-Tenant', secret: false, value: 'acme' }] })
+		]);
+		patchMock.mockResolvedValue(server({ auth_kind: 'none', status: 'connected', headers: [{ name: 'X-Api-Key', secret: true, secret_name: 'MONARCH_KEY' }] }));
+		mount();
+		const r = await row('monarch');
+		expect(r.textContent).toContain('Headers: X-Api-Key (secret MONARCH_KEY), X-Tenant');
+		await fireEvent.click(within(r).getByRole('button', { name: 'Headers of monarch' }));
+		const edit = await screen.findByRole('form', { name: 'Headers of monarch' });
+		expect((within(edit).getByLabelText('Header 1 secret name') as HTMLInputElement).value).toBe('MONARCH_KEY');
+		await fireEvent.click(within(edit).getByRole('button', { name: 'Remove header 2' }));
+		await fireEvent.submit(edit);
+		await waitFor(() =>
+			expect(patchMock).toHaveBeenCalledWith(undefined, PROJECT, '11111111-1111-4111-8111-111111111111', {
+				headers: [{ name: 'X-Api-Key', secret: true, secret_name: 'MONARCH_KEY' }]
+			})
+		);
+		await waitFor(() => expect(screen.queryByRole('form', { name: 'Headers of monarch' })).toBeNull());
 	});
 });
 

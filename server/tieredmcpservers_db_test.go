@@ -144,7 +144,8 @@ func TestTieredMCPServersOverPostgres(t *testing.T) {
 	}
 }
 
-// Sealed header credentials over the real tables (IMM-2744): the write, the
+// Custom headers of the organization and install tiers over the real tables
+// (IMM-3624): the write, the
 // proxy's read through the effective list, the drop on a re-point and on a
 // delete, and that no read returns the value.
 func TestTieredMCPHeaderSecretsOverPostgres(t *testing.T) {
@@ -171,31 +172,33 @@ func TestTieredMCPHeaderSecretsOverPostgres(t *testing.T) {
 	})
 	const secret = "Bearer db-s3cr3t-0123456789"
 	oc := CreateOrganizationMCPServerInput{OrgID: uuidString(orgA)}
-	oc.Body = TieredMCPServerFields{Name: orgName, URL: "https://api.example.com/mcp", AuthKind: "header", HeaderName: "X-Org-Key", HeaderValue: secret}
+	oc.Body = TieredMCPServerFields{Name: orgName, URL: "https://api.example.com/mcp", AuthKind: "none",
+		Headers: []MCPHeaderInput{{Name: "X-Org-Key", Value: secret, Secret: true}, {Name: "X-Tenant", Value: "acme"}}}
 	orgOut, err := api.CreateOrganization(sctx, &oc)
 	if err != nil {
 		t.Fatal(err)
 	}
 	ic := CreateInstallMCPServerInput{}
-	ic.Body = TieredMCPServerFields{Name: instName, URL: "https://api.example.com/mcp", AuthKind: "header", HeaderName: "X-Inst-Key", HeaderValue: secret + "-inst"}
+	ic.Body = TieredMCPServerFields{Name: instName, URL: "https://api.example.com/mcp", AuthKind: "none",
+		Headers: []MCPHeaderInput{{Name: "X-Inst-Key", Value: secret + "-inst", Secret: true}}}
 	instOut, err := api.CreateInstall(sctx, &ic)
 	if err != nil {
 		t.Fatal(err)
 	}
 	orgSrv, instSrv := mustUUID(t, orgOut.Body.Server.ID), mustUUID(t, instOut.Body.Server.ID)
-	if !orgOut.Body.Server.HeaderValueSet || !instOut.Body.Server.HeaderValueSet || orgOut.Body.Server.HeaderSecretName != "" {
-		t.Errorf("servers = %+v / %+v", orgOut.Body.Server, instOut.Body.Server)
+	if h := orgOut.Body.Server.Headers; len(h) != 2 || h[0] != (MCPHeader{Name: "X-Org-Key", Secret: true}) || h[1] != (MCPHeader{Name: "X-Tenant", Value: "acme"}) {
+		t.Errorf("headers = %+v", h)
 	}
-	// Sealed at rest, bound to its server.
-	ct, err := q.GetMCPServerHeaderSecret(ctx, orgSrv)
-	if err != nil || strings.Contains(string(ct), "s3cr3t") {
-		t.Fatalf("stored credential: %v", err)
+	// Sealed at rest, bound to its server and header.
+	rows, err := q.ListMCPServerHeaders(ctx, orgSrv)
+	if err != nil || len(rows) != 2 || strings.Contains(string(rows[0].ValueCiphertext), "s3cr3t") {
+		t.Fatalf("stored headers: %+v %v", rows, err)
 	}
-	if _, err := box.Open(ct, mcpTierHeaderAAD(instSrv)); err == nil {
+	if _, err := box.Open(rows[0].ValueCiphertext, mcpHeaderAAD(instSrv, "X-Org-Key")); err == nil {
 		t.Error("a ciphertext opened as another server's")
 	}
 	// The proxy reads both through the project's effective list.
-	store := NewMCPStore(q, nil, nil).WithTierHeaderSecrets(NewMCPTierHeaderSecrets(q, box))
+	store := NewMCPStore(q, nil, nil).WithTierHeaderSecrets(NewMCPTierHeaderSecrets(q, box)).WithServerHeaders(NewMCPServerHeaders(q, box))
 	for name, want := range map[string][2]string{orgName: {"X-Org-Key", secret}, instName: {"X-Inst-Key", secret + "-inst"}} {
 		cfg, ok, err := store.MCPServer(ctx, uuidString(proj), name)
 		if err != nil || !ok {
@@ -206,24 +209,25 @@ func TestTieredMCPHeaderSecretsOverPostgres(t *testing.T) {
 			t.Errorf("%s: %v, %v", name, h, err)
 		}
 	}
-	// The reads show the flag, never the value.
+	// The reads show the headers, never a secret value.
 	list, err := api.ListInstall(sctx, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, s := range list.Body.Servers {
-		if s.ID == instOut.Body.Server.ID && !s.HeaderValueSet {
-			t.Error("the list does not show the credential as set")
+		if s.ID == instOut.Body.Server.ID && (len(s.Headers) != 1 || !s.Headers[0].Secret || s.Headers[0].Value != "") {
+			t.Errorf("the list shows %+v", s.Headers)
 		}
 	}
-	// A re-point without a new value is refused; with one it replaces it.
-	pi := &PatchInstallMCPServerInput{ServerID: instOut.Body.Server.ID, Body: TieredMCPServerPatch{URL: ptr("https://mcp.example.org/mcp")}}
+	// A re-point sending the secret with no value is refused; with one it replaces it.
+	pi := &PatchInstallMCPServerInput{ServerID: instOut.Body.Server.ID, Body: TieredMCPServerPatch{URL: ptr("https://mcp.example.org/mcp"),
+		Headers: &[]MCPHeaderInput{{Name: "X-Inst-Key", Secret: true}}}}
 	_, err = api.PatchInstall(sctx, pi)
 	var se huma.StatusError
-	if !errors.As(err, &se) || se.GetStatus() != http.StatusUnprocessableEntity || !strings.Contains(err.Error(), "header_value is required") {
-		t.Errorf("a re-point without a value: %v, want 422 naming header_value", err)
+	if !errors.As(err, &se) || se.GetStatus() != http.StatusUnprocessableEntity || !strings.Contains(err.Error(), "url changed") {
+		t.Errorf("a re-point without a value: %v, want 422 naming the url", err)
 	}
-	pi.Body.HeaderValue = ptr("new-value")
+	pi.Body.Headers = &[]MCPHeaderInput{{Name: "X-Inst-Key", Value: "new-value", Secret: true}}
 	if _, err := api.PatchInstall(sctx, pi); err != nil {
 		t.Fatal(err)
 	}
@@ -231,39 +235,96 @@ func TestTieredMCPHeaderSecretsOverPostgres(t *testing.T) {
 	if h, err := cfg.Credentials.Headers(ctx, false); err != nil || h.Get("X-Inst-Key") != "new-value" {
 		t.Errorf("after the re-point: %v, %v", h, err)
 	}
-	// Leaving header drops it.
-	if _, err := api.PatchInstall(sctx, &PatchInstallMCPServerInput{ServerID: instOut.Body.Server.ID, Body: TieredMCPServerPatch{AuthKind: ptr("none")}}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := q.GetMCPServerHeaderSecret(ctx, instSrv); err == nil {
-		t.Error("leaving header kept the credential")
-	}
-	// Becoming a header server again stores the header name and the value
-	// through the real update query.
-	pi2 := &PatchInstallMCPServerInput{ServerID: instOut.Body.Server.ID, Body: TieredMCPServerPatch{AuthKind: ptr("header"), HeaderName: ptr("X-Back"), HeaderValue: ptr("back-value")}}
-	if _, err := api.PatchInstall(sctx, pi2); err != nil {
-		t.Fatal(err)
-	}
-	cfg, _, _ = store.MCPServer(ctx, uuidString(proj), instName)
-	if h, err := cfg.Credentials.Headers(ctx, false); err != nil || h.Get("X-Back") != "back-value" {
-		t.Errorf("after becoming a header server again: %v, %v", h, err)
-	}
-	// Deleting the server drops it.
+	// Deleting the server drops its headers (the foreign key cascades).
 	if _, err := api.DeleteOrganization(sctx, &OrganizationMCPServerInput{OrgID: uuidString(orgA), ServerID: orgOut.Body.Server.ID}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := q.GetMCPServerHeaderSecret(ctx, orgSrv); err == nil {
-		t.Error("a deleted server kept its credential")
+	if rows, err := q.ListMCPServerHeaders(ctx, orgSrv); err != nil || len(rows) != 0 {
+		t.Errorf("a deleted server kept %d headers (%v)", len(rows), err)
 	}
 	if _, err := api.DeleteInstall(sctx, &InstallMCPServerInput{ServerID: instOut.Body.Server.ID}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := q.GetMCPServerHeaderSecret(ctx, instSrv); err == nil {
-		t.Error("a deleted install server kept its credential")
+	if rows, err := q.ListMCPServerHeaders(ctx, instSrv); err != nil || len(rows) != 0 {
+		t.Errorf("a deleted install server kept %d headers (%v)", len(rows), err)
 	}
-	// Nothing is left behind.
-	var n int
-	if err := pool.QueryRow(ctx, `SELECT count(*) FROM mcp_server_header_secrets WHERE server_id IN ($1, $2)`, orgSrv, instSrv).Scan(&n); err != nil || n != 0 {
-		t.Errorf("%d credentials left (%v)", n, err)
+}
+
+// An organization server still on the former auth_kind header (IMM-2744)
+// keeps working after MigrateMCPTierHeaders moves it to a custom header
+// (IMM-3624): the proxy sends the same header with the same value before and
+// after, the server becomes auth_kind none, and the old sealed row is gone.
+func TestMigrateMCPTierHeadersOverPostgres(t *testing.T) {
+	t.Parallel()
+	pool := testDBPool(t)
+	ctx := context.Background()
+	q := sqlc.New(pool)
+	box, err := secretbox.New(make([]byte, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	orgA := db.DefaultOrganization()
+	proj, _ := newUUID()
+	if _, err := q.CreateProject(ctx, sqlc.CreateProjectParams{ID: proj, Slug: "tm-" + uuidString(proj)[:8], Name: "tm", CreatedBy: testSub, OrganizationID: orgA}); err != nil {
+		t.Fatal(err)
+	}
+	api := NewTieredMCPServerAPI(pool, nil).WithSecretBox(box)
+	api.urls = mcpURLPolicy{resolve: mcpResolve}
+	sctx := noteRequestSession(ctx, &Session{UserID: testSub})
+	name := "legacy" + strings.ToLower(uuidString(proj)[:4])
+	t.Cleanup(func() { _, _ = pool.Exec(ctx, `DELETE FROM project_mcp_servers WHERE name = $1`, name) })
+	oc := CreateOrganizationMCPServerInput{OrgID: uuidString(orgA)}
+	oc.Body = TieredMCPServerFields{Name: name, URL: "https://api.example.com/mcp", AuthKind: "none"}
+	out, err := api.CreateOrganization(sctx, &oc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := mustUUID(t, out.Body.Server.ID)
+	// Make it what IMM-2744 wrote: auth_kind header, its value sealed in
+	// mcp_server_header_secrets under the server-only binding.
+	if _, err := pool.Exec(ctx, `UPDATE project_mcp_servers SET auth_kind = 'header', header_name = 'X-Legacy-Key' WHERE id = $1`, srv); err != nil {
+		t.Fatal(err)
+	}
+	ct, err := sealMCPTierHeader(box, srv, "legacy-s3cr3t")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := q.UpsertMCPServerHeaderSecret(ctx, sqlc.UpsertMCPServerHeaderSecretParams{ServerID: srv, ValueCiphertext: ct, UpdatedBy: testSub}); err != nil {
+		t.Fatal(err)
+	}
+	store := NewMCPStore(q, nil, nil).WithTierHeaderSecrets(NewMCPTierHeaderSecrets(q, box)).WithServerHeaders(NewMCPServerHeaders(q, box))
+	sends := func(when string) {
+		t.Helper()
+		cfg, ok, err := store.MCPServer(ctx, uuidString(proj), name)
+		if err != nil || !ok {
+			t.Fatalf("%s: %v %v", when, ok, err)
+		}
+		h, err := cfg.Credentials.Headers(ctx, false)
+		if err != nil || h.Get("X-Legacy-Key") != "legacy-s3cr3t" {
+			t.Errorf("%s: sends %v, %v", when, h, err)
+		}
+	}
+	sends("before")
+	if _, err := MigrateMCPTierHeaders(ctx, pool, box, nil); err != nil {
+		t.Fatal(err)
+	}
+	sends("after")
+	got, err := api.GetOrganization(sctx, &OrganizationMCPServerInput{OrgID: uuidString(orgA), ServerID: out.Body.Server.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := got.Body.Server
+	if s.AuthKind != "none" || s.HeaderName != "" || s.HeaderValueSet || len(s.Headers) != 1 || s.Headers[0] != (MCPHeader{Name: "X-Legacy-Key", Secret: true}) {
+		t.Errorf("after the move the server reads %+v", s)
+	}
+	if _, err := q.GetMCPServerHeaderSecret(ctx, srv); err == nil {
+		t.Error("the old sealed row is still there")
+	}
+	// It is no longer a legacy server: a second run leaves it alone.
+	if _, err := MigrateMCPTierHeaders(ctx, pool, box, nil); err != nil {
+		t.Fatal(err)
+	}
+	if rows, _ := q.ListMCPServerHeaders(ctx, srv); len(rows) != 1 {
+		t.Errorf("a second run left %d headers", len(rows))
 	}
 }

@@ -50,7 +50,8 @@ func newOrgLaunchRig(t *testing.T) *orgLaunchRig {
 	}
 	r.projects.projects[r.projA] = sqlc.Project{ID: r.projA, OrganizationID: r.orgA}
 	r.projects.projects[r.projB] = sqlc.Project{ID: r.projB, OrganizationID: r.orgB}
-	r.api = &ProjectSecretAPI{store: r.projects, orgOpen: (&OrganizationSecretAPI{store: r.orgs, box: r.box, log: zap.NewNop()}).OpenValues, box: r.box}
+	orgs := &OrganizationSecretAPI{store: r.orgs, box: r.box, log: zap.NewNop()}
+	r.api = &ProjectSecretAPI{store: r.projects, orgOpen: orgs.OpenValues, orgOpenOne: orgs.OpenValue, box: r.box}
 	return r
 }
 
@@ -197,5 +198,52 @@ func TestSessionLaunchGetsOrganizationSecrets(t *testing.T) {
 	}
 	if got := env[ProjectSecretNamesEnv]; got != "CLASH,ORG_ONLY" {
 		t.Errorf("%s = %q, want CLASH,ORG_ONLY", ProjectSecretNamesEnv, got)
+	}
+}
+
+// TestOpenSecretResolvesOrganizationSecrets (IMM-3598): an MCP header naming
+// a secret resolves against the same merged set as a launch: an org-only
+// name opens the organization's value, the project's wins a name, and
+// another organization's secret never resolves. An org secret that does not
+// open is an error naming the secret, never its value.
+func TestOpenSecretResolvesOrganizationSecrets(t *testing.T) {
+	t.Parallel()
+	r := newOrgLaunchRig(t)
+	r.orgSecret(t, r.orgA, "ORG_ONLY", orgOnlyValue)
+	r.orgSecret(t, r.orgA, "CLASH", orgLoserValue)
+	r.projectSecret(t, r.projA, "CLASH", projectValue)
+	r.orgSecret(t, r.orgB, "OTHER_ORG", "other-org-value-0123456789")
+	ctx := context.Background()
+	for name, want := range map[string]string{"ORG_ONLY": orgOnlyValue, "CLASH": projectValue} {
+		if v, ok, err := r.api.OpenSecret(ctx, r.projA, name); err != nil || !ok || v != want {
+			t.Errorf("%s: ok %v err %v, right value %v", name, ok, err, v == want)
+		}
+	}
+	if _, ok, err := r.api.OpenSecret(ctx, r.projA, "OTHER_ORG"); ok || err != nil {
+		t.Errorf("another organization's secret: ok %v err %v", ok, err)
+	}
+	if _, ok, err := r.api.OpenSecret(ctx, r.projA, "NO_SUCH"); ok || err != nil {
+		t.Errorf("a missing name: ok %v err %v", ok, err)
+	}
+	// Without the organization opener, only the project's own resolve.
+	own := &ProjectSecretAPI{store: r.projects, box: r.box}
+	if _, ok, _ := own.OpenSecret(ctx, r.projA, "ORG_ONLY"); ok {
+		t.Error("an org secret resolved with no organization opener")
+	}
+	// A ciphertext that does not open names the secret, not the value.
+	r.orgs.mu.Lock()
+	for i := range r.orgs.rows {
+		if r.orgs.rows[i].name == "ORG_ONLY" {
+			r.orgs.rows[i].ciphertext = []byte("garbage-ciphertext-0123456789-abcdef")
+		}
+	}
+	r.orgs.mu.Unlock()
+	_, _, err := r.api.OpenSecret(ctx, r.projA, "ORG_ONLY")
+	if err == nil || !strings.Contains(err.Error(), "ORG_ONLY") || strings.Contains(err.Error(), orgOnlyValue) {
+		t.Errorf("an unopenable org secret: %v", err)
+	}
+	var unopen errSecretUnopenable
+	if !errors.As(err, &unopen) || !unopen.org {
+		t.Errorf("error type = %T", err)
 	}
 }

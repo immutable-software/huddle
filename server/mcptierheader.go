@@ -3,11 +3,12 @@ package server
 import (
 	"context"
 	"errors"
-	"fmt"
-	"unicode/utf8"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"go.uber.org/zap"
 
 	"github.com/andrewmyhre/huddle/db/sqlc"
 	"github.com/andrewmyhre/huddle/secretbox"
@@ -27,6 +28,10 @@ import (
 // It is dropped with the server, when the server leaves auth kind header, and
 // when its url changes (a credential is never sent to an address its owner did
 // not register it for).
+//
+// No longer written (IMM-3624): a custom secret header (mcpheaders.go)
+// replaces it, and MigrateMCPTierHeaders moves each one there at start. The
+// opener stays for a server whose credential could not be moved.
 
 const mcpTierHeaderAADVersion = "huddle:mcp-tier-header:v1:"
 
@@ -43,23 +48,6 @@ func sealMCPTierHeader(box *secretbox.Box, server pgtype.UUID, value string) ([]
 		return nil, errors.New("MCP header credentials: this server has no credentials key")
 	}
 	return box.Seal([]byte(value), mcpTierHeaderAAD(server))
-}
-
-// validateMCPHeaderValue reports why value may not be a header's value, or
-// nil. The message never quotes it.
-func validateMCPHeaderValue(value string) error {
-	switch {
-	case value == "":
-		return errMCPRule("header_value is empty")
-	case len(value) > maxSecretValue:
-		return errMCPRule(fmt.Sprintf("header_value is longer than %d bytes", maxSecretValue))
-	case !utf8.ValidString(value):
-		return errMCPRule("header_value is not valid UTF-8")
-	}
-	if !validMCPHeaderValue(value) {
-		return errMCPRule("header_value holds a control character, which a header value cannot")
-	}
-	return nil
 }
 
 // mcpTierHeaderQueries is the part of sqlc.Queries the proxy reads.
@@ -102,3 +90,90 @@ func (s *MCPTierHeaderSecrets) Open(ctx context.Context, server pgtype.UUID) (st
 }
 
 var _ mcpTierHeaderQueries = (*sqlc.Queries)(nil)
+
+// mcpTierHeaderMigrationTx is the part of sqlc.Queries MigrateMCPTierHeaders
+// writes through, in one transaction.
+type mcpTierHeaderMigrationTx interface {
+	ListLegacyTierHeaderServers(ctx context.Context) ([]sqlc.ListLegacyTierHeaderServersRow, error)
+	ListMCPServerHeaders(ctx context.Context, serverID pgtype.UUID) ([]sqlc.McpServerHeader, error)
+	InsertMCPServerHeader(ctx context.Context, arg sqlc.InsertMCPServerHeaderParams) error
+	ClearLegacyMCPHeaderAuth(ctx context.Context, id pgtype.UUID) (int64, error)
+	DeleteMCPServerHeaderSecret(ctx context.Context, serverID pgtype.UUID) (int64, error)
+}
+
+// MigrateMCPTierHeaders moves every organization and install server still on
+// auth_kind header to a custom header (IMM-3624): its sealed credential is
+// opened under the old binding (the server alone), sealed again under a
+// header's (the server and the header's name), stored as a secret header of
+// the same name, and the server becomes auth_kind none. The server sends the
+// same request as before. Migration 000157 does the same for project servers
+// in SQL; a re-seal needs the key, so this runs at start.
+//
+// It is idempotent and safe on several replicas at once: the servers are
+// read with FOR UPDATE and each one's move is conditional on it still being
+// a header server. A server whose credential does not open, or that has no
+// room for another header, is left as it is (the proxy still sends it the
+// old way) and logged by id, never by value. It returns how many moved.
+func MigrateMCPTierHeaders(ctx context.Context, pool *pgxpool.Pool, box *secretbox.Box, log *zap.Logger) (int, error) {
+	if pool == nil || box == nil {
+		return 0, nil
+	}
+	var moved int
+	err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		var err error
+		moved, err = migrateMCPTierHeaders(ctx, sqlc.New(tx), box, log)
+		return err
+	})
+	return moved, err
+}
+
+func migrateMCPTierHeaders(ctx context.Context, tx mcpTierHeaderMigrationTx, box *secretbox.Box, log *zap.Logger) (int, error) {
+	if log == nil {
+		log = zap.NewNop()
+	}
+	rows, err := tx.ListLegacyTierHeaderServers(ctx)
+	if err != nil {
+		return 0, err
+	}
+	moved := 0
+	for _, r := range rows {
+		id := zap.String("server", uuidString(r.ID))
+		if !r.HeaderName.Valid || r.HeaderName.String == "" {
+			log.Warn("MCP header migration: a header server names no header; left as it is", id)
+			continue
+		}
+		plain, err := box.Open(r.ValueCiphertext, mcpTierHeaderAAD(r.ID))
+		if err != nil {
+			log.Warn("MCP header migration: the stored credential does not open; left as it is", id)
+			continue
+		}
+		cur, err := tx.ListMCPServerHeaders(ctx, r.ID)
+		if err != nil {
+			return moved, err
+		}
+		clash := len(cur) >= maxMCPHeaders
+		for _, h := range cur {
+			clash = clash || strings.EqualFold(h.Name, r.HeaderName.String)
+		}
+		if clash {
+			log.Warn("MCP header migration: no room for the header, or one of its name exists; left as it is", id)
+			continue
+		}
+		ct, err := sealMCPHeader(box, r.ID, r.HeaderName.String, string(plain))
+		if err != nil {
+			return moved, err
+		}
+		if err := tx.InsertMCPServerHeader(ctx, sqlc.InsertMCPServerHeaderParams{ServerID: r.ID, Position: int16(len(cur)),
+			Name: r.HeaderName.String, ValueCiphertext: ct, UpdatedBy: r.UpdatedBy}); err != nil {
+			return moved, err
+		}
+		if _, err := tx.ClearLegacyMCPHeaderAuth(ctx, r.ID); err != nil {
+			return moved, err
+		}
+		if _, err := tx.DeleteMCPServerHeaderSecret(ctx, r.ID); err != nil {
+			return moved, err
+		}
+		moved++
+	}
+	return moved, nil
+}

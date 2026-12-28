@@ -631,8 +631,9 @@ describe('project MCP servers tab', () => {
 			await openPage('mcp');
 			fireEvent.click(await within(mcpPanel()).findByRole('button', { name: 'Add server...' }));
 			const form = await within(mcpPanel()).findByRole('form', { name: 'Add an MCP server' });
-			fireEvent.click(within(form).getByLabelText('A secret in a request header'));
-			await within(form).findByLabelText('Header name');
+			fireEvent.click(within(form).getByRole('button', { name: 'Add header' }));
+			fireEvent.click(await within(form).findByLabelText(/^Secret/));
+			await within(form).findByLabelText('Header 1 secret name');
 			expect(within(form).queryByRole('link', { name: 'Open the Secrets page' }) !== null).toBe(link);
 			cleanup();
 		}

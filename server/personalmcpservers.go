@@ -317,7 +317,7 @@ func (a *PersonalMCPServerAPI) Create(ctx context.Context, in *CreatePersonalMCP
 	if err := f.validateShape(); err != nil {
 		return nil, refusal(err)
 	}
-	if err := validateMCPHeaders(b.Headers, f.authKind); err != nil {
+	if err := validateMCPHeaders(b.Headers, f.authKind, false); err != nil {
 		return nil, refusal(err)
 	}
 	if err := a.urls.Validate(ctx, f.url); err != nil {
@@ -475,7 +475,7 @@ func (a *PersonalMCPServerAPI) Patch(ctx context.Context, in *PatchPersonalMCPSe
 		if b.Headers != nil {
 			headers = *b.Headers
 		}
-		if err := validateMCPHeaders(headers, f.authKind); err != nil {
+		if err := validateMCPHeaders(headers, f.authKind, false); err != nil {
 			return refusal(err)
 		}
 		moved := f.url != cur.Url

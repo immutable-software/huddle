@@ -32,6 +32,7 @@ type memTieredStore struct {
 	rows     []sqlc.ProjectMcpServer
 	oauth    map[pgtype.UUID]bool
 	headers  map[pgtype.UUID][]byte // sealed header credentials (IMM-2744)
+	hdrs     memHeaderRows          // custom headers (IMM-3624)
 	rules    []sqlc.ProjectPermissionRule
 	// orgRules and instRules are the tiers' own always-allow rules (IMM-2906).
 	orgRules  []sqlc.OrgPermissionRule
@@ -85,6 +86,7 @@ func (m *memTieredStore) inTx(_ context.Context, fn func(tieredMCPTx) error) err
 	for k, v := range m.oauth {
 		tx.oauth[k] = v
 	}
+	tx.hdrs = m.hdrs.clone()
 	tx.headers = map[pgtype.UUID][]byte{}
 	for k, v := range m.headers {
 		tx.headers[k] = v
@@ -92,7 +94,7 @@ func (m *memTieredStore) inTx(_ context.Context, fn func(tieredMCPTx) error) err
 	if err := fn(tx); err != nil {
 		return err
 	}
-	m.rows, m.rules, m.orgAudit, m.instAud, m.oauth, m.headers = tx.rows, tx.rules, tx.orgAudit, tx.instAud, tx.oauth, tx.headers
+	m.rows, m.rules, m.orgAudit, m.instAud, m.oauth, m.headers, m.hdrs = tx.rows, tx.rules, tx.orgAudit, tx.instAud, tx.oauth, tx.headers, tx.hdrs
 	m.orgRules, m.instRules = tx.orgRules, tx.instRules
 	return nil
 }
@@ -107,6 +109,7 @@ type memTieredTx struct {
 	instAud   []sqlc.InstanceAuditEvent
 	oauth     map[pgtype.UUID]bool
 	headers   map[pgtype.UUID][]byte
+	hdrs      memHeaderRows
 }
 
 func (t *memTieredTx) LockOrganizationForMCPServers(_ context.Context, id pgtype.UUID) (pgtype.UUID, error) {

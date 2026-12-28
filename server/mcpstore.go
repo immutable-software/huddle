@@ -24,6 +24,9 @@ import (
 //   - none: no header.
 //   - header: the project secret named header_secret_name, opened at each
 //     call (never at launch, so a pod never holds it) and sent as header_name.
+//     No longer written (IMM-3624): migration 000157 and
+//     MigrateMCPTierHeaders turn each into a custom header (mcpheaders.go).
+//     It stays for a server whose credential could not be moved.
 //     This is IMM-2679's behaviour, built here because it is the same few
 //     lines as the other two kinds. A secret that does not exist is
 //     mcpclient.ErrCredentialMissing; one that cannot be opened is
@@ -317,7 +320,16 @@ func (s *MCPStore) MCPServer(ctx context.Context, projectID, name string) (MCPSe
 		return MCPServerConfig{}, false, err
 	}
 	if len(hrows) > 0 {
-		cfg.Credentials = &mcpCustomHeaderCredentials{base: cfg.Credentials, rows: hrows, server: row.ID, box: s.headers.box}
+		c := &mcpCustomHeaderCredentials{base: cfg.Credentials, rows: hrows, server: row.ID, box: s.headers.box}
+		// A secret reference resolves against the session's project's secrets,
+		// and only for the project's own server (IMM-3624).
+		if found.Tier == MCPTierProject && s.secrets != nil {
+			secrets := s.secrets
+			c.openSecret = func(ctx context.Context, name string) (string, bool, error) {
+				return secrets.OpenSecret(ctx, pid, name)
+			}
+		}
+		cfg.Credentials = c
 		cfg.Fingerprint += "|" + mcpHeadersFingerprint(hrows)
 	}
 	return cfg, true, nil
@@ -443,9 +455,12 @@ func (c *mcpOAuthCredentials) Headers(ctx context.Context, force bool) (http.Hea
 	return http.Header{"Authorization": {"Bearer " + tok}}, nil
 }
 
-// OpenSecret opens one of the project's secrets, for an MCP server's header
-// credential. Like LaunchEnv it is a reader of values: it logs none, and
-// opens only the row asked for.
+// OpenSecret opens the secret of that name a session of the project
+// receives, for an MCP server's header: the project's own, else its
+// organization's (IMM-3598), the same merge as LaunchEnv (the project's wins
+// a name). Another organization's secret is never read: the organization is
+// the project's own. Like LaunchEnv it is a reader of values: it logs none,
+// and opens only the row asked for.
 func (a *ProjectSecretAPI) OpenSecret(ctx context.Context, project pgtype.UUID, name string) (string, bool, error) {
 	if a.store == nil {
 		return "", false, nil
@@ -467,7 +482,17 @@ func (a *ProjectSecretAPI) OpenSecret(ctx context.Context, project pgtype.UUID, 
 		}
 		return string(plain), true, nil
 	}
-	return "", false, nil
+	if a.orgOpenOne == nil {
+		return "", false, nil
+	}
+	p, err := a.store.GetProject(ctx, project)
+	if err != nil {
+		return "", false, err
+	}
+	if !p.OrganizationID.Valid {
+		return "", false, nil
+	}
+	return a.orgOpenOne(ctx, p.OrganizationID, name)
 }
 
 // ProjectTokenCreator is the person who created the project token named name

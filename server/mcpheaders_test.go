@@ -41,10 +41,10 @@ func TestValidateMCPHeaders(t *testing.T) {
 		{Name: "X-Tenant", Value: "acme"},
 		{Name: "X-Kept", Secret: true}, // no value: a patch keeping the stored one
 	}
-	if err := validateMCPHeaders(ok, "oauth"); err != nil {
+	if err := validateMCPHeaders(ok, "oauth", false); err != nil {
 		t.Fatalf("a good list was refused: %v", err)
 	}
-	if err := validateMCPHeaders([]MCPHeaderInput{{Name: "Authorization", Value: "Bearer x", Secret: true}}, "none"); err != nil {
+	if err := validateMCPHeaders([]MCPHeaderInput{{Name: "Authorization", Value: "Bearer x", Secret: true}}, "none", false); err != nil {
 		t.Fatalf("Authorization with auth_kind none was refused: %v", err)
 	}
 	eleven := make([]MCPHeaderInput, 11)
@@ -72,7 +72,7 @@ func TestValidateMCPHeaders(t *testing.T) {
 		"empty plain value":      {[]MCPHeaderInput{{Name: "X-A"}}, "none"},
 		"line break":             {[]MCPHeaderInput{{Name: "X-A", Value: "a\r\nX-Evil: 1", Secret: true}}, "none"},
 	} {
-		err := validateMCPHeaders(tc.in, tc.auth)
+		err := validateMCPHeaders(tc.in, tc.auth, false)
 		var rule errMCPRule
 		if !errors.As(err, &rule) {
 			t.Errorf("%s: %v, want a rule refusal", name, err)
@@ -280,5 +280,95 @@ func TestMCPCustomHeadersOnTheWire(t *testing.T) {
 		if h.Get("X-Litellm-Api-Key") != "sk-wire" || h.Get("X-Tenant") != "acme" || h.Get("Content-Type") != "application/json" {
 			t.Fatalf("request %d headers = %v", i, h)
 		}
+	}
+}
+
+// A project server's secret header names a secret (IMM-3624): the proxy opens
+// it through the session's project's secrets at each call. The same row on
+// an organization server resolves nothing (credential missing), so a shared
+// server never sends one project's secret, and a missing or unopenable
+// secret is missing or needs auth, as the former header kind was.
+func TestMCPStoreResolvesSecretReferencesForProjectServersOnly(t *testing.T) {
+	s, q := tieredStore(t)
+	ctx := context.Background()
+	ref := func(id pgtype.UUID, secret string) []sqlc.McpServerHeader {
+		return []sqlc.McpServerHeader{
+			{ServerID: id, Position: 0, Name: "X-Api-Key", SecretName: pgtype.Text{String: secret, Valid: true}},
+			{ServerID: id, Position: 1, Name: "X-Tenant", PlainValue: pgtype.Text{String: "acme", Valid: true}},
+		}
+	}
+	a, b := q.rows["a"].ID, q.rows["b"].ID
+	rows := map[pgtype.UUID][]sqlc.McpServerHeader{a: ref(a, "K"), b: ref(b, "K")}
+	s.WithServerHeaders(NewMCPServerHeaders(fakeHeaderQueries{rows: rows}, nil))
+	cfg, ok, err := s.MCPServer(ctx, testProject, "a")
+	if err != nil || !ok {
+		t.Fatalf("a: %v %v", ok, err)
+	}
+	h, err := cfg.Credentials.Headers(ctx, false)
+	if err != nil || h.Get("X-Api-Key") != "v" || h.Get("X-Tenant") != "acme" {
+		t.Errorf("project server sends %v, %v", h, err)
+	}
+	if strings.Contains(cfg.Fingerprint, "\"v\"") {
+		t.Errorf("the fingerprint carries a value: %q", cfg.Fingerprint)
+	}
+	cfg, _, _ = s.MCPServer(ctx, testProject, "b")
+	if _, err := cfg.Credentials.Headers(ctx, false); !errors.Is(err, mcpclient.ErrCredentialMissing) {
+		t.Errorf("an organization server resolved a project secret: %v", err)
+	}
+	// A name the project does not have is missing; a store error is needs auth.
+	rows[a] = ref(a, "NOPE")
+	cfg, _, _ = s.MCPServer(ctx, testProject, "a")
+	if _, err := cfg.Credentials.Headers(ctx, false); !errors.Is(err, mcpclient.ErrCredentialMissing) {
+		t.Errorf("a missing secret: %v", err)
+	}
+	s.secrets = fakeSecretOpener{err: errors.New("unopenable")}
+	rows[a] = ref(a, "K")
+	cfg, _, _ = s.MCPServer(ctx, testProject, "a")
+	if _, err := cfg.Credentials.Headers(ctx, false); !errors.Is(err, mcpclient.ErrNeedsAuth) || strings.Contains(err.Error(), "unopenable") {
+		t.Errorf("an unopenable secret: %v", err)
+	}
+}
+
+// A project header naming a secret reads back as its name, never a value;
+// validation keeps references to project servers and values to the rest.
+func TestMCPHeaderSecretReferenceRules(t *testing.T) {
+	ok := []MCPHeaderInput{{Name: "X-Key", Secret: true, SecretName: "API_KEY"}, {Name: "X-T", Value: "t"}}
+	if err := validateMCPHeaders(ok, "none", true); err != nil {
+		t.Fatalf("a project reference: %v", err)
+	}
+	for name, c := range map[string]struct {
+		in   []MCPHeaderInput
+		refs bool
+	}{
+		"reference off a project":    {[]MCPHeaderInput{{Name: "X-Key", Secret: true, SecretName: "API_KEY"}}, false},
+		"project secret by value":    {[]MCPHeaderInput{{Name: "X-Key", Secret: true, Value: "v"}}, true},
+		"project secret with no ref": {[]MCPHeaderInput{{Name: "X-Key", Secret: true}}, true},
+		"reference and value":        {[]MCPHeaderInput{{Name: "X-Key", Secret: true, SecretName: "API_KEY", Value: "v"}}, true},
+		"plain reference":            {[]MCPHeaderInput{{Name: "X-Key", SecretName: "API_KEY", Value: "v"}}, true},
+		"bad secret name":            {[]MCPHeaderInput{{Name: "X-Key", Secret: true, SecretName: "lower"}}, true},
+	} {
+		if err := validateMCPHeaders(c.in, "none", c.refs); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	srv, _ := newUUID()
+	plan, err := mcpHeaderPlan(srv, "u", ok, nil, false, false, noMCPHeaderSeal)
+	if err != nil || len(plan) != 2 || plan[0].SecretName.String != "API_KEY" || plan[0].ValueCiphertext != nil || plan[0].PlainValue.Valid {
+		t.Fatalf("plan = %+v, %v", plan, err)
+	}
+	cur := []sqlc.McpServerHeader{{ServerID: srv, Name: "X-Key", SecretName: plan[0].SecretName}, {ServerID: srv, Name: "X-T", PlainValue: plan[1].PlainValue}}
+	out := mcpHeadersOut(cur)
+	if out[0] != (MCPHeader{Name: "X-Key", Secret: true, SecretName: "API_KEY"}) || out[1] != (MCPHeader{Name: "X-T", Value: "t"}) {
+		t.Errorf("read = %+v", out)
+	}
+	// A move with no headers sent drops the reference and keeps the plain one;
+	// a move that names it again keeps it.
+	moved, err := mcpHeaderPlan(srv, "u", mcpHeaderInputsOf(cur), cur, true, true, noMCPHeaderSeal)
+	if err != nil || len(moved) != 1 || moved[0].Name != "X-T" {
+		t.Errorf("move = %+v, %v", moved, err)
+	}
+	kept, err := mcpHeaderPlan(srv, "u", ok, cur, true, false, noMCPHeaderSeal)
+	if err != nil || len(kept) != 2 {
+		t.Errorf("named again on a move = %+v, %v", kept, err)
 	}
 }

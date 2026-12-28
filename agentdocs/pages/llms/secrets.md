@@ -4,3 +4,4 @@
 - Use them by name (`$NAME`). Never print them, echo them into the chat, write them to files under `/workspace` (people and project tokens can read that folder), or put them in a URL. Huddle redacts known secret values from output, but do not rely on it.
 - The `HUDDLE_` prefix is reserved. The model provider credential is in your environment too but is not one of your secrets: do not print it or send it anywhere.
 - You cannot add or change a secret. An organization secret is set by an Organization Admin in Organization settings. A person with the Secrets Manager role (a Project Manager and above) sets it in Project settings, Secrets tab. It applies from the next session start.
+- A project MCP server's secret header names one of these secrets, project or organization (the project's wins a name), and the MCP proxy sends its value to that server on every call. The value never enters your session for that: the proxy reads it per call.
