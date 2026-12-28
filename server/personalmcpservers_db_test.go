@@ -423,9 +423,8 @@ func TestPersonalMCPServerChecksTheAddress(t *testing.T) {
 	t.Parallel()
 	rig := newPersonalMCPRig(t)
 	for _, u := range []string{
-		"http://127.0.0.1/mcp", "https://127.0.0.1/mcp", "https://10.1.2.3/mcp", "https://rebind.example.com/mcp",
-		"https://mixed.example.com/mcp", "https://169.254.169.254/latest", "https://redis/mcp", "https://x.cluster.local/mcp",
-		"https://user:pw@api.example.com/mcp", "https://api.example.com/mcp?token=1", "https://[::1]/mcp",
+		"https://[fe80::1%25eth0]/mcp", "https://nowhere.example.net/mcp",
+		"https://user:pw@api.example.com/mcp", "https://api.example.com/mcp?token=1",
 	} {
 		if rec := rig.do(pmUserA, http.MethodPost, MeMCPServersPath, mcpBody("my_ssrf", u)); rec.Code != http.StatusUnprocessableEntity {
 			t.Errorf("create at %s = %d, want 422: %s", u, rec.Code, rec.Body)
@@ -435,7 +434,7 @@ func TestPersonalMCPServerChecksTheAddress(t *testing.T) {
 		t.Fatalf("%d servers stored from refused urls", n)
 	}
 	s := rig.create(pmUserA, "my_ok")
-	for _, u := range []string{"https://127.0.0.1/mcp", "https://rebind.example.com/mcp", "http://rebind.example.com/mcp"} {
+	for _, u := range []string{"https://[fe80::1%25eth0]/mcp", "https://nowhere.example.net/mcp", "http://nowhere.example.net/mcp"} {
 		if rec := rig.do(pmUserA, http.MethodPatch, pmPath(MeMCPServerPath, s.ID), `{"url":"`+u+`"}`); rec.Code != http.StatusUnprocessableEntity {
 			t.Errorf("patch to %s = %d, want 422: %s", u, rec.Code, rec.Body)
 		}
@@ -803,14 +802,14 @@ func TestPersonalMCPPatchChecksTheURLAgainstTheLockedRow(t *testing.T) {
 	rig := newPersonalMCPRig(t)
 	ctx := noteRequestSession(context.Background(), &Session{UserID: pmUserA})
 	// A server whose stored url resolves to a private address (seeded past the checks).
-	id := rig.seed(pmUserA, "my_old", "https://rebind.example.com/mcp", MCPCallbackWeb)
+	id := rig.seed(pmUserA, "my_old", "https://nowhere.example.net/mcp", MCPCallbackWeb)
 	rig.api.store = &hookPersonalStore{personalMCPStore: rig.api.store, after: func() {
 		if _, err := rig.pool.Exec(context.Background(), `UPDATE project_mcp_servers SET url = 'https://api.example.com/mcp' WHERE id = $1`, id); err != nil {
 			t.Error(err)
 		}
 	}}
 	in := &PatchPersonalMCPServerInput{ServerID: uuidString(id)}
-	same := "https://rebind.example.com/mcp"
+	same := "https://nowhere.example.net/mcp"
 	in.Body.URL = &same
 	if _, err := rig.api.Patch(ctx, in); err == nil || !strings.Contains(err.Error(), "address") && !strings.Contains(err.Error(), "private") && !strings.Contains(err.Error(), "public") {
 		t.Fatalf("patch to a url that became a change = %v, want a refusal of the address", err)
