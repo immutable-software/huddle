@@ -414,6 +414,7 @@ type Querier interface {
 	// the organization the delivery was routed to.
 	DeleteLinearIssueByID(ctx context.Context, arg DeleteLinearIssueByIDParams) (int64, error)
 	DeleteMCPServerHeaderSecret(ctx context.Context, serverID pgtype.UUID) (int64, error)
+	DeleteMCPServerHeaders(ctx context.Context, serverID pgtype.UUID) error
 	// Its OAuth row and its project_mcp_overrides rows go with it (the foreign
 	// keys cascade).
 	DeleteMCPServerInRealm(ctx context.Context, arg DeleteMCPServerInRealmParams) (int64, error)
@@ -937,6 +938,7 @@ type Querier interface {
 	// owner_user_id all NULL is the install tier.
 	InsertInstallMCPServer(ctx context.Context, arg InsertInstallMCPServerParams) (ProjectMcpServer, error)
 	InsertInstanceAuditEvent(ctx context.Context, arg InsertInstanceAuditEventParams) error
+	InsertMCPServerHeader(ctx context.Context, arg InsertMCPServerHeaderParams) error
 	// Notifications (IMM-3436, docs/design/notifications.md section 5). A row is
 	// one person's; every statement that changes one is scoped by user_id, so an
 	// id that is not the caller's finds nothing. Open means not dismissed.
@@ -1319,6 +1321,11 @@ type Querier interface {
 	ListLiveActivityScope(ctx context.Context, arg ListLiveActivityScopeParams) ([]ListLiveActivityScopeRow, error)
 	// Every replica with a heartbeat younger than 30 seconds, oldest first.
 	ListLiveReplicas(ctx context.Context) ([]ApiReplica, error)
+	// Custom request headers of an MCP server (IMM-3623, migration 000156). A
+	// sealed value (value_ciphertext) is read only by the MCP proxy and by a
+	// write that keeps it; the API's reads turn a row into its name, whether it
+	// is secret and, for a plain one, its value.
+	ListMCPServerHeaders(ctx context.Context, serverID pgtype.UUID) ([]McpServerHeader, error)
 	// IMM-2742 (plan item 4b, epic IMM-2724): the registry and connection queries
 	// of the organization and install tiers. A "realm" is the owner of a server's
 	// row: project_id set is the project tier, organization_id set the
@@ -1427,6 +1434,8 @@ type Querier interface {
 	// Every unexpired invitation for a normalized email, oldest first, for the
 	// sign-in gate. An expired one is not returned, so it grants nothing.
 	ListPendingInvitationsByEmail(ctx context.Context, arg ListPendingInvitationsByEmailParams) ([]OrganizationInvitation, error)
+	// Every header of the owner's servers, for the owner's list.
+	ListPersonalMCPServerHeaders(ctx context.Context, ownerUserID pgtype.Text) ([]McpServerHeader, error)
 	// Personal-tier MCP servers (IMM-2746, plan item 4f of
 	// docs/personal-organization.md): a server a user added in their own account
 	// settings, owner_user_id set, project_id and organization_id null. Every

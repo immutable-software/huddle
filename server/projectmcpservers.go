@@ -331,27 +331,28 @@ func (s pgMCPStore) inTx(ctx context.Context, fn func(projectMCPTx) error) error
 // ProjectMCPServer is a project's MCP server as the API shows it. It never
 // carries a token, a client secret or any ciphertext.
 type ProjectMCPServer struct {
-	ID               string    `json:"id" format:"uuid"`
-	Name             string    `json:"name" doc:"The tool prefix: the server's tools are mcp__name__tool. Fixed once created."`
-	Tier             string    `json:"tier" enum:"install,organization,project,personal" doc:"Whose registry the server is in (IMM-2742): project (this project's own), organization (every project of the organization inherits it) or install (every project of the installation does). One shared connection serves everyone the tier reaches. A project's list shows the three, the nearest tier winning a name; personal servers are the owner's alone and never appear in it."`
-	OverrideEnabled  *bool     `json:"override_enabled,omitempty" doc:"A project's list only, for an inherited server: the project's own choice to use it (true) or not (false). Absent when the project has made none."`
-	EffectiveEnabled *bool     `json:"effective_enabled,omitempty" doc:"A project's list only: whether new sessions of the project are offered the server, the server's own enabled flag and the project's override together."`
-	URL              string    `json:"url" doc:"The server's https endpoint. It carries no credential: no user name, password or query."`
-	Transport        string    `json:"transport" enum:"http,sse"`
-	AuthKind         string    `json:"auth_kind" enum:"oauth,header,none"`
-	OAuthCallback    string    `json:"oauth_callback" enum:"web,loopback" doc:"auth_kind oauth only. web: the sign-in returns to Huddle's own callback address. loopback: for a provider that refuses that address, it returns to http://127.0.0.1:33418/callback, which the browser cannot load, and the person pastes that page's address back into Huddle (paste-back sign-in)."`
-	HeaderName       string    `json:"header_name,omitempty" doc:"auth_kind header only: the request header that carries the credential."`
-	HeaderSecretName string    `json:"header_secret_name,omitempty" doc:"auth_kind header only: the name of the project secret that holds the header's value. The value is never returned. The server sends that secret's value, as the header, to this server's url on every call, so register only a url you trust with it. The secret must exist when this is set."`
-	Enabled          bool      `json:"enabled" doc:"A disabled server is not offered to new sessions."`
-	Status           string    `json:"status" enum:"needs_auth,connected,error" doc:"needs_auth: an oauth server that is not connected, or whose refresh failed (shown as Connect or Reconnect). connected. error: see status_detail."`
-	StatusDetail     string    `json:"status_detail" doc:"A short reason for the status: one of a fixed set of strings, never an upstream response body, a token or a url."`
-	OAuthConnected   bool      `json:"oauth_connected" doc:"True when the server holds an access token. The token is never returned."`
-	ClientSecretSet  bool      `json:"client_secret_set" doc:"True when an OAuth client secret is stored for the server. Write-only: never returned."`
-	HeaderValueSet   bool      `json:"header_value_set,omitempty" doc:"An organization or install server with auth_kind header: true when its sealed header credential is stored. Write-only: the value is never returned."`
-	CreatedBy        string    `json:"created_by" doc:"The OIDC subject of the person who registered it."`
-	UpdatedBy        string    `json:"updated_by" doc:"The OIDC subject of the person who last changed it."`
-	CreatedAt        time.Time `json:"created_at"`
-	UpdatedAt        time.Time `json:"updated_at"`
+	ID               string      `json:"id" format:"uuid"`
+	Name             string      `json:"name" doc:"The tool prefix: the server's tools are mcp__name__tool. Fixed once created."`
+	Tier             string      `json:"tier" enum:"install,organization,project,personal" doc:"Whose registry the server is in (IMM-2742): project (this project's own), organization (every project of the organization inherits it) or install (every project of the installation does). One shared connection serves everyone the tier reaches. A project's list shows the three, the nearest tier winning a name; personal servers are the owner's alone and never appear in it."`
+	OverrideEnabled  *bool       `json:"override_enabled,omitempty" doc:"A project's list only, for an inherited server: the project's own choice to use it (true) or not (false). Absent when the project has made none."`
+	EffectiveEnabled *bool       `json:"effective_enabled,omitempty" doc:"A project's list only: whether new sessions of the project are offered the server, the server's own enabled flag and the project's override together."`
+	URL              string      `json:"url" doc:"The server's https endpoint. It carries no credential: no user name, password or query."`
+	Transport        string      `json:"transport" enum:"http,sse"`
+	AuthKind         string      `json:"auth_kind" enum:"oauth,header,none"`
+	OAuthCallback    string      `json:"oauth_callback" enum:"web,loopback" doc:"auth_kind oauth only. web: the sign-in returns to Huddle's own callback address. loopback: for a provider that refuses that address, it returns to http://127.0.0.1:33418/callback, which the browser cannot load, and the person pastes that page's address back into Huddle (paste-back sign-in)."`
+	HeaderName       string      `json:"header_name,omitempty" doc:"auth_kind header only: the request header that carries the credential."`
+	HeaderSecretName string      `json:"header_secret_name,omitempty" doc:"auth_kind header only: the name of the project secret that holds the header's value. The value is never returned. The server sends that secret's value, as the header, to this server's url on every call, so register only a url you trust with it. The secret must exist when this is set."`
+	Enabled          bool        `json:"enabled" doc:"A disabled server is not offered to new sessions."`
+	Status           string      `json:"status" enum:"needs_auth,connected,error" doc:"needs_auth: an oauth server that is not connected, or whose refresh failed (shown as Connect or Reconnect). connected. error: see status_detail."`
+	StatusDetail     string      `json:"status_detail" doc:"A short reason for the status: one of a fixed set of strings, never an upstream response body, a token or a url."`
+	OAuthConnected   bool        `json:"oauth_connected" doc:"True when the server holds an access token. The token is never returned."`
+	ClientSecretSet  bool        `json:"client_secret_set" doc:"True when an OAuth client secret is stored for the server. Write-only: never returned."`
+	HeaderValueSet   bool        `json:"header_value_set,omitempty" doc:"An organization or install server with auth_kind header: true when its sealed header credential is stored. Write-only: the value is never returned."`
+	Headers          []MCPHeader `json:"headers,omitempty" doc:"A personal server's custom request headers (IMM-3623), in the order they are sent. A secret header's value is never returned."`
+	CreatedBy        string      `json:"created_by" doc:"The OIDC subject of the person who registered it."`
+	UpdatedBy        string      `json:"updated_by" doc:"The OIDC subject of the person who last changed it."`
+	CreatedAt        time.Time   `json:"created_at"`
+	UpdatedAt        time.Time   `json:"updated_at"`
 }
 
 func mcpServerOut(s sqlc.ProjectMcpServer, connected, secretSet bool) ProjectMCPServer {

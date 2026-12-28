@@ -385,3 +385,98 @@ describe('the sign-in outcome', () => {
 		expect((await screen.findByRole('alert')).textContent).toContain('The sign-in was cancelled or refused at the server.');
 	});
 });
+
+describe('custom headers (IMM-3623)', () => {
+	const fill = async (name: string, url: string) => {
+		await fireEvent.input(screen.getByLabelText('Server address'), { target: { value: url } });
+		await fireEvent.input(screen.getByLabelText('Server name'), { target: { value: name } });
+	};
+
+	it('adds a server with a secret and a plain header', async () => {
+		render(PersonalMcpServers);
+		await screen.findByRole('list');
+		await fill('my_gateway', 'https://llm.example.com/mcp');
+		await fireEvent.click(screen.getAllByRole('radio')[1]);
+		await fireEvent.click(screen.getByRole('button', { name: /Add header/ }));
+		await fireEvent.click(screen.getByRole('button', { name: /Add header/ }));
+		await fireEvent.input(screen.getByLabelText('Header 1 name'), { target: { value: 'x-litellm-api-key' } });
+		await fireEvent.input(screen.getByLabelText('Header 1 value'), { target: { value: 'sk-123' } });
+		await fireEvent.click(screen.getByRole('checkbox', { name: 'Secret header 1' }));
+		expect((screen.getByLabelText('Header 1 value') as HTMLInputElement).type).toBe('password');
+		await fireEvent.input(screen.getByLabelText('Header 2 name'), { target: { value: 'X-Tenant' } });
+		await fireEvent.input(screen.getByLabelText('Header 2 value'), { target: { value: 'acme' } });
+		await fireEvent.submit(screen.getByRole('form', { name: 'Add a personal MCP server' }));
+		await waitFor(() =>
+			expect(createMock).toHaveBeenCalledWith(undefined, {
+				name: 'my_gateway',
+				url: 'https://llm.example.com/mcp',
+				transport: 'http',
+				auth_kind: 'none',
+				oauth_callback: 'web',
+				enabled: true,
+				headers: [
+					{ name: 'x-litellm-api-key', value: 'sk-123', secret: true },
+					{ name: 'X-Tenant', value: 'acme' }
+				]
+			})
+		);
+	});
+
+	it('refuses a protected header before calling the API', async () => {
+		render(PersonalMcpServers);
+		await screen.findByRole('list');
+		await fill('my_gateway', 'https://llm.example.com/mcp');
+		await fireEvent.click(screen.getByRole('button', { name: /Add header/ }));
+		await fireEvent.input(screen.getByLabelText('Header 1 name'), { target: { value: 'Authorization' } });
+		await fireEvent.input(screen.getByLabelText('Header 1 value'), { target: { value: 'Bearer x' } });
+		await fireEvent.submit(screen.getByRole('form', { name: 'Add a personal MCP server' }));
+		expect(await screen.findByText(/Authorization is the OAuth sign-in’s own/)).toBeTruthy();
+		expect(createMock).not.toHaveBeenCalled();
+	});
+
+	it('edits headers: a stored secret shows blank and is kept, a plain one changes, one is removed', async () => {
+		const s = server({
+			auth_kind: 'none',
+			status: 'connected',
+			headers: [
+				{ name: 'x-litellm-api-key', secret: true },
+				{ name: 'X-Tenant', secret: false, value: 'acme' },
+				{ name: 'X-Old', secret: false, value: 'gone' }
+			]
+		});
+		listMock.mockResolvedValue([s]);
+		patchMock.mockResolvedValue({ ...s, headers: [s.headers![0], { name: 'X-Tenant', secret: false, value: 'other' }] });
+		render(PersonalMcpServers);
+		const r = await row('my_wiki');
+		expect(within(r).getByText('Headers: x-litellm-api-key (secret), X-Tenant, X-Old')).toBeTruthy();
+		await fireEvent.click(within(r).getByRole('button', { name: 'Headers of my_wiki' }));
+		const form = await screen.findByRole('form', { name: 'Headers of my_wiki' });
+		const secret = within(form).getByLabelText('Header 1 value') as HTMLInputElement;
+		expect(secret.value).toBe('');
+		expect(secret.type).toBe('password');
+		await fireEvent.input(within(form).getByLabelText('Header 2 value'), { target: { value: 'other' } });
+		await fireEvent.click(within(form).getByRole('button', { name: 'Remove header 3' }));
+		await fireEvent.submit(form);
+		await waitFor(() =>
+			expect(patchMock).toHaveBeenCalledWith(undefined, s.id, {
+				headers: [
+					{ name: 'x-litellm-api-key', secret: true },
+					{ name: 'X-Tenant', value: 'other' }
+				]
+			})
+		);
+		expect(await screen.findByText(/Headers of my_wiki saved/)).toBeTruthy();
+	});
+
+	it('asks for a value when a stored secret is turned plain', async () => {
+		listMock.mockResolvedValue([server({ auth_kind: 'none', headers: [{ name: 'X-Key', secret: true }] })]);
+		render(PersonalMcpServers);
+		const r = await row('my_wiki');
+		await fireEvent.click(within(r).getByRole('button', { name: 'Headers of my_wiki' }));
+		const form = await screen.findByRole('form', { name: 'Headers of my_wiki' });
+		await fireEvent.click(within(form).getByRole('checkbox', { name: 'Secret header 1' }));
+		await fireEvent.submit(form);
+		expect(await within(form).findByText('Enter a value for X-Key.')).toBeTruthy();
+		expect(patchMock).not.toHaveBeenCalled();
+	});
+});

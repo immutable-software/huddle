@@ -1,6 +1,9 @@
 <script lang="ts">
 	import { onMount, untrack } from 'svelte';
 	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
+	import McpHeadersEditor from '$lib/components/McpHeadersEditor.svelte';
+	import SettingsAction from '$lib/components/settings/SettingsAction.svelte';
+	import { headerInputsOf, headerRowsOf, mcpHeadersProblem, type McpHeaderRow } from '$lib/mcpHeaders';
 	import { problemText, ApiError } from '$lib/api';
 	import {
 		listMcpServers,
@@ -80,6 +83,12 @@ const STATUS: Record<string, { icon: string; label: string }> = {
 	let transport = $state<'http' | 'sse'>('http');
 	let touched = $state({ name: false, url: false });
 	let formError: string | null = $state(null);
+	let headers: McpHeaderRow[] = $state([]);
+
+	// The Headers form, open for one server (IMM-3623).
+	let editing: McpServer | null = $state(null);
+	let editRows: McpHeaderRow[] = $state([]);
+	let editError: string | null = $state(null);
 
 	const nameProblem = $derived(touched.name || name !== '' ? mcpPersonalNameProblem(name) : null);
 	const urlProblem = $derived(touched.url || url !== '' ? mcpUrlProblem(url.trim()) : null);
@@ -129,6 +138,7 @@ const STATUS: Record<string, { icon: string; label: string }> = {
 		transport = 'http';
 		touched = { name: false, url: false };
 		formError = null;
+		headers = [];
 	}
 
 	async function add(event: SubmitEvent) {
@@ -138,13 +148,19 @@ const STATUS: Record<string, { icon: string; label: string }> = {
 		notice = null;
 		touched = { name: true, url: true };
 		if (nameProblem || urlProblem) return;
+		const headersProblem = mcpHeadersProblem(headers, authKind);
+		if (headersProblem) {
+			formError = headersProblem;
+			return;
+		}
 		const input = {
 			name,
 			url: url.trim(),
 			transport,
 			auth_kind: authKind,
 			oauth_callback: 'web' as const,
-			enabled: true
+			enabled: true,
+			...(headers.length > 0 ? { headers: headerInputsOf(headers) } : {})
 		};
 		busy = true;
 		try {
@@ -254,6 +270,37 @@ const STATUS: Record<string, { icon: string; label: string }> = {
 		await load();
 	}
 
+	function openHeaders(server: McpServer) {
+		manual = null;
+		pending = null;
+		notice = null;
+		editError = null;
+		editRows = headerRowsOf(server.headers);
+		editing = server;
+	}
+
+	async function saveHeaders(event: SubmitEvent) {
+		event.preventDefault();
+		const server = editing;
+		if (!server) return;
+		editError = mcpHeadersProblem(editRows, server.auth_kind);
+		if (editError) return;
+		busy = true;
+		try {
+			const next = await patchMcpServer(undefined, server.id, { headers: headerInputsOf(editRows) });
+			servers = servers.map((s) => (s.id === next.id ? next : s));
+		} catch (e) {
+			editError = describe(e, 'change');
+			busy = false;
+			return;
+		}
+		// Secret values have been sent; they are not kept.
+		editRows = [];
+		editing = null;
+		busy = false;
+		notice = `Headers of ${server.name} saved. Sessions started from now on send them.`;
+	}
+
 	function openManual(server: McpServer) {
 		manual = server;
 		clientID = '';
@@ -342,6 +389,12 @@ const STATUS: Record<string, { icon: string; label: string }> = {
 		node.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
 		node.querySelector('button')?.focus();
 	}
+
+	// Brings a form into view and puts focus on its first field (or its first button when it has none).
+	function revealInput(node: HTMLElement) {
+		node.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+		(node.querySelector('input') ?? node.querySelector('button'))?.focus();
+	}
 </script>
 
 <section class="mcp" aria-labelledby="mcp-heading">
@@ -382,6 +435,9 @@ const STATUS: Record<string, { icon: string; label: string }> = {
 						{#if !s.enabled}<span class="chip chip-off">Disabled</span>{/if}
 					</div>
 					<p class="meta">{mcpHost(s.url)} · {AUTH_LABEL[s.auth_kind] ?? s.auth_kind}{s.client_secret_set ? ' · client secret set' : ''}{s.auth_kind === 'oauth' && s.oauth_callback === 'loopback' ? ' · paste-back sign-in' : ''}</p>
+					{#if s.headers && s.headers.length > 0}
+						<p class="meta">Headers: {s.headers.map((h) => (h.secret ? `${h.name} (secret)` : h.name)).join(', ')}</p>
+					{/if}
 					{#if s.status_detail}<p class="meta">{s.status_detail}</p>{/if}
 					<div class="row-actions">
 						{#if s.auth_kind === 'oauth'}
@@ -399,6 +455,7 @@ const STATUS: Record<string, { icon: string; label: string }> = {
 								</button>
 							{/if}
 						{/if}
+						<SettingsAction glyph="edit" label="Headers" ariaLabel="Headers of {s.name}" disabled={busy} onclick={() => openHeaders(s)} />
 						<label class="check">
 							<input type="checkbox" checked={s.enabled} disabled={busy} onchange={(e) => toggle(s, e.currentTarget.checked)} />
 							<span>Enabled<span class="sr-only"> {s.name}</span></span>
@@ -507,6 +564,18 @@ const STATUS: Record<string, { icon: string; label: string }> = {
 		</form>
 	{/if}
 
+	{#if editing}
+		<form class="set" onsubmit={saveHeaders} aria-label="Headers of {editing.name}" use:revealInput>
+			<h3>Headers of <code>{editing.name}</code></h3>
+			<McpHeadersEditor bind:rows={editRows} idPrefix="mcp-edit-headers" disabled={busy} />
+			{#if editError}<p class="error" role="alert">{editError}</p>{/if}
+			<div class="form-actions">
+				<SettingsAction type="submit" variant="primary" glyph="save" label={busy ? 'Saving…' : 'Save headers'} disabled={busy} />
+				<SettingsAction glyph="cancel" label="Cancel" disabled={busy} onclick={() => ((editing = null), (editRows = []))} />
+			</div>
+		</form>
+	{/if}
+
 	{#if manual}
 		<form class="set" onsubmit={saveClient} aria-label="OAuth client for {manual.name}">
 			<h3>OAuth client for <code>{manual.name}</code></h3>
@@ -604,6 +673,7 @@ const STATUS: Record<string, { icon: string; label: string }> = {
 			<label class="check"><input type="radio" name="mcp-auth" value="oauth" bind:group={authKind} /> <span>OAuth</span></label>
 			<label class="check"><input type="radio" name="mcp-auth" value="none" bind:group={authKind} /> <span>None</span></label>
 		</fieldset>
+		<McpHeadersEditor bind:rows={headers} idPrefix="mcp-add-headers" disabled={busy} />
 		<div class="field">
 			<label for="mcp-transport">Transport</label>
 			<select id="mcp-transport" bind:value={transport}>

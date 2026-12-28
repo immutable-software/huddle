@@ -22,7 +22,7 @@ func wireMCPOAuth(d *deps, pool *pgxpool.Pool, box *secretbox.Box, sessions serv
 	d.projectMCPOAuth = a
 	d.projectMCP.WithOAuthRevoker(a.RevokeAndHold)
 	d.tieredMCP.WithOAuthRevoker(a.RevokeAndHold)
-	d.personalMCP = server.NewPersonalMCPServerAPI(pool, log).WithOAuthRevoker(a.RevokeAndHold)
+	d.personalMCP = server.NewPersonalMCPServerAPI(pool, log).WithOAuthRevoker(a.RevokeAndHold).WithSecretBox(box)
 	d.mcpStore.SetOAuth(a)
 	return nil
 }
