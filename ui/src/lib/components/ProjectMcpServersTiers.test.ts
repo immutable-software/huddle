@@ -214,7 +214,7 @@ describe('the organization page', () => {
 		expect(within(await row('strays')).queryByRole('checkbox')).toBeNull();
 	});
 
-	it('adds a server without offering a header secret, which has no store above the project', async () => {
+	it('adds a server with a sealed secret header: a value, not a project secret (IMM-3624)', async () => {
 		const reg = stubRegistry([]);
 		render(ProjectMcpServers, { scope, canManage: true });
 		await fireEvent.click(await screen.findByRole('button', { name: 'Add server...' }));
@@ -224,9 +224,36 @@ describe('the organization page', () => {
 		expect(within(form).queryByRole('radio', { name: /header/ })).toBeNull();
 		await fireEvent.input(within(form).getByLabelText('Server address'), { target: { value: 'https://notes.example.com/mcp' } });
 		await fireEvent.input(within(form).getByLabelText('Server name'), { target: { value: 'notes' } });
+		await fireEvent.click(within(form).getByRole('radio', { name: 'None' }));
+		await fireEvent.click(within(form).getByRole('button', { name: 'Add header' }));
+		await fireEvent.input(within(form).getByLabelText('Header 1 name'), { target: { value: 'X-Litellm-Api-Key' } });
+		await fireEvent.click(within(form).getByRole('checkbox', { name: 'Secret header 1' }));
+		const value = within(form).getByLabelText('Header 1 value') as HTMLInputElement;
+		expect(value.type).toBe('password');
+		await fireEvent.input(value, { target: { value: 'sk-org' } });
 		await fireEvent.click(within(form).getByRole('button', { name: 'Add server' }));
 		await waitFor(() => expect(reg.create).toHaveBeenCalled());
-		expect(vi.mocked(reg.create).mock.calls[0][0]).toMatchObject({ name: 'notes', auth_kind: 'oauth' });
+		expect(vi.mocked(reg.create).mock.calls[0][0]).toMatchObject({
+			name: 'notes',
+			auth_kind: 'none',
+			headers: [{ name: 'X-Litellm-Api-Key', value: 'sk-org', secret: true }]
+		});
+	});
+
+	it('edits a server’s headers: a stored secret shows blank and is kept when left blank', async () => {
+		const reg = stubRegistry([server({ auth_kind: 'none', headers: [{ name: 'X-Key', secret: true }, { name: 'X-Tenant', secret: false, value: 'acme' }] })]);
+		vi.mocked(reg.patch).mockResolvedValueOnce(server({ auth_kind: 'none', headers: [{ name: 'X-Key', secret: true }] }));
+		render(ProjectMcpServers, { scope, canManage: true });
+		const wiki = await row('wiki');
+		expect(wiki.textContent).toContain('Headers: X-Key (secret), X-Tenant');
+		expect(wiki.textContent).not.toContain('acme');
+		await fireEvent.click(within(wiki).getByRole('button', { name: 'Headers of wiki' }));
+		const form = await screen.findByRole('form', { name: 'Headers of wiki' });
+		expect((within(form).getByLabelText('Header 1 value') as HTMLInputElement).value).toBe('');
+		await fireEvent.click(within(form).getByRole('button', { name: 'Remove header 2' }));
+		await fireEvent.submit(form);
+		await waitFor(() => expect(reg.patch).toHaveBeenCalledWith('11111111-1111-4111-8111-111111111111', { headers: [{ name: 'X-Key', secret: true }] }));
+		expect(await screen.findByText('Headers of wiki saved. Sessions started from now on send them.')).toBeTruthy();
 	});
 
 	it('shows a 403 as the organization’s, not the project’s', async () => {

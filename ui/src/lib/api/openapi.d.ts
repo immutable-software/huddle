@@ -7483,17 +7483,15 @@ export interface components {
         };
         CreateProjectMCPServerInputBody: {
             /**
-             * @description oauth (the default): connected with a sign-in. header: a project secret is sent as a request header (needs header_name and header_secret_name). none.
+             * @description oauth (the default): connected with a sign-in. none: no sign-in, for a server that takes an API key in a custom header (headers). The former header kind is replaced by a secret header (IMM-3624).
              * @default oauth
              * @enum {string}
              */
-            auth_kind: "oauth" | "header" | "none";
+            auth_kind: "oauth" | "none";
             /** @default true */
             enabled: boolean;
-            /** @description auth_kind header only. */
-            header_name?: string;
-            /** @description auth_kind header only: the name of a project secret, which must exist. Its value is sent as the header to this server's url on every call. */
-            header_secret_name?: string;
+            /** @description Custom request headers sent on every call to the server, besides the sign-in's. A secret header names a secret (secret_name) the project's sessions receive, the project's own or its organization's, which must exist; its value is sent to this server's url on every call, so register only a url you trust with it. */
+            headers?: components["schemas"]["MCPHeaderInput"][] | null;
             /** @description 1 to 20 lower-case letters, digits or single underscores between them (no "__", no trailing underscore), starting with a letter. The server's tools are mcp__name__tool. Not huddle. */
             name: string;
             /**
@@ -8986,17 +8984,21 @@ export interface components {
         };
         MCPHeader: {
             name: string;
-            /** @description true: the value is stored sealed and never returned. */
+            /** @description true: the value is secret and never returned: sealed at rest, or (a project server) the value of the secret named by secret_name. */
             secret: boolean;
+            /** @description A project server's secret header: the name of the secret whose value is sent. The value itself is never returned. */
+            secret_name?: string;
             /** @description A plain header's value. Never present for a secret header. */
             value?: string;
         };
         MCPHeaderInput: {
             /** @description The header's name: an HTTP token of at most 64 characters. Refused: the headers that frame or route a request (Host, Content-Length, Connection, Transfer-Encoding and the like), the MCP protocol's own (Accept, Content-Type, Mcp-Session-Id, MCP-Protocol-Version, Last-Event-ID), and Authorization when auth_kind is oauth. Unique per server, ignoring case. */
             name: string;
-            /** @description true: the value is sealed and never returned (an API key). false (the default): the value is plain, shown on every read. */
+            /** @description true: the value is secret and never returned (an API key). false (the default): the value is plain, shown on every read. */
             secret?: boolean;
-            /** @description The header's value. For a secret header it is write-only: never returned. On a patch, a secret header sent with no value keeps the value it has, unless the url changes in the same patch. */
+            /** @description A project server's secret header only (and required for one): the name of a secret the project's sessions receive, the project's own or its organization's (the project's wins a name). Its value is sent as the header on every call, read at the call, never returned. It must exist when it is set. Personal, organization and install servers take a value instead. */
+            secret_name?: string;
+            /** @description The header's value. For a secret header it is write-only: never returned. On a patch, a secret header sent with no value keeps the value it has, unless the url changes in the same patch. Not with secret_name. */
             value?: string;
         };
         MCPToolInfo: {
@@ -9529,12 +9531,10 @@ export interface components {
              * @description Changing it drops the server's OAuth connection.
              * @enum {string}
              */
-            auth_kind?: "oauth" | "header" | "none";
+            auth_kind?: "oauth" | "none";
             enabled?: boolean;
-            /** @description An empty string clears it. */
-            header_name?: string;
-            /** @description An empty string clears it. */
-            header_secret_name?: string;
+            /** @description The whole new list of custom headers (an empty list removes them all); absent leaves them as they are. A new url with no headers here drops the secret headers and keeps the plain ones. */
+            headers?: components["schemas"]["MCPHeaderInput"][];
             /**
              * @description web or loopback (auth_kind oauth only). Changing it drops the server's OAuth connection, the registered client included, because the client was registered for the other redirect address; connect again afterwards.
              * @enum {string}
@@ -10128,7 +10128,10 @@ export interface components {
             enabled: boolean;
         };
         ProjectMCPServer: {
-            /** @enum {string} */
+            /**
+             * @description oauth or none. header is the one-header kind that custom headers replaced (IMM-3624): every such server was migrated to none with a secret header, and a server shows header only when its credential could not be moved.
+             * @enum {string}
+             */
             auth_kind: "oauth" | "header" | "none";
             /** @description True when an OAuth client secret is stored for the server. Write-only: never returned. */
             client_secret_set: boolean;
@@ -10140,13 +10143,13 @@ export interface components {
             effective_enabled?: boolean;
             /** @description A disabled server is not offered to new sessions. */
             enabled: boolean;
-            /** @description auth_kind header only: the request header that carries the credential. */
+            /** @description Deprecated (IMM-3624): a server still on auth_kind header only. Custom headers (headers) replace it. */
             header_name?: string;
-            /** @description auth_kind header only: the name of the project secret that holds the header's value. The value is never returned. The server sends that secret's value, as the header, to this server's url on every call, so register only a url you trust with it. The secret must exist when this is set. */
+            /** @description Deprecated (IMM-3624): a project server still on auth_kind header only. A secret header's secret_name replaces it. */
             header_secret_name?: string;
-            /** @description An organization or install server with auth_kind header: true when its sealed header credential is stored. Write-only: the value is never returned. */
+            /** @description Deprecated (IMM-3624): an organization or install server still on auth_kind header, whose sealed credential is stored. The value is never returned. */
             header_value_set?: boolean;
-            /** @description A personal server's custom request headers (IMM-3623), in the order they are sent. A secret header's value is never returned. */
+            /** @description The server's custom request headers (IMM-3623, IMM-3624), in the order they are sent. A secret header's value is never returned; a project server's secret header shows the name of the secret it sends (secret_name). On a project's list, only the project's own servers show theirs: an inherited server's are on its tier's list. */
             headers?: components["schemas"]["MCPHeader"][] | null;
             /** Format: uuid */
             id: string;
@@ -11347,17 +11350,15 @@ export interface components {
         };
         TieredMCPServerFields: {
             /**
-             * @description oauth (the default): connected with a sign-in, one connection for everyone who can use the server. none. header: header_value is sent as header_name on every call, one credential for everyone who can use the server.
+             * @description oauth (the default): connected with a sign-in, one connection for everyone who can use the server. none: no sign-in, for a server that takes an API key in a custom header (headers). The former header kind is replaced by a secret header (IMM-3624).
              * @default oauth
              * @enum {string}
              */
-            auth_kind: "oauth" | "header" | "none";
+            auth_kind: "oauth" | "none";
             /** @default true */
             enabled: boolean;
-            /** @description auth_kind header only: the request header that carries the credential. */
-            header_name?: string;
-            /** @description auth_kind header only: the credential, sent as header_name to this server's url on every call, so register only a url you trust with it. Sealed at rest, write-only: no route returns it. */
-            header_value?: string;
+            /** @description Custom request headers sent on every call to the server, one set for everyone who can use it. A secret header needs its value here; it is sealed at rest, write-only, and sent to this server's url on every call, so register only a url you trust with it. */
+            headers?: components["schemas"]["MCPHeaderInput"][] | null;
             /** @description 1 to 20 lower-case letters, digits or single underscores between them (no "__", no trailing underscore), starting with a letter. The server's tools are mcp__name__tool. Not huddle, and not starting with my_, which is a user's own servers. A project's own server of the same name shadows this one in that project. */
             name: string;
             /**
@@ -11377,15 +11378,13 @@ export interface components {
         };
         TieredMCPServerPatch: {
             /**
-             * @description Changing it drops the server's OAuth connection, and leaving header drops its sealed credential.
+             * @description Changing it drops the server's OAuth connection, and leaving the former header kind drops its sealed credential.
              * @enum {string}
              */
-            auth_kind?: "oauth" | "header" | "none";
+            auth_kind?: "oauth" | "none";
             enabled?: boolean;
-            /** @description auth_kind header only: the request header that carries the credential. */
-            header_name?: string;
-            /** @description auth_kind header only: a new credential, sealed and write-only. Required when the patch makes the server a header server or changes its url (a credential is never sent to an address it was not set for); otherwise leaving it out keeps the stored one. */
-            header_value?: string;
+            /** @description The whole new list of custom headers (an empty list removes them all); absent leaves them as they are. A secret header sent with no value keeps its stored value, unless the url changes in the same patch. A new url with no headers here drops the secret headers and keeps the plain ones. */
+            headers?: components["schemas"]["MCPHeaderInput"][];
             /**
              * @description web or loopback (auth_kind oauth only). Changing it drops the server's OAuth connection, the registered client included, because the client was registered for the other redirect address; connect again afterwards.
              * @enum {string}

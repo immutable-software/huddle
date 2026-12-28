@@ -7,7 +7,7 @@
 	import SettingsAction from '$lib/components/settings/SettingsAction.svelte';
 	import { settingsGlyphs } from '$lib/components/settings/settingsGlyphs';
 	import DisclosureForm from '$lib/components/DisclosureForm.svelte';
-	import { listProjectSecrets, problemText, ApiError } from '$lib/api';
+	import { listProjectSecrets, listInheritedSecrets, problemText, ApiError } from '$lib/api';
 	import {
 		setMcpOverride,
 		needsManualClient,
@@ -21,7 +21,9 @@
 	import { isSecureAddress, keepPastedAddress } from '$lib/mcpSignIn';
 	import { projectSectionHref } from '$lib/routing';
 	import { mcpCallbackText, type McpCallback } from '$lib/mcpCallback';
-	import { mcpHeaderProblem, mcpHost, mcpNameProblem, mcpUrlProblem, MCP_NAME_MAX } from '$lib/mcpRules';
+	import { mcpHost, mcpNameProblem, mcpUrlProblem, MCP_NAME_MAX } from '$lib/mcpRules';
+	import McpHeadersEditor from '$lib/components/McpHeadersEditor.svelte';
+	import { headerInputsOf, headerRowsOf, headerSummary, mcpHeadersProblem, type McpHeaderRow } from '$lib/mcpHeaders';
 
 	/**
 	 * A project's remote MCP servers (IMM-2677, epic IMM-2672): which servers
@@ -43,8 +45,14 @@
 	 * installation's. The project's list also shows the servers it inherits,
 	 * each with its tier and, for a Project Manager, a switch that turns it off
 	 * for this project only (the tier's own page edits it). At organization and
-	 * install tier the connect warning widens to everyone the tier reaches, and
-	 * a header server is not offered (its secret has no store above the project).
+	 * install tier the connect warning widens to everyone the tier reaches.
+	 *
+	 * IMM-3624: every tier takes custom request headers (McpHeadersEditor), on
+	 * the add form and on a Headers form per server. A project server's secret
+	 * header names a secret its sessions receive (the project's or the
+	 * organization's); an organization or install server's holds a sealed,
+	 * write-only value. The one-header "secret in a request header" sign-in is
+	 * gone: each such server was migrated to a secret header.
 	 */
 	let {
 		projectID = '',
@@ -100,7 +108,6 @@ const STATUS: Record<string, { icon: string; label: string }> = {
 		needs_auth: { icon: '!', label: 'Needs sign-in' },
 		error: { icon: '✕', label: 'Error' }
 	};
-	const SECRET_PATTERN = /^[A-Z_][A-Z0-9_]{0,63}$/;
 
 	let servers: McpServer[] = $state([]);
 	let loading = $state(true);
@@ -129,27 +136,22 @@ const STATUS: Record<string, { icon: string; label: string }> = {
 	// The add form.
 	let name = $state('');
 	let url = $state('');
-	let authKind = $state<'oauth' | 'header' | 'none'>('oauth');
+	let authKind = $state<'oauth' | 'none'>('oauth');
 	let transport = $state<'http' | 'sse'>('http');
-	let headerName = $state('');
-	let headerSecret = $state('');
-	let touched = $state({ name: false, url: false, headerName: false, headerSecret: false });
+	let headers: McpHeaderRow[] = $state([]);
+	let touched = $state({ name: false, url: false });
 	let formError: string | null = $state(null);
 	let secretNames: string[] = $state([]);
 	let secretsLoaded = false;
+	// The Headers form, open for one server (IMM-3624).
+	let editing: McpServer | null = $state(null);
+	let editRows: McpHeaderRow[] = $state([]);
+	let editError: string | null = $state(null);
+	// A project server's secret header names a secret; the other tiers' hold a sealed value.
+	const refs = $derived(tier === 'project');
 
 	const nameProblem = $derived(touched.name || name !== '' ? mcpNameProblem(name) : null);
 	const urlProblem = $derived(touched.url || url !== '' ? mcpUrlProblem(url.trim()) : null);
-	const headerProblem = $derived(authKind === 'header' && (touched.headerName || headerName !== '') ? mcpHeaderProblem(headerName.trim()) : null);
-	const secretProblem = $derived(
-		authKind === 'header' && (touched.headerSecret || headerSecret !== '')
-			? headerSecret === ''
-				? 'Name the project secret that holds the header’s value.'
-				: SECRET_PATTERN.test(headerSecret)
-					? null
-					: 'A secret name is upper-case letters, digits and underscores.'
-			: null
-	);
 	const clientIDProblem = $derived(clientTouched && clientID.trim() === '' ? 'Enter the client id.' : null);
 
 	function describe(e: unknown, what: string): string {
@@ -192,14 +194,15 @@ const STATUS: Record<string, { icon: string; label: string }> = {
 		});
 	});
 
-	// The project's secret names, for the header picker; a caller who may not list
-	// them just types the name.
+	// The names a project server's secret header can send, for the picker: the
+	// project's secrets and its organization's (IMM-3598). A caller who may not
+	// list them just types the name.
 	$effect(() => {
-		if (authKind !== 'header' || secretsLoaded) return;
+		if (!refs || secretsLoaded || !(addOpen || editing)) return;
 		secretsLoaded = true;
-		listProjectSecrets(undefined, projectID).then(
-			(s) => (secretNames = s.map((x) => x.name)),
-			() => (secretNames = [])
+		const names = (p: Promise<{ name: string }[]>) => p.then((s) => s.map((x) => x.name)).catch(() => [] as string[]);
+		Promise.all([names(listProjectSecrets(undefined, projectID)), names(listInheritedSecrets(undefined, projectID))]).then(
+			([own, org]) => (secretNames = [...new Set([...own, ...org])].sort())
 		);
 	});
 
@@ -215,9 +218,8 @@ const STATUS: Record<string, { icon: string; label: string }> = {
 		url = '';
 		authKind = 'oauth';
 		transport = 'http';
-		headerName = '';
-		headerSecret = '';
-		touched = { name: false, url: false, headerName: false, headerSecret: false };
+		headers = [];
+		touched = { name: false, url: false };
 		formError = null;
 	}
 
@@ -226,8 +228,13 @@ const STATUS: Record<string, { icon: string; label: string }> = {
 		formError = null;
 		actionError = null;
 		notice = null;
-		touched = { name: true, url: true, headerName: true, headerSecret: true };
-		if (nameProblem || urlProblem || headerProblem || secretProblem) return;
+		touched = { name: true, url: true };
+		if (nameProblem || urlProblem) return;
+		const headersProblem = mcpHeadersProblem(headers, authKind, false, refs);
+		if (headersProblem) {
+			formError = headersProblem;
+			return;
+		}
 		const input = {
 			name,
 			url: url.trim(),
@@ -235,7 +242,7 @@ const STATUS: Record<string, { icon: string; label: string }> = {
 			auth_kind: authKind,
 			oauth_callback: 'web' as const,
 			enabled: true,
-			...(authKind === 'header' ? { header_name: headerName.trim(), header_secret_name: headerSecret } : {})
+			...(headers.length > 0 ? { headers: headerInputsOf(headers, refs) } : {})
 		};
 		busy = true;
 		try {
@@ -248,6 +255,41 @@ const STATUS: Record<string, { icon: string; label: string }> = {
 		} finally {
 			busy = false;
 		}
+	}
+
+	function openHeaders(server: McpServer) {
+		manual = null;
+		pending = null;
+		notice = null;
+		editError = null;
+		editRows = headerRowsOf(server.headers, refs);
+		editing = server;
+	}
+
+	function closeHeaders() {
+		editing = null;
+		editRows = [];
+	}
+
+	async function saveHeaders(event: SubmitEvent) {
+		event.preventDefault();
+		const server = editing;
+		if (!server) return;
+		editError = mcpHeadersProblem(editRows, server.auth_kind, false, refs);
+		if (editError) return;
+		busy = true;
+		try {
+			const next = await reg.patch(server.id, { headers: headerInputsOf(editRows, refs) });
+			servers = servers.map((s) => (s.id === next.id ? next : s));
+		} catch (e) {
+			editError = describe(e, 'change');
+			busy = false;
+			return;
+		}
+		// Secret values have been sent; they are not kept.
+		closeHeaders();
+		busy = false;
+		notice = `Headers of ${server.name} saved. Sessions started from now on send them.`;
 	}
 
 	function ask(kind: 'connect' | 'disconnect' | 'delete', server: McpServer) {
@@ -542,55 +584,17 @@ const STATUS: Record<string, { icon: string; label: string }> = {
 			<fieldset class="signin">
 				<legend>Sign-in</legend>
 				<label class="settings-check"><input type="radio" name="mcp-auth" value="oauth" bind:group={authKind} /> <span>OAuth</span></label>
-				{#if tier === 'project'}
-					<label class="settings-check"><input type="radio" name="mcp-auth" value="header" bind:group={authKind} /> <span>A secret in a request header</span></label>
-				{/if}
 				<label class="settings-check"><input type="radio" name="mcp-auth" value="none" bind:group={authKind} /> <span>None</span></label>
 			</fieldset>
-			{#if authKind === 'header'}
-				<SettingsField id="mcp-header-name" label="Header name" error={headerProblem}>
-					{#snippet children(describedby)}
-						<input
-							id="mcp-header-name"
-							type="text"
-							bind:value={headerName}
-							onblur={() => (touched.headerName = true)}
-							autocomplete="off"
-							autocapitalize="off"
-							spellcheck="false"
-							placeholder="Authorization"
-							aria-invalid={headerProblem ? 'true' : undefined}
-							aria-describedby={describedby}
-						/>
-					{/snippet}
-				</SettingsField>
-				<SettingsField id="mcp-header-secret" label="Project secret" error={secretProblem}>
-					{#snippet help()}
-						The name of a project secret whose value is sent as the header’s value. The value is never shown here.
-						{#if canLinkSecrets && project}
-							<a href={projectSectionHref(project, 'secrets')}>Open the Secrets page</a> to add one.
-						{:else}
-							A secret is added on the project’s Secrets page.
-						{/if}
-					{/snippet}
-					{#snippet children(describedby)}
-						<input
-							id="mcp-header-secret"
-							type="text"
-							list="mcp-secret-names"
-							bind:value={headerSecret}
-							onblur={() => (touched.headerSecret = true)}
-							autocomplete="off"
-							autocapitalize="characters"
-							spellcheck="false"
-							aria-invalid={secretProblem ? 'true' : undefined}
-							aria-describedby={describedby}
-						/>
-						<datalist id="mcp-secret-names">
-							{#each secretNames as n (n)}<option value={n}></option>{/each}
-						</datalist>
-					{/snippet}
-				</SettingsField>
+			<McpHeadersEditor bind:rows={headers} idPrefix="mcp-add-headers" disabled={busy} {refs} {secretNames} />
+			{#if refs && headers.some((h) => h.secret)}
+				<p class="meta">
+					{#if canLinkSecrets && project}
+						<a href={projectSectionHref(project, 'secrets')}>Open the Secrets page</a> to add a secret.
+					{:else}
+						A secret is added on the project’s Secrets page, or the organization’s.
+					{/if}
+				</p>
 			{/if}
 			<SettingsField id="mcp-transport" label="Transport">
 				{#snippet children()}
@@ -629,6 +633,7 @@ const STATUS: Record<string, { icon: string; label: string }> = {
 				</span>
 				<span class="meta">{mcpHost(s.url)} · {AUTH_LABEL[s.auth_kind] ?? s.auth_kind}{s.client_secret_set ? ' · client secret set' : ''}{s.auth_kind === 'oauth' && s.oauth_callback === 'loopback' ? ' · paste-back sign-in' : ''}</span>
 				{#if s.status_detail}<span class="meta">{s.status_detail}</span>{/if}
+				{#if s.headers && s.headers.length > 0}<span class="meta">Headers: {headerSummary(s.headers)}</span>{/if}
 				{#if tier === 'project'}
 					<!-- Which of the server's tools this project's sessions load (IMM-2870); its own and inherited servers alike. -->
 					<div class="tools"><ProjectMcpTools {projectID} serverID={s.id} serverName={s.name} {canManage} /></div>
@@ -668,6 +673,7 @@ const STATUS: Record<string, { icon: string; label: string }> = {
 							<SettingsAction glyph="disconnect" label="Disconnect" ariaLabel="Disconnect {s.name}" disabled={busy} onclick={() => ask('disconnect', s)} />
 						{/if}
 					{/if}
+					<SettingsAction glyph="edit" label="Headers" ariaLabel="Headers of {s.name}" disabled={busy} onclick={() => openHeaders(s)} />
 					<label class="check">
 						<input type="checkbox" checked={s.enabled} disabled={busy} onchange={(e) => toggle(s, e.currentTarget.checked)} />
 						<span>Enabled<span class="sr-only"> {s.name}</span></span>
@@ -737,6 +743,25 @@ const STATUS: Record<string, { icon: string; label: string }> = {
 				<p>The server and its sign-in are removed. A running session keeps the servers it started with.</p>
 			</ConfirmDialog>
 		{/if}
+	{/if}
+
+	{#if editing}
+		<div class="form-wrap" use:reveal>
+			<h3>Headers of <code>{editing.name}</code></h3>
+			<SettingsForm
+				label="Headers of {editing.name}"
+				onsubmit={saveHeaders}
+				{busy}
+				submitLabel="Save headers"
+				busyLabel="Saving…"
+				submitGlyph="save"
+				oncancel={closeHeaders}
+				error={editError}
+				novalidate
+			>
+				<McpHeadersEditor bind:rows={editRows} idPrefix="mcp-edit-headers" disabled={busy} {refs} {secretNames} />
+			</SettingsForm>
+		</div>
 	{/if}
 
 	{#if pending}

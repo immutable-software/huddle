@@ -69,7 +69,7 @@ type MCPHeaderInput struct {
 // MCPHeader is one header as a read shows it.
 type MCPHeader struct {
 	Name   string `json:"name"`
-	Secret bool   `json:"secret" doc:"true: the value is stored sealed and never returned."`
+	Secret bool   `json:"secret" doc:"true: the value is secret and never returned: sealed at rest, or (a project server) the value of the secret named by secret_name."`
 	Value  string `json:"value,omitempty" doc:"A plain header's value. Never present for a secret header."`
 	// SecretName is the secret a project server's secret header names: a
 	// name, never a value.

@@ -6,15 +6,22 @@
 	 * The Headers list of an MCP server's form (IMM-3623): rows of name, value and a Secret toggle, with add and remove.
 	 * A secret value is typed into a password field and is write-only: a stored one shows as blank, and leaving it blank
 	 * keeps it. Turning Secret off or on for a stored row forgets the stored value, so a new one must be entered.
+	 *
+	 * With `refs` (a project server, IMM-3624) a secret row names a secret the project's sessions receive instead of
+	 * holding a value: its field takes the secret's name, offered from `secretNames`, and the value is never typed here.
 	 */
 	let {
 		rows = $bindable(),
 		idPrefix,
-		disabled = false
+		disabled = false,
+		refs = false,
+		secretNames = []
 	}: {
 		rows: McpHeaderRow[];
 		idPrefix: string;
 		disabled?: boolean;
+		refs?: boolean;
+		secretNames?: string[];
 	} = $props();
 
 	function add() {
@@ -26,15 +33,21 @@
 	}
 
 	function setSecret(i: number, secret: boolean) {
-		rows = rows.map((r, j) => (j === i ? { ...r, secret, stored: false, value: r.stored ? '' : r.value } : r));
+		// With refs the field changes meaning (a value or a secret's name), so it starts empty.
+		rows = rows.map((r, j) => (j === i ? { ...r, secret, stored: false, value: r.stored || refs ? '' : r.value } : r));
 	}
 </script>
 
 <fieldset class="headers">
 	<legend>Headers</legend>
 	<p class="note" id="{idPrefix}-note">
-		Sent on every request to the server, for example an API key for a gateway. A secret value is write-only: once saved it
-		is never shown again.
+		{#if refs}
+			Sent on every request to the server, for example an API key for a gateway. A secret header sends the value of a
+			project or organization secret, named here; the value is never shown.
+		{:else}
+			Sent on every request to the server, for example an API key for a gateway. A secret value is write-only: once saved it
+			is never shown again.
+		{/if}
 	</p>
 	{#each rows as row, i (i)}
 		<div class="hrow">
@@ -50,17 +63,32 @@
 				spellcheck="false"
 				{disabled}
 			/>
-			<input
-				type={row.secret ? 'password' : 'text'}
-				class="hvalue"
-				bind:value={row.value}
-				aria-label="Header {i + 1} value"
-				placeholder={row.secret && row.stored ? 'set, blank keeps it' : 'value'}
-				autocomplete="off"
-				autocapitalize="off"
-				spellcheck="false"
-				{disabled}
-			/>
+			{#if refs && row.secret}
+				<input
+					type="text"
+					class="hvalue"
+					bind:value={row.value}
+					aria-label="Header {i + 1} secret name"
+					placeholder="SECRET_NAME"
+					list="{idPrefix}-secrets"
+					autocomplete="off"
+					autocapitalize="characters"
+					spellcheck="false"
+					{disabled}
+				/>
+			{:else}
+				<input
+					type={row.secret ? 'password' : 'text'}
+					class="hvalue"
+					bind:value={row.value}
+					aria-label="Header {i + 1} value"
+					placeholder={row.secret && row.stored ? 'set, blank keeps it' : 'value'}
+					autocomplete="off"
+					autocapitalize="off"
+					spellcheck="false"
+					{disabled}
+				/>
+			{/if}
 			<label class="hsecret">
 				<input type="checkbox" checked={row.secret} onchange={(e) => setSecret(i, e.currentTarget.checked)} {disabled} />
 				<span>Secret<span class="sr-only"> header {i + 1}</span></span>
@@ -68,6 +96,11 @@
 			<SettingsAction glyph="remove" label="Remove" ariaLabel="Remove header {i + 1}" {disabled} onclick={() => remove(i)} />
 		</div>
 	{/each}
+	{#if refs}
+		<datalist id="{idPrefix}-secrets">
+			{#each secretNames as n (n)}<option value={n}></option>{/each}
+		</datalist>
+	{/if}
 	<div>
 		<SettingsAction glyph="add" label="Add header" disabled={disabled || rows.length >= MCP_HEADERS_MAX} onclick={add} />
 	</div>
