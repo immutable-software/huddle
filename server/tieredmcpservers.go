@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"errors"
+	"sort"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/jackc/pgx/v5"
@@ -722,13 +723,37 @@ func (a *TieredMCPServerAPI) del(ctx context.Context, realm mcpRealm, rawServer 
 
 // ---- organization tier ----------------------------------------------------
 
-// ListOrganization is GET /api/v1/orgs/{orgID}/mcp-servers.
+// ListOrganization is GET /api/v1/orgs/{orgID}/mcp-servers: the
+// organization's own servers and the install's it inherits (tier install).
 func (a *TieredMCPServerAPI) ListOrganization(ctx context.Context, in *OrganizationMCPServersInput) (*ListProjectMCPServersOutput, error) {
 	realm, err := a.orgRealm(ctx, in.OrgID)
 	if err != nil {
 		return nil, err
 	}
-	return a.list(ctx, realm)
+	own, err := a.list(ctx, realm)
+	if err != nil {
+		return nil, err
+	}
+	// The install's servers follow the organization's own, read-only on the
+	// organization's page (IMM-3630): the ones its projects inherit. An
+	// organization server of the same name takes the install one's place, as
+	// in a project's list. The install list is the same rows and the same
+	// output as /admin/mcp-servers, so no secret value is added.
+	inst, err := a.list(ctx, installMCPRealm())
+	if err != nil {
+		return nil, err
+	}
+	taken := make(map[string]bool, len(own.Body.Servers))
+	for _, s := range own.Body.Servers {
+		taken[s.Name] = true
+	}
+	for _, s := range inst.Body.Servers {
+		if !taken[s.Name] {
+			own.Body.Servers = append(own.Body.Servers, s)
+		}
+	}
+	sort.SliceStable(own.Body.Servers, func(i, j int) bool { return own.Body.Servers[i].Name < own.Body.Servers[j].Name })
+	return own, nil
 }
 
 // GetOrganization is GET /api/v1/orgs/{orgID}/mcp-servers/{serverID}. A

@@ -49,6 +49,12 @@
 	 * for this project only (the tier's own page edits it). At organization and
 	 * install tier the connect warning widens to everyone the tier reaches.
 	 *
+	 * IMM-3630: an organization's list also shows the install's servers, read-only
+	 * (the same inherited rows; header names only, never a value). An
+	 * organization may not switch one off for its projects, so the row says it is
+	 * always on. An organization server of the same name takes its place (the API
+	 * lists one per name).
+	 *
 	 * IMM-3624: every tier takes custom request headers (McpHeadersEditor), on
 	 * the add form and on a Headers form per server. A project server's secret
 	 * header names a secret its sessions receive (the project's or the
@@ -583,12 +589,12 @@ const STATUS: Record<string, { icon: string; label: string }> = {
 		>
 			{#snippet row(s)}
 				{@const st = STATUS[s.status] ?? { icon: '?', label: s.status }}
-				{@const inherited = tier === 'project' && s.tier !== 'project'}
+				{@const inherited = s.tier !== tier}
 				<span class="server" class:dim={!isOn(s)} data-tier={s.tier}>
 					<code class="name">{s.name}</code>
 					<span class="chip chip-{s.status}"><span aria-hidden="true">{st.icon}</span> {st.label}</span>
 					{#if !s.enabled}<span class="chip chip-off">Disabled</span>{:else if s.override_enabled === false}<span class="chip chip-off">Off in this project</span>{/if}
-					{#if s.tier !== 'project' && tier === 'project'}
+					{#if inherited}
 						<span class="chip chip-tier" data-tier={s.tier}>{TIER_LABEL[s.tier] ?? s.tier}</span>
 					{/if}
 				</span>
@@ -601,13 +607,13 @@ const STATUS: Record<string, { icon: string; label: string }> = {
 				{/if}
 				{#if inherited}
 					<span class="meta">Inherited from the {s.tier}. Manage it in {MANAGED_AT[s.tier] ?? 'its own tier'}.</span>
-					{#if canManage && !s.enabled}<span class="meta">It is disabled at its own tier, so no project uses it.</span>{/if}
+					{#if canManage && !s.enabled}<span class="meta">It is disabled at its own tier, so no project uses it.</span>{:else if tier === 'organization'}<span class="meta">Always on for every project of the organization.</span>{/if}
 				{/if}
 			{/snippet}
 			{#snippet actions(s)}
-				{@const inherited = tier === 'project' && s.tier !== 'project'}
+				{@const inherited = s.tier !== tier}
 				{#if inherited}
-					{#if canManage}
+					{#if canManage && tier === 'project'}
 						<label class="check">
 							<input
 								type="checkbox"
