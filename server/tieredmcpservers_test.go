@@ -535,7 +535,8 @@ func TestOrganizationListIncludesInstallServers(t *testing.T) {
 	post(AdminMCPServersPath, `{"name":"wiki","url":"https://api.example.com/mcp"}`)
 	post(AdminMCPServersPath, `{"name":"zeta","url":"https://api.example.com/mcp","auth_kind":"none","headers":[{"name":"X-Key","secret":true,"value":"s3cr3t-value"}]}`)
 	post(rig.orgPath(rig.orgA, ""), `{"name":"wiki","url":"https://api.example.com/own"}`)
-	post(rig.orgPath(rig.orgB, ""), `{"name":"other","url":"https://api.example.com/mcp"}`)
+	otherOrgSrv, _ := newUUID()
+	rig.store.rows = append(rig.store.rows, sqlc.ProjectMcpServer{ID: otherOrgSrv, OrganizationID: rig.orgB, Name: "other", Url: "https://api.example.com/mcp", Transport: "http", AuthKind: "oauth", Enabled: true})
 	rec := rig.do(http.MethodGet, rig.orgPath(rig.orgA, ""), "")
 	if rec.Code != 200 {
 		t.Fatalf("list %d %s", rec.Code, rec.Body)
