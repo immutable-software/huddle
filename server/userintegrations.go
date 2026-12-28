@@ -422,8 +422,20 @@ func (a *UserIntegrationsAPI) ConnectUser(ctx context.Context, in UserConnection
 	if scopes == nil {
 		scopes = []string{}
 	}
-	row, err := a.store.UpsertUserIntegrationConnection(ctx, sqlc.UpsertUserIntegrationConnectionParams{ID: id, UserID: in.UserID,
-		IntegrationID: integ.ID, ExternalID: in.ExternalID, ExternalLabel: in.Label, Scopes: scopes, TokensCiphertext: sealed})
+	// ON CONFLICT (user_id, integration_id) only arbitrates that index. Two
+	// first connects racing can both pass its check and then collide on the
+	// primary key (the same derived id), which Postgres reports as 23505
+	// instead of updating. The row exists by then, so a retry takes the
+	// update path.
+	params := sqlc.UpsertUserIntegrationConnectionParams{ID: id, UserID: in.UserID,
+		IntegrationID: integ.ID, ExternalID: in.ExternalID, ExternalLabel: in.Label, Scopes: scopes, TokensCiphertext: sealed}
+	var row sqlc.UserIntegrationConnection
+	for attempt := 0; ; attempt++ {
+		row, err = a.store.UpsertUserIntegrationConnection(ctx, params)
+		if err == nil || !isUniqueViolation(err) || attempt >= 3 {
+			break
+		}
+	}
 	if err != nil {
 		return UserIntegrationConnection{}, err
 	}
