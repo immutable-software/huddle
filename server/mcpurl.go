@@ -191,7 +191,8 @@ func (p mcpURLPolicy) Validate(ctx context.Context, raw string) error {
 	// A last label with no letter (2130706433, 0x7f, 017) is an IPv4
 	// address in a spelling the resolver may accept and netip does not.
 	last := name[strings.LastIndex(name, ".")+1:]
-	if !strings.ContainsAny(last, "abcdefghijklmnopqrstuvwxyz") {
+	hexOnly := strings.HasPrefix(last, "0x") && strings.Trim(last[2:], "0123456789abcdef") == ""
+	if hexOnly || !strings.ContainsAny(last, "abcdefghijklmnopqrstuvwxyz") {
 		return errMCPURL("the url's host is not a valid name")
 	}
 	lctx, cancel := context.WithTimeout(ctx, mcpDNSTimeout)

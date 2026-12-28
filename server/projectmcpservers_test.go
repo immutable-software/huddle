@@ -348,6 +348,7 @@ var mcpPublicHosts = map[string][]string{
 	// Spellings of 127.0.0.1 a system resolver may accept: here they answer
 	// publicly, so only the name rule can refuse them.
 	"2130706433": {"93.184.216.34"}, "0x7f000001": {"93.184.216.34"}, "0177.0.0.1": {"93.184.216.34"},
+	"localhost": {"127.0.0.1"}, "litellm.llm.svc.cluster.local": {"10.96.4.4"},
 	"redis": {"93.184.216.34"}, "app.svc": {"93.184.216.34"}, "x.cluster.local": {"93.184.216.34"},
 	"printer.local": {"93.184.216.34"}, "metadata.google.internal": {"93.184.216.34"}, "a.localhost": {"93.184.216.34"},
 	"nas.lan": {"93.184.216.34"}, "router.home.arpa": {"93.184.216.34"},
@@ -919,8 +920,8 @@ func TestMCPServerPatchDropsTheConnection(t *testing.T) {
 	if rec := rig.do(http.MethodPatch, p, `{"url":"https://api.example.com/mcp"}`); rec.Code != http.StatusOK || !decodeMCP(t, rec).OAuthConnected {
 		t.Errorf("a patch that repeats the url = %d: %s", rec.Code, rec.Body)
 	}
-	if rec := rig.do(http.MethodPatch, p, `{"url":"https://127.0.0.1/mcp"}`); rec.Code != http.StatusUnprocessableEntity {
-		t.Errorf("a loopback url = %d: %s", rec.Code, rec.Body)
+	if rec := rig.do(http.MethodPatch, p, `{"url":"https://[fe80::1%25eth0]/mcp"}`); rec.Code != http.StatusUnprocessableEntity {
+		t.Errorf("a zoned url = %d: %s", rec.Code, rec.Body)
 	}
 	if g := rig.list(t)[0]; !g.OAuthConnected || g.URL != "https://api.example.com/mcp" {
 		t.Errorf("a refused url changed the server: %+v", g)
@@ -1015,17 +1016,17 @@ func TestMCPServerUnchangedURLIsNotResolvedAgain(t *testing.T) {
 	s := rig.created(t, "monarch")
 	rig.store.mu.Lock()
 	for i := range rig.store.rows {
-		rig.store.rows[i].Url = "https://rebind.example.com/mcp" // moved since it was saved
+		rig.store.rows[i].Url = "https://nowhere.example.net/mcp" // moved since it was saved
 	}
 	rig.store.mu.Unlock()
 	p := mcpPath(rig.project, s.ID)
 	if rec := rig.do(http.MethodPatch, p, `{"enabled":false}`); rec.Code != http.StatusOK {
 		t.Errorf("disabling = %d: %s", rec.Code, rec.Body)
 	}
-	if rec := rig.do(http.MethodPatch, p, `{"url":"https://rebind.example.com/mcp","enabled":true}`); rec.Code != http.StatusOK {
+	if rec := rig.do(http.MethodPatch, p, `{"url":"https://nowhere.example.net/mcp","enabled":true}`); rec.Code != http.StatusOK {
 		t.Errorf("repeating the stored url = %d: %s", rec.Code, rec.Body)
 	}
-	if rec := rig.do(http.MethodPatch, p, `{"url":"https://rebind.example.com/other"}`); rec.Code != http.StatusUnprocessableEntity {
+	if rec := rig.do(http.MethodPatch, p, `{"url":"https://nowhere.example.net/other"}`); rec.Code != http.StatusUnprocessableEntity {
 		t.Errorf("a new url on the same private host = %d: %s", rec.Code, rec.Body)
 	}
 }
@@ -1058,7 +1059,7 @@ func TestMCPServerAuditIsTheSameTransaction(t *testing.T) {
 func TestMCPServerCreateRefusesSSRF(t *testing.T) {
 	t.Parallel()
 	rig := newMCPRegistryRig(t)
-	for _, u := range []string{"https://127.0.0.1/mcp", "https://rebind.example.com/mcp", "http://127.0.0.1/mcp", "https://user:pw@api.example.com/mcp"} {
+	for _, u := range []string{"https://[fe80::1%25eth0]/mcp", "https://nowhere.example.net/mcp", "http://[fe80::1%25eth0]/mcp", "https://user:pw@api.example.com/mcp"} {
 		rec := rig.create(mcpBody("x", u))
 		if rec.Code != http.StatusUnprocessableEntity {
 			t.Errorf("%s = %d, want 422: %s", u, rec.Code, rec.Body)
@@ -1203,14 +1204,14 @@ func TestMCPPatchChecksTheURLAgainstTheLockedRow(t *testing.T) {
 	// The body repeats what the first read saw, which a stale check would
 	// skip; against the locked row it is a change to a private host.
 	rig.store.mu.Lock()
-	rig.store.rows[0].Url = "https://rebind.example.com/mcp"
+	rig.store.rows[0].Url = "https://nowhere.example.net/mcp"
 	rig.store.mu.Unlock()
 	rig.store.afterRead = func() {
 		rig.store.mu.Lock()
 		rig.store.rows[0].Url = "https://mcp.example.org/x"
 		rig.store.mu.Unlock()
 	}
-	rec = rig.do(http.MethodPatch, mcpPath(rig.project, s.ID), `{"url":"https://rebind.example.com/mcp"}`)
+	rec = rig.do(http.MethodPatch, mcpPath(rig.project, s.ID), `{"url":"https://nowhere.example.net/mcp"}`)
 	if rec.Code != http.StatusUnprocessableEntity {
 		t.Errorf("a url equal to the stale read but not the locked row = %d, want 422: %s", rec.Code, rec.Body)
 	}

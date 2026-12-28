@@ -94,7 +94,7 @@ func TestMCPURLRefusalNames(t *testing.T) {
 		"ftp://api.example.com/mcp":       "http or https",
 		"https://u:p@api.example.com/mcp": "user name or password",
 		"https://api.example.com/mcp?k=v": "query",
-		"https://[fe80::1%25eth0]/mcp":    "not valid",
+		"https://[fe80::1%25eth0]/mcp":    "interface zone",
 		"https://nowhere.example.net/mcp": "could not be resolved",
 	} {
 		if err := p.Validate(context.Background(), url); err == nil || !strings.Contains(err.Error(), want) {
