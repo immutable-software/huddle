@@ -85,6 +85,9 @@ func (a *ProjectEgressAPI) setInternet(ctx context.Context, in *ProjectEgressInp
 	if !ok {
 		return nil, errEgressCaller()
 	}
+	if err := a.requireGlobalAdmin(ctx, s.UserID); err != nil {
+		return nil, err
+	}
 	project, err := parseProjectID(in.ProjectID)
 	if err != nil {
 		return nil, err

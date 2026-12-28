@@ -678,11 +678,10 @@ describe('project MCP servers tab', () => {
 
 // IMM-3312: each page of the project's menu keeps only what was in its tab. The page's name is in the menu, so no heading repeats it.
 describe('project pages without a repeated heading (IMM-3312)', () => {
-	// Secrets and Network are own pages: a caller who may not edit the project is shown a refusal instead.
+	// Secrets is an own page: a caller who may not edit the project is shown a refusal instead.
 	const orgAdmin: Me = { ...robin, roles: [{ role: 'Organization Admin', domain: `org:${research.organization_id}` }] };
 	const pages: [string, string, RegExp][] = [
 		['secrets', 'Secrets', /Each secret is an environment variable/],
-		['network', 'Network', /Allow internet access/],
 		['mcp', 'MCP servers', /^Add server\.\.\.$/],
 		['skills', 'Skills', /A skill is a folder/],
 		['profiles', 'Profiles', /No profiles yet/],

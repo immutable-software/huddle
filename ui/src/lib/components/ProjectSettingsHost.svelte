@@ -6,7 +6,6 @@
 		patchProject,
 		listOrganizationProviders,
 		listOrganizationProviderModels,
-		isGlobalAdmin,
 		providerAccess,
 		organizationAccess,
 		projectAccess,
@@ -138,8 +137,6 @@
 		onDirtyChange={(d) => (dirty = d)}
 		onDefaultSaved={() => void ctx.reload()}
 		canEdit={access.canEdit(project.id, project.organization_id)}
-		canEditEgress={access.canEditEgress(project.id, project.organization_id)}
-		isGlobalAdmin={isGlobalAdmin(ctx.me)}
 		canEditImages={access.canManageImages(project.id, project.organization_id)}
 		canManageMcp={access.canManageMcp(project.id, project.organization_id)}
 		canManageSkills={access.canManageSkills(project.id, project.organization_id)}

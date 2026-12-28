@@ -776,6 +776,9 @@ func (w *wiring) buildStores(d *deps, cd app.Deps, cfg settings.Config, box *sec
 		return fmt.Errorf("HUDDLE_RUNTIME_KUBERNETES_EGRESS_FLOOR_CIDRS: %w", err)
 	}
 	d.projectEgress.WithCIDRFloor(cidrFloor)
+	// Network settings left Project settings (IMM-3627): only the global Admin
+	// writes a project's stored rules.
+	d.projectEgress.WithGlobalAdmin(func(sub string) (bool, error) { return db.IsGlobalAdmin(e, sub) })
 	// The Admin's floor grants (IMM-2914) list the floor from discovery.
 	if d.discovery != nil {
 		d.projectEgress.WithFloorSource(d.discovery)

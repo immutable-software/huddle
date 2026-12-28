@@ -79,7 +79,6 @@ describe('sectionBackHref: route to Back target (IMM-3389)', () => {
 		['project Sessions', '/projects/research/sessions', '/projects'],
 		['project Workflows', '/projects/research/workflows', '/projects'],
 		['project Files deep link', '/projects/research/files', '/projects'],
-		['project Network', '/projects/research/network', '/projects'],
 		['project Secrets', '/projects/research/secrets', '/projects'],
 		['project Integrations', '/projects/research/integrations', '/projects'],
 		['project MCP Servers', '/projects/research/mcp-servers', '/projects'],

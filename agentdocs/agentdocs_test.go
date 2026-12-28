@@ -125,13 +125,20 @@ func TestPagesAgreeWithTheirSources(t *testing.T) {
 		all += p
 	}
 	tabs := read("../ui/src/lib/components/settingsTabs.ts")
-	for _, label := range []string{"Network", "Secrets", "MCP servers", "Instructions"} {
+	for _, label := range []string{"Secrets", "MCP servers", "Instructions"} {
 		if !strings.Contains(tabs, "label: '"+label+"'") {
 			t.Errorf("the UI has no %q project tab", label)
 		}
 		if !strings.Contains(all, label+" tab") {
 			t.Errorf("the pages never name the %s tab", label)
 		}
+	}
+	// Network settings left Project settings (IMM-3627): no tab, and no page sends an agent to one.
+	if strings.Contains(tabs, "label: 'Network'") {
+		t.Error("the UI has a Network project tab again; the network pages must name it, and IMM-3627 removed it")
+	}
+	if strings.Contains(all, "Network tab") {
+		t.Error("a page names the Network tab, which Project settings no longer has")
 	}
 	if !strings.Contains(read("../docs/files.md"), "25 MiB a file") || !strings.Contains(all, "25 MiB a file") {
 		t.Error("the upload limit differs between docs/files.md and the files page")

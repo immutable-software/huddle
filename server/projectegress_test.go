@@ -316,6 +316,8 @@ type egressRig struct {
 	// sessions' tells (IMM-2914).
 	floor   *fakeFloor
 	changed atomic.Int32
+	// notAdmin makes the caller something other than the global Admin (IMM-3627).
+	notAdmin atomic.Bool
 }
 
 func newEgressRig(t *testing.T) *egressRig {
@@ -336,7 +338,8 @@ func newEgressRig(t *testing.T) *egressRig {
 	log := zap.New(zapcore.NewCore(zapcore.NewJSONEncoder(zap.NewProductionEncoderConfig()), zapcore.AddSync(rig.logs), zapcore.DebugLevel))
 	rig.floor = &fakeFloor{}
 	rig.api = &ProjectEgressAPI{store: rig.store, targets: rig.targets, log: log, floorSource: rig.floor,
-		egressChanged: func(context.Context, pgtype.UUID) { rig.changed.Add(1) }}
+		egressChanged: func(context.Context, pgtype.UUID) { rig.changed.Add(1) },
+		globalAdmin:   func(string) (bool, error) { return !rig.notAdmin.Load(), nil }}
 	rig.grant(egressRead, egressCreate, egressDelete)
 	r := NewRouter("t", "0").WithAuth(newMemStore(), rig.authz).WithLog(log)
 	for _, err := range []error{

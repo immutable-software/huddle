@@ -1,6 +1,6 @@
 # LAN services for agents (IMM-3391)
 
-Agents can reach a service on the home LAN, such as the samba share on the control host (TCP 445), through an in-cluster Service that a project allows on its Network tab like any other Service. The `huddle-platform` chart publishes it: each entry of the value `lanServices` renders a small TCP relay pod and a ClusterIP Service in front of it, in the namespace `lanServicesNamespace` (default `lan-services`). Nothing is reachable until an Organization Admin allows the Service for a project. Prod lists the samba share; dev lists nothing.
+Agents can reach a service on the home LAN, such as the samba share on the control host (TCP 445), through an in-cluster Service that the global Admin allows for a project like any other Service (Project settings has no Network tab since IMM-3627). The `huddle-platform` chart publishes it: each entry of the value `lanServices` renders a small TCP relay pod and a ClusterIP Service in front of it, in the namespace `lanServicesNamespace` (default `lan-services`). Nothing is reachable until an Organization Admin allows the Service for a project. Prod lists the samba share; dev lists nothing.
 
 Design inputs: ADR 0002 (sections 3.1, 3.2, 3.3 and 10) and `docs/harness-runtime-kubernetes.md` ("Egress discovery", "Egress allow-list", "Custom CIDR egress").
 
@@ -58,7 +58,7 @@ So prod renders `samba.lan-services.svc.cluster.local:445`, relayed from `10445`
 
 1. **Sync the platform.** Deploy a commit that carries this chart to prod ("Deploying prod" in `docs/deploy-config.md`), then Sync the `huddle-platform` Argo Application by hand (or `helm upgrade huddle-platform`). If the Argo AppProject restricts destination namespaces, add `lan-services` to it first (unverified whether it does).
 2. **Check the relay is up** (post-deploy checks below, 1 to 3).
-3. **Allow it per project.** As an Organization Admin, open the project's settings, Network tab, find `lan-services`, and tick the `samba` Service (or its port 445). Discovery must be on (`HUDDLE_RUNTIME_KUBERNETES_EGRESS_DISCOVERY=true`, as prod has it). A running session gets the rule on its next policy push (IMM-2771); otherwise the next launch has it. `session.md` then lists `samba.lan-services.svc.cluster.local: 445/TCP (tcp-445)`.
+3. **Allow it per project.** As the global Admin, add `lan-services / samba` (or its port 445) to the project's allow-list with `POST /api/v1/projects/{projectID}/egress` (Project settings has no Network tab since IMM-3627). Discovery must be on (`HUDDLE_RUNTIME_KUBERNETES_EGRESS_DISCOVERY=true`, as prod has it). A running session gets the rule on its next policy push (IMM-2771); otherwise the next launch has it. `session.md` then lists `samba.lan-services.svc.cluster.local: 445/TCP (tcp-445)`.
 4. **Give the project the share's credentials** as project secrets, for example `SMB_USERNAME` and `SMB_PASSWORD` (Secrets tab). The relay carries no credential; SMB authentication is the gate.
 
 Do not allow the whole `lan-services` namespace unless every relay in it is meant for that project: a namespace entry reaches every relay there.
@@ -95,7 +95,7 @@ The owner runs these; none was run by the implementer (no access to `lan-service
 
 1. `kubectl get pods,svc,endpointslices -n lan-services`: `lan-relay-samba` Running and Ready, Service `samba` with port 445 to 10445, one ready endpoint.
 2. `kubectl logs -n lan-services deploy/lan-relay-samba`: no errors at start (socat logs each connection at notice level).
-3. In the project's Network tab, `lan-services / samba` is listed and selectable (not `target_port_unresolved`).
+3. `GET /api/v1/projects/{projectID}/egress/discovered` lists `lan-services / samba` as selectable (not `target_port_unresolved`).
 4. From a session of a project that allows it: `python3 -c "import socket; socket.create_connection(('samba.lan-services.svc.cluster.local', 445), 5); print('ok')"`, then list the share as above.
 5. From a session of a project that does **not** allow it: the same connect times out.
 6. Node isolation, from the allowed session: `hostIP` on 445, 22 and 30500 (the registry) still time out. Only the Service name works.

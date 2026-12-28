@@ -287,7 +287,6 @@ export const PROJECT_SEGMENTS = {
 	tokens: 'tokens',
 	permissions: 'permissions',
 	secrets: 'secrets',
-	network: 'network',
 	mcp: 'mcp-servers',
 	skills: 'skills',
 	profiles: 'profiles',
@@ -296,10 +295,10 @@ export const PROJECT_SEGMENTS = {
 
 export type ProjectSectionKey = keyof typeof PROJECT_SEGMENTS;
 
-/** The old `?tab=` / `?edit=&tab=` values that name a page: `default` moved into Providers, `kubernetes` is gone (General). */
+/** The old `?tab=` / `?edit=&tab=` values that name a page: `default` moved into Providers, `kubernetes` is gone (General), and so is `network` (IMM-3627: network settings left Project settings). */
 export function projectSectionOfTab(tab: string | null | undefined, fallback: ProjectSectionKey): ProjectSectionKey {
 	if (tab === 'default') return 'providers';
-	if (tab === 'kubernetes') return 'general';
+	if (tab === 'kubernetes' || tab === 'network') return 'general';
 	return tab && Object.hasOwn(PROJECT_SEGMENTS, tab) ? (tab as ProjectSectionKey) : fallback;
 }
 

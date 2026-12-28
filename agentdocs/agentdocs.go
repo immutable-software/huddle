@@ -8,7 +8,7 @@
 //   - pages/llms.txt and pages/llms/*.md are the progressive detail. The
 //     harness image carries the tree at Dir (deploy/harness-claude.Dockerfile
 //     copies pages/), because a session pod reaches only the hub and what its
-//     Network tab allows, never the API's HTTP port, and its Read tool is the
+//     stored network rules allow, never the API's HTTP port, and its Read tool is the
 //     one way it can open a document.
 //   - RenderSession (session.go) is the per-launch half: the facts of THIS
 //     session, rendered by the server from the launch plan and written by
@@ -44,7 +44,7 @@ const (
 const Context = `# Huddle context
 You are an agent in a Huddle session: a pod in the Huddle agents namespace, working for the people in this chat. Everyone in the session sees your replies.
 - Files: /workspace is the project's shared file folder: put results there (people see it in the Files tab). $HOME also persists for the project, so never store credentials there. You cannot mount SMB/NFS or install system packages.
-- Network: deny by default. You reach the model provider and what the project's Network tab allows (named in-cluster services, public web on 80/443 if switched on). LAN hosts are reachable only if session.md lists a custom network rule; an Organization Admin adds one on the project's Network tab.
+- Network: deny by default. You reach the model provider and what the project's stored network rules allow (named in-cluster services, public web on 80/443 if switched on). LAN hosts are reachable only if session.md lists a custom network rule; the global Admin adds one, as Project settings has no network page.
 - Links: to point people at a file, link the base in session.md's "Link to files" plus &file=<URL-encoded path relative to /workspace>.
 - Tools: a session may be unattended, with no tools (session.md says). Otherwise tools outside your set are held for a person to Allow or Deny in the chat. Project MCP servers appear as mcp__<name>__<tool>; the API holds their credentials.
 - Secrets: project secrets are env vars by name. Never print them or write them to files. Do not print or send the provider credential either.
