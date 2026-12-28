@@ -45,6 +45,7 @@ type personalMCPRig struct {
 	h      http.Handler
 	bodies []string
 	logs   *lockedLog
+	box    *secretbox.Box
 }
 
 func newPersonalMCPRig(t *testing.T) *personalMCPRig {
@@ -77,7 +78,8 @@ func newPersonalMCPRig(t *testing.T) *personalMCPRig {
 		t.Fatal(err)
 	}
 	rig.oauth = oauth
-	rig.api = NewPersonalMCPServerAPI(pool, log).WithOAuthRevoker(oauth.RevokeAndHold)
+	rig.box = box
+	rig.api = NewPersonalMCPServerAPI(pool, log).WithOAuthRevoker(oauth.RevokeAndHold).WithSecretBox(box)
 	rig.api.urls = mcpURLPolicy{resolve: mcpResolve, personal: true}
 	r := NewRouter("t", "0").WithAuth(store, authz).WithTokens(q, authz).WithLog(log)
 	own := Authenticated
@@ -100,7 +102,7 @@ func newPersonalMCPRig(t *testing.T) *personalMCPRig {
 	rig.h = mustBuild(t, r, log)
 	t.Cleanup(func() {
 		all := strings.Join(rig.bodies, "\n") + rig.logs.String()
-		for _, s := range []string{fakeAccessPrefix, "rt-fake-", "code-"} {
+		for _, s := range []string{fakeAccessPrefix, "rt-fake-", "code-", "sk-personal-"} {
 			if strings.Contains(all, s) {
 				t.Errorf("a secret (%s) was served or logged", s)
 			}
@@ -933,5 +935,116 @@ func TestPersonalMCPServerTellsTheSessions(t *testing.T) {
 	}
 	if rec := rig.do(pmUserA, http.MethodPost, MeMCPServersPath, mcpBody("not_prefixed name", "https://api.example.com/mcp")); rec.Code == http.StatusCreated || len(told) != 3 {
 		t.Errorf("a refused create: %d, told %d times", rec.Code, len(told))
+	}
+}
+
+// TestPersonalMCPServerHeaders (IMM-3623): a personal server's custom
+// headers, plain and secret. A secret value is sealed, never served or
+// logged, kept by a patch that sends it with no value, dropped by a move, and
+// sent by the proxy; the protected names are refused.
+func TestPersonalMCPServerHeaders(t *testing.T) {
+	t.Parallel()
+	rig := newPersonalMCPRig(t)
+	ctx := context.Background()
+	secretHdr := `{"name":"x-litellm-api-key","value":"sk-personal-123","secret":true}`
+	rec := rig.do(pmUserA, http.MethodPost, MeMCPServersPath, mcpBody("my_gateway", "https://api.example.com/mcp",
+		`"auth_kind":"none"`, `"headers":[`+secretHdr+`,{"name":"X-Tenant","value":"acme"}]`))
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create = %d: %s", rec.Code, rec.Body)
+	}
+	s := decodeMCP(t, rec)
+	if len(s.Headers) != 2 || s.Headers[0] != (MCPHeader{Name: "x-litellm-api-key", Secret: true}) ||
+		s.Headers[1] != (MCPHeader{Name: "X-Tenant", Value: "acme"}) {
+		t.Fatalf("headers = %+v", s.Headers)
+	}
+	sid, _ := parseServerID(s.ID)
+	var ct []byte
+	if err := rig.pool.QueryRow(ctx, `SELECT value_ciphertext FROM mcp_server_headers WHERE server_id = $1 AND position = 0`, sid).Scan(&ct); err != nil {
+		t.Fatal(err)
+	}
+	if len(ct) == 0 || strings.Contains(string(ct), "sk-personal-123") {
+		t.Fatal("the secret is not sealed")
+	}
+
+	// The proxy sends both.
+	store := NewMCPStore(rig.q, nil, nil).WithServerHeaders(NewMCPServerHeaders(rig.q, rig.box))
+	project, _ := newUUID()
+	proxied := func() http.Header {
+		t.Helper()
+		cfg, ok, err := store.MCPServer(withMCPOwner(ctx, pmUserA), uuidString(project), "my_gateway")
+		if err != nil || !ok || cfg.Credentials == nil {
+			t.Fatalf("proxy lookup = %v %v %+v", ok, err, cfg)
+		}
+		h, err := cfg.Credentials.Headers(ctx, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return h
+	}
+	if h := proxied(); h.Get("X-Litellm-Api-Key") != "sk-personal-123" || h.Get("X-Tenant") != "acme" {
+		t.Fatalf("proxied headers = %d", len(h))
+	}
+
+	// A patch sending the secret with no value keeps it; the plain one changes.
+	path := pmPath(MeMCPServerPath, s.ID)
+	rec = rig.do(pmUserA, http.MethodPatch, path, `{"headers":[{"name":"x-litellm-api-key","secret":true},{"name":"X-Tenant","value":"other"}]}`)
+	if rec.Code != 200 {
+		t.Fatalf("patch keep = %d: %s", rec.Code, rec.Body)
+	}
+	if h := proxied(); h.Get("X-Litellm-Api-Key") != "sk-personal-123" || h.Get("X-Tenant") != "other" {
+		t.Fatal("the kept secret or the new plain value is wrong")
+	}
+	// A patch that leaves the headers out keeps them.
+	if rec := rig.do(pmUserA, http.MethodPatch, path, `{"enabled":true}`); rec.Code != 200 || len(decodeMCP(t, rec).Headers) != 2 {
+		t.Fatalf("patch enabled = %d: %s", rec.Code, rec.Body)
+	}
+
+	// Refusals: protected names, Authorization with oauth, a new secret with
+	// no value, more than ten.
+	for name, body := range map[string]string{
+		"host":            `{"headers":[{"name":"Host","value":"evil.example"}]}`,
+		"content-length":  `{"headers":[{"name":"Content-Length","value":"1"}]}`,
+		"session":         `{"headers":[{"name":"Mcp-Session-Id","value":"x"}]}`,
+		"auth with oauth": `{"auth_kind":"oauth","headers":[{"name":"Authorization","value":"Bearer x"}]}`,
+		"no value":        `{"headers":[{"name":"X-New","secret":true}]}`,
+		"duplicate":       `{"headers":[{"name":"X-A","value":"1"},{"name":"x-a","value":"2"}]}`,
+	} {
+		if rec := rig.do(pmUserA, http.MethodPatch, path, body); rec.Code != http.StatusUnprocessableEntity {
+			t.Errorf("%s = %d, want 422: %s", name, rec.Code, rec.Body)
+		}
+	}
+	var many []string
+	for i := 0; i < 11; i++ {
+		many = append(many, `{"name":"X-H`+string(rune('a'+i))+`","value":"v"}`)
+	}
+	if rec := rig.do(pmUserA, http.MethodPatch, path, `{"headers":[`+strings.Join(many, ",")+`]}`); rec.Code != http.StatusUnprocessableEntity {
+		t.Errorf("eleven headers = %d", rec.Code)
+	}
+
+	// A move refuses a kept secret...
+	rec = rig.do(pmUserA, http.MethodPatch, path, `{"url":"https://mcp.example.org/mcp","headers":[{"name":"x-litellm-api-key","secret":true}]}`)
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("a move keeping a secret = %d: %s", rec.Code, rec.Body)
+	}
+	// ...and a move without headers drops the secret and keeps the plain.
+	rec = rig.do(pmUserA, http.MethodPatch, path, `{"url":"https://mcp.example.org/mcp"}`)
+	if got := decodeMCP(t, rec); rec.Code != 200 || len(got.Headers) != 1 || got.Headers[0].Name != "X-Tenant" {
+		t.Fatalf("after a move: %d %+v", rec.Code, got.Headers)
+	}
+
+	// Another user reaches none of it.
+	if rec := rig.do(pmUserB, http.MethodPatch, path, `{"headers":[]}`); rec.Code != 404 {
+		t.Fatalf("another user's patch = %d", rec.Code)
+	}
+	// An empty list removes them all; the rows go with the server.
+	if rec := rig.do(pmUserA, http.MethodPatch, path, `{"headers":[]}`); rec.Code != 200 || len(decodeMCP(t, rec).Headers) != 0 {
+		t.Fatalf("clear = %d: %s", rec.Code, rec.Body)
+	}
+	if rec := rig.do(pmUserA, http.MethodDelete, path, ""); rec.Code != http.StatusNoContent && rec.Code != 200 {
+		t.Fatalf("delete = %d", rec.Code)
+	}
+	var n int
+	if err := rig.pool.QueryRow(ctx, `SELECT count(*) FROM mcp_server_headers WHERE server_id = $1`, sid).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("headers outlived the server: %d %v", n, err)
 	}
 }
