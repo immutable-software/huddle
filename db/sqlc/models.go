@@ -240,6 +240,7 @@ type McpServerHeader struct {
 	ValueCiphertext []byte
 	UpdatedBy       string
 	UpdatedAt       pgtype.Timestamptz
+	SecretName      pgtype.Text
 }
 
 type McpServerHeaderSecret struct {

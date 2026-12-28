@@ -157,6 +157,8 @@ type Querier interface {
 	ClaimWorkflowRun(ctx context.Context, arg ClaimWorkflowRunParams) (int64, error)
 	// Run before SetClaudeSubscriptionDefault, so the partial unique index never sees two.
 	ClearClaudeSubscriptionDefault(ctx context.Context, ownerUserID string) (int64, error)
+	// Turns a migrated header server into auth_kind none (IMM-3624).
+	ClearLegacyMCPHeaderAuth(ctx context.Context, id pgtype.UUID) (int64, error)
 	ClearProjectDefaultImage(ctx context.Context, projectID pgtype.UUID) error
 	// Ends the mark of a delete that failed.
 	ClearProjectDeleting(ctx context.Context, id pgtype.UUID) error
@@ -904,6 +906,10 @@ type Querier interface {
 	// the install's): a server the project creates of that name shadows it, and
 	// the always-allow rules stored for the inherited one must not carry over.
 	HasInheritedMCPServerNamed(ctx context.Context, arg HasInheritedMCPServerNamedParams) (bool, error)
+	// Whether a session of the project receives a secret of this name: the
+	// project's own, or its organization's (IMM-3598). A header naming one is
+	// checked with this when it is set.
+	HasMergedSecretNamed(ctx context.Context, arg HasMergedSecretNamedParams) (bool, error)
 	// IMM-3326: Hide (one person's) and Archive (everyone's) on sessions and
 	// workflow runs (migration 000135). A hide names the user in every query; an
 	// archive is a project owner's decision and is the same for everyone.
@@ -1306,6 +1312,9 @@ type Querier interface {
 	ListInstanceAuditEvents(ctx context.Context, arg ListInstanceAuditEventsParams) ([]InstanceAuditEvent, error)
 	// The labels on each of the sessions, for a page of the session list.
 	ListLabelsOfSessions(ctx context.Context, sessionIds []pgtype.UUID) ([]ListLabelsOfSessionsRow, error)
+	// The organization and install servers still on auth_kind header, with
+	// their sealed credential, locked for MigrateMCPTierHeaders (IMM-3624).
+	ListLegacyTierHeaderServers(ctx context.Context) ([]ListLegacyTierHeaderServersRow, error)
 	// The stored state of the named issues of one organization (IMM-3370). The
 	// session read calls this, never Linear; a key with no row is simply absent.
 	ListLinearIssues(ctx context.Context, arg ListLinearIssuesParams) ([]LinearIssue, error)
@@ -1326,6 +1335,9 @@ type Querier interface {
 	// write that keeps it; the API's reads turn a row into its name, whether it
 	// is secret and, for a plain one, its value.
 	ListMCPServerHeaders(ctx context.Context, serverID pgtype.UUID) ([]McpServerHeader, error)
+	// Every header of an organization's or the install's servers, for that
+	// tier's list (IMM-3624). The realm is ListMCPServersInRealm's.
+	ListMCPServerHeadersInRealm(ctx context.Context, arg ListMCPServerHeadersInRealmParams) ([]McpServerHeader, error)
 	// IMM-2742 (plan item 4b, epic IMM-2724): the registry and connection queries
 	// of the organization and install tiers. A "realm" is the owner of a server's
 	// row: project_id set is the project tier, organization_id set the
@@ -1501,6 +1513,9 @@ type Querier interface {
 	// linear row is turned off, is not returned.
 	ListProjectLinearTeams(ctx context.Context, projectID pgtype.UUID) ([]ListProjectLinearTeamsRow, error)
 	ListProjectMCPOverrides(ctx context.Context, projectID pgtype.UUID) ([]ProjectMcpOverride, error)
+	// Every header of the project's own servers, for the project's list (IMM-3624).
+	// An inherited server's headers are its tier's, shown on that tier's list.
+	ListProjectMCPServerHeaders(ctx context.Context, projectID pgtype.UUID) ([]McpServerHeader, error)
 	// What the API shows: the server's own columns and two flags about its OAuth
 	// row, never any ciphertext. By name.
 	ListProjectMCPServers(ctx context.Context, projectID pgtype.UUID) ([]ListProjectMCPServersRow, error)
