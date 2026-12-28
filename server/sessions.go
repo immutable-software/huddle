@@ -2392,7 +2392,7 @@ func (a *SessionAPI) sendMessage(ctx context.Context, in *SendConversationMessag
 			continue
 		}
 		if err != nil {
-			return nil, err
+			return nil, userSendErr(err)
 		}
 		sent = true
 		return a.messageSent(ctx, row, p, true), nil
@@ -2687,10 +2687,11 @@ func (a *SessionAPI) resume(ctx context.Context, row sqlc.Session, text, by stri
 		}
 		from.key = k
 	}
-	if text == "" && !hasQueued(from.messages) {
+	if text == "" && len(attachments) == 0 && !hasQueued(from.messages) {
 		// An automatic resume whose messages were sent or given up since
 		// it was asked for (IMM-2209): a launch with nothing to send would
-		// never arm its idle timer, holding a harness for good.
+		// never arm its idle timer, holding a harness for good. A send of
+		// attachments alone has its attachments to send (IMM-3632).
 		unclaim()
 		return LabPrompt{}, nil, errNothingQueued
 	}
@@ -2749,6 +2750,17 @@ func (a *SessionAPI) refuseLive(ctx context.Context, row sqlc.Session, live []st
 
 // errNothingQueued: an automatic resume found nothing left to send.
 var errNothingQueued = errors.New("the conversation has no queued message to send")
+
+// userSendErr is err as a person's send answers it. A resume that found
+// nothing queued lost a race with the automatic resume, which sent what was
+// queued first (IMM-3632): a 409 the client reads as "already sent", not an
+// unexpected error.
+func userSendErr(err error) error {
+	if errors.Is(err, errNothingQueued) {
+		return huma.Error409Conflict("already sent: the conversation's queued message was sent by an automatic resume")
+	}
+	return err
+}
 
 // hasQueued is whether ms holds a message still queued, which a resume
 // adopts and sends (IMM-2209).
