@@ -61,8 +61,12 @@ type memMCPStore struct {
 	selections map[pgtype.UUID][]string
 	// failAudit makes InsertProjectAuditEvent fail.
 	failAudit bool
-	// secrets are the names of the project's secrets.
-	secrets map[string]bool
+	// secrets are the names of the project's secrets; orgSecrets its
+	// organization's (IMM-3598).
+	secrets    map[string]bool
+	orgSecrets map[string]bool
+	// hdrs are the servers' custom headers (IMM-3624).
+	hdrs memHeaderRows
 	// afterRead, when set, runs once after the next GetProjectMCPServer
 	// (the read made outside a write's transaction).
 	afterRead func()
@@ -152,10 +156,11 @@ func (m *memMCPStore) inTx(_ context.Context, fn func(projectMCPTx) error) error
 	for k, v := range m.oauth {
 		tx.oauth[k] = v
 	}
+	tx.hdrs = m.hdrs.clone()
 	if err := fn(tx); err != nil {
 		return err
 	}
-	m.rows, m.audit, m.oauth, m.rules = tx.rows, tx.audit, tx.oauth, tx.rules
+	m.rows, m.audit, m.oauth, m.rules, m.hdrs = tx.rows, tx.audit, tx.oauth, tx.rules, tx.hdrs
 	return nil
 }
 
@@ -165,6 +170,7 @@ type memMCPTx struct {
 	rows  []sqlc.ProjectMcpServer
 	oauth map[pgtype.UUID]memMCPOAuth
 	audit []sqlc.ProjectAuditEvent
+	hdrs  memHeaderRows
 }
 
 func (t *memMCPTx) LockProjectForSecrets(_ context.Context, id pgtype.UUID) (pgtype.UUID, error) {
@@ -671,6 +677,8 @@ func TestMCPServerAnswersCarryNoSecret(t *testing.T) {
 	// Structure: no field of the answer is named for a token, secret,
 	// password or ciphertext, apart from the three that are flags or names.
 	allowed := map[string]bool{"client_secret_set": true, "header_secret_name": true, "oauth_connected": true}
+	// headers holds MCPHeader, whose secret_name is a name and whose value
+	// is a plain header's only (TestMCPHeadersNeverReturnASecret).
 	typ := reflect.TypeOf(ProjectMCPServer{})
 	for i := 0; i < typ.NumField(); i++ {
 		name, _, _ := strings.Cut(typ.Field(i).Tag.Get("json"), ",")
@@ -784,60 +792,71 @@ func TestMCPServerNameRules(t *testing.T) {
 	}
 }
 
-// A header server must name a secret the project has, at create and at the
-// patch that sets it; a toggle later still works if the secret was deleted.
+// A secret header must name a secret the project's sessions receive, the
+// project's own or its organization's (IMM-3598), at create and at the patch
+// that sets it; a toggle later still works if the secret was deleted.
 func TestMCPHeaderSecretMustExist(t *testing.T) {
 	t.Parallel()
 	rig := newMCPRegistryRig(t)
-	h := `"auth_kind":"header","header_name":"X-Api-Key","header_secret_name":"NO_SUCH"`
-	if rec := rig.create(mcpBody("hdr", "https://api.example.com/mcp", h)); rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "NO_SUCH") {
+	ref := func(secret string) string {
+		return `"auth_kind":"none","headers":[{"name":"X-Api-Key","secret":true,"secret_name":"` + secret + `"}]`
+	}
+	if rec := rig.create(mcpBody("hdr", "https://api.example.com/mcp", ref("NO_SUCH"))); rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "NO_SUCH") {
 		t.Fatalf("create with a missing secret = %d: %s", rec.Code, rec.Body)
 	}
-	ok := `"auth_kind":"header","header_name":"X-Api-Key","header_secret_name":"MCP_KEY"`
-	rec := rig.create(mcpBody("hdr", "https://api.example.com/mcp", ok))
+	rec := rig.create(mcpBody("hdr", "https://api.example.com/mcp", ref("MCP_KEY")))
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("create = %d: %s", rec.Code, rec.Body)
 	}
 	s := decodeMCP(t, rec)
 	p := "/api/v1/projects/" + rig.project + "/mcp-servers/" + s.ID
-	if rec := rig.do(http.MethodPatch, p, `{"header_secret_name":"GONE"}`); rec.Code != http.StatusUnprocessableEntity {
+	if rec := rig.do(http.MethodPatch, p, `{"headers":[{"name":"X-Api-Key","secret":true,"secret_name":"GONE"}]}`); rec.Code != http.StatusUnprocessableEntity {
 		t.Errorf("patch to a missing secret = %d: %s", rec.Code, rec.Body)
 	}
 	delete(rig.store.secrets, "MCP_KEY")
 	if rec := rig.do(http.MethodPatch, p, `{"enabled":false}`); rec.Code != http.StatusOK {
 		t.Errorf("a toggle after the secret was deleted = %d: %s", rec.Code, rec.Body)
 	}
-	// Moving an existing server to header auth checks the secret too.
-	oa := decodeMCP(t, rig.create(mcpBody("oa", "https://api.example.com/mcp", `"auth_kind":"oauth"`)))
-	po := "/api/v1/projects/" + rig.project + "/mcp-servers/" + oa.ID
-	if rec := rig.do(http.MethodPatch, po, `{"auth_kind":"header","header_name":"X-Key","header_secret_name":"MCP_KEY"}`); rec.Code != http.StatusUnprocessableEntity {
-		t.Errorf("to header with a missing secret = %d: %s", rec.Code, rec.Body)
+	// Sending the same reference again is not a new one: still allowed.
+	if rec := rig.do(http.MethodPatch, p, `{"headers":[{"name":"X-Api-Key","secret":true,"secret_name":"MCP_KEY"},{"name":"X-T","value":"t"}]}`); rec.Code != http.StatusOK {
+		t.Errorf("re-sending a deleted secret's reference = %d: %s", rec.Code, rec.Body)
+	}
+	// An organization secret resolves as well (IMM-3598).
+	rig.store.orgSecrets = map[string]bool{"ORG_KEY": true}
+	if rec := rig.do(http.MethodPatch, p, `{"headers":[{"name":"X-Api-Key","secret":true,"secret_name":"ORG_KEY"}]}`); rec.Code != http.StatusOK {
+		t.Errorf("an organization secret = %d: %s", rec.Code, rec.Body)
 	}
 }
 
-// TestMCPServerAuthKinds: header fields go with auth_kind header and nothing
-// else; header and none servers need no connecting step.
+// TestMCPServerAuthKinds: auth_kind is oauth or none (the header kind is
+// replaced by custom headers, IMM-3624); none servers need no connecting
+// step; a project server's secret header names a secret and carries no value.
 func TestMCPServerAuthKinds(t *testing.T) {
 	t.Parallel()
 	rig := newMCPRegistryRig(t)
-	h := `"auth_kind":"header","header_name":"X-Api-Key","header_secret_name":"MCP_KEY"`
+	h := `"auth_kind":"none","headers":[{"name":"X-Api-Key","secret":true,"secret_name":"MCP_KEY"},{"name":"X-Tenant","value":"acme"}]`
 	if rec := rig.create(mcpBody("hdr", "https://api.example.com/mcp", h)); rec.Code != http.StatusCreated {
 		t.Fatalf("header server = %d: %s", rec.Code, rec.Body)
-	} else if s := decodeMCP(t, rec); s.Status != MCPStatusConnected || s.HeaderName != "X-Api-Key" || s.HeaderSecretName != "MCP_KEY" {
+	} else if s := decodeMCP(t, rec); s.Status != MCPStatusConnected || len(s.Headers) != 2 ||
+		s.Headers[0] != (MCPHeader{Name: "X-Api-Key", Secret: true, SecretName: "MCP_KEY"}) || s.Headers[1] != (MCPHeader{Name: "X-Tenant", Value: "acme"}) {
 		t.Errorf("header server = %+v", s)
 	}
 	if rec := rig.create(mcpBody("plain", "https://api.example.com/mcp", `"auth_kind":"none"`)); rec.Code != http.StatusCreated || decodeMCP(t, rec).Status != MCPStatusConnected {
 		t.Errorf("none server = %d: %s", rec.Code, rec.Body)
 	}
+	hs := func(auth, list string) string { return `"auth_kind":"` + auth + `","headers":[` + list + `]` }
 	for name, body := range map[string]string{
-		"header without fields":    mcpBody("a1", "https://api.example.com/mcp", `"auth_kind":"header"`),
-		"header without secret":    mcpBody("a2", "https://api.example.com/mcp", `"auth_kind":"header","header_name":"X-Key"`),
-		"oauth with header fields": mcpBody("a3", "https://api.example.com/mcp", `"header_name":"X-Key","header_secret_name":"K"`),
-		"none with header fields":  mcpBody("a4", "https://api.example.com/mcp", `"auth_kind":"none","header_name":"X-Key"`),
-		"reserved header":          mcpBody("a5", "https://api.example.com/mcp", `"auth_kind":"header","header_name":"Host","header_secret_name":"K"`),
-		"malformed header":         mcpBody("a6", "https://api.example.com/mcp", `"auth_kind":"header","header_name":"X Key","header_secret_name":"K"`),
-		"reserved secret name":     mcpBody("a7", "https://api.example.com/mcp", `"auth_kind":"header","header_name":"X-Key","header_secret_name":"HUDDLE_TOKEN"`),
-		"lower-case secret name":   mcpBody("a8", "https://api.example.com/mcp", `"auth_kind":"header","header_name":"X-Key","header_secret_name":"key"`),
+		"auth kind header":         mcpBody("a1", "https://api.example.com/mcp", `"auth_kind":"header","header_name":"X-Key","header_secret_name":"MCP_KEY"`),
+		"former header fields":     mcpBody("a3", "https://api.example.com/mcp", `"header_name":"X-Key","header_secret_name":"K"`),
+		"secret with a value":      mcpBody("a2", "https://api.example.com/mcp", hs("none", `{"name":"X-Key","secret":true,"value":"v"}`)),
+		"secret with no name":      mcpBody("a4", "https://api.example.com/mcp", hs("none", `{"name":"X-Key","secret":true}`)),
+		"name and value":           mcpBody("b2", "https://api.example.com/mcp", hs("none", `{"name":"X-Key","secret":true,"secret_name":"MCP_KEY","value":"v"}`)),
+		"plain naming a secret":    mcpBody("b3", "https://api.example.com/mcp", hs("none", `{"name":"X-Key","secret_name":"MCP_KEY","value":"v"}`)),
+		"reserved header":          mcpBody("a5", "https://api.example.com/mcp", hs("none", `{"name":"Host","secret":true,"secret_name":"MCP_KEY"}`)),
+		"malformed header":         mcpBody("a6", "https://api.example.com/mcp", hs("none", `{"name":"X Key","secret":true,"secret_name":"MCP_KEY"}`)),
+		"reserved secret name":     mcpBody("a7", "https://api.example.com/mcp", hs("none", `{"name":"X-Key","secret":true,"secret_name":"HUDDLE_TOKEN"}`)),
+		"lower-case secret name":   mcpBody("a8", "https://api.example.com/mcp", hs("none", `{"name":"X-Key","secret":true,"secret_name":"key"}`)),
+		"authorization with oauth": mcpBody("b4", "https://api.example.com/mcp", hs("oauth", `{"name":"Authorization","secret":true,"secret_name":"MCP_KEY"}`)),
 		"unknown auth kind":        mcpBody("a9", "https://api.example.com/mcp", `"auth_kind":"basic"`),
 		"unknown transport":        mcpBody("b1", "https://api.example.com/mcp", `"transport":"ws"`),
 	} {
@@ -847,6 +866,36 @@ func TestMCPServerAuthKinds(t *testing.T) {
 	}
 	if got := rig.list(t); len(got) != 2 {
 		t.Errorf("a refused create stored a row: %d servers", len(got))
+	}
+}
+
+// A project server's headers: a patch replaces the list, a new url with no
+// headers drops the secret references and keeps the plain ones, and the list
+// shows the project's own servers' headers only (IMM-3624).
+func TestMCPServerHeadersPatchAndList(t *testing.T) {
+	t.Parallel()
+	rig := newMCPRegistryRig(t)
+	h := `"auth_kind":"none","headers":[{"name":"X-Api-Key","secret":true,"secret_name":"MCP_KEY"},{"name":"X-Tenant","value":"acme"}]`
+	s := decodeMCP(t, rig.create(mcpBody("hdr", "https://api.example.com/mcp", h)))
+	p := mcpPath(rig.project, s.ID)
+	if g := rig.list(t)[0]; len(g.Headers) != 2 || g.Headers[0].SecretName != "MCP_KEY" || g.Headers[0].Value != "" {
+		t.Errorf("list headers = %+v", g.Headers)
+	}
+	if rec := rig.do(http.MethodPatch, p, `{"url":"https://mcp.example.org/v2"}`); rec.Code != http.StatusOK {
+		t.Fatalf("re-point = %d: %s", rec.Code, rec.Body)
+	} else if g := decodeMCP(t, rec); len(g.Headers) != 1 || g.Headers[0].Name != "X-Tenant" {
+		t.Errorf("a re-point kept a secret reference: %+v", g.Headers)
+	}
+	if rec := rig.do(http.MethodPatch, p, `{"url":"https://api.example.com/mcp","headers":[{"name":"X-Api-Key","secret":true,"secret_name":"MCP_KEY"}]}`); rec.Code != http.StatusOK {
+		t.Fatalf("re-point naming the secret again = %d: %s", rec.Code, rec.Body)
+	} else if g := decodeMCP(t, rec); len(g.Headers) != 1 || g.Headers[0].SecretName != "MCP_KEY" {
+		t.Errorf("headers = %+v", g.Headers)
+	}
+	if rec := rig.do(http.MethodPatch, p, `{"auth_kind":"oauth","headers":[{"name":"Authorization","secret":true,"secret_name":"MCP_KEY"}]}`); rec.Code != http.StatusUnprocessableEntity {
+		t.Errorf("Authorization with oauth = %d: %s", rec.Code, rec.Body)
+	}
+	if rec := rig.do(http.MethodPatch, p, `{"headers":[]}`); rec.Code != http.StatusOK || len(decodeMCP(t, rec).Headers) != 0 {
+		t.Errorf("an empty list = %d: %s", rec.Code, rec.Body)
 	}
 }
 
@@ -891,18 +940,18 @@ func TestMCPServerPatchDropsTheConnection(t *testing.T) {
 		t.Errorf("revoker ran %d times for a new url, want 1", len(rig.revoked))
 	}
 
-	// Moving to header auth drops it as well, and header fields are required.
+	// Moving to none drops it as well; the header kind is refused.
 	rig.connect(t, s.ID)
 	if rec := rig.do(http.MethodPatch, p, `{"auth_kind":"header"}`); rec.Code != http.StatusUnprocessableEntity {
-		t.Errorf("header without its fields = %d: %s", rec.Code, rec.Body)
+		t.Errorf("the header kind = %d: %s", rec.Code, rec.Body)
 	}
-	rec = rig.do(http.MethodPatch, p, `{"auth_kind":"header","header_name":"X-Key","header_secret_name":"MCP_KEY"}`)
-	if g := decodeMCP(t, rec); rec.Code != http.StatusOK || g.OAuthConnected || g.Status != MCPStatusConnected || g.HeaderName != "X-Key" {
-		t.Errorf("to header auth = %d %+v", rec.Code, g)
+	rec = rig.do(http.MethodPatch, p, `{"auth_kind":"none","headers":[{"name":"X-Key","secret":true,"secret_name":"MCP_KEY"}]}`)
+	if g := decodeMCP(t, rec); rec.Code != http.StatusOK || g.OAuthConnected || g.Status != MCPStatusConnected || len(g.Headers) != 1 {
+		t.Errorf("to none with a header = %d %+v", rec.Code, g)
 	}
-	// And back: the header fields go with it.
+	// And back: the header stays, the status is needs_auth.
 	rec = rig.do(http.MethodPatch, p, `{"auth_kind":"oauth"}`)
-	if g := decodeMCP(t, rec); rec.Code != http.StatusOK || g.HeaderName != "" || g.HeaderSecretName != "" || g.Status != MCPStatusNeedsAuth {
+	if g := decodeMCP(t, rec); rec.Code != http.StatusOK || len(g.Headers) != 1 || g.Status != MCPStatusNeedsAuth {
 		t.Errorf("back to oauth = %d %+v", rec.Code, g)
 	}
 }
@@ -1039,21 +1088,12 @@ func TestMCPServerFieldRulesBeneathTheSchema(t *testing.T) {
 	}{
 		{"unknown transport", mcpFields{transport: "ws", authKind: "oauth"}, "transport"},
 		{"unknown auth kind", mcpFields{transport: "http", authKind: "basic"}, "auth_kind"},
-		{"header with no fields", mcpFields{transport: "http", authKind: "header"}, "needs header_name and header_secret_name"},
-		{"header with a name only", mcpFields{transport: "http", authKind: "header", headerName: "X-Key"}, "needs header_name and header_secret_name"},
-		{"header with a secret only", mcpFields{transport: "http", authKind: "header", headerSecret: "K"}, "needs header_name and header_secret_name"},
+		{"the former header kind", mcpFields{transport: "http", authKind: "header", headerName: "X-Key", headerSecret: "K"}, "replaced by custom headers"},
 		{"none with a header", mcpFields{transport: "http", authKind: "none", headerSecret: "K"}, "for auth_kind header only"},
-		{"reserved header", mcpFields{transport: "http", authKind: "header", headerName: "Content-Length", headerSecret: "K"}, "reserved"},
-		{"bad header", mcpFields{transport: "http", authKind: "header", headerName: "X Key", headerSecret: "K"}, "valid HTTP header"},
-		{"long header", mcpFields{transport: "http", authKind: "header", headerName: strings.Repeat("a", 65), headerSecret: "K"}, "valid HTTP header"},
-		{"bad secret", mcpFields{transport: "http", authKind: "header", headerName: "X-Key", headerSecret: "lower"}, "header_secret_name"},
 	} {
 		if err := c.f.validateShape(); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s = %v, want a refusal mentioning %q", c.name, err, c.want)
 		}
-	}
-	if err := (mcpFields{transport: "sse", authKind: "header", headerName: "Authorization", headerSecret: "TOKEN"}).validateShape(); err != nil {
-		t.Errorf("a valid header pair = %v", err)
 	}
 }
 

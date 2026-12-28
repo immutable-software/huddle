@@ -248,7 +248,11 @@ type ProjectSecretAPI struct {
 	// orgOpen opens an organization's secrets for a launch (IMM-3573,
 	// OrganizationSecretAPI.OpenValues); nil launches with the project's own.
 	orgOpen func(ctx context.Context, org pgtype.UUID) (map[string]string, error)
-	box     *secretbox.Box
+	// orgOpenOne opens one of an organization's secrets for an MCP header
+	// (IMM-3598, OrganizationSecretAPI.OpenValue); nil resolves the project's
+	// own only.
+	orgOpenOne func(ctx context.Context, org pgtype.UUID, name string) (string, bool, error)
+	box        *secretbox.Box
 	// authz decides the replace's own check (Secrets: Patch); nil refuses
 	// every replace.
 	authz Authorizer
@@ -264,7 +268,8 @@ func NewProjectSecretAPI(pool *pgxpool.Pool, box *secretbox.Box, authz Authorize
 	a := &ProjectSecretAPI{box: box, authz: authz, log: log.With(zap.String("scope", logging.ScopeAPI))}
 	if pool != nil {
 		a.store = pgSecretStore{Queries: sqlc.New(pool), pool: pool}
-		a.orgOpen = (&OrganizationSecretAPI{store: pgOrganizationSecretStore{Queries: sqlc.New(pool), pool: pool}, box: box, log: a.log}).OpenValues
+		orgs := &OrganizationSecretAPI{store: pgOrganizationSecretStore{Queries: sqlc.New(pool), pool: pool}, box: box, log: a.log}
+		a.orgOpen, a.orgOpenOne = orgs.OpenValues, orgs.OpenValue
 	}
 	return a
 }

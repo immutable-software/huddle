@@ -354,6 +354,31 @@ func (a *OrganizationSecretAPI) mayPatch(sub string, org pgtype.UUID) bool {
 	return err == nil && ok
 }
 
+// OpenValue opens the organization's one secret of that name, and false when
+// it has none (IMM-3598): an MCP header naming an organization secret, read
+// by the MCP proxy at each call. Only that row is opened, and only from that
+// organization. Nothing here logs a value.
+func (a *OrganizationSecretAPI) OpenValue(ctx context.Context, org pgtype.UUID, name string) (string, bool, error) {
+	rows, err := a.store.ListOrganizationSecretValues(ctx, org)
+	if err != nil {
+		return "", false, err
+	}
+	for _, r := range rows {
+		if r.Name != name {
+			continue
+		}
+		if a.box == nil {
+			return "", false, errors.New("organization secrets cannot be opened: the server has no credentials key")
+		}
+		v, err := a.box.Open(r.ValueCiphertext, orgSecretAAD(r.ID, org, r.Name))
+		if err != nil {
+			return "", false, errSecretUnopenable{name: r.Name, org: true}
+		}
+		return string(v), true, nil
+	}
+	return "", false, nil
+}
+
 // OpenValues opens the organization's secrets, name to value. It is the
 // only reader of a value and exists for the launch merge (IMM-3573); no
 // route calls it. A secret that does not open fails the whole call, as a

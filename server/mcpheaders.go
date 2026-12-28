@@ -31,8 +31,14 @@ import (
 // never at launch, so a pod never holds it. It is dropped with the server
 // and when the server moves to another url.
 //
-// The personal tier writes them first; the project, organization and install
-// tiers follow (a child of IMM-3623).
+// Every tier takes them (IMM-3623 personal, IMM-3624 project, organization
+// and install). A project server's secret header names a secret instead of
+// holding a sealed value (secret_name): one of the secrets the project's
+// sessions receive, its organization's or its own, the project's winning a
+// name (IMM-3598). The proxy opens it per call, for a project server only.
+// The one-header auth_kind header of the project, organization and install
+// tiers is migrated to a header each (migration 000157,
+// MigrateMCPTierHeaders) and no longer written.
 
 // maxMCPHeaders is how many custom headers one server may have.
 const maxMCPHeaders = 10
@@ -53,8 +59,11 @@ func mcpHeaderAAD(server pgtype.UUID, name string) []byte {
 // MCPHeaderInput is one header of a create or a patch.
 type MCPHeaderInput struct {
 	Name   string `json:"name" maxLength:"64" doc:"The header's name: an HTTP token of at most 64 characters. Refused: the headers that frame or route a request (Host, Content-Length, Connection, Transfer-Encoding and the like), the MCP protocol's own (Accept, Content-Type, Mcp-Session-Id, MCP-Protocol-Version, Last-Event-ID), and Authorization when auth_kind is oauth. Unique per server, ignoring case."`
-	Value  string `json:"value,omitempty" doc:"The header's value. For a secret header it is write-only: never returned. On a patch, a secret header sent with no value keeps the value it has, unless the url changes in the same patch."`
-	Secret bool   `json:"secret,omitempty" doc:"true: the value is sealed and never returned (an API key). false (the default): the value is plain, shown on every read."`
+	Value  string `json:"value,omitempty" doc:"The header's value. For a secret header it is write-only: never returned. On a patch, a secret header sent with no value keeps the value it has, unless the url changes in the same patch. Not with secret_name."`
+	Secret bool   `json:"secret,omitempty" doc:"true: the value is secret and never returned (an API key). false (the default): the value is plain, shown on every read."`
+	// SecretName is a project server's secret header: the name of a secret
+	// its sessions receive.
+	SecretName string `json:"secret_name,omitempty" doc:"A project server's secret header only (and required for one): the name of a secret the project's sessions receive, the project's own or its organization's (the project's wins a name). Its value is sent as the header on every call, read at the call, never returned. It must exist when it is set. Personal, organization and install servers take a value instead."`
 }
 
 // MCPHeader is one header as a read shows it.
@@ -62,13 +71,16 @@ type MCPHeader struct {
 	Name   string `json:"name"`
 	Secret bool   `json:"secret" doc:"true: the value is stored sealed and never returned."`
 	Value  string `json:"value,omitempty" doc:"A plain header's value. Never present for a secret header."`
+	// SecretName is the secret a project server's secret header names: a
+	// name, never a value.
+	SecretName string `json:"secret_name,omitempty" doc:"A project server's secret header: the name of the secret whose value is sent. The value itself is never returned."`
 }
 
 // mcpHeadersOut is rows as a read shows them: a secret value never leaves.
 func mcpHeadersOut(rows []sqlc.McpServerHeader) []MCPHeader {
 	out := make([]MCPHeader, 0, len(rows))
 	for _, r := range rows {
-		h := MCPHeader{Name: r.Name, Secret: r.ValueCiphertext != nil}
+		h := MCPHeader{Name: r.Name, Secret: r.ValueCiphertext != nil || r.SecretName.Valid, SecretName: r.SecretName.String}
 		if !h.Secret {
 			h.Value = r.PlainValue.String
 		}
@@ -105,8 +117,10 @@ func validateMCPHeaderValueOf(label, value string) error {
 
 // validateMCPHeaders checks a server's whole header list against its auth
 // kind. A secret header with no value is accepted here; whether it has a
-// value to keep is the write's to decide (mcpHeaderPlan).
-func validateMCPHeaders(in []MCPHeaderInput, authKind string) error {
+// value to keep is the write's to decide (mcpHeaderPlan). refs is a project
+// server, whose secret headers name a secret (secret_name) and carry no
+// value; every other tier's carry a value and name none.
+func validateMCPHeaders(in []MCPHeaderInput, authKind string, refs bool) error {
 	if len(in) > maxMCPHeaders {
 		return errMCPRule(fmt.Sprintf("a server has at most %d headers", maxMCPHeaders))
 	}
@@ -126,6 +140,21 @@ func validateMCPHeaders(in []MCPHeaderInput, authKind string) error {
 			return errMCPRule("header " + h.Name + " is listed twice")
 		}
 		seen[lower] = true
+		switch {
+		case h.SecretName != "" && !refs:
+			return errMCPRule("header " + h.Name + ": secret_name names a project secret, which only a project server's header takes; enter the value instead")
+		case h.SecretName != "" && !h.Secret:
+			return errMCPRule("header " + h.Name + ": secret_name is for a secret header")
+		case h.SecretName != "" && h.Value != "":
+			return errMCPRule("header " + h.Name + " names a secret and carries a value; send one of them")
+		case h.SecretName != "":
+			if err := validateSecretName(h.SecretName); err != nil {
+				return errMCPRule("header " + h.Name + ": secret_name: " + err.Error())
+			}
+			continue
+		case refs && h.Secret:
+			return errMCPRule("secret header " + h.Name + " needs secret_name: a project server's secret header names one of the project's or its organization's secrets")
+		}
 		if h.Secret && h.Value == "" {
 			continue
 		}
@@ -141,7 +170,8 @@ func validateMCPHeaders(in []MCPHeaderInput, authKind string) error {
 func mcpHeaderInputsOf(rows []sqlc.McpServerHeader) []MCPHeaderInput {
 	out := make([]MCPHeaderInput, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, MCPHeaderInput{Name: r.Name, Secret: r.ValueCiphertext != nil, Value: r.PlainValue.String})
+		out = append(out, MCPHeaderInput{Name: r.Name, Secret: r.ValueCiphertext != nil || r.SecretName.Valid,
+			Value: r.PlainValue.String, SecretName: r.SecretName.String})
 	}
 	return out
 }
@@ -158,8 +188,9 @@ func errMCPHeaderNoValue(name string, moved bool) error {
 // server, sealing new secret values with seal. cur is what the server has
 // now: a secret header with no value keeps cur's sealed value of the same
 // name, unless moved (the url changed), when it is refused. dropMoved is a
-// patch that did not send headers: on a move its secret headers go, the
-// plain ones stay.
+// patch that did not send headers: on a move its secret headers go (a sealed
+// value and a secret reference alike), the plain ones stay. A secret
+// reference sent again is kept on a move: naming it is the consent.
 func mcpHeaderPlan(server pgtype.UUID, by string, in []MCPHeaderInput, cur []sqlc.McpServerHeader, moved, dropMoved bool,
 	seal func(name, value string) ([]byte, error)) ([]sqlc.InsertMCPServerHeaderParams, error) {
 	kept := make(map[string][]byte, len(cur))
@@ -174,6 +205,11 @@ func mcpHeaderPlan(server pgtype.UUID, by string, in []MCPHeaderInput, cur []sql
 		switch {
 		case !h.Secret:
 			p.PlainValue = pgtype.Text{String: h.Value, Valid: true}
+		case h.SecretName != "":
+			if moved && dropMoved {
+				continue
+			}
+			p.SecretName = pgtype.Text{String: h.SecretName, Valid: true}
 		case h.Value != "":
 			ct, err := seal(h.Name, h.Value)
 			if err != nil {
@@ -235,7 +271,7 @@ func (s *MCPServerHeaders) list(ctx context.Context, server pgtype.UUID) ([]sqlc
 func mcpHeadersFingerprint(rows []sqlc.McpServerHeader) string {
 	h := sha256.New()
 	for _, r := range rows {
-		fmt.Fprintf(h, "%d:%s:%t:", r.Position, strings.ToLower(r.Name), r.ValueCiphertext != nil)
+		fmt.Fprintf(h, "%d:%s:%t:%q:", r.Position, strings.ToLower(r.Name), r.ValueCiphertext != nil, r.SecretName.String)
 		v := sha256.Sum256(append([]byte(r.PlainValue.String), r.ValueCiphertext...))
 		h.Write(v[:])
 	}
@@ -244,19 +280,35 @@ func mcpHeadersFingerprint(rows []sqlc.McpServerHeader) string {
 
 // mcpCustomHeaderCredentials sends a server's custom headers and then its
 // auth kind's (base, which may be nil): base's win a name they share. Sealed
-// values are opened at each call.
+// values are opened at each call, and so are secret references, through
+// openSecret: the session's project's merged secrets, set for a project
+// server only (nil answers credential missing, so a shared server never
+// sends a project's secret).
 type mcpCustomHeaderCredentials struct {
-	base   mcpclient.Credentials
-	rows   []sqlc.McpServerHeader
-	server pgtype.UUID
-	box    *secretbox.Box
+	base       mcpclient.Credentials
+	rows       []sqlc.McpServerHeader
+	server     pgtype.UUID
+	box        *secretbox.Box
+	openSecret func(ctx context.Context, name string) (string, bool, error)
 }
 
 func (c *mcpCustomHeaderCredentials) Headers(ctx context.Context, force bool) (http.Header, error) {
 	out := make(http.Header, len(c.rows)+1)
 	for _, r := range c.rows {
 		v := r.PlainValue.String
-		if r.ValueCiphertext != nil {
+		if r.SecretName.Valid {
+			if c.openSecret == nil {
+				return nil, mcpclient.ErrCredentialMissing
+			}
+			sv, ok, err := c.openSecret(ctx, r.SecretName.String)
+			if err != nil {
+				return nil, mcpclient.ErrNeedsAuth
+			}
+			if !ok || sv == "" {
+				return nil, mcpclient.ErrCredentialMissing
+			}
+			v = sv
+		} else if r.ValueCiphertext != nil {
 			if c.box == nil {
 				return nil, mcpclient.ErrCredentialMissing
 			}

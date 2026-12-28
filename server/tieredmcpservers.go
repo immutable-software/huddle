@@ -46,12 +46,12 @@ import (
 //
 //   - A name may not start with my_ (validateMCPServerName): that prefix is
 //     the personal tier's.
-//   - A header server (IMM-2744) has no project secret to name. Its
-//     credential is header_value, written on a create (Create permission) or a
-//     patch (Patch permission), sealed in mcp_server_header_secrets and never
-//     returned (mcptierheader.go). Leaving auth kind header, or a new url,
-//     drops it; a new url on a header server needs a new header_value in the
-//     same patch.
+//   - A secret custom header (IMM-3624, mcpheaders.go) has no project secret
+//     to name. Its value is written on a create (Create permission) or a
+//     patch (Patch permission), sealed in mcp_server_headers and never
+//     returned. A new url drops it unless the patch sends it again. The
+//     former auth kind header (IMM-2744, mcptierheader.go) is migrated to
+//     such a header at start (MigrateMCPTierHeaders) and no longer written.
 //   - The audit event goes to the organization's own audit
 //     (organization_audit_events) or the instance's (instance_audit_events),
 //     kind mcp_server, never a credential.
@@ -64,6 +64,9 @@ type tieredMCPStore interface {
 	GetOrganization(ctx context.Context, id pgtype.UUID) (sqlc.Organization, error)
 	ListMCPServersInRealm(ctx context.Context, arg sqlc.ListMCPServersInRealmParams) ([]sqlc.ListMCPServersInRealmRow, error)
 	GetMCPServerInRealm(ctx context.Context, arg sqlc.GetMCPServerInRealmParams) (sqlc.GetMCPServerInRealmRow, error)
+	// The custom headers of one server and of the realm's (IMM-3624).
+	ListMCPServerHeaders(ctx context.Context, serverID pgtype.UUID) ([]sqlc.McpServerHeader, error)
+	ListMCPServerHeadersInRealm(ctx context.Context, arg sqlc.ListMCPServerHeadersInRealmParams) ([]sqlc.McpServerHeader, error)
 	// inTx runs fn in one transaction, committed only when fn returns nil.
 	inTx(ctx context.Context, fn func(tieredMCPTx) error) error
 }
@@ -79,8 +82,11 @@ type tieredMCPTx interface {
 	UpdateMCPServerInRealm(ctx context.Context, arg sqlc.UpdateMCPServerInRealmParams) (int64, error)
 	DeleteMCPServerInRealm(ctx context.Context, arg sqlc.DeleteMCPServerInRealmParams) (int64, error)
 	DeleteProjectMCPOAuth(ctx context.Context, serverID pgtype.UUID) (int64, error)
-	UpsertMCPServerHeaderSecret(ctx context.Context, arg sqlc.UpsertMCPServerHeaderSecretParams) error
 	DeleteMCPServerHeaderSecret(ctx context.Context, serverID pgtype.UUID) (int64, error)
+	// The server's custom headers (IMM-3624).
+	ListMCPServerHeaders(ctx context.Context, serverID pgtype.UUID) ([]sqlc.McpServerHeader, error)
+	DeleteMCPServerHeaders(ctx context.Context, serverID pgtype.UUID) error
+	InsertMCPServerHeader(ctx context.Context, arg sqlc.InsertMCPServerHeaderParams) error
 	DeleteInheritedPermissionRulesByToolPrefix(ctx context.Context, arg sqlc.DeleteInheritedPermissionRulesByToolPrefixParams) ([]pgtype.UUID, error)
 	// The organization and install tiers' own rules for the server's tools
 	// (IMM-2906).
@@ -116,29 +122,27 @@ type InstallMCPServerInput struct {
 }
 
 // TieredMCPServerFields is what a create takes at the organization and
-// install tiers: the project's, with a sealed header_value in place of a
-// project secret's name (IMM-2744).
+// install tiers: the project's, with sealed secret headers in place of
+// project secret names (IMM-3624).
 type TieredMCPServerFields struct {
-	Name          string `json:"name" doc:"1 to 20 lower-case letters, digits or single underscores between them (no \"__\", no trailing underscore), starting with a letter. The server's tools are mcp__name__tool. Not huddle, and not starting with my_, which is a user's own servers. A project's own server of the same name shadows this one in that project."`
-	URL           string `json:"url" doc:"The server's endpoint: https, a public host, no user name, password or query. Refused when the host is, or resolves to, a loopback, private, link-local, shared, multicast or cluster address."`
-	Transport     string `json:"transport,omitempty" enum:"http,sse" default:"http" doc:"Streamable HTTP or SSE."`
-	AuthKind      string `json:"auth_kind,omitempty" enum:"oauth,header,none" default:"oauth" doc:"oauth (the default): connected with a sign-in, one connection for everyone who can use the server. none. header: header_value is sent as header_name on every call, one credential for everyone who can use the server."`
-	HeaderName    string `json:"header_name,omitempty" doc:"auth_kind header only: the request header that carries the credential."`
-	HeaderValue   string `json:"header_value,omitempty" doc:"auth_kind header only: the credential, sent as header_name to this server's url on every call, so register only a url you trust with it. Sealed at rest, write-only: no route returns it."`
-	OAuthCallback string `json:"oauth_callback,omitempty" enum:"web,loopback" default:"web" doc:"auth_kind oauth only: web (the default) or loopback, the paste-back sign-in for a provider that refuses Huddle's callback address."`
-	Enabled       *bool  `json:"enabled,omitempty" default:"true"`
+	Name          string           `json:"name" doc:"1 to 20 lower-case letters, digits or single underscores between them (no \"__\", no trailing underscore), starting with a letter. The server's tools are mcp__name__tool. Not huddle, and not starting with my_, which is a user's own servers. A project's own server of the same name shadows this one in that project."`
+	URL           string           `json:"url" doc:"The server's endpoint: https, a public host, no user name, password or query. Refused when the host is, or resolves to, a loopback, private, link-local, shared, multicast or cluster address."`
+	Transport     string           `json:"transport,omitempty" enum:"http,sse" default:"http" doc:"Streamable HTTP or SSE."`
+	AuthKind      string           `json:"auth_kind,omitempty" enum:"oauth,none" default:"oauth" doc:"oauth (the default): connected with a sign-in, one connection for everyone who can use the server. none: no sign-in, for a server that takes an API key in a custom header (headers). The former header kind is replaced by a secret header (IMM-3624)."`
+	OAuthCallback string           `json:"oauth_callback,omitempty" enum:"web,loopback" default:"web" doc:"auth_kind oauth only: web (the default) or loopback, the paste-back sign-in for a provider that refuses Huddle's callback address."`
+	Enabled       *bool            `json:"enabled,omitempty" default:"true"`
+	Headers       []MCPHeaderInput `json:"headers,omitempty" maxItems:"10" doc:"Custom request headers sent on every call to the server, one set for everyone who can use it. A secret header needs its value here; it is sealed at rest, write-only, and sent to this server's url on every call, so register only a url you trust with it."`
 }
 
 // TieredMCPServerPatch is what a patch takes at the organization and install
 // tiers.
 type TieredMCPServerPatch struct {
-	URL           *string `json:"url,omitempty" doc:"A new endpoint, checked as on create. Changing it drops the server's OAuth connection (a token is never sent to a different url), sets status needs_auth for oauth, and drops the always-allow rules of every project that used the server."`
-	Transport     *string `json:"transport,omitempty" enum:"http,sse"`
-	AuthKind      *string `json:"auth_kind,omitempty" enum:"oauth,header,none" doc:"Changing it drops the server's OAuth connection, and leaving header drops its sealed credential."`
-	OAuthCallback *string `json:"oauth_callback,omitempty" enum:"web,loopback" doc:"web or loopback (auth_kind oauth only). Changing it drops the server's OAuth connection, the registered client included, because the client was registered for the other redirect address; connect again afterwards."`
-	HeaderName    *string `json:"header_name,omitempty" doc:"auth_kind header only: the request header that carries the credential."`
-	HeaderValue   *string `json:"header_value,omitempty" doc:"auth_kind header only: a new credential, sealed and write-only. Required when the patch makes the server a header server or changes its url (a credential is never sent to an address it was not set for); otherwise leaving it out keeps the stored one."`
-	Enabled       *bool   `json:"enabled,omitempty"`
+	URL           *string           `json:"url,omitempty" doc:"A new endpoint, checked as on create. Changing it drops the server's OAuth connection (a token is never sent to a different url), sets status needs_auth for oauth, and drops the always-allow rules of every project that used the server."`
+	Transport     *string           `json:"transport,omitempty" enum:"http,sse"`
+	AuthKind      *string           `json:"auth_kind,omitempty" enum:"oauth,none" doc:"Changing it drops the server's OAuth connection, and leaving the former header kind drops its sealed credential."`
+	OAuthCallback *string           `json:"oauth_callback,omitempty" enum:"web,loopback" doc:"web or loopback (auth_kind oauth only). Changing it drops the server's OAuth connection, the registered client included, because the client was registered for the other redirect address; connect again afterwards."`
+	Enabled       *bool             `json:"enabled,omitempty"`
+	Headers       *[]MCPHeaderInput `json:"headers,omitempty" maxItems:"10" doc:"The whole new list of custom headers (an empty list removes them all); absent leaves them as they are. A secret header sent with no value keeps its stored value, unless the url changes in the same patch. A new url with no headers here drops the secret headers and keeps the plain ones."`
 }
 
 // CreateOrganizationMCPServerInput is the request of POST /orgs/{orgID}/mcp-servers.
@@ -170,7 +174,7 @@ type TieredMCPServerAPI struct {
 	store tieredMCPStore
 	log   *zap.Logger
 	urls  mcpURLPolicy
-	// box seals header credentials (IMM-2744); nil in a test that writes none.
+	// box seals secret header values (IMM-3624); nil in a test that writes none.
 	box     *secretbox.Box
 	revoker MCPOAuthRevoker
 	// rulesChanged tells a project's running sessions its always-allow rules
@@ -195,8 +199,8 @@ func NewTieredMCPServerAPI(pool *pgxpool.Pool, log *zap.Logger) *TieredMCPServer
 	return a
 }
 
-// WithSecretBox sets the key header credentials are sealed with and returns a.
-// Without one a write that carries a header_value answers 503.
+// WithSecretBox sets the key secret header values are sealed with and
+// returns a. Without one a write that carries one answers 503.
 func (a *TieredMCPServerAPI) WithSecretBox(box *secretbox.Box) *TieredMCPServerAPI {
 	a.box = box
 	return a
@@ -278,9 +282,16 @@ func (a *TieredMCPServerAPI) read(ctx context.Context, realm mcpRealm, srv pgtyp
 	} else if err != nil {
 		return nil, a.internal(ctx, "read MCP server", err)
 	}
+	// The server is the realm's (the read above is keyed by it), so its
+	// headers are too.
+	hrows, err := a.store.ListMCPServerHeaders(ctx, srv)
+	if err != nil {
+		return nil, a.internal(ctx, "read MCP headers", err)
+	}
 	out := &ProjectMCPServerOutput{}
 	out.Body.Server = mcpServerOut(r.ProjectMcpServer, r.OauthConnected, r.ClientSecretSet)
 	out.Body.Server.HeaderValueSet = r.HeaderValueSet
+	out.Body.Server.Headers = mcpHeadersOut(hrows)
 	return out, nil
 }
 
@@ -289,27 +300,35 @@ func (a *TieredMCPServerAPI) list(ctx context.Context, realm mcpRealm) (*ListPro
 	if err != nil {
 		return nil, a.internal(ctx, "list MCP servers", err)
 	}
+	hrows, err := a.store.ListMCPServerHeadersInRealm(ctx, sqlc.ListMCPServerHeadersInRealmParams{ProjectID: realm.project, OrganizationID: realm.org})
+	if err != nil {
+		return nil, a.internal(ctx, "list MCP headers", err)
+	}
+	byServer := mcpHeadersByServer(hrows)
 	out := &ListProjectMCPServersOutput{}
 	out.Body.Servers = make([]ProjectMCPServer, 0, len(rows))
 	for _, r := range rows {
 		srv := mcpServerOut(r.ProjectMcpServer, r.OauthConnected, r.ClientSecretSet)
 		srv.HeaderValueSet = r.HeaderValueSet
+		srv.Headers = mcpHeadersOut(byServer[r.ProjectMcpServer.ID])
 		out.Body.Servers = append(out.Body.Servers, srv)
 	}
 	return out, nil
 }
 
-// seal seals a header value for server, or answers 503 when the server has no
-// credentials key.
-func (a *TieredMCPServerAPI) seal(ctx context.Context, server pgtype.UUID, value string) ([]byte, error) {
-	if a.box == nil {
-		return nil, huma.Error503ServiceUnavailable("header credentials are off: this server has no credentials key")
+// sealer seals a secret header value of server, or answers 503 when the
+// server has no credentials key.
+func (a *TieredMCPServerAPI) sealer(ctx context.Context, server pgtype.UUID) func(name, value string) ([]byte, error) {
+	return func(name, value string) ([]byte, error) {
+		if a.box == nil {
+			return nil, huma.Error503ServiceUnavailable("secret headers are off: this server has no credentials key")
+		}
+		ct, err := sealMCPHeader(a.box, server, name, value)
+		if err != nil {
+			return nil, a.internal(ctx, "seal MCP header", err)
+		}
+		return ct, nil
 	}
-	ct, err := sealMCPTierHeader(a.box, server, value)
-	if err != nil {
-		return nil, a.internal(ctx, "seal MCP header credential", err)
-	}
-	return ct, nil
 }
 
 // audit writes the registry's audit event in the write's transaction: the
@@ -416,16 +435,12 @@ func (a *TieredMCPServerAPI) create(ctx context.Context, realm mcpRealm, b Tiere
 	if err := validateMCPServerName(b.Name, realm.tier); err != nil {
 		return nil, refusal(err)
 	}
-	f := mcpFields{url: b.URL, transport: b.Transport, authKind: b.AuthKind, oauthCallback: b.OAuthCallback, headerName: b.HeaderName, sealed: true}
+	f := mcpFields{url: b.URL, transport: b.Transport, authKind: b.AuthKind, oauthCallback: b.OAuthCallback}
 	if err := f.validateShape(); err != nil {
 		return nil, refusal(err)
 	}
-	if f.authKind == "header" {
-		if err := validateMCPHeaderValue(b.HeaderValue); err != nil {
-			return nil, refusal(err)
-		}
-	} else if b.HeaderValue != "" {
-		return nil, refusal(errMCPRule("header_value is for auth_kind header only"))
+	if err := validateMCPHeaders(b.Headers, f.authKind, false); err != nil {
+		return nil, refusal(err)
 	}
 	if err := a.urls.Validate(ctx, f.url); err != nil {
 		return nil, refusal(err)
@@ -434,11 +449,13 @@ func (a *TieredMCPServerAPI) create(ctx context.Context, realm mcpRealm, b Tiere
 	if err != nil {
 		return nil, a.internal(ctx, "mint MCP server id", err)
 	}
-	var sealed []byte
-	if f.authKind == "header" {
-		if sealed, err = a.seal(ctx, id, b.HeaderValue); err != nil {
+	headers, err := mcpHeaderPlan(id, s.UserID, b.Headers, nil, false, false, a.sealer(ctx, id))
+	if err != nil {
+		var se huma.StatusError
+		if errors.As(err, &se) {
 			return nil, err
 		}
+		return nil, refusal(err)
 	}
 	var shadowed []pgtype.UUID
 	err = a.store.inTx(ctx, func(tx tieredMCPTx) error {
@@ -455,19 +472,17 @@ func (a *TieredMCPServerAPI) create(ctx context.Context, realm mcpRealm, b Tiere
 		if realm.tier == MCPTierInstall {
 			_, err = tx.InsertInstallMCPServer(ctx, sqlc.InsertInstallMCPServerParams{
 				ID: id, Name: b.Name, Url: f.url, Transport: f.transport, AuthKind: f.authKind, OauthCallback: f.oauthCallback,
-				HeaderName: textOrNull(f.headerName), Enabled: enabled, Status: initialMCPStatus(f.authKind), CreatedBy: s.UserID})
+				Enabled: enabled, Status: initialMCPStatus(f.authKind), CreatedBy: s.UserID})
 		} else {
 			_, err = tx.InsertOrganizationMCPServer(ctx, sqlc.InsertOrganizationMCPServerParams{
 				ID: id, OrganizationID: realm.org, Name: b.Name, Url: f.url, Transport: f.transport, AuthKind: f.authKind,
-				OauthCallback: f.oauthCallback, HeaderName: textOrNull(f.headerName), Enabled: enabled, Status: initialMCPStatus(f.authKind), CreatedBy: s.UserID})
+				OauthCallback: f.oauthCallback, Enabled: enabled, Status: initialMCPStatus(f.authKind), CreatedBy: s.UserID})
 		}
 		if err != nil {
 			return a.internal(ctx, "store MCP server", err)
 		}
-		if sealed != nil {
-			if err := tx.UpsertMCPServerHeaderSecret(ctx, sqlc.UpsertMCPServerHeaderSecretParams{ServerID: id, ValueCiphertext: sealed, UpdatedBy: s.UserID}); err != nil {
-				return a.internal(ctx, "store MCP header credential", err)
-			}
+		if err := writeMCPHeaders(ctx, tx, id, headers); err != nil {
+			return a.internal(ctx, "store MCP headers", err)
 		}
 		// A server that shadows a farther one takes over its name: the rules
 		// stored for the install's server must not run the organization's
@@ -490,7 +505,7 @@ func (a *TieredMCPServerAPI) create(ctx context.Context, realm mcpRealm, b Tiere
 	a.notifyRules(ctx, shadowed)
 	a.notifyMCP(ctx, realm)
 	a.log.Info("MCP server registered", append(realm.logFields(), zap.String("request_id", RequestIDFromContext(ctx)),
-		zap.String("name", b.Name), zap.String("by", s.UserID))...)
+		zap.String("name", b.Name), zap.Int("headers", len(headers)), zap.String("by", s.UserID))...)
 	return a.read(ctx, realm, id)
 }
 
@@ -502,15 +517,6 @@ func (a *TieredMCPServerAPI) patch(ctx context.Context, realm mcpRealm, rawServe
 	srv, err := parseServerID(rawServer)
 	if err != nil {
 		return nil, err
-	}
-	var sealed []byte
-	if b.HeaderValue != nil {
-		if err := validateMCPHeaderValue(*b.HeaderValue); err != nil {
-			return nil, refusal(err)
-		}
-		if sealed, err = a.seal(ctx, srv, *b.HeaderValue); err != nil {
-			return nil, err
-		}
 	}
 	prev, err := a.read(ctx, realm, srv)
 	if err != nil {
@@ -528,11 +534,7 @@ func (a *TieredMCPServerAPI) patch(ctx context.Context, realm mcpRealm, rawServe
 	// apply is the server after the patch, and whether that drops its OAuth
 	// connection: a new url, auth kind or redirect address.
 	apply := func(cur sqlc.ProjectMcpServer) (mcpFields, bool) {
-		f := mcpFields{url: cur.Url, transport: cur.Transport, authKind: cur.AuthKind, oauthCallback: mcpCallbackOf(cur.OauthCallback),
-			headerName: cur.HeaderName.String, sealed: true}
-		if b.HeaderName != nil {
-			f.headerName = *b.HeaderName
-		}
+		f := mcpFields{url: cur.Url, transport: cur.Transport, authKind: cur.AuthKind, oauthCallback: mcpCallbackOf(cur.OauthCallback)}
 		if b.URL != nil {
 			f.url = *b.URL
 		}
@@ -544,10 +546,6 @@ func (a *TieredMCPServerAPI) patch(ctx context.Context, realm mcpRealm, rawServe
 			if f.authKind != "oauth" {
 				// Leaving oauth leaves its redirect choice behind.
 				f.oauthCallback = MCPCallbackWeb
-			}
-			if f.authKind != "header" && b.HeaderName == nil {
-				// Leaving header leaves its header name behind.
-				f.headerName = ""
 			}
 		}
 		if b.OAuthCallback != nil {
@@ -565,8 +563,7 @@ func (a *TieredMCPServerAPI) patch(ctx context.Context, realm mcpRealm, rawServe
 				return false, err
 			}
 			ps := now.Body.Server
-			f, drops := apply(sqlc.ProjectMcpServer{Url: ps.URL, Transport: ps.Transport, AuthKind: ps.AuthKind, OauthCallback: ps.OAuthCallback,
-				HeaderName: textOrNull(ps.HeaderName)})
+			f, drops := apply(sqlc.ProjectMcpServer{Url: ps.URL, Transport: ps.Transport, AuthKind: ps.AuthKind, OauthCallback: ps.OAuthCallback})
 			return drops && f.validateShape() == nil, nil
 		})
 		if err != nil {
@@ -597,15 +594,30 @@ func (a *TieredMCPServerAPI) patch(ctx context.Context, realm mcpRealm, rawServe
 		if err := f.validateShape(); err != nil {
 			return refusal(err)
 		}
-		// The sealed credential follows the server's address and kind. A
-		// header server needs a value of its own: new on becoming one, and
-		// new when its url changes, because the stored one was set for the
-		// old address. Leaving header drops it.
-		if f.authKind != "header" && b.HeaderValue != nil {
-			return refusal(errMCPRule("header_value is for auth_kind header only"))
+		// The headers are judged against the auth kind the patch leaves, and
+		// a move drops the sealed values the patch does not send again: a
+		// credential is never sent to an address it was not set for.
+		curHeaders, err := tx.ListMCPServerHeaders(ctx, srv)
+		if err != nil {
+			return a.internal(ctx, "read MCP headers", err)
 		}
-		if f.authKind == "header" && b.HeaderValue == nil && (cur.AuthKind != "header" || f.url != cur.Url) {
-			return refusal(errMCPRule("header_value is required when a server becomes a header server or its url changes: the stored credential is not sent to another address"))
+		headers := mcpHeaderInputsOf(curHeaders)
+		if b.Headers != nil {
+			headers = *b.Headers
+		}
+		if err := validateMCPHeaders(headers, f.authKind, false); err != nil {
+			return refusal(err)
+		}
+		moved := f.url != cur.Url
+		var plan []sqlc.InsertMCPServerHeaderParams
+		if b.Headers != nil || moved {
+			if plan, err = mcpHeaderPlan(srv, s.UserID, headers, curHeaders, moved, b.Headers == nil, a.sealer(ctx, srv)); err != nil {
+				var se huma.StatusError
+				if errors.As(err, &se) {
+					return err
+				}
+				return refusal(err)
+			}
 		}
 		status, detail := cur.Status, cur.StatusDetail
 		if drops {
@@ -628,20 +640,21 @@ func (a *TieredMCPServerAPI) patch(ctx context.Context, realm mcpRealm, rawServe
 		}
 		n, err := tx.UpdateMCPServerInRealm(ctx, sqlc.UpdateMCPServerInRealmParams{
 			ID: srv, ProjectID: realm.project, OrganizationID: realm.org, Url: f.url, Transport: f.transport, AuthKind: f.authKind,
-			OauthCallback: f.oauthCallback, HeaderName: textOrNull(f.headerName), Enabled: enabled, Status: status, StatusDetail: detail, UpdatedBy: s.UserID})
+			OauthCallback: f.oauthCallback, Enabled: enabled, Status: status, StatusDetail: detail, UpdatedBy: s.UserID})
 		if err == nil && n == 0 {
 			err = errors.New("the MCP server row vanished under its realm's lock")
 		}
 		if err != nil {
 			return a.internal(ctx, "update MCP server", err)
 		}
-		if f.authKind != "header" {
-			if _, err := tx.DeleteMCPServerHeaderSecret(ctx, srv); err != nil {
-				return a.internal(ctx, "drop MCP header credential", err)
-			}
-		} else if sealed != nil {
-			if err := tx.UpsertMCPServerHeaderSecret(ctx, sqlc.UpsertMCPServerHeaderSecretParams{ServerID: srv, ValueCiphertext: sealed, UpdatedBy: s.UserID}); err != nil {
-				return a.internal(ctx, "store MCP header credential", err)
+		// A server leaving the former header kind leaves its sealed
+		// credential behind (validateShape refuses staying on it).
+		if _, err := tx.DeleteMCPServerHeaderSecret(ctx, srv); err != nil {
+			return a.internal(ctx, "drop MCP header credential", err)
+		}
+		if b.Headers != nil || moved {
+			if err := writeMCPHeaders(ctx, tx, srv, plan); err != nil {
+				return a.internal(ctx, "store MCP headers", err)
 			}
 		}
 		return a.audit(ctx, tx, realm, s.UserID, "patch", droppedSubject(cur.Name, int64(len(dropped))))

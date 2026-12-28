@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -11,17 +12,23 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
 
 	"github.com/andrewmyhre/huddle/db/sqlc"
 	"github.com/andrewmyhre/huddle/mcpclient"
 )
 
-// Sealed header credentials at the organization and install tiers (IMM-2744).
+// Custom headers at the organization and install tiers (IMM-3624): secret
+// values sealed per header, write-only. The former auth_kind header
+// (IMM-2744) is no longer written; its proxy path and the start-up move to
+// a header are tested below.
 
 const hdrSecretValue = "Bearer s3cr3t-value-0123456789"
 
 func hdrBody(extra string) string {
-	return `{"name":"wiki","url":"https://api.example.com/mcp","auth_kind":"header","header_name":"X-Api-Key","header_value":"` + hdrSecretValue + `"` + extra + `}`
+	return `{"name":"wiki","url":"https://api.example.com/mcp","auth_kind":"none","headers":[` +
+		`{"name":"X-Api-Key","value":"` + hdrSecretValue + `","secret":true},{"name":"X-Tenant","value":"acme"}]` + extra + `}`
 }
 
 type tierCase struct{ tier, base string }
@@ -38,57 +45,69 @@ func (rig *tieredRig) onlyRow() sqlc.ProjectMcpServer {
 	return rig.store.rows[0]
 }
 
-func (rig *tieredRig) open(id pgtype.UUID) string {
-	rig.t.Helper()
-	ct := rig.store.headers[id]
-	if ct == nil {
-		rig.t.Fatalf("no sealed credential for %s", uuidString(id))
+// hdr is the stored header of that name, and whether there is one.
+func (rig *tieredRig) hdr(id pgtype.UUID, name string) (sqlc.McpServerHeader, bool) {
+	for _, h := range rig.store.hdrs[id] {
+		if h.Name == name {
+			return h, true
+		}
 	}
-	plain, err := rig.box.Open(ct, mcpTierHeaderAAD(id))
+	return sqlc.McpServerHeader{}, false
+}
+
+// open is the sealed value of the header name, as the proxy opens it.
+func (rig *tieredRig) open(id pgtype.UUID, name string) string {
+	rig.t.Helper()
+	h, ok := rig.hdr(id, name)
+	if !ok || h.ValueCiphertext == nil {
+		rig.t.Fatalf("no sealed header %s on %s", name, uuidString(id))
+	}
+	plain, err := rig.box.Open(h.ValueCiphertext, mcpHeaderAAD(id, name))
 	if err != nil {
 		rig.t.Fatalf("open: %v", err)
 	}
 	return string(plain)
 }
 
-// Round trip: a create seals the value, never returns it, and the same value
-// comes back out of the sealed row (what the proxy reads).
+// Round trip: a create seals the secret value, never returns it, and the same
+// value comes back out of the sealed row (what the proxy reads).
 func TestTieredHeaderCreateSealsAndNeverReturns(t *testing.T) {
-	for _, tier := range []string{MCPTierOrganization, MCPTierInstall} {
+	for i, tier := range []string{MCPTierOrganization, MCPTierInstall} {
 		t.Run(tier, func(t *testing.T) {
 			rig := newTieredRig(t)
-			base := rig.tiers()[map[string]int{MCPTierOrganization: 0, MCPTierInstall: 1}[tier]].base
+			base := rig.tiers()[i].base
 			rec := rig.do(http.MethodPost, base, hdrBody(""))
 			if rec.Code != http.StatusCreated {
 				t.Fatalf("create %d %s", rec.Code, rec.Body)
 			}
 			row := rig.onlyRow()
 			s := decodeServer(t, rec.Body.String())
-			if s.AuthKind != "header" || s.HeaderName != "X-Api-Key" || !s.HeaderValueSet || s.HeaderSecretName != "" || s.Status != MCPStatusConnected {
+			if s.AuthKind != "none" || s.HeaderName != "" || s.HeaderValueSet || s.Status != MCPStatusConnected {
 				t.Errorf("server = %+v", s)
 			}
-			if row.HeaderSecretName.Valid {
-				t.Error("a tier row names a project secret")
+			want := []MCPHeader{{Name: "X-Api-Key", Secret: true}, {Name: "X-Tenant", Value: "acme"}}
+			if len(s.Headers) != 2 || s.Headers[0] != want[0] || s.Headers[1] != want[1] {
+				t.Errorf("headers = %+v, want %+v", s.Headers, want)
 			}
-			if got := rig.open(row.ID); got != hdrSecretValue {
+			if got := rig.open(row.ID, "X-Api-Key"); got != hdrSecretValue {
 				t.Errorf("sealed value opens to %q", got)
 			}
-			if bytes.Contains(rig.store.headers[row.ID], []byte("s3cr3t")) {
-				t.Error("the stored credential is not sealed")
+			h, _ := rig.hdr(row.ID, "X-Api-Key")
+			if bytes.Contains(h.ValueCiphertext, []byte("s3cr3t")) || h.PlainValue.Valid || h.SecretName.Valid {
+				t.Errorf("the stored secret header is not sealed alone: %+v", h)
 			}
 			// No route returns it: the create's answer, the get, the list.
 			for _, r := range []*httptest.ResponseRecorder{rec, rig.do(http.MethodGet, base+"/"+uuidString(row.ID), ""), rig.do(http.MethodGet, base, "")} {
-				if strings.Contains(r.Body.String(), "s3cr3t") || strings.Contains(r.Body.String(), "header_value\":\"") {
-					t.Errorf("a response carries the credential: %s", r.Body)
+				if strings.Contains(r.Body.String(), "s3cr3t") {
+					t.Errorf("a response carries the secret: %s", r.Body)
+				}
+				if !strings.Contains(r.Body.String(), `"X-Tenant","secret":false,"value":"acme"`) {
+					t.Errorf("a response lacks the plain header: %s", r.Body)
 				}
 			}
-			if rec := rig.do(http.MethodGet, base, ""); !strings.Contains(rec.Body.String(), `"header_value_set":true`) {
-				t.Errorf("list does not say the credential is set: %s", rec.Body)
-			}
-			// Nothing logged or audited carries it.
 			for _, e := range rig.store.orgAudit {
 				if strings.Contains(e.Subject, "s3cr3t") {
-					t.Error("audit subject carries the credential")
+					t.Error("audit subject carries the secret")
 				}
 			}
 		})
@@ -98,34 +117,39 @@ func TestTieredHeaderCreateSealsAndNeverReturns(t *testing.T) {
 func TestTieredHeaderCreateRefusals(t *testing.T) {
 	rig := newTieredRig(t)
 	const head = `{"name":"wiki","url":"https://api.example.com/mcp",`
+	hs := func(auth, list string) string { return head + `"auth_kind":"` + auth + `","headers":[` + list + `]}` }
+	var eleven []string
+	for i := 0; i < 11; i++ {
+		eleven = append(eleven, fmt.Sprintf(`{"name":"X-H%d","value":"v"}`, i))
+	}
 	for _, base := range []string{rig.orgPath(rig.orgA, ""), AdminMCPServersPath} {
 		for name, body := range map[string]string{
-			"no header name":     head + `"auth_kind":"header","header_value":"v"}`,
-			"no value":           head + `"auth_kind":"header","header_name":"X-Key"}`,
-			"bad header name":    head + `"auth_kind":"header","header_name":"X Key","header_value":"v"}`,
-			"reserved header":    head + `"auth_kind":"header","header_name":"Host","header_value":"v"}`,
-			"line break":         head + `"auth_kind":"header","header_name":"X-Key","header_value":"a\nb"}`,
-			"control character":  head + `"auth_kind":"header","header_name":"X-Key","header_value":"a\u0001b"}`,
-			"value for none":     head + `"auth_kind":"none","header_value":"v"}`,
-			"value for oauth":    head + `"header_value":"v"}`,
-			"header name, oauth": head + `"header_name":"X-Key"}`,
+			"auth_kind header":        head + `"auth_kind":"header","header_name":"X-Key","header_value":"v"}`,
+			"bad header name":         hs("none", `{"name":"X Key","value":"v"}`),
+			"reserved header":         hs("none", `{"name":"Host","value":"v"}`),
+			"authorization and oauth": hs("oauth", `{"name":"Authorization","value":"v","secret":true}`),
+			"listed twice":            hs("none", `{"name":"X-Key","value":"v"},{"name":"x-key","value":"w"}`),
+			"secret with no value":    hs("none", `{"name":"X-Key","secret":true}`),
+			"plain with no value":     hs("none", `{"name":"X-Key"}`),
+			"line break":              hs("none", `{"name":"X-Key","value":"a\nb","secret":true}`),
+			"control character":       hs("none", `{"name":"X-Key","value":"a\u0001b"}`),
+			"a project secret's name": hs("none", `{"name":"X-Key","secret":true,"secret_name":"API_KEY"}`),
+			"too many":                hs("none", strings.Join(eleven, ",")),
+			"too long":                hs("none", `{"name":"X-Key","value":"`+strings.Repeat("x", maxSecretValue+1)+`","secret":true}`),
 		} {
 			if rec := rig.do(http.MethodPost, base, body); rec.Code != http.StatusUnprocessableEntity {
 				t.Errorf("%s at %s: %d %s, want 422", name, base, rec.Code, rec.Body)
+			} else if strings.Contains(rec.Body.String(), "a\\nb") {
+				t.Errorf("%s: the refusal quotes the value: %s", name, rec.Body)
 			}
 		}
-		// Too long.
-		long := head + `"auth_kind":"header","header_name":"X-Key","header_value":"` + strings.Repeat("x", maxSecretValue+1) + `"}`
-		if rec := rig.do(http.MethodPost, base, long); rec.Code != http.StatusUnprocessableEntity {
-			t.Errorf("long value at %s: %d, want 422", base, rec.Code)
-		}
 	}
-	if len(rig.store.rows) != 0 || len(rig.store.headers) != 0 {
-		t.Errorf("a refused create left %d rows and %d credentials", len(rig.store.rows), len(rig.store.headers))
+	if len(rig.store.rows) != 0 || len(rig.store.hdrs) != 0 {
+		t.Errorf("a refused create left %d rows and %d header lists", len(rig.store.rows), len(rig.store.hdrs))
 	}
 }
 
-// With no credentials key the write is refused, not stored in the clear.
+// With no credentials key a secret header is refused, not stored in the clear.
 func TestTieredHeaderNeedsTheCredentialsKey(t *testing.T) {
 	rig := newTieredRig(t)
 	rig.api.box = nil
@@ -134,29 +158,29 @@ func TestTieredHeaderNeedsTheCredentialsKey(t *testing.T) {
 			t.Errorf("create at %s without a key: %d %s, want 503", base, rec.Code, rec.Body)
 		}
 	}
-	if len(rig.store.rows) != 0 || len(rig.store.headers) != 0 {
+	if len(rig.store.rows) != 0 || len(rig.store.hdrs) != 0 {
 		t.Error("a create without a key left a row")
 	}
-	// A server that is not a header server needs no key.
-	if rec := rig.do(http.MethodPost, AdminMCPServersPath, tierBody); rec.Code != http.StatusCreated {
-		t.Errorf("an oauth create without a key: %d", rec.Code)
+	// A plain header needs no key.
+	if rec := rig.do(http.MethodPost, AdminMCPServersPath, `{"name":"wiki","url":"https://api.example.com/mcp","headers":[{"name":"X-Tenant","value":"acme"}]}`); rec.Code != http.StatusCreated {
+		t.Errorf("a plain header without a key: %d %s", rec.Code, rec.Body)
 	}
 	id := rig.onlyRow().ID
-	if rec := rig.do(http.MethodPatch, AdminMCPServersPath+"/"+uuidString(id), `{"auth_kind":"header","header_name":"X-Key","header_value":"v"}`); rec.Code != http.StatusServiceUnavailable {
-		t.Errorf("patch to header without a key: %d, want 503", rec.Code)
+	if rec := rig.do(http.MethodPatch, AdminMCPServersPath+"/"+uuidString(id), `{"headers":[{"name":"X-Key","value":"v","secret":true}]}`); rec.Code != http.StatusServiceUnavailable {
+		t.Errorf("patch to a secret header without a key: %d, want 503", rec.Code)
 	}
-	if rig.onlyRow().AuthKind != "oauth" {
-		t.Error("a refused patch changed the server")
+	if h, _ := rig.hdr(id, "X-Tenant"); h.PlainValue.String != "acme" {
+		t.Error("a refused patch changed the headers")
 	}
 }
 
 func TestTieredHeaderPatch(t *testing.T) {
-	for _, tc := range newTieredRig(t).tiers() {
+	for i, tc := range newTieredRig(t).tiers() {
 		t.Run(tc.tier, func(t *testing.T) {
 			rig := newTieredRig(t)
-			base := rig.tiers()[map[string]int{MCPTierOrganization: 0, MCPTierInstall: 1}[tc.tier]].base
-			if rec := rig.do(http.MethodPost, base, tierBody); rec.Code != http.StatusCreated {
-				t.Fatalf("create %d", rec.Code)
+			base := rig.tiers()[i].base
+			if rec := rig.do(http.MethodPost, base, hdrBody("")); rec.Code != http.StatusCreated {
+				t.Fatalf("create %d %s", rec.Code, rec.Body)
 			}
 			id := rig.onlyRow().ID
 			path := base + "/" + uuidString(id)
@@ -166,63 +190,56 @@ func TestTieredHeaderPatch(t *testing.T) {
 					t.Fatalf("patch %s: %d %s, want %d", body, rec.Code, rec.Body, want)
 				}
 			}
-			// Becoming a header server needs the header and a value.
-			patch(`{"auth_kind":"header"}`, 422)
-			patch(`{"auth_kind":"header","header_name":"X-Key"}`, 422)
-			patch(`{"auth_kind":"header","header_value":"v1"}`, 422)
-			patch(`{"auth_kind":"header","header_name":"X-Key","header_value":"v1"}`, 200)
-			if rig.open(id) != "v1" || rig.onlyRow().HeaderName.String != "X-Key" || rig.onlyRow().Status != MCPStatusConnected {
-				t.Errorf("row = %+v", rig.onlyRow())
-			}
-			// A value alone rotates it; a header name alone keeps it.
-			patch(`{"header_value":"v2"}`, 200)
-			if rig.open(id) != "v2" {
-				t.Error("the value did not rotate")
-			}
-			before := string(rig.store.headers[id])
-			patch(`{"header_name":"X-Other"}`, 200)
-			if string(rig.store.headers[id]) != before || rig.onlyRow().HeaderName.String != "X-Other" {
-				t.Error("a header rename changed the credential")
-			}
+			sealed := func() string { h, _ := rig.hdr(id, "X-Api-Key"); return string(h.ValueCiphertext) }
+			before := sealed()
+			// A patch that does not name headers keeps them.
 			patch(`{"enabled":false}`, 200)
-			if string(rig.store.headers[id]) != before {
-				t.Error("an unrelated patch changed the credential")
+			if sealed() != before || len(rig.store.hdrs[id]) != 2 {
+				t.Error("an unrelated patch changed the headers")
 			}
-			// A new url without a new value is refused (a credential is never
-			// sent to an address it was not set for); with one, it replaces it.
-			patch(`{"url":"https://mcp.example.org/mcp"}`, 422)
-			if rig.onlyRow().Url != "https://api.example.com/mcp" || string(rig.store.headers[id]) != before {
+			// A secret header sent with no value keeps its value; with one, rotates it.
+			patch(`{"headers":[{"name":"X-Api-Key","secret":true},{"name":"X-Tenant","value":"beta"}]}`, 200)
+			if sealed() != before || rig.open(id, "X-Api-Key") != hdrSecretValue {
+				t.Error("a kept secret changed")
+			}
+			if h, _ := rig.hdr(id, "X-Tenant"); h.PlainValue.String != "beta" {
+				t.Error("the plain value did not change")
+			}
+			patch(`{"headers":[{"name":"X-Api-Key","value":"v2","secret":true}]}`, 200)
+			if rig.open(id, "X-Api-Key") != "v2" || len(rig.store.hdrs[id]) != 1 {
+				t.Errorf("rotate: %+v", rig.store.hdrs[id])
+			}
+			// A new url with the secret sent again but no value is refused (a
+			// credential is never sent to an address it was not set for).
+			patch(`{"url":"https://mcp.example.org/mcp","headers":[{"name":"X-Api-Key","secret":true}]}`, 422)
+			if rig.onlyRow().Url != "https://api.example.com/mcp" || rig.open(id, "X-Api-Key") != "v2" {
 				t.Error("a refused re-point changed the server")
 			}
-			patch(`{"url":"https://mcp.example.org/mcp","header_value":"v3"}`, 200)
-			if rig.open(id) != "v3" || rig.onlyRow().Url != "https://mcp.example.org/mcp" {
+			patch(`{"url":"https://mcp.example.org/mcp","headers":[{"name":"X-Api-Key","value":"v3","secret":true},{"name":"X-Tenant","value":"t"}]}`, 200)
+			if rig.open(id, "X-Api-Key") != "v3" || rig.onlyRow().Url != "https://mcp.example.org/mcp" {
 				t.Error("the re-point did not carry the new value")
 			}
-			// A bad value is refused and changes nothing.
-			patch(`{"header_value":"a\nb"}`, 422)
-			if rig.open(id) != "v3" {
-				t.Error("a refused value changed the credential")
+			// A new url with no headers drops the secret ones and keeps the plain ones.
+			patch(`{"url":"https://api.example.com/mcp"}`, 200)
+			if _, ok := rig.hdr(id, "X-Api-Key"); ok {
+				t.Error("a move kept a sealed value")
 			}
-			// Leaving header drops the credential and the header name.
-			patch(`{"auth_kind":"none"}`, 200)
-			if rig.store.headers[id] != nil || rig.onlyRow().HeaderName.Valid {
-				t.Errorf("leaving header kept the credential or the name: %+v", rig.onlyRow())
+			if h, ok := rig.hdr(id, "X-Tenant"); !ok || h.PlainValue.String != "t" {
+				t.Error("a move dropped a plain header")
 			}
-			patch(`{"header_value":"v4"}`, 422)
-			if rig.store.headers[id] != nil {
-				t.Error("a value was stored for a non-header server")
-			}
-			// Back to header with a value works again.
-			patch(`{"auth_kind":"header","header_name":"X-Key","header_value":"v5"}`, 200)
-			if rig.open(id) != "v5" {
-				t.Error("the credential was not stored again")
+			// Authorization does not mix with oauth, on the headers or the kind.
+			patch(`{"auth_kind":"none","headers":[{"name":"Authorization","value":"Bearer x","secret":true}]}`, 200)
+			patch(`{"auth_kind":"oauth"}`, 422)
+			patch(`{"headers":[]}`, 200)
+			if len(rig.store.hdrs[id]) != 0 {
+				t.Error("an empty list left headers")
 			}
 		})
 	}
 }
 
-// Deleting the server drops its credential.
-func TestTieredHeaderDeleteDropsTheCredential(t *testing.T) {
+// Deleting the server drops its headers.
+func TestTieredHeaderDeleteDropsTheHeaders(t *testing.T) {
 	for _, base := range []func(*tieredRig) string{func(r *tieredRig) string { return r.orgPath(r.orgA, "") }, func(*tieredRig) string { return AdminMCPServersPath }} {
 		rig := newTieredRig(t)
 		b := base(rig)
@@ -233,26 +250,28 @@ func TestTieredHeaderDeleteDropsTheCredential(t *testing.T) {
 		if rec := rig.do(http.MethodDelete, b+"/"+uuidString(id), ""); rec.Code >= 300 {
 			t.Fatalf("delete %d", rec.Code)
 		}
-		if rig.store.headers[id] != nil || len(rig.store.rows) != 0 {
-			t.Error("a deleted server left its credential")
+		// The real table cascades; the fake has no foreign key, so the rows
+		// are not checked here, only that the server is gone.
+		if len(rig.store.rows) != 0 {
+			t.Error("the server is still there")
 		}
 	}
 }
 
-// Writing a credential needs the tier's own permission: Create to register a
-// header server, Patch to set or rotate its value.
+// Writing a secret header needs the tier's own permission: Create to
+// register a server with one, Patch to set or rotate it.
 func TestTieredHeaderWritesNeedTheTiersPermission(t *testing.T) {
 	rig := newTieredRig(t)
 	type tier struct {
 		base                    string
 		read, create, patch, di Permission
 	}
+	const set = `{"auth_kind":"none","headers":[{"name":"X-Key","value":"v","secret":true}]}`
 	for _, tr := range []tier{
 		{rig.orgPath(rig.orgA, ""), orgMCPRead, orgMCPCreate, orgMCPPatch, orgMCPDelete},
 		{AdminMCPServersPath, instMCPRead, instMCPCreate, instMCPPatch, instMCPDelete},
 	} {
-		rig.store.rows, rig.store.headers = nil, map[pgtype.UUID][]byte{}
-		// Create, as the owner of an oauth server to rotate later.
+		rig.store.rows, rig.store.hdrs = nil, memHeaderRows{}
 		if rec := rig.do(http.MethodPost, tr.base, tierBody); rec.Code != http.StatusCreated {
 			t.Fatalf("seed %d", rec.Code)
 		}
@@ -264,23 +283,22 @@ func TestTieredHeaderWritesNeedTheTiersPermission(t *testing.T) {
 			t.Errorf("create without Create: %d", rec.Code)
 		}
 		grant(tr.read, tr.create, tr.di) // no Patch
-		if rec := rig.do(http.MethodPatch, tr.base+"/"+id, `{"auth_kind":"header","header_name":"X-Key","header_value":"v"}`); rec.Code != http.StatusForbidden {
+		if rec := rig.do(http.MethodPatch, tr.base+"/"+id, set); rec.Code != http.StatusForbidden {
 			t.Errorf("patch without Patch: %d", rec.Code)
 		}
 		grant(tr.read) // Read only
-		if rec := rig.do(http.MethodPatch, tr.base+"/"+id, `{"auth_kind":"header","header_name":"X-Key","header_value":"v"}`); rec.Code != http.StatusForbidden {
+		if rec := rig.do(http.MethodPatch, tr.base+"/"+id, set); rec.Code != http.StatusForbidden {
 			t.Errorf("patch with Read only: %d", rec.Code)
 		}
-		if len(rig.store.headers) != 0 || rig.onlyRow().AuthKind != "oauth" {
-			t.Error("a refused write stored a credential")
+		if len(rig.store.hdrs) != 0 || rig.onlyRow().AuthKind != "oauth" {
+			t.Error("a refused write stored a header")
 		}
 		grant(tr.patch) // Patch alone suffices to set one
-		if rec := rig.do(http.MethodPatch, tr.base+"/"+id, `{"auth_kind":"header","header_name":"X-Key","header_value":"v"}`); rec.Code != http.StatusOK {
+		if rec := rig.do(http.MethodPatch, tr.base+"/"+id, set); rec.Code != http.StatusOK {
 			t.Errorf("patch with Patch: %d %s", rec.Code, rec.Body)
 		}
 		rig.grantAll()
 	}
-	// A project member's own permission never reaches the tier's registry.
 	rig.authz.setScoped(rig.grants(uuidString(rig.orgB), orgMCPRead, orgMCPCreate, orgMCPPatch))
 	if rec := rig.do(http.MethodPost, rig.orgPath(rig.orgA, ""), hdrBody("")); rec.Code != http.StatusForbidden {
 		t.Errorf("another organization's grant: %d", rec.Code)
@@ -383,20 +401,96 @@ func TestMCPStoreReadsTheTierHeaderCredential(t *testing.T) {
 	}
 }
 
-// A sealed header server names its header and no project secret: the tiers'
-// bodies have no header_secret_name, so this guard is reached only by a
-// caller building the fields itself.
-func TestSealedHeaderShapeRefusesAProjectSecretName(t *testing.T) {
-	f := mcpFields{url: "https://api.example.com/mcp", transport: "http", authKind: "header", headerName: "X-Key", oauthCallback: MCPCallbackWeb, sealed: true}
-	if err := f.validateShape(); err != nil {
-		t.Fatalf("a sealed header server: %v", err)
+// ---- the start-up move of auth_kind header (IMM-3624) ----
+
+// memLegacyTx is the migration's transaction over a fake: servers still on
+// auth_kind header with their sealed credential.
+type memLegacyTx struct {
+	legacy  []sqlc.ListLegacyTierHeaderServersRow
+	hdrs    memHeaderRows
+	cleared map[pgtype.UUID]bool
+	dropped map[pgtype.UUID]bool
+}
+
+func (m *memLegacyTx) ListLegacyTierHeaderServers(context.Context) ([]sqlc.ListLegacyTierHeaderServersRow, error) {
+	var out []sqlc.ListLegacyTierHeaderServersRow
+	for _, r := range m.legacy {
+		if !m.cleared[r.ID] {
+			out = append(out, r)
+		}
 	}
-	f.headerSecret = "K"
-	if err := f.validateShape(); err == nil || !strings.Contains(err.Error(), "header_secret_name") {
-		t.Errorf("a sealed header server naming a project secret: %v", err)
+	return out, nil
+}
+
+func (m *memLegacyTx) ListMCPServerHeaders(_ context.Context, id pgtype.UUID) ([]sqlc.McpServerHeader, error) {
+	return m.hdrs.list(id), nil
+}
+
+func (m *memLegacyTx) InsertMCPServerHeader(_ context.Context, a sqlc.InsertMCPServerHeaderParams) error {
+	m.hdrs.insert(a)
+	return nil
+}
+
+func (m *memLegacyTx) ClearLegacyMCPHeaderAuth(_ context.Context, id pgtype.UUID) (int64, error) {
+	m.cleared[id] = true
+	return 1, nil
+}
+
+func (m *memLegacyTx) DeleteMCPServerHeaderSecret(_ context.Context, id pgtype.UUID) (int64, error) {
+	m.dropped[id] = true
+	return 1, nil
+}
+
+// An organization or install server on auth_kind header moves to one secret
+// header of the same name, sealed under the header's binding, and the proxy
+// then sends the same header with the same value. A credential that does not
+// open, or a server with no room, is left as it is. A second run moves nothing.
+func TestMigrateMCPTierHeadersMovesTheCredential(t *testing.T) {
+	rig := newTieredRig(t)
+	ids := []pgtype.UUID{{Bytes: [16]byte{1}, Valid: true}, {Bytes: [16]byte{2}, Valid: true}, {Bytes: [16]byte{3}, Valid: true}}
+	m := &memLegacyTx{hdrs: memHeaderRows{}, cleared: map[pgtype.UUID]bool{}, dropped: map[pgtype.UUID]bool{}}
+	for i, id := range ids {
+		ct, err := sealMCPTierHeader(rig.box, id, "legacy-value")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if i == 1 {
+			ct = []byte("not a sealed value")
+		}
+		m.legacy = append(m.legacy, sqlc.ListLegacyTierHeaderServersRow{ID: id, HeaderName: pgtype.Text{String: "X-Api-Key", Valid: true}, UpdatedBy: "u", ValueCiphertext: ct})
 	}
-	f.headerSecret, f.headerName = "", ""
-	if err := f.validateShape(); err == nil {
-		t.Error("a sealed header server with no header name")
+	// The third server already has a header of that name: no room.
+	m.hdrs[ids[2]] = []sqlc.McpServerHeader{{ServerID: ids[2], Name: "x-api-key", PlainValue: pgtype.Text{String: "p", Valid: true}}}
+	var logs bytes.Buffer
+	log := zap.New(zapcore.NewCore(zapcore.NewJSONEncoder(zap.NewProductionEncoderConfig()), zapcore.AddSync(&logs), zap.DebugLevel))
+	n, err := migrateMCPTierHeaders(context.Background(), m, rig.box, log)
+	if err != nil || n != 1 {
+		t.Fatalf("moved %d, %v; want 1", n, err)
+	}
+	if !m.cleared[ids[0]] || !m.dropped[ids[0]] || m.cleared[ids[1]] || m.cleared[ids[2]] {
+		t.Errorf("cleared %v dropped %v", m.cleared, m.dropped)
+	}
+	rows := m.hdrs[ids[0]]
+	if len(rows) != 1 || rows[0].Name != "X-Api-Key" || rows[0].PlainValue.Valid || rows[0].SecretName.Valid {
+		t.Fatalf("headers = %+v", rows)
+	}
+	if _, err := rig.box.Open(rows[0].ValueCiphertext, mcpTierHeaderAAD(ids[0])); err == nil {
+		t.Error("the value is still sealed under the old binding")
+	}
+	// What the proxy sends for the migrated server.
+	c := &mcpCustomHeaderCredentials{rows: rows, server: ids[0], box: rig.box}
+	h, err := c.Headers(context.Background(), false)
+	if err != nil || h.Get("X-Api-Key") != "legacy-value" {
+		t.Errorf("proxy sends %v, %v", h, err)
+	}
+	if strings.Contains(logs.String(), "legacy-value") {
+		t.Errorf("the log carries a value: %s", logs.String())
+	}
+	if n, err := migrateMCPTierHeaders(context.Background(), m, rig.box, log); err != nil || n != 0 {
+		t.Errorf("second run moved %d, %v", n, err)
+	}
+	// No key, no work.
+	if n, err := MigrateMCPTierHeaders(context.Background(), nil, nil, nil); n != 0 || err != nil {
+		t.Errorf("no pool: %d, %v", n, err)
 	}
 }

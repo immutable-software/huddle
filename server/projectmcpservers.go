@@ -153,24 +153,11 @@ func validateMCPServerName(name, tier string) error {
 	return nil
 }
 
-func validateMCPHeaderName(name string) error {
-	if len(name) > maxMCPHeaderName || !mcpHeaderToken.MatchString(name) {
-		return errMCPRule("header_name must be a valid HTTP header name of at most 64 characters")
-	}
-	if mcpReservedHeaders[strings.ToLower(name)] {
-		return errMCPRule("header_name " + name + " is reserved: it frames or routes the request")
-	}
-	return nil
-}
-
 // mcpFields is a server's editable part, validated as a whole.
 type mcpFields struct {
 	url, transport, authKind string
 	headerName, headerSecret string // empty: none
 	oauthCallback            string // web or loopback
-	// sealed is a header server of the organization or install tier: its
-	// credential is its own sealed row (IMM-2744), so it names no project secret.
-	sealed bool
 }
 
 // validateShape checks everything but the url's host, which needs DNS.
@@ -195,45 +182,80 @@ func (f mcpFields) validateShape() error {
 			return errMCPRule("header_name and header_secret_name are for auth_kind header only")
 		}
 	case "header":
-		if f.sealed {
-			if f.headerName == "" {
-				return errMCPRule("auth_kind header needs header_name")
-			}
-			if f.headerSecret != "" {
-				return errMCPRule("header_secret_name is a project secret's name; an organization or install server takes header_value")
-			}
-			return validateMCPHeaderName(f.headerName)
-		}
-		if f.headerName == "" || f.headerSecret == "" {
-			return errMCPRule("auth_kind header needs header_name and header_secret_name")
-		}
-		if err := validateMCPHeaderName(f.headerName); err != nil {
-			return err
-		}
-		if err := validateSecretName(f.headerSecret); err != nil {
-			return errMCPRule("header_secret_name: " + err.Error())
-		}
+		// The one-header kind is migrated to a custom header (IMM-3624): a
+		// server keeps it only when its credential could not be moved.
+		return errMCPRule("auth_kind header is replaced by custom headers: use auth_kind none and send the credential as a secret header (headers)")
 	default:
-		return errMCPRule("auth_kind must be oauth, header or none")
+		return errMCPRule("auth_kind must be oauth or none")
 	}
 	return nil
 }
 
-// checkHeaderSecret refuses a header server whose secret does not exist: a
-// server registered against a typo would fail every call. It is checked
-// inside the project's lock, so a secret deleted at the same moment cannot
-// slip through. A header server sends its secret's value to its url: the
-// roles test (TestMCPWritersCanWriteSecrets) pins that whoever may register
-// one may already read secrets into a session.
-func checkHeaderSecret(ctx context.Context, tx projectMCPTx, project pgtype.UUID, f mcpFields) error {
-	if f.authKind != "header" {
-		return nil
+// checkHeaderSecretRefs refuses a secret header naming a secret the
+// project's sessions do not receive (neither the project's nor its
+// organization's, IMM-3598): a server registered against a typo would fail
+// every call. Only a name the server did not already send is checked, so a
+// toggle of enabled still works after the secret was deleted. It is checked
+// inside the project's lock, so a project secret deleted at the same moment
+// cannot slip through. A header naming a secret sends its value to the
+// server's url: the roles test (TestMCPWritersCanWriteSecrets) pins that
+// whoever may register one may already read secrets into a session.
+func checkHeaderSecretRefs(ctx context.Context, tx projectMCPTx, project pgtype.UUID, plan []sqlc.InsertMCPServerHeaderParams, cur []sqlc.McpServerHeader) error {
+	had := make(map[string]bool, len(cur))
+	for _, r := range cur {
+		if r.SecretName.Valid {
+			had[r.SecretName.String] = true
+		}
 	}
-	_, err := tx.GetProjectSecretID(ctx, sqlc.GetProjectSecretIDParams{ProjectID: project, Name: f.headerSecret})
-	if errors.Is(err, pgx.ErrNoRows) {
-		return errMCPRule("header_secret_name: the project has no secret named " + f.headerSecret + "; set it first")
+	for _, p := range plan {
+		if !p.SecretName.Valid || had[p.SecretName.String] {
+			continue
+		}
+		found, err := tx.HasMergedSecretNamed(ctx, sqlc.HasMergedSecretNamedParams{ProjectID: project, Name: p.SecretName.String})
+		if err != nil {
+			return err
+		}
+		if !found {
+			return errMCPRule("header " + p.Name + ": neither the project nor its organization has a secret named " + p.SecretName.String + "; set it first")
+		}
 	}
-	return err
+	return nil
+}
+
+// noMCPHeaderSeal is the sealer of a project server's headers: its secret
+// headers name a secret and hold no value (validateMCPHeaders refuses one),
+// so nothing is ever sealed.
+func noMCPHeaderSeal(string, string) ([]byte, error) {
+	return nil, errMCPRule("a project server's secret header names a secret (secret_name) and carries no value")
+}
+
+// mcpHeaderWriter is the part of a write's transaction that replaces a
+// server's headers.
+type mcpHeaderWriter interface {
+	DeleteMCPServerHeaders(ctx context.Context, serverID pgtype.UUID) error
+	InsertMCPServerHeader(ctx context.Context, arg sqlc.InsertMCPServerHeaderParams) error
+}
+
+// writeMCPHeaders replaces server's headers with plan.
+func writeMCPHeaders(ctx context.Context, tx mcpHeaderWriter, server pgtype.UUID, plan []sqlc.InsertMCPServerHeaderParams) error {
+	if err := tx.DeleteMCPServerHeaders(ctx, server); err != nil {
+		return fmt.Errorf("drop MCP headers: %w", err)
+	}
+	for _, p := range plan {
+		if err := tx.InsertMCPServerHeader(ctx, p); err != nil {
+			return fmt.Errorf("store MCP header: %w", err)
+		}
+	}
+	return nil
+}
+
+// mcpHeadersByServer groups header rows by their server.
+func mcpHeadersByServer(rows []sqlc.McpServerHeader) map[pgtype.UUID][]sqlc.McpServerHeader {
+	out := make(map[pgtype.UUID][]sqlc.McpServerHeader)
+	for _, h := range rows {
+		out[h.ServerID] = append(out[h.ServerID], h)
+	}
+	return out
 }
 
 // initialStatus is a new server's status. An oauth server must be connected
@@ -288,6 +310,10 @@ type projectMCPStore interface {
 	// ListProjectMCPToolSelections is the project's choice of tools per
 	// server (IMM-2870).
 	ListProjectMCPToolSelections(ctx context.Context, projectID pgtype.UUID) ([]sqlc.ProjectMcpToolSelection, error)
+	// ListMCPServerHeaders and ListProjectMCPServerHeaders read the custom
+	// headers of one server and of the project's own (IMM-3624).
+	ListMCPServerHeaders(ctx context.Context, serverID pgtype.UUID) ([]sqlc.McpServerHeader, error)
+	ListProjectMCPServerHeaders(ctx context.Context, projectID pgtype.UUID) ([]sqlc.McpServerHeader, error)
 	// inTx runs fn in one transaction, committed only when fn returns nil.
 	inTx(ctx context.Context, fn func(projectMCPTx) error) error
 }
@@ -295,8 +321,13 @@ type projectMCPStore interface {
 // projectMCPTx is a write's transaction.
 type projectMCPTx interface {
 	LockProjectForSecrets(ctx context.Context, id pgtype.UUID) (pgtype.UUID, error)
-	// GetProjectSecretID is how a header server's secret is checked to exist.
-	GetProjectSecretID(ctx context.Context, arg sqlc.GetProjectSecretIDParams) (pgtype.UUID, error)
+	// HasMergedSecretNamed is how a secret header's secret is checked to
+	// exist, the project's or its organization's (IMM-3624).
+	HasMergedSecretNamed(ctx context.Context, arg sqlc.HasMergedSecretNamedParams) (bool, error)
+	// The server's custom headers (IMM-3624).
+	ListMCPServerHeaders(ctx context.Context, serverID pgtype.UUID) ([]sqlc.McpServerHeader, error)
+	DeleteMCPServerHeaders(ctx context.Context, serverID pgtype.UUID) error
+	InsertMCPServerHeader(ctx context.Context, arg sqlc.InsertMCPServerHeaderParams) error
 	LockProjectMCPServer(ctx context.Context, arg sqlc.LockProjectMCPServerParams) (sqlc.ProjectMcpServer, error)
 	GetProjectMCPServerIDByName(ctx context.Context, arg sqlc.GetProjectMCPServerIDByNameParams) (pgtype.UUID, error)
 	InsertProjectMCPServer(ctx context.Context, arg sqlc.InsertProjectMCPServerParams) (sqlc.ProjectMcpServer, error)
@@ -338,17 +369,17 @@ type ProjectMCPServer struct {
 	EffectiveEnabled *bool       `json:"effective_enabled,omitempty" doc:"A project's list only: whether new sessions of the project are offered the server, the server's own enabled flag and the project's override together."`
 	URL              string      `json:"url" doc:"The server's https endpoint. It carries no credential: no user name, password or query."`
 	Transport        string      `json:"transport" enum:"http,sse"`
-	AuthKind         string      `json:"auth_kind" enum:"oauth,header,none"`
+	AuthKind         string      `json:"auth_kind" enum:"oauth,header,none" doc:"oauth or none. header is the one-header kind that custom headers replaced (IMM-3624): every such server was migrated to none with a secret header, and a server shows header only when its credential could not be moved."`
 	OAuthCallback    string      `json:"oauth_callback" enum:"web,loopback" doc:"auth_kind oauth only. web: the sign-in returns to Huddle's own callback address. loopback: for a provider that refuses that address, it returns to http://127.0.0.1:33418/callback, which the browser cannot load, and the person pastes that page's address back into Huddle (paste-back sign-in)."`
-	HeaderName       string      `json:"header_name,omitempty" doc:"auth_kind header only: the request header that carries the credential."`
-	HeaderSecretName string      `json:"header_secret_name,omitempty" doc:"auth_kind header only: the name of the project secret that holds the header's value. The value is never returned. The server sends that secret's value, as the header, to this server's url on every call, so register only a url you trust with it. The secret must exist when this is set."`
+	HeaderName       string      `json:"header_name,omitempty" doc:"Deprecated (IMM-3624): a server still on auth_kind header only. Custom headers (headers) replace it."`
+	HeaderSecretName string      `json:"header_secret_name,omitempty" doc:"Deprecated (IMM-3624): a project server still on auth_kind header only. A secret header's secret_name replaces it."`
 	Enabled          bool        `json:"enabled" doc:"A disabled server is not offered to new sessions."`
 	Status           string      `json:"status" enum:"needs_auth,connected,error" doc:"needs_auth: an oauth server that is not connected, or whose refresh failed (shown as Connect or Reconnect). connected. error: see status_detail."`
 	StatusDetail     string      `json:"status_detail" doc:"A short reason for the status: one of a fixed set of strings, never an upstream response body, a token or a url."`
 	OAuthConnected   bool        `json:"oauth_connected" doc:"True when the server holds an access token. The token is never returned."`
 	ClientSecretSet  bool        `json:"client_secret_set" doc:"True when an OAuth client secret is stored for the server. Write-only: never returned."`
-	HeaderValueSet   bool        `json:"header_value_set,omitempty" doc:"An organization or install server with auth_kind header: true when its sealed header credential is stored. Write-only: the value is never returned."`
-	Headers          []MCPHeader `json:"headers,omitempty" doc:"A personal server's custom request headers (IMM-3623), in the order they are sent. A secret header's value is never returned."`
+	HeaderValueSet   bool        `json:"header_value_set,omitempty" doc:"Deprecated (IMM-3624): an organization or install server still on auth_kind header, whose sealed credential is stored. The value is never returned."`
+	Headers          []MCPHeader `json:"headers,omitempty" doc:"The server's custom request headers (IMM-3623, IMM-3624), in the order they are sent. A secret header's value is never returned; a project server's secret header shows the name of the secret it sends (secret_name). On a project's list, only the project's own servers show theirs: an inherited server's are on its tier's list."`
 	CreatedBy        string      `json:"created_by" doc:"The OIDC subject of the person who registered it."`
 	UpdatedBy        string      `json:"updated_by" doc:"The OIDC subject of the person who last changed it."`
 	CreatedAt        time.Time   `json:"created_at"`
@@ -380,14 +411,13 @@ type ListProjectMCPServersOutput struct {
 type CreateProjectMCPServerInput struct {
 	ProjectID string `path:"projectID" doc:"The project's id or its slug."`
 	Body      struct {
-		Name             string `json:"name" doc:"1 to 20 lower-case letters, digits or single underscores between them (no \"__\", no trailing underscore), starting with a letter. The server's tools are mcp__name__tool. Not huddle."`
-		URL              string `json:"url" doc:"The server's endpoint: https, a public host, no user name, password or query. Refused when the host is, or resolves to, a loopback, private, link-local, shared, multicast or cluster address."`
-		Transport        string `json:"transport,omitempty" enum:"http,sse" default:"http" doc:"Streamable HTTP or SSE."`
-		AuthKind         string `json:"auth_kind,omitempty" enum:"oauth,header,none" default:"oauth" doc:"oauth (the default): connected with a sign-in. header: a project secret is sent as a request header (needs header_name and header_secret_name). none."`
-		OAuthCallback    string `json:"oauth_callback,omitempty" enum:"web,loopback" default:"web" doc:"auth_kind oauth only: web (the default) or loopback, the paste-back sign-in for a provider that refuses Huddle's callback address."`
-		HeaderName       string `json:"header_name,omitempty" doc:"auth_kind header only."`
-		HeaderSecretName string `json:"header_secret_name,omitempty" doc:"auth_kind header only: the name of a project secret, which must exist. Its value is sent as the header to this server's url on every call."`
-		Enabled          *bool  `json:"enabled,omitempty" default:"true"`
+		Name          string           `json:"name" doc:"1 to 20 lower-case letters, digits or single underscores between them (no \"__\", no trailing underscore), starting with a letter. The server's tools are mcp__name__tool. Not huddle."`
+		URL           string           `json:"url" doc:"The server's endpoint: https, a public host, no user name, password or query. Refused when the host is, or resolves to, a loopback, private, link-local, shared, multicast or cluster address."`
+		Transport     string           `json:"transport,omitempty" enum:"http,sse" default:"http" doc:"Streamable HTTP or SSE."`
+		AuthKind      string           `json:"auth_kind,omitempty" enum:"oauth,none" default:"oauth" doc:"oauth (the default): connected with a sign-in. none: no sign-in, for a server that takes an API key in a custom header (headers). The former header kind is replaced by a secret header (IMM-3624)."`
+		OAuthCallback string           `json:"oauth_callback,omitempty" enum:"web,loopback" default:"web" doc:"auth_kind oauth only: web (the default) or loopback, the paste-back sign-in for a provider that refuses Huddle's callback address."`
+		Enabled       *bool            `json:"enabled,omitempty" default:"true"`
+		Headers       []MCPHeaderInput `json:"headers,omitempty" maxItems:"10" doc:"Custom request headers sent on every call to the server, besides the sign-in's. A secret header names a secret (secret_name) the project's sessions receive, the project's own or its organization's, which must exist; its value is sent to this server's url on every call, so register only a url you trust with it."`
 	}
 }
 
@@ -411,13 +441,12 @@ type PatchProjectMCPServerInput struct {
 	ProjectID string `path:"projectID" doc:"The project's id or its slug."`
 	ServerID  string `path:"serverID" format:"uuid" doc:"The server's id."`
 	Body      struct {
-		URL              *string `json:"url,omitempty" doc:"A new endpoint, checked as on create. Changing it drops the server's OAuth connection (a token is never sent to a different url) and sets status needs_auth for oauth."`
-		Transport        *string `json:"transport,omitempty" enum:"http,sse"`
-		AuthKind         *string `json:"auth_kind,omitempty" enum:"oauth,header,none" doc:"Changing it drops the server's OAuth connection."`
-		OAuthCallback    *string `json:"oauth_callback,omitempty" enum:"web,loopback" doc:"web or loopback (auth_kind oauth only). Changing it drops the server's OAuth connection, the registered client included, because the client was registered for the other redirect address; connect again afterwards."`
-		HeaderName       *string `json:"header_name,omitempty" doc:"An empty string clears it."`
-		HeaderSecretName *string `json:"header_secret_name,omitempty" doc:"An empty string clears it."`
-		Enabled          *bool   `json:"enabled,omitempty"`
+		URL           *string           `json:"url,omitempty" doc:"A new endpoint, checked as on create. Changing it drops the server's OAuth connection (a token is never sent to a different url) and sets status needs_auth for oauth."`
+		Transport     *string           `json:"transport,omitempty" enum:"http,sse"`
+		AuthKind      *string           `json:"auth_kind,omitempty" enum:"oauth,none" doc:"Changing it drops the server's OAuth connection."`
+		OAuthCallback *string           `json:"oauth_callback,omitempty" enum:"web,loopback" doc:"web or loopback (auth_kind oauth only). Changing it drops the server's OAuth connection, the registered client included, because the client was registered for the other redirect address; connect again afterwards."`
+		Enabled       *bool             `json:"enabled,omitempty"`
+		Headers       *[]MCPHeaderInput `json:"headers,omitempty" maxItems:"10" doc:"The whole new list of custom headers (an empty list removes them all); absent leaves them as they are. A new url with no headers here drops the secret headers and keeps the plain ones."`
 	}
 }
 
@@ -566,10 +595,18 @@ func (a *ProjectMCPServerAPI) List(ctx context.Context, in *ProjectMCPServersInp
 	if err != nil {
 		return nil, a.internal(ctx, "list project MCP servers", err)
 	}
+	hrows, err := a.store.ListProjectMCPServerHeaders(ctx, id)
+	if err != nil {
+		return nil, a.internal(ctx, "list project MCP headers", err)
+	}
+	byServer := mcpHeadersByServer(hrows)
 	out := &ListProjectMCPServersOutput{}
 	out.Body.Servers = make([]ProjectMCPServer, 0, len(rows))
 	for _, r := range rows {
 		srv := mcpServerOut(r.ProjectMcpServer, r.OauthConnected, r.ClientSecretSet)
+		if r.Tier == MCPTierProject {
+			srv.Headers = mcpHeadersOut(byServer[r.ProjectMcpServer.ID])
+		}
 		eff := r.EffectiveEnabled
 		srv.EffectiveEnabled = &eff
 		if r.OverrideEnabled.Valid {
@@ -602,9 +639,26 @@ func (a *ProjectMCPServerAPI) read(ctx context.Context, project, srv pgtype.UUID
 	} else if err != nil {
 		return nil, a.internal(ctx, "read project MCP server", err)
 	}
+	// The server is the project's (the read above is keyed by it), so its
+	// headers are too.
+	hrows, err := a.store.ListMCPServerHeaders(ctx, srv)
+	if err != nil {
+		return nil, a.internal(ctx, "read project MCP headers", err)
+	}
 	out := &ProjectMCPServerOutput{}
 	out.Body.Server = mcpServerOut(r.ProjectMcpServer, r.OauthConnected, r.ClientSecretSet)
+	out.Body.Server.Headers = mcpHeadersOut(hrows)
 	return out, nil
+}
+
+// headerFailure turns a header write's error into the answer: a rule is 422,
+// anything else is logged and 500.
+func (a *ProjectMCPServerAPI) headerFailure(ctx context.Context, what string, err error) error {
+	var rule errMCPRule
+	if errors.As(err, &rule) {
+		return refusal(err)
+	}
+	return a.internal(ctx, what, err)
 }
 
 // Create is POST /api/v1/projects/{projectID}/mcp-servers: it checks the
@@ -632,9 +686,11 @@ func (a *ProjectMCPServerAPI) Create(ctx context.Context, in *CreateProjectMCPSe
 	if b.OAuthCallback == "" {
 		b.OAuthCallback = MCPCallbackWeb
 	}
-	f := mcpFields{url: b.URL, transport: b.Transport, authKind: b.AuthKind, headerName: b.HeaderName, headerSecret: b.HeaderSecretName,
-		oauthCallback: b.OAuthCallback}
+	f := mcpFields{url: b.URL, transport: b.Transport, authKind: b.AuthKind, oauthCallback: b.OAuthCallback}
 	if err := f.validateShape(); err != nil {
+		return nil, refusal(err)
+	}
+	if err := validateMCPHeaders(b.Headers, f.authKind, true); err != nil {
 		return nil, refusal(err)
 	}
 	if err := a.urls.Validate(ctx, f.url); err != nil {
@@ -648,6 +704,10 @@ func (a *ProjectMCPServerAPI) Create(ctx context.Context, in *CreateProjectMCPSe
 	if err != nil {
 		return nil, a.internal(ctx, "mint MCP server id", err)
 	}
+	headers, err := mcpHeaderPlan(id, s.UserID, b.Headers, nil, false, false, noMCPHeaderSeal)
+	if err != nil {
+		return nil, refusal(err)
+	}
 	var shadowed int64
 	err = a.store.inTx(ctx, func(tx projectMCPTx) error {
 		shadowed = 0
@@ -656,12 +716,8 @@ func (a *ProjectMCPServerAPI) Create(ctx context.Context, in *CreateProjectMCPSe
 		} else if err != nil {
 			return a.internal(ctx, "lock project", err)
 		}
-		if err := checkHeaderSecret(ctx, tx, project, f); err != nil {
-			var rule errMCPRule
-			if errors.As(err, &rule) {
-				return refusal(err)
-			}
-			return a.internal(ctx, "read project secret", err)
+		if err := checkHeaderSecretRefs(ctx, tx, project, headers, nil); err != nil {
+			return a.headerFailure(ctx, "read project secret", err)
 		}
 		if _, err := tx.GetProjectMCPServerIDByName(ctx, sqlc.GetProjectMCPServerIDByNameParams{ProjectID: project, Name: b.Name}); err == nil {
 			return huma.Error409Conflict("the project already has an MCP server named " + b.Name)
@@ -674,6 +730,9 @@ func (a *ProjectMCPServerAPI) Create(ctx context.Context, in *CreateProjectMCPSe
 			Enabled: enabled, Status: initialMCPStatus(f.authKind), CreatedBy: s.UserID,
 		}); err != nil {
 			return a.internal(ctx, "store project MCP server", err)
+		}
+		if err := writeMCPHeaders(ctx, tx, id, headers); err != nil {
+			return a.internal(ctx, "store project MCP headers", err)
 		}
 		// A server that shadows an inherited one takes over its name: the
 		// project's rules stored for the inherited server must not run this
@@ -699,7 +758,7 @@ func (a *ProjectMCPServerAPI) Create(ctx context.Context, in *CreateProjectMCPSe
 		a.mcpChanged(ctx, project)
 	}
 	a.log.Info("project MCP server registered", zap.String("request_id", RequestIDFromContext(ctx)),
-		zap.String("project", uuidString(project)), zap.String("name", b.Name), zap.String("by", s.UserID))
+		zap.String("project", uuidString(project)), zap.String("name", b.Name), zap.Int("headers", len(headers)), zap.String("by", s.UserID))
 	out, err := a.read(ctx, project, id)
 	if err != nil {
 		return nil, err
@@ -751,7 +810,7 @@ func (a *ProjectMCPServerAPI) Patch(ctx context.Context, in *PatchProjectMCPServ
 		}
 		if b.AuthKind != nil {
 			f.authKind = *b.AuthKind
-			if f.authKind != cur.AuthKind && f.authKind != "header" {
+			if f.authKind != cur.AuthKind {
 				// Leaving header auth leaves its fields behind.
 				f.headerName, f.headerSecret = "", ""
 			}
@@ -762,12 +821,6 @@ func (a *ProjectMCPServerAPI) Patch(ctx context.Context, in *PatchProjectMCPServ
 		}
 		if b.OAuthCallback != nil {
 			f.oauthCallback = *b.OAuthCallback
-		}
-		if b.HeaderName != nil {
-			f.headerName = *b.HeaderName
-		}
-		if b.HeaderSecretName != nil {
-			f.headerSecret = *b.HeaderSecretName
 		}
 		// A new redirect address drops the connection too (the registered client
 		// was made for the other one) but not the always-allow rules: the server
@@ -821,15 +874,30 @@ func (a *ProjectMCPServerAPI) Patch(ctx context.Context, in *PatchProjectMCPServ
 		if err := f.validateShape(); err != nil {
 			return refusal(err)
 		}
-		if f.authKind == "header" && (cur.AuthKind != "header" || f.headerSecret != cur.HeaderSecretName.String) {
-			// Only a new secret name is checked: a toggle of enabled must
-			// still work after the secret was deleted.
-			if err := checkHeaderSecret(ctx, tx, project, f); err != nil {
-				var rule errMCPRule
-				if errors.As(err, &rule) {
-					return refusal(err)
-				}
-				return a.internal(ctx, "read project secret", err)
+		// The headers are judged against the auth kind the patch leaves (an
+		// Authorization header and oauth do not mix), and a move drops the
+		// secret headers the patch does not send again.
+		curHeaders, err := tx.ListMCPServerHeaders(ctx, srv)
+		if err != nil {
+			return a.internal(ctx, "read project MCP headers", err)
+		}
+		headers := mcpHeaderInputsOf(curHeaders)
+		if b.Headers != nil {
+			headers = *b.Headers
+		}
+		if err := validateMCPHeaders(headers, f.authKind, true); err != nil {
+			return refusal(err)
+		}
+		if moved := f.url != cur.Url; b.Headers != nil || moved {
+			plan, err := mcpHeaderPlan(srv, s.UserID, headers, curHeaders, moved, b.Headers == nil, noMCPHeaderSeal)
+			if err != nil {
+				return refusal(err)
+			}
+			if err := checkHeaderSecretRefs(ctx, tx, project, plan, curHeaders); err != nil {
+				return a.headerFailure(ctx, "read project secret", err)
+			}
+			if err := writeMCPHeaders(ctx, tx, srv, plan); err != nil {
+				return a.internal(ctx, "store project MCP headers", err)
 			}
 		}
 		status, detail := cur.Status, cur.StatusDetail

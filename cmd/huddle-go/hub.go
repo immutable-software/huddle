@@ -38,6 +38,11 @@ func runBackground(ctx context.Context, d deps, cfg settings.Config, log *zap.Lo
 	// check answers while the backfill works. It stops with ctx, before the
 	// pool closes.
 	defer d.backfill.start(ctx)()
+	// A few rows, so it runs before the hub; the proxy sends a server's old
+	// header credential until it has (IMM-3624).
+	if d.migrateMCPHeaders != nil {
+		d.migrateMCPHeaders(ctx)
+	}
 	if d.listener != nil {
 		// Every API pod reloads the policy when another changes it (IMM-2194) and wakes its listing streams when
 		// another replica's write does (IMM-3449), and pushes run changes to its own runs (IMM-3453), over one LISTEN connection. It stops with ctx, before the pool
