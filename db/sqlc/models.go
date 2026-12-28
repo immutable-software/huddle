@@ -232,6 +232,16 @@ type LinearIssue struct {
 	FetchedAt       pgtype.Timestamptz
 }
 
+type McpServerHeader struct {
+	ServerID        pgtype.UUID
+	Position        int16
+	Name            string
+	PlainValue      pgtype.Text
+	ValueCiphertext []byte
+	UpdatedBy       string
+	UpdatedAt       pgtype.Timestamptz
+}
+
 type McpServerHeaderSecret struct {
 	ServerID        pgtype.UUID
 	ValueCiphertext []byte
