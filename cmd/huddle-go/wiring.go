@@ -539,7 +539,7 @@ func (w *wiring) buildStores(d *deps, cd app.Deps, cfg settings.Config, box *sec
 	// for its harnesses, so a pod never holds a credential. The client checks
 	// every address with the registry's own block list. OAuth tokens
 	// (IMM-2674) come from the OAuth API, wired below with mcpStore.SetOAuth.
-	d.mcpStore = server.NewMCPStore(q, d.projectSecrets, log).WithTierHeaderSecrets(server.NewMCPTierHeaderSecrets(q, box))
+	d.mcpStore = server.NewMCPStore(q, d.projectSecrets, log).WithTierHeaderSecrets(server.NewMCPTierHeaderSecrets(q, box)).WithServerHeaders(server.NewMCPServerHeaders(q, box))
 	d.mcpClient = mcpclient.New(mcpclient.Options{CheckAddr: server.CheckMCPAddr, LookupHost: server.LookupMCPHost})
 	d.sessionAPI.WithMCPServers(d.mcpStore.EnabledNames).WithMCPToolSelections(d.mcpStore.ToolSelections).SetMCPProxy(d.mcpStore, d.mcpClient)
 	// The starter's personal servers (IMM-2747), attached by the launch rules.

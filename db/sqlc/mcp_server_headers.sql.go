@@ -21,9 +21,9 @@ func (q *Queries) DeleteMCPServerHeaders(ctx context.Context, serverID pgtype.UU
 }
 
 const insertMCPServerHeader = `-- name: InsertMCPServerHeader :exec
-INSERT INTO mcp_server_headers (server_id, position, name, plain_value, value_ciphertext, updated_by, updated_at)
+INSERT INTO mcp_server_headers (server_id, position, name, plain_value, value_ciphertext, updated_by)
 VALUES ($1, $2, $3, $4, $5,
-    $6, $7)
+    $6)
 `
 
 type InsertMCPServerHeaderParams struct {
@@ -33,7 +33,6 @@ type InsertMCPServerHeaderParams struct {
 	PlainValue      pgtype.Text
 	ValueCiphertext []byte
 	UpdatedBy       string
-	UpdatedAt       pgtype.Timestamptz
 }
 
 func (q *Queries) InsertMCPServerHeader(ctx context.Context, arg InsertMCPServerHeaderParams) error {
@@ -44,7 +43,6 @@ func (q *Queries) InsertMCPServerHeader(ctx context.Context, arg InsertMCPServer
 		arg.PlainValue,
 		arg.ValueCiphertext,
 		arg.UpdatedBy,
-		arg.UpdatedAt,
 	)
 	return err
 }

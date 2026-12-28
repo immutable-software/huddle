@@ -19,6 +19,6 @@ ORDER BY h.server_id, h.position;
 DELETE FROM mcp_server_headers WHERE server_id = sqlc.arg(server_id);
 
 -- name: InsertMCPServerHeader :exec
-INSERT INTO mcp_server_headers (server_id, position, name, plain_value, value_ciphertext, updated_by, updated_at)
+INSERT INTO mcp_server_headers (server_id, position, name, plain_value, value_ciphertext, updated_by)
 VALUES (sqlc.arg(server_id), sqlc.arg(position), sqlc.arg(name), sqlc.narg(plain_value), sqlc.narg(value_ciphertext),
-    sqlc.arg(updated_by), sqlc.arg(updated_at));
+    sqlc.arg(updated_by));

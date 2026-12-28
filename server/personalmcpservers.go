@@ -12,6 +12,7 @@ import (
 
 	"github.com/andrewmyhre/go-web-base/core/logging"
 	"github.com/andrewmyhre/huddle/db/sqlc"
+	"github.com/andrewmyhre/huddle/secretbox"
 )
 
 // Personal MCP servers (IMM-2746, plan item 4f of docs/personal-organization.md,
@@ -29,7 +30,8 @@ import (
 //
 // Differences from the project registry (projectmcpservers.go):
 //   - auth_kind is oauth or none. A header server sends a project secret, and
-//     a user has no secrets to name.
+//     a user has no secrets to name. A personal server takes custom request
+//     headers instead (IMM-3623, mcpheaders.go), plain or sealed.
 //   - at most MaxPersonalMCPServers per user, counted under a lock on the
 //     user's row.
 //   - no audit row (the audit log is per project) and no always-allow rules
@@ -41,7 +43,8 @@ import (
 //
 // Nothing here returns a secret. The tokens and client secret live in
 // project_mcp_oauth, sealed, and are reached through the OAuth routes of
-// personalmcpoauth.go.
+// personalmcpoauth.go. A secret header's value is sealed in
+// mcp_server_headers and only the MCP proxy opens it.
 
 // MaxPersonalMCPServers is how many servers one user may have. Any signed-in
 // user can make the API pod connect to a URL of their choosing, so the count
@@ -61,6 +64,8 @@ const (
 type personalMCPStore interface {
 	ListPersonalMCPServers(ctx context.Context, owner pgtype.Text) ([]sqlc.ListPersonalMCPServersRow, error)
 	GetPersonalMCPServer(ctx context.Context, arg sqlc.GetPersonalMCPServerParams) (sqlc.GetPersonalMCPServerRow, error)
+	ListMCPServerHeaders(ctx context.Context, serverID pgtype.UUID) ([]sqlc.McpServerHeader, error)
+	ListPersonalMCPServerHeaders(ctx context.Context, owner pgtype.Text) ([]sqlc.McpServerHeader, error)
 	inTx(ctx context.Context, fn func(personalMCPTx) error) error
 }
 
@@ -74,6 +79,9 @@ type personalMCPTx interface {
 	UpdatePersonalMCPServer(ctx context.Context, arg sqlc.UpdatePersonalMCPServerParams) (int64, error)
 	DeletePersonalMCPServer(ctx context.Context, arg sqlc.DeletePersonalMCPServerParams) (int64, error)
 	DeleteProjectMCPOAuth(ctx context.Context, serverID pgtype.UUID) (int64, error)
+	ListMCPServerHeaders(ctx context.Context, serverID pgtype.UUID) ([]sqlc.McpServerHeader, error)
+	DeleteMCPServerHeaders(ctx context.Context, serverID pgtype.UUID) error
+	InsertMCPServerHeader(ctx context.Context, arg sqlc.InsertMCPServerHeaderParams) error
 }
 
 type pgPersonalMCPStore struct {
@@ -91,6 +99,9 @@ type PersonalMCPServerAPI struct {
 	log     *zap.Logger
 	urls    mcpURLPolicy
 	revoker MCPOAuthRevoker
+	// box seals secret header values (IMM-3623); without it a write that
+	// carries one answers 503.
+	box *secretbox.Box
 	// mcpChanged tells running sessions that a personal server was created,
 	// changed or deleted (IMM-2774); the project is the zero UUID, a personal
 	// server having none.
@@ -121,6 +132,41 @@ func (a *PersonalMCPServerAPI) notifyMCP(ctx context.Context) {
 	if a.mcpChanged != nil {
 		a.mcpChanged(ctx, pgtype.UUID{})
 	}
+}
+
+// WithSecretBox sets the key secret header values are sealed with and
+// returns a.
+func (a *PersonalMCPServerAPI) WithSecretBox(box *secretbox.Box) *PersonalMCPServerAPI {
+	a.box = box
+	return a
+}
+
+// sealer seals a secret header value of server, or answers 503 when the
+// server has no credentials key.
+func (a *PersonalMCPServerAPI) sealer(ctx context.Context, server pgtype.UUID) func(name, value string) ([]byte, error) {
+	return func(name, value string) ([]byte, error) {
+		if a.box == nil {
+			return nil, huma.Error503ServiceUnavailable("secret headers are off: this server has no credentials key")
+		}
+		ct, err := sealMCPHeader(a.box, server, name, value)
+		if err != nil {
+			return nil, a.internal(ctx, "seal MCP header", err)
+		}
+		return ct, nil
+	}
+}
+
+// writeHeaders replaces server's headers with plan.
+func (a *PersonalMCPServerAPI) writeHeaders(ctx context.Context, tx personalMCPTx, server pgtype.UUID, plan []sqlc.InsertMCPServerHeaderParams) error {
+	if err := tx.DeleteMCPServerHeaders(ctx, server); err != nil {
+		return a.internal(ctx, "drop MCP headers", err)
+	}
+	for _, p := range plan {
+		if err := tx.InsertMCPServerHeader(ctx, p); err != nil {
+			return a.internal(ctx, "store MCP header", err)
+		}
+	}
+	return nil
 }
 
 // WithOAuthRevoker sets the hook that revokes a server's tokens before a
@@ -158,12 +204,13 @@ type PersonalMCPServerInput struct {
 // CreatePersonalMCPServerInput is the request of POST /api/v1/me/mcp-servers.
 type CreatePersonalMCPServerInput struct {
 	Body struct {
-		Name          string `json:"name" doc:"Starts with my_, then lower-case letters, digits or single underscores between them; at most 20 characters in all (so 17 after my_), no trailing underscore. The server's tools are mcp__my_<name>__tool."`
-		URL           string `json:"url" doc:"The server's endpoint: https, a public host, no user name, password or query. Refused when the host is, or resolves to, a loopback, private, link-local, shared, multicast or cluster address."`
-		Transport     string `json:"transport,omitempty" enum:"http,sse" default:"http" doc:"Streamable HTTP or SSE."`
-		AuthKind      string `json:"auth_kind,omitempty" enum:"oauth,none" default:"oauth" doc:"oauth (the default): connected with a sign-in. none. A header credential is not available to a personal server."`
-		OAuthCallback string `json:"oauth_callback,omitempty" enum:"web,loopback" default:"web" doc:"auth_kind oauth only: web (the default) or loopback, the paste-back sign-in for a provider that refuses Huddle's callback address."`
-		Enabled       *bool  `json:"enabled,omitempty" default:"true"`
+		Name          string           `json:"name" doc:"Starts with my_, then lower-case letters, digits or single underscores between them; at most 20 characters in all (so 17 after my_), no trailing underscore. The server's tools are mcp__my_<name>__tool."`
+		URL           string           `json:"url" doc:"The server's endpoint: https, a public host, no user name, password or query. Refused when the host is, or resolves to, a loopback, private, link-local, shared, multicast or cluster address."`
+		Transport     string           `json:"transport,omitempty" enum:"http,sse" default:"http" doc:"Streamable HTTP or SSE."`
+		AuthKind      string           `json:"auth_kind,omitempty" enum:"oauth,none" default:"oauth" doc:"oauth (the default): connected with a sign-in. none: no sign-in, for a server that takes an API key in a custom header (headers)."`
+		OAuthCallback string           `json:"oauth_callback,omitempty" enum:"web,loopback" default:"web" doc:"auth_kind oauth only: web (the default) or loopback, the paste-back sign-in for a provider that refuses Huddle's callback address."`
+		Enabled       *bool            `json:"enabled,omitempty" default:"true"`
+		Headers       []MCPHeaderInput `json:"headers,omitempty" maxItems:"10" doc:"Custom request headers sent on every call to the server, besides the sign-in's. A secret header needs its value here."`
 	}
 }
 
@@ -171,11 +218,12 @@ type CreatePersonalMCPServerInput struct {
 type PatchPersonalMCPServerInput struct {
 	ServerID string `path:"serverID" format:"uuid" doc:"The server's id."`
 	Body     struct {
-		URL           *string `json:"url,omitempty" doc:"A new endpoint, checked as on create. Changing it drops the server's OAuth connection (a token is never sent to a different url) and sets status needs_auth for oauth."`
-		Transport     *string `json:"transport,omitempty" enum:"http,sse"`
-		AuthKind      *string `json:"auth_kind,omitempty" enum:"oauth,none" doc:"Changing it drops the server's OAuth connection."`
-		OAuthCallback *string `json:"oauth_callback,omitempty" enum:"web,loopback" doc:"web or loopback (auth_kind oauth only). Changing it drops the server's OAuth connection, the registered client included; connect again afterwards."`
-		Enabled       *bool   `json:"enabled,omitempty"`
+		URL           *string           `json:"url,omitempty" doc:"A new endpoint, checked as on create. Changing it drops the server's OAuth connection (a token is never sent to a different url) and sets status needs_auth for oauth."`
+		Transport     *string           `json:"transport,omitempty" enum:"http,sse"`
+		AuthKind      *string           `json:"auth_kind,omitempty" enum:"oauth,none" doc:"Changing it drops the server's OAuth connection."`
+		OAuthCallback *string           `json:"oauth_callback,omitempty" enum:"web,loopback" doc:"web or loopback (auth_kind oauth only). Changing it drops the server's OAuth connection, the registered client included; connect again afterwards."`
+		Enabled       *bool             `json:"enabled,omitempty"`
+		Headers       *[]MCPHeaderInput `json:"headers,omitempty" maxItems:"10" doc:"The whole new list of custom headers (an empty list removes them all); absent leaves them as they are. A secret header sent with no value keeps its stored value, unless the url changes in the same patch. A new url with no headers here drops the secret headers and keeps the plain ones."`
 	}
 }
 
@@ -189,10 +237,20 @@ func (a *PersonalMCPServerAPI) List(ctx context.Context, _ *struct{}) (*ListProj
 	if err != nil {
 		return nil, a.internal(ctx, "list personal MCP servers", err)
 	}
+	hrows, err := a.store.ListPersonalMCPServerHeaders(ctx, ownerText(owner))
+	if err != nil {
+		return nil, a.internal(ctx, "list personal MCP headers", err)
+	}
+	byServer := make(map[pgtype.UUID][]sqlc.McpServerHeader)
+	for _, h := range hrows {
+		byServer[h.ServerID] = append(byServer[h.ServerID], h)
+	}
 	out := &ListProjectMCPServersOutput{}
 	out.Body.Servers = make([]ProjectMCPServer, 0, len(rows))
 	for _, r := range rows {
-		out.Body.Servers = append(out.Body.Servers, mcpServerOut(r.ProjectMcpServer, r.OauthConnected, r.ClientSecretSet))
+		srv := mcpServerOut(r.ProjectMcpServer, r.OauthConnected, r.ClientSecretSet)
+		srv.Headers = mcpHeadersOut(byServer[r.ProjectMcpServer.ID])
+		out.Body.Servers = append(out.Body.Servers, srv)
 	}
 	return out, nil
 }
@@ -217,8 +275,15 @@ func (a *PersonalMCPServerAPI) read(ctx context.Context, owner string, srv pgtyp
 	} else if err != nil {
 		return nil, a.internal(ctx, "read personal MCP server", err)
 	}
+	// The server is the owner's (the read above is keyed by them), so its
+	// headers are too.
+	hrows, err := a.store.ListMCPServerHeaders(ctx, srv)
+	if err != nil {
+		return nil, a.internal(ctx, "read personal MCP headers", err)
+	}
 	out := &ProjectMCPServerOutput{}
 	out.Body.Server = mcpServerOut(r.ProjectMcpServer, r.OauthConnected, r.ClientSecretSet)
+	out.Body.Server.Headers = mcpHeadersOut(hrows)
 	return out, nil
 }
 
@@ -252,12 +317,19 @@ func (a *PersonalMCPServerAPI) Create(ctx context.Context, in *CreatePersonalMCP
 	if err := f.validateShape(); err != nil {
 		return nil, refusal(err)
 	}
+	if err := validateMCPHeaders(b.Headers, f.authKind); err != nil {
+		return nil, refusal(err)
+	}
 	if err := a.urls.Validate(ctx, f.url); err != nil {
 		return nil, refusal(err)
 	}
 	id, err := newUUID()
 	if err != nil {
 		return nil, a.internal(ctx, "mint MCP server id", err)
+	}
+	headers, err := mcpHeaderPlan(id, owner, b.Headers, nil, false, false, a.sealer(ctx, id))
+	if err != nil {
+		return nil, refusal(err)
 	}
 	err = a.store.inTx(ctx, func(tx personalMCPTx) error {
 		if _, err := tx.LockMCPOwner(ctx, owner); errors.Is(err, pgx.ErrNoRows) {
@@ -283,14 +355,14 @@ func (a *PersonalMCPServerAPI) Create(ctx context.Context, in *CreatePersonalMCP
 		}); err != nil {
 			return a.internal(ctx, "store personal MCP server", err)
 		}
-		return nil
+		return a.writeHeaders(ctx, tx, id, headers)
 	})
 	if err != nil {
 		return nil, err
 	}
 	a.notifyMCP(ctx)
 	a.log.Info("personal MCP server registered", zap.String("request_id", RequestIDFromContext(ctx)),
-		zap.String("server", uuidString(id)), zap.String("name", b.Name), zap.String("by", owner))
+		zap.String("server", uuidString(id)), zap.String("name", b.Name), zap.Int("headers", len(headers)), zap.String("by", owner))
 	return a.read(ctx, owner, id)
 }
 
@@ -391,6 +463,30 @@ func (a *PersonalMCPServerAPI) Patch(ctx context.Context, in *PatchPersonalMCPSe
 				return a.internal(ctx, "drop personal MCP connection", err)
 			}
 			status, detail = initialMCPStatus(f.authKind), ""
+		}
+		// The headers are judged against the auth kind the patch leaves (an
+		// Authorization header and oauth do not mix), and a move drops the
+		// sealed values the patch does not send again.
+		curHeaders, err := tx.ListMCPServerHeaders(ctx, srv)
+		if err != nil {
+			return a.internal(ctx, "read personal MCP headers", err)
+		}
+		headers := mcpHeaderInputsOf(curHeaders)
+		if b.Headers != nil {
+			headers = *b.Headers
+		}
+		if err := validateMCPHeaders(headers, f.authKind); err != nil {
+			return refusal(err)
+		}
+		moved := f.url != cur.Url
+		if b.Headers != nil || moved {
+			plan, err := mcpHeaderPlan(srv, owner, headers, curHeaders, moved, b.Headers == nil, a.sealer(ctx, srv))
+			if err != nil {
+				return refusal(err)
+			}
+			if err := a.writeHeaders(ctx, tx, srv, plan); err != nil {
+				return err
+			}
 		}
 		enabled := cur.Enabled
 		if b.Enabled != nil {

@@ -75,6 +75,16 @@ type MCPStore struct {
 	// tierHeaders opens an organization or install server's sealed header
 	// credential (IMM-2744); nil until WithTierHeaderSecrets.
 	tierHeaders *MCPTierHeaderSecrets
+	// headers reads a server's custom request headers (IMM-3623); nil until
+	// WithServerHeaders, when no server sends any.
+	headers *MCPServerHeaders
+}
+
+// WithServerHeaders wires the reader of servers' custom request headers
+// (IMM-3623) and returns s.
+func (s *MCPStore) WithServerHeaders(h *MCPServerHeaders) *MCPStore {
+	s.headers = h
+	return s
 }
 
 // WithTierHeaderSecrets wires the sealed store of the organization and
@@ -298,6 +308,17 @@ func (s *MCPStore) MCPServer(ctx context.Context, projectID, name string) (MCPSe
 		t := s.oauth
 		s.mu.RUnlock()
 		cfg.Credentials = &mcpOAuthCredentials{tokens: t, serverID: uuidString(row.ID)}
+	}
+	// Custom headers go out with every call, under the auth kind's own
+	// (IMM-3623). The fingerprint names them by hash, so a change to one
+	// makes a new connection.
+	hrows, err := s.headers.list(ctx, row.ID)
+	if err != nil {
+		return MCPServerConfig{}, false, err
+	}
+	if len(hrows) > 0 {
+		cfg.Credentials = &mcpCustomHeaderCredentials{base: cfg.Credentials, rows: hrows, server: row.ID, box: s.headers.box}
+		cfg.Fingerprint += "|" + mcpHeadersFingerprint(hrows)
 	}
 	return cfg, true, nil
 }
