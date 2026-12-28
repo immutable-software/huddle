@@ -68,6 +68,11 @@ var mcpBlocked = func() []netip.Prefix {
 	return out
 }()
 
+// mcpBlockedSuffixes are host names that are cluster or local ones whatever
+// they resolve to. Only the SMTP host check uses it now: MCP server urls may
+// name them (IMM-3625).
+var mcpBlockedSuffixes = []string{".localhost", ".local", ".internal", ".svc", ".cluster.local", ".lan", ".home.arpa", ".intranet", ".corp"}
+
 // maxMCPURL is the longest url, in bytes (the column's check is the same).
 const maxMCPURL = 2048
 
