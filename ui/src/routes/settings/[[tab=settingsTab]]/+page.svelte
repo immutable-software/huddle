@@ -273,11 +273,6 @@
 </script>
 
 <div class="stack">
-	<header>
-		<h1>Settings</h1>
-		<p class="lede">Operate the instance: organizations, users and agent images. Counts and metadata only, never content.</p>
-	</header>
-
 	{#if gate === 'loading'}
 		<p role="status">Loading…</p>
 	{:else if gate === 'denied'}
@@ -477,11 +472,6 @@
 		display: grid;
 		gap: var(--space-l);
 		min-width: 0;
-	}
-
-	.lede {
-		color: var(--ink-dim);
-		margin: var(--space-xs) 0 0;
 	}
 
 	.error {
