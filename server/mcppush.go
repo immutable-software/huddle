@@ -20,7 +20,7 @@ import (
 //
 //   - the list is worked out by the launch's own code (launchMCPNames), so
 //     the tiers and the project's overrides, a personal server only for the
-//     session's starter and the allow_personal_mcp switches all apply exactly
+//     session's starter all apply exactly
 //     as at a launch. The run keeps the mcpLaunch it was launched with (who
 //     started it, whether it is unattended). Who else is in the session is not
 //     read: a personal call is judged by its requester (mcprequester.go);

@@ -16,11 +16,12 @@ import (
 //
 //   - the session was started by a person, and the servers are that person's:
 //     a session a project token started has no owner and gets none;
-//   - the session is attended: an unattended session gets no MCP server;
-//   - the allow_personal_mcp switches of the organization and the project both
-//     allow them (personalmcpswitches.go), saying nothing when one does not.
+//   - the session is attended: an unattended session gets no MCP server.
 //
-// Who else is in the session does not decide the list. What decides a call is
+// No organization or project setting gates them (IMM-3637 removed the
+// allow_personal_mcp switches): a person's servers attach to that person's own
+// sessions in every organization and project. Who else is in the session does
+// not decide the list. What decides a call is
 // who started the turn (mcprequester.go, IMM-3639): a `my_*` call goes through
 // only on a turn the connection's owner started, and is refused at the proxy
 // otherwise. A child takes its parent's starter and unattended flag, so it
@@ -53,7 +54,7 @@ func (a *SessionAPI) launchMCPNames(ctx context.Context, project pgtype.UUID, l 
 	if err != nil {
 		return nil, "", err
 	}
-	personal := a.personalMCPNames(ctx, project, l)
+	personal := a.personalMCPNames(ctx, l)
 	if len(personal) > 0 {
 		// The owner this launch decided on: the run resolves personal
 		// servers for this person and nobody else.
@@ -63,12 +64,9 @@ func (a *SessionAPI) launchMCPNames(ctx context.Context, project pgtype.UUID, l 
 }
 
 // personalMCPNames is the owner's personal servers this launch may attach.
-func (a *SessionAPI) personalMCPNames(ctx context.Context, project pgtype.UUID, l mcpLaunch) []string {
+func (a *SessionAPI) personalMCPNames(ctx context.Context, l mcpLaunch) []string {
 	owner := l.starter
 	if a.personalMCP == nil || l.unattended || owner == "" || strings.HasPrefix(owner, "token:") {
-		return nil
-	}
-	if !a.personalMCPAllowed(ctx, project) {
 		return nil
 	}
 	names, err := a.personalMCP(ctx, owner)

@@ -202,7 +202,7 @@ func TestTokenReachOverTheRealRouter(t *testing.T) {
 		return !guard && rec.Code != http.StatusUnauthorized
 	}
 	var golden strings.Builder
-	golden.WriteString("# Routes the guard lets a token on to its handler (a handler that answers 401 for a token counts as not reached).\n# Some handlers then refuse a token themselves (project secret names, audit list, instructions, personal MCP, members, participants, workflow run pins and hides).\n# Regenerate with: go test ./cmd/huddle-go -run TestTokenReach -update-token-reach\n\n")
+	golden.WriteString("# Routes the guard lets a token on to its handler (a handler that answers 401 for a token counts as not reached).\n# Some handlers then refuse a token themselves (project secret names, audit list, instructions, members, participants, workflow run pins and hides).\n# Regenerate with: go test ./cmd/huddle-go -run TestTokenReach -update-token-reach\n\n")
 	reached := map[string]map[string]bool{}
 	for _, tok := range tokens {
 		var lines []string
