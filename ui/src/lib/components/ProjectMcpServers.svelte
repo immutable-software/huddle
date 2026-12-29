@@ -673,7 +673,7 @@ const TIER_LABEL: Record<string, string> = { organization: 'Org', install: 'Inst
 				<McpServerRow
 					name={s.name}
 					host={mcpAddress(s.url)}
-					status={mcpStatusOf(s, toolsErrors[s.id], isOn(s))}
+					status={mcpStatusOf(s, toolsErrors[s.id], isOn(s), reauth[s.id])}
 					tier={inherited ? (TIER_LABEL[s.tier] ?? s.tier) : ''}
 					tierTitle={inherited && tier === 'organization' ? 'Always on for every project of the organization.' : undefined}
 					enabled={inherited ? s.override_enabled !== false && s.enabled : s.enabled}

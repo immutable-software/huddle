@@ -566,7 +566,7 @@ describe('Edit server (IMM-3635)', () => {
 
 describe('status from loading tools (IMM-3684)', () => {
 	const res = (over: object) => ({ ok: false, reason: 'unreachable', message: '', tool_count: 0, tools: [], ...over });
-	const connected = { oauth_connected: true, status: 'connected', auth: 'connected' as const };
+	const connected = { oauth_connected: true, status: 'connected' as const, auth: 'connected' as const };
 	afterEach(() => cleanup());
 
 	it('shows the tool count of a listing that worked', async () => {
