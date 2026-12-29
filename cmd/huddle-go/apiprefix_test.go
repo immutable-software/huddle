@@ -153,7 +153,8 @@ func TestOpenAPISpecPathsCarryThePrefix(t *testing.T) {
 		"/api/v1/me/notifications": true, "/api/v1/me/notifications/count": true, "/api/v1/me/notifications/read-all": true,
 		"/api/v1/me/notifications/{id}/read": true, "/api/v1/me/notifications/{id}/dismiss": true,
 		// The personal MCP servers (IMM-2746).
-		"/api/v1/me/mcp-servers": true, "/api/v1/me/mcp-servers/{serverID}": true,
+		"/api/v1/me/mcp-catalogue": true,
+		"/api/v1/me/mcp-servers":   true, "/api/v1/me/mcp-servers/{serverID}": true,
 		"/api/v1/me/mcp-servers/{serverID}/connect": true, "/api/v1/me/mcp-servers/{serverID}/disconnect": true,
 		"/api/v1/me/mcp-servers/{serverID}/oauth-client": true, "/api/v1/me/mcp-servers/{serverID}/oauth/complete": true,
 		// The Claude subscription login relay (IMM-2961).

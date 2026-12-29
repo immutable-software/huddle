@@ -13,6 +13,9 @@ export type McpServer = components['schemas']['ProjectMCPServer'];
 export type CreateMcpServerInput = components['schemas']['CreatePersonalMCPServerInputBody'];
 export type PatchMcpServerInput = components['schemas']['PatchPersonalMCPServerInputBody'];
 
+export type CatalogueEntry = components['schemas']['MCPCatalogueEntry'];
+
+export const ME_MCP_CATALOGUE_PATH = '/api/v1/me/mcp-catalogue' satisfies keyof paths;
 export const ME_MCP_SERVERS_PATH = '/api/v1/me/mcp-servers' satisfies keyof paths;
 export const ME_MCP_SERVER_PATH = '/api/v1/me/mcp-servers/{serverID}' satisfies keyof paths;
 export const ME_MCP_OAUTH_CLIENT_PATH = '/api/v1/me/mcp-servers/{serverID}/oauth-client' satisfies keyof paths;
@@ -22,6 +25,16 @@ export const ME_MCP_DISCONNECT_PATH = '/api/v1/me/mcp-servers/{serverID}/disconn
 
 type Problem = ConstructorParameters<typeof ApiError>[2];
 const problemOf = (error: unknown): Problem => (error && typeof error === 'object' ? (error as Problem) : undefined);
+
+/**
+ * The servers a user can add with a click (IMM-3678): the installation's shared sign-in apps as id, name and url,
+ * never the app's client id or secret. GET /api/v1/me/mcp-catalogue.
+ */
+export async function listCatalogue(client: ApiClient = createApiClient()): Promise<CatalogueEntry[]> {
+	const { data, error, response } = await client.GET(ME_MCP_CATALOGUE_PATH);
+	if (!response.ok || !data) throw new ApiError(response.status, `GET ${ME_MCP_CATALOGUE_PATH}`, problemOf(error));
+	return data.entries ?? [];
+}
 
 /** The caller's servers by name: GET /api/v1/me/mcp-servers. */
 export async function listMcpServers(client: ApiClient = createApiClient()): Promise<McpServer[]> {

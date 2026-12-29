@@ -16,6 +16,7 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { settingsTabOf, settingsHref, type SettingsTabKey } from '$lib/settingsTabs';
+	import McpSignInApps from '$lib/components/McpSignInApps.svelte';
 	import { parseMcpCallback, type McpCallback } from '$lib/mcpCallback';
 	import AdminFloorGrants from '$lib/components/AdminFloorGrants.svelte';
 	import AdminActivity from '$lib/components/AdminActivity.svelte';
@@ -372,6 +373,7 @@
 					callback={mcpCallback}
 					onCallbackHandled={() => goto(settingsHref('mcp'), { replaceState: true })}
 				/>
+				<McpSignInApps />
 			</div>
 		{:else if tab === 'skills'}
 			<div id="panel-skills" role="region" aria-label="Skills" class="panel">

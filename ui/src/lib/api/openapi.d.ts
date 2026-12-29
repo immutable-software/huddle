@@ -1366,6 +1366,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/mcp-catalogue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the MCP servers a user can add with a shared sign-in app
+         * @description The installation's shared sign-in apps as servers to add: id, name and url only, never the app's client id, secret, issuer or scope. A user adds one as their own my_<name> server at that url and connects it with their own account. Any signed-in user; every token (project, organization and install) is refused.
+         */
+        get: operations["list-my-mcp-catalogue"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/mcp-servers": {
         parameters: {
             query?: never;
@@ -9427,6 +9447,17 @@ export interface components {
         ListWorkflowsOutputBody: {
             workflows: components["schemas"]["Workflow"][] | null;
         };
+        MCPCatalogueEntry: {
+            /** Format: uuid */
+            id: string;
+            /** @description What the user sees, for example Gmail. */
+            name: string;
+            /** @description The MCP server url a server added from this entry points at. */
+            url: string;
+        };
+        MCPCatalogueOutputBody: {
+            entries: components["schemas"]["MCPCatalogueEntry"][] | null;
+        };
         MCPHeader: {
             name: string;
             /** @description true: the value is secret and never returned: sealed at rest, or (a project server) the value of the secret named by secret_name. */
@@ -15659,6 +15690,35 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-my-mcp-catalogue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MCPCatalogueOutputBody"];
+                };
             };
             /** @description Error */
             default: {

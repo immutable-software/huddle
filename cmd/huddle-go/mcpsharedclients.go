@@ -14,6 +14,12 @@ func registerMCPSharedClients(router *server.Router, a *server.MCPOAuthAPI) erro
 	const secret = " The client secret is sealed and write-only: no route returns it and nothing logs it; it is used only by the server, in a user's sign-in and token refresh."
 	for _, err := range []error{
 		server.Register(router, server.Operation{
+			OperationID: "list-my-mcp-catalogue", Method: http.MethodGet, Path: server.MeMCPCataloguePath,
+			Summary:     "List the MCP servers a user can add with a shared sign-in app",
+			Description: "The installation's shared sign-in apps as servers to add: id, name and url only, never the app's client id, secret, issuer or scope. A user adds one as their own my_<name> server at that url and connects it with their own account. Any signed-in user; every token (project, organization and install) is refused.",
+			Tags:        []string{"personal-mcp-servers"}, Permission: personalMCPOwn,
+		}, a.Catalogue),
+		server.Register(router, server.Operation{
 			OperationID: "list-mcp-shared-oauth-clients", Method: http.MethodGet, Path: server.AdminMCPOAuthClientsPath,
 			Summary:     "List the installation's shared MCP sign-in apps",
 			Description: "The OAuth clients the global Admin registered once for an MCP server url (for example Google's, for the Gmail MCP server), through which every user's own server at that url signs in with the user's own account. client_secret_set says whether a secret is stored." + secret + " Global Admin only (InstallMCPServers: Read), and an install token holding it.",

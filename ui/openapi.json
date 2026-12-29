@@ -6987,6 +6987,47 @@
         ],
         "type": "object"
       },
+      "MCPCatalogueEntry": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "name": {
+            "description": "What the user sees, for example Gmail.",
+            "type": "string"
+          },
+          "url": {
+            "description": "The MCP server url a server added from this entry points at.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "url"
+        ],
+        "type": "object"
+      },
+      "MCPCatalogueOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/MCPCatalogueEntry"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "entries"
+        ],
+        "type": "object"
+      },
       "MCPHeader": {
         "additionalProperties": false,
         "properties": {
@@ -19600,6 +19641,38 @@
         "summary": "Save your own config for an integration",
         "tags": [
           "integrations"
+        ]
+      }
+    },
+    "/api/v1/me/mcp-catalogue": {
+      "get": {
+        "description": "The installation's shared sign-in apps as servers to add: id, name and url only, never the app's client id, secret, issuer or scope. A user adds one as their own my_\u003cname\u003e server at that url and connects it with their own account. Any signed-in user; every token (project, organization and install) is refused.",
+        "operationId": "list-my-mcp-catalogue",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MCPCatalogueOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List the MCP servers a user can add with a shared sign-in app",
+        "tags": [
+          "personal-mcp-servers"
         ]
       }
     },
