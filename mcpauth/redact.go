@@ -16,8 +16,8 @@ func mark(s string) string {
 
 // String redacts every secret: tokens, client secret.
 func (s State) String() string {
-	return fmt.Sprintf("mcpauth.State{resource:%q issuer:%q client_id:%q auth_method:%q dynamic:%t access_token:%s refresh_token:%s client_secret:%s expiry:%s}",
-		s.Resource, s.Issuer, s.ClientID, s.AuthMethod, s.Dynamic, mark(s.AccessToken), mark(s.RefreshToken), mark(s.ClientSecret), s.Expiry.Format("2006-01-02T15:04:05Z07:00"))
+	return fmt.Sprintf("mcpauth.State{resource:%q issuer:%q client_id:%q shared_client:%q auth_method:%q dynamic:%t access_token:%s refresh_token:%s client_secret:%s expiry:%s}",
+		s.Resource, s.Issuer, s.ClientID, s.SharedClient, s.AuthMethod, s.Dynamic, mark(s.AccessToken), mark(s.RefreshToken), mark(s.ClientSecret), s.Expiry.Format("2006-01-02T15:04:05Z07:00"))
 }
 
 // GoString makes %#v redact as well.

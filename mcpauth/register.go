@@ -15,6 +15,12 @@ import (
 type ManualClient struct {
 	ClientID     string
 	ClientSecret string
+	// Shared is copied to State.SharedClient (IMM-3671).
+	Shared string
+	// Issuer, when set, pins the authorization server: Setup refuses
+	// (ErrIssuerMismatch) a server whose discovered issuer is another, before
+	// anything is stored, so the secret is never sent to a server it is not for.
+	Issuer string
 }
 
 // Setup discovers serverURL's authorization server and stores a State holding
@@ -40,7 +46,10 @@ func (c *Client) Setup(ctx context.Context, serverID, serverURL, redirectURI, sc
 		if manual.ClientID == "" {
 			return nil, errors.New("mcpauth: manual client id is empty")
 		}
-		st.ClientID, st.ClientSecret = manual.ClientID, manual.ClientSecret
+		if manual.Issuer != "" && strings.TrimRight(manual.Issuer, "/") != strings.TrimRight(d.Issuer, "/") {
+			return nil, ErrIssuerMismatch
+		}
+		st.ClientID, st.ClientSecret, st.SharedClient = manual.ClientID, manual.ClientSecret, manual.Shared
 		st.AuthMethod = manualAuthMethod(manual.ClientSecret, d.TokenAuthMethodsOffered)
 	case d.RegistrationEndpoint == "":
 		return d, ErrNeedsManualClient
