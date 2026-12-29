@@ -14,7 +14,8 @@
 		hrefOf,
 		editHref = '',
 		peopleCount,
-		canShell = false
+		canShell = false,
+		onrelease
 	}: {
 		/** The open tab. */
 		tab?: ProjectPage | 'shell';
@@ -25,6 +26,8 @@
 		peopleCount?: number;
 		/** Whether the caller holds SessionShell: Open in the session's project (IMM-3408); the Shell button shows only then. */
 		canShell?: boolean;
+		/** IMM-3640: Release pod, offered only when the open session is idle and holds a pod and the caller may stop it. */
+		onrelease?: () => void;
 	} = $props();
 
 	const uid = $props.id();
@@ -37,6 +40,10 @@
 	function pick(id: string | null) {
 		chrome?.select(id);
 		more.close(true);
+	}
+	function release() {
+		more.close(true);
+		onrelease?.();
 	}
 	async function copyLink() {
 		more.close(true);
@@ -81,6 +88,7 @@
 				{#if editHref}<a role="menuitem" href={editHref} onclick={() => more.close(false)}>Edit project</a>{/if}
 				<a role="menuitem" href={hrefOf('participants')} data-sveltekit-noscroll="" aria-current={tab === 'participants' ? 'page' : undefined} onclick={() => more.close(false)}>Participants{peopleCount === undefined ? '' : ` (${peopleCount})`}</a>
 				<button type="button" role="menuitem" onclick={copyLink}>Copy link</button>
+				{#if onrelease}<button type="button" role="menuitem" data-testid="bar-release" onclick={release}>Release pod</button>{/if}
 				{#if chrome && agents.length > 0}
 					<div class="group" role="presentation">Agent</div>
 					<button type="button" role="menuitemradio" aria-checked={chrome.active === null} onclick={() => pick(null)}>Main</button>

@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { onMount, tick, untrack } from 'svelte';
 	import { goto } from '$app/navigation';
-	import { sessionHref, sessionState, sessionStateText, type DashboardSession } from '$lib/sessions';
+	import { holdsPod, podPip, podPipTip, sessionHref, sessionState, sessionStateText, type DashboardSession } from '$lib/sessions';
 	import { followLink } from '$lib/menuAccordion';
 	import { projectWorkflowsHref } from '$lib/routing';
 	import { formatSince, sessionLabel } from '$lib/activity';
@@ -11,7 +11,7 @@
 	import { narrow } from '$lib/narrow.svelte';
 	import { MenuButton } from '$lib/menuButton.svelte';
 	import type { SessionsController } from '$lib/sessionsController.svelte';
-	import { createApiClient, dismissSession, renameSession, setSessionArchived, setSessionHidden, setSessionPinned, setWorkflowRunArchived, setWorkflowRunHidden, setWorkflowRunPinned, stopSession, problemText, type SessionInvitation } from '$lib/api';
+	import { createApiClient, dismissSession, renameSession, setSessionArchived, setSessionHidden, setSessionPinned, setWorkflowRunArchived, setWorkflowRunHidden, setWorkflowRunPinned, releaseSessionPod, stopSession, problemText, type SessionInvitation } from '$lib/api';
 	import { stoppable } from '$lib/components/sessions/sessionState';
 	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
 	import RowActions from '$lib/components/RowActions.svelte';
@@ -277,6 +277,7 @@
 			pinAction(r)
 		];
 		if (stoppable(r.status, false) && canStop?.(r.project.id, r.organization.id)) out.push({ id: 'stop', label: 'Stop', icon: ROW_ICONS.stop, run: () => void ask('stop', r) });
+		if (holdsPod(r) && canStop?.(r.project.id, r.organization.id)) out.push({ id: 'release', label: 'Release pod', icon: ROW_ICONS.release, run: () => void releasePod(r) });
 		out.push(...hideActions(`s:${r.id}`, flagsOfRow(r), r.title || 'Untitled', canArchive?.(r.project.id, r.organization.id) ?? false, (hidden) => setSessionHidden(createApiClient(), r.project.id, r.id, hidden), (archived) => setSessionArchived(createApiClient(), r.project.id, r.id, archived), `li[data-id="${r.id}"] [data-acc-item]`));
 		if (labels && canLabel?.(r.project.id, r.organization.id)) out.push({ id: 'labels', label: 'Labels...', run: () => void (labelling = r) });
 		out.push({ id: 'copy-link', label: 'Copy link', run: () => void navigator.clipboard?.writeText(new URL(hrefOf(r.id), window.location.href).href).catch(() => {}) });
@@ -367,6 +368,16 @@
 			delete pinOverride[key];
 			const why = (e as { problem?: unknown })?.problem ? problemText((e as { problem: never }).problem) || 'It did not work; try again.' : 'Could not reach the server.';
 			pinNote = `Could not ${want ? 'pin' : 'unpin'} that. ${why}`;
+		}
+	}
+	/** IMM-3640: gives back the pod an idle session holds; the session stays idle and the push shows the pip flip. */
+	async function releasePod(r: DashboardSession) {
+		hideNote = '';
+		try {
+			await releaseSessionPod(createApiClient(), r.project.id, r.id);
+			onchanged?.();
+		} catch {
+			hideNote = `Could not release the pod of ${r.title || 'Untitled'}.`;
 		}
 	}
 	async function dismiss(r: DashboardSession) {
@@ -475,7 +486,7 @@
 		{@const why = picking ? (reasonFor?.(r) ?? null) : null}
 		{@const line2 = details(r)}
 		{@const branch = branchOf(r)}
-		<li data-id={r.id} data-state={sessionState(r)} class:picking>
+		<li data-id={r.id} data-state={sessionState(r)} data-pod={podPip(r) || undefined} class:picking>
 			{#if picking}
 				<label class="pick" title={why ?? undefined}>
 					<input type="checkbox" checked={!!selection?.picked[r.id] && !why} disabled={!!why} aria-label="Select {r.title || 'Untitled'}" onchange={(e) => selection!.pick(r.id, e.currentTarget.checked)} />
@@ -484,7 +495,7 @@
 			<RowMenu actions={rowActions(r)} label={r.title || 'Untitled'}>
 			<SessionRow name={r.title || 'Untitled'} title={label} href={hrefOf(r.id)} participants={participantsOf(r)} lastMessage={(r as { last_message?: string }).last_message ?? ''} selected={r.id === selectedID} onopen={(e) => onRowClick(e, r)}>
 				{#snippet state()}
-					<span class="pip" role="img" aria-label={sessionStateText(r)}>{#if sessionState(r) === 'working' || sessionState(r) === 'starting'}<StateIcon state="running" size={12} stroke={3} />{/if}</span>
+					<span class="pip" role="img" aria-label={podPipTip(r) ? `${sessionStateText(r)}: ${podPipTip(r)}` : sessionStateText(r)} title={podPipTip(r) || undefined}>{#if sessionState(r) === 'working' || sessionState(r) === 'starting'}<StateIcon state="running" size={12} stroke={3} />{/if}</span>
 				{/snippet}
 				{#snippet meta()}
 					{#if line2 || r.workflow_run?.step_workflow_name}
@@ -775,6 +786,16 @@
 	li[data-state='starting'] .pip {
 		background: none;
 		--tone: var(--tone-green);
+	}
+
+	/* IMM-3640: Ready is a solid dot of its own colour, Asleep a hollow ring. */
+	li[data-state='idle'][data-pod='ready'] .pip {
+		background: var(--pip-ready);
+	}
+
+	li[data-state='idle'][data-pod='asleep'] .pip {
+		background: none;
+		box-shadow: inset 0 0 0 1.5px var(--pip-asleep);
 	}
 
 	li[data-state='unread'] .pip {

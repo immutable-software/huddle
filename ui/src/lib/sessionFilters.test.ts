@@ -19,7 +19,7 @@ const ids = (f: ListFilters) => filterRows(rows, f, NOW).map((r) => r.id);
 describe('parseListFilters', () => {
 	it('is no filter at all for a bare query: every listed state, failed included', () => {
 		const f = none();
-		expect(f).toEqual({ search: '', state: null, org: '', project: '', model: '', updated: '', sort: null, scope: 'mine', labels: [], hidden: false, archived: false, pinnedOnly: false });
+		expect(f).toEqual({ search: '', state: null, org: '', project: '', model: '', updated: '', sort: null, scope: 'mine', labels: [], hidden: false, archived: false, pinnedOnly: false, holding: false });
 		expect(ids(f)).toEqual(['a', 'b', 'c', 'd']);
 	});
 
@@ -293,5 +293,19 @@ describe('Hide unpinned (IMM-3363)', () => {
 		const on = { ...none(), pinnedOnly: true };
 		expect(filterRows([pinned, plain], on).map((s) => s.id)).toEqual(['p']);
 		expect(filterRows([pinned, plain], none()).map((s) => s.id)).toEqual(['p', 'u']);
+	});
+});
+
+describe('the holding pods filter (IMM-3640)', () => {
+	it('round-trips through the URL and keeps only idle sessions that hold a pod', async () => {
+		const { parseListFilters, withListFilters, filterRows } = await import('./sessionFilters');
+		const { sessionRow } = await import('$lib/testing/sessionFixtures');
+		const f = parseListFilters(new URLSearchParams('pods=1'));
+		expect(f.holding).toBe(true);
+		expect(withListFilters(new URL('http://x/?'), parseListFilters(new URLSearchParams()), { holding: true })).toBe('/?pods=1');
+		const held = { ...sessionRow({ id: 'a', status: 'idle', state: 'idle' }), harness_live: true };
+		const asleep = sessionRow({ id: 'b', status: 'idle', state: 'idle' });
+		const busy = { ...sessionRow({ id: 'c', status: 'running', state: 'running' }), harness_live: true };
+		expect(filterRows([held, asleep, busy], f, Date.now()).map((r) => r.id)).toEqual(['a']);
 	});
 });

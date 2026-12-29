@@ -238,3 +238,18 @@ describe('SessionTitle', () => {
 		expect(still.getAttribute('aria-invalid')).toBe('true');
 	});
 });
+
+describe('the pod pip (IMM-3640)', () => {
+	it('shows a ready or an asleep pip with its tooltip before the name, and none when idle is not the state', () => {
+		const save = vi.fn();
+		const view = render(SessionTitle, { title: 'Fix', canRename: false, save, pod: 'ready' });
+		expect(screen.getByTestId('header-pod').dataset.pod).toBe('ready');
+		expect(screen.getByTestId('header-pod').getAttribute('title')).toBe('Idle, its agent is running and holds a pod');
+		view.unmount();
+		render(SessionTitle, { title: 'Fix', canRename: false, save, pod: 'asleep' });
+		expect(screen.getByTestId('header-pod').getAttribute('title')).toBe('Idle, no pod; the next message starts it');
+		cleanup();
+		render(SessionTitle, { title: 'Fix', canRename: false, save });
+		expect(screen.queryByTestId('header-pod')).toBeNull();
+	});
+});

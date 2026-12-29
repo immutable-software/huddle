@@ -381,3 +381,28 @@ describe('availableTab', () => {
 		expect(availableTab('participants', false)).toBe('participants');
 	});
 });
+
+describe('pod pips (IMM-3640)', () => {
+	it('an idle session with a live harness is Ready and one without is Asleep', async () => {
+		const { podPip, podPipTip, holdsPod, headerPod } = await import('./sessions');
+		const idle = row({ status: 'idle', state: 'idle' });
+		expect(podPip({ ...idle, harness_live: true })).toBe('ready');
+		expect(podPip(idle)).toBe('asleep');
+		expect(podPipTip({ ...idle, harness_live: true })).toBe('Idle, its agent is running and holds a pod');
+		expect(podPipTip(idle)).toBe('Idle, no pod; the next message starts it');
+		expect(holdsPod({ ...idle, harness_live: true })).toBe(true);
+		expect(holdsPod(idle)).toBe(false);
+		expect(headerPod({ status: 'idle', harness_live: true })).toBe('ready');
+		expect(headerPod({ status: 'idle' })).toBe('asleep');
+	});
+
+	it('running, needs-input and ended sessions keep their own pip', async () => {
+		const { podPip, holdsPod, headerPod } = await import('./sessions');
+		for (const over of [{ status: 'running', state: 'running' }, { status: 'running', state: 'waiting' }, { status: 'failed', state: 'failed' }, { status: 'stopped', state: 'stopped' }] as const) {
+			const r = { ...row(over), harness_live: true };
+			expect(podPip(r), over.state).toBe('');
+			expect(holdsPod(r), over.state).toBe(false);
+		}
+		expect(headerPod({ status: 'running', harness_live: true })).toBe('');
+	});
+});

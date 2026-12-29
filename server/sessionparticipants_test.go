@@ -410,6 +410,7 @@ func TestWhatAParticipantMayDo(t *testing.T) {
 		{"stop", func(u string) int { return rig.post(t, u, ConversationStopPath, id).Code }, []string{alice, bob, pam}},
 		{"resume", func(u string) int { return rig.post(t, u, ConversationResumePath, id).Code }, []string{alice, bob, pam}},
 		{"restart", func(u string) int { return rig.post(t, u, ConversationRestartPath, id).Code }, []string{alice, bob, pam}},
+		{"release", func(u string) int { return rig.post(t, u, ConversationReleasePath, id).Code }, []string{alice, bob, pam}},
 	}
 	for _, tc := range cases {
 		for _, u := range []string{alice, bob, carol, pam} {
