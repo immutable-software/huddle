@@ -97,6 +97,15 @@ describe('the personal list (IMM-2750)', () => {
 		expect(listMock).toHaveBeenCalledWith();
 	});
 
+	it('a disabled server says Disabled, not Unreachable (IMM-3633)', async () => {
+		listMock.mockResolvedValue([server({ name: 'my_off', enabled: false, status: 'error', status_detail: 'The server could not be reached.' })]);
+		render(PersonalMcpServers);
+		const r = await row('my_off');
+		expect(within(r).getByText('Disabled')).toBeTruthy();
+		expect(within(r).queryByText('Unreachable')).toBeNull();
+		expect(r.querySelector('.dot.disabled')).not.toBeNull();
+	});
+
 	it('is one non-wrapping row per server: dot, name, host, status, switch and a ⋯ menu, with the right status for each case (IMM-3631)', async () => {
 		listMock.mockResolvedValue([
 			server({ name: 'my_a', status: 'connected', status_detail: '', oauth_connected: true }),
@@ -118,6 +127,7 @@ describe('the personal list (IMM-2750)', () => {
 		// A reachable server with no sign-in has no badge at all, and no "Connected".
 		const d = await row('my_d');
 		expect(d.querySelector('.chip')).toBeNull();
+		expect(d.querySelector('.dot.ok')).not.toBeNull();
 		expect(within(d).queryByText('Connected')).toBeNull();
 		// No wide button on the row: the switch and the ⋯ button only.
 		expect(within(a).getAllByRole('button').map((x) => x.getAttribute('aria-label'))).toEqual(['Actions for my_a']);

@@ -437,7 +437,7 @@
 					<McpServerRow
 						name={s.name}
 						host={mcpHost(s.url)}
-						status={mcpStatusOf(s)}
+						status={mcpStatusOf(s, undefined, s.enabled)}
 						enabled={s.enabled}
 						dim={!s.enabled}
 						{busy}

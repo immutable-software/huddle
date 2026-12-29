@@ -91,10 +91,11 @@
 						role="switch"
 						checked={mail.enabled}
 						disabled={locked}
+						aria-label="Huddle Mail in this project"
 						aria-describedby={reason ? 'huddle-mail-reason' : 'huddle-mail-about'}
 						onchange={(e) => toggle(e.currentTarget.checked, e.currentTarget)}
 					/>
-					<span>{mail.enabled ? 'On' : 'Off'}<span class="sr-only"> for this project</span></span>
+					<span>Use in this project</span>
 				</label>
 			{:else}
 				<span class="chip" data-testid="huddle-mail-state">{mail.enabled ? 'On' : 'Off'}</span>

@@ -111,6 +111,15 @@ describe('ProjectHuddleMail', () => {
 		await waitFor(() => expect(setMock).toHaveBeenCalledWith(undefined, PROJECT, false));
 	});
 
+	it('labels the switch "Use in this project" with no run-together text (IMM-3633)', async () => {
+		getMock.mockResolvedValue(mail({ enabled: false }));
+		mount();
+		const sw = await toggle();
+		const label = sw.closest('label')!;
+		expect(label.textContent!.trim()).toBe('Use in this project');
+		expect(sw.getAttribute('aria-label')).toBe('Huddle Mail in this project');
+	});
+
 	it('shows a member who cannot manage the state, with no switch', async () => {
 		getMock.mockResolvedValue(mail({ enabled: true }));
 		mount({ canManage: false });

@@ -498,7 +498,8 @@ const TIER_LABEL: Record<string, string> = { organization: 'Org', install: 'Inst
 	$effect(() => {
 		if (tier !== 'project' || !projectID) return;
 		for (const s of servers) {
-			if (countsAsked.has(s.id)) continue;
+			// A disabled server is not probed (listing dials it); it is listed once it is switched on.
+			if (!isOn(s) || countsAsked.has(s.id)) continue;
 			countsAsked.add(s.id);
 			getMcpTools(undefined, projectID, s.id)
 				.then((v) => {
@@ -640,7 +641,7 @@ const TIER_LABEL: Record<string, string> = { organization: 'Org', install: 'Inst
 				<McpServerRow
 					name={s.name}
 					host={mcpHost(s.url)}
-					status={mcpStatusOf(s, toolsErrors[s.id])}
+					status={mcpStatusOf(s, toolsErrors[s.id], isOn(s))}
 					tier={inherited ? (TIER_LABEL[s.tier] ?? s.tier) : ''}
 					tierTitle={inherited && tier === 'organization' ? 'Always on for every project of the organization.' : undefined}
 					enabled={inherited ? s.override_enabled !== false && s.enabled : s.enabled}

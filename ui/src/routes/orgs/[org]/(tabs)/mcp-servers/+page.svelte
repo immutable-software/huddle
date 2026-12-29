@@ -5,6 +5,7 @@
 	import { getOrgContext } from '$lib/components/orgContext';
 	import { organizationHref } from '$lib/routing';
 	import { parseMcpCallback, withoutMcpCallback } from '$lib/mcpCallback';
+	import PersonalMcpSwitch from '$lib/components/PersonalMcpSwitch.svelte';
 	import ProjectMcpServers from '$lib/components/ProjectMcpServers.svelte';
 
 	/**
@@ -18,6 +19,9 @@
 	 */
 	const ctx = getOrgContext();
 	const org = $derived(ctx.org);
+	// The personal MCP switch is read with Organizations: Read and set with Organizations: Patch, the permission that
+	// renames the organization.
+	const canSwitch = $derived(organizationAccess(ctx.me).canRename(ctx.org.id));
 	const allowed = $derived(organizationAccess(ctx.me).canManageMcp(ctx.org.id));
 	// What the sign-in's callback sent the browser back with (the Details page forwards it here).
 	const callback = $derived(parseMcpCallback(page.url.searchParams));
@@ -38,4 +42,9 @@
 			heading={false}
 		/>
 	{/key}
+	{#if canSwitch}
+		{#key org.id}
+			<PersonalMcpSwitch scope="organization" id={org.id} />
+		{/key}
+	{/if}
 {/if}
