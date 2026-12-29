@@ -108,6 +108,7 @@ func newOAuthRig(t *testing.T, authKind string) *oauthRig {
 		Register(rt, op(http.MethodPost, MeMCPServerConnectPath, Authenticated), api.ConnectPersonal),
 		Register(rt, op(http.MethodPost, MeMCPServerDisconnectPath, Authenticated), api.DisconnectPersonal),
 		Register(rt, op(http.MethodPatch, MeMCPServerOAuthClientPath, Authenticated), api.SetClientPersonal),
+		Register(rt, op(http.MethodGet, MeMCPCataloguePath, Authenticated), api.Catalogue),
 		Register(rt, op(http.MethodGet, AdminMCPOAuthClientsPath, instMCPRead), api.ListSharedClients),
 		Register(rt, Operation{OperationID: "create-shared", Method: http.MethodPost, Path: AdminMCPOAuthClientsPath, Permission: instMCPCreate, DefaultStatus: http.StatusCreated}, api.CreateSharedClient),
 		Register(rt, op(http.MethodPatch, AdminMCPOAuthClientPath, instMCPPatch), api.PatchSharedClient),

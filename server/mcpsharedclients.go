@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"sort"
 	"strings"
 	"time"
 	"unicode"
@@ -48,6 +49,9 @@ import (
 const (
 	AdminMCPOAuthClientsPath = APIPrefix + "/admin/mcp-oauth-clients"
 	AdminMCPOAuthClientPath  = AdminMCPOAuthClientsPath + "/{clientID}"
+	// MeMCPCataloguePath is the catalogue every signed-in user may read
+	// (IMM-3678): the shared apps as servers to add, with no client id.
+	MeMCPCataloguePath = MePath + "/mcp-catalogue"
 )
 
 const (
@@ -178,6 +182,21 @@ func mcpSharedClientOut(r sqlc.McpSharedOauthClient) MCPSharedClient {
 		CreatedAt: r.CreatedAt.Time, UpdatedAt: r.UpdatedAt.Time}
 }
 
+// MCPCatalogueEntry is a shared sign-in app as a user sees it (IMM-3678): a
+// server to add, never the app's client id, secret, issuer or scope.
+type MCPCatalogueEntry struct {
+	ID   string `json:"id" format:"uuid"`
+	Name string `json:"name" doc:"What the user sees, for example Gmail."`
+	URL  string `json:"url" doc:"The MCP server url a server added from this entry points at."`
+}
+
+// MCPCatalogueOutput is the response of GET /api/v1/me/mcp-catalogue.
+type MCPCatalogueOutput struct {
+	Body struct {
+		Entries []MCPCatalogueEntry `json:"entries"`
+	}
+}
+
 // ListMCPSharedClientsOutput is the response of GET /api/v1/admin/mcp-oauth-clients.
 type ListMCPSharedClientsOutput struct {
 	Body struct {
@@ -295,6 +314,32 @@ func (a *MCPOAuthAPI) ListSharedClients(ctx context.Context, _ *struct{}) (*List
 	for _, r := range rows {
 		out.Body.Clients = append(out.Body.Clients, mcpSharedClientOut(r))
 	}
+	return out, nil
+}
+
+// Catalogue is GET /api/v1/me/mcp-catalogue: the shared sign-in apps as
+// servers any signed-in user can add and connect without a client of their
+// own. Only id, name and url: the client id, secret, issuer and scope stay
+// with the Admin. A deployment with no shared apps answers an empty list.
+func (a *MCPOAuthAPI) Catalogue(ctx context.Context, _ *struct{}) (*MCPCatalogueOutput, error) {
+	if _, ok := SessionFromContext(ctx); !ok {
+		return nil, errMCPCaller()
+	}
+	out := &MCPCatalogueOutput{}
+	out.Body.Entries = []MCPCatalogueEntry{}
+	if a == nil || a.shared == nil {
+		return out, nil
+	}
+	rows, err := a.shared.ListMCPSharedOAuthClients(ctx)
+	if err != nil {
+		return nil, a.internal(ctx, "list the MCP catalogue", err)
+	}
+	for _, r := range rows {
+		out.Body.Entries = append(out.Body.Entries, MCPCatalogueEntry{ID: uuidString(r.ID), Name: r.Name, URL: r.ServerUrl})
+	}
+	sort.Slice(out.Body.Entries, func(i, j int) bool {
+		return strings.ToLower(out.Body.Entries[i].Name) < strings.ToLower(out.Body.Entries[j].Name)
+	})
 	return out, nil
 }
 
