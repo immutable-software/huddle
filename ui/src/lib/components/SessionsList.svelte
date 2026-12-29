@@ -13,6 +13,7 @@
 	import type { SessionsController } from '$lib/sessionsController.svelte';
 	import { createApiClient, dismissSession, renameSession, setSessionArchived, setSessionHidden, setSessionPinned, setWorkflowRunArchived, setWorkflowRunHidden, setWorkflowRunPinned, releaseSessionPod, stopSession, problemText, type SessionInvitation } from '$lib/api';
 	import { stoppable } from '$lib/components/sessions/sessionState';
+	import { cancelPrefetch, hoverEnter, hoverLeave, prefetchSession, type PrefetchTarget } from '$lib/components/sessions/sessionPrefetch';
 	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
 	import RowActions from '$lib/components/RowActions.svelte';
 	import RowMenu from '$lib/components/RowMenu.svelte';
@@ -429,6 +430,21 @@
 	function restoreRowFocus() {
 		return pending ? list?.querySelector<HTMLElement>(`li[data-id="${pending.row.id}"] [data-acc-item]`) : null;
 	}
+	/** Where a row's prefetch loads from (IMM-3681). */
+	function prefetchOf(r: DashboardSession): PrefetchTarget {
+		return { organization: r.organization.slug, projectID: r.project.id, id: r.id };
+	}
+	// A mouse or pen rests on a row for a moment before its session loads; a touch loads it at once (a tap follows).
+	function onRowHover(e: PointerEvent, r: DashboardSession) {
+		if (e.pointerType === 'touch' || picking) return;
+		hoverEnter(prefetchOf(r), selectedID);
+	}
+	function onRowLeave(e: PointerEvent, r: DashboardSession) {
+		if (e.pointerType !== 'touch') hoverLeave(r.id);
+	}
+	function onRowTouch(r: DashboardSession) {
+		if (!picking) void prefetchSession(prefetchOf(r), selectedID);
+	}
 	function onRowClick(e: MouseEvent, r: DashboardSession) {
 		if (picking) {
 			// A row ticks in select mode; it never navigates, and a row the caller cannot act on stays off.
@@ -436,6 +452,8 @@
 			if (!reasonFor?.(r)) selection!.pick(r.id, !selection!.picked[r.id]);
 			return;
 		}
+		// Opening the row: a prefetch of it still in flight is dropped, so the open read owns the session (IMM-3681).
+		cancelPrefetch(r.id);
 		// The session already open: the link would load the same page, so it does not navigate. A phone still collapses
 		// the menu, as a tap on any other session does (IMM-3434).
 		if (r.id === selectedID) {
@@ -486,7 +504,7 @@
 		{@const why = picking ? (reasonFor?.(r) ?? null) : null}
 		{@const line2 = details(r)}
 		{@const branch = branchOf(r)}
-		<li data-id={r.id} data-state={sessionState(r)} data-pod={podPip(r) || undefined} class:picking>
+		<li data-id={r.id} data-state={sessionState(r)} data-pod={podPip(r) || undefined} class:picking onpointerenter={(e) => onRowHover(e, r)} onpointerleave={(e) => onRowLeave(e, r)} ontouchstart={() => onRowTouch(r)}>
 			{#if picking}
 				<label class="pick" title={why ?? undefined}>
 					<input type="checkbox" checked={!!selection?.picked[r.id] && !why} disabled={!!why} aria-label="Select {r.title || 'Untitled'}" onchange={(e) => selection!.pick(r.id, e.currentTarget.checked)} />

@@ -91,6 +91,11 @@ export function takeSession(projectID: string, id: string): Conv | null {
 	return e.conv;
 }
 
+/** Whether a copy of the session is kept (IMM-3681: a prefetch is not read for one). */
+export function hasSession(id: string): boolean {
+	return entries.has(id);
+}
+
 /** Forget a session: the server said it is gone, or refused it. */
 export function dropSession(id: string) {
 	entries.delete(id);
