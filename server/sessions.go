@@ -590,6 +590,21 @@ func refusalText(err error) string {
 	return err.Error()
 }
 
+// WithIdleRelease sets how long a session may sit idle before its harness pod
+// is released (IMM-3641); 0, the default here, never releases. Call it before
+// Start.
+func (a *SessionAPI) WithIdleRelease(d time.Duration) *SessionAPI {
+	a.runner.idleRelease = max(d, 0)
+	return a
+}
+
+// WithShellLive tells the runner whether a session has a shell pod, which
+// holds its harness pod (IMM-3641). Call it before Start.
+func (a *SessionAPI) WithShellLive(f func(ctx context.Context, sessionID string) bool) *SessionAPI {
+	a.runner.shellLive = f
+	return a
+}
+
 // WithPermissionTimeout sets how long a permission prompt may go unanswered
 // before it is denied (IMM-2012), and a question before it times out
 // (IMM-2177); settings.DefaultPermissionTimeout until it is called. A d that
@@ -3483,7 +3498,7 @@ type ConversationSummary struct {
 	Errors      []string `json:"errors" nullable:"false"`
 	FinalAnswer string   `json:"final_answer" doc:"The root agent's last message."`
 	Events      int64    `json:"events" doc:"Events received."`
-	EndReason   string   `json:"end_reason" enum:",stopped,idle_timeout,deadline,interrupted,lost,run_cap,no_hello,out_of_memory,evicted,preempted,rollout,restart" doc:"What ended the harness, once something has: stopped (the user, or a single-reply session's own stop), idle_timeout (legacy: no longer written since IMM-2638; stored rows carry it), interrupted (a single-reply session the server's shutdown ended before its turn completed, which ends failed), lost (the harness stopped responding and was stopped: failed mid-turn, idle between turns; IMM-2201), run_cap (work for a message ran past its provider's run_cap_seconds and was stopped, failed; IMM-2201), no_hello (a new session's harness did not say Hello within the start deadline plus a minute, failed; IMM-2201), out_of_memory (the harness's container was killed for using more than its memory limit, OOMKilled; the summary's errors say so; IMM-2619), evicted (the kubelet evicted the harness pod, or preempted (the scheduler preempted it), and it could not be resumed: a single-reply sub-agent, or a pod lost before Hello; the summary's errors say why; IMM-3133), rollout (the server's restart ended it: the startup sweep marked it interrupted, or the server shutting down stopped it; a relaunch then keeps the permission mode; IMM-2635), or restart (a person restarted the session with POST .../restart so the next launch reads the current secrets and settings; a relaunch then keeps the permission mode; IMM-2641). deadline is only on sessions stored before IMM-2201 removed the 2-hour max run. Empty while in flight and for any other ending."`
+	EndReason   string   `json:"end_reason" enum:",stopped,idle_timeout,deadline,interrupted,lost,run_cap,no_hello,out_of_memory,evicted,preempted,rollout,restart,idle_release" doc:"What ended the harness, once something has: stopped (the user, or a single-reply session's own stop), idle_timeout (legacy: no longer written since IMM-2638; stored rows carry it), interrupted (a single-reply session the server's shutdown ended before its turn completed, which ends failed), lost (the harness stopped responding and was stopped: failed mid-turn, idle between turns; IMM-2201), run_cap (work for a message ran past its provider's run_cap_seconds and was stopped, failed; IMM-2201), no_hello (a new session's harness did not say Hello within the start deadline plus a minute, failed; IMM-2201), out_of_memory (the harness's container was killed for using more than its memory limit, OOMKilled; the summary's errors say so; IMM-2619), evicted (the kubelet evicted the harness pod, or preempted (the scheduler preempted it), and it could not be resumed: a single-reply sub-agent, or a pod lost before Hello; the summary's errors say why; IMM-3133), rollout (the server's restart ended it: the startup sweep marked it interrupted, or the server shutting down stopped it; a relaunch then keeps the permission mode; IMM-2635), or restart (a person restarted the session with POST .../restart so the next launch reads the current secrets and settings; a relaunch then keeps the permission mode; IMM-2641). idle_release (the session sat idle for HUDDLE_SESSION_IDLE_RELEASE, 30 minutes by default, and its pod was released; it ends idle and the next message starts a new pod, keeping the permission mode; IMM-3641). deadline is only on sessions stored before IMM-2201 removed the 2-hour max run. Empty while in flight and for any other ending."`
 }
 
 // ConversationMessage is one message sent in a session.
@@ -3697,7 +3712,7 @@ func keepsPermissionMode(summary []byte) string {
 	// way a restart does, so the mode survives; an OOM that failed the session
 	// is not resumable, so keeping it there changes nothing.
 	switch s.EndReason {
-	case SessionEndRollout, SessionEndRestart, SessionEndInfraKilled, SessionEndOutOfMemory:
+	case SessionEndRollout, SessionEndRestart, SessionEndInfraKilled, SessionEndOutOfMemory, SessionEndIdleRelease:
 		return s.EndReason
 	}
 	return ""

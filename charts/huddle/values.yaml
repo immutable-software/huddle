@@ -75,6 +75,11 @@ api:
   redis:
     addr: ""            # default redis.<namespace>.svc.cluster.local:6379
   hubPort: 9090
+  # IMM-3641: how long a session may sit idle (no turn, no waiting prompt or
+  # question, no sub-agent, no shell) before its harness pod is released. The
+  # session stays resumable and the next message starts a fresh pod. A Go
+  # duration; "0" never releases. Env HUDDLE_SESSION_IDLE_RELEASE.
+  sessionIdleRelease: 30m
   googleRedirectPath: /auth/google/callback
   mcpOAuthCallbackPath: /api/v1/mcp/oauth/callback
   filesBrokerURL: ""    # default http://huddle-files.<agentsNamespace>.svc.cluster.local
