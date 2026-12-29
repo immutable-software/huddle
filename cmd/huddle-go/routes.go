@@ -207,6 +207,8 @@ type deps struct {
 	// installIntegrations is the install tier of an integration's config and
 	// the GitHub App manifest flow (IMM-3040).
 	installIntegrations *server.InstallIntegrationsAPI
+	// transcriptShipper sends stored session events to the Transcript sink (IMM-3674).
+	transcriptShipper *server.TranscriptShipper
 	// projectIntegrations is a project's links to them (IMM-2999).
 	projectIntegrations *server.ProjectIntegrationsAPI
 	// userIntegrations is the signed-in user's own integration connections

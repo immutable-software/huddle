@@ -33,6 +33,13 @@
 	 * Nothing is typed or copied by hand.
 	 */
 	let loading = $state(true);
+
+	/** The transcript sink's shipping line (IMM-3674): last success, lag, queued and dropped on the answering replica. */
+	function shipping(t: NonNullable<InstallIntegration['transcript']>): string {
+		const when = t.last_success ? new Date(t.last_success).toLocaleString() : 'never';
+		const lag = t.lag_seconds >= 1 ? `${Math.round(t.lag_seconds)}s` : '0s';
+		return `Shipping: last success ${when}, lag ${lag}, queued ${t.queued}, sent ${t.sent}, dropped ${t.dropped}`;
+	}
 	// The storage class list for a form's x-options pickers: the admin route here; a text input when it fails.
 	const loadOptions = $derived(optionLoader({}));
 	let loadError: string | null = $state(null);
@@ -227,6 +234,12 @@
 					{/if}
 					{#if tested[kind.kind]}
 						<p class={tested[kind.kind].ok ? 'notice' : 'error'} role="status" data-testid="test-{kind.kind}">{tested[kind.kind].message}</p>
+					{/if}
+					{#if kind.transcript}
+						<p class="meta" role="status" data-testid="shipping-{kind.kind}">{shipping(kind.transcript)}</p>
+						{#if kind.transcript.last_error}
+							<p class="error" data-testid="shipping-error-{kind.kind}">Last push failed: {kind.transcript.last_error}</p>
+						{/if}
 					{/if}
 					{#if kind.docs_url}<p class="meta"><a href={kind.docs_url} rel="noreferrer noopener" target="_blank">Documentation</a></p>{/if}
 
