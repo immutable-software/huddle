@@ -164,12 +164,14 @@ const ready = async () => {
 const listTitles = () => Array.from(document.querySelectorAll('[data-testid="left-pane"] li[data-id] .name')).map((t) => t.textContent);
 
 describe('failed and interrupted sessions open from their URL (IMM-2618)', () => {
-	it('are listed in the sessions pane for 24 hours after their last update, with the idle ones (IMM-2858)', async () => {
+	it('are all listed in the sessions pane, however old, with the idle ones (IMM-2858, IMM-3642)', async () => {
 		const ago = (h: number) => new Date(Date.now() - h * 3600_000).toISOString();
 		serve([idleRow(), failedRow({ updated_at: ago(2) }), interruptedRow({ updated_at: ago(30) })]);
 		render(Harness);
 		await ready();
-		expect(listTitles()).toEqual(['Live one', 'Coding run']);
+		expect(listTitles()).toHaveLength(3);
+		expect(listTitles()).toContain('Live one');
+		expect(listTitles()).toContain('Coding run');
 	});
 
 	it('opens a failed session read-only: its stream, no composer, and the reason', async () => {

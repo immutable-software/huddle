@@ -218,7 +218,9 @@ async function addFilter(field: string, value: string, op?: string) {
 describe('the team view: scope (IMM-2947)', () => {
 	it('defaults to Mine: every read carries mine, and only my sessions are listed', async () => {
 		await setup();
-		expect(titles()).toEqual(['My run', 'Waiting for a slot']);
+		expect(titles()).toContain('My run');
+		expect(titles()).toContain('Waiting for a slot');
+		expect(titles()).not.toContain('Team run');
 		for (const q of reads().filter((x) => !x.session_id)) expect(q.mine).toBe(true);
 		expect(count()).toBeNull();
 	});
@@ -305,10 +307,11 @@ describe('history: the stopped state and its pages (IMM-2947)', () => {
 		expect(link.querySelector('[role="img"]')!.getAttribute('aria-label')).toBe('Stopped');
 	});
 
-	it('with a state filter only: no stopped sessions in the default view, and a window of its own', async () => {
+	it('the default view lists stopped sessions too (IMM-3642), first page of 50, with Show more', async () => {
 		await setup();
-		expect(titles().some((t) => t?.startsWith('Old'))).toBe(false);
-		expect(screen.queryByTestId('sessions-more')).toBeNull();
+		expect(titles().filter((t) => t?.startsWith('Old'))).toHaveLength(50);
+		expect(screen.queryByTestId('sessions-more')).not.toBeNull();
+		expect(reads().every((q) => !('hidden' in q) && !('archived' in q))).toBe(true);
 	});
 
 	it('the updated window is the server\'s: updated_since goes with every read, and a session outside it is not listed', async () => {
