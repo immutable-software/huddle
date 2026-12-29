@@ -534,12 +534,22 @@ func TestSessionHasNoIdleTimeout(t *testing.T) {
 	t.Parallel()
 	// The clock below cannot catch a timer that runs on real time, which a
 	// restored idle timer would (realTimer, 15 minutes): the runner must
-	// have no idle-timeout field or setting at all.
+	// have no idle-timeout field or setting at all. IMM-3641 brought back an
+	// idle RELEASE of the pod only (idleRelease and its check interval, off
+	// here: zero), which never ends the session and never fires while anything
+	// is going on (sessionidlerelease_test.go); nothing else may be idle-named.
 	rt := reflect.TypeOf(sessionRunner{})
 	for i := 0; i < rt.NumField(); i++ {
-		if n := strings.ToLower(rt.Field(i).Name); strings.Contains(n, "idle") {
-			t.Errorf("sessionRunner has field %s: the idle timeout was removed (IMM-2638)", rt.Field(i).Name)
+		name := rt.Field(i).Name
+		if name == "idleRelease" || name == "idleCheck" {
+			continue
 		}
+		if n := strings.ToLower(name); strings.Contains(n, "idle") {
+			t.Errorf("sessionRunner has field %s: the idle timeout was removed (IMM-2638)", name)
+		}
+	}
+	if newSessionRunner(nil, zap.NewNop()).idleRelease != 0 {
+		t.Error("a runner releases idle pods by default: only the wiring's setting turns it on")
 	}
 	rig := newConvRig(t, &sessionPlan{})
 	clock := &labClock{t: time.Now()}

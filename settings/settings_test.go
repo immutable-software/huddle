@@ -92,8 +92,8 @@ func TestEveryKeyIsDeclaredOnce(t *testing.T) {
 	}
 	// 34 settings before the files access mode (IMM-2422); a new key is a
 	// deliberate change here and in the deploy manifests' checks.
-	if len(want) != 71 {
-		t.Errorf("%d keys, want the 71 settings (runtime_kubernetes_required_nodes, IMM-3621, notifications_closed_retention, notifications_read_retention, notifications_created_retention and notifications_row_cap, IMM-3440, runtime_kubernetes_egress_proxy, IMM-3319, files_volume_pod_max and files_volume_pod_image, IMM-3320, egress_proxy_url and egress_proxy_key, IMM-3318, 35, runtime_kubernetes_memory_request and runtime_kubernetes_preferred_nodes, IMM-3205, runtime_kubernetes_env, IMM-3203, sessions_access_mode, IMM-3134, sessions_child_retention, IMM-3115, sessions_repos_retention, IMM-3136, repo_workspace_class and repo_workspace_size, IMM-3134, runtime_kubernetes_harness_cli_image, IMM-3087, runtime_kubernetes_type_images, IMM-3053, claude_auth_storage_class, IMM-2956, public_url, invite_email_from and the three ses_* keys, IMM-2690, runtime_kubernetes_image_registry_scheme, IMM-2924, runtime_kubernetes_apiserver_egress, IMM-2763, files_broker_url and files_token, IMM-2425, runtime_kubernetes_egress_discovery, IMM-2462, and runtime_kubernetes_image_prefix, IMM-2482, and mcp_oauth_callback_url, IMM-2674, and org_provider_private_cidrs, IMM-2732, and runtime_kubernetes_egress_floor_cidrs, IMM-2762)", len(want))
+	if len(want) != 72 {
+		t.Errorf("%d keys, want the 72 settings (session_idle_release, IMM-3641, runtime_kubernetes_required_nodes, IMM-3621, notifications_closed_retention, notifications_read_retention, notifications_created_retention and notifications_row_cap, IMM-3440, runtime_kubernetes_egress_proxy, IMM-3319, files_volume_pod_max and files_volume_pod_image, IMM-3320, egress_proxy_url and egress_proxy_key, IMM-3318, 35, runtime_kubernetes_memory_request and runtime_kubernetes_preferred_nodes, IMM-3205, runtime_kubernetes_env, IMM-3203, sessions_access_mode, IMM-3134, sessions_child_retention, IMM-3115, sessions_repos_retention, IMM-3136, repo_workspace_class and repo_workspace_size, IMM-3134, runtime_kubernetes_harness_cli_image, IMM-3087, runtime_kubernetes_type_images, IMM-3053, claude_auth_storage_class, IMM-2956, public_url, invite_email_from and the three ses_* keys, IMM-2690, runtime_kubernetes_image_registry_scheme, IMM-2924, runtime_kubernetes_apiserver_egress, IMM-2763, files_broker_url and files_token, IMM-2425, runtime_kubernetes_egress_discovery, IMM-2462, and runtime_kubernetes_image_prefix, IMM-2482, and mcp_oauth_callback_url, IMM-2674, and org_provider_private_cidrs, IMM-2732, and runtime_kubernetes_egress_floor_cidrs, IMM-2762)", len(want))
 	}
 	for k := range want {
 		flag := strings.ReplaceAll(k, "_", "-")
@@ -772,5 +772,36 @@ func TestEgressProxyConfig(t *testing.T) {
 	cfg := mustLoad(t)
 	if cfg.EgressProxyURL == "" || cfg.EgressProxyKey != "0123456789abcdef0123456789abcdef" {
 		t.Errorf("cfg = %+v", cfg)
+	}
+}
+
+// TestSessionIdleRelease (IMM-3641): HUDDLE_SESSION_IDLE_RELEASE is a Go
+// duration, 30 minutes by default; 0 is allowed and never releases; a negative
+// one or one that is not a duration is refused.
+func TestSessionIdleRelease(t *testing.T) {
+	for _, tc := range []struct {
+		raw  string
+		want time.Duration
+		ok   bool
+	}{
+		{"", 30 * time.Minute, true},
+		{"45m", 45 * time.Minute, true},
+		{"0", 0, true},
+		{"-1m", 0, false},
+		{"soon", 0, false},
+	} {
+		t.Run(tc.raw, func(t *testing.T) {
+			clearEnv(t, AppKeys...)
+			if tc.raw != "" {
+				t.Setenv("HUDDLE_SESSION_IDLE_RELEASE", tc.raw)
+			}
+			cfg, err := load(t)
+			if tc.ok != (err == nil) {
+				t.Fatalf("load(%q) err = %v, want ok %v", tc.raw, err, tc.ok)
+			}
+			if tc.ok && cfg.SessionIdleRelease != tc.want {
+				t.Errorf("load(%q) = %s, want %s", tc.raw, cfg.SessionIdleRelease, tc.want)
+			}
+		})
 	}
 }

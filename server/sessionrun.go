@@ -23,6 +23,7 @@ import (
 	harnessv1 "github.com/andrewmyhre/huddle/harness/gen/harnessv1"
 	"github.com/andrewmyhre/huddle/harness/hub"
 	"github.com/andrewmyhre/huddle/harness/runtime"
+	"github.com/andrewmyhre/huddle/harness/state"
 	"github.com/andrewmyhre/huddle/integrations"
 	"github.com/andrewmyhre/huddle/settings"
 	"github.com/andrewmyhre/huddle/skills"
@@ -144,6 +145,13 @@ const (
 	// relaunch reads to keep the permission mode, never inferred. A plain
 	// stop followed by a resume writes stopped and clears it, so it resets.
 	SessionEndRestart = "restart"
+	// SessionEndIdleRelease: the session sat idle for the runner's idleRelease
+	// (IMM-3641) and its harness pod was released to free the cluster. Nothing
+	// was lost: it ends idle, resumable, and the next message starts a fresh
+	// pod. Like rollout and restart it keeps the permission mode on the
+	// relaunch. It is the old idle timeout's job (removed in IMM-2638) with
+	// the old timeout's flaw fixed: it never fires while anything is going on.
+	SessionEndIdleRelease = "idle_release"
 )
 
 // sessionStore is the storage a session runner writes through.
@@ -244,7 +252,14 @@ type sessionRunner struct {
 	// timeout) before the harness is stopped as one that stopped
 	// responding, and lostCheck how often the view is read for it.
 	lostTimeout time.Duration
-	lostCheck   time.Duration
+	// idleRelease is how long a session must be idle before its pod is
+	// released (IMM-3641); 0 never releases. idleCheck is how often a run looks,
+	// zero meaning idleCheckEvery(idleRelease). shellLive, when set, says
+	// whether a shell pod of the session exists (IMM-3405): a shell that is
+	// attached or still within its own idle window holds the harness pod.
+	idleRelease, idleCheck time.Duration
+	shellLive              func(ctx context.Context, sessionID string) bool
+	lostCheck              time.Duration
 	// runCapUnit is what one second of a provider's run_cap_seconds is:
 	// time.Second, shorter in a test.
 	runCapUnit time.Duration
@@ -988,6 +1003,9 @@ type sessionRun struct {
 	slotOps chan slotOp
 	// stopReq closes (once, under mu) when the user asks to stop.
 	stopReq chan struct{}
+	// releaseReq carries a request to release the run's pod while it is idle
+	// (requestRelease) to the run goroutine, which decides it (IMM-3641).
+	releaseReq chan releaseRequest
 	// redirectReq closes (once, under mu) to end the run between turns so a
 	// resume relaunches it on a new provider or model (IMM-2027).
 	redirectReq chan struct{}
@@ -1395,6 +1413,7 @@ func (c *sessionRunner) launchSession(row sqlc.Session, p labPlan, first string,
 		lineC:          make(chan struct{}),
 		autoKick:       make(chan struct{}, 1),
 		promptReq:      make(chan labPromptReq),
+		releaseReq:     make(chan releaseRequest),
 		slotOps:        make(chan slotOp),
 		stopReq:        make(chan struct{}),
 		redirectReq:    make(chan struct{}),
@@ -1702,6 +1721,19 @@ func (r *sessionRun) drive(base context.Context, launcher LabLauncher) string {
 		defer t.Stop()
 		lostTick = t.C
 	}
+	// The idle release (IMM-3641): a session left alone for idleRelease has
+	// its pod released, resumable. idleSince is when a look first found
+	// nothing going on; any look that finds something resets it.
+	var (
+		idleTick  <-chan time.Time
+		idleSince time.Time
+	)
+	if r.c.idleRelease > 0 && !r.singleReply {
+		// replica-safe: looks at this run only, and this replica owns the run
+		t := time.NewTicker(cmpOr(r.c.idleCheck, idleCheckEvery(r.c.idleRelease)))
+		defer t.Stop()
+		idleTick = t.C
+	}
 	// The provider's run cap (IMM-2201). It times the work open for this
 	// session's messages, one stretch at a time:
 	//   - while a turn of a message is open (TurnStarted, no TurnCompleted
@@ -1793,7 +1825,7 @@ func (r *sessionRun) drive(base context.Context, launcher LabLauncher) string {
 	}
 	slotOps := r.slotOps
 	events, done, ended, stopReq, prompts, superseded := sess.Events(), sess.Done(), r.ctx.Done(), r.stopReq, r.promptReq, r.supersededC
-	redirectReq := r.redirectReq
+	redirectReq, releaseReq := r.redirectReq, r.releaseReq
 	helloed, interrupted := false, false
 	interruptedOpen := false
 
@@ -2306,6 +2338,29 @@ func (r *sessionRun) drive(base context.Context, launcher LabLauncher) string {
 			r.counter.addError(r.scrub.text(msg))
 			r.mu.Unlock()
 			stop(false)
+		case <-idleTick:
+			if why := r.releaseBlocker(r.ctx, sess.View()); why != "" {
+				idleSince = time.Time{}
+				continue
+			}
+			if idleSince.IsZero() {
+				idleSince = time.Now()
+			}
+			if time.Since(idleSince) < r.c.idleRelease || time.Since(newestEvent(sess.View())) < r.c.idleRelease {
+				continue
+			}
+			if ok, _ := r.releaseNow(r.ctx, sess.View(), SessionEndIdleRelease); ok {
+				idleTick = nil
+				r.log.Info("session idle; releasing its pod", zap.Duration("idle_release", r.c.idleRelease))
+				stop(true)
+			}
+		case req := <-releaseReq:
+			ok, why := r.releaseNow(r.ctx, sess.View(), req.reason)
+			req.reply <- releaseVerdict{released: ok, blocker: why}
+			if ok {
+				idleTick = nil
+				stop(true)
+			}
 		case <-capC:
 			capC = nil
 			r.log.Info("session reached its provider's run cap; stopping its harness", zap.Duration("run_cap", r.runCap), zap.Int("open_turns", len(capOpen)))
@@ -2833,6 +2888,144 @@ func (r *sessionRun) slotGranted() {
 		return
 	}
 	r.ops = append(r.ops, r.statusOpLocked(SessionRunning))
+}
+
+// releaseRequest asks the run goroutine to release an idle run's pod with
+// end reason reason (IMM-3641, shared with the Release pod action).
+type releaseRequest struct {
+	reason string
+	reply  chan releaseVerdict
+}
+
+// releaseVerdict is the answer: released, or the blocker that kept the pod.
+type releaseVerdict struct {
+	released bool
+	blocker  string
+}
+
+// Blockers of a release, named for a log line or a 409 answer.
+const (
+	blockEnding   = "the session is ending"
+	blockTurn     = "a turn is running or a message is waiting"
+	blockHeld     = "a permission prompt or a question waits for a person"
+	blockChildren = "a sub-agent is running"
+	blockShell    = "a session shell is open"
+	blockNoHello  = "the harness has not said Hello"
+)
+
+// requestRelease asks the run to release its pod now, ending idle with reason,
+// and reports whether it did and, when not, what held the pod. It is the
+// release path the idle timer uses (IMM-3641); err is errLabRunEnded when the
+// run is gone.
+func (r *sessionRun) requestRelease(ctx context.Context, reason string) (released bool, blocker string, err error) {
+	req := releaseRequest{reason: reason, reply: make(chan releaseVerdict, 1)}
+	select {
+	case r.releaseReq <- req:
+	case <-r.finished:
+		return false, "", errLabRunEnded
+	case <-ctx.Done():
+		return false, "", ctx.Err()
+	}
+	select {
+	case v := <-req.reply:
+		return v.released, v.blocker, nil
+	case <-r.finished:
+		return false, "", errLabRunEnded
+	case <-ctx.Done():
+		return false, "", ctx.Err()
+	}
+}
+
+// releaseBlocker is why the run's pod must stay (IMM-3641), or "" when
+// nothing is going on: no turn open or waiting to be sent, no slot wait, no
+// compaction, cut or dispatch under way, no prompt or question held for a
+// person, no sub-agent (a dispatched child's own run, or one of the harness's
+// own agents still running) and no session shell. v is the run's live view.
+func (r *sessionRun) releaseBlocker(ctx context.Context, v state.View) string {
+	r.mu.Lock()
+	hello := r.helloed
+	busy := r.closing || r.stopping
+	turn := r.inFlight || r.waitingSlot || r.launchWaiting || r.harnessTurn != "" || r.turnOpenLocked() ||
+		r.nextUnsentLocked() >= 0 || r.compacting.id != "" || r.interrupting != "" || len(r.dispatching) > 0
+	r.mu.Unlock()
+	switch {
+	case busy:
+		return blockEnding
+	case turn:
+		return blockTurn
+	case !hello:
+		return blockNoHello
+	case len(heldCalls(v)) > 0:
+		return blockHeld
+	case len(r.c.activeChildrenOf(r.idStr)) > 0 || liveSubAgents(v.Roots):
+		return blockChildren
+	case r.c.shellLive != nil && r.c.shellLive(ctx, r.idStr):
+		return blockShell
+	}
+	return ""
+}
+
+// releaseNow releases the run if nothing holds it, on the run goroutine: the
+// run is marked ending with reason under its lock, so a message arriving next
+// finds it closing, and the caller stops the harness.
+func (r *sessionRun) releaseNow(ctx context.Context, v state.View, reason string) (bool, string) {
+	if why := r.releaseBlocker(ctx, v); why != "" {
+		return false, why
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	// Looked at again under the lock: only this goroutine accepts messages,
+	// but a stop may have come in since the first look.
+	if r.closing || r.inFlight || r.turnOpenLocked() {
+		return false, blockEnding
+	}
+	r.closing = true
+	r.endedLocked(reason)
+	return true, ""
+}
+
+// liveSubAgents reports whether any agent below a root of the view is still
+// running (the harness's own background agents, IMM-2639).
+func liveSubAgents(roots []*state.Node) bool {
+	for _, n := range roots {
+		for _, c := range n.Children {
+			if !c.Terminal || liveSubAgents([]*state.Node{c}) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// newestEvent is when the hub last heard anything of the view's agents (zero
+// when no node says), so a turn that began and ended between two idle looks
+// still restarts the idle clock.
+func newestEvent(v state.View) time.Time {
+	var at time.Time
+	var walk func([]*state.Node)
+	walk = func(ns []*state.Node) {
+		for _, n := range ns {
+			if n.UpdatedAt.After(at) {
+				at = n.UpdatedAt
+			}
+			walk(n.Children)
+		}
+	}
+	walk(v.Roots)
+	return at
+}
+
+// idleCheckEvery is how often a run looks for its idle release: a tenth of the
+// window, between 10 ms (tests) and 30 s, so a pod goes at most that late.
+func idleCheckEvery(window time.Duration) time.Duration {
+	return min(max(window/10, 10*time.Millisecond), 30*time.Second)
+}
+
+func cmpOr(a, b time.Duration) time.Duration {
+	if a != 0 {
+		return a
+	}
+	return b
 }
 
 // requestStop asks the session to stop. It reports false when it is

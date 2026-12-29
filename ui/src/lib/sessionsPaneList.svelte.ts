@@ -2,7 +2,7 @@ import { getActivityCounts, listActivity, type ActivityListCounts, type Activity
 import { statusesFor, UPDATED_WINDOWS, updatedSince, type Chip } from '$lib/activity';
 import { listingFeed, type ListingFeed } from '$lib/listingFeed';
 import { createLivePoller } from '$lib/livePoller';
-import { FAILED_WINDOW_MS, endedWithoutStop, failedSince, type DashboardSession } from '$lib/sessions';
+import type { DashboardSession } from '$lib/sessions';
 import type { Poller } from '$lib/activity';
 
 /**
@@ -14,8 +14,8 @@ import type { Poller } from '$lib/activity';
  * What it reads, for a spec (`paneReads`):
  * - the open sessions (running, queued, idle) in one read of up to PANE_OPEN, which the state filter narrows;
  * - the ended ones (failed, interrupted, stopped) in pages, PANE_PAGE more per "Show more". With no state filter that
- *   is the failed and interrupted sessions of the last 24 hours that nobody moved to History, as the list always
- *   showed; with a state filter it is whatever the filter names, in the updated window and with no 24 hour cut.
+ *   is every ended session (IMM-3642: stopped, failed and interrupted stay listed, newest first); with a state
+ *   filter it is whatever the filter names. Both are cut only by the updated window.
  * The states only the live view knows (waiting, lost, stopping) are stored as running or idle, so the server cannot
  * filter on them: the page filters the open read for them (sessionFilters.passes).
  *
@@ -34,7 +34,7 @@ const MAX_PAGE = 200;
 export type PaneSpec = {
 	/** True for Mine (the default scope), false for everyone the caller may read. */
 	mine: boolean;
-	/** The state filter, or null for none (open sessions and the recent failed ones). */
+	/** The state filter, or null for none (every session, ended ones included). */
 	chips: ReadonlySet<Chip> | null;
 	orgID: string;
 	projectID: string;
@@ -70,22 +70,15 @@ function baseQuery(spec: PaneSpec): ActivityQuery {
 export function paneReads(spec: PaneSpec, now: number, endedWanted: number): { open: ActivityQuery | null; ended: ActivityQuery[] } {
 	const base = baseQuery(spec);
 	const since = updatedSince(spec.updated, now);
-	// No state filter: the open sessions, and the failed or interrupted ones of the last day that nobody moved to History.
-	const statuses: readonly ActivityStatus[] = spec.chips === null ? [...OPEN, 'failed', 'interrupted'] : statusesFor(spec.chips);
+	// No state filter (IMM-3642): every session, open or ended (stopped, failed, interrupted included), so none vanishes.
+	const statuses: readonly ActivityStatus[] = spec.chips === null ? [...OPEN, ...ENDED] : statusesFor(spec.chips);
 	const open = statuses.filter((s) => OPEN.includes(s));
 	const ended = statuses.filter((s) => ENDED.includes(s));
 	const out: { open: ActivityQuery | null; ended: ActivityQuery[] } = { open: null, ended: [] };
 	if (open.length > 0) out.open = { ...base, status: open, ...(since ? { updated_since: since } : {}), limit: PANE_OPEN };
 	if (ended.length > 0) {
-		let from = since;
 		const q: ActivityQuery = { ...base, status: ended };
-		if (spec.chips === null) {
-			q.dismissed = 'false';
-			// The later of the day's window and the person's own.
-			const day = failedSince(now);
-			from = since && Date.parse(since) > Date.parse(day) ? since : day;
-		}
-		if (from) q.updated_since = from;
+		if (since) q.updated_since = since;
 		for (let offset = 0; offset < endedWanted; offset += MAX_PAGE) out.ended.push({ ...q, limit: Math.min(MAX_PAGE, endedWanted - offset), offset });
 	}
 	return out;
@@ -248,8 +241,7 @@ export class SessionsPaneList {
 		for (const r of this.rows) {
 			const t = Date.parse(r.updated_at);
 			if (Number.isNaN(t)) continue;
-			const ms = [window, spec.chips === null && endedWithoutStop(r) ? FAILED_WINDOW_MS : 0].filter((m) => m > 0);
-			if (ms.length > 0) at = Math.min(at, t + Math.min(...ms));
+			if (window > 0) at = Math.min(at, t + window);
 		}
 		if (!Number.isFinite(at)) return;
 		// A little after the edge, so the server's own cut-off has passed; a timer cannot wait past 2^31 ms.
