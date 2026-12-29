@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, getSession, listSessionEvents, listSessionEventsBefore, listSessionPage, type LabEvent, type Session } from '$lib/api';
 import { SessionController } from './sessionController.svelte';
-import { cachedSessionIDs, clearSessionCache, hasSession, keepSession } from './sessionCache';
-import { cancelPrefetch, HOVER_PREFETCH_MS, hoverEnter, hoverLeave, prefetchSession, type PrefetchTarget } from './sessionPrefetch';
+import { cachedSessionIDs, clearSessionCache, hasSession, keepSession, PREFETCHED_SESSIONS, prefetchedSessionIDs, RECENT_SESSIONS, setPinnedSessions } from './sessionCache';
+import { cancelPrefetch, HOVER_PREFETCH_MS, hoverEnter, hoverLeave, prefetchSession, TOUCH_MOVE_PX, TOUCH_PREFETCH_MS, touchEnd, touchMove, touchStart, type PrefetchTarget } from './sessionPrefetch';
 import { newConv } from './sessionState';
 
 vi.mock('$lib/api', async (importOriginal) => {
@@ -78,7 +78,8 @@ describe('hover prefetch (IMM-3681)', () => {
 		await vi.advanceTimersByTimeAsync(0);
 		expect(reads()).toEqual({ session: 1, history: 1, events: 0 });
 		expect(hasSession('a')).toBe(true);
-		expect(cachedSessionIDs()).toEqual(['a']);
+		expect(prefetchedSessionIDs()).toEqual(['a']);
+		expect(cachedSessionIDs()).toEqual([]);
 	});
 
 	it('a quick pass over a row reads nothing and keeps nothing', async () => {
@@ -177,10 +178,99 @@ describe('hover prefetch (IMM-3681)', () => {
 		expect(hasSession('a')).toBe(true);
 	});
 
-	it('a touch prefetches at once, with no delay', async () => {
-		await prefetchSession(target('b'));
+});
+
+/** A conv the main cache keeps, as a closed session leaves it. */
+function kept(id: string) {
+	const c = newConv(row(id, 1));
+	c.loaded = true;
+	c.historyLoaded = true;
+	c.events = evs(1, 1);
+	c.afterSeq = 1;
+	return c;
+}
+
+describe('touch prefetch (IMM-3691)', () => {
+	it('a finger that rests for TOUCH_PREFETCH_MS fetches the row once', async () => {
+		touchStart(target('b'), 100, 100);
+		await vi.advanceTimersByTimeAsync(TOUCH_PREFETCH_MS - 1);
+		expect(reads()).toEqual({ session: 0, history: 0, events: 0 });
+		await vi.advanceTimersByTimeAsync(1);
+		await vi.advanceTimersByTimeAsync(0);
 		expect(reads()).toEqual({ session: 1, history: 1, events: 0 });
+		expect(prefetchedSessionIDs()).toEqual(['b']);
+	});
+
+	it('a tap that lifts before the delay reads nothing: the click opens the row', async () => {
+		touchStart(target('b'), 100, 100);
+		await vi.advanceTimersByTimeAsync(TOUCH_PREFETCH_MS / 2);
+		touchEnd();
+		await vi.advanceTimersByTimeAsync(TOUCH_PREFETCH_MS * 4);
+		expect(reads()).toEqual({ session: 0, history: 0, events: 0 });
+	});
+
+	it('a touch that moves past TOUCH_MOVE_PX before the delay (a scroll) reads nothing', async () => {
+		touchStart(target('b'), 100, 100);
+		await vi.advanceTimersByTimeAsync(20);
+		touchMove(100, 100 + TOUCH_MOVE_PX + 1);
+		await vi.advanceTimersByTimeAsync(TOUCH_PREFETCH_MS * 4);
+		expect(reads()).toEqual({ session: 0, history: 0, events: 0 });
+		expect(hasSession('b')).toBe(false);
+	});
+
+	it('a jitter within TOUCH_MOVE_PX does not cancel the delayed fetch', async () => {
+		touchStart(target('b'), 100, 100);
+		await vi.advanceTimersByTimeAsync(20);
+		touchMove(100 + 2, 100 - 2);
+		await vi.advanceTimersByTimeAsync(TOUCH_PREFETCH_MS);
+		await vi.advanceTimersByTimeAsync(0);
 		expect(hasSession('b')).toBe(true);
+	});
+
+	it('a scroll that starts while the prefetch is in flight drops it, keeping nothing', async () => {
+		let release!: () => void;
+		getMock.mockImplementationOnce(
+			() => new Promise((r) => (release = () => r({ session: row('b', 10), messages: [], view: null })))
+		);
+		touchStart(target('b'), 100, 100);
+		await vi.advanceTimersByTimeAsync(TOUCH_PREFETCH_MS);
+		expect(reads().session).toBe(1);
+		touchMove(100, 100 + TOUCH_MOVE_PX * 3);
+		release();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(hasSession('b')).toBe(false);
+	});
+});
+
+describe('the prefetch pool (IMM-3691)', () => {
+	it('a prefetch never evicts a session the main cache keeps', async () => {
+		for (let i = 0; i < RECENT_SESSIONS; i++) keepSession('p', kept(`k${i}`));
+		const before = cachedSessionIDs();
+		for (let i = 0; i < PREFETCHED_SESSIONS + 4; i++) {
+			server[`x${i}`] = { last: 3 };
+			answer();
+			await prefetchSession(target(`x${i}`));
+		}
+		expect(cachedSessionIDs()).toEqual(before);
+		expect(prefetchedSessionIDs()).toEqual(['x4', 'x5', 'x6']);
+	});
+
+	it('a pinned session is not prefetched', async () => {
+		setPinnedSessions(['a']);
+		await prefetchSession(target('a'));
+		expect(reads()).toEqual({ session: 0, history: 0, events: 0 });
+		expect(hasSession('a')).toBe(false);
+	});
+
+	it('opening a prefetched session promotes it: it leaves the pool and returns to the main cache when closed', async () => {
+		await prefetchSession(target('a'));
+		expect(prefetchedSessionIDs()).toEqual(['a']);
+		const c = new SessionController('p');
+		await c.sync('a');
+		expect(prefetchedSessionIDs()).toEqual([]);
+		c.destroy();
+		expect(prefetchedSessionIDs()).toEqual([]);
+		expect(cachedSessionIDs()).toEqual(['a']);
 	});
 
 	it('a session that is gone is not kept', async () => {
