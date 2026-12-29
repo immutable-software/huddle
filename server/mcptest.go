@@ -58,7 +58,6 @@ const (
 	mcpTestAddress      = "address"
 	mcpTestCredential   = "credential"
 	mcpTestTooLarge     = "too_large"
-	mcpTestDisabled     = "disabled"
 )
 
 // MCPTestRequest is the form's values. On the route of a stored server every
@@ -74,7 +73,7 @@ type MCPTestRequest struct {
 // MCPTestResult is the answer; a failed test is a 200 with ok false.
 type MCPTestResult struct {
 	OK        bool     `json:"ok" doc:"true: the server answered as an MCP server and listed at least one tool."`
-	Reason    string   `json:"reason" enum:"ok,no_tools,needs_connect,unauthorized,forbidden,not_mcp,tls,timeout,unreachable,address,credential,too_large,disabled" doc:"Why not, in a word. needs_connect: the server answers and asks for a sign-in (connect it after saving)."`
+	Reason    string   `json:"reason" enum:"ok,no_tools,needs_connect,unauthorized,forbidden,not_mcp,tls,timeout,unreachable,address,credential,too_large" doc:"Why not, in a word. needs_connect: the server answers and asks for a sign-in (connect it after saving)."`
 	Message   string   `json:"message" doc:"Fixed words for a person; never the remote's own text, a url or a credential."`
 	ToolCount int      `json:"tool_count"`
 	Tools     []string `json:"tools" nullable:"false" doc:"The first tool names, at most 8."`
@@ -139,9 +138,6 @@ type MCPTestAPI struct {
 		Open(ciphertext, aad []byte) ([]byte, error)
 	}
 	limit *mcpTestLimiter
-	// listLimit and listed serve the status listings (IMM-3684).
-	listLimit *mcpTestLimiter
-	listed    *mcpListCache
 }
 
 // NewMCPTestAPI returns the handlers. pool is used only when a handler runs,
@@ -150,8 +146,7 @@ func NewMCPTestAPI(pool *pgxpool.Pool, log *zap.Logger) *MCPTestAPI {
 	if log == nil {
 		log = zap.NewNop()
 	}
-	a := &MCPTestAPI{log: log.With(zap.String("scope", logging.ScopeAPI)), limit: newMCPTestLimiter(mcpTestPerMinute, time.Minute),
-		listLimit: newMCPTestLimiter(mcpListPerMinute, time.Minute), listed: newMCPListCache(mcpListTTL)}
+	a := &MCPTestAPI{log: log.With(zap.String("scope", logging.ScopeAPI)), limit: newMCPTestLimiter(mcpTestPerMinute, time.Minute)}
 	if pool != nil {
 		a.store = sqlc.New(pool)
 	}
@@ -323,12 +318,6 @@ func (a *MCPTestAPI) runStored(ctx context.Context, realm mcpRealm, rawServer st
 // ---- the test --------------------------------------------------------------
 
 func (a *MCPTestAPI) run(ctx context.Context, realm mcpRealm, stored *sqlc.GetMCPServerInRealmRow, b MCPTestRequest) (*MCPTestOutput, error) {
-	return a.runWith(ctx, realm, stored, b, a.limit)
-}
-
-// runWith is run under the limiter lim (the Test button's, or the status
-// listing's, which is far more generous).
-func (a *MCPTestAPI) runWith(ctx context.Context, realm mcpRealm, stored *sqlc.GetMCPServerInRealmRow, b MCPTestRequest, lim *mcpTestLimiter) (*MCPTestOutput, error) {
 	s, ok := SessionFromContext(ctx)
 	if !ok || s.UserID == "" {
 		return nil, errMCPCaller()
@@ -336,7 +325,7 @@ func (a *MCPTestAPI) runWith(ctx context.Context, realm mcpRealm, stored *sqlc.G
 	if a.prober == nil {
 		return nil, huma.Error503ServiceUnavailable("testing an MCP server is not available on this server")
 	}
-	if !lim.allow(s.UserID) {
+	if !a.limit.allow(s.UserID) {
 		return nil, huma.Error429TooManyRequests("too many tests; wait a minute and try again")
 	}
 	f := mcpFields{url: b.URL, transport: b.Transport, authKind: b.AuthKind, oauthCallback: MCPCallbackWeb}

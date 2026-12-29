@@ -12,7 +12,7 @@ import {
 	type CreateMcpServerInput,
 	type PatchMcpServerInput
 } from './mcpServers';
-import { getMcpToolsStatus, postMcpTest, type McpTestBody, type McpTestResult } from './mcpTest';
+import { postMcpTest, type McpTestBody, type McpTestResult } from './mcpTest';
 
 /**
  * Which registry a settings tab edits (IMM-2745). A project's own servers are
@@ -80,8 +80,6 @@ export interface McpRegistry {
 	complete(serverID: string, pastedUrl: string): Promise<McpServer>;
 	/** Test button (IMM-3636): list the tools with the form's values, without saving; a serverID tests a stored server. */
 	test(serverID: string | undefined, input: McpTestBody): Promise<McpTestResult>;
-	/** A stored server's status from loading its tools (IMM-3684); the organization and install tiers (the project tier lists through getMcpTools). */
-	toolsStatus?(serverID: string): Promise<McpTestResult>;
 }
 
 export function mcpRegistry(scope: McpScope, client?: ApiClient): McpRegistry {
@@ -153,8 +151,7 @@ export function mcpRegistry(scope: McpScope, client?: ApiClient): McpRegistry {
 			if (!response.ok || !data) throw fail('POST oauth/complete', response, error);
 			return data.server as McpServer;
 		},
-		test: (serverID, input) => postMcpTest(c, serverID ? `${one}/test` : `${base}/test`, params(serverID).path, input),
-		toolsStatus: (serverID) => getMcpToolsStatus(c, `${one}/tools`, params(serverID).path)
+		test: (serverID, input) => postMcpTest(c, serverID ? `${one}/test` : `${base}/test`, params(serverID).path, input)
 	};
 }
 

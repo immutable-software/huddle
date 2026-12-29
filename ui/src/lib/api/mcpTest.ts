@@ -49,15 +49,3 @@ export function mcpTestErrorText(e: unknown): string {
 	}
 	return 'The test could not run. Please try again.';
 }
-
-/**
- * A stored server's status from loading its tools (IMM-3684): `GET .../mcp-servers/{id}/tools` on the personal,
- * organization and install tiers. Same answer as a test; the server caches it briefly, so a list may ask for every row.
- */
-export async function getMcpToolsStatus(client: ApiClient, template: string, params: Record<string, string>): Promise<McpTestResult> {
-	// eslint-disable-next-line @typescript-eslint/no-explicit-any
-	const c = client as any;
-	const { data, error, response } = await c.GET(template, { params: { path: params } });
-	if (!response.ok || !data) throw new ApiError(response.status, `GET ${template}`, (error && typeof error === 'object' ? error : undefined) as Problem);
-	return data as McpTestResult;
-}

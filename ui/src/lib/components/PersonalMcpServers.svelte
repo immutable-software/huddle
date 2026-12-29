@@ -471,8 +471,7 @@
 					<McpServerRow
 						name={s.name}
 						host={mcpAddress(s.url)}
-						status={mcpStatusOf(s, toolsErrors[s.id], s.enabled, reauth[s.id])}
-						toolCount={toolCounts[s.id]}
+						status={mcpStatusOf(s, undefined, s.enabled)}
 						enabled={s.enabled}
 						dim={!s.enabled}
 						{busy}
