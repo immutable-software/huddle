@@ -517,6 +517,7 @@ func TestOrganizationRoutesAreTheInstallGuardedSet(t *testing.T) {
 		"GET /api/v1/orgs/{orgID}/invitations",
 		"GET /api/v1/orgs/{orgID}/mcp-servers",
 		"GET /api/v1/orgs/{orgID}/mcp-servers/{serverID}",
+		"GET /api/v1/orgs/{orgID}/mcp-servers/{serverID}/tools",
 		"GET /api/v1/orgs/{orgID}/permission-mode",
 		"GET /api/v1/orgs/{orgID}/permission-rules",
 		"GET /api/v1/orgs/{orgID}/profiles",

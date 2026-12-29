@@ -640,6 +640,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/mcp-servers/{serverID}/tools": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List an install MCP server's tools, for its status
+         * @description 404 for a server that is not the installation's. Global Admin only (InstallMCPServers: Read). Loads the stored server's tools with its stored credentials (the same client as a real call) and answers the Test result: a count, up to 8 names, a reason and fixed words, never a header value, a token or the remote's own text. The answer is cached for 45 seconds per server (and renewed on an edit or a connect); a switched-off server is not dialled (reason disabled). 429 over 240 listings a minute per user.
+         */
+        get: operations["list-install-mcp-server-tools"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/organizations": {
         parameters: {
             query?: never;
@@ -1532,6 +1552,26 @@ export interface paths {
          * @description 404 for a server the user does not have. Lists the server's tools through the same client as a real call (redirects refused, deadlines), saves nothing, and never returns or logs a header value or a token. A failed test is a 200 with ok false and a reason; 422 for a value the rules refuse (a secret header with no value to use), 429 over 12 tests a minute per user.
          */
         post: operations["test-stored-my-mcp-server"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/mcp-servers/{serverID}/tools": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List one of the signed-in user's own MCP servers' tools, for its status
+         * @description 404 for a server the user does not have. Loads the stored server's tools with its stored credentials (the same client as a real call) and answers the Test result: a count, up to 8 names, a reason and fixed words, never a header value, a token or the remote's own text. The answer is cached for 45 seconds per server (and renewed on an edit or a connect); a switched-off server is not dialled (reason disabled). 429 over 240 listings a minute per user.
+         */
+        get: operations["list-my-mcp-server-tools"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2492,6 +2532,26 @@ export interface paths {
          * @description 404 for a server the organization does not own. Needs OrganizationMCPServers: Patch in the organization. Lists the server's tools through the same client as a real call (redirects refused, deadlines), saves nothing, and never returns or logs a header value or a token. A failed test is a 200 with ok false and a reason; 422 for a value the rules refuse (a secret header with no value to use), 429 over 12 tests a minute per user.
          */
         post: operations["test-stored-organization-mcp-server"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orgs/{orgID}/mcp-servers/{serverID}/tools": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List an organization MCP server's tools, for its status
+         * @description 404 for a server the organization does not own. Needs OrganizationMCPServers: Read in the organization. Loads the stored server's tools with its stored credentials (the same client as a real call) and answers the Test result: a count, up to 8 names, a reason and fixed words, never a header value, a token or the remote's own text. The answer is cached for 45 seconds per server (and renewed on an edit or a connect); a switched-off server is not dialled (reason disabled). 429 over 240 listings a minute per user.
+         */
+        get: operations["list-organization-mcp-server-tools"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -9471,7 +9531,7 @@ export interface components {
              * @description Why not, in a word. needs_connect: the server answers and asks for a sign-in (connect it after saving).
              * @enum {string}
              */
-            reason: "ok" | "no_tools" | "needs_connect" | "unauthorized" | "forbidden" | "not_mcp" | "tls" | "timeout" | "unreachable" | "address" | "credential" | "too_large";
+            reason: "ok" | "no_tools" | "needs_connect" | "unauthorized" | "forbidden" | "not_mcp" | "tls" | "timeout" | "unreachable" | "address" | "credential" | "too_large" | "disabled";
             /** Format: int64 */
             tool_count: number;
             /** @description The first tool names, at most 8. */
@@ -14001,6 +14061,38 @@ export interface operations {
             };
         };
     };
+    "list-install-mcp-server-tools": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The server's id. */
+                serverID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MCPTestResult"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "list-admin-organizations": {
         parameters: {
             query?: never;
@@ -15992,6 +16084,38 @@ export interface operations {
                 "application/json": components["schemas"]["MCPTestRequest"];
             };
         };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MCPTestResult"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-my-mcp-server-tools": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The server's id. */
+                serverID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description OK */
             200: {
@@ -18117,6 +18241,40 @@ export interface operations {
                 "application/json": components["schemas"]["MCPTestRequest"];
             };
         };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MCPTestResult"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-organization-mcp-server-tools": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The organization's id or slug. */
+                orgID: string;
+                /** @description The server's id. */
+                serverID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description OK */
             200: {

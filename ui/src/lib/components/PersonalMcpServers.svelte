@@ -13,7 +13,7 @@
 	import McpTestButton from '$lib/components/McpTestButton.svelte';
 	import type { McpTestBody } from '$lib/api/mcpTest';
 	import McpServerRow, { type McpRowItem } from '$lib/components/McpServerRow.svelte';
-	import { mcpStatusOf } from '$lib/mcpStatus';
+	import { askToolsStatuses, mcpStatusOf, type McpToolsStatus } from '$lib/mcpStatus';
 	import { settingsGlyphs } from '$lib/components/settings/settingsGlyphs';
 	import SettingsAction from '$lib/components/settings/SettingsAction.svelte';
 	import { headerInputsOf, headerRowsOf, mcpHeadersProblem, type McpHeaderRow } from '$lib/mcpHeaders';
@@ -32,6 +32,7 @@
 		needsManualClient,
 		connectErrorText,
 		completeErrorText,
+		getMyMcpToolsStatus,
 		type McpServer,
 		type CatalogueEntry
 	} from '$lib/api/personalMcp';
@@ -145,6 +146,24 @@
 	onMount(() => {
 		void loadCatalogue();
 		void load();
+	});
+
+	// Each server's status from loading its tools on the server (IMM-3684): "N tools", "Unreachable" or "Sign in again",
+	// never an unverified "Connected". Asked once per server and edit, without blocking the page; cached briefly there.
+	let toolsErrors: Record<string, string> = $state({});
+	let toolCounts: Record<string, number> = $state({});
+	let reauth: Record<string, boolean> = $state({});
+	const statusAsked = new Set<string>();
+	function applyToolsStatus(id: string, st: McpToolsStatus | undefined) {
+		const { [id]: _e, ...errs } = toolsErrors;
+		toolsErrors = st?.error ? { ...errs, [id]: st.error } : errs;
+		const { [id]: _c, ...cnts } = toolCounts;
+		toolCounts = st?.count !== undefined ? { ...cnts, [id]: st.count } : cnts;
+		const { [id]: _r, ...re } = reauth;
+		reauth = st?.reauth ? { ...re, [id]: true } : re;
+	}
+	$effect(() => {
+		askToolsStatuses(servers, statusAsked, (s) => s.enabled, (id) => getMyMcpToolsStatus(undefined, id), applyToolsStatus);
 	});
 
 	// The callback's message, once, then the page may drop it from the URL.
@@ -585,7 +604,8 @@
 				<McpServerRow
 					name={s.name}
 					host={mcpAddress(s.url)}
-					status={mcpStatusOf(s, undefined, s.enabled)}
+					status={mcpStatusOf(s, toolsErrors[s.id], s.enabled, reauth[s.id])}
+					toolCount={toolCounts[s.id]}
 					enabled={s.enabled}
 					dim={!s.enabled}
 					{busy}

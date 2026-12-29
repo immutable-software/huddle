@@ -23,8 +23,38 @@ type StatusSource = {
 	status_detail?: string;
 };
 
-export function mcpStatusOf(s: StatusSource, toolsError?: string, enabled = true): McpStatus {
+/** What a stored server's tools listing says about its row (IMM-3684). */
+export type McpToolsStatus = {
+	/** The tool count of a listing that succeeded (0 for a server that lists none). */
+	count?: number;
+	/** The failure in fixed words: the row is Unreachable with it as the reason. */
+	error?: string;
+	/** The server refused the stored sign-in: the row says "Sign in again". */
+	reauth?: boolean;
+};
+
+/** One answer of `GET .../mcp-servers/{id}/tools` (the Test result) as a row's status; undefined says nothing about the row. */
+export function mcpToolsStatusOf(r: { ok: boolean; reason: string; message: string; tool_count: number }): McpToolsStatus | undefined {
+	if (r.ok) return { count: r.tool_count };
+	switch (r.reason) {
+		case 'no_tools':
+			return { count: 0 };
+		case 'disabled':
+		case 'needs_connect': // never connected: the row already says "Sign in needed"
+			return undefined;
+		case 'unauthorized':
+			// A refused stored sign-in is "Sign in again"; refused header credentials are a failure.
+			return { error: r.message, reauth: true };
+		default:
+			return { error: r.message || 'The server could not be reached.' };
+	}
+}
+
+export function mcpStatusOf(s: StatusSource, toolsError?: string, enabled = true, reauth = false): McpStatus {
 	if (!enabled) return { kind: 'disabled', label: 'Disabled', title: 'Disabled' };
+	if (reauth && s.auth_kind === 'oauth' && s.oauth_connected) {
+		return { kind: 'expired', label: 'Sign in again', title: toolsError || 'The server refused the sign-in: reconnect' };
+	}
 	if (s.status === 'error' || toolsError) {
 		const why = toolsError || s.status_detail || '';
 		return { kind: 'unreachable', label: 'Unreachable', title: why ? `Unreachable: ${why}` : 'Unreachable' };
@@ -39,4 +69,31 @@ export function mcpStatusOf(s: StatusSource, toolsError?: string, enabled = true
 			: { kind: 'signin', label: 'Sign in needed', title: s.status_detail || 'Sign in needed' };
 	}
 	return { kind: 'ok', label: '', title: 'Working, no sign-in needed' };
+}
+
+/** The key under which a server's listing was asked: an edit or a connect changes it, so the list asks again. */
+export function mcpToolsKey(s: { id: string; updated_at?: string; oauth_connected?: boolean }): string {
+	return `${s.id}|${s.updated_at ?? ''}|${s.oauth_connected ? 'c' : ''}`;
+}
+
+/**
+ * Ask each switched-on server's tools once per key, without blocking the page (listing dials the remote server; the
+ * API caches it briefly). A failed ask says nothing about the row.
+ */
+export function askToolsStatuses<S extends { id: string; updated_at?: string; oauth_connected?: boolean }>(
+	servers: S[],
+	asked: Set<string>,
+	isOn: (s: S) => boolean,
+	fetchOne: (id: string) => Promise<{ ok: boolean; reason: string; message: string; tool_count: number }>,
+	apply: (id: string, st: McpToolsStatus | undefined) => void
+): void {
+	for (const s of servers) {
+		const key = mcpToolsKey(s);
+		if (!isOn(s) || asked.has(key)) continue;
+		asked.add(key);
+		Promise.resolve()
+			.then(() => fetchOne(s.id))
+			.then((r) => apply(s.id, mcpToolsStatusOf(r)))
+			.catch(() => {});
+	}
 }

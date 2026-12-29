@@ -20,7 +20,7 @@
 	import ProjectHuddleMail from './ProjectHuddleMail.svelte';
 	import ProjectMcpTools from './ProjectMcpTools.svelte';
 	import McpServerRow, { type McpRowItem } from './McpServerRow.svelte';
-	import { mcpStatusOf } from '$lib/mcpStatus';
+	import { askToolsStatuses, mcpStatusOf, type McpToolsStatus } from '$lib/mcpStatus';
 	import { isSecureAddress, keepPastedAddress } from '$lib/mcpSignIn';
 	import { projectSectionHref } from '$lib/routing';
 	import { mcpCallbackText, type McpCallback } from '$lib/mcpCallback';
@@ -520,6 +520,25 @@ const TIER_LABEL: Record<string, string> = { organization: 'Org', install: 'Inst
 				.catch(() => {});
 		}
 	});
+	// The organization and install lists load each server's tools on the server (IMM-3684): "N tools", "Unreachable" or
+	// "Sign in again", never an unverified "Connected". The answer is cached briefly there, and asked again after an edit.
+	let reauth: Record<string, boolean> = $state({});
+	const statusAsked = new Set<string>();
+	function applyToolsStatus(id: string, st: McpToolsStatus | undefined) {
+		const { [id]: _e, ...errs } = toolsErrors;
+		toolsErrors = st?.error ? { ...errs, [id]: st.error } : errs;
+		const { [id]: _c, ...cnts } = toolCounts;
+		toolCounts = st?.count !== undefined ? { ...cnts, [id]: st.count } : cnts;
+		const { [id]: _r, ...re } = reauth;
+		reauth = st?.reauth ? { ...re, [id]: true } : re;
+	}
+	$effect(() => {
+		if (tier === 'project') return;
+		const r = reg;
+		if (!r.toolsStatus) return;
+		const ask = r.toolsStatus.bind(r);
+		askToolsStatuses(servers, statusAsked, isOn, ask, applyToolsStatus);
+	});
 	// The Tools dialog, open for one server (IMM-3631).
 	let toolsFor: McpServer | null = $state(null);
 
@@ -655,7 +674,7 @@ const TIER_LABEL: Record<string, string> = { organization: 'Org', install: 'Inst
 				<McpServerRow
 					name={s.name}
 					host={mcpAddress(s.url)}
-					status={mcpStatusOf(s, toolsErrors[s.id], isOn(s))}
+					status={mcpStatusOf(s, toolsErrors[s.id], isOn(s), reauth[s.id])}
 					tier={inherited ? (TIER_LABEL[s.tier] ?? s.tier) : ''}
 					tierTitle={inherited && tier === 'organization' ? 'Always on for every project of the organization.' : undefined}
 					enabled={inherited ? s.override_enabled !== false && s.enabled : s.enabled}

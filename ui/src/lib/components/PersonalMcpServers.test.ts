@@ -9,6 +9,7 @@ import {
 	createMcpServer,
 	deleteMcpServer,
 	disconnectMcpServer,
+	getMyMcpToolsStatus,
 	listMcpServers,
 	listCatalogue,
 	patchMcpServer,
@@ -21,6 +22,7 @@ vi.mock('$lib/api/personalMcp', async (importOriginal) => {
 	return {
 		...actual,
 		listMcpServers: vi.fn(),
+		getMyMcpToolsStatus: vi.fn(),
 		listCatalogue: vi.fn(),
 		createMcpServer: vi.fn(),
 		patchMcpServer: vi.fn(),
@@ -35,6 +37,7 @@ vi.mock('$lib/api/personalMcp', async (importOriginal) => {
 Element.prototype.scrollIntoView = vi.fn();
 
 const listMock = vi.mocked(listMcpServers);
+const statusMock = vi.mocked(getMyMcpToolsStatus);
 const catalogueMock = vi.mocked(listCatalogue);
 const createMock = vi.mocked(createMcpServer);
 const patchMock = vi.mocked(patchMcpServer);
@@ -583,6 +586,40 @@ describe('Edit server (IMM-3635)', () => {
 		await fireEvent.submit(form);
 		await waitFor(() => expect(screen.queryByRole('form', { name: 'Edit my_wiki' })).toBeNull());
 		expect(patchMock).not.toHaveBeenCalled();
+	});
+});
+
+describe('status from loading tools (IMM-3684)', () => {
+	const res = (over: object) => ({ ok: false, reason: 'unreachable', message: '', tool_count: 0, tools: [], ...over });
+	const connected = { oauth_connected: true, status: 'connected' as const, auth: 'connected' as const };
+	afterEach(() => cleanup());
+
+	it('shows the tool count of a listing that worked', async () => {
+		listMock.mockResolvedValue([server(connected)]);
+		statusMock.mockResolvedValue(res({ ok: true, reason: 'ok', tool_count: 7 }));
+		render(PersonalMcpServers);
+		expect((await screen.findByTestId('mcp-tool-count')).textContent).toContain('7');
+		expect(screen.getByText('Connected')).toBeTruthy();
+	});
+	it('is Unreachable, never Connected, when the listing failed', async () => {
+		listMock.mockResolvedValue([server(connected)]);
+		statusMock.mockResolvedValue(res({ message: 'The server could not be reached.' }));
+		render(PersonalMcpServers);
+		expect(await screen.findByText('Unreachable')).toBeTruthy();
+		expect(screen.queryByText('Connected')).toBeNull();
+	});
+	it('says Sign in again when the server refused the stored sign-in', async () => {
+		listMock.mockResolvedValue([server(connected)]);
+		statusMock.mockResolvedValue(res({ reason: 'unauthorized', message: 'The server refused the stored sign-in (401). Connect it again.' }));
+		render(PersonalMcpServers);
+		expect(await screen.findByText('Sign in again')).toBeTruthy();
+	});
+	it('does not list a switched-off server', async () => {
+		statusMock.mockClear();
+		listMock.mockResolvedValue([server({ ...connected, enabled: false })]);
+		render(PersonalMcpServers);
+		await screen.findByText('Disabled');
+		expect(statusMock).not.toHaveBeenCalled();
 	});
 });
 
