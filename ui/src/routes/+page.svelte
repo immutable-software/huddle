@@ -59,6 +59,7 @@
 	import { sessionViewOptions } from '$lib/sessionViewOptions.svelte';
 	import { shell } from '$lib/shell.svelte';
 	import { rowReason } from '$lib/bulkActions';
+	import { setPinnedSessions } from '$lib/components/sessions/sessionCache';
 
 	/**
 	 * IMM-2939 (step B of IMM-2937): the Sessions page and the Session page are this one page. The sessions list is the
@@ -97,6 +98,8 @@
 	// of those is what a bare `/` opens.
 	const allListed = $derived(orderSessions(pane.rows, sort));
 	const listed = $derived(filterRows(allListed, filters, Date.now(), (s) => sessionLabels.labelsOf(s)));
+	// The pinned sessions stay in the browser's cache of opened sessions besides the recent ones (IMM-3646).
+	$effect(() => setPinnedSessions(pane.rows.filter((r) => r.pinned === true).map((r) => r.id)));
 	/** A session's address with the pane's search, filters and sort kept, so choosing one does not reset the list. */
 	const hrefOf = (id: string) => withFilterParams(sessionHref(id), page.url.searchParams);
 	// A workflow run opens in the main pane beside the list (IMM-3342), its address kept with the list's filters too.

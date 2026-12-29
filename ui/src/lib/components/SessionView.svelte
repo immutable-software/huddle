@@ -129,16 +129,32 @@
 	{:else if c.session === null}
 		<p role="status">Loading the session…</p>
 	{:else}
+		<!-- IMM-3646: the copy kept in this browser shows at once; this marks it until the read that catches it up answers. -->
+		{#if c.session.syncing}<p class="syncing" data-testid="session-syncing"><span aria-hidden="true">⟳</span> Syncing</p>{/if}
 		<SessionThread ctrl={c} s={c.session} {meID} projectFiles={{ projectID, organization, slug: projectSlug, sessionID: id }} {tab} {filesAt} {filesHref} participants={people} {projectName} childCtrl={() => new SessionController(projectID, organization, meID)} />
 	{/if}
 </div>
 
 <style>
 	.view {
+		position: relative;
 		min-width: 0;
 	}
 
 	.error {
 		color: var(--red);
+	}
+
+	/* Subtle: a small muted mark at the top right, over the thread, never in its flow (no jump when it goes). */
+	.syncing {
+		position: absolute;
+		top: 0;
+		right: 0;
+		z-index: 1;
+		margin: 0;
+		padding: 0 var(--control-pad-x);
+		font-size: var(--text-ui);
+		color: var(--ink-dim);
+		pointer-events: none;
 	}
 </style>

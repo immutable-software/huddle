@@ -1,12 +1,13 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
+	import McpToolsPicker from '$lib/components/McpToolsPicker.svelte';
 	import { getMcpTools, setMcpTools, type McpToolsView } from '$lib/api/mcpServers';
 	import { problemText, ApiError } from '$lib/api';
 
 	/**
 	 * Which of one MCP server's tools the project's sessions load (IMM-2870), in a dialog (IMM-3631).
-	 * All tools is the default; a list stores exactly those names, so a tool the
+	 * Two radios (IMM-3638): All tools (the default) and Select tools…, which opens McpToolsPicker. A list stores exactly those names, so a tool the
 	 * server adds later stays out until it is ticked. The tools come from the
 	 * server itself, so they are fetched when the dialog opens, never with the
 	 * server list (listing dials the remote server). Everyone may look; the
@@ -71,8 +72,21 @@
 		}
 	});
 
-	function tick(name: string, on: boolean) {
-		ticked = on ? [...ticked, name] : ticked.filter((n) => n !== name);
+	// Choosing Select tools… opens the picker; cancelling the first pick goes back to All tools.
+	let picking = $state(false);
+	let before = $state(true);
+	function chooseSelect() {
+		before = all;
+		all = false;
+		picking = true;
+	}
+	function applyPick(names: string[]) {
+		ticked = names;
+		picking = false;
+	}
+	function cancelPick() {
+		picking = false;
+		if (!all && ticked.length === 0 && before) all = true;
 	}
 
 	async function save() {
@@ -110,36 +124,32 @@
 		{#if error}<p class="error" role="alert">{error}</p>{/if}
 		{#if saved}
 			{#if catalogError}<p class="error" role="alert">Unreachable: could not list the server's tools ({catalogError}).</p>{/if}
-			<label class="check">
-				<input type="checkbox" role="switch" checked={all} disabled={!canManage || saving} onchange={(e) => (all = e.currentTarget.checked)} />
-				<span>All tools<span class="sr-only"> of {serverName}</span></span>
-			</label>
-			<p class="meta">
-				{#if all}Sessions load every tool, including ones the server adds later.{:else}Sessions load only the ticked tools. A tool the server adds later is not loaded until you tick it.{/if}
-			</p>
-			<ul class="names" aria-label="Tools">
-					{#each catalog as t (t.name)}
-						<li>
-							<label class="check">
-								<input type="checkbox" checked={all || ticked.includes(t.name)} disabled={all || !canManage || saving} onchange={(e) => tick(t.name, e.currentTarget.checked)} />
-								<span><code>{t.name}</code>{#if t.description}<span class="meta"> {t.description}</span>{/if}</span>
-							</label>
-						</li>
-					{/each}
-					{#each missing as n (n)}
-						<li>
-							<label class="check">
-								<input type="checkbox" checked disabled={all || !canManage || saving} onchange={(e) => tick(n, e.currentTarget.checked)} />
-								<span><code>{n}</code><span class="meta"> The server does not list this tool now.</span></span>
-							</label>
-						</li>
-					{/each}
-			</ul>
+			<div class="choice" role="radiogroup" aria-label="Tools of {serverName}">
+				<label class="check">
+					<input type="radio" name="tools-{serverID}" checked={all} disabled={!canManage || saving} onchange={() => (all = true)} />
+					<span>All tools<span class="sr-only"> of {serverName}</span></span>
+				</label>
+				<label class="check">
+					<input type="radio" name="tools-{serverID}" checked={!all} disabled={!canManage || saving} onchange={chooseSelect} />
+					<span title="A tool the server adds later is not loaded until you select it.">Select tools…</span>
+				</label>
+			</div>
+			{#if !all}
+				<button type="button" class="button edit" onclick={() => (picking = true)}>
+					<span aria-hidden="true">✎</span>
+					{canManage ? 'Edit selection' : 'View selection'}
+					<span class="meta">({ticked.length} of {catalog.length + missing.length} selected)</span>
+				</button>
+				{#if ticked.length === 0}<p class="meta">Select at least one tool, or choose All tools.</p>{/if}
+			{/if}
 			{#if catalog.length === 0 && !catalogError}<p class="meta">The server returned no tools.</p>{/if}
-			{#if !all && ticked.length === 0}<p class="meta">Tick at least one tool, or choose All tools.</p>{/if}
 		{/if}
 	</div>
 </ConfirmDialog>
+
+{#if picking}
+	<McpToolsPicker {serverName} {catalog} selected={ticked} readonly={!canManage} oncancel={cancelPick} onapply={applyPick} />
+{/if}
 
 <style>
 	.panel {
@@ -147,15 +157,13 @@
 		gap: var(--space-s, 0.5rem);
 		min-width: 0;
 	}
-	.names {
-		list-style: none;
-		margin: 0;
-		padding: 0;
-		display: grid;
-		gap: 0;
-		max-height: 16rem;
-		overflow-y: auto;
-		min-width: 0;
+	.choice {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--space-m, 1rem);
+	}
+	.edit {
+		justify-self: start;
 	}
 	.meta {
 		margin: 0;
