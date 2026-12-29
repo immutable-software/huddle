@@ -188,6 +188,9 @@ var sessionAliases = map[string]sessionAlias{
 	"POST " + ConversationRestartPath: {"restart-session", func(r *Router, a *SessionAPI, op Operation) error {
 		return Register(r, op, sessionInOut[SessionsRouteSessionInput, SessionsRouteConversationOutput](a.Restart))
 	}},
+	"POST " + ConversationReleasePath: {"release-session", func(r *Router, a *SessionAPI, op Operation) error {
+		return Register(r, op, sessionInOut[SessionsRouteSessionInput, SessionsRouteConversationOutput](a.Release))
+	}},
 	"PUT " + ConversationModelPath: {"change-session-model", func(r *Router, a *SessionAPI, op Operation) error {
 		return Register(r, op, sessionInOut[SessionsRouteChangeModelInput, SessionsRouteConversationOutput](a.ChangeModel))
 	}},

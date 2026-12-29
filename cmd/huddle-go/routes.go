@@ -2451,6 +2451,17 @@ func registerSessions(router *server.Router, c *server.SessionAPI, sessions serv
 		},
 		func() error {
 			return server.Register(router, server.Operation{
+				OperationID: "release-conversation",
+				Method:      http.MethodPost,
+				Path:        server.ConversationReleasePath,
+				Summary:     "Release an idle conversation's harness pod",
+				Description: "Gives back the pod an idle conversation still holds (IMM-3640): the harness stops and the conversation stays idle and resumable, so its next message starts a new pod on the same SDK session, keeping its history and permission mode (the end is recorded as summary.end_reason restart, as POST .../restart records it). Only an idle conversation releases: 409 for any other status and for a single-reply conversation. An idle conversation that holds no pod is answered as it is (200), so a repeat changes nothing. The answer is the conversation. 404 for an unknown id or one of another project. 503 while it is still stopping when the request ends. Needs AgentMessages: Create in the project, as Stop does.",
+				Tags:        []string{"conversations"},
+				Permission:  messagesCreate,
+			}, c.Release)
+		},
+		func() error {
+			return server.Register(router, server.Operation{
 				OperationID: "change-conversation-model",
 				Method:      http.MethodPut,
 				Path:        server.ConversationModelPath,

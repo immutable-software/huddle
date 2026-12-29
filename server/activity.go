@@ -228,7 +228,9 @@ func (a *SessionAPI) Activity(ctx context.Context, in *ListActivityInput) (*List
 	ids := make([]pgtype.UUID, len(rows))
 	for i, r := range rows {
 		ids[i] = r.ID
-		out.Body.Sessions = append(out.Body.Sessions, activitySessionFrom(r, a.runner.activeSession(uuidString(r.ID))))
+		s := activitySessionFrom(r, a.runner.activeSession(uuidString(r.ID)))
+		s.HarnessLive = a.runner.harnessLive(ctx, s.ID)
+		out.Body.Sessions = append(out.Body.Sessions, s)
 	}
 	// The parent links (IMM-2652) are read for this page's rows only, and
 	// only when the page has rows, so a listing with no sessions costs
@@ -919,6 +921,7 @@ type ActivitySession struct {
 	Lost                 bool                `json:"lost" doc:"Not responding: nothing has arrived from the harness for longer than the liveness timeout (the live view's lost). Only a conversation in flight on this server can be lost."`
 	ParticipantCount     int                 `json:"participant_count,omitempty" required:"false" doc:"IMM-2713. Absent when 0. The people in the session, its starter included: the participants in state invited or joined, so a pending invitation counts and one who left does not. A session a project token started has no owner row, so the token counts as its starter. More than one means the session is shared, which the lists mark with the participants glyph."`
 	Unread               bool                `json:"unread,omitempty" required:"false" doc:"Absent unless true (IMM-2505). The caller's own read marker (PUT .../conversations/{id}/read) is behind a message, a completed turn, a permission request, a question or a provider error the agent stored, so there is something here the caller has not seen. A conversation the caller never marked is unread when it has any such event. Private to the caller: another person's marker never changes it. With state idle it is the Sessions dashboard's idle-with-unread state."`
+	HarnessLive          bool                `json:"harness_live,omitempty" required:"false" doc:"Absent unless true (IMM-3640). A harness pod of the session is live now, on any replica, as on the session read. An idle session with it holds a pod until it is stopped or released (POST .../release); idle without it is asleep."`
 	LastTurnFailed       bool                `json:"last_turn_failed,omitempty" required:"false" doc:"Absent unless true (IMM-2867). The session is idle and its latest completed turn failed: it did not succeed and was not a person's stop or cancel (failure stopped, cancelled or turn_interrupted). A later turn that succeeds clears it. The session is still resumable: the next message runs a new turn. A failed session (status failed) is not this: it cannot be resumed."`
 	LastTurnError        string              `json:"last_turn_error,omitempty" required:"false" doc:"With last_turn_failed, why that turn failed: its stored error, redacted when it was stored, at most 500 characters. Absent when the turn recorded none."`
 	Detail               string              `json:"detail" doc:"While waiting, what the root agent waits for: its earliest open request's tool and command (Bash: go test ./...), its tool and input, or a question's text. For a failed session, the first error its summary recorded that is not a note about storage. Empty otherwise. At most 500 characters, with the conversation's credential redacted."`
