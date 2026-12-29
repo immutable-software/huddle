@@ -907,7 +907,7 @@ describe('the installation’s MCP servers tab (IMM-2745)', () => {
 		expect(screen.getByRole('region', { name: 'MCP servers' })).toBeTruthy();
 		await pickMenu(within(wiki).getByText('docs', { selector: 'code' }).closest('li') as HTMLElement, 'Connect');
 		const dialog = await screen.findByRole('alertdialog', { name: 'Connect docs?' });
-		expect(within(dialog).getByRole('note').textContent).toContain('Every user of this installation will act as');
+		expect(within(dialog).getByRole('note').textContent).toContain('Everyone using this server acts as the account you connect');
 	});
 
 	it('does not ask for the install registry until the tab is opened', async () => {

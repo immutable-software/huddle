@@ -26,6 +26,7 @@
 	import { mcpCallbackText, type McpCallback } from '$lib/mcpCallback';
 	import { mcpAddress, mcpHost, mcpNameProblem, mcpUrlProblem, MCP_NAME_MAX } from '$lib/mcpRules';
 	import McpNameField from '$lib/components/McpNameField.svelte';
+	import McpConnectOptions from '$lib/components/McpConnectOptions.svelte';
 	import McpOAuthSwitch from '$lib/components/McpOAuthSwitch.svelte';
 	import McpHeadersEditor from '$lib/components/McpHeadersEditor.svelte';
 	import McpEditForm, { type McpEditPatch } from '$lib/components/McpEditForm.svelte';
@@ -140,7 +141,7 @@ const TIER_LABEL: Record<string, string> = { organization: 'Org', install: 'Inst
 	// The add form.
 	let name = $state('');
 	let url = $state('');
-	let authKind = $state<'oauth' | 'none'>('oauth');
+	let authKind = $state<'oauth' | 'none'>('none');
 	let transport = $state<'http' | 'sse'>('http');
 	let headers: McpHeaderRow[] = $state([]);
 	let touched = $state({ name: false, url: false });
@@ -230,7 +231,7 @@ const TIER_LABEL: Record<string, string> = { organization: 'Org', install: 'Inst
 	function resetForm() {
 		name = '';
 		url = '';
-		authKind = 'oauth';
+		authKind = 'none';
 		transport = 'http';
 		headers = [];
 		touched = { name: false, url: false };
@@ -709,19 +710,7 @@ const TIER_LABEL: Record<string, string> = { organization: 'Org', install: 'Inst
 				<p class="warning" role="note">
 					{mcpConnectWarning(tier, mcpHost(confirm.server.url))}
 				</p>
-				<label class="check">
-					<input type="checkbox" bind:checked={allowWrite} disabled={busy} />
-					<span>Allow changes (write access)</span>
-				</label>
-				<p class="meta">Off, the agent can only read. On, it may also change things on {mcpHost(confirm.server.url)}.</p>
-				<label class="check">
-					<input type="checkbox" bind:checked={pasteBack} disabled={busy} />
-					<span>Sign in by pasting the address back</span>
-				</label>
-				<p class="meta">
-					For a provider that refuses Huddle’s own callback address. You sign in, your browser shows a page that cannot be reached,
-					and you paste that page’s address here. Changing this signs the server out.
-				</p>
+				<McpConnectOptions bind:allowWrite bind:pasteBack {busy} />
 				{#if pasteBack}
 					<p>You will open the sign-in page, then paste an address back here.</p>
 				{:else}
@@ -923,18 +912,7 @@ const TIER_LABEL: Record<string, string> = { organization: 'Org', install: 'Inst
 		min-height: var(--control-h);
 	}
 
-	.check {
-		display: flex;
-		align-items: center;
-		gap: var(--space-s);
-		min-height: var(--control-h);
-	}
 
-	.check input {
-		width: 1.25rem;
-		height: 1.25rem;
-		flex: none;
-	}
 
 	.mcp :global(.button) {
 		min-height: var(--control-h);

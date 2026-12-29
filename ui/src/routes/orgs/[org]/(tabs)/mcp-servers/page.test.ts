@@ -101,6 +101,6 @@ describe('organization MCP servers tab (IMM-2745)', () => {
 		renderTab(Page);
 		await pickMenu((await screen.findByText('wiki', { selector: 'code' })).closest('li') as HTMLElement, 'Connect');
 		const dialog = await screen.findByRole('alertdialog', { name: 'Connect wiki?' });
-		expect(within(dialog).getByRole('note').textContent).toContain('Every member of this organization will act as you');
+		expect(within(dialog).getByRole('note').textContent).toContain('Everyone using this server acts as the account you connect');
 	});
 });

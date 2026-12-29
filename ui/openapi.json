@@ -7293,6 +7293,11 @@
             "description": "Avatar URL.",
             "type": "string"
           },
+          "created_at": {
+            "description": "When the account was first seen (first sign-in). Left out when it is not known.",
+            "format": "date-time",
+            "type": "string"
+          },
           "email": {
             "description": "Email, shown only and never matched on. Empty unless Google says it is verified.",
             "type": "string"

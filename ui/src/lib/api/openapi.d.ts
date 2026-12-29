@@ -9559,6 +9559,11 @@ export interface components {
         MeOutputBody: {
             /** @description Avatar URL. */
             avatar: string;
+            /**
+             * Format: date-time
+             * @description When the account was first seen (first sign-in). Left out when it is not known.
+             */
+            created_at?: string;
             /** @description Email, shown only and never matched on. Empty unless Google says it is verified. */
             email: string;
             /** @description Google account ID (the OIDC sub). This is the identity. */

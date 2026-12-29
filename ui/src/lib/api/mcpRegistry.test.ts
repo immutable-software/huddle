@@ -91,15 +91,9 @@ describe('setMcpOverride (IMM-2745)', () => {
 	});
 });
 
-describe('the shared-connection warning (IMM-2745)', () => {
-	it('widens by tier: project members, organization members in every project, every user of the installation', () => {
-		const p = mcpConnectWarning('project', 'h.example');
-		const o = mcpConnectWarning('organization', 'h.example');
-		const i = mcpConnectWarning('install', 'h.example');
-		expect(p).toBe('Every member’s sessions in this project will act as you on h.example.');
-		expect(o).toContain('Every member of this organization will act as you on h.example, in every project of the organization.');
-		expect(i).toContain('Every user of this installation will act as the account you sign in with on h.example, in every organization and project.');
-		expect(i).toContain('dedicated service account, never a personal one');
-		expect(new Set([p, o, i]).size).toBe(3);
+describe('the shared-connection warning (IMM-2745, IMM-3634)', () => {
+	it('is one short line on every shared tier', () => {
+		const line = 'Everyone using this server acts as the account you connect. Use a service account.';
+		for (const tier of ['project', 'organization', 'install'] as const) expect(mcpConnectWarning(tier, 'h.example')).toBe(line);
 	});
 });

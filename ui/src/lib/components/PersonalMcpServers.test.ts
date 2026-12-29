@@ -67,6 +67,8 @@ const server = (over: Partial<McpServer> = {}): McpServer => ({
 	...over
 });
 
+const openAdd = () => fireEvent.click(screen.getByRole('button', { name: 'Add server...' }));
+
 const problem = (status: number, detail: string, extra: object = {}) =>
 	new ApiError(status, 'POST x', {
 		status,
@@ -171,15 +173,15 @@ describe('the personal list (IMM-2750)', () => {
 		expect(await screen.findByText('Could not load your MCP servers. Please try again.')).toBeTruthy();
 	});
 
-	it('gives every field a 44px floor and every button the compact control height', () => {
+	it('gives every field and every button the compact control height', () => {
 		const css = import.meta.glob('./PersonalMcpServers.svelte', {
 			query: '?raw',
 			import: 'default',
 			eager: true
 		});
 		const text = Object.values(css)[0] as string;
-		expect((text.match(/min-height: 44px/g) ?? []).length).toBeGreaterThanOrEqual(2);
-		// Buttons are one compact control high (IMM-3352); the fields keep their 44px floor.
+		// Buttons and fields are one compact control high (IMM-3352).
+		expect(text).not.toMatch(/min-height: 44px/);
 		expect(text).toMatch(/\.mcp :global\(\.button\)\s*\{[^}]*min-height: var\(--control-h\)/);
 	});
 });
@@ -192,11 +194,24 @@ describe('connect, reconnect and disconnect', () => {
 		const dialog = await screen.findByRole('alertdialog', {
 			name: 'Connect my_wiki?'
 		});
-		expect(dialog.textContent).toContain('Sessions you start will act as you on wiki.example.com');
+		expect(dialog.textContent).toContain('Sessions you start act as you on wiki.example.com');
 		expect(connectMock).not.toHaveBeenCalled();
 		await fireEvent.click(within(dialog).getByRole('button', { name: 'Connect' }));
 		await waitFor(() => expect(navigate).toHaveBeenCalledWith('https://auth.example.com/authorize?state=abc'));
 		expect(connectMock).toHaveBeenCalledWith(undefined, '11111111-1111-4111-8111-111111111111', { allow_write: false });
+	});
+
+	it('is short: one warning line, the two advanced options behind More options, one line each (IMM-3634)', async () => {
+		render(PersonalMcpServers);
+		await pickMenu(await row('my_wiki'), /^Connect/);
+		const dialog = await screen.findByRole('alertdialog', { name: 'Connect my_wiki?' });
+		expect(within(dialog).getByRole('note').textContent).toBe('Sessions you start act as you on wiki.example.com. Nobody else can use this connection.');
+		const more = dialog.querySelector('details') as HTMLDetailsElement;
+		expect(more.open).toBe(false);
+		expect(more.querySelector('summary')?.textContent).toContain('More options');
+		expect(more.contains(within(dialog).getByLabelText('Allow changes (write access)'))).toBe(true);
+		expect(more.contains(within(dialog).getByLabelText('Sign in by pasting the address back'))).toBe(true);
+		expect(dialog.textContent).not.toContain('cannot be reached');
 	});
 
 	it('never navigates to an address that is not plain https', async () => {
@@ -293,9 +308,11 @@ describe('add, enable and remove', () => {
 	it('adds a server by the personal route with a my_ name, and offers only OAuth or none', async () => {
 		render(PersonalMcpServers);
 		await screen.findByRole('list');
+		await openAdd();
 		expect(screen.queryAllByRole('radio')).toHaveLength(0);
-		expect(screen.getByRole('switch', { name: 'OAuth' }).getAttribute('aria-checked')).toBe('true');
+		expect(screen.getByRole('switch', { name: 'OAuth' }).getAttribute('aria-checked')).toBe('false');
 		await fill('my_notes', 'https://notes.example.com/mcp');
+		await fireEvent.click(screen.getByRole('switch', { name: 'OAuth' }));
 		await fireEvent.submit(screen.getByRole('form', { name: 'Add a personal MCP server' }));
 		await waitFor(() =>
 			expect(createMock).toHaveBeenCalledWith(undefined, {
@@ -313,6 +330,7 @@ describe('add, enable and remove', () => {
 	it('refuses a name without the my_ prefix before calling the API', async () => {
 		render(PersonalMcpServers);
 		await screen.findByRole('list');
+		await openAdd();
 		await fill('wiki', 'https://notes.example.com/mcp');
 		await fireEvent.submit(screen.getByRole('form', { name: 'Add a personal MCP server' }));
 		expect(createMock).not.toHaveBeenCalled();
@@ -323,6 +341,7 @@ describe('add, enable and remove', () => {
 		createMock.mockRejectedValue(problem(409, 'you already have 10 servers'));
 		render(PersonalMcpServers);
 		await screen.findByRole('list');
+		await openAdd();
 		await fill('my_notes', 'https://notes.example.com/mcp');
 		await fireEvent.submit(screen.getByRole('form', { name: 'Add a personal MCP server' }));
 		expect((await screen.findByRole('alert')).textContent).toContain('you already have 10 servers');
@@ -406,8 +425,8 @@ describe('custom headers (IMM-3623)', () => {
 	it('adds a server with a secret and a plain header', async () => {
 		render(PersonalMcpServers);
 		await screen.findByRole('list');
+		await openAdd();
 		await fill('my_gateway', 'https://llm.example.com/mcp');
-		await fireEvent.click(screen.getByRole('switch', { name: 'OAuth' }));
 		expect(screen.getByRole('switch', { name: 'OAuth' }).getAttribute('aria-checked')).toBe('false');
 		const dialog = await openHeaderDialog(document);
 		await fillHeaderDialog(dialog, { name: 'x-litellm-api-key', secret: true, value: 'sk-123' });
@@ -434,7 +453,9 @@ describe('custom headers (IMM-3623)', () => {
 	it('refuses a protected header before calling the API', async () => {
 		render(PersonalMcpServers);
 		await screen.findByRole('list');
+		await openAdd();
 		await fill('my_gateway', 'https://llm.example.com/mcp');
+		await fireEvent.click(screen.getByRole('switch', { name: 'OAuth' }));
 		await addHeader(document, { name: 'Authorization', value: 'Bearer x' });
 		await fireEvent.submit(screen.getByRole('form', { name: 'Add a personal MCP server' }));
 		expect(await screen.findByText(/Authorization is the OAuth sign-in’s own/)).toBeTruthy();
@@ -654,7 +675,7 @@ describe('the catalogue (IMM-3678)', () => {
 		render(PersonalMcpServers);
 		await screen.findByRole('list', { name: 'Your MCP servers' });
 		expect(screen.queryByRole('group', { name: 'Add from the catalogue' })).toBeNull();
-		expect(screen.getByRole('button', { name: 'Add server' })).toBeTruthy();
+		expect(screen.getByRole('button', { name: 'Add server...' })).toBeTruthy();
 	});
 
 	it('shows the changed-app notice on a signed-out server with a Connect button', async () => {
