@@ -12,6 +12,7 @@ import {
 	type CreateMcpServerInput,
 	type PatchMcpServerInput
 } from './mcpServers';
+import { postMcpTest, type McpTestBody, type McpTestResult } from './mcpTest';
 
 /**
  * Which registry a settings tab edits (IMM-2745). A project's own servers are
@@ -54,6 +55,9 @@ export function mcpConnectWarning(tier: 'project' | 'organization' | 'install', 
 	return `Every member’s sessions in this project will act as you on ${host}.`;
 }
 
+const PROJECT_NEW_TEST = '/api/v1/projects/{projectID}/mcp-servers/test';
+const PROJECT_ONE_TEST = '/api/v1/projects/{projectID}/mcp-servers/{serverID}/test';
+
 type Problem = ConstructorParameters<typeof ApiError>[2];
 const problemOf = (error: unknown): Problem => (error && typeof error === 'object' ? (error as Problem) : undefined);
 type Json = Record<string, unknown>;
@@ -74,6 +78,8 @@ export interface McpRegistry {
 	disconnect(serverID: string): Promise<void>;
 	setClient(serverID: string, input: { client_id: string; client_secret?: string }): Promise<void>;
 	complete(serverID: string, pastedUrl: string): Promise<McpServer>;
+	/** Test button (IMM-3636): list the tools with the form's values, without saving; a serverID tests a stored server. */
+	test(serverID: string | undefined, input: McpTestBody): Promise<McpTestResult>;
 }
 
 export function mcpRegistry(scope: McpScope, client?: ApiClient): McpRegistry {
@@ -88,7 +94,8 @@ export function mcpRegistry(scope: McpScope, client?: ApiClient): McpRegistry {
 			connect: (s, o) => connectMcpServer(client, id, s, o),
 			disconnect: (s) => disconnectMcpServer(client, id, s),
 			setClient: (s, i) => setMcpClient(client, id, s, i),
-			complete: (s, u) => completeMcpOAuth(client, id, s, u)
+			complete: (s, u) => completeMcpOAuth(client, id, s, u),
+			test: (s, i) => postMcpTest(client ?? createApiClient(), s ? PROJECT_ONE_TEST : PROJECT_NEW_TEST, { projectID: id, ...(s ? { serverID: s } : {}) }, i)
 		};
 	}
 	// The tier routes are typed separately by the generator; the shapes are the
@@ -143,7 +150,8 @@ export function mcpRegistry(scope: McpScope, client?: ApiClient): McpRegistry {
 			const { data, error, response } = await c.POST(`${one}/oauth/complete`, { params: params(serverID), body: { url: pastedUrl } });
 			if (!response.ok || !data) throw fail('POST oauth/complete', response, error);
 			return data.server as McpServer;
-		}
+		},
+		test: (serverID, input) => postMcpTest(c, serverID ? `${one}/test` : `${base}/test`, params(serverID).path, input)
 	};
 }
 
