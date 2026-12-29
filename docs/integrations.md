@@ -402,7 +402,7 @@ Both reads and the bulk route are refused as a whole with the project link route
 
 ## Transcript sink (IMM-3673, epic IMM-3670)
 
-Kind `transcript_sink`, auth model `keys`, **install level only** (`integrations/transcriptsink`; migration 000160 widens the kind checks). The global Admin names one external destination for session transcripts in *Settings, Integrations*. This story is the configuration and the client; the shipper that feeds every stored session event to it is IMM-3674, so nothing is sent yet except a Test.
+Kind `transcript_sink`, auth model `keys`, **install level only** (`integrations/transcriptsink`; migration 000160 widens the kind checks). The global Admin names one external destination for session transcripts in *Settings, Integrations*. IMM-3673 is the configuration and the client; IMM-3674 (below) ships every stored session event through it. With no valid sink configured nothing is sent and nothing is buffered.
 
 | Property | Notes |
 |---|---|
@@ -417,3 +417,16 @@ Kind `transcript_sink`, auth model `keys`, **install level only** (`integrations
 **Client.** `transcriptsink.NewClient(settings, httpClient).Send(ctx, Batch{Labels, Entries})` posts one batch: Loki as `{"streams":[{"stream":labels,"values":[[ns, line], ...]}]}`, OTLP as `resourceLogs` with the labels as resource attributes (plus `service.name=huddle`) and each line as a log record body. Label names are made Loki-safe (`-` and `.` become `_`); the configured `environment` is added. A body over 4 MiB is refused so the caller splits it. It returns the HTTP status of an accepted push, or a `*SendError{Status, Retryable, Msg}`: transport errors, 429 and 5xx are retryable, other 4xx are not. A message carries a short, credential-scrubbed excerpt of the destination's answer, never a credential. No redirect is followed.
 
 **Test.** The Test button (shown for a configured sink) sends one line (`{"type":"test",...}`, labels `app=huddle`, `stream=transcript_test`) and shows the result, such as `the loki destination accepted the test line (HTTP 204)` or `the destination answered HTTP 401: ...`. Off while nothing is configured. See `docs/logging.md` for how the destination relates to the structured logs.
+
+**Shipping (IMM-3674).** `server/transcriptship.go`. Every event a run stores (`flush` in `sessionrun.go`) and every notice stored for a session with no run (`storedNotice`) is offered to the `TranscriptShipper` after the database write succeeded. Heartbeats are not shipped (liveness, not transcript). A user's prompt is shipped as the events the harness reports for it. Each event is one JSON line:
+
+```json
+{"type":"session_event","kind":"message","seq":12,"time":"2026-12-29T10:00:00Z","session_id":"...","project_id":"...","project":"slug","organization":"slug","user":"...","model":"...","generation":1,"event":{...the stored event...}}
+```
+
+- *Labels* (low-cardinality): `app=huddle`, `stream=transcript`, `organization=<slug>` and the sink's `environment`. Session, project, user and model are JSON fields, never labels.
+- *Scrubbing.* The stored event is already scrubbed when it is recorded; the finished line is scrubbed again with the run's scrubber (the project secrets and the credential patterns) before it is queued. A notice stored with no run is scrubbed by pattern only.
+- *Buffer.* In memory, per replica, bounded at 20,000 lines and 64 MiB. When the sink is down long enough to fill it the **oldest** lines are dropped and counted (`dropped`). One line over 1 MiB is replaced by a stub that says it was truncated. Batches are at most 500 lines and 2 MiB, one organization each.
+- *Retry.* A transport error, 429 or 5xx is retried with exponential backoff (1 s up to 60 s, jittered), keeping the lines. 401, 403 and 407 also keep them (fix the credentials on this page). Any other 4xx means the batch itself is refused and would never succeed, so the batch is dropped and counted. On shutdown one last push is tried.
+- *Replicas.* Each replica ships the events its own runs store, so a line is sent once and no coordination is needed. The buffer and the status are per replica.
+- *Status.* The kind on Settings, Integrations shows `Shipping: last success, lag, queued, sent, dropped` and the last push error, as the replica that answers the request sees them (`transcript` on `GET /api/v1/admin/integrations`; the lag is the age of the oldest waiting line). Counters reset when a replica restarts.
