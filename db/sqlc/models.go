@@ -892,6 +892,12 @@ type SessionSubscriptionShare struct {
 	SharedAt  pgtype.Timestamptz
 }
 
+type SessionTranscriptPurge struct {
+	SessionID pgtype.UUID
+	ProjectID pgtype.UUID
+	DeletedAt pgtype.Timestamptz
+}
+
 type SessionUndeliveredResult struct {
 	SessionID pgtype.UUID
 	CreatedAt pgtype.Timestamptz

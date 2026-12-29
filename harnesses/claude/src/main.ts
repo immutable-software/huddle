@@ -25,6 +25,7 @@ import { Mapper } from './mapper.js';
 import { ALLOWED_TOOLS_ENV, answerFromWire, decisionFromWire, HOOK_NAMES, Runner } from './runner.js';
 import { SESSION_CONTEXT_ENV, SESSION_DIR, refreshSessionContext, setRepoSection, writeSessionContext } from './sessionContext.js';
 import { chooseSession } from './session.js';
+import { purgeLaunchTranscripts } from './transcripts.js';
 import { BranchWatcher } from './branch.js';
 import { GOAL_STOP_LIMIT_ENV, GoalEnforcer, goalStopLimit, parseGoalEnv, SESSION_GOAL_ENV, type GoalSpec } from './goal.js';
 import { cloneRepos, credentialFile, describeRepos, GITHUB_AUTH_MARK, GITHUB_AUTH_MARK_ENV, parseRepoClones, repoSection, REPO_CLONES_ENV, REPOS_ROOT, sendRepoCloneReport, sweepCredentials } from './repoClone.js';
@@ -118,6 +119,9 @@ async function main(): Promise<number> {
   // In the matching subfolder when the workspace is below the repository's root.
   if (worktree) config.workdir = worktree.cwd;
   if (!worktree) stopHeartbeat(); // shared workspace: nothing to protect
+  // IMM-3675: the transcripts of sessions the server listed as deleted or idle
+  // go first, so the project's sessions volume does not fill.
+  purgeLaunchTranscripts(process.env, claudeConfigDir(), report);
   // Before the hub connects, so the first prompt (sent on Hello) runs in the
   // right session.
   const session = await chooseSession(config.sessionId, config.workdir, report);

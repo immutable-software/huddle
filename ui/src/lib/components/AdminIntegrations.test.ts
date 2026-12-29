@@ -226,6 +226,25 @@ describe('install integrations (IMM-3040)', () => {
 			...over
 		});
 
+	it('shows the transcript shipping status for a configured sink (IMM-3674)', async () => {
+		listMock.mockResolvedValue([
+			sink({ transcript: { last_success: '2026-12-29T10:00:00Z', lag_seconds: 12.4, queued: 5, sent: 40, dropped: 2, last_error: 'the destination answered HTTP 503' } })
+		]);
+		render(AdminIntegrations);
+		const line = await screen.findByTestId('shipping-transcript_sink');
+		expect(line.textContent).toContain('lag 12s');
+		expect(line.textContent).toContain('queued 5');
+		expect(line.textContent).toContain('dropped 2');
+		expect((await screen.findByTestId('shipping-error-transcript_sink')).textContent).toContain('HTTP 503');
+	});
+
+	it('shows no shipping line for a kind without one', async () => {
+		listMock.mockResolvedValue([sink()]);
+		render(AdminIntegrations);
+		await screen.findByTestId('state-transcript_sink');
+		expect(screen.queryByTestId('shipping-transcript_sink')).toBeNull();
+	});
+
 	it('offers Test only for a configured kind that can be tested, and shows the result line (IMM-3673)', async () => {
 		listMock.mockResolvedValue([github({ status: { state: 'configured', source: 'stored', env_ignored: false }, config: { app_id: '1' }, updated_at: '2026-12-04T00:00:00Z' }), sink()]);
 		testMock.mockResolvedValue({ ok: true, message: 'the loki destination accepted the test line (HTTP 204)' });

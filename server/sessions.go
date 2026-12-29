@@ -589,6 +589,13 @@ func refusalText(err error) string {
 	return err.Error()
 }
 
+// WithTranscriptShipper sends every event this API's runs store to the
+// transcript sink (IMM-3674). Call it before Start; nil ships nothing.
+func (a *SessionAPI) WithTranscriptShipper(s *TranscriptShipper) *SessionAPI {
+	a.runner.ship = s
+	return a
+}
+
 // WithIdleRelease sets how long a session may sit idle before its harness pod
 // is released (IMM-3641); 0, the default here, never releases. Call it before
 // Start.
@@ -1421,13 +1428,18 @@ func (a *SessionAPI) storedNotice(ctx context.Context, row sqlc.Session, n Sessi
 		log.Warn("session: read its last event for a notice failed", zap.Error(err))
 		return
 	}
-	if _, err := a.q.AppendSessionEvents(ctx, sqlc.AppendSessionEventsParams{
-		Seqs: []int64{last + 1}, ReceivedAts: []pgtype.Timestamptz{{Time: a.runner.now(), Valid: true}},
+	at := a.runner.now()
+	stored, err := a.q.AppendSessionEvents(ctx, sqlc.AppendSessionEventsParams{
+		Seqs: []int64{last + 1}, ReceivedAts: []pgtype.Timestamptz{{Time: at, Valid: true}},
 		Kinds: []string{noticeEventKind}, Events: []string{string(body)},
 		SessionID: row.ID, Generation: row.Generation,
-	}); err != nil {
+	})
+	if err != nil {
 		log.Warn("session: store a notice failed", zap.String("notice", n.Code), zap.Error(err))
 		return
+	}
+	if stored > 0 {
+		a.shipStoredNotice(ctx, row, last+1, at, body)
 	}
 	log.Warn("session: "+n.Text, zap.String("notice", n.Code))
 }

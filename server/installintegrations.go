@@ -150,6 +150,9 @@ type InstallIntegrationsAPI struct {
 	// testHC reaches an integration's destination for a Test (IMM-3673); set by
 	// WithAllowlist so the install tier's private allowlist applies.
 	testHC *http.Client
+	// shipper is the transcript shipper whose status the transcript_sink kind
+	// shows (IMM-3674); nil shows none.
+	shipper *TranscriptShipper
 	// apiBase is GitHub's REST API, replaced in tests.
 	apiBase string
 	now     func() time.Time
@@ -178,6 +181,19 @@ func NewInstallIntegrationsAPI(pool *pgxpool.Pool, box *secretbox.Box, reg *inte
 func (a *InstallIntegrationsAPI) WithHTTP(hc *http.Client, apiBase string) *InstallIntegrationsAPI {
 	a.hc, a.apiBase = hc, strings.TrimRight(apiBase, "/")
 	return a
+}
+
+// NewTranscriptShipper returns the shipper of the Transcript sink kind (IMM-3674):
+// it reads the live install config and sends through the install tier's
+// allowlisted client, and its status shows on this API's transcript_sink kind.
+func (a *InstallIntegrationsAPI) NewTranscriptShipper(log *zap.Logger) *TranscriptShipper {
+	a.shipper = NewTranscriptShipper(func() *integrations.GlobalConfig { return a.global }, func() *http.Client {
+		if a.testHC != nil {
+			return a.testHC
+		}
+		return a.hc
+	}, log)
+	return a.shipper
 }
 
 // WithClock sets the clock, for tests.
@@ -399,6 +415,7 @@ type InstallIntegration struct {
 	UpdatedAt    *time.Time               `json:"updated_at,omitempty"`
 	CanCreateApp bool                     `json:"can_create_app" doc:"True for github: POST .../github/manifest starts creating the App on GitHub."`
 	CanTest      bool                     `json:"can_test" doc:"True for a kind whose install-level config POST .../{kind}/test can try (transcript_sink)."`
+	Transcript   *TranscriptShipStatus    `json:"transcript,omitempty" doc:"transcript_sink only, while it is configured: how shipping session events is going on the replica that answers (last success, lag, dropped)."`
 }
 
 // InstallIntegrationOutput is the answer of GET and PUT one kind.
@@ -459,6 +476,10 @@ func (a *InstallIntegrationsAPI) answer(kind string, row *sqlc.InstallIntegratio
 		out.Status.State = "invalid"
 	case st.Present:
 		out.Status.State = "configured"
+	}
+	if kind == integrations.KindTranscriptSink && a.shipper != nil && out.Status.State == "configured" {
+		ts := a.shipper.Status()
+		out.Transcript = &ts
 	}
 	if row != nil {
 		pub, err := publicOf(row.Config)

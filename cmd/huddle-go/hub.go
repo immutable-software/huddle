@@ -188,6 +188,9 @@ func runBackground(ctx context.Context, d deps, cfg settings.Config, log *zap.Lo
 				d.mcpClient.Close()
 			}
 		}()
+		if d.transcriptShipper != nil {
+			d.transcriptShipper.Start(convCtx)
+		}
 		if err := d.sessionAPI.Start(convCtx, server.HubLauncher(hb.hub)); err != nil {
 			log.Error("sessions failed to start", zap.Error(err))
 			return err

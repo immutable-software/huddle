@@ -4660,6 +4660,10 @@
           "status": {
             "$ref": "#/components/schemas/InstallIntegrationStatus"
           },
+          "transcript": {
+            "$ref": "#/components/schemas/TranscriptShipStatus",
+            "description": "transcript_sink only, while it is configured: how shipping session events is going on the replica that answers (last success, lag, dropped)."
+          },
           "updated_at": {
             "format": "date-time",
             "type": "string"
@@ -13496,6 +13500,51 @@
             "type": "string"
           }
         },
+        "type": "object"
+      },
+      "TranscriptShipStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "dropped": {
+            "description": "Lines dropped since this replica started: the buffer was full while the destination was down (oldest first), or the destination refused the batch for good.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "lag_seconds": {
+            "description": "How old the oldest line still waiting is, 0 when nothing waits.",
+            "format": "double",
+            "type": "number"
+          },
+          "last_error": {
+            "description": "The latest failed push, never carrying a credential. Cleared by a success.",
+            "type": "string"
+          },
+          "last_error_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "last_success": {
+            "description": "When a push last succeeded on this replica.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "queued": {
+            "description": "Lines waiting to be sent.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "sent": {
+            "description": "Lines the destination has accepted since this replica started.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "lag_seconds",
+          "queued",
+          "sent",
+          "dropped"
+        ],
         "type": "object"
       },
       "User": {

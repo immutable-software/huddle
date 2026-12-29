@@ -8707,6 +8707,8 @@ export interface components {
             /** @description The names of the secret properties that have a stored value. A secret is never returned. */
             secrets_set: string[] | null;
             status: components["schemas"]["InstallIntegrationStatus"];
+            /** @description transcript_sink only, while it is configured: how shipping session events is going on the replica that answers (last success, lag, dropped). */
+            transcript?: components["schemas"]["TranscriptShipStatus"];
             /** Format: date-time */
             updated_at?: string;
             updated_by?: string;
@@ -11918,6 +11920,37 @@ export interface components {
             transport?: "http" | "sse";
             /** @description A new endpoint, checked as on create. Changing it drops the server's OAuth connection (a token is never sent to a different url), sets status needs_auth for oauth, and drops the always-allow rules of every project that used the server. */
             url?: string;
+        };
+        TranscriptShipStatus: {
+            /**
+             * Format: int64
+             * @description Lines dropped since this replica started: the buffer was full while the destination was down (oldest first), or the destination refused the batch for good.
+             */
+            dropped: number;
+            /**
+             * Format: double
+             * @description How old the oldest line still waiting is, 0 when nothing waits.
+             */
+            lag_seconds: number;
+            /** @description The latest failed push, never carrying a credential. Cleared by a success. */
+            last_error?: string;
+            /** Format: date-time */
+            last_error_at?: string;
+            /**
+             * Format: date-time
+             * @description When a push last succeeded on this replica.
+             */
+            last_success?: string;
+            /**
+             * Format: int64
+             * @description Lines waiting to be sent.
+             */
+            queued: number;
+            /**
+             * Format: int64
+             * @description Lines the destination has accepted since this replica started.
+             */
+            sent: number;
         };
         User: {
             /** @description URL of the user's picture from the last sign-in. Visible to any signed-in user, like the name; left out when the IdP gave none. */

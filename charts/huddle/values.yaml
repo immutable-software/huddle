@@ -80,6 +80,12 @@ api:
   # session stays resumable and the next message starts a fresh pod. A Go
   # duration; "0" never releases. Env HUDDLE_SESSION_IDLE_RELEASE.
   sessionIdleRelease: 30m
+  # IMM-3675: how long a session may go unwritten before its Claude transcript
+  # file is removed from the sessions volume. The next launch in its project
+  # removes it; the session stays listed and resumes with no earlier agent
+  # memory. A Go duration; "0" keeps idle transcripts. A deleted session's
+  # transcript is removed regardless. Env HUDDLE_SESSION_TRANSCRIPT_RETENTION.
+  sessionTranscriptRetention: 168h
   googleRedirectPath: /auth/google/callback
   mcpOAuthCallbackPath: /api/v1/mcp/oauth/callback
   filesBrokerURL: ""    # default http://huddle-files.<agentsNamespace>.svc.cluster.local
