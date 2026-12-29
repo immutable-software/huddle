@@ -43,7 +43,15 @@ func (a *SessionAPI) Release(ctx context.Context, in *SessionInput) (*Conversati
 			return nil, a.internal(ctx, "release the pod", err)
 		case !released:
 			return nil, huma.Error409Conflict("the pod cannot be released now: " + blocker)
+		default:
+			// Released: the run is ending now. Answer once it has, with a fresh pod listing, so the read says
+			// harness_live false rather than the run (or a cached listing) that was still there a moment ago.
+			select {
+			case <-run.finished:
+			case <-ctx.Done():
+			}
 		}
+		a.runner.forgetPods()
 		return a.Get(ctx, &GetSessionInput{ProjectID: in.ProjectID, SessionID: in.SessionID})
 	}
 	// A pod with no run here (one the driver lists, whose run ended or is on another server): end it as a restart does.

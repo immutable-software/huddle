@@ -7646,29 +7646,6 @@
         ],
         "type": "object"
       },
-      "OrganizationPersonalMCPOutputBody": {
-        "additionalProperties": false,
-        "properties": {
-          "allow_personal_mcp": {
-            "description": "The organization's switch as it stands: the stored choice, else the default.",
-            "type": "boolean"
-          },
-          "default_allow_personal_mcp": {
-            "description": "What the switch is when nobody has chosen: on in a personal organization, off in a team one.",
-            "type": "boolean"
-          },
-          "explicit": {
-            "description": "true when someone chose the value; false when it is the default.",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "allow_personal_mcp",
-          "default_allow_personal_mcp",
-          "explicit"
-        ],
-        "type": "object"
-      },
       "OrganizationSecret": {
         "additionalProperties": false,
         "properties": {
@@ -10346,39 +10323,6 @@
         ],
         "type": "object"
       },
-      "ProjectPersonalMCPOutputBody": {
-        "additionalProperties": false,
-        "properties": {
-          "allow_personal_mcp": {
-            "description": "The project's own switch as it stands: the stored choice, else the default.",
-            "type": "boolean"
-          },
-          "default_allow_personal_mcp": {
-            "description": "What the switch is when nobody has chosen: on in a personal organization's projects, off in a team organization's.",
-            "type": "boolean"
-          },
-          "effective": {
-            "description": "true when both allow, which is when a launch attaches personal servers.",
-            "type": "boolean"
-          },
-          "explicit": {
-            "description": "true when someone chose the value; false when it is the default.",
-            "type": "boolean"
-          },
-          "organization_allows_personal_mcp": {
-            "description": "The organization's switch. The narrower of the two wins.",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "allow_personal_mcp",
-          "default_allow_personal_mcp",
-          "explicit",
-          "organization_allows_personal_mcp",
-          "effective"
-        ],
-        "type": "object"
-      },
       "ProjectProfileOverrideOutputBody": {
         "additionalProperties": false,
         "properties": {
@@ -12400,19 +12344,6 @@
         ],
         "type": "object"
       },
-      "SetOrganizationPersonalMCPInputBody": {
-        "additionalProperties": false,
-        "properties": {
-          "allow_personal_mcp": {
-            "description": "true: sessions in the organization's projects may attach their starter's personal MCP servers, where the project allows it too. false: none may.",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "allow_personal_mcp"
-        ],
-        "type": "object"
-      },
       "SetOrganizationSecretInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -12541,19 +12472,6 @@
         },
         "required": [
           "project_limit"
-        ],
-        "type": "object"
-      },
-      "SetProjectPersonalMCPInputBody": {
-        "additionalProperties": false,
-        "properties": {
-          "allow_personal_mcp": {
-            "description": "true: sessions in the project may attach their starter's personal MCP servers, where the organization allows it too. false: none may.",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "allow_personal_mcp"
         ],
         "type": "object"
       },
@@ -22667,102 +22585,6 @@
         "summary": "Remove an organization's always-allow rule",
         "tags": [
           "organization-permission-rules"
-        ]
-      }
-    },
-    "/api/v1/orgs/{orgID}/personal-mcp": {
-      "get": {
-        "description": "Whether sessions in the organization's projects may attach their starter's personal MCP servers. Personal servers attach only when the organization and the project both allow them. Off by default in a team organization, on in a personal one. Needs Organizations: Read in the organization. The switch is read at each launch, and setting it recomputes the servers of every running session it affects, so turning it off takes personal servers out of running sessions at once. A server's allow_write does not change it.",
-        "operationId": "get-organization-personal-mcp",
-        "parameters": [
-          {
-            "description": "The organization's id or its slug.",
-            "in": "path",
-            "name": "orgID",
-            "required": true,
-            "schema": {
-              "description": "The organization's id or its slug.",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OrganizationPersonalMCPOutputBody"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "default": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorModel"
-                }
-              }
-            },
-            "description": "Error"
-          }
-        },
-        "summary": "Read an organization's allow_personal_mcp switch",
-        "tags": [
-          "personal-mcp-switches"
-        ]
-      },
-      "put": {
-        "description": "Turns the organization's switch on or off. Turning it on lets an agent that reads project files use a person's own accounts (a personal Gmail, say), so it can carry project data out: leave it off for an organization whose projects are shared. Needs Organizations: Patch in the organization (an Organization Admin or Owner); every token (project, organization and install) is refused. The switch is read at each launch, and setting it recomputes the servers of every running session it affects, so turning it off takes personal servers out of running sessions at once. A server's allow_write does not change it.",
-        "operationId": "set-organization-personal-mcp",
-        "parameters": [
-          {
-            "description": "The organization's id or its slug.",
-            "in": "path",
-            "name": "orgID",
-            "required": true,
-            "schema": {
-              "description": "The organization's id or its slug.",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SetOrganizationPersonalMCPInputBody"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OrganizationPersonalMCPOutputBody"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "default": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorModel"
-                }
-              }
-            },
-            "description": "Error"
-          }
-        },
-        "summary": "Set an organization's allow_personal_mcp switch",
-        "tags": [
-          "personal-mcp-switches"
         ]
       }
     },
@@ -34537,118 +34359,6 @@
         "summary": "Switch an inherited always-allow rule off for a project",
         "tags": [
           "conversations"
-        ]
-      }
-    },
-    "/api/v1/projects/{projectID}/personal-mcp": {
-      "get": {
-        "description": "The project's switch, the organization's, and whether both allow, which is when a launch attaches personal servers. Needs Projects: Read in the project; any token is refused. The switch is read at each launch, and setting it recomputes the servers of every running session it affects, so turning it off takes personal servers out of running sessions at once. A server's allow_write does not change it.",
-        "operationId": "get-project-personal-mcp",
-        "parameters": [
-          {
-            "description": "The organization a project slug in the path is resolved in, by id or slug. Without it, a project token's own organization, else the signed-in caller's only one (400 when there is more than one). A project id works without it; an id outside the named organization is not found. A project token should not send it.",
-            "in": "header",
-            "name": "Huddle-Organization",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "The project's id or its slug.",
-            "in": "path",
-            "name": "projectID",
-            "required": true,
-            "schema": {
-              "description": "The project's id or its slug.",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProjectPersonalMCPOutputBody"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "default": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorModel"
-                }
-              }
-            },
-            "description": "Error"
-          }
-        },
-        "summary": "Read a project's allow_personal_mcp switch",
-        "tags": [
-          "personal-mcp-switches"
-        ]
-      },
-      "put": {
-        "description": "Turns the project's switch on or off. It takes effect only while the organization's switch is on too. Needs Projects: Patch in the project; every token (project, organization and install) is refused. The switch is read at each launch, and setting it recomputes the servers of every running session it affects, so turning it off takes personal servers out of running sessions at once. A server's allow_write does not change it.",
-        "operationId": "set-project-personal-mcp",
-        "parameters": [
-          {
-            "description": "The organization a project slug in the path is resolved in, by id or slug. Without it, a project token's own organization, else the signed-in caller's only one (400 when there is more than one). A project id works without it; an id outside the named organization is not found. A project token should not send it.",
-            "in": "header",
-            "name": "Huddle-Organization",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "The project's id or its slug.",
-            "in": "path",
-            "name": "projectID",
-            "required": true,
-            "schema": {
-              "description": "The project's id or its slug.",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SetProjectPersonalMCPInputBody"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProjectPersonalMCPOutputBody"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "default": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorModel"
-                }
-              }
-            },
-            "description": "Error"
-          }
-        },
-        "summary": "Set a project's allow_personal_mcp switch",
-        "tags": [
-          "personal-mcp-switches"
         ]
       }
     },

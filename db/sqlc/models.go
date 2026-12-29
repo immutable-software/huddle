@@ -367,13 +367,6 @@ type OrganizationInvitation struct {
 	EmailAttemptedAt pgtype.Timestamptz
 }
 
-type OrganizationMcpSetting struct {
-	OrganizationID   pgtype.UUID
-	AllowPersonalMcp bool
-	UpdatedBy        string
-	UpdatedAt        pgtype.Timestamptz
-}
-
 type OrganizationSecret struct {
 	ID              pgtype.UUID
 	OrganizationID  pgtype.UUID
@@ -572,13 +565,6 @@ type ProjectMcpServer struct {
 	OauthCallback    string
 	OrganizationID   pgtype.UUID
 	OwnerUserID      pgtype.Text
-}
-
-type ProjectMcpSetting struct {
-	ProjectID        pgtype.UUID
-	AllowPersonalMcp bool
-	UpdatedBy        string
-	UpdatedAt        pgtype.Timestamptz
 }
 
 type ProjectMcpToolSelection struct {

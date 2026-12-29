@@ -27,13 +27,6 @@ func (oneInstrStore) GetOrganizationInstructions(context.Context, pgtype.UUID) (
 	return sqlc.OrganizationInstruction{Body: "ORG-INSTRUCTIONS"}, nil
 }
 
-// oneSwitchStore answers one project's personal-MCP switch.
-type oneSwitchStore struct{ personalMCPSwitchStore }
-
-func (oneSwitchStore) GetProjectPersonalMCPSwitches(context.Context, pgtype.UUID) (sqlc.GetProjectPersonalMCPSwitchesRow, error) {
-	return sqlc.GetProjectPersonalMCPSwitchesRow{ProjectExplicit: pgtype.Bool{Bool: true, Valid: true}}, nil
-}
-
 // An organization token holding Projects: Read passes the guard on every
 // project read of its organization (IMM-2838 resolves reach only), so the
 // handlers that were never meant for a token refuse it themselves: 403, with
@@ -49,7 +42,6 @@ func TestTokensAreRefusedByHandlersMeantForPeople(t *testing.T) {
 	secrets.store.rows = append(secrets.store.rows, memSecretRow{id: pid, project: pid, name: "API_KEY", createdBy: "someone"})
 	secrets.store.audit = append(secrets.store.audit, sqlc.ProjectAuditEvent{ID: pid, ProjectID: pid, Kind: "secret", Action: "set", Subject: "API_KEY", Actor: "someone"})
 	instr := &ProjectInstructionAPI{store: oneInstrStore{}}
-	sw := &PersonalMCPSwitchAPI{store: oneSwitchStore{}}
 	tokens := map[string]*Token{
 		"project":      {Scope: db.TokenScopeProject, ProjectID: scopeA1, Name: "p"},
 		"organization": {Scope: db.TokenScopeOrganization, OrganizationID: scopeOrgA, Name: "o", Role: db.CustomTokenRole, Permissions: []string{"Projects: Read", "Projects: Create"}},
@@ -71,10 +63,6 @@ func TestTokensAreRefusedByHandlersMeantForPeople(t *testing.T) {
 		{"instructions", "cannot read a project's instructions", func(c context.Context) (bool, error) {
 			out, err := instr.Get(c, &ProjectInstructionsInput{ProjectID: scopeA1})
 			return out != nil && out.Body.Body == "SECRET-INSTRUCTIONS", err
-		}},
-		{"personal MCP switch", "cannot read a project's personal MCP switch", func(c context.Context) (bool, error) {
-			out, err := sw.GetProject(c, &ProjectPersonalMCPInput{ProjectID: scopeA1})
-			return out != nil && out.Body.Explicit, err
 		}},
 	}
 	for _, c := range calls {
