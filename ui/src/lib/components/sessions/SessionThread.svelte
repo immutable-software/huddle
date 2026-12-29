@@ -374,7 +374,10 @@
 				armed = false;
 				stalled = false;
 				mustLeave = false;
-				stick.reset(count);
+				// A kept copy (IMM-3646) opens where the reader left it; any other open starts at the bottom.
+				const back = s.scrollTop;
+				if (back !== undefined) stick.resume(count, back);
+				else stick.reset(count);
 				// Armed once the first pin has settled (stick.settled, after layout), not before.
 				armed = true;
 			} else {
@@ -573,7 +576,12 @@
 
 <!-- While another tab hides the chat the page's scroll is that tab's: it must not pin or unpin the stream. -->
 <svelte:window
-	onscroll={() => !awayFromChat && showing.scrolled()}
+	onscroll={() => {
+		if (awayFromChat) return;
+		showing.scrolled();
+		// Where to open again from the browser's cache (IMM-3646): kept only while the reader is up Main's thread.
+		if (tabs.active === null) ctrl.rememberScroll(s, stick.pinned ? undefined : window.scrollY);
+	}}
 	onwheel={(e) => {
 		showing.interrupted();
 		if (e.deltaY < 0) wentUp();

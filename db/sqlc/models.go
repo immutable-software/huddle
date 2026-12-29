@@ -846,6 +846,15 @@ type SessionProfile struct {
 	SystemPrompt string
 }
 
+type SessionProgress struct {
+	SessionID pgtype.UUID
+	Title     string
+	Done      pgtype.Int4
+	Total     pgtype.Int4
+	Percent   pgtype.Int4
+	UpdatedAt pgtype.Timestamptz
+}
+
 type SessionPullRequest struct {
 	SessionID  pgtype.UUID
 	Repository string

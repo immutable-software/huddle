@@ -117,6 +117,7 @@ func TestOpenAPISpecPathsCarryThePrefix(t *testing.T) {
 		"/api/v1/projects/{projectID}/conversations/{conversationID}/model":                                true,
 		"/api/v1/projects/{projectID}/conversations/{conversationID}/image":                                true,
 		"/api/v1/projects/{projectID}/conversations/{conversationID}/goal":                                 true,
+		"/api/v1/projects/{projectID}/conversations/{conversationID}/progress":                             true,
 		"/api/v1/projects/{projectID}/conversations/{conversationID}/goal/proposal/approve":                true,
 		"/api/v1/projects/{projectID}/conversations/{conversationID}/goal/proposal/reject":                 true,
 		"/api/v1/projects/{projectID}/conversations/{conversationID}/dismiss":                              true,

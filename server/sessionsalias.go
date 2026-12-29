@@ -200,6 +200,9 @@ var sessionAliases = map[string]sessionAlias{
 	"GET " + ConversationGoalPath: {"get-session-goal", func(r *Router, a *SessionAPI, op Operation) error {
 		return Register(r, op, sessionIn[SessionsRouteSessionGoalInput](a.GetGoal))
 	}},
+	"GET " + ConversationProgressPath: {"get-session-progress", func(r *Router, a *SessionAPI, op Operation) error {
+		return Register(r, op, sessionIn[SessionsRouteSessionGoalInput](a.GetProgress))
+	}},
 	"PUT " + ConversationGoalPath: {"set-session-goal", func(r *Router, a *SessionAPI, op Operation) error {
 		return Register(r, op, sessionIn[SessionsRouteSetSessionGoalInput](a.SetGoal))
 	}},

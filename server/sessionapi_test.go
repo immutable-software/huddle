@@ -50,6 +50,8 @@ type memConvDB struct {
 	released map[pgtype.UUID]time.Time
 	// goals are the sessions' goals (IMM-3057).
 	goals map[pgtype.UUID]sqlc.SessionGoal
+	// progress are the sessions' progress gauges (IMM-3204).
+	progress map[pgtype.UUID]sqlc.SessionProgress
 	// proposals are the sessions' pending goal proposals (IMM-3060).
 	proposals map[pgtype.UUID]sqlc.SessionGoalProposal
 	// subRows are the registered subscriptions of every user and userSettings
@@ -1451,6 +1453,7 @@ func newConvAPIRigWith(t *testing.T, plan *sessionPlan, launcher LabLauncher) *c
 		Register(r, op(http.MethodPut, ConversationModelPath, InProject(msgCreate)), rig.api.ChangeModel),
 		Register(r, op(http.MethodPut, ConversationImagePath, InProject(msgCreate)), rig.api.ChangeImage),
 		Register(r, op(http.MethodGet, ConversationGoalPath, InProject(msgRead)), rig.api.GetGoal),
+		Register(r, op(http.MethodGet, ConversationProgressPath, InProject(msgRead)), rig.api.GetProgress),
 		Register(r, op(http.MethodPut, ConversationGoalPath, InProject(msgCreate)), rig.api.SetGoal),
 		Register(r, op(http.MethodDelete, ConversationGoalPath, InProject(msgCreate)), rig.api.ClearGoal),
 		Register(r, op(http.MethodPost, ConversationGoalProposalApprovePath, InProject(msgCreate)), rig.api.ApproveGoalProposal),

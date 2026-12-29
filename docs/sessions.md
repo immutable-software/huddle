@@ -2586,6 +2586,40 @@ the stream hides the messages older than the oldest event held (`shownMessages`)
 running one, so a message never sits alone at the top without its events. A session with very many
 long messages still pays for them on open: paging them is a follow-up.
 
+## Instant session switching (IMM-3646)
+
+Selecting a session used to load it from nothing: the session read, then the newest stretch, then the
+events after it, with "Loading the session" until they answered. The browser now keeps the sessions it
+opened, so a switch back shows the copy at once and reads only what is new.
+
+**The cache.** `sessionCache.ts` (one per tab, shared by every `SessionController`) keeps the last
+`RECENT_SESSIONS` (8) opened plus up to `PINNED_SESSIONS` (20) pinned ones (the dashboard hands it the
+pinned rows; the stream does not carry `pinned`), least recent evicted first, each cut to
+`CACHED_EVENTS_CAP` (the open bound, 1000) events. A controller keeps its session when it closes it or
+is destroyed, and takes it out when it opens it, so two controllers never write one copy. Only a copy
+that read cleanly is kept: one with an error, gone (404), refused, never loaded, or archived is dropped.
+The reader's scroll is kept with the copy when they were up the thread (`StickToBottom.resume`), and
+dropped when the cut removed what they were reading.
+
+**The switch.** `sync(id)` (and `openSession`) adopts a kept copy synchronously, marked `syncing`
+(`SessionView` shows a small "Syncing" mark), and starts the poll as for a first open. That read is the
+session row and messages (which reconcile prompts and questions answered elsewhere), then only the
+events after the copy's cursor; a live session's stream resumes from the same cursor. A 404 or a 401/403
+on that read drops the copy and shows the not-found or access message a first open shows. A copy more
+than `HISTORY_STRETCH_CAP` events behind is read again as a first open (one newest stretch), since paging
+the gap forward would cost more requests. The open runs under `untrack`: callers open from an effect
+(`StepStream`, the agent tabs), and reads of the shared copy must not become that effect's dependencies.
+
+**No background feed.** A cached session gets no stream of its own while it is not open: each stream is
+one long-lived connection, and a browser holds about six per host over HTTP/1.1, which the open stream,
+the listing stream and the page's reads already share. Catching up on return costs one session read and
+one events page, and holds no connection. Prefetch on hover is a later issue.
+
+**Requests.** Measured in `sessionCache.svelte.test.ts` (the controller's own reads; `SessionView`'s
+providers, images, list and participants reads are the same either way): a first open makes 2 session
+reads, 1 newest-stretch read and 1 events read, and nothing shows until the first answers; a switch to a
+kept session makes 1 session read and 1 events read (the delta), and shows before either answers.
+
 ## Go client
 
 `client` is a vendorable Go client for these endpoints (IMM-2108): it imports

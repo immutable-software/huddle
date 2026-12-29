@@ -3799,6 +3799,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{projectID}/conversations/{conversationID}/progress": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read a conversation's progress gauge
+         * @deprecated
+         * @description IMM-3204. Answers `{"progress": {...}}`: the title the agent gave, `done` and `total` (null for a percentage gauge), `percent` (0 to 100), `label` (the value in words, "9 of 17" or "53%") and when it was last reported; `progress` is null when none is set. The agent sets and clears it through the built-in huddle_progress MCP server's progress_set and progress_clear tools; a `progress_changed` notice in the conversation's events says it changed. Needs AgentMessages: Read in the project and a participant of the conversation (or a Project Manager); 404 for an unknown id or one of another project.
+         */
+        get: operations["get-conversation-progress"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{projectID}/conversations/{conversationID}/questions/{requestID}": {
         parameters: {
             query?: never;
@@ -5822,6 +5843,26 @@ export interface paths {
          * @description The /sessions form of unpin-conversation, which is deprecated: the same route and permission, with session where its JSON says conversation (sessionID in the path; session, sessions and undelivered_sessions in the body; `event: session` on the state stream). IMM-3299. Removes the caller's own pin. Idempotent: a conversation that is not pinned answers the same. 200 with {"pinned": false}. Same permission and refusals as PUT.
          */
         delete: operations["unpin-session"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectID}/sessions/{sessionID}/progress": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read a session's progress gauge
+         * @description The /sessions form of get-conversation-progress, which is deprecated: the same route and permission, with session where its JSON says conversation (sessionID in the path; session, sessions and undelivered_sessions in the body; `event: session` on the state stream). IMM-3204. Answers `{"progress": {...}}`: the title the agent gave, `done` and `total` (null for a percentage gauge), `percent` (0 to 100), `label` (the value in words, "9 of 17" or "53%") and when it was last reported; `progress` is null when none is set. The agent sets and clears it through the built-in huddle_progress MCP server's progress_set and progress_clear tools; a `progress_changed` notice in the conversation's events says it changed. Needs AgentMessages: Read in the project and a participant of the conversation (or a Project Manager); 404 for an unknown id or one of another project.
+         */
+        get: operations["get-session-progress"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -10899,6 +10940,36 @@ export interface components {
         SessionPinOutputBody: {
             /** @description Whether the caller has the session pinned after the call: true for PUT, false for DELETE. */
             pinned: boolean;
+        };
+        SessionProgress: {
+            /**
+             * Format: int64
+             * @description Items done, for a discrete gauge; null for a percentage.
+             */
+            done: number | null;
+            /** @description The value in words: "9 of 17" or "53%". */
+            label: string;
+            /**
+             * Format: int64
+             * @description The gauge's fill, a whole percentage. For a discrete gauge it is done of total, rounded down.
+             */
+            percent: number;
+            /** @description What the gauge is for, as the agent named it. */
+            title: string;
+            /**
+             * Format: int64
+             * @description Items in all, for a discrete gauge; null for a percentage.
+             */
+            total: number | null;
+            /**
+             * Format: date-time
+             * @description When the agent last reported.
+             */
+            updated_at: string;
+        };
+        SessionProgressOutputBody: {
+            /** @description The gauge, or null when none is set. */
+            progress: components["schemas"]["SessionProgress"];
         };
         SessionPullRequest: {
             /**
@@ -21122,6 +21193,43 @@ export interface operations {
             };
         };
     };
+    "get-conversation-progress": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The organization a project slug in the path is resolved in, by id or slug. Without it, a project token's own organization, else the signed-in caller's only one (400 when there is more than one). A project id works without it; an id outside the named organization is not found. A project token should not send it. */
+                "Huddle-Organization"?: string;
+            };
+            path: {
+                /** @description The project's id or its slug. */
+                projectID: string;
+                /** @description Conversation id. */
+                conversationID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionProgressOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "answer-agent-question": {
         parameters: {
             query?: never;
@@ -26274,6 +26382,43 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SessionPinOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-session-progress": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The organization a project slug in the path is resolved in, by id or slug. Without it, a project token's own organization, else the signed-in caller's only one (400 when there is more than one). A project id works without it; an id outside the named organization is not found. A project token should not send it. */
+                "Huddle-Organization"?: string;
+            };
+            path: {
+                /** @description The project's id or its slug. */
+                projectID: string;
+                /** @description Session id. */
+                sessionID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionProgressOutputBody"];
                 };
             };
             /** @description Error */
