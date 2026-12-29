@@ -73,7 +73,7 @@ func openSSE(ctx context.Context, c *Client, t Target) (*sseSession, error) {
 		status := resp.StatusCode
 		drain(resp)
 		cancel()
-		return nil, fmt.Errorf("%w: status %d", ErrUnreachable, status)
+		return nil, statusErr(status)
 	}
 	s := &sseSession{c: c, creds: t.Credentials, cancel: cancel, pending: map[int64]chan sseAnswer{}}
 	r := newSSEReader(resp.Body, c.opts.MaxResponseBytes)
@@ -97,7 +97,7 @@ func openSSE(ctx context.Context, c *Client, t Target) (*sseSession, error) {
 		if f.err != nil {
 			resp.Body.Close()
 			cancel()
-			return nil, fmt.Errorf("%w: no endpoint event: %v", ErrUnreachable, f.err)
+			return nil, notMCP("no endpoint event: %v", f.err)
 		}
 		ep, err := base.Parse(strings.TrimSpace(f.ev.Data))
 		if err != nil || ep.Host != base.Host || ep.Scheme != base.Scheme {
@@ -270,7 +270,7 @@ func (s *sseSession) post(ctx context.Context, body []byte) error {
 			}
 			return ErrNeedsAuth
 		case resp.StatusCode < 200 || resp.StatusCode > 299:
-			return fmt.Errorf("%w: status %d", ErrUnreachable, resp.StatusCode)
+			return statusErr(resp.StatusCode)
 		}
 		return nil
 	}

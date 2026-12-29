@@ -192,6 +192,11 @@ func TestOpenAPISpecPathsCarryThePrefix(t *testing.T) {
 		"/api/v1/admin/mcp-servers/{serverID}/oauth-client":   true,
 		"/api/v1/admin/mcp-servers/{serverID}/oauth/complete": true,
 		"/api/v1/projects/{projectID}/mcp-servers":            true, "/api/v1/projects/{projectID}/mcp-servers/{serverID}": true,
+		// The Test button's routes (IMM-3636).
+		"/api/v1/projects/{projectID}/mcp-servers/test": true, "/api/v1/projects/{projectID}/mcp-servers/{serverID}/test": true,
+		"/api/v1/orgs/{orgID}/mcp-servers/test": true, "/api/v1/orgs/{orgID}/mcp-servers/{serverID}/test": true,
+		"/api/v1/admin/mcp-servers/test": true, "/api/v1/admin/mcp-servers/{serverID}/test": true,
+		"/api/v1/me/mcp-servers/test": true, "/api/v1/me/mcp-servers/{serverID}/test": true,
 		// Their OAuth routes (IMM-2674).
 		"/api/v1/projects/{projectID}/mcp-servers/{serverID}/override":       true,
 		"/api/v1/projects/{projectID}/mcp-servers/{serverID}/tools":          true,

@@ -6,6 +6,8 @@
 	import McpHeadersEditor from '$lib/components/McpHeadersEditor.svelte';
 	import { headerInputsOf, headerRowsOf, mcpHeadersProblem, type McpHeaderOut, type McpHeaderIn, type McpHeaderRow } from '$lib/mcpHeaders';
 	import { mcpUrlProblem } from '$lib/mcpRules';
+	import McpTestButton from '$lib/components/McpTestButton.svelte';
+	import type { McpTestBody, McpTestResult } from '$lib/api/mcpTest';
 
 	/** The fields of an MCP server a patch may change (the same body at every tier). */
 	export type McpEditPatch = {
@@ -29,7 +31,8 @@
 		busy = false,
 		error = null,
 		onsave,
-		oncancel
+		oncancel,
+		ontest = undefined
 	}: {
 		server: {
 			name: string;
@@ -47,6 +50,8 @@
 		error?: string | null;
 		onsave: (patch: McpEditPatch) => void | Promise<void>;
 		oncancel: () => void;
+		/** The tier's Test route for this server (IMM-3636); omitted, there is no Test button. */
+		ontest?: (body: McpTestBody) => Promise<McpTestResult>;
 	} = $props();
 
 	// The form opens on the server as it is then; a later list reload does not reset what was typed.
@@ -69,6 +74,16 @@
 	const rowsChanged = $derived(JSON.stringify(rows) !== JSON.stringify(start.rows));
 	const dropsOAuth = $derived(!!server.oauth_connected && (moved || authChanged));
 	const shownError = $derived(formError ?? error);
+
+	/** The form's values for the Test button: all of them, so a blank stored secret uses the stored value server-side. */
+	function testBody(): McpTestBody | string {
+		const u = url.trim();
+		const urlIssue = mcpUrlProblem(u);
+		if (urlIssue) return urlIssue;
+		const problem = mcpHeadersProblem(rows, oauth ? 'oauth' : 'none', moved, refs);
+		if (problem) return problem;
+		return { url: u, transport, auth_kind: oauth ? 'oauth' : 'none', headers: headerInputsOf(rows, refs) };
+	}
 
 	async function submit() {
 		formError = null;
@@ -137,6 +152,9 @@
 				</select>
 			{/snippet}
 		</SettingsField>
+		{#snippet extra()}
+			{#if ontest}<McpTestButton body={testBody} send={ontest} disabled={busy} />{/if}
+		{/snippet}
 		{#if moved}
 			<p class="warn" role="note">
 				A new address {dropsOAuth ? 'signs the server out (connect it again after saving) and ' : ''}needs every secret header value entered again.

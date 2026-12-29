@@ -180,7 +180,7 @@ func (s *httpSession) handle(resp *http.Response, hadSession bool, wantID int64)
 		return nil, nil
 	case resp.StatusCode < 200 || resp.StatusCode > 299:
 		// The body is not quoted: it is the remote server's text.
-		return nil, fmt.Errorf("%w: status %d", ErrUnreachable, resp.StatusCode)
+		return nil, statusErr(resp.StatusCode)
 	}
 	lim := s.c.opts.MaxResponseBytes
 	if resp.ContentLength > lim {
@@ -214,11 +214,11 @@ func (s *httpSession) handle(resp *http.Response, hadSession bool, wantID int64)
 		}
 		res, ok, err := matchEnvelope(string(b), wantID)
 		if !ok {
-			return nil, fmt.Errorf("%w: answer does not match the request", ErrUnreachable)
+			return nil, notMCP("answer does not match the request")
 		}
 		return res, err
 	default:
-		return nil, fmt.Errorf("%w: unexpected content type %q", ErrUnreachable, mt)
+		return nil, notMCP("unexpected content type %q", mt)
 	}
 }
 

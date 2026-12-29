@@ -248,6 +248,7 @@ func specDeps(cd app.Deps) deps {
 		projectSkills:            server.NewProjectEffectiveSkillAPI(nil, nil),
 		projectMCPOAuth:          mustMCPOAuth(),
 		tieredMCP:                server.NewTieredMCPServerAPI(nil, nil),
+		mcpTest:                  server.NewMCPTestAPI(nil, nil),
 		skills:                   server.NewSkillAPI(nil, nil),
 		profiles:                 server.NewProfileAPI(nil, nil),
 		workflows:                server.NewWorkflowAPI(nil, nil),
@@ -521,7 +522,7 @@ func (w *wiring) buildStores(d *deps, cd app.Deps, cfg settings.Config, box *sec
 	if err != nil {
 		return fmt.Errorf("attachments: %w", err)
 	}
-	d.sessionAPI = server.NewSessionAPI(pool, d.planner, log).WithPermissionTimeout(cfg.PermissionTimeout).WithChildRetention(cfg.SessionsChildRetention).WithIdleRelease(cfg.SessionIdleRelease).WithStartDeadline(cfg.KubeStartDeadline).WithAttachmentPolicy(attachments).WithActivityAccess(server.ActivityAccess{Authorizer: authz, Roles: authz}).WithProjectFiles(fileReaderOf(folders, log), server.ProjectFileAccess{Authorizer: authz, Roles: authz}).WithRunPushFanout(d.listener)
+	d.sessionAPI = server.NewSessionAPI(pool, d.planner, log).WithPermissionTimeout(cfg.PermissionTimeout).WithChildRetention(cfg.SessionsChildRetention).WithIdleRelease(cfg.SessionIdleRelease).WithTranscriptRetention(cfg.SessionTranscriptRetention).WithStartDeadline(cfg.KubeStartDeadline).WithAttachmentPolicy(attachments).WithActivityAccess(server.ActivityAccess{Authorizer: authz, Roles: authz}).WithProjectFiles(fileReaderOf(folders, log), server.ProjectFileAccess{Authorizer: authz, Roles: authz}).WithRunPushFanout(d.listener)
 	d.publishListings = d.sessionAPI.AttachListings(d.listener)
 	d.projects.WithListingWake(d.sessionAPI.WakeListings)
 	d.organizations.WithListingWake(d.sessionAPI.WakeListings)
@@ -738,6 +739,10 @@ func (w *wiring) buildStores(d *deps, cd app.Deps, cfg settings.Config, box *sec
 	// sealed, loaded here and live on every save. The environment still wins.
 	d.installIntegrations = server.NewInstallIntegrationsAPI(pool, box, integrationKinds, integrationGlobal, cfg.PublicURL, log)
 	d.installIntegrations.WithAllowlist(d.providerAllowlist.Allowlist())
+	// Every stored session event is shipped to the Transcript sink while one is
+	// configured (IMM-3674); started with the sessions.
+	d.transcriptShipper = d.installIntegrations.NewTranscriptShipper(log)
+	d.sessionAPI.WithTranscriptShipper(d.transcriptShipper)
 	d.installIntegrations.Load(context.Background())
 	// The sessions and repository workspace settings are the Volumes kind's
 	// builtin (IMM-3151), seeded from the environment when it has none.

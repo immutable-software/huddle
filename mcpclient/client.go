@@ -298,7 +298,7 @@ func (c *Client) ListTools(ctx context.Context, key Key, t Target) (json.RawMess
 				NextCursor string            `json:"nextCursor"`
 			}
 			if err := json.Unmarshal(raw, &res); err != nil {
-				return fmt.Errorf("%w: bad tools/list result: %v", ErrUnreachable, err)
+				return notMCP("bad tools/list result: %v", err)
 			}
 			for _, tl := range res.Tools {
 				total += int64(len(tl))
@@ -323,6 +323,41 @@ func (c *Client) ListTools(ctx context.Context, key Key, t Target) (json.RawMess
 		return nil
 	})
 	return out, err
+}
+
+var probeSeq atomic.Int64
+
+// Probe lists the server's tools once, for a server that is not registered
+// (the Test button of the registry's forms): the same session code, address
+// checks, redirect refusal and deadline as ListTools, but on a throwaway key,
+// and its session is closed and forgotten at once, so nothing lingers for the
+// idle timeout.
+func (c *Client) Probe(ctx context.Context, t Target) (json.RawMessage, error) {
+	key := Key{Project: "probe", Server: fmt.Sprintf("%d", probeSeq.Add(1))}
+	out, err := c.ListTools(ctx, key, t)
+	c.forget(key)
+	return out, err
+}
+
+// forget closes key's session and drops its entry.
+func (c *Client) forget(key Key) {
+	c.mu.Lock()
+	e := c.entries[key]
+	delete(c.entries, key)
+	if e != nil && e.timer != nil {
+		e.timer.Stop()
+	}
+	c.mu.Unlock()
+	if e == nil {
+		return
+	}
+	e.mu.Lock()
+	s := e.sess
+	e.sess = nil
+	e.mu.Unlock()
+	if s != nil {
+		s.close()
+	}
 }
 
 // CallTool calls one tool. args is a JSON object, nil or empty for none.
@@ -406,7 +441,8 @@ func mapErr(ctx context.Context, err error) error {
 	if errors.Is(err, context.Canceled) || errors.Is(err, ErrUnreachable) {
 		return err
 	}
-	return fmt.Errorf("%w: %v", ErrUnreachable, err)
+	// %w, so a caller can tell a TLS or DNS failure from the rest (errors.As).
+	return fmt.Errorf("%w: %w", ErrUnreachable, err)
 }
 
 func (c *Client) acquire(ctx context.Context, key Key, t Target) (*entry, session, error) {

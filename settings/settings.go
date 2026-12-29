@@ -260,6 +260,14 @@ const (
 	// session ends idle and the next message starts a fresh pod. 0 disables the
 	// release. Environment HUDDLE_SESSION_IDLE_RELEASE.
 	SessionIdleReleaseKey = "session_idle_release"
+	// SessionTranscriptRetentionKey is how long a session may go unwritten
+	// before its Claude transcript is removed from the project's sessions
+	// volume (IMM-3675), as a Go duration (DefaultSessionTranscriptRetention by
+	// default). The next launch in the project removes it; the session stays
+	// listed and resumes from its stored events with no earlier agent memory.
+	// 0 keeps idle transcripts. Deleted sessions' transcripts go regardless.
+	// Environment HUDDLE_SESSION_TRANSCRIPT_RETENTION.
+	SessionTranscriptRetentionKey = "session_transcript_retention"
 	// NotificationClosedRetentionKey, NotificationReadRetentionKey and
 	// NotificationCreatedRetentionKey are the notification retention rules
 	// (IMM-3440, docs/design/notifications.md section 5): a row dismissed or
@@ -379,7 +387,7 @@ var AppKeys = []string{
 	FilesAccessModeKey, SessionsAccessModeKey, FilesSizeKey, SessionsSizeKey, RepoWorkspaceClassKey, RepoWorkspaceSizeKey, ClaudeAuthStorageClassKey, AgentsNamespaceKey, RuntimeDriverKey, KubeImageRepoKey, KubeImagePrefixKey, KubeImageRegistrySchemeKey, KubeTypeImagesKey, KubeHarnessCLIImageKey,
 	KubeHubNamespaceKey, KubeHubPodLabelsKey, KubeHubPortKey, KubeEgressProxyKey, KubeEnvKey, KubeMemoryRequestKey, KubePreferredNodesKey, KubeRequiredNodesKey, HubListenAddrKey, HubAdvertiseAddrKey,
 	KubeProviderEgressKey, KubePrivateProviderEgressKey, KubeAPIServerEgressKey, KubeEgressFloorCIDRsKey, KubeStartDeadlineKey, KubeLaunchEgressKey,
-	KubeEgressDiscoveryKey, LabClaudeImageKey, LabClaudeCommandKey, PermissionTimeoutKey, SessionsChildRetentionKey, SessionIdleReleaseKey, NotificationClosedRetentionKey, NotificationReadRetentionKey, NotificationCreatedRetentionKey, NotificationRowCapKey, AttachmentOriginsKey,
+	KubeEgressDiscoveryKey, LabClaudeImageKey, LabClaudeCommandKey, PermissionTimeoutKey, SessionsChildRetentionKey, SessionIdleReleaseKey, SessionTranscriptRetentionKey, NotificationClosedRetentionKey, NotificationReadRetentionKey, NotificationCreatedRetentionKey, NotificationRowCapKey, AttachmentOriginsKey,
 	AttachmentPrivateCIDRsKey, ProviderPrivateCIDRsKey, OrgProviderPrivateCIDRsKey, FilesBrokerURLKey, FilesTokenKey, FilesVolumePodImageKey, FilesVolumePodMaxKey, EgressProxyURLKey, EgressProxyKeyKey,
 	MCPOAuthCallbackURLKey, PersonalOrgBackfillKey,
 	PublicURLKey, InviteEmailFromKey, SESRegionKey, SESAccessKeyIDKey, SESSecretAccessKeyKey,
@@ -416,6 +424,11 @@ const MaxPermissionTimeout = 2 * time.Hour
 // hour leaves time to open a finished sub-agent from its parent's stream, and
 // keeps a busy parent's agent list from filling with dead ones.
 const DefaultSessionsChildRetention = time.Hour
+
+// DefaultSessionTranscriptRetention is SessionTranscriptRetentionKey's default
+// (IMM-3675): a week, long enough that a session a person comes back to in
+// the week still resumes with its earlier turns.
+const DefaultSessionTranscriptRetention = 7 * 24 * time.Hour
 
 // DefaultSessionIdleRelease is SessionIdleReleaseKey's default (IMM-3641): an
 // idle session holds a 5Gi pod, and half an hour is long enough that a person
@@ -585,6 +598,9 @@ type Config struct {
 	// SessionIdleRelease is how long a session may be idle before its pod is
 	// released (IMM-3641); 0 never releases.
 	SessionIdleRelease time.Duration
+	// SessionTranscriptRetention is how long a session may go unwritten before
+	// its transcript is removed (IMM-3675); 0 keeps idle transcripts.
+	SessionTranscriptRetention time.Duration
 	// NotificationClosedRetention, NotificationReadRetention and
 	// NotificationCreatedRetention are the notification retention rules
 	// (IMM-3440); 0 switches one off. NotificationRowCap is the most rows one
@@ -649,6 +665,7 @@ func Default() Config {
 		SessionsReposRetention:       DefaultSessionsReposRetention,
 		SessionsChildRetention:       DefaultSessionsChildRetention,
 		SessionIdleRelease:           DefaultSessionIdleRelease,
+		SessionTranscriptRetention:   DefaultSessionTranscriptRetention,
 		NotificationClosedRetention:  DefaultNotificationClosedRetention,
 		NotificationReadRetention:    DefaultNotificationReadRetention,
 		NotificationCreatedRetention: DefaultNotificationCreatedRetention,
@@ -712,6 +729,7 @@ func (st *Set) Declare(i *app.Installer) error {
 		{LabClaudeCommandKey, d.LabClaudeCommand, "argv (space separated) conversations run the Claude harness with under the local driver"},
 		{PermissionTimeoutKey, d.PermissionTimeout.String(), "how long a permission prompt or an agent question may go unanswered, as a Go duration"},
 		{SessionIdleReleaseKey, d.SessionIdleRelease.String(), "how long a session may sit idle before its harness pod is released, as a Go duration; the session stays resumable and the next message starts a new pod; 0 never releases"},
+		{SessionTranscriptRetentionKey, d.SessionTranscriptRetention.String(), "how long a session may go unwritten before its Claude transcript file is removed from the sessions volume, as a Go duration; the next launch in the project removes it; 0 keeps idle transcripts (a deleted session's go regardless)"},
 		{SessionsChildRetentionKey, d.SessionsChildRetention.String(), "how long an ended (stopped or failed) sub-agent session is kept before it is deleted, as a Go duration; 0 keeps them"},
 		{NotificationClosedRetentionKey, d.NotificationClosedRetention.String(), "how long after a notification is dismissed or resolved it is deleted, as a Go duration; 0 keeps them for this rule"},
 		{NotificationReadRetentionKey, d.NotificationReadRetention.String(), "how long after an unresolved notification is read it is deleted, as a Go duration; 0 keeps them for this rule"},
@@ -858,6 +876,9 @@ func (st *Set) Load() (Config, error) {
 	if cfg.SessionIdleRelease, err = parseDuration(s, SessionIdleReleaseKey); err != nil {
 		return Config{}, err
 	}
+	if cfg.SessionTranscriptRetention, err = parseDuration(s, SessionTranscriptRetentionKey); err != nil {
+		return Config{}, err
+	}
 	if cfg.NotificationClosedRetention, err = parseDuration(s, NotificationClosedRetentionKey); err != nil {
 		return Config{}, err
 	}
@@ -915,6 +936,9 @@ func (cfg *Config) validate() error {
 	}
 	if cfg.SessionIdleRelease < 0 {
 		return fmt.Errorf("load config: %s %s is negative; 0 never releases an idle session's pod", Env(SessionIdleReleaseKey), cfg.SessionIdleRelease)
+	}
+	if cfg.SessionTranscriptRetention < 0 {
+		return fmt.Errorf("load config: %s %s is negative; 0 keeps idle transcripts", Env(SessionTranscriptRetentionKey), cfg.SessionTranscriptRetention)
 	}
 	if cfg.SessionsChildRetention < 0 {
 		return fmt.Errorf("load config: %s %s is negative; 0 keeps ended sub-agent sessions", Env(SessionsChildRetentionKey), cfg.SessionsChildRetention)

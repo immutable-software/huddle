@@ -147,6 +147,8 @@
 		(e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
 	}
 	// A cancelled pointer (the browser took it for something else) is not a drop: put the pane back as it was.
+	// The phone bar is fixed (IMM-3680), so a spacer of its measured height keeps the page below it.
+	let barHeight = $state(0);
 	function dragAbort() {
 		if (!drag) return;
 		shell.restore(drag.width, drag.collapsed);
@@ -224,7 +226,7 @@
 	</aside>
 	<div class="main" data-testid="main-pane" hidden={phone && shell.pane !== 'main'}>
 		{#if phone}
-			<div class="phone-bar" data-testid="phone-bar">
+			<div class="phone-bar" data-testid="phone-bar" bind:offsetHeight={barHeight}>
 				<button type="button" class="menu-button" bind:this={opener} aria-label={backButton ? 'Back to sessions' : 'Open menu'} aria-expanded={shell.pane === 'left'} data-testid="shell-show-left" onclick={openMenu}>
 					{#if backButton}
 						<svg data-testid="back-icon" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M15 5l-7 7 7 7" /></svg>
@@ -238,6 +240,7 @@
 				{#if me}<AccountCorner {me} placement="below" before={bell} />{/if}
 			</div>
 		{/if}
+		{#if phone}<div class="phone-bar-spacer" aria-hidden="true" style:height="{barHeight}px"></div>{/if}
 		{#if settingsBar && !phone}<div class="settings-bar"><SettingsBar userID={me?.id ?? ''} /></div>{/if}
 		<div class="content">
 			{@render children()}
@@ -393,9 +396,13 @@
 	}
 
 	.shell.phone .phone-bar {
-		/* Pinned to the top while the page scrolls, so the way back to the list is in reach (IMM-2589). */
-		position: sticky;
+		/* Pinned to the top while the page scrolls, so the way back to the list is in reach (IMM-2589). Fixed, not sticky
+		   (IMM-3680): Android Chrome resizes the viewport when its address bar collapses, and a sticky bar left its
+		   containing block then; a fixed one follows the viewport. .phone-bar-spacer holds its place in the flow. */
+		position: fixed;
 		top: 0;
+		left: 0;
+		right: 0;
 		z-index: 9;
 		display: flex;
 		align-items: center;
@@ -406,6 +413,10 @@
 		-webkit-backdrop-filter: var(--glass-blur);
 		backdrop-filter: var(--glass-blur);
 		border-bottom: 1px solid var(--glass-edge);
+	}
+
+	.phone-bar-spacer {
+		flex: none;
 	}
 
 	/* The glass (IMM-3486): where backdrop-filter is not supported, or reduced transparency is asked for, the bar takes

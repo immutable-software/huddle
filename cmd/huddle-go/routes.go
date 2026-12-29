@@ -135,6 +135,8 @@ type deps struct {
 	projectMCPOAuth *server.MCPOAuthAPI
 	// tieredMCP is the organization and install MCP server registries (IMM-2742).
 	tieredMCP *server.TieredMCPServerAPI
+	// mcpTest is the Test button's routes of every MCP tier (IMM-3636).
+	mcpTest *server.MCPTestAPI
 	// skills is the skills management API at the three tiers (IMM-2877).
 	skills *server.SkillAPI
 	// profiles is the named sub-agent profiles API at the three tiers and a
@@ -205,6 +207,8 @@ type deps struct {
 	// installIntegrations is the install tier of an integration's config and
 	// the GitHub App manifest flow (IMM-3040).
 	installIntegrations *server.InstallIntegrationsAPI
+	// transcriptShipper sends stored session events to the Transcript sink (IMM-3674).
+	transcriptShipper *server.TranscriptShipper
 	// projectIntegrations is a project's links to them (IMM-2999).
 	projectIntegrations *server.ProjectIntegrationsAPI
 	// userIntegrations is the signed-in user's own integration connections
@@ -350,6 +354,7 @@ func registerRoutes(router *server.Router, d deps) error {
 		{d.projectBuiltinTools != nil, func() error { return registerProjectBuiltinTools(router, d.projectBuiltinTools) }},
 		{d.projectMCPOAuth != nil, func() error { return registerMCPOAuth(router, d.projectMCPOAuth) }},
 		{d.tieredMCP != nil, func() error { return registerTieredMCPServers(router, d.tieredMCP) }},
+		{d.mcpTest != nil, func() error { return registerMCPTest(router, d.mcpTest) }},
 		{d.projectMCPOAuth != nil, func() error { return registerTieredMCPOAuth(router, d.projectMCPOAuth) }},
 		{d.projectMCPOAuth != nil, func() error { return registerMCPSharedClients(router, d.projectMCPOAuth) }},
 		{d.personalMCP != nil, func() error { return registerPersonalMCPServers(router, d.personalMCP) }},

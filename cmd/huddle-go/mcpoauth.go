@@ -24,6 +24,8 @@ func wireMCPOAuth(d *deps, pool *pgxpool.Pool, box *secretbox.Box, sessions serv
 	d.tieredMCP.WithOAuthRevoker(a.RevokeAndHold)
 	d.personalMCP = server.NewPersonalMCPServerAPI(pool, log).WithOAuthRevoker(a.RevokeAndHold).WithSecretBox(box)
 	d.mcpStore.SetOAuth(a)
+	// The Test button (IMM-3636) lists tools through the proxy's own client.
+	d.mcpTest = server.NewMCPTestAPI(pool, log).WithClient(d.mcpClient, a, d.projectSecrets, box)
 	return nil
 }
 

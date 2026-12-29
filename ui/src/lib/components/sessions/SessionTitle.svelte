@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { tick } from 'svelte';
-	import { podPipTip, shownTitle } from '$lib/sessions';
+	import StateIcon from '$lib/components/StateIcon.svelte';
+	import { podPipTip, shownTitle, subAgentsTip } from '$lib/sessions';
 
 	/**
 	 * The session's title (IMM-2610), editable in place for the person who started the session and a project manager.
@@ -16,7 +17,9 @@
 		projectName = '',
 		save,
 		heading = $bindable(),
-		pod = ''
+		pod = '',
+		subAgents = 0,
+		subWaiting = false
 	}: {
 		title: string;
 		canRename?: boolean;
@@ -28,6 +31,10 @@
 		heading?: HTMLElement | undefined;
 		/** IMM-3640: the pod pip before the name: ready (a live pod), asleep (none), or '' to show none. */
 		pod?: 'ready' | 'asleep' | '';
+		/** IMM-3683: sub-agents working now (the session itself excluded). Shown as the working pip with a count, in place of the pod pip. */
+		subAgents?: number;
+		/** IMM-3683: a sub-agent waits for a person: the needs-input pip, which wins over working. */
+		subWaiting?: boolean;
 	} = $props();
 
 	const MAX = 200;
@@ -127,7 +134,7 @@
 	</div>
 {:else}
 	<div class="show">
-		<h2 tabindex="-1" bind:this={heading}>{#if pod}<span class="pip" data-pod={pod} role="img" aria-label={podPipTip({ pod })} title={podPipTip({ pod })} data-testid="header-pod"></span>{/if}{#if canRename}<button
+		<h2 tabindex="-1" bind:this={heading}>{#if subWaiting}<span class="pip" data-pod="needs-input" role="img" aria-label="Needs input, a sub-agent is waiting for you" title="Needs input, a sub-agent is waiting for you" data-testid="header-needs-input"></span>{:else if subAgents > 0}<span class="pip working" role="img" aria-label={`Working, ${subAgentsTip(subAgents)}`} title={subAgentsTip(subAgents)} data-testid="header-working"><StateIcon state="running" size={12} stroke={3} /></span><span class="subs" data-testid="header-subagents" title={subAgentsTip(subAgents)}>{subAgents}</span>{:else if pod}<span class="pip" data-pod={pod} role="img" aria-label={podPipTip({ pod })} title={podPipTip({ pod })} data-testid="header-pod"></span>{/if}{#if canRename}<button
 				bind:this={control}
 					type="button"
 					class="title"
@@ -154,6 +161,28 @@
 
 	.pip[data-pod='ready'] {
 		background: var(--pip-ready);
+	}
+
+	.pip[data-pod='needs-input'] {
+		background: var(--pip-needs-input);
+	}
+
+	/* IMM-3683: the working pip is the branded H, which takes its colour from --tone; the count follows it. */
+	.pip.working {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		margin-right: 0.2rem;
+		--tone: var(--tone-green);
+	}
+
+	.subs {
+		margin-right: 0.4rem;
+		font-size: 0.75rem;
+		font-weight: normal;
+		vertical-align: middle;
+		font-variant-numeric: tabular-nums;
+		color: var(--ink-dim);
 	}
 
 	.pip[data-pod='asleep'] {

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, getSession, listSessionEvents, listSessionEventsBefore, listSessionPage, type LabEvent, type Session } from '$lib/api';
 import { IDLE_WATCH_MS, SessionController } from './sessionController.svelte';
-import { CACHED_EVENTS_CAP, RECENT_SESSIONS, cachedSessionIDs, keepSession, setPinnedSessions, takeSession } from './sessionCache';
+import { CACHED_EVENTS_CAP, keepPrefetched, PREFETCHED_SESSIONS, prefetchedSessionIDs, RECENT_SESSIONS, cachedSessionIDs, hasSession, keepSession, setPinnedSessions, takeSession } from './sessionCache';
 import { HISTORY_STRETCH_CAP, LIVE_EVENTS_CAP, newConv } from './sessionState';
 
 vi.mock('$lib/api', async (importOriginal) => {
@@ -278,5 +278,64 @@ describe('the cache bounds (IMM-3646)', () => {
 		const unread = newConv(row('u', 0));
 		keepSession('p', unread);
 		expect(cachedSessionIDs()).toEqual([]);
+	});
+});
+
+describe('the prefetch pool (IMM-3691)', () => {
+	function kept(id: string) {
+		const c = newConv(row(id, 1));
+		c.loaded = true;
+		c.historyLoaded = true;
+		c.events = evs(1, 1);
+		c.afterSeq = 1;
+		return c;
+	}
+
+	it('keeps the most recent PREFETCHED_SESSIONS in the pool, apart from the main cache', () => {
+		keepSession('p', kept('main'));
+		for (let i = 0; i <= PREFETCHED_SESSIONS; i++) keepPrefetched('p', kept(`s${i}`));
+		expect(prefetchedSessionIDs()).toEqual(['s1', 's2', 's3']);
+		expect(cachedSessionIDs()).toEqual(['main']);
+		expect(hasSession('s0')).toBe(false);
+	});
+
+	it('never evicts from the main cache, however many prefetches land', () => {
+		for (let i = 0; i < RECENT_SESSIONS; i++) keepSession('p', kept(`k${i}`));
+		for (let i = 0; i < RECENT_SESSIONS * 3; i++) keepPrefetched('p', kept(`x${i}`));
+		expect(cachedSessionIDs()).toHaveLength(RECENT_SESSIONS);
+		expect(cachedSessionIDs()).toContain('k0');
+	});
+
+	it('a copy the main cache holds is not added to the pool', () => {
+		keepSession('p', kept('a'));
+		keepPrefetched('p', kept('a'));
+		expect(prefetchedSessionIDs()).toEqual([]);
+		expect(cachedSessionIDs()).toEqual(['a']);
+	});
+
+	it('takeSession promotes a prefetched copy out of the pool, and only for its project', () => {
+		keepPrefetched('p', kept('a'));
+		expect(takeSession('other', 'a')).toBeNull();
+		expect(takeSession('p', 'a')).not.toBeNull();
+		expect(prefetchedSessionIDs()).toEqual([]);
+		expect(hasSession('a')).toBe(false);
+	});
+
+	it('a pinned copy that lands in the pool later is not dropped by the pool bound', () => {
+		keepPrefetched('p', kept('pin'));
+		setPinnedSessions(['pin']);
+		for (let i = 0; i < PREFETCHED_SESSIONS + 2; i++) keepPrefetched('p', kept(`s${i}`));
+		expect(prefetchedSessionIDs()).toContain('pin');
+		expect(prefetchedSessionIDs()).toHaveLength(PREFETCHED_SESSIONS + 1);
+		setPinnedSessions([]);
+	});
+
+	it('does not pool a pinned session or a copy that may not be kept', () => {
+		setPinnedSessions(['pin']);
+		keepPrefetched('p', kept('pin'));
+		const failed = kept('f');
+		failed.error = 'Could not read this session.';
+		keepPrefetched('p', failed);
+		expect(prefetchedSessionIDs()).toEqual([]);
 	});
 });

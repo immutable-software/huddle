@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { onMount, tick, untrack } from 'svelte';
 	import { goto } from '$app/navigation';
-	import { holdsPod, podPip, podPipTip, sessionHref, sessionState, sessionStateText, type DashboardSession } from '$lib/sessions';
+	import { holdsPod, podPip, podPipTip, runningSubAgents, sessionHref, sessionState, sessionStateText, subAgentsTip, type DashboardSession } from '$lib/sessions';
 	import { followLink } from '$lib/menuAccordion';
 	import { projectWorkflowsHref } from '$lib/routing';
 	import { formatSince, sessionLabel } from '$lib/activity';
@@ -13,6 +13,7 @@
 	import type { SessionsController } from '$lib/sessionsController.svelte';
 	import { createApiClient, dismissSession, renameSession, setSessionArchived, setSessionHidden, setSessionPinned, setWorkflowRunArchived, setWorkflowRunHidden, setWorkflowRunPinned, releaseSessionPod, stopSession, problemText, type SessionInvitation } from '$lib/api';
 	import { stoppable } from '$lib/components/sessions/sessionState';
+	import { cancelPrefetch, hoverEnter, hoverLeave, touchEnd, touchMove, touchStart, type PrefetchTarget } from '$lib/components/sessions/sessionPrefetch';
 	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
 	import RowActions from '$lib/components/RowActions.svelte';
 	import RowMenu from '$lib/components/RowMenu.svelte';
@@ -429,6 +430,27 @@
 	function restoreRowFocus() {
 		return pending ? list?.querySelector<HTMLElement>(`li[data-id="${pending.row.id}"] [data-acc-item]`) : null;
 	}
+	/** Where a row's prefetch loads from (IMM-3681). */
+	function prefetchOf(r: DashboardSession): PrefetchTarget {
+		return { organization: r.organization.slug, projectID: r.project.id, id: r.id };
+	}
+	// A mouse or pen rests on a row for a moment before its session loads; a touch loads it at once (a tap follows).
+	function onRowHover(e: PointerEvent, r: DashboardSession) {
+		if (e.pointerType === 'touch' || picking) return;
+		hoverEnter(prefetchOf(r), selectedID);
+	}
+	function onRowLeave(e: PointerEvent, r: DashboardSession) {
+		if (e.pointerType !== 'touch') hoverLeave(r.id);
+	}
+	// A finger rests on a row for a moment before its session loads (IMM-3691): a scroll that moves it cancels that.
+	function onRowTouch(e: TouchEvent, r: DashboardSession) {
+		const t = e.touches[0];
+		if (!picking && t) touchStart(prefetchOf(r), t.clientX, t.clientY, selectedID);
+	}
+	function onRowTouchMove(e: TouchEvent) {
+		const t = e.touches[0];
+		if (t) touchMove(t.clientX, t.clientY);
+	}
 	function onRowClick(e: MouseEvent, r: DashboardSession) {
 		if (picking) {
 			// A row ticks in select mode; it never navigates, and a row the caller cannot act on stays off.
@@ -436,6 +458,8 @@
 			if (!reasonFor?.(r)) selection!.pick(r.id, !selection!.picked[r.id]);
 			return;
 		}
+		// Opening the row: a prefetch of it still in flight is dropped, so the open read owns the session (IMM-3681).
+		cancelPrefetch(r.id);
 		// The session already open: the link would load the same page, so it does not navigate. A phone still collapses
 		// the menu, as a tap on any other session does (IMM-3434).
 		if (r.id === selectedID) {
@@ -486,7 +510,7 @@
 		{@const why = picking ? (reasonFor?.(r) ?? null) : null}
 		{@const line2 = details(r)}
 		{@const branch = branchOf(r)}
-		<li data-id={r.id} data-state={sessionState(r)} data-pod={podPip(r) || undefined} class:picking>
+		<li data-id={r.id} data-state={sessionState(r)} data-pod={podPip(r) || undefined} class:picking onpointerenter={(e) => onRowHover(e, r)} onpointerleave={(e) => onRowLeave(e, r)} ontouchstart={(e) => onRowTouch(e, r)} ontouchmove={onRowTouchMove} ontouchend={touchEnd} ontouchcancel={touchEnd}>
 			{#if picking}
 				<label class="pick" title={why ?? undefined}>
 					<input type="checkbox" checked={!!selection?.picked[r.id] && !why} disabled={!!why} aria-label="Select {r.title || 'Untitled'}" onchange={(e) => selection!.pick(r.id, e.currentTarget.checked)} />
@@ -495,7 +519,7 @@
 			<RowMenu actions={rowActions(r)} label={r.title || 'Untitled'}>
 			<SessionRow name={r.title || 'Untitled'} title={label} href={hrefOf(r.id)} participants={participantsOf(r)} lastMessage={(r as { last_message?: string }).last_message ?? ''} selected={r.id === selectedID} onopen={(e) => onRowClick(e, r)}>
 				{#snippet state()}
-					<span class="pip" role="img" aria-label={podPipTip(r) ? `${sessionStateText(r)}: ${podPipTip(r)}` : sessionStateText(r)} title={podPipTip(r) || undefined}>{#if sessionState(r) === 'working' || sessionState(r) === 'starting'}<StateIcon state="running" size={12} stroke={3} />{/if}</span>
+					<span class="pip" role="img" aria-label={podPipTip(r) ? `${sessionStateText(r)}: ${podPipTip(r)}` : sessionStateText(r)} title={podPipTip(r) || undefined}>{#if sessionState(r) === 'working' || sessionState(r) === 'starting'}<StateIcon state="running" size={12} stroke={3} />{/if}</span>{#if sessionState(r) === 'working' && runningSubAgents(r) > 0}<span class="subs" data-testid="row-subagents" title={subAgentsTip(runningSubAgents(r))}>{runningSubAgents(r)}</span>{/if}
 				{/snippet}
 				{#snippet meta()}
 					{#if line2 || r.workflow_run?.step_workflow_name}
@@ -769,6 +793,16 @@
 	.pip :global(svg) {
 		display: block;
 		flex: none;
+	}
+
+	/* IMM-3683: the count of working sub-agents beside the pip (the parent is not in it), at the row's small size. */
+	.subs {
+		flex: none;
+		margin-left: 0.2rem;
+		font-size: 0.75rem;
+		line-height: 1;
+		font-variant-numeric: tabular-nums;
+		color: var(--ink-dim);
 	}
 
 	li[data-state='idle'] .pip,

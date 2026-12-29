@@ -48,7 +48,8 @@ function stub(): McpRegistry {
 		connect: vi.fn(),
 		disconnect: vi.fn(),
 		setClient: vi.fn(),
-		complete: vi.fn()
+		complete: vi.fn(),
+		test: vi.fn()
 	};
 	registryMock.mockReturnValue(reg);
 	return reg;

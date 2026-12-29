@@ -492,6 +492,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/mcp-servers/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Test an install MCP server before saving it
+         * @description Global Admin only (InstallMCPServers: Create). Lists the server's tools through the same client as a real call (redirects refused, deadlines), saves nothing, and never returns or logs a header value or a token. A failed test is a 200 with ok false and a reason; 422 for a value the rules refuse (a secret header with no value to use), 429 over 12 tests a minute per user.
+         */
+        post: operations["test-install-mcp-server"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/mcp-servers/{serverID}": {
         parameters: {
             query?: never;
@@ -594,6 +614,26 @@ export interface paths {
          * @description The second half of a sign-in for a server whose oauth_callback is loopback. Global Admin only (InstallMCPServers: Patch).
          */
         post: operations["complete-install-mcp-server-oauth"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/mcp-servers/{serverID}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Test an install MCP server with the edit form's values
+         * @description 404 for a server that is not the installation's. Global Admin only (InstallMCPServers: Patch). Lists the server's tools through the same client as a real call (redirects refused, deadlines), saves nothing, and never returns or logs a header value or a token. A failed test is a 200 with ok false and a reason; 422 for a value the rules refuse (a secret header with no value to use), 429 over 12 tests a minute per user.
+         */
+        post: operations["test-stored-install-mcp-server"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1350,6 +1390,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/mcp-servers/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Test a personal MCP server before saving it
+         * @description The signed-in user's own servers only. Lists the server's tools through the same client as a real call (redirects refused, deadlines), saves nothing, and never returns or logs a header value or a token. A failed test is a 200 with ok false and a reason; 422 for a value the rules refuse (a secret header with no value to use), 429 over 12 tests a minute per user. An address the policy refuses is a generic 422, as on create.
+         */
+        post: operations["test-my-mcp-server"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/mcp-servers/{serverID}": {
         parameters: {
             query?: never;
@@ -1452,6 +1512,26 @@ export interface paths {
          * @description The second half of a sign-in for a server whose oauth_callback is loopback, exactly as for a project's server: the person pastes the address the browser could not load. The state must name a pending loopback sign-in of this personal server, started by the caller, no older than ten minutes; it is single use and burns on any refusal after it is taken. Only the signed-in user's own servers: another user's is 404, for an Admin too. Every token (project, organization and install) is refused.
          */
         post: operations["complete-my-mcp-server-oauth"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/mcp-servers/{serverID}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Test one of the signed-in user's own MCP servers with the edit form's values
+         * @description 404 for a server the user does not have. Lists the server's tools through the same client as a real call (redirects refused, deadlines), saves nothing, and never returns or logs a header value or a token. A failed test is a 200 with ok false and a reason; 422 for a value the rules refuse (a secret header with no value to use), 429 over 12 tests a minute per user.
+         */
+        post: operations["test-stored-my-mcp-server"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2270,6 +2350,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/orgs/{orgID}/mcp-servers/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Test an organization MCP server before saving it
+         * @description Needs OrganizationMCPServers: Create in the organization. Lists the server's tools through the same client as a real call (redirects refused, deadlines), saves nothing, and never returns or logs a header value or a token. A failed test is a 200 with ok false and a reason; 422 for a value the rules refuse (a secret header with no value to use), 429 over 12 tests a minute per user.
+         */
+        post: operations["test-organization-mcp-server"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/orgs/{orgID}/mcp-servers/{serverID}": {
         parameters: {
             query?: never;
@@ -2372,6 +2472,26 @@ export interface paths {
          * @description The second half of a sign-in for a server whose oauth_callback is loopback, as for a project's server. Only the person who started the sign-in may finish it, and the permission is checked again now. Needs OrganizationMCPServers: Patch in the organization.
          */
         post: operations["complete-organization-mcp-server-oauth"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orgs/{orgID}/mcp-servers/{serverID}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Test an organization MCP server with the edit form's values
+         * @description 404 for a server the organization does not own. Needs OrganizationMCPServers: Patch in the organization. Lists the server's tools through the same client as a real call (redirects refused, deadlines), saves nothing, and never returns or logs a header value or a token. A failed test is a 200 with ok false and a reason; 422 for a value the rules refuse (a secret header with no value to use), 429 over 12 tests a minute per user.
+         */
+        post: operations["test-stored-organization-mcp-server"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4880,6 +5000,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{projectID}/mcp-servers/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Test a project MCP server before saving it
+         * @description Needs ProjectMCPServers: Create in the project. Lists the server's tools through the same client as a real call (redirects refused, deadlines), saves nothing, and never returns or logs a header value or a token. A failed test is a 200 with ok false and a reason; 422 for a value the rules refuse (a secret header with no value to use), 429 over 12 tests a minute per user.
+         */
+        post: operations["test-project-mcp-server"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{projectID}/mcp-servers/{serverID}": {
         parameters: {
             query?: never;
@@ -5007,6 +5147,26 @@ export interface paths {
          * @description Removes the project's choice, so it inherits the server as its tier set it. Idempotent: 200 with the server whether or not a choice was stored, and only a change is audited. 404 for a server the project does not inherit. Needs ProjectMCPServers: Patch in the project; every token (project, organization and install) is refused.
          */
         delete: operations["delete-project-mcp-server-override"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectID}/mcp-servers/{serverID}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Test a project MCP server with the edit form's values
+         * @description 404 for a server the project does not own. Needs ProjectMCPServers: Patch in the project. Lists the server's tools through the same client as a real call (redirects refused, deadlines), saves nothing, and never returns or logs a header value or a token. A failed test is a 200 with ok false and a reason; 422 for a value the rules refuse (a secret header with no value to use), 429 over 12 tests a minute per user.
+         */
+        post: operations["test-stored-project-mcp-server"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -8507,6 +8667,8 @@ export interface components {
             /** @description The names of the secret properties that have a stored value. A secret is never returned. */
             secrets_set: string[] | null;
             status: components["schemas"]["InstallIntegrationStatus"];
+            /** @description transcript_sink only, while it is configured: how shipping session events is going on the replica that answers (last success, lag, dropped). */
+            transcript?: components["schemas"]["TranscriptShipStatus"];
             /** Format: date-time */
             updated_at?: string;
             updated_by?: string;
@@ -9283,6 +9445,37 @@ export interface components {
              * @description How many users' connections the write signed out; they must connect again.
              */
             signed_out: number;
+        };
+        MCPTestRequest: {
+            /**
+             * @description Absent: the stored auth kind (oauth for a new server).
+             * @enum {string}
+             */
+            auth_kind?: "oauth" | "none";
+            /** @description The form's headers. A secret header with no value uses the stored value, only while the url is unchanged. Absent: the stored headers. Nothing is saved. */
+            headers?: components["schemas"]["MCPHeaderInput"][];
+            /**
+             * @description Absent: the stored transport (http for a new server).
+             * @enum {string}
+             */
+            transport?: "http" | "sse";
+            /** @description The endpoint to test. Required for a server not yet saved; absent: the stored url. */
+            url?: string;
+        };
+        MCPTestResult: {
+            /** @description Fixed words for a person; never the remote's own text, a url or a credential. */
+            message: string;
+            /** @description true: the server answered as an MCP server and listed at least one tool. */
+            ok: boolean;
+            /**
+             * @description Why not, in a word. needs_connect: the server answers and asks for a sign-in (connect it after saving).
+             * @enum {string}
+             */
+            reason: "ok" | "no_tools" | "needs_connect" | "unauthorized" | "forbidden" | "not_mcp" | "tls" | "timeout" | "unreachable" | "address" | "credential" | "too_large";
+            /** Format: int64 */
+            tool_count: number;
+            /** @description The first tool names, at most 8. */
+            tools: string[];
         };
         MCPToolInfo: {
             /** @description The server's own description, cut to 300 characters. */
@@ -11699,6 +11892,37 @@ export interface components {
             /** @description A new endpoint, checked as on create. Changing it drops the server's OAuth connection (a token is never sent to a different url), sets status needs_auth for oauth, and drops the always-allow rules of every project that used the server. */
             url?: string;
         };
+        TranscriptShipStatus: {
+            /**
+             * Format: int64
+             * @description Lines dropped since this replica started: the buffer was full while the destination was down (oldest first), or the destination refused the batch for good.
+             */
+            dropped: number;
+            /**
+             * Format: double
+             * @description How old the oldest line still waiting is, 0 when nothing waits.
+             */
+            lag_seconds: number;
+            /** @description The latest failed push, never carrying a credential. Cleared by a success. */
+            last_error?: string;
+            /** Format: date-time */
+            last_error_at?: string;
+            /**
+             * Format: date-time
+             * @description When a push last succeeded on this replica.
+             */
+            last_success?: string;
+            /**
+             * Format: int64
+             * @description Lines waiting to be sent.
+             */
+            queued: number;
+            /**
+             * Format: int64
+             * @description Lines the destination has accepted since this replica started.
+             */
+            sent: number;
+        };
         User: {
             /** @description URL of the user's picture from the last sign-in. Visible to any signed-in user, like the name; left out when the IdP gave none. */
             avatar?: string;
@@ -13465,6 +13689,39 @@ export interface operations {
             };
         };
     };
+    "test-install-mcp-server": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MCPTestRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MCPTestResult"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "get-install-mcp-server": {
         parameters: {
             query?: never;
@@ -13690,6 +13947,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProjectMCPServerOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "test-stored-install-mcp-server": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The server's id. */
+                serverID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MCPTestRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MCPTestResult"];
                 };
             };
             /** @description Error */
@@ -15408,6 +15701,39 @@ export interface operations {
             };
         };
     };
+    "test-my-mcp-server": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MCPTestRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MCPTestResult"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "get-my-mcp-server": {
         parameters: {
             query?: never;
@@ -15633,6 +15959,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProjectMCPServerOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "test-stored-my-mcp-server": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The server's id. */
+                serverID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MCPTestRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MCPTestResult"];
                 };
             };
             /** @description Error */
@@ -17445,6 +17807,42 @@ export interface operations {
             };
         };
     };
+    "test-organization-mcp-server": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The organization's id or slug. */
+                orgID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MCPTestRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MCPTestResult"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "get-organization-mcp-server": {
         parameters: {
             query?: never;
@@ -17684,6 +18082,44 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProjectMCPServerOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "test-stored-organization-mcp-server": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The organization's id or slug. */
+                orgID: string;
+                /** @description The server's id. */
+                serverID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MCPTestRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MCPTestResult"];
                 };
             };
             /** @description Error */
@@ -23961,6 +24397,45 @@ export interface operations {
             };
         };
     };
+    "test-project-mcp-server": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The organization a project slug in the path is resolved in, by id or slug. Without it, a project token's own organization, else the signed-in caller's only one (400 when there is more than one). A project id works without it; an id outside the named organization is not found. A project token should not send it. */
+                "Huddle-Organization"?: string;
+            };
+            path: {
+                /** @description The project's id or its slug. */
+                projectID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MCPTestRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MCPTestResult"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "get-project-mcp-server": {
         parameters: {
             query?: never;
@@ -24299,6 +24774,47 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProjectMCPServerOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "test-stored-project-mcp-server": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The organization a project slug in the path is resolved in, by id or slug. Without it, a project token's own organization, else the signed-in caller's only one (400 when there is more than one). A project id works without it; an id outside the named organization is not found. A project token should not send it. */
+                "Huddle-Organization"?: string;
+            };
+            path: {
+                /** @description The project's id or its slug. */
+                projectID: string;
+                /** @description The server's id. */
+                serverID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MCPTestRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MCPTestResult"];
                 };
             };
             /** @description Error */

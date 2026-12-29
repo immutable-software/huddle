@@ -164,7 +164,8 @@ function stubRegistry(servers: McpServer[]): McpRegistry {
 		connect: vi.fn(async () => ({ authorize_url: 'https://auth.example.com/authorize?state=abc' })),
 		disconnect: vi.fn(async () => undefined),
 		setClient: vi.fn(async () => undefined),
-		complete: vi.fn(async () => server())
+		complete: vi.fn(async () => server()),
+		test: vi.fn(async () => ({ ok: true, reason: 'ok', message: 'Reached the server, 1 tool.', tool_count: 1, tools: ['a'] }))
 	};
 	registryMock.mockReturnValue(reg);
 	return reg;
