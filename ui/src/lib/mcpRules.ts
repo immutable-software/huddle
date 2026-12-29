@@ -54,6 +54,11 @@ export function mcpHeaderProblem(name: string): string | null {
 	return null;
 }
 
+/** The whole address with its scheme (`http://litellm.llm:4000/mcp`), for a row and its tooltip (IMM-3636): http and https must be told apart. */
+export function mcpAddress(url: string): string {
+	return url.replace(/\/+$/, '');
+}
+
 /** The host of a server's url, for the list. */
 export function mcpHost(url: string): string {
 	try {

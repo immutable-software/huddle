@@ -5,6 +5,8 @@
 	import McpOAuthSwitch from '$lib/components/McpOAuthSwitch.svelte';
 	import McpHeadersEditor from '$lib/components/McpHeadersEditor.svelte';
 	import McpEditForm, { type McpEditPatch } from '$lib/components/McpEditForm.svelte';
+	import McpTestButton from '$lib/components/McpTestButton.svelte';
+	import type { McpTestBody } from '$lib/api/mcpTest';
 	import McpServerRow, { type McpRowItem } from '$lib/components/McpServerRow.svelte';
 	import { mcpStatusOf } from '$lib/mcpStatus';
 	import { settingsGlyphs } from '$lib/components/settings/settingsGlyphs';
@@ -20,6 +22,7 @@
 		disconnectMcpServer,
 		setMcpClient,
 		completeMcpOAuth,
+		testMcpServer,
 		needsManualClient,
 		connectErrorText,
 		completeErrorText,
@@ -27,7 +30,7 @@
 	} from '$lib/api/personalMcp';
 	import { isSecureAddress, keepPastedAddress } from '$lib/mcpSignIn';
 	import { mcpCallbackText, type McpCallback } from '$lib/mcpCallback';
-	import { mcpHost, mcpPersonalNameProblem, mcpUrlProblem, MCP_NAME_MAX, MCP_PERSONAL_PREFIX } from '$lib/mcpRules';
+	import { mcpAddress, mcpHost, mcpPersonalNameProblem, mcpUrlProblem, MCP_NAME_MAX, MCP_PERSONAL_PREFIX } from '$lib/mcpRules';
 
 	/**
 	 * The signed-in user's own MCP servers (IMM-2750, plan item 4h of the personal organization design): the Connections
@@ -138,6 +141,17 @@
 		touched = { name: false, url: false };
 		formError = null;
 		headers = [];
+	}
+
+	/** The add form's values for the Test button (IMM-3636), or the problem that stops it. */
+	function addTestBody(): McpTestBody | string {
+		const u = url.trim();
+		touched.url = true;
+		const urlIssue = mcpUrlProblem(u);
+		if (urlIssue) return urlIssue;
+		const problem = mcpHeadersProblem(headers, authKind);
+		if (problem) return problem;
+		return { url: u, transport, auth_kind: authKind, headers: headerInputsOf(headers) };
 	}
 
 	async function add(event: SubmitEvent) {
@@ -437,7 +451,7 @@
 				<li class="row">
 					<McpServerRow
 						name={s.name}
-						host={mcpHost(s.url)}
+						host={mcpAddress(s.url)}
 						status={mcpStatusOf(s, undefined, s.enabled)}
 						enabled={s.enabled}
 						dim={!s.enabled}
@@ -549,7 +563,7 @@
 	{#if editing}
 		{#key editing.id}
 			<div class="set" use:revealInput>
-				<McpEditForm server={editing} {busy} error={editError} onsave={saveEdit} oncancel={closeEdit} />
+				<McpEditForm server={editing} {busy} error={editError} onsave={saveEdit} oncancel={closeEdit} ontest={(b) => testMcpServer(undefined, editing!.id, b)} />
 			</div>
 		{/key}
 	{/if}
@@ -639,6 +653,7 @@
 		{#if formError}<p class="error" id="mcp-form-error" role="alert">{formError}</p>{/if}
 		<div class="form-actions">
 			<button type="submit" class="button primary" disabled={busy}>{busy ? 'Adding…' : 'Add server'}</button>
+			<McpTestButton body={addTestBody} send={(b) => testMcpServer(undefined, undefined, b)} disabled={busy} />
 		</div>
 	</form>
 </section>
