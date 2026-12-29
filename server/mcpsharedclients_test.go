@@ -344,3 +344,29 @@ func TestMCPSharedSecretIsBoundToItsClient(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// The catalogue shows a user the shared apps' name and url and nothing else
+// (IMM-3678).
+func TestMCPCatalogueHidesTheApp(t *testing.T) {
+	r := newPersonalSharedRig(t)
+	if rec := r.do(http.MethodGet, MeMCPCataloguePath, "", testSessionID); rec.Code != 200 || strings.TrimSpace(rec.Body.String()) != `{"entries":[]}` {
+		t.Fatalf("empty catalogue %d %s", rec.Code, rec.Body)
+	}
+	c := r.createShared(`,"issuer":"https://accounts.google.com"`)
+	rec := r.do(http.MethodGet, MeMCPCataloguePath, "", testSessionID)
+	var out struct {
+		Entries []map[string]any `json:"entries"`
+	}
+	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &out) != nil || len(out.Entries) != 1 {
+		t.Fatalf("catalogue %d %s", rec.Code, rec.Body)
+	}
+	e := out.Entries[0]
+	if len(e) != 3 || e["id"] != c.ID || e["name"] != "Gmail" || e["url"] != r.host.URL+"/mcp" {
+		t.Fatalf("entry %v", e)
+	}
+	for _, leak := range []string{"shared-id", oauthSharedSecret, "accounts.google.com", "mcp:read"} {
+		if strings.Contains(rec.Body.String(), leak) {
+			t.Fatalf("the catalogue leaks %q: %s", leak, rec.Body)
+		}
+	}
+}

@@ -15,6 +15,7 @@
 	import { problemText, ApiError } from '$lib/api';
 	import {
 		listMcpServers,
+		listCatalogue,
 		createMcpServer,
 		patchMcpServer,
 		deleteMcpServer,
@@ -26,8 +27,10 @@
 		needsManualClient,
 		connectErrorText,
 		completeErrorText,
-		type McpServer
+		type McpServer,
+		type CatalogueEntry
 	} from '$lib/api/personalMcp';
+	import { catalogueIcon, catalogueServerName, GOOGLE_TESTING_NOTE, isGoogleUrl, isSharedClientChanged, sameResource } from '$lib/mcpCatalogue';
 	import { isSecureAddress, keepPastedAddress } from '$lib/mcpSignIn';
 	import { mcpCallbackText, type McpCallback } from '$lib/mcpCallback';
 	import { mcpAddress, mcpHost, mcpPersonalNameProblem, mcpUrlProblem, MCP_NAME_MAX, MCP_PERSONAL_PREFIX } from '$lib/mcpRules';
@@ -120,7 +123,21 @@
 		}
 	}
 
-	onMount(load);
+	// The catalogue (IMM-3678): the administrator's shared sign-in apps as servers to add. A failed load shows none, and
+	// custom servers work as before.
+	let catalogue: CatalogueEntry[] = $state([]);
+	async function loadCatalogue() {
+		try {
+			catalogue = await listCatalogue();
+		} catch {
+			catalogue = [];
+		}
+	}
+
+	onMount(() => {
+		void loadCatalogue();
+		void load();
+	});
 
 	// The callback's message, once, then the page may drop it from the URL.
 	let callbackNote: { ok: boolean; text: string } | null = $state(null);
@@ -186,6 +203,39 @@
 		} finally {
 			busy = false;
 		}
+	}
+
+	// Choosing a catalogue entry: the user's own my_<name> server at the entry's url, then straight to Connect. A server
+	// the user already has at that url is connected instead of added again.
+	async function addFromCatalogue(entry: CatalogueEntry) {
+		formError = null;
+		actionError = null;
+		notice = null;
+		callbackNote = null;
+		const have = servers.find((s) => s.auth_kind === 'oauth' && sameResource(s.url, entry.url));
+		if (have) {
+			ask('connect', have);
+			return;
+		}
+		busy = true;
+		let made: McpServer;
+		try {
+			made = await createMcpServer(undefined, {
+				name: catalogueServerName(entry.name, new Set(servers.map((s) => s.name))),
+				url: entry.url,
+				transport: 'http',
+				auth_kind: 'oauth',
+				oauth_callback: 'web',
+				enabled: true
+			});
+		} catch (e) {
+			actionError = `Could not add ${entry.name}. ${describe(e, 'change')}`;
+			busy = false;
+			return;
+		}
+		busy = false;
+		await load();
+		ask('connect', servers.find((s) => s.id === made.id) ?? made);
 	}
 
 	function ask(kind: 'connect' | 'disconnect' | 'delete', server: McpServer) {
@@ -460,6 +510,14 @@
 						onswitch={(on) => toggle(s, on)}
 						onopen={() => openEdit(s)}
 					/>
+					{#if s.auth_kind === 'oauth' && !s.oauth_connected && isSharedClientChanged(s.status_detail)}
+						<p class="row-note" role="status">
+							<span>{s.status_detail}</span>
+							<button type="button" class="button primary" disabled={busy} onclick={() => ask('connect', s)}>
+								<span aria-hidden="true">{settingsGlyphs.connect}</span> Connect
+							</button>
+						</p>
+					{/if}
 				</li>
 			{/each}
 		</ul>
@@ -614,6 +672,25 @@
 		</form>
 	{/if}
 
+	{#if catalogue.length > 0}
+		<div class="set" role="group" aria-labelledby="mcp-catalogue-heading">
+			<h3 id="mcp-catalogue-heading">Add from the catalogue</h3>
+			<p class="meta">Set up by your administrator. Choose one, then sign in with your own account: there is no client id or secret to enter.</p>
+			<ul class="catalogue">
+				{#each catalogue as c (c.id)}
+					<li>
+						<button type="button" class="button" disabled={busy} title={c.url} onclick={() => addFromCatalogue(c)}>
+							<span aria-hidden="true">{catalogueIcon(c.name, c.url)}</span> {c.name}
+						</button>
+					</li>
+				{/each}
+			</ul>
+			{#if catalogue.some((c) => isGoogleUrl(c.url))}
+				<p class="meta" role="note" data-testid="catalogue-google-note">{GOOGLE_TESTING_NOTE}</p>
+			{/if}
+		</div>
+	{/if}
+
 	<form
 		class="set"
 		onsubmit={add}
@@ -621,7 +698,7 @@
 		aria-describedby={formError ? 'mcp-form-error' : undefined}
 		novalidate
 	>
-		<h3>Add a server</h3>
+		<h3>{catalogue.length > 0 ? 'Add a custom server' : 'Add a server'}</h3>
 		<div class="field">
 			<label for="mcp-url">Server address</label>
 			<input
@@ -704,11 +781,30 @@
 
 	.row {
 		display: flex;
+		flex-direction: column;
 		min-width: 0;
 		padding: var(--row-pad-y) var(--row-pad-x);
 		border: var(--edge-width) solid var(--border);
 		box-shadow: var(--shadow-card);
 		border-radius: var(--radius-xs);
+	}
+
+	.row-note {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--space-s, 0.5rem);
+		align-items: center;
+		margin: 0;
+		color: var(--ink-dim);
+	}
+
+	.catalogue {
+		list-style: none;
+		margin: 0;
+		padding: 0;
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--space-s, 0.5rem);
 	}
 
 	.form-actions {
