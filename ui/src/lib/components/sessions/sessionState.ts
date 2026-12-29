@@ -53,6 +53,13 @@ export type Conv = {
 	 * so what they asked for stays. Past it by LIVE_EVENTS_SLACK, the oldest are dropped (trimHeld).
 	 */
 	eventCap: number;
+	/**
+	 * Opened from the browser's cache of recent sessions (IMM-3646): what shows is the copy kept when the reader
+	 * left, and the read that catches it up (the row, then only the events after its cursor) has not answered yet.
+	 */
+	syncing?: boolean;
+	/** The page's scroll when the reader left it up the thread (IMM-3646); absent when they were at the bottom. */
+	scrollTop?: number;
 };
 
 /** How often the open session is polled while it is live. */
