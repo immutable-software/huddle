@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { onMount, tick, untrack } from 'svelte';
 	import { goto } from '$app/navigation';
-	import { holdsPod, podPip, podPipTip, sessionHref, sessionState, sessionStateText, type DashboardSession } from '$lib/sessions';
+	import { holdsPod, podPip, podPipTip, runningSubAgents, sessionHref, sessionState, sessionStateText, subAgentsTip, type DashboardSession } from '$lib/sessions';
 	import { followLink } from '$lib/menuAccordion';
 	import { projectWorkflowsHref } from '$lib/routing';
 	import { formatSince, sessionLabel } from '$lib/activity';
@@ -495,7 +495,7 @@
 			<RowMenu actions={rowActions(r)} label={r.title || 'Untitled'}>
 			<SessionRow name={r.title || 'Untitled'} title={label} href={hrefOf(r.id)} participants={participantsOf(r)} lastMessage={(r as { last_message?: string }).last_message ?? ''} selected={r.id === selectedID} onopen={(e) => onRowClick(e, r)}>
 				{#snippet state()}
-					<span class="pip" role="img" aria-label={podPipTip(r) ? `${sessionStateText(r)}: ${podPipTip(r)}` : sessionStateText(r)} title={podPipTip(r) || undefined}>{#if sessionState(r) === 'working' || sessionState(r) === 'starting'}<StateIcon state="running" size={12} stroke={3} />{/if}</span>
+					<span class="pip" role="img" aria-label={podPipTip(r) ? `${sessionStateText(r)}: ${podPipTip(r)}` : sessionStateText(r)} title={podPipTip(r) || undefined}>{#if sessionState(r) === 'working' || sessionState(r) === 'starting'}<StateIcon state="running" size={12} stroke={3} />{/if}</span>{#if sessionState(r) === 'working' && runningSubAgents(r) > 0}<span class="subs" data-testid="row-subagents" title={subAgentsTip(runningSubAgents(r))}>{runningSubAgents(r)}</span>{/if}
 				{/snippet}
 				{#snippet meta()}
 					{#if line2 || r.workflow_run?.step_workflow_name}
@@ -769,6 +769,16 @@
 	.pip :global(svg) {
 		display: block;
 		flex: none;
+	}
+
+	/* IMM-3683: the count of working sub-agents beside the pip (the parent is not in it), at the row's small size. */
+	.subs {
+		flex: none;
+		margin-left: 0.2rem;
+		font-size: 0.75rem;
+		line-height: 1;
+		font-variant-numeric: tabular-nums;
+		color: var(--ink-dim);
 	}
 
 	li[data-state='idle'] .pip,

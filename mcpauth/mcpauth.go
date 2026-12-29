@@ -62,6 +62,9 @@ var (
 	// ErrRedirectChanged means the stored registration no longer has the
 	// redirect URI the sign-in was started with: the sign-in must be started again.
 	ErrRedirectChanged = errors.New("mcpauth: the registration changed since the sign-in began")
+	// ErrIssuerMismatch means discovery found another authorization server
+	// than the one a ManualClient was pinned to, so its secret is not used.
+	ErrIssuerMismatch = errors.New("mcpauth: the server's authorization server is not the one its client is for")
 	// ErrBlockedURL means Options.CheckURL or the scheme rule refused a URL.
 	ErrBlockedURL = errors.New("mcpauth: url refused")
 )
@@ -89,6 +92,11 @@ type State struct {
 	AuthMethod string `json:"auth_method"`
 	// Dynamic is true when the client came from RFC 7591 registration.
 	Dynamic bool `json:"dynamic"`
+	// SharedClient, when set, names the caller's shared client (IMM-3671) the
+	// ClientID and ClientSecret came from. The caller's Store must then keep
+	// only this reference and read the client again at each Load, never store
+	// the secret with the State.
+	SharedClient string `json:"shared_client,omitempty"`
 
 	AccessToken  string    `json:"access_token,omitempty"`
 	RefreshToken string    `json:"refresh_token,omitempty"`

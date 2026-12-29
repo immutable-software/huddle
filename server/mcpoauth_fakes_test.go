@@ -68,6 +68,7 @@ func (f *oauthDBFake) UpsertProjectMCPOAuth(_ context.Context, a sqlc.UpsertProj
 	}
 	r := f.rows[a.ServerID]
 	r.ServerID, r.Metadata, r.ClientID, r.ClientSecretCiphertext, r.RegistrationKind = a.ServerID, a.Metadata, a.ClientID, a.ClientSecretCiphertext, a.RegistrationKind
+	r.SharedClientID = a.SharedClientID
 	r.AccessCiphertext, r.RefreshCiphertext, r.ExpiresAt, r.Scopes = a.AccessCiphertext, a.RefreshCiphertext, a.ExpiresAt, a.Scopes
 	f.rows[a.ServerID] = r
 	return nil
@@ -116,6 +117,15 @@ func inRealm(r sqlc.ProjectMcpServer, project, org pgtype.UUID) bool {
 	return r.ProjectID == project && r.OrganizationID == org && !r.OwnerUserID.Valid
 }
 
+// inRealmOf is inRealm, or for an owner (the personal realm) that owner's own
+// server.
+func inRealmOf(r sqlc.ProjectMcpServer, project, org pgtype.UUID, owner pgtype.Text) bool {
+	if owner.Valid {
+		return r.OwnerUserID == owner && !r.ProjectID.Valid && !r.OrganizationID.Valid
+	}
+	return inRealm(r, project, org)
+}
+
 func (f *oauthDBFake) GetMCPServerInRealm(_ context.Context, a sqlc.GetMCPServerInRealmParams) (sqlc.GetMCPServerInRealmRow, error) {
 	f.mu.Lock()
 	rows := append([]sqlc.ProjectMcpServer(nil), f.memMCPStore.rows...)
@@ -123,7 +133,7 @@ func (f *oauthDBFake) GetMCPServerInRealm(_ context.Context, a sqlc.GetMCPServer
 	f.omu.Lock()
 	defer f.omu.Unlock()
 	for _, r := range rows {
-		if r.ID == a.ID && inRealm(r, a.ProjectID, a.OrganizationID) {
+		if r.ID == a.ID && inRealmOf(r, a.ProjectID, a.OrganizationID, a.OwnerUserID) {
 			o := f.rows[a.ID]
 			return sqlc.GetMCPServerInRealmRow{ProjectMcpServer: r, OauthConnected: o.AccessCiphertext != nil, ClientSecretSet: o.ClientSecretCiphertext != nil}, nil
 		}
@@ -135,7 +145,7 @@ func (f *oauthDBFake) ForceMCPServerStatusInRealm(_ context.Context, a sqlc.Forc
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	for i := range f.memMCPStore.rows {
-		if r := &f.memMCPStore.rows[i]; r.ID == a.ID && inRealm(*r, a.ProjectID, a.OrganizationID) {
+		if r := &f.memMCPStore.rows[i]; r.ID == a.ID && inRealmOf(*r, a.ProjectID, a.OrganizationID, a.OwnerUserID) {
 			r.Status, r.StatusDetail = a.Status, a.StatusDetail
 			return 1, nil
 		}
