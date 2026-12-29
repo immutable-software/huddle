@@ -28,6 +28,7 @@
 	import McpNameField from '$lib/components/McpNameField.svelte';
 	import McpOAuthSwitch from '$lib/components/McpOAuthSwitch.svelte';
 	import McpHeadersEditor from '$lib/components/McpHeadersEditor.svelte';
+	import McpEditForm, { type McpEditPatch } from '$lib/components/McpEditForm.svelte';
 	import { headerInputsOf, headerRowsOf, mcpHeadersProblem, type McpHeaderRow } from '$lib/mcpHeaders';
 
 	/**
@@ -144,9 +145,8 @@ const TIER_LABEL: Record<string, string> = { organization: 'Org', install: 'Inst
 	let formError: string | null = $state(null);
 	let secretNames: string[] = $state([]);
 	let secretsLoaded = false;
-	// The Headers form, open for one server (IMM-3624).
+	// The Edit form, open for one server (IMM-3635; it holds the headers, IMM-3624).
 	let editing: McpServer | null = $state(null);
-	let editRows: McpHeaderRow[] = $state([]);
 	let editError: string | null = $state(null);
 	// A project server's secret header names a secret; the other tiers' hold a sealed value.
 	const refs = $derived(tier === 'project');
@@ -258,39 +258,36 @@ const TIER_LABEL: Record<string, string> = { organization: 'Org', install: 'Inst
 		}
 	}
 
-	function openHeaders(server: McpServer) {
+	function openEdit(server: McpServer) {
 		manual = null;
 		pending = null;
 		notice = null;
 		editError = null;
-		editRows = headerRowsOf(server.headers, refs);
 		editing = server;
 	}
 
-	function closeHeaders() {
+	function closeEdit() {
 		editing = null;
-		editRows = [];
+		editError = null;
 	}
 
-	async function saveHeaders(event: SubmitEvent) {
-		event.preventDefault();
+	async function saveEdit(patch: McpEditPatch) {
 		const server = editing;
 		if (!server) return;
-		editError = mcpHeadersProblem(editRows, server.auth_kind, false, refs);
-		if (editError) return;
 		busy = true;
 		try {
-			const next = await reg.patch(server.id, { headers: headerInputsOf(editRows, refs) });
+			const next = await reg.patch(server.id, patch);
 			servers = servers.map((s) => (s.id === next.id ? next : s));
 		} catch (e) {
 			editError = describe(e, 'change');
+			if (e instanceof ApiError && e.status === 404) await load();
 			busy = false;
 			return;
 		}
 		// Secret values have been sent; they are not kept.
-		closeHeaders();
+		closeEdit();
 		busy = false;
-		notice = `Headers of ${server.name} saved. Sessions started from now on send them.`;
+		notice = `${server.name} saved. Sessions started from now on use it.`;
 	}
 
 	function ask(kind: 'connect' | 'disconnect' | 'delete', server: McpServer) {
@@ -529,7 +526,7 @@ const TIER_LABEL: Record<string, string> = { organization: 'Org', install: 'Inst
 				if (s.oauth_callback === 'loopback') out.push({ id: 'paste', label: 'Paste address', glyph: settingsGlyphs.paste, run: () => openPending(s, null) });
 				if (s.oauth_connected) out.push({ id: 'disconnect', label: 'Disconnect', glyph: settingsGlyphs.disconnect, run: () => ask('disconnect', s) });
 			}
-			out.push({ id: 'headers', label: 'Headers', glyph: settingsGlyphs.edit, run: () => openHeaders(s) });
+			out.push({ id: 'edit', label: 'Edit', glyph: settingsGlyphs.edit, run: () => openEdit(s) });
 		}
 		if (tier === 'project') out.push({ id: 'tools', label: 'Tools', glyph: settingsGlyphs.show, run: () => (toolsFor = s) });
 		if (inherited) {
@@ -654,6 +651,7 @@ const TIER_LABEL: Record<string, string> = { organization: 'Org', install: 'Inst
 					toolCount={toolCounts[s.id]}
 					items={menuItems(s)}
 					onswitch={(on) => (inherited ? useInProject(s, on) : toggle(s, on))}
+					onopen={own ? () => openEdit(s) : undefined}
 				/>
 			{/snippet}
 		</SettingsTable>
@@ -737,22 +735,11 @@ const TIER_LABEL: Record<string, string> = { organization: 'Org', install: 'Inst
 	{/if}
 
 	{#if editing}
-		<div class="form-wrap" use:reveal>
-			<h3>Headers of <code>{editing.name}</code></h3>
-			<SettingsForm
-				label="Headers of {editing.name}"
-				onsubmit={saveHeaders}
-				{busy}
-				submitLabel="Save headers"
-				busyLabel="Saving…"
-				submitGlyph="save"
-				oncancel={closeHeaders}
-				error={editError}
-				novalidate
-			>
-				<McpHeadersEditor bind:rows={editRows} idPrefix="mcp-edit-headers" disabled={busy} {refs} {secretNames} />
-			</SettingsForm>
-		</div>
+		{#key editing.id}
+			<div class="form-wrap" use:reveal>
+				<McpEditForm server={editing} {refs} {secretNames} {busy} error={editError} onsave={saveEdit} oncancel={closeEdit} />
+			</div>
+		{/key}
 	{/if}
 
 	{#if pending}

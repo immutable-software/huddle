@@ -100,7 +100,7 @@ const mount = (props: Record<string, unknown> = {}) => render(ProjectMcpServers,
 
 // Every button on a row but the Tools button, which only shows the project's choice of tools (IMM-2870).
 // The row's own buttons (the ⋯ menu button is not one of its actions: menuLabels lists those).
-const controls = (el: HTMLElement) => within(el).queryAllByRole('button').filter((b) => !b.getAttribute('aria-label')?.startsWith('Actions for')).map((b) => b.textContent?.trim());
+const controls = (el: HTMLElement) => within(el).queryAllByRole('button').filter((b) => !/^(Actions for|Edit) /.test(b.getAttribute('aria-label') ?? '')).map((b) => b.textContent?.trim());
 
 async function row(name: string): Promise<HTMLElement> {
 	const list = await screen.findByRole('list', { name: 'MCP servers' });
@@ -221,7 +221,7 @@ describe('inherited servers (IMM-2742)', () => {
 		// The project's own server keeps its controls and has no badge.
 		const own = await row('own');
 		expect(within(own).queryByText('Organization')).toBeNull();
-		expect(await menuLabels(own)).toEqual(['Connect', 'Headers', 'Tools', 'Delete']);
+		expect(await menuLabels(own)).toEqual(['Connect', 'Edit', 'Tools', 'Delete']);
 		expect(within(own).getByRole('switch', { name: /Enabled/ })).toBeTruthy();
 	});
 });
@@ -437,8 +437,8 @@ describe('the add form', () => {
 		patchMock.mockResolvedValue(server({ auth_kind: 'none', status: 'connected', headers: [{ name: 'X-Api-Key', secret: true, secret_name: 'MONARCH_KEY' }] }));
 		mount();
 		const r = await row('monarch');
-		await pickMenu(r, 'Headers');
-		const edit = await screen.findByRole('form', { name: 'Headers of monarch' });
+		await pickMenu(r, 'Edit');
+		const edit = await screen.findByRole('form', { name: 'Edit monarch' });
 		const dialog = await openHeaderDialog(edit, 'X-Api-Key');
 		expect((within(dialog).getByLabelText('Secret name') as HTMLInputElement).value).toBe('MONARCH_KEY');
 		await fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
@@ -449,7 +449,7 @@ describe('the add form', () => {
 				headers: [{ name: 'X-Api-Key', secret: true, secret_name: 'MONARCH_KEY' }]
 			})
 		);
-		await waitFor(() => expect(screen.queryByRole('form', { name: 'Headers of monarch' })).toBeNull());
+		await waitFor(() => expect(screen.queryByRole('form', { name: 'Edit monarch' })).toBeNull());
 	});
 });
 
