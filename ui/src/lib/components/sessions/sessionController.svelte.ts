@@ -73,6 +73,7 @@ import { QueuedRequests } from './queuedRequests.svelte';
 import { SessionEventStream, applyMessageDelta, streamSupported } from './eventStream';
 import { liveMentions, mentionFailure, type Mention } from '$lib/mentions';
 import { dropSession, keepSession, takeSession } from './sessionCache';
+import { cancelPrefetch } from './sessionPrefetch';
 
 function hidden(): boolean {
 	return typeof document !== 'undefined' && document.hidden;
@@ -1030,6 +1031,8 @@ export class SessionController {
 	}
 
 	private openNow(c: Conv, kept: boolean) {
+		// A prefetch of this session (IMM-3681) must not land while it is open: the open read owns it.
+		cancelPrefetch(c.id);
 		this.closeSession();
 		if (kept) {
 			c.syncing = true;
