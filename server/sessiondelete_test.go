@@ -56,6 +56,7 @@ func (m *memConvDB) DeleteSession(ctx context.Context, a sqlc.DeleteSessionParam
 		}
 	}
 	for id := range gone {
+		m.recordPurgeLocked(m.convs[id])
 		delete(m.convs, id)
 		delete(m.messages, id)
 		delete(m.events, id)

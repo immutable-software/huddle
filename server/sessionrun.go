@@ -186,6 +186,10 @@ type sessionStore interface {
 	SetSessionBranch(ctx context.Context, arg sqlc.SetSessionBranchParams) (int64, error)
 	// IMM-2954, githubpullrequests.go: the pull request a tool's output named.
 	SetSessionPullRequest(ctx context.Context, arg sqlc.SetSessionPullRequestParams) (int64, error)
+	// IMM-3675, sessiontranscripts.go: the transcripts a launch removes.
+	ListSessionTranscriptPurges(ctx context.Context, arg sqlc.ListSessionTranscriptPurgesParams) ([]sqlc.ListSessionTranscriptPurgesRow, error)
+	DeleteExpiredSessionTranscriptPurges(ctx context.Context, arg sqlc.DeleteExpiredSessionTranscriptPurgesParams) (int64, error)
+	ListIdleSessionsToPrune(ctx context.Context, arg sqlc.ListIdleSessionsToPruneParams) ([]pgtype.UUID, error)
 }
 
 // sessionRunner owns the sessions in flight on this server. The
@@ -264,7 +268,11 @@ type sessionRunner struct {
 	// attached or still within its own idle window holds the harness pod.
 	idleRelease, idleCheck time.Duration
 	shellLive              func(ctx context.Context, sessionID string) bool
-	lostCheck              time.Duration
+	// transcriptRetention is how long a session may go unwritten before a
+	// launch in its project asks its harness to remove its transcript
+	// (IMM-3675); 0 keeps idle transcripts.
+	transcriptRetention time.Duration
+	lostCheck           time.Duration
 	// runCapUnit is what one second of a provider's run_cap_seconds is:
 	// time.Second, shorter in a test.
 	runCapUnit time.Duration
@@ -1354,6 +1362,11 @@ func (c *sessionRunner) launchSession(row sqlc.Session, p labPlan, first string,
 	}
 	launchDoc := agentdocs.RenderSession(launchFacts)
 	env[SessionContextEnv] = launchDoc
+	// IMM-3675: the transcripts this launch's harness removes from the
+	// project's sessions volume (sessiontranscripts.go).
+	if v := c.transcriptPurgeValue(base, row); v != "" {
+		env[TranscriptPurgeEnv] = v
+	}
 	harnessCLI := ""
 	if c.harnessCLI != nil {
 		// IMM-3087: the first injected launch records the harness it runs, and
