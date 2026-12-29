@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"strings"
 
 	"go.uber.org/zap"
@@ -212,4 +213,82 @@ func (r *sessionRun) personalNotConfigured(ctx context.Context, name string) (ha
 		return harnessv1.McpErrorKind_MCP_ERROR_KIND_NOT_CONFIGURED, msg, true
 	}
 	return 0, "", false
+}
+
+// isPersonalMCPTool reports whether tool is mcp__my_<name>__<tool>: the
+// server name, cut at the first "__" after "mcp__" (a server's name never
+// holds "__"), starts my_. So a server named "my" is not personal, while its
+// tool "mcp__my__read" is not mistaken for one.
+func isPersonalMCPTool(tool string) bool {
+	rest, ok := strings.CutPrefix(tool, mcpToolPrefix)
+	if !ok {
+		return false
+	}
+	server, _, _ := strings.Cut(rest, "__")
+	return strings.HasPrefix(server, mcpPersonalPrefix)
+}
+
+// personalPromptDecision is the denial of a held prompt for a personal tool,
+// with the refusal for the agent.
+func personalPromptDecision(id, msg string) *harnessv1.PermissionDecision {
+	return &harnessv1.PermissionDecision{
+		RequestId:  id,
+		Allow:      false,
+		Message:    msg,
+		AnsweredBy: harnessv1.PermissionAnswerer_PERMISSION_ANSWERER_RULE,
+		Answerer:   "huddle:personal-mcp",
+	}
+}
+
+// refusePersonalPending denies the held prompts for a personal tool whose
+// server the current turn's requester does not own, and returns the rest of
+// held. The harness asks before the call reaches the proxy, so without this a
+// call on someone else's turn would wait for a person, only to be refused at
+// the proxy (IMM-3639). It is judged by the turn now: the agent holding the
+// prompt is still in that turn. A tool of a my_ server that is not one of the
+// session's personal servers (a shared one from before the reservation) is
+// left to the normal rules, as the proxy leaves it.
+func (r *sessionRun) refusePersonalPending(ctx context.Context, held []heldCall) []heldCall {
+	out := held[:0:0]
+	for _, c := range held {
+		if c.kind != heldPermission || !isPersonalMCPTool(c.toolName) {
+			out = append(out, c)
+			continue
+		}
+		server, _, _ := strings.Cut(strings.TrimPrefix(c.toolName, mcpToolPrefix), "__")
+		if !r.personalServer(ctx, server) {
+			out = append(out, c)
+			continue
+		}
+		msg := r.personalCallRefusal(ctx, server)
+		if msg == "" {
+			out = append(out, c)
+			continue
+		}
+		switch err := r.decidePermission(ctx, personalPromptDecision(c.id, msg)); {
+		case err == nil:
+			r.log.Info("permission prompt for a personal tool refused: not the owner's turn",
+				zap.String("session_id", r.idStr), zap.String("permission_request_id", c.id))
+		case errors.Is(err, errPermissionNotPending), errors.Is(err, errPermissionsUnsupported), errors.Is(err, errPermissionNoHarness):
+		default:
+			r.log.Warn("personal tool refusal not delivered", zap.String("session_id", r.idStr),
+				zap.String("permission_request_id", c.id), zap.Error(err))
+		}
+	}
+	return out
+}
+
+// personalServer reports whether name is one of the session's personal
+// servers, as the proxy resolves it. A lookup that fails counts as personal,
+// so the prompt is refused (fail closed).
+func (r *sessionRun) personalServer(ctx context.Context, name string) bool {
+	p := r.c.mcp
+	if p == nil || p.servers == nil {
+		return true
+	}
+	cfg, ok, err := p.servers.MCPServer(withMCPOwner(ctx, r.mcpOwnerNow()), r.projectID, name)
+	if err != nil {
+		return true
+	}
+	return !ok || cfg.Tier == MCPTierPersonal
 }

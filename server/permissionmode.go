@@ -134,6 +134,9 @@ func (r *sessionRun) autoAllowPending(ctx context.Context) int {
 			held = append(held, c)
 		}
 	}
+	// A personal tool held on a turn its owner did not start is refused at
+	// once, whatever the mode: it never waits for anyone (IMM-3639).
+	held = r.refusePersonalPending(ctx, held)
 	if len(held) == 0 {
 		return 0
 	}
