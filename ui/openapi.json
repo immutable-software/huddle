@@ -7170,7 +7170,8 @@
               "unreachable",
               "address",
               "credential",
-              "too_large"
+              "too_large",
+              "disabled"
             ],
             "type": "string"
           },
@@ -17281,6 +17282,52 @@
         ]
       }
     },
+    "/api/v1/admin/mcp-servers/{serverID}/tools": {
+      "get": {
+        "description": "404 for a server that is not the installation's. Global Admin only (InstallMCPServers: Read). Loads the stored server's tools with its stored credentials (the same client as a real call) and answers the Test result: a count, up to 8 names, a reason and fixed words, never a header value, a token or the remote's own text. The answer is cached for 45 seconds per server (and renewed on an edit or a connect); a switched-off server is not dialled (reason disabled). 429 over 240 listings a minute per user. ",
+        "operationId": "list-install-mcp-server-tools",
+        "parameters": [
+          {
+            "description": "The server's id.",
+            "in": "path",
+            "name": "serverID",
+            "required": true,
+            "schema": {
+              "description": "The server's id.",
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MCPTestResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List an install MCP server's tools, for its status",
+        "tags": [
+          "admin",
+          "install-mcp-servers"
+        ]
+      }
+    },
     "/api/v1/admin/organizations": {
       "get": {
         "description": "The Admin's operator view: every organization on the instance, with its slug, name, creator and how many projects, providers and members it has. Counts and metadata only: no project, provider, session or file content. Needs Organizations: Read globally (the Admin); an Organization Admin or Owner holds it in its own organization only, so gets 403. An install token holding Organizations: Read may call it; a project token and an organization token are refused.",
@@ -20015,6 +20062,51 @@
           }
         },
         "summary": "Test one of the signed-in user's own MCP servers with the edit form's values",
+        "tags": [
+          "personal-mcp-servers"
+        ]
+      }
+    },
+    "/api/v1/me/mcp-servers/{serverID}/tools": {
+      "get": {
+        "description": "404 for a server the user does not have. Loads the stored server's tools with its stored credentials (the same client as a real call) and answers the Test result: a count, up to 8 names, a reason and fixed words, never a header value, a token or the remote's own text. The answer is cached for 45 seconds per server (and renewed on an edit or a connect); a switched-off server is not dialled (reason disabled). 429 over 240 listings a minute per user. ",
+        "operationId": "list-my-mcp-server-tools",
+        "parameters": [
+          {
+            "description": "The server's id.",
+            "in": "path",
+            "name": "serverID",
+            "required": true,
+            "schema": {
+              "description": "The server's id.",
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MCPTestResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List one of the signed-in user's own MCP servers' tools, for its status",
         "tags": [
           "personal-mcp-servers"
         ]
@@ -23053,6 +23145,61 @@
           }
         },
         "summary": "Test an organization MCP server with the edit form's values",
+        "tags": [
+          "organization-mcp-servers"
+        ]
+      }
+    },
+    "/api/v1/orgs/{orgID}/mcp-servers/{serverID}/tools": {
+      "get": {
+        "description": "404 for a server the organization does not own. Needs OrganizationMCPServers: Read in the organization. Loads the stored server's tools with its stored credentials (the same client as a real call) and answers the Test result: a count, up to 8 names, a reason and fixed words, never a header value, a token or the remote's own text. The answer is cached for 45 seconds per server (and renewed on an edit or a connect); a switched-off server is not dialled (reason disabled). 429 over 240 listings a minute per user. ",
+        "operationId": "list-organization-mcp-server-tools",
+        "parameters": [
+          {
+            "description": "The organization's id or slug.",
+            "in": "path",
+            "name": "orgID",
+            "required": true,
+            "schema": {
+              "description": "The organization's id or slug.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The server's id.",
+            "in": "path",
+            "name": "serverID",
+            "required": true,
+            "schema": {
+              "description": "The server's id.",
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MCPTestResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List an organization MCP server's tools, for its status",
         "tags": [
           "organization-mcp-servers"
         ]

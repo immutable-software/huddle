@@ -51,3 +51,33 @@ func TestMCPTestRoutesPermissions(t *testing.T) {
 		}
 	}
 }
+
+// TestMCPToolsStatusRoutesPermissions (IMM-3684): the stored-server tools
+// listings behind a row's status are authorised like read at their tier.
+func TestMCPToolsStatusRoutesPermissions(t *testing.T) {
+	router, err := newRouter(deps{sessions: sessionsOf{}, authorizer: grantsOnly{}, mcpTest: server.NewMCPTestAPI(nil, nil)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]server.RouteInfo{}
+	for _, r := range router.Routes() {
+		got[r.OperationID] = r
+	}
+	for _, w := range []struct {
+		path, id string
+		perm     server.Permission
+	}{
+		{"/api/v1/orgs/{orgID}/mcp-servers/{serverID}/tools", "list-organization-mcp-server-tools", server.InOrganization(server.Permission{Resource: server.OrganizationMCPServers, Verb: server.Read})},
+		{"/api/v1/admin/mcp-servers/{serverID}/tools", "list-install-mcp-server-tools", server.Permission{Resource: server.InstallMCPServers, Verb: server.Read}},
+		{"/api/v1/me/mcp-servers/{serverID}/tools", "list-my-mcp-server-tools", server.Authenticated},
+	} {
+		r, ok := got[w.id]
+		if !ok {
+			t.Errorf("route %s is not registered", w.id)
+			continue
+		}
+		if r.Method != http.MethodGet || r.Path != w.path || r.Permission != w.perm {
+			t.Errorf("route %s = %+v, want GET %s %v", w.id, r, w.path, w.perm)
+		}
+	}
+}
