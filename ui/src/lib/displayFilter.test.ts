@@ -258,6 +258,13 @@ describe('tool use summary (IMM-2864)', () => {
 		expect(summarized(p, SHOW_ALL).map((x) => x.key)).toEqual(['p1']);
 	});
 
+	it('never shows a progress_changed notice (IMM-3672), whatever the switches say, and still shows other notices', () => {
+		const notice = (code: string): StreamEntry => ({ ...event('notice'), json: { kind: 'notice', seq: 1, event: { notice: { code, text: 'x' } } } });
+		expect(isVisible(notice('progress_changed'), SHOW_ALL)).toBe(false);
+		expect(isVisible(notice('progress_changed'), null)).toBe(false);
+		expect(isVisible(notice('goal_changed'), SHOW_ALL)).toBe(true);
+	});
+
 	it('a shown entry (a held prompt) splits the run', () => {
 		const s = [at(event('tool_started'), 'a'), at(sent, 'm2'), at(event('tool_started'), 'b')];
 		expect(summarized(s, NO_TOOLS).map((x) => x.detail)).toEqual(['Ran 1 tool', 'hi', 'Ran 1 tool']);

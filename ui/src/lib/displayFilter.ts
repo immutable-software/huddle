@@ -1,5 +1,5 @@
 import type { DisplaySettings } from '$lib/api';
-import { agentEventOf, type StreamEntry } from '$lib/agentEvent';
+import { agentEventOf, type AgentEventJSON, type StreamEntry } from '$lib/agentEvent';
 import type { LabEvent } from '$lib/api';
 
 /**
@@ -116,6 +116,7 @@ export function isVisible(
 	held: ReadonlySet<string> = NO_HELD
 ): boolean {
 	const d = display ?? DEFAULT_DISPLAY;
+	if (isProgressNotice(x)) return false;
 	if (isPermissionEntry(x)) {
 		if (d.tool_uses) return true;
 		return held.has(askedRequestID(x));
@@ -125,6 +126,14 @@ export function isVisible(
 	// it always shows.
 	const flag = flags[x.kind];
 	return flag === undefined || d[flag];
+}
+
+/**
+ * A progress_changed notice (IMM-3672): the server's word that the session's progress gauge changed. The card reads the
+ * gauge and updates in place, so the notice is never a row of the thread, whatever the filters say.
+ */
+export function isProgressNotice(x: StreamEntry): boolean {
+	return ((x.json as LabEvent | undefined)?.event as AgentEventJSON | null | undefined)?.notice?.code === 'progress_changed';
 }
 
 const NO_HELD: ReadonlySet<string> = new Set();

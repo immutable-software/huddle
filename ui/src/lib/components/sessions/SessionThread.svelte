@@ -24,6 +24,7 @@
 	import ContextDialog from './ContextDialog.svelte';
 	import FollowUpBox from './FollowUpBox.svelte';
 	import GoalPanel from './GoalPanel.svelte';
+	import ProgressCard from './ProgressCard.svelte';
 	import { goalCanManage } from '$lib/api/goal';
 	import LiveRegion from './LiveRegion.svelte';
 	import { Announcer } from './liveAnnouncements.svelte';
@@ -692,6 +693,10 @@
 			{@render jumpToLatest(stickA, 'agent-jump')}
 		</div>
 	{/if}
+	{#if projectFiles && tabs.active === null}
+		<!-- The progress gauge (IMM-3672): pinned at the top of the stream; read again on each progress_changed notice, kept in the session's cached copy. -->
+		<div class="pinned"><ProgressCard client={ctrl.apiClient} projectID={projectFiles.projectID} sessionID={s.id} events={s.events} bind:progress={s.progress} /></div>
+	{/if}
 	<div bind:this={streamBox} class="streambox" hidden={tabs.active !== null} style:padding-bottom={followHeight > 0 ? `${followHeight}px` : undefined}>
 		{#if s.hasOlder}
 			<!-- Reaching this loads the previous stretch (IMM-2585); a failed load offers a retry. -->
@@ -778,6 +783,17 @@
 	   browser's own scroll anchoring must not do it a second time. */
 	.streambox {
 		overflow-anchor: none;
+	}
+
+	/* The progress card (IMM-3672) sticks below the page's bars; an empty wrapper (no gauge set) takes no room. */
+	.pinned {
+		position: sticky;
+		top: calc(var(--stuck-h, 0px) + var(--tabs-h, 0px));
+		z-index: 1;
+		min-width: 0;
+	}
+	.pinned:empty {
+		display: none;
 	}
 
 	/* An agent's tab (IMM-2637): shrinks to the page's width like the stream. */
