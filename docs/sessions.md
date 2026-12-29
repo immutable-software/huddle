@@ -2002,6 +2002,19 @@ The session is kept and marked released: `GET .../sessions/{id}` carries `repos_
 
 When the claim create is refused because the namespace's storage quota is spent (Forbidden, `exceeded quota`), the launch goes ahead without `/repos` and the session gets a `repo_workspace_quota` notice that names the quota (`harness`, `requests.storage`), the retention and who can free storage.
 
+## Transcripts on the sessions volume (IMM-3675)
+
+The SDK keeps each session's transcript as `$CLAUDE_CONFIG_DIR/projects/<cwd slug>/<session id>.jsonl` on the project's sessions volume, used for resume and never shipped. The API cannot reach that volume (the files broker serves the files claim and NFS extras only), so it cannot delete a file itself. Every launch in a project runs a harness that mounts the volume, so the server tells the launch what to remove, in `HUDDLE_TRANSCRIPT_PURGE` (`server/sessiontranscripts.go`, `harnesses/claude/src/transcripts.ts`). The harness removes those files, and each id's own folder, before it runs the session.
+
+The list has two kinds of id, at most 200 per launch, oldest first:
+
+- **Deleted sessions.** A trigger on `sessions` (migration `000159`, `session_transcript_purges`) records every deleted session, whichever path deleted it: a person's delete, the child sweep (IMM-3115) and a cascade to sub-sessions. The launches of its project carry it for 30 days (the grace), so one whose launch failed after reading the list is carried again by the next. A project deleted with its sessions records none: its volumes go with it.
+- **Idle sessions.** The project's sessions that are `idle`, `stopped`, `failed` or `interrupted` and have not been written (`updated_at`) for `HUDDLE_SESSION_TRANSCRIPT_RETENTION` (`168h`, seven days; `0` keeps them). Nothing records them: each launch asks again while they stay idle, and a session resumed since has a newer `updated_at`, so it is left out. Running, queued and starting sessions are never listed, nor is the launching session.
+
+A session whose transcript was removed stays listed and its messages and events stay. Resuming it starts a new SDK session under the same id (`session.ts`), so the agent has none of its earlier memory. An idle session's harness pod is normally released after 30 minutes (`HUDDLE_SESSION_IDLE_RELEASE`, IMM-3641), so a listed session has none. A pod still up (idle release `0`, or a sub-agent or shell that holds it) can have the file open. Whether the SDK then writes to a removed file is not verified here.
+
+Each launch that carries ids logs `sessions: launch asks its harness to remove session transcripts` with the counts of deleted and idle sessions. The harness logs `harness: transcripts: removed …` only when it removed a file. The transcript of a session deleted before this release is not recorded and stays on the volume.
+
 ## Delete (IMM-2449)
 
 `DELETE .../sessions/{sessionID}` deletes a session for good.
