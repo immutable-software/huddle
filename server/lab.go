@@ -78,6 +78,12 @@ func (l hubLauncher) LiveHarnessSessions(ctx context.Context) (map[string][]stri
 	return l.h.LiveHarnessSessions(ctx)
 }
 
+// LiveHarnessPods lists every live harness pod with its node and memory
+// request (hub.Hub.LiveHarnessPods), for the Admin's pods list (IMM-3676).
+func (l hubLauncher) LiveHarnessPods(ctx context.Context) ([]runtime.LivePod, bool, error) {
+	return l.h.LiveHarnessPods(ctx)
+}
+
 // LabPrompt is one prompt sent in a run.
 type LabPrompt struct {
 	N           int        `json:"n" doc:"1-based position in the run."`

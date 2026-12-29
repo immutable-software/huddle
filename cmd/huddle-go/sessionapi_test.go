@@ -30,6 +30,7 @@ var sessionRoutes = []struct {
 	{http.MethodPut, server.ConversationModelPath, "change-conversation-model", server.Permission{Resource: server.AgentMessages, Verb: server.Create}},
 	{http.MethodPut, server.ConversationImagePath, "change-conversation-image", server.Permission{Resource: server.AgentMessages, Verb: server.Create}},
 	{http.MethodGet, server.ConversationGoalPath, "get-conversation-goal", server.Permission{Resource: server.AgentMessages, Verb: server.Read}},
+	{http.MethodGet, server.ConversationProgressPath, "get-conversation-progress", server.Permission{Resource: server.AgentMessages, Verb: server.Read}},
 	{http.MethodPut, server.ConversationGoalPath, "set-conversation-goal", server.Permission{Resource: server.AgentMessages, Verb: server.Create}},
 	{http.MethodDelete, server.ConversationGoalPath, "clear-conversation-goal", server.Permission{Resource: server.AgentMessages, Verb: server.Create}},
 	{http.MethodPost, server.ConversationGoalProposalApprovePath, "approve-conversation-goal-proposal", server.Permission{Resource: server.AgentMessages, Verb: server.Create}},

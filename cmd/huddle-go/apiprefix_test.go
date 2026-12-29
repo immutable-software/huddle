@@ -117,6 +117,7 @@ func TestOpenAPISpecPathsCarryThePrefix(t *testing.T) {
 		"/api/v1/projects/{projectID}/conversations/{conversationID}/model":                                true,
 		"/api/v1/projects/{projectID}/conversations/{conversationID}/image":                                true,
 		"/api/v1/projects/{projectID}/conversations/{conversationID}/goal":                                 true,
+		"/api/v1/projects/{projectID}/conversations/{conversationID}/progress":                             true,
 		"/api/v1/projects/{projectID}/conversations/{conversationID}/goal/proposal/approve":                true,
 		"/api/v1/projects/{projectID}/conversations/{conversationID}/goal/proposal/reject":                 true,
 		"/api/v1/projects/{projectID}/conversations/{conversationID}/dismiss":                              true,
@@ -278,6 +279,7 @@ func TestOpenAPISpecPathsCarryThePrefix(t *testing.T) {
 		"/api/v1/admin/directory/organizations": true, "/api/v1/admin/directory/organizations/{targetOrganizationID}/members": true,
 		"/api/v1/admin/directory/projects": true, "/api/v1/admin/directory/projects/{targetProjectID}/members": true,
 		"/api/v1/admin/directory/sessions": true, "/api/v1/admin/directory/sessions/{targetSessionID}/participants": true,
+		"/api/v1/admin/directory/pods": true,
 		// The Admin's project picker (IMM-2930).
 		"/api/v1/admin/projects": true,
 		"/api/v1/admin/projects/{targetProjectID}/egress-grants/{entryID}": true,

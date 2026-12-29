@@ -2008,7 +2008,7 @@ The SDK keeps each session's transcript as `$CLAUDE_CONFIG_DIR/projects/<cwd slu
 
 The list has two kinds of id, at most 200 per launch, oldest first:
 
-- **Deleted sessions.** A trigger on `sessions` (migration `000159`, `session_transcript_purges`) records every deleted session, whichever path deleted it: a person's delete, the child sweep (IMM-3115) and a cascade to sub-sessions. The launches of its project carry it for 30 days (the grace), so one whose launch failed after reading the list is carried again by the next. A project deleted with its sessions records none: its volumes go with it.
+- **Deleted sessions.** A trigger on `sessions` (migration `000160`, `session_transcript_purges`) records every deleted session, whichever path deleted it: a person's delete, the child sweep (IMM-3115) and a cascade to sub-sessions. The launches of its project carry it for 30 days (the grace), so one whose launch failed after reading the list is carried again by the next. A project deleted with its sessions records none: its volumes go with it.
 - **Idle sessions.** The project's sessions that are `idle`, `stopped`, `failed` or `interrupted` and have not been written (`updated_at`) for `HUDDLE_SESSION_TRANSCRIPT_RETENTION` (`168h`, seven days; `0` keeps them). Nothing records them: each launch asks again while they stay idle, and a session resumed since has a newer `updated_at`, so it is left out. Running, queued and starting sessions are never listed, nor is the launching session.
 
 A session whose transcript was removed stays listed and its messages and events stay. Resuming it starts a new SDK session under the same id (`session.ts`), so the agent has none of its earlier memory. An idle session's harness pod is normally released after 30 minutes (`HUDDLE_SESSION_IDLE_RELEASE`, IMM-3641), so a listed session has none. A pod still up (idle release `0`, or a sub-agent or shell that holds it) can have the file open. Whether the SDK then writes to a removed file is not verified here.
@@ -2598,6 +2598,40 @@ Messages come whole with the session read (there is no messages paging). While o
 the stream hides the messages older than the oldest event held (`shownMessages`), except a queued or
 running one, so a message never sits alone at the top without its events. A session with very many
 long messages still pays for them on open: paging them is a follow-up.
+
+## Instant session switching (IMM-3646)
+
+Selecting a session used to load it from nothing: the session read, then the newest stretch, then the
+events after it, with "Loading the session" until they answered. The browser now keeps the sessions it
+opened, so a switch back shows the copy at once and reads only what is new.
+
+**The cache.** `sessionCache.ts` (one per tab, shared by every `SessionController`) keeps the last
+`RECENT_SESSIONS` (8) opened plus up to `PINNED_SESSIONS` (20) pinned ones (the dashboard hands it the
+pinned rows; the stream does not carry `pinned`), least recent evicted first, each cut to
+`CACHED_EVENTS_CAP` (the open bound, 1000) events. A controller keeps its session when it closes it or
+is destroyed, and takes it out when it opens it, so two controllers never write one copy. Only a copy
+that read cleanly is kept: one with an error, gone (404), refused, never loaded, or archived is dropped.
+The reader's scroll is kept with the copy when they were up the thread (`StickToBottom.resume`), and
+dropped when the cut removed what they were reading.
+
+**The switch.** `sync(id)` (and `openSession`) adopts a kept copy synchronously, marked `syncing`
+(`SessionView` shows a small "Syncing" mark), and starts the poll as for a first open. That read is the
+session row and messages (which reconcile prompts and questions answered elsewhere), then only the
+events after the copy's cursor; a live session's stream resumes from the same cursor. A 404 or a 401/403
+on that read drops the copy and shows the not-found or access message a first open shows. A copy more
+than `HISTORY_STRETCH_CAP` events behind is read again as a first open (one newest stretch), since paging
+the gap forward would cost more requests. The open runs under `untrack`: callers open from an effect
+(`StepStream`, the agent tabs), and reads of the shared copy must not become that effect's dependencies.
+
+**No background feed.** A cached session gets no stream of its own while it is not open: each stream is
+one long-lived connection, and a browser holds about six per host over HTTP/1.1, which the open stream,
+the listing stream and the page's reads already share. Catching up on return costs one session read and
+one events page, and holds no connection. Prefetch on hover is a later issue.
+
+**Requests.** Measured in `sessionCache.svelte.test.ts` (the controller's own reads; `SessionView`'s
+providers, images, list and participants reads are the same either way): a first open makes 2 session
+reads, 1 newest-stretch read and 1 events read, and nothing shows until the first answers; a switch to a
+kept session makes 1 session read and 1 events read (the delta), and shows before either answers.
 
 ## Go client
 

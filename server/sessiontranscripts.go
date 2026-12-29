@@ -21,7 +21,7 @@ import (
 //
 // The ids are of two kinds:
 //   - the sessions deleted since a launch last carried them, from
-//     session_transcript_purges (migration 000159, written by a trigger on
+//     session_transcript_purges (migration 000160, written by a trigger on
 //     sessions, so every delete is covered). A row is kept for transcriptPurgeGrace
 //     so a launch that fails after it was sent is followed by one that carries it
 //     again; the grace is then forgotten by the launch that finds it older.

@@ -248,6 +248,9 @@ type deps struct {
 	// directory is the Admin's read-only directory of organizations,
 	// projects and sessions (IMM-2931).
 	directory *server.DirectoryAPI
+	// directoryPods is the Admin's agent pods list (IMM-3676), under the same
+	// permission as the directory.
+	directoryPods *server.DirectoryPodsAPI
 	// blocked is the guard's set of blocked users; nil refuses none.
 	blocked *server.BlockedUsers
 	// filesWrite is the project files write routes (IMM-2427); its broker
@@ -377,7 +380,7 @@ func registerRoutes(router *server.Router, d deps) error {
 		{d.users != nil, func() error { return registerUsers(router, d.users) }},
 		{d.adminVolumeClasses != nil, func() error { return registerAdminVolumeClasses(router, d.adminVolumeClasses) }},
 		{d.adminUsers != nil, func() error { return registerAdminUsers(router, d.adminUsers) }},
-		{d.directory != nil, func() error { return registerDirectory(router, d.directory) }},
+		{d.directory != nil, func() error { return registerDirectory(router, d.directory, d.directoryPods) }},
 		{d.userSettings != nil, func() error { return registerUserSettings(router, d.userSettings) }},
 		{d.notifications != nil, func() error { return registerNotifications(router, d.notifications) }},
 		{d.filesWrite != nil, func() error { return registerFilesWrite(router, d.filesWrite) }},
@@ -2444,6 +2447,17 @@ func registerSessions(router *server.Router, c *server.SessionAPI, sessions serv
 				Tags:        []string{"conversations"},
 				Permission:  sessionsPatch,
 			}, c.Rename)
+		},
+		func() error {
+			return server.Register(router, server.Operation{
+				OperationID: "get-conversation-progress",
+				Method:      http.MethodGet,
+				Path:        server.ConversationProgressPath,
+				Summary:     "Read a conversation's progress gauge",
+				Description: "IMM-3204. Answers `{\"progress\": {...}}`: the title the agent gave, `done` and `total` (null for a percentage gauge), `percent` (0 to 100), `label` (the value in words, \"9 of 17\" or \"53%\") and when it was last reported; `progress` is null when none is set. The agent sets and clears it through the built-in huddle_progress MCP server's progress_set and progress_clear tools; a `progress_changed` notice in the conversation's events says it changed. Needs AgentMessages: Read in the project and a participant of the conversation (or a Project Manager); 404 for an unknown id or one of another project.",
+				Tags:        []string{"conversations"},
+				Permission:  messagesRead,
+			}, c.GetProgress)
 		},
 		func() error {
 			return server.Register(router, server.Operation{

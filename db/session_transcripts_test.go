@@ -34,7 +34,7 @@ func (f *activityFixture) setUpdatedAt(t *testing.T, id pgtype.UUID, ago string)
 	}
 }
 
-// TestSessionTranscriptPurgeTrigger (IMM-3675, migration 000159): deleting a
+// TestSessionTranscriptPurgeTrigger (IMM-3675, migration 000160): deleting a
 // session of a project records a purge for it, and for every session below it
 // that goes with it by the cascade; a project deleted with its sessions records
 // none; another project's purges are not listed.

@@ -171,6 +171,8 @@ type Querier interface {
 	// Clears the key of a create that was refused after its row was written
 	// (its harness could not launch), so a retry with the key is a new create.
 	ClearSessionKey(ctx context.Context, id pgtype.UUID) (int64, error)
+	// The agent clears the gauge. Zero rows: none was set.
+	ClearSessionProgress(ctx context.Context, sessionID pgtype.UUID) (int64, error)
 	// A launch mounted a repository workspace for session id (IMM-3136): it is not
 	// released any more.
 	ClearSessionReposReleased(ctx context.Context, id pgtype.UUID) error
@@ -836,6 +838,8 @@ type Querier interface {
 	// The launch profile a child was dispatched under, as it was resolved then
 	// (IMM-2892). No rows: the session runs the default launch.
 	GetSessionProfile(ctx context.Context, sessionID pgtype.UUID) (SessionProfile, error)
+	// IMM-3204: a session's progress gauge. No row: none is set.
+	GetSessionProgress(ctx context.Context, sessionID pgtype.UUID) (SessionProgress, error)
 	// When session id's repository workspace was released (IMM-3136); no rows when
 	// it has not been.
 	GetSessionReposReleased(ctx context.Context, id pgtype.UUID) (pgtype.Timestamptz, error)
@@ -1461,6 +1465,10 @@ type Querier interface {
 	ListPinnedSessionIDs(ctx context.Context, arg ListPinnedSessionIDsParams) ([]pgtype.UUID, error)
 	// Which of ids the person pinned, for one page of a listing.
 	ListPinnedWorkflowRunIDs(ctx context.Context, arg ListPinnedWorkflowRunIDsParams) ([]pgtype.UUID, error)
+	// The sessions the Admin's pods list names (IMM-3676): each live harness pod's
+	// session, with its name, state, project, organization, owner and last change.
+	// Nothing of what was said in a session is read.
+	ListPodSessions(ctx context.Context, ids []pgtype.UUID) ([]ListPodSessionsRow, error)
 	// IMM-2890: named sub-agent profiles at the install, organization and project
 	// tiers. A "realm" is the owner of a profile's row, as in skills.sql:
 	// project_id set is the project tier, organization_id set the organization
@@ -2282,6 +2290,8 @@ type Querier interface {
 	// set by 'workflow run' with the run's starter as actor (IMM-3235).
 	// Returns the mode and the one it replaced, which are equal for a repeat.
 	SetSessionPermissionMode(ctx context.Context, arg SetSessionPermissionModeParams) (SetSessionPermissionModeRow, error)
+	// The agent sets or replaces the gauge. done and total, or percent, are given.
+	SetSessionProgress(ctx context.Context, arg SetSessionProgressParams) (SessionProgress, error)
 	// The pull request an agent reported for a session (IMM-2954), fenced like
 	// SetSessionBranch on the run's generation, and stored only when the session's
 	// project links this repository ("owner/name", lowercased): a URL for any
