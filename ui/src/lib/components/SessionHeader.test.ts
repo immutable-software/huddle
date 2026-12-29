@@ -123,11 +123,12 @@ describe('the left pane is pinned beside the scrolling page (IMM-2550, IMM-2938)
 
 	// IMM-2589: on a phone the bar was position: relative, so it scrolled away with the session and the menu was
 	// out of reach past the top. The bar is pinned, and the session's sticky rows sit below it.
-	it('pins the bar at the top of a phone, with the main pane as its containing block (IMM-2589)', () => {
+	it('pins the bar at the top of a phone, fixed so Chrome\'s collapsing toolbar cannot unpin it (IMM-2589, IMM-3680)', () => {
 		const shell = rule('.shell.phone');
 		expect(shell).not.toMatch(/grid-template/);
 		const bar = rule('.shell.phone .phone-bar');
-		expect(bar).toMatch(/position:\s*sticky;/);
+		expect(bar).toMatch(/position:\s*fixed;/);
+		expect(rule('.phone-bar-spacer')).toMatch(/flex:\s*none/);
 		expect(bar).not.toMatch(/position:\s*relative/);
 		expect(bar).toMatch(/top:\s*0;/);
 		expect(bar).toMatch(/z-index:\s*9;/);
