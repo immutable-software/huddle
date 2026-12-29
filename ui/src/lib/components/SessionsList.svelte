@@ -13,7 +13,7 @@
 	import type { SessionsController } from '$lib/sessionsController.svelte';
 	import { createApiClient, dismissSession, renameSession, setSessionArchived, setSessionHidden, setSessionPinned, setWorkflowRunArchived, setWorkflowRunHidden, setWorkflowRunPinned, releaseSessionPod, stopSession, problemText, type SessionInvitation } from '$lib/api';
 	import { stoppable } from '$lib/components/sessions/sessionState';
-	import { cancelPrefetch, hoverEnter, hoverLeave, prefetchSession, type PrefetchTarget } from '$lib/components/sessions/sessionPrefetch';
+	import { cancelPrefetch, hoverEnter, hoverLeave, touchEnd, touchMove, touchStart, type PrefetchTarget } from '$lib/components/sessions/sessionPrefetch';
 	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
 	import RowActions from '$lib/components/RowActions.svelte';
 	import RowMenu from '$lib/components/RowMenu.svelte';
@@ -442,8 +442,14 @@
 	function onRowLeave(e: PointerEvent, r: DashboardSession) {
 		if (e.pointerType !== 'touch') hoverLeave(r.id);
 	}
-	function onRowTouch(r: DashboardSession) {
-		if (!picking) void prefetchSession(prefetchOf(r), selectedID);
+	// A finger rests on a row for a moment before its session loads (IMM-3691): a scroll that moves it cancels that.
+	function onRowTouch(e: TouchEvent, r: DashboardSession) {
+		const t = e.touches[0];
+		if (!picking && t) touchStart(prefetchOf(r), t.clientX, t.clientY, selectedID);
+	}
+	function onRowTouchMove(e: TouchEvent) {
+		const t = e.touches[0];
+		if (t) touchMove(t.clientX, t.clientY);
 	}
 	function onRowClick(e: MouseEvent, r: DashboardSession) {
 		if (picking) {
@@ -504,7 +510,7 @@
 		{@const why = picking ? (reasonFor?.(r) ?? null) : null}
 		{@const line2 = details(r)}
 		{@const branch = branchOf(r)}
-		<li data-id={r.id} data-state={sessionState(r)} data-pod={podPip(r) || undefined} class:picking onpointerenter={(e) => onRowHover(e, r)} onpointerleave={(e) => onRowLeave(e, r)} ontouchstart={() => onRowTouch(r)}>
+		<li data-id={r.id} data-state={sessionState(r)} data-pod={podPip(r) || undefined} class:picking onpointerenter={(e) => onRowHover(e, r)} onpointerleave={(e) => onRowLeave(e, r)} ontouchstart={(e) => onRowTouch(e, r)} ontouchmove={onRowTouchMove} ontouchend={touchEnd} ontouchcancel={touchEnd}>
 			{#if picking}
 				<label class="pick" title={why ?? undefined}>
 					<input type="checkbox" checked={!!selection?.picked[r.id] && !why} disabled={!!why} aria-label="Select {r.title || 'Untitled'}" onchange={(e) => selection!.pick(r.id, e.currentTarget.checked)} />

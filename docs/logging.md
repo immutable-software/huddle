@@ -114,4 +114,4 @@ through its api and rbac lines.
 
 ## Transcript sink (IMM-3673)
 
-The structured log lines above are separate from session transcripts. The global Admin can name an external destination for transcripts (a Loki push API or an OTLP/HTTP JSON endpoint) as the Transcript sink install integration; see [integrations.md](integrations.md). Only its configuration and a Test line exist so far; shipping every session event is IMM-3674.
+The structured log lines above are separate from session transcripts. The global Admin can name an external destination for transcripts (a Loki push API or an OTLP/HTTP JSON endpoint) as the Transcript sink install integration; see [integrations.md](integrations.md). Once a sink is configured, the server ships every stored session event to it as one JSON line (IMM-3674); see the Transcript sink section of [integrations.md](integrations.md) for the line, the labels, the buffer and the status. The structured log lines above are not part of it.

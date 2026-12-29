@@ -4660,6 +4660,10 @@
           "status": {
             "$ref": "#/components/schemas/InstallIntegrationStatus"
           },
+          "transcript": {
+            "$ref": "#/components/schemas/TranscriptShipStatus",
+            "description": "transcript_sink only, while it is configured: how shipping session events is going on the replica that answers (last success, lag, dropped)."
+          },
           "updated_at": {
             "format": "date-time",
             "type": "string"
@@ -6980,6 +6984,47 @@
         },
         "required": [
           "workflows"
+        ],
+        "type": "object"
+      },
+      "MCPCatalogueEntry": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "name": {
+            "description": "What the user sees, for example Gmail.",
+            "type": "string"
+          },
+          "url": {
+            "description": "The MCP server url a server added from this entry points at.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "url"
+        ],
+        "type": "object"
+      },
+      "MCPCatalogueOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/MCPCatalogueEntry"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "entries"
         ],
         "type": "object"
       },
@@ -13502,6 +13547,51 @@
         },
         "type": "object"
       },
+      "TranscriptShipStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "dropped": {
+            "description": "Lines dropped since this replica started: the buffer was full while the destination was down (oldest first), or the destination refused the batch for good.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "lag_seconds": {
+            "description": "How old the oldest line still waiting is, 0 when nothing waits.",
+            "format": "double",
+            "type": "number"
+          },
+          "last_error": {
+            "description": "The latest failed push, never carrying a credential. Cleared by a success.",
+            "type": "string"
+          },
+          "last_error_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "last_success": {
+            "description": "When a push last succeeded on this replica.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "queued": {
+            "description": "Lines waiting to be sent.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "sent": {
+            "description": "Lines the destination has accepted since this replica started.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "lag_seconds",
+          "queued",
+          "sent",
+          "dropped"
+        ],
+        "type": "object"
+      },
       "User": {
         "additionalProperties": false,
         "properties": {
@@ -19509,6 +19599,38 @@
         "summary": "Save your own config for an integration",
         "tags": [
           "integrations"
+        ]
+      }
+    },
+    "/api/v1/me/mcp-catalogue": {
+      "get": {
+        "description": "The installation's shared sign-in apps as servers to add: id, name and url only, never the app's client id, secret, issuer or scope. A user adds one as their own my_\u003cname\u003e server at that url and connects it with their own account. Any signed-in user; every token (project, organization and install) is refused.",
+        "operationId": "list-my-mcp-catalogue",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MCPCatalogueOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List the MCP servers a user can add with a shared sign-in app",
+        "tags": [
+          "personal-mcp-servers"
         ]
       }
     },

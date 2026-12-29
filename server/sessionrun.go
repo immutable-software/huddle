@@ -239,6 +239,9 @@ type sessionRunner struct {
 	goalProposal func(ctx context.Context, id pgtype.UUID, objective, criteria, note, by string) error
 	store        sessionStore
 	log          *zap.Logger
+	// ship sends every stored event to the transcript sink (IMM-3674); nil
+	// ships nothing.
+	ship *TranscriptShipper
 	// names reads the user directory for a message's sender (IMM-2023); nil
 	// sends the text as it is.
 	names userNameLookup
@@ -3866,6 +3869,8 @@ func (r *sessionRun) flush() {
 		case n == 0:
 			r.supersede("events")
 			return
+		default:
+			r.shipEvents(batch)
 		}
 	}
 	// Once a message is no longer queued its attachments are not needed again

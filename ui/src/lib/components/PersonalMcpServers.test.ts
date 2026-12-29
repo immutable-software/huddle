@@ -10,6 +10,7 @@ import {
 	deleteMcpServer,
 	disconnectMcpServer,
 	listMcpServers,
+	listCatalogue,
 	patchMcpServer,
 	setMcpClient,
 	type McpServer
@@ -20,6 +21,7 @@ vi.mock('$lib/api/personalMcp', async (importOriginal) => {
 	return {
 		...actual,
 		listMcpServers: vi.fn(),
+		listCatalogue: vi.fn(),
 		createMcpServer: vi.fn(),
 		patchMcpServer: vi.fn(),
 		deleteMcpServer: vi.fn(),
@@ -33,6 +35,7 @@ vi.mock('$lib/api/personalMcp', async (importOriginal) => {
 Element.prototype.scrollIntoView = vi.fn();
 
 const listMock = vi.mocked(listMcpServers);
+const catalogueMock = vi.mocked(listCatalogue);
 const createMock = vi.mocked(createMcpServer);
 const patchMock = vi.mocked(patchMcpServer);
 const deleteMock = vi.mocked(deleteMcpServer);
@@ -74,6 +77,7 @@ const problem = (status: number, detail: string, extra: object = {}) =>
 beforeEach(() => {
 	vi.clearAllMocks();
 	listMock.mockResolvedValue([server()]);
+	catalogueMock.mockResolvedValue([]);
 	createMock.mockResolvedValue(server({ name: 'my_notes' }));
 	patchMock.mockResolvedValue(server({ enabled: false }));
 	deleteMock.mockResolvedValue(undefined);
@@ -579,5 +583,72 @@ describe('Edit server (IMM-3635)', () => {
 		await fireEvent.submit(form);
 		await waitFor(() => expect(screen.queryByRole('form', { name: 'Edit my_wiki' })).toBeNull());
 		expect(patchMock).not.toHaveBeenCalled();
+	});
+});
+
+describe('the catalogue (IMM-3678)', () => {
+	const gmail = { id: '22222222-2222-4222-8222-222222222222', name: 'Gmail', url: 'https://gmailmcp.googleapis.com/mcp/v1self' };
+
+	it('offers an entry first, creates my_gmail at its url and goes straight to Connect', async () => {
+		listMock.mockResolvedValueOnce([]);
+		catalogueMock.mockResolvedValue([gmail]);
+		const made = server({ id: '33333333-3333-4333-8333-333333333333', name: 'my_gmail', url: gmail.url });
+		createMock.mockResolvedValue(made);
+		const navigate = vi.fn();
+		render(PersonalMcpServers, { navigate });
+		const group = await screen.findByRole('group', { name: 'Add from the catalogue' });
+		listMock.mockResolvedValue([made]);
+		await fireEvent.click(within(group).getByRole('button', { name: /Gmail/ }));
+		await waitFor(() =>
+			expect(createMock).toHaveBeenCalledWith(undefined, {
+				name: 'my_gmail',
+				url: gmail.url,
+				transport: 'http',
+				auth_kind: 'oauth',
+				oauth_callback: 'web',
+				enabled: true
+			})
+		);
+		const dialog = await screen.findByRole('alertdialog', { name: 'Connect my_gmail?' });
+		await fireEvent.click(within(dialog).getByRole('button', { name: 'Connect' }));
+		await waitFor(() => expect(connectMock).toHaveBeenCalledWith(undefined, made.id, { allow_write: false }));
+		await waitFor(() => expect(navigate).toHaveBeenCalledWith('https://auth.example.com/authorize?state=abc'));
+	});
+
+	it('connects a server the user already has at the entry url instead of adding another', async () => {
+		catalogueMock.mockResolvedValue([gmail]);
+		listMock.mockResolvedValue([server({ name: 'my_gmail', url: gmail.url + '/' })]);
+		render(PersonalMcpServers, { navigate: vi.fn() });
+		await fireEvent.click(await screen.findByRole('button', { name: /Gmail/ }));
+		expect(await screen.findByRole('alertdialog', { name: 'Connect my_gmail?' })).toBeTruthy();
+		expect(createMock).not.toHaveBeenCalled();
+	});
+
+	it('says only listed test users can connect while a Google app is in Testing, and shows no client field', async () => {
+		catalogueMock.mockResolvedValue([gmail]);
+		render(PersonalMcpServers);
+		const note = await screen.findByTestId('catalogue-google-note');
+		expect(note.textContent).toContain('Testing mode');
+		expect(note.textContent).toContain('100');
+		expect(screen.queryByLabelText(/client/i)).toBeNull();
+	});
+
+	it('shows no catalogue when there are no entries or the list cannot load, and custom servers still add', async () => {
+		catalogueMock.mockRejectedValue(new ApiError(500, 'GET x', undefined));
+		render(PersonalMcpServers);
+		await screen.findByRole('list', { name: 'Your MCP servers' });
+		expect(screen.queryByRole('group', { name: 'Add from the catalogue' })).toBeNull();
+		expect(screen.getByRole('button', { name: 'Add server...' })).toBeTruthy();
+	});
+
+	it('shows the changed-app notice on a signed-out server with a Connect button', async () => {
+		listMock.mockResolvedValue([
+			server({ name: 'my_gmail', status_detail: "The administrator changed or removed this server's sign-in app: connect again." })
+		]);
+		render(PersonalMcpServers);
+		const r = await row('my_gmail');
+		expect(within(r).getByText(/administrator changed or removed/)).toBeTruthy();
+		await fireEvent.click(within(r).getByRole('button', { name: /Connect/ }));
+		expect(await screen.findByRole('alertdialog', { name: 'Connect my_gmail?' })).toBeTruthy();
 	});
 });

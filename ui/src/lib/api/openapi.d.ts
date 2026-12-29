@@ -1346,6 +1346,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/mcp-catalogue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the MCP servers a user can add with a shared sign-in app
+         * @description The installation's shared sign-in apps as servers to add: id, name and url only, never the app's client id, secret, issuer or scope. A user adds one as their own my_<name> server at that url and connects it with their own account. Any signed-in user; every token (project, organization and install) is refused.
+         */
+        get: operations["list-my-mcp-catalogue"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/mcp-servers": {
         parameters: {
             query?: never;
@@ -8647,6 +8667,8 @@ export interface components {
             /** @description The names of the secret properties that have a stored value. A secret is never returned. */
             secrets_set: string[] | null;
             status: components["schemas"]["InstallIntegrationStatus"];
+            /** @description transcript_sink only, while it is configured: how shipping session events is going on the replica that answers (last success, lag, dropped). */
+            transcript?: components["schemas"]["TranscriptShipStatus"];
             /** Format: date-time */
             updated_at?: string;
             updated_by?: string;
@@ -9364,6 +9386,17 @@ export interface components {
         };
         ListWorkflowsOutputBody: {
             workflows: components["schemas"]["Workflow"][] | null;
+        };
+        MCPCatalogueEntry: {
+            /** Format: uuid */
+            id: string;
+            /** @description What the user sees, for example Gmail. */
+            name: string;
+            /** @description The MCP server url a server added from this entry points at. */
+            url: string;
+        };
+        MCPCatalogueOutputBody: {
+            entries: components["schemas"]["MCPCatalogueEntry"][] | null;
         };
         MCPHeader: {
             name: string;
@@ -11863,6 +11896,37 @@ export interface components {
             transport?: "http" | "sse";
             /** @description A new endpoint, checked as on create. Changing it drops the server's OAuth connection (a token is never sent to a different url), sets status needs_auth for oauth, and drops the always-allow rules of every project that used the server. */
             url?: string;
+        };
+        TranscriptShipStatus: {
+            /**
+             * Format: int64
+             * @description Lines dropped since this replica started: the buffer was full while the destination was down (oldest first), or the destination refused the batch for good.
+             */
+            dropped: number;
+            /**
+             * Format: double
+             * @description How old the oldest line still waiting is, 0 when nothing waits.
+             */
+            lag_seconds: number;
+            /** @description The latest failed push, never carrying a credential. Cleared by a success. */
+            last_error?: string;
+            /** Format: date-time */
+            last_error_at?: string;
+            /**
+             * Format: date-time
+             * @description When a push last succeeded on this replica.
+             */
+            last_success?: string;
+            /**
+             * Format: int64
+             * @description Lines waiting to be sent.
+             */
+            queued: number;
+            /**
+             * Format: int64
+             * @description Lines the destination has accepted since this replica started.
+             */
+            sent: number;
         };
         User: {
             /** @description URL of the user's picture from the last sign-in. Visible to any signed-in user, like the name; left out when the IdP gave none. */
@@ -15539,6 +15603,35 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-my-mcp-catalogue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MCPCatalogueOutputBody"];
+                };
             };
             /** @description Error */
             default: {
