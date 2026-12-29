@@ -599,6 +599,9 @@ describe('status from loading tools (IMM-3684)', () => {
 		render(PersonalMcpServers);
 		await screen.findByText('Disabled');
 		expect(statusMock).not.toHaveBeenCalled();
+	});
+});
+
 describe('the catalogue (IMM-3678)', () => {
 	const gmail = { id: '22222222-2222-4222-8222-222222222222', name: 'Gmail', url: 'https://gmailmcp.googleapis.com/mcp/v1self' };
 
