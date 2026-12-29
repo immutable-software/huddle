@@ -337,6 +337,8 @@ func TestOpenAPISpecPathsCarryThePrefix(t *testing.T) {
 		"/api/v1/projects/{projectID}/workflow-runs/{runID}/steps/{executionID}/answer": true,
 		// Leave project (IMM-2764).
 		"/api/v1/projects/{projectID}/bindings/me": true,
+		// The install's shared MCP sign-in apps (IMM-3671).
+		"/api/v1/admin/mcp-oauth-clients": true, "/api/v1/admin/mcp-oauth-clients/{clientID}": true,
 		// An organization's secrets (IMM-3572).
 		"/api/v1/orgs/{orgID}/secrets": true, "/api/v1/orgs/{orgID}/secrets/{name}": true,
 		// A project's labels and the labels on its sessions (IMM-3301).

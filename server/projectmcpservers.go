@@ -284,15 +284,19 @@ const (
 	MCPDetailRejected      MCPDetailKind = "rejected"
 	MCPDetailSecretMissing MCPDetailKind = "secret_missing"
 	MCPDetailSecretInvalid MCPDetailKind = "secret_invalid"
+	// MCPDetailSharedClientChanged: the install's shared OAuth client the
+	// server signed in through was replaced or removed (IMM-3671).
+	MCPDetailSharedClientChanged MCPDetailKind = "shared_client_changed"
 )
 
 var mcpDetailText = map[MCPDetailKind]string{
-	MCPDetailNotConnected:  "Not connected: sign in to connect this server.",
-	MCPDetailRefreshFailed: "The sign-in expired and could not be renewed: reconnect.",
-	MCPDetailUnreachable:   "The server could not be reached.",
-	MCPDetailRejected:      "The server refused the credential.",
-	MCPDetailSecretMissing: "The header's project secret is not set.",
-	MCPDetailSecretInvalid: "The header's project secret is not a valid header value.",
+	MCPDetailNotConnected:        "Not connected: sign in to connect this server.",
+	MCPDetailRefreshFailed:       "The sign-in expired and could not be renewed: reconnect.",
+	MCPDetailUnreachable:         "The server could not be reached.",
+	MCPDetailRejected:            "The server refused the credential.",
+	MCPDetailSecretMissing:       "The header's project secret is not set.",
+	MCPDetailSecretInvalid:       "The header's project secret is not a valid header value.",
+	MCPDetailSharedClientChanged: "The administrator changed or removed this server's sign-in app: connect again.",
 }
 
 // Text is the fixed text of k, and "" for MCPDetailNone or any kind this
