@@ -7,6 +7,7 @@ import type { components, paths } from './openapi';
  * The wire shapes are the project routes', so the sign-in error text and the manual-client check are shared with
  * the project client rather than copied.
  */
+import { postMcpTest, type McpTestBody, type McpTestResult } from './mcpTest';
 export { needsManualClient, connectErrorText, completeErrorText } from './mcpServers';
 export type McpServer = components['schemas']['ProjectMCPServer'];
 export type CreateMcpServerInput = components['schemas']['CreatePersonalMCPServerInputBody'];
@@ -106,4 +107,9 @@ export async function completeMcpOAuth(client: ApiClient = createApiClient(), se
 	if (!response.ok || !data)
 		throw new ApiError(response.status, `POST ${ME_MCP_SERVERS_PATH}/${serverID}/oauth/complete`, problemOf(error));
 	return data.server;
+}
+
+/** The Test button (IMM-3636): list the tools with the form's values, without saving. A serverID tests a stored server. */
+export function testMcpServer(client: ApiClient = createApiClient(), serverID: string | undefined, input: McpTestBody): Promise<McpTestResult> {
+	return postMcpTest(client, serverID ? `${ME_MCP_SERVER_PATH}/test` : `${ME_MCP_SERVERS_PATH}/test`, serverID ? { serverID } : {}, input);
 }

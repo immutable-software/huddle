@@ -24,11 +24,13 @@
 	import { isSecureAddress, keepPastedAddress } from '$lib/mcpSignIn';
 	import { projectSectionHref } from '$lib/routing';
 	import { mcpCallbackText, type McpCallback } from '$lib/mcpCallback';
-	import { mcpHost, mcpNameProblem, mcpUrlProblem, MCP_NAME_MAX } from '$lib/mcpRules';
+	import { mcpAddress, mcpHost, mcpNameProblem, mcpUrlProblem, MCP_NAME_MAX } from '$lib/mcpRules';
 	import McpNameField from '$lib/components/McpNameField.svelte';
 	import McpOAuthSwitch from '$lib/components/McpOAuthSwitch.svelte';
 	import McpHeadersEditor from '$lib/components/McpHeadersEditor.svelte';
 	import McpEditForm, { type McpEditPatch } from '$lib/components/McpEditForm.svelte';
+	import McpTestButton from '$lib/components/McpTestButton.svelte';
+	import type { McpTestBody } from '$lib/api/mcpTest';
 	import { headerInputsOf, headerRowsOf, mcpHeadersProblem, type McpHeaderRow } from '$lib/mcpHeaders';
 
 	/**
@@ -154,6 +156,17 @@ const TIER_LABEL: Record<string, string> = { organization: 'Org', install: 'Inst
 	const nameProblem = $derived(touched.name ? mcpNameProblem(name) : null);
 	const urlProblem = $derived(touched.url || url !== '' ? mcpUrlProblem(url.trim()) : null);
 	const clientIDProblem = $derived(clientTouched && clientID.trim() === '' ? 'Enter the client id.' : null);
+
+	/** The add form's values for the Test button (IMM-3636), or the problem that stops it. */
+	function addTestBody(): McpTestBody | string {
+		const u = url.trim();
+		touched.url = true;
+		const urlIssue = mcpUrlProblem(u);
+		if (urlIssue) return urlIssue;
+		const problem = mcpHeadersProblem(headers, authKind, false, refs);
+		if (problem) return problem;
+		return { url: u, transport, auth_kind: authKind, headers: headerInputsOf(headers, refs) };
+	}
 
 	function describe(e: unknown, what: string): string {
 		if (e instanceof ApiError) {
@@ -575,6 +588,9 @@ const TIER_LABEL: Record<string, string> = { organization: 'Org', install: 'Inst
 			error={formError}
 			novalidate
 		>
+			{#snippet extra()}
+				<McpTestButton body={addTestBody} send={(b) => reg.test(undefined, b)} disabled={busy} />
+			{/snippet}
 			<SettingsField id="mcp-url" label="Server address" help="An http or https address." error={urlProblem}>
 				{#snippet children(describedby)}
 					<input
@@ -637,7 +653,7 @@ const TIER_LABEL: Record<string, string> = { organization: 'Org', install: 'Inst
 				{@const own = canManage && s.tier === tier}
 				<McpServerRow
 					name={s.name}
-					host={mcpHost(s.url)}
+					host={mcpAddress(s.url)}
 					status={mcpStatusOf(s, toolsErrors[s.id], isOn(s))}
 					tier={inherited ? (TIER_LABEL[s.tier] ?? s.tier) : ''}
 					tierTitle={inherited && tier === 'organization' ? 'Always on for every project of the organization.' : undefined}
@@ -737,7 +753,7 @@ const TIER_LABEL: Record<string, string> = { organization: 'Org', install: 'Inst
 	{#if editing}
 		{#key editing.id}
 			<div class="form-wrap" use:reveal>
-				<McpEditForm server={editing} {refs} {secretNames} {busy} error={editError} onsave={saveEdit} oncancel={closeEdit} />
+				<McpEditForm server={editing} {refs} {secretNames} {busy} error={editError} onsave={saveEdit} oncancel={closeEdit} ontest={(b) => reg.test(editing!.id, b)} />
 			</div>
 		{/key}
 	{/if}
