@@ -400,6 +400,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/integrations/{kind}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send one test line with a kind's install-level config
+         * @description For a kind that can be tested (transcript_sink): sends one JSON log line to the configured destination with the config in use and answers {ok, message}. A destination that refuses answers 200 with ok false and the reason (never a credential). 404 for a kind with no test, 409 while no valid config is in use. Audited (action test, no values). Global Admin only (InstallIntegrations); every token (project, organization and install) is refused. A secret is never returned: an answer says only which are set. The stored value wins: the deployment environment only seeds the first value, and DELETE returns to it.
+         */
+        post: operations["test-install-integration"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/mcp-oauth-clients": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the installation's shared MCP sign-in apps
+         * @description The OAuth clients the global Admin registered once for an MCP server url (for example Google's, for the Gmail MCP server), through which every user's own server at that url signs in with the user's own account. client_secret_set says whether a secret is stored. The client secret is sealed and write-only: no route returns it and nothing logs it; it is used only by the server, in a user's sign-in and token refresh. Global Admin only (InstallMCPServers: Read), and an install token holding it.
+         */
+        get: operations["list-mcp-shared-oauth-clients"];
+        put?: never;
+        /**
+         * Register a shared MCP sign-in app
+         * @description Stores a client id and secret registered by hand with an authorization server, for one MCP server url. A user's own server (personal tier only) at that url then connects through it: the user signs in with their own account and stores only their own tokens, never the client. issuer, when set, pins the authorization server: a sign-in whose discovery finds another is refused (422) before the secret is used. scope is asked for when the user names none. For Google, set issuer https://accounts.google.com; offline access and the consent prompt are always asked for, and while the Google app is in Testing only its listed test users (up to 100) can sign in. 422 for a field the rules refuse, 409 for a name or url already used, 503 without a credentials key for a secret. The client secret is sealed and write-only: no route returns it and nothing logs it; it is used only by the server, in a user's sign-in and token refresh. Global Admin only (InstallMCPServers: Create).
+         */
+        post: operations["create-mcp-shared-oauth-client"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/mcp-oauth-clients/{clientID}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove a shared MCP sign-in app
+         * @description Removes the app and every connection made through it: those servers become needs_auth with a notice, and signed_out counts them. Their tokens are dropped, not revoked at the provider. Global Admin only (InstallMCPServers: Delete).
+         */
+        delete: operations["delete-mcp-shared-oauth-client"];
+        options?: never;
+        head?: never;
+        /**
+         * Change a shared MCP sign-in app
+         * @description Absent fields stay. Rotating only the secret or the scope keeps every user's connection: the client id is the same, so their refresh tokens stay valid. A new client_id, server_url or issuer signs every connection made through the app out (their tokens were issued to the old client): those servers become needs_auth with a notice to connect again, and signed_out counts them. The client secret is sealed and write-only: no route returns it and nothing logs it; it is used only by the server, in a user's sign-in and token refresh. Global Admin only (InstallMCPServers: Patch).
+         */
+        patch: operations["patch-mcp-shared-oauth-client"];
+        trace?: never;
+    };
     "/api/v1/admin/mcp-servers": {
         parameters: {
             query?: never;
@@ -1301,7 +1369,7 @@ export interface paths {
         put?: never;
         /**
          * Start signing in to one of the signed-in user's own MCP servers
-         * @description As connecting a project's server: discovers the server's authorization server, registers a client unless one is stored, and returns the url to send the browser to. The web sign-in comes back to /api/v1/mcp/oauth/callback, which redirects to /account?mcp_server=<name>&mcp_result=connected, or mcp_result=error with mcp_error. 409 with code needs_manual_client when the server has no dynamic registration and no client is stored; 422 for a server that is not auth_kind oauth; 502 when its metadata is unreachable or refused. Only the signed-in user's own servers: another user's is 404, for an Admin too. Every token (project, organization and install) is refused.
+         * @description As connecting a project's server: discovers the server's authorization server, registers a client unless one is stored, and returns the url to send the browser to. A server at the url of one of the installation's shared sign-in apps (GET /api/v1/admin/mcp-oauth-clients) signs in through it unless the user set a client by hand: the user signs in with their own account, never sees the app's client id or secret, and only the user's own tokens are stored; 422 when the server's authorization server is not the one the app is pinned to. The web sign-in comes back to /api/v1/mcp/oauth/callback, which redirects to /account?mcp_server=<name>&mcp_result=connected, or mcp_result=error with mcp_error. 409 with code needs_manual_client when the server has no dynamic registration and no client is stored; 422 for a server that is not auth_kind oauth; 502 when its metadata is unreachable or refused. Only the signed-in user's own servers: another user's is 404, for an Admin too. Every token (project, organization and install) is refused.
          */
         post: operations["connect-my-mcp-server"];
         delete?: never;
@@ -7527,6 +7595,15 @@ export interface components {
             /** @description 1 to 40 characters once trimmed, no NUL character, newline or tab. Unique in the project, ignoring case: 409 when taken. */
             name: string;
         };
+        CreateMCPSharedClientInputBody: {
+            client_id: string;
+            /** @description Write-only: never returned or logged. Absent for a public client. */
+            client_secret?: string;
+            issuer?: string;
+            name: string;
+            scope?: string;
+            server_url: string;
+        };
         CreateOrganizationInputBody: {
             /** @description Display name. */
             name: string;
@@ -8393,6 +8470,8 @@ export interface components {
         InstallIntegration: {
             /** @description True for github: POST .../github/manifest starts creating the App on GitHub. */
             can_create_app: boolean;
+            /** @description True for a kind whose install-level config POST .../{kind}/test can try (transcript_sink). */
+            can_test: boolean;
             /** @description The stored public values. */
             config: {
                 [key: string]: unknown;
@@ -8427,6 +8506,12 @@ export interface components {
              * @enum {string}
              */
             state: "not_configured" | "configured" | "invalid";
+        };
+        InstallIntegrationTestOutputBody: {
+            /** @description One line saying what happened. Never carries a credential. */
+            message: string;
+            /** @description True when the destination accepted the test line. */
+            ok: boolean;
         };
         InstallIntegrationsOutputBody: {
             /** @description The registered kinds that list the global level, sorted by kind. */
@@ -8954,6 +9039,9 @@ export interface components {
             /** @description The project's labels, by name (ignoring case). */
             labels: components["schemas"]["Label"][];
         };
+        ListMCPSharedClientsOutputBody: {
+            clients: components["schemas"]["MCPSharedClient"][] | null;
+        };
         ListNotificationsOutputBody: {
             /** @description The caller's notifications across all their organizations, newest first. */
             notifications: components["schemas"]["Notification"][];
@@ -9135,6 +9223,35 @@ export interface components {
             secret_name?: string;
             /** @description The header's value. For a secret header it is write-only: never returned. On a patch, a secret header sent with no value keeps the value it has, unless the url changes in the same patch. Not with secret_name. */
             value?: string;
+        };
+        MCPSharedClient: {
+            client_id: string;
+            /** @description Whether a secret is stored. The secret itself is never returned. */
+            client_secret_set: boolean;
+            /** Format: date-time */
+            created_at: string;
+            created_by: string;
+            /** Format: uuid */
+            id: string;
+            /** @description The authorization server the client is registered with (for Google https://accounts.google.com). Empty does not pin one. */
+            issuer: string;
+            /** @description What users see, for example Gmail. */
+            name: string;
+            /** @description The scope a sign-in asks for when the user names none, space separated. Empty uses the server's offered scopes. */
+            scope: string;
+            /** @description The MCP server url the client serves. A user's own server at this url signs in through it. */
+            server_url: string;
+            /** Format: date-time */
+            updated_at: string;
+            updated_by: string;
+        };
+        MCPSharedClientOutputBody: {
+            client?: components["schemas"]["MCPSharedClient"];
+            /**
+             * Format: int64
+             * @description How many users' connections the write signed out; they must connect again.
+             */
+            signed_out: number;
         };
         MCPToolInfo: {
             /** @description The server's own description, cut to 300 characters. */
@@ -9616,6 +9733,15 @@ export interface components {
             color?: string;
             /** @description The new name, as on create. Omit to keep it. */
             name?: string;
+        };
+        PatchMCPSharedClientInputBody: {
+            client_id?: string;
+            /** @description Write-only. Absent keeps the stored secret; empty removes it. */
+            client_secret?: string;
+            issuer?: string;
+            name?: string;
+            scope?: string;
+            server_url?: string;
         };
         PatchOrganizationInputBody: {
             /** @description Omit to keep. Not null. */
@@ -13073,6 +13199,166 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["InstallIntegration"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "test-install-integration": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The integration kind: github, email, slack, google or volumes (those that list the global level). */
+                kind: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InstallIntegrationTestOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-mcp-shared-oauth-clients": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListMCPSharedClientsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "create-mcp-shared-oauth-client": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateMCPSharedClientInputBody"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MCPSharedClientOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "delete-mcp-shared-oauth-client": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                clientID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MCPSharedClientOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "patch-mcp-shared-oauth-client": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                clientID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PatchMCPSharedClientInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MCPSharedClientOutputBody"];
                 };
             };
             /** @description Error */

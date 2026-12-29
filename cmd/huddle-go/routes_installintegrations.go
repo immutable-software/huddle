@@ -55,6 +55,14 @@ func registerInstallIntegrations(router *server.Router, a *server.InstallIntegra
 		},
 		func() error {
 			return server.Register(router, server.Operation{
+				OperationID: "test-install-integration", Method: http.MethodPost, Path: server.AdminIntegrationTestPath,
+				Summary:     "Send one test line with a kind's install-level config",
+				Description: "For a kind that can be tested (transcript_sink): sends one JSON log line to the configured destination with the config in use and answers {ok, message}. A destination that refuses answers 200 with ok false and the reason (never a credential). 404 for a kind with no test, 409 while no valid config is in use. Audited (action test, no values)." + installIntegrationsNote,
+				Tags:        tags, Permission: installIntegrationsPatch,
+			}, a.Test)
+		},
+		func() error {
+			return server.Register(router, server.Operation{
 				OperationID: "start-github-app-manifest", Method: http.MethodPost, Path: server.GitHubManifestPath,
 				Summary:     "Start creating the Huddle GitHub App from its manifest",
 				Description: "Returns GitHub's new-App URL (carrying a one-time state bound to the caller, 30 minutes, single use) and the form field manifest, built from this deployment's public address (HUDDLE_PUBLIC_URL): webhook, callback and setup URLs, the permissions metadata read, contents write, pull_requests write, checks read, statuses read, issues write and administration read (never workflows), and the events pull_request, check_suite, check_run and repository. The browser POSTs the form to GitHub; GitHub redirects back to the callback. Optional organization names the GitHub organization that should own the App. 409 while the deployment has no public address." + installIntegrationsNote,

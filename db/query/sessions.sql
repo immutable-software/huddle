@@ -886,9 +886,12 @@ OFFSET sqlc.arg(row_offset);
 -- session is still returned, once, with a NULL status and a zero
 -- total. running, queued and idle are counted as they are now; any other status
 -- only from updated_since on. organization_id narrows to one.
-SELECT o.id AS organization_id, o.slug AS organization_slug, o.name AS organization_name,
+SELECT o.id AS organization_id, o.slug AS organization_slug,
+       CASE WHEN o.personal_owner IS NULL THEN o.name
+            ELSE 'Personal (' || COALESCE(NULLIF(ou.name, ''), o.personal_owner) || ')' END::text AS organization_name,
        c.status AS status, count(c.id)::bigint AS total
 FROM organizations o
+LEFT JOIN users ou ON ou.subject = o.personal_owner
 LEFT JOIN projects p ON p.organization_id = o.id
      AND NOT (p.id = ANY (sqlc.arg(readable_project_ids)::uuid[]))
 LEFT JOIN sessions c ON c.project_id = p.id
@@ -898,7 +901,7 @@ WHERE NOT o.is_install
   AND NOT sqlc.arg(all_projects)::bool
   AND NOT (o.id = ANY (sqlc.arg(readable_organization_ids)::uuid[]))
   AND (sqlc.narg(organization_id)::uuid IS NULL OR o.id = sqlc.narg(organization_id)::uuid)
-GROUP BY o.id, o.slug, o.name, c.status
+GROUP BY o.id, o.slug, o.name, o.personal_owner, ou.name, c.status
 ORDER BY o.name, o.id, c.status;
 
 -- name: ListLiveActivityScope :many

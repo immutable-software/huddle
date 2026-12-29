@@ -312,7 +312,7 @@ func TestOpenAPISpecPathsCarryThePrefix(t *testing.T) {
 		// The organization's Linear team links (IMM-3382).
 		"/api/v1/orgs/{orgID}/integrations/linear/teams": true, "/api/v1/orgs/{orgID}/integrations/linear/projects": true, "/api/v1/integrations/linear/callback": true,
 		// The install tier of an integration's config and the GitHub App manifest flow (IMM-3040).
-		"/api/v1/admin/integrations": true, "/api/v1/admin/integrations/{kind}": true,
+		"/api/v1/admin/integrations": true, "/api/v1/admin/integrations/{kind}": true, "/api/v1/admin/integrations/{kind}/test": true,
 		"/api/v1/admin/integrations/volumes/storage-classes": true, "/api/v1/admin/integrations/github/manifest": true, "/api/v1/admin/integrations/github/manifest/callback": true,
 		// A project's integration links (IMM-2999).
 		"/api/v1/projects/{projectID}/integrations": true, "/api/v1/projects/{projectID}/integrations/links/{linkID}": true,
@@ -337,6 +337,8 @@ func TestOpenAPISpecPathsCarryThePrefix(t *testing.T) {
 		"/api/v1/projects/{projectID}/workflow-runs/{runID}/steps/{executionID}/answer": true,
 		// Leave project (IMM-2764).
 		"/api/v1/projects/{projectID}/bindings/me": true,
+		// The install's shared MCP sign-in apps (IMM-3671).
+		"/api/v1/admin/mcp-oauth-clients": true, "/api/v1/admin/mcp-oauth-clients/{clientID}": true,
 		// An organization's secrets (IMM-3572).
 		"/api/v1/orgs/{orgID}/secrets": true, "/api/v1/orgs/{orgID}/secrets/{name}": true,
 		// A project's labels and the labels on its sessions (IMM-3301).
