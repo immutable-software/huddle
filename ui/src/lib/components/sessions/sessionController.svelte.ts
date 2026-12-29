@@ -1,3 +1,4 @@
+import { untrack } from 'svelte';
 import { inputSupportOf } from '$lib/modelInput';
 import {
 	listProjectProviders,
@@ -1021,6 +1022,13 @@ export class SessionController {
 	 * stream, for a live session, resumes from the same cursor.
 	 */
 	private openConv(c: Conv, kept: boolean) {
+		// A kept copy opens synchronously, often from a caller's effect (StepStream, the agent tabs): what the open
+		// reads of the copy (and of the poll it starts) must not become that effect's dependencies, or the copy's next
+		// change would re-run it, destroy this controller and open the copy again, without end.
+		untrack(() => this.openNow(c, kept));
+	}
+
+	private openNow(c: Conv, kept: boolean) {
 		this.closeSession();
 		if (kept) {
 			c.syncing = true;

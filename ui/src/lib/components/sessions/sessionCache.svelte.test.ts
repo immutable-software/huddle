@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, getSession, listSessionEvents, listSessionEventsBefore, listSessionPage, type LabEvent, type Session } from '$lib/api';
-import { SessionController } from './sessionController.svelte';
+import { IDLE_WATCH_MS, SessionController } from './sessionController.svelte';
 import { CACHED_EVENTS_CAP, RECENT_SESSIONS, cachedSessionIDs, keepSession, setPinnedSessions, takeSession } from './sessionCache';
 import { HISTORY_STRETCH_CAP, LIVE_EVENTS_CAP, newConv } from './sessionState';
 
@@ -183,6 +183,29 @@ describe('instant session switching (IMM-3646)', () => {
 		expect(new URL(urls.at(-1)!, 'http://x').searchParams.get('after_seq')).toBe('45');
 		back.c.destroy();
 		vi.unstubAllGlobals();
+	});
+
+	// StepStream and the agent tabs open their session from an effect. A kept copy opens synchronously, so its reads
+	// must not become the effect's dependencies: the copy's next change would re-run it without end (an OOM in CI).
+	it('opening a kept copy from an effect does not make the effect depend on it', async () => {
+		(await visit('a')).c.destroy();
+		let runs = 0;
+		let ctrl: SessionController | null = null;
+		const stop = $effect.root(() => {
+			$effect(() => {
+				runs++;
+				const c = new SessionController('p');
+				ctrl = c;
+				void c.sync('a');
+				return () => c.destroy();
+			});
+		});
+		await vi.advanceTimersByTimeAsync(0);
+		server.a = { last: 41 };
+		await vi.advanceTimersByTimeAsync(IDLE_WATCH_MS);
+		expect(ctrl!.session?.afterSeq).toBe(41);
+		expect(runs).toBe(1);
+		stop();
 	});
 
 	it('takes the copy out while it is open, so a second controller reads its own', async () => {
