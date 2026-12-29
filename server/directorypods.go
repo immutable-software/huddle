@@ -53,7 +53,8 @@ func NewDirectoryPodsAPI(store DirectoryPodsStore, sessions *SessionAPI, log *za
 	return &DirectoryPodsAPI{store: store, sessions: sessions, log: log}
 }
 
-// AdminPodOwner is the person who started the pod's session.
+// AdminPod is one live harness pod in the Admin's list, with its session's
+// metadata (the owner is the person who started the session).
 type AdminPod struct {
 	Name             string    `json:"name" doc:"The harness pod's name."`
 	SessionID        string    `json:"sessionId" format:"uuid" doc:"The session the pod serves."`
