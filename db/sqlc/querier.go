@@ -713,10 +713,6 @@ type Querier interface {
 	// The organization's own default; mode is NULL when it has none, and no rows
 	// when it has no settings row at all.
 	GetOrganizationPermissionMode(ctx context.Context, organizationID pgtype.UUID) (pgtype.Text, error)
-	// IMM-2749. is_personal is the organization's kind, which decides the default;
-	// explicit is the stored choice, NULL when none was made. No rows: no such
-	// organization, or the install row.
-	GetOrganizationPersonalMCPSwitch(ctx context.Context, organizationID pgtype.UUID) (GetOrganizationPersonalMCPSwitchRow, error)
 	// The organization's effective project limit and how many projects it has,
 	// unlocked, for display. custom is true when the Admin has set one.
 	GetOrganizationProjectLimit(ctx context.Context, arg GetOrganizationProjectLimitParams) (GetOrganizationProjectLimitRow, error)
@@ -770,10 +766,6 @@ type Querier interface {
 	GetProjectOrganizationID(ctx context.Context, id pgtype.UUID) (pgtype.UUID, error)
 	// No rows: no default was set, which is ask.
 	GetProjectPermissionMode(ctx context.Context, projectID pgtype.UUID) (ProjectPermissionMode, error)
-	// Both switches of a project's launch: the organization's and the project's
-	// own, each NULL when no choice was made, and the organization's kind. No
-	// rows: no such project.
-	GetProjectPersonalMCPSwitches(ctx context.Context, projectID pgtype.UUID) (GetProjectPersonalMCPSwitchesRow, error)
 	// The id of the project's secret with this name. No rows: none.
 	GetProjectSecretID(ctx context.Context, arg GetProjectSecretIDParams) (pgtype.UUID, error)
 	// The token a presented secret's SHA-256 names, revoked or expired ones
@@ -2224,7 +2216,6 @@ type Querier interface {
 	// and their writers keep this. A new row names the organization as its own
 	// provider organization, which the table's CHECK allows with no provider.
 	SetOrganizationPermissionMode(ctx context.Context, arg SetOrganizationPermissionModeParams) error
-	SetOrganizationPersonalMCPSwitch(ctx context.Context, arg SetOrganizationPersonalMCPSwitchParams) error
 	// The install Admin's override; a null limit goes back to the default. Writes
 	// only project_limit, so an organization's default provider (the same row)
 	// is kept, and SetOrganizationDefault keeps the limit. A new row names the
@@ -2245,7 +2236,6 @@ type Querier interface {
 	// 'inherit -> <mode>' and returned with inserted true (a new row's
 	// previous_mode column is only the placeholder 'ask').
 	SetProjectPermissionMode(ctx context.Context, arg SetProjectPermissionModeParams) (SetProjectPermissionModeRow, error)
-	SetProjectPersonalMCPSwitch(ctx context.Context, arg SetProjectPersonalMCPSwitchParams) error
 	// Replaces both lists. Writes only these columns, so the install default
 	// provider, permission mode and resource ceiling (the same row) are kept.
 	SetProviderPrivateCIDRs(ctx context.Context, arg SetProviderPrivateCIDRsParams) error

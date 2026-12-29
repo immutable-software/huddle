@@ -1,5 +1,5 @@
 # Routes the guard lets a token on to its handler (a handler that answers 401 for a token counts as not reached).
-# Some handlers then refuse a token themselves (project secret names, audit list, instructions, personal MCP, members, participants, workflow run pins and hides).
+# Some handlers then refuse a token themselves (project secret names, audit list, instructions, members, participants, workflow run pins and hides).
 # Regenerate with: go test ./cmd/huddle-go -run TestTokenReach -update-token-reach
 
 ## project agent-client (82)
@@ -358,7 +358,7 @@ POST /api/v1/projects/{projectID}/files/mkdir
 POST /api/v1/projects/{projectID}/files/move
 PUT /api/v1/projects/{projectID}/files/content
 
-## organization custom (Projects: Create+Read, AgentConversations: Read) (37)
+## organization custom (Projects: Create+Read, AgentConversations: Read) (36)
 DELETE /api/v1/projects/{projectID}/bindings/me
 DELETE /api/v1/projects/{projectID}/conversations/{conversationID}/hide
 DELETE /api/v1/projects/{projectID}/conversations/{conversationID}/pin
@@ -377,7 +377,6 @@ GET /api/v1/projects/{projectID}/instructions
 GET /api/v1/projects/{projectID}/labels
 GET /api/v1/projects/{projectID}/members
 GET /api/v1/projects/{projectID}/organization-secrets
-GET /api/v1/projects/{projectID}/personal-mcp
 GET /api/v1/projects/{projectID}/secrets
 GET /api/v1/projects/{projectID}/sessions
 GET /api/v1/projects/{projectID}/sessions/{sessionID}
