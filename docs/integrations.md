@@ -402,7 +402,7 @@ Both reads and the bulk route are refused as a whole with the project link route
 
 ## Transcript sink (IMM-3673, epic IMM-3670)
 
-Kind `transcript_sink`, auth model `keys`, **install level only** (`integrations/transcriptsink`; migration 000159 widens the kind checks). The global Admin names one external destination for session transcripts in *Settings, Integrations*. This story is the configuration and the client; the shipper that feeds every stored session event to it is IMM-3674, so nothing is sent yet except a Test.
+Kind `transcript_sink`, auth model `keys`, **install level only** (`integrations/transcriptsink`; migration 000160 widens the kind checks). The global Admin names one external destination for session transcripts in *Settings, Integrations*. This story is the configuration and the client; the shipper that feeds every stored session event to it is IMM-3674, so nothing is sent yet except a Test.
 
 | Property | Notes |
 |---|---|
