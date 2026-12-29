@@ -33,7 +33,38 @@ var (
 	ErrForbiddenAddr = errors.New("mcpclient: address not allowed")
 	// ErrClosed is a call on a Client after Close.
 	ErrClosed = errors.New("mcpclient: client closed")
+	// ErrNotMCP is a server that answered, but not as an MCP server does (a
+	// content type or an envelope that is no JSON-RPC answer). It is also an
+	// ErrUnreachable, so a caller that does not care keeps working.
+	ErrNotMCP = errors.New("mcpclient: the server did not answer as an MCP server")
 )
+
+// StatusError is an HTTP status the server answered with that is not a
+// success. It is wrapped in ErrUnreachable (errors.As finds it); a 401 is an
+// ErrNeedsAuth instead. It carries the code only, never the body.
+type StatusError struct{ Code int }
+
+func (e *StatusError) Error() string { return fmt.Sprintf("status %d", e.Code) }
+
+// multiErr is an error whose text is msg and that matches every kind.
+type multiErr struct {
+	msg   string
+	kinds []error
+}
+
+func (e *multiErr) Error() string   { return e.msg }
+func (e *multiErr) Unwrap() []error { return e.kinds }
+
+// notMCP is an ErrUnreachable that is also an ErrNotMCP, with the text an
+// ErrUnreachable of that format has always had.
+func notMCP(format string, args ...any) error {
+	return &multiErr{msg: ErrUnreachable.Error() + ": " + fmt.Sprintf(format, args...), kinds: []error{ErrUnreachable, ErrNotMCP}}
+}
+
+// statusErr is an ErrUnreachable that carries the status code.
+func statusErr(code int) error {
+	return &multiErr{msg: fmt.Sprintf("%s: status %d", ErrUnreachable, code), kinds: []error{ErrUnreachable, &StatusError{Code: code}}}
+}
 
 // RPCError is a JSON-RPC error object the remote server answered with.
 type RPCError struct {

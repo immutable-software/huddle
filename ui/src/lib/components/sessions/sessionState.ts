@@ -12,6 +12,7 @@ import {
 	type LabView,
 	type ProjectProviderChoices
 } from '$lib/api';
+import type { SessionProgress } from '$lib/api/progress';
 import { stopConflict } from '$lib/bulkActions';
 import type { StreamEntry } from '$lib/agentEvent';
 
@@ -24,6 +25,8 @@ export type Conv = {
 	events: LabEvent[];
 	afterSeq: number;
 	error: string | null;
+	/** The session's progress gauge (IMM-3672): undefined until read, null when none is set. Kept with the copy in the session cache. */
+	progress?: SessionProgress | null;
 	/** The session is gone (404): nothing left to poll. */
 	gone: boolean;
 	/** The first read (the row, the messages and every page of events) has settled, so what is in hand is history (IMM-2402). */
