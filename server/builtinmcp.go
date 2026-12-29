@@ -23,7 +23,7 @@ import (
 // builtinMCPNames are the names no project server may take: the built-in
 // servers of ADR 0004 section 3.2. The list is exact, not a huddle_ prefix, so
 // a name such as huddle_mails stays a fair project name.
-var builtinMCPNames = []string{HuddleMailServer, "huddle_github", "huddle_slack", "huddle_google"}
+var builtinMCPNames = []string{HuddleMailServer, "huddle_github", "huddle_slack", "huddle_google", HuddleProgressServer}
 
 func isBuiltinMCPName(name string) bool {
 	for _, n := range builtinMCPNames {

@@ -765,6 +765,10 @@ func (w *wiring) buildStores(d *deps, cd app.Deps, cfg settings.Config, box *sec
 			}
 		}
 	}
+	// The built-in huddle_progress server (IMM-3204): an agent's progress gauge.
+	if err := d.sessionAPI.SetHuddleProgress(server.NewHuddleProgress(q, log)); err != nil {
+		return fmt.Errorf("register huddle_progress: %w", err)
+	}
 	d.sessionAPI.WithBuiltinMCPServers(d.mcpStore.EnabledNames)
 	d.sessionAPI.WithInstructions(d.projectInstructions.LaunchInstructions)
 	d.projectEgress = server.NewProjectEgressAPI(pool, targets, log)
