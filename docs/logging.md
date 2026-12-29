@@ -111,3 +111,7 @@ through its api and rbac lines.
 
 - `deploy/grafana/dashboard_test.go` pins the six variables to the
   `logging` package's scopes and kinds, and checks every panel applies them.
+
+## Transcript sink (IMM-3673)
+
+The structured log lines above are separate from session transcripts. The global Admin can name an external destination for transcripts (a Loki push API or an OTLP/HTTP JSON endpoint) as the Transcript sink install integration; see [integrations.md](integrations.md). Only its configuration and a Test line exist so far; shipping every session event is IMM-3674.

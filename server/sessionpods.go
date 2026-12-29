@@ -4,6 +4,8 @@ import (
 	"context"
 	"sync"
 	"time"
+
+	"github.com/andrewmyhre/huddle/harness/runtime"
 )
 
 // podCacheTTL is how long a pod listing answers harness_live before the driver is asked again: a list page and its
@@ -49,4 +51,25 @@ func (c *sessionRunner) harnessLive(ctx context.Context, id string) bool {
 		return true
 	}
 	return len(c.harnessPods(ctx)[id]) > 0
+}
+
+// harnessPodLister is implemented by a launcher that lists every live harness
+// pod with its node and memory request in one call (hubLauncher, IMM-3676).
+type harnessPodLister interface {
+	LiveHarnessPods(ctx context.Context) ([]runtime.LivePod, bool, error)
+}
+
+// livePods lists every live harness pod the launcher's driver has, wherever it
+// was launched from, for the Admin's pods list (IMM-3676). It reads the driver
+// on each call (no cache: the Admin's page is read on demand). ok is false when
+// the launcher cannot list pods; an error is a failed read.
+func (c *sessionRunner) livePods(ctx context.Context) (pods []runtime.LivePod, ok bool, err error) {
+	c.mu.Lock()
+	launcher := c.launcher
+	c.mu.Unlock()
+	l, isLister := launcher.(harnessPodLister)
+	if !isLister {
+		return nil, false, nil
+	}
+	return l.LiveHarnessPods(ctx)
 }

@@ -24,6 +24,7 @@ import (
 	emailkind "github.com/andrewmyhre/huddle/integrations/email"
 	"github.com/andrewmyhre/huddle/integrations/github"
 	"github.com/andrewmyhre/huddle/integrations/linear"
+	"github.com/andrewmyhre/huddle/integrations/transcriptsink"
 	intvolumes "github.com/andrewmyhre/huddle/integrations/volumes"
 	huddlemail "github.com/andrewmyhre/huddle/mail"
 	"github.com/andrewmyhre/huddle/mcpclient"
@@ -284,6 +285,7 @@ func specDeps(cd app.Deps) deps {
 		adminVolumeClasses:       server.NewAdminVolumeClassesAPI(nil, nil),
 		storage:                  server.NewStorageAPI(nil, nil, nil),
 		directory:                server.NewDirectoryAPI(nil, nil),
+		directoryPods:            server.NewDirectoryPodsAPI(nil, nil, nil),
 		filesWrite:               server.NewFilesWriteAPI(nil, nil),
 		filesVolumes:             server.NewFilesVolumesAPI(nil, nil),
 	}
@@ -736,6 +738,7 @@ func (w *wiring) buildStores(d *deps, cd app.Deps, cfg settings.Config, box *sec
 	// The Admin sets a kind's global config from the UI (IMM-3040): stored,
 	// sealed, loaded here and live on every save. The environment still wins.
 	d.installIntegrations = server.NewInstallIntegrationsAPI(pool, box, integrationKinds, integrationGlobal, cfg.PublicURL, log)
+	d.installIntegrations.WithAllowlist(d.providerAllowlist.Allowlist())
 	d.installIntegrations.Load(context.Background())
 	// The sessions and repository workspace settings are the Volumes kind's
 	// builtin (IMM-3151), seeded from the environment when it has none.
@@ -870,6 +873,7 @@ func (w *wiring) buildStores(d *deps, cd app.Deps, cfg settings.Config, box *sec
 	}
 	d.adminUsers = server.NewAdminUserAPI(q, authz, d.blocked, log)
 	d.directory = server.NewDirectoryAPI(q, log)
+	d.directoryPods = server.NewDirectoryPodsAPI(q, d.sessionAPI, log)
 	d.adminUsers.WithListingWake(d.sessionAPI.WakeListings)
 	if vols != nil {
 		d.projects.WithVolumes(vols)
@@ -979,6 +983,9 @@ func newIntegrationKinds(kinds ...integrations.Integration) (*integrations.Regis
 	}
 	if err := reg.Register(linear.New()); err != nil {
 		return nil, fmt.Errorf("register the Linear integration: %w", err)
+	}
+	if err := reg.Register(transcriptsink.New()); err != nil {
+		return nil, fmt.Errorf("register the Transcript sink integration: %w", err)
 	}
 	for _, k := range kinds {
 		if err := reg.Register(k); err != nil {

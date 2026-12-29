@@ -147,6 +147,9 @@ type InstallIntegrationsAPI struct {
 	// publicURL is the deployment's address (HUDDLE_PUBLIC_URL).
 	publicURL string
 	hc        *http.Client
+	// testHC reaches an integration's destination for a Test (IMM-3673); set by
+	// WithAllowlist so the install tier's private allowlist applies.
+	testHC *http.Client
 	// apiBase is GitHub's REST API, replaced in tests.
 	apiBase string
 	now     func() time.Time
@@ -395,6 +398,7 @@ type InstallIntegration struct {
 	UpdatedBy    string                   `json:"updated_by,omitempty"`
 	UpdatedAt    *time.Time               `json:"updated_at,omitempty"`
 	CanCreateApp bool                     `json:"can_create_app" doc:"True for github: POST .../github/manifest starts creating the App on GitHub."`
+	CanTest      bool                     `json:"can_test" doc:"True for a kind whose install-level config POST .../{kind}/test can try (transcript_sink)."`
 }
 
 // InstallIntegrationOutput is the answer of GET and PUT one kind.
@@ -441,7 +445,7 @@ func (a *InstallIntegrationsAPI) answer(kind string, row *sqlc.InstallIntegratio
 	}
 	d := i.Display()
 	out := InstallIntegration{Kind: kind, Name: d.Name, Description: d.Description, DocsURL: d.DocsURL, Config: map[string]any{}, SecretsSet: []string{},
-		CanCreateApp: kind == integrations.KindGitHub}
+		CanCreateApp: kind == integrations.KindGitHub, CanTest: globalTestable(i)}
 	if out.Name == "" {
 		out.Name = kind
 	}

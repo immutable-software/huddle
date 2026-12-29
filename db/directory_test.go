@@ -415,3 +415,38 @@ func TestDirectoryExistsAndAudit(t *testing.T) {
 		t.Errorf("an audit row of action peek: %v, want instance_audit_events_action_check", err)
 	}
 }
+
+// TestListPodSessionsNamesOnlyTheGivenSessions (IMM-3676): the Admin's pods
+// list reads the metadata of the sessions it is given, and of no other: a
+// session not in the list is left out, and an id with no row is skipped.
+func TestListPodSessionsNamesOnlyTheGivenSessions(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	q, _, _, projs, u := seedDirectory(t)
+	for i, status := range []string{"running", "idle", "idle"} {
+		proj := projs[0]
+		if i == 2 {
+			proj = projs[2]
+		}
+		if _, err := q.CreateSession(ctx, sqlc.CreateSessionParams{ID: u(dirUUID(3, i+1)), ProjectID: u(proj), CreatedBy: "alice", Title: fmt.Sprintf("s%d", i+1), HarnessKind: "h", ProviderName: "p", Model: "m", Status: status}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rows, err := q.ListPodSessions(ctx, []pgtype.UUID{u(dirUUID(3, 1)), u(dirUUID(3, 2)), u(dirUUID(3, 99))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, r := range rows {
+		if r.ProjectName == "" || r.OrganizationSlug == "" || r.CreatedBy != "alice" {
+			t.Errorf("row %+v lacks its project, organization or owner", r)
+		}
+		got[r.Title] = r.Status
+	}
+	if want := map[string]string{"s1": "running", "s2": "idle"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("pod sessions = %v, want %v", got, want)
+	}
+	if rows, err := q.ListPodSessions(ctx, nil); err != nil || len(rows) != 0 {
+		t.Errorf("no ids = %d rows, %v; want none", len(rows), err)
+	}
+}

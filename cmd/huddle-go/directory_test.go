@@ -56,6 +56,7 @@ func TestDirectoryPermissionMatrix(t *testing.T) {
 		"list-directory-project-members":      server.AdminDirectoryProjectMembersPath,
 		"list-directory-sessions":             server.AdminDirectorySessionsPath,
 		"list-directory-session-participants": server.AdminDirectorySessionParticipantsPath,
+		"list-directory-pods":                 server.AdminDirectoryPodsPath,
 	}
 	byID := map[string]server.RouteInfo{}
 	for _, r := range router.Routes() {
