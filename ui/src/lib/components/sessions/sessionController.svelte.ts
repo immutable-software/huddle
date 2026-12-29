@@ -1,3 +1,4 @@
+import { untrack } from 'svelte';
 import { inputSupportOf } from '$lib/modelInput';
 import {
 	listProjectProviders,
@@ -71,6 +72,7 @@ import { AttachmentTray } from './attachmentTray.svelte';
 import { QueuedRequests } from './queuedRequests.svelte';
 import { SessionEventStream, applyMessageDelta, streamSupported } from './eventStream';
 import { liveMentions, mentionFailure, type Mention } from '$lib/mentions';
+import { dropSession, keepSession, takeSession } from './sessionCache';
 
 function hidden(): boolean {
 	return typeof document !== 'undefined' && document.hidden;
@@ -612,6 +614,9 @@ export class SessionController {
 		this.flushDrafts();
 		this.clearCancelTimer();
 		this.destroyed = true;
+		// What an answer still in flight would write belongs to a controller that is gone (IMM-3646: its copy is kept).
+		this.generation++;
+		if (this.session) keepSession(this.projectID, this.session);
 		if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', this.onVisible);
 		this.stopFeeds();
 		this.newTray.destroy();
@@ -661,6 +666,13 @@ export class SessionController {
 		if (!s || s.eventCap <= LIVE_EVENTS_CAP) return;
 		s.eventCap = LIVE_EVENTS_CAP;
 		trimHeld(s);
+	}
+
+	/** Where the reader is up the thread of `s`, or undefined at its bottom: a switch back opens there (IMM-3646). */
+	rememberScroll(s: Conv, top: number | undefined) {
+		if (s !== this.session || s.scrollTop === top) return;
+		if (top === undefined) delete s.scrollTop;
+		else s.scrollTop = top;
 	}
 
 	/** Add events the cursor has not passed, in order, once (the stream and the REST page can overlap), then keep the held count bounded (IMM-2823). */
@@ -807,6 +819,16 @@ export class SessionController {
 				s.messages = d.messages;
 				s.view = d.view;
 			}
+			// A kept copy far behind (IMM-3646) is read again as on a first open: paging a long gap forward would cost
+			// more requests than the one newest stretch.
+			if (s.syncing && s.historyLoaded && d.session.last_seq !== undefined && d.session.last_seq - s.afterSeq > HISTORY_STRETCH_CAP) {
+				s.events = [];
+				s.historyLoaded = false;
+				s.hasOlder = false;
+				s.windowStart = 0;
+				s.eventCap = LIVE_EVENTS_CAP;
+				delete s.scrollTop;
+			}
 			if (!s.historyLoaded) await this.readNewestStretch(s, d.session.last_seq);
 			if (this.destroyed || gen !== this.generation) return;
 			for (;;) {
@@ -906,6 +928,15 @@ export class SessionController {
 		this.inFlight = true;
 		await this.refresh(s, gen);
 		if (this.destroyed || gen !== this.generation) return;
+		if (s.syncing) {
+			s.syncing = false;
+			// The kept copy's session was deleted, or the caller lost access to it (IMM-3646): it goes, and the view
+			// says so as a first open would.
+			if (s.gone || this.denied) {
+				this.forget(s);
+				return;
+			}
+		}
 		// Only a clean first read counts: after a failed one the history is still to come.
 		// Set before the stream opens, so what the stream appends after it is new to the live region.
 		if (!s.error) s.loaded = true;
@@ -950,6 +981,8 @@ export class SessionController {
 		// in flight the box is empty, so the draft stands in for its text (a later failure restores it from the box).
 		this.flushDraft('follow', this.followDraftText());
 		if (!this.sending) this.followSend = null;
+		// Kept for an instant switch back (IMM-3646); a copy that did not read cleanly is dropped instead.
+		if (this.session) keepSession(this.projectID, this.session);
 		this.generation++;
 		this.polling = false;
 		this.watching = false;
@@ -980,14 +1013,47 @@ export class SessionController {
 
 	openSession = (conv: Session) => {
 		this.opening++;
+		const kept = takeSession(this.projectID, conv.id);
+		this.openConv(kept ?? newConv(conv), kept !== null);
+	};
+
+	/**
+	 * Show a session: a fresh record, or the copy this browser kept (IMM-3646), which shows at once and is marked
+	 * syncing until the poll's read answers. That read is the row and only the events after the copy's cursor; the
+	 * stream, for a live session, resumes from the same cursor.
+	 */
+	private openConv(c: Conv, kept: boolean) {
+		// A kept copy opens synchronously, often from a caller's effect (StepStream, the agent tabs): what the open
+		// reads of the copy (and of the poll it starts) must not become that effect's dependencies, or the copy's next
+		// change would re-run it, destroy this controller and open the copy again, without end.
+		untrack(() => this.openNow(c, kept));
+	}
+
+	private openNow(c: Conv, kept: boolean) {
 		this.closeSession();
-		this.session = newConv(conv);
-		const key = this.followKey(conv.id);
+		if (kept) {
+			c.syncing = true;
+			c.error = null;
+		}
+		this.session = c;
+		const key = this.followKey(c.id);
 		this._followUp = loadDraft(key);
 		// Only those whose `@name` is still in the text, the rule for a mention edited after it was picked.
 		this.followMentions = liveMentions(this._followUp, loadDraftMentions(key), this.mentionNames);
 		this.poll(this.generation);
-	};
+	}
+
+	/** A kept copy the server no longer gives (IMM-3646): drop it and show why, as sync does for a session it cannot read. */
+	private forget(s: Conv) {
+		const message = s.error;
+		dropSession(s.id);
+		this.closeSession();
+		this.openError = {
+			id: s.id,
+			notFound: s.gone,
+			message: s.gone ? 'This session was not found, or you do not have access to it.' : (message ?? 'You no longer have access to this session.')
+		};
+	}
 
 	/** Back to the list: the list URL when the shell navigates, else just close. */
 	back = () => {
@@ -1061,6 +1127,14 @@ export class SessionController {
 			return;
 		}
 		if (this.session?.id === id) return;
+		// A copy kept from an earlier visit shows now, with no read first (IMM-3646); the poll catches it up.
+		const kept = takeSession(this.projectID, id);
+		if (kept) {
+			this.opening++;
+			this.fetching = false;
+			this.openConv(kept, true);
+			return;
+		}
 		const ticket = ++this.opening;
 		this.fetching = true;
 		try {

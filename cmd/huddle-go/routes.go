@@ -181,9 +181,6 @@ type deps struct {
 	// organizationInstructions is an organization's agent instructions
 	// (IMM-2567).
 	organizationInstructions *server.OrganizationInstructionAPI
-	// personalMCPSwitches is the allow_personal_mcp switches of organizations
-	// and projects (IMM-2749).
-	personalMCPSwitches *server.PersonalMCPSwitchAPI
 	// organizationEmail is an organization's email backend (IMM-2753).
 	organizationEmail *server.OrganizationEmailAPI
 	// integrationEvents is the shared inbound webhook route (IMM-2997).
@@ -364,7 +361,6 @@ func registerRoutes(router *server.Router, d deps) error {
 		{d.projectKubeAccess != nil, func() error { return registerProjectKubeAccess(router, d.projectKubeAccess) }},
 		{d.projectInstructions != nil, func() error { return registerProjectInstructions(router, d.projectInstructions) }},
 		{d.organizationInstructions != nil, func() error { return registerOrganizationInstructions(router, d.organizationInstructions) }},
-		{d.personalMCPSwitches != nil, func() error { return registerPersonalMCPSwitches(router, d.personalMCPSwitches) }},
 		{d.organizationEmail != nil, func() error { return registerOrganizationEmail(router, d.organizationEmail) }},
 		{d.integrationEvents != nil, func() error { return registerIntegrationEvents(router, d.integrationEvents) }},
 		{d.organizationIntegrations != nil, func() error { return registerOrganizationIntegrations(router, d.organizationIntegrations) }},
@@ -1431,50 +1427,6 @@ func registerOrganizationInstructions(router *server.Router, a *server.Organizat
 		}, func(r *server.Router, op server.Operation) error { return server.Register(r, op, a.Set) }},
 	} {
 		x.op.Tags = []string{"organization-instructions"}
-		if err := x.h(router, x.op); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// registerPersonalMCPSwitches registers the allow_personal_mcp switches of
-// organizations and projects (IMM-2749). Reading is Organizations: Read or
-// Projects: Read and replacing Organizations: Patch or Projects: Patch, in the
-// organization or the project. A project token cannot replace one (the handler
-// refuses it), whatever it holds.
-func registerPersonalMCPSwitches(router *server.Router, a *server.PersonalMCPSwitchAPI) error {
-	const note = " The switch is read at each launch, and setting it recomputes the servers of every running session it affects, so turning it off takes personal servers out of running sessions at once. A server's allow_write does not change it."
-	for _, x := range []struct {
-		op server.Operation
-		h  func(*server.Router, server.Operation) error
-	}{
-		{server.Operation{
-			OperationID: "get-organization-personal-mcp", Method: http.MethodGet, Path: server.OrganizationPersonalMCPPath,
-			Summary:     "Read an organization's allow_personal_mcp switch",
-			Description: "Whether sessions in the organization's projects may attach their starter's personal MCP servers. Personal servers attach only when the organization and the project both allow them. Off by default in a team organization, on in a personal one. Needs Organizations: Read in the organization." + note,
-			Permission:  organizationRead,
-		}, func(r *server.Router, op server.Operation) error { return server.Register(r, op, a.GetOrganization) }},
-		{server.Operation{
-			OperationID: "set-organization-personal-mcp", Method: http.MethodPut, Path: server.OrganizationPersonalMCPPath,
-			Summary:     "Set an organization's allow_personal_mcp switch",
-			Description: "Turns the organization's switch on or off. Turning it on lets an agent that reads project files use a person's own accounts (a personal Gmail, say), so it can carry project data out: leave it off for an organization whose projects are shared. Needs Organizations: Patch in the organization (an Organization Admin or Owner); every token (project, organization and install) is refused." + note,
-			Permission:  organizationPatch,
-		}, func(r *server.Router, op server.Operation) error { return server.Register(r, op, a.SetOrganization) }},
-		{server.Operation{
-			OperationID: "get-project-personal-mcp", Method: http.MethodGet, Path: server.ProjectPersonalMCPPath,
-			Summary:     "Read a project's allow_personal_mcp switch",
-			Description: "The project's switch, the organization's, and whether both allow, which is when a launch attaches personal servers. Needs Projects: Read in the project; any token is refused." + note,
-			Permission:  projectRead,
-		}, func(r *server.Router, op server.Operation) error { return server.Register(r, op, a.GetProject) }},
-		{server.Operation{
-			OperationID: "set-project-personal-mcp", Method: http.MethodPut, Path: server.ProjectPersonalMCPPath,
-			Summary:     "Set a project's allow_personal_mcp switch",
-			Description: "Turns the project's switch on or off. It takes effect only while the organization's switch is on too. Needs Projects: Patch in the project; every token (project, organization and install) is refused." + note,
-			Permission:  projectPatch,
-		}, func(r *server.Router, op server.Operation) error { return server.Register(r, op, a.SetProject) }},
-	} {
-		x.op.Tags = []string{"personal-mcp-switches"}
 		if err := x.h(router, x.op); err != nil {
 			return err
 		}
