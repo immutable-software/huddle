@@ -8,6 +8,8 @@ api:
   replicas: 2   # IMM-3467; prod runs 2 too since the dev soak (IMM-3470)
   agentMemoryRequest: 5Gi
   agentPreferredNodes: "node.immutablesoftware.dev/class NotIn laptop"
+  # IMM-3641: release an idle session's pod after this long (0 disables).
+  sessionIdleRelease: 30m
   agentRequiredNodes: "node.immutablesoftware.dev/class NotIn laptop"
   logLevel: debug
 # IMM-2985: provider calls go through the egress proxy in dev. The Secret

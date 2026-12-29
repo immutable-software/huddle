@@ -12,10 +12,22 @@ const chips = (...c: Chip[]) => new Set<Chip>(c);
 
 // IMM-2947: what the pane asks the server for. Each term of the query has its own assertion, so deleting one fails one.
 describe('paneReads: the default view (no state filter)', () => {
-	it('reads the open sessions, and the failed and interrupted ones of the last day that nobody moved to History', () => {
+	it('reads the open sessions and every ended one (stopped, failed, interrupted), with no day cut and no dismissed filter (IMM-3642)', () => {
 		const r = paneReads(spec(), NOW, PANE_PAGE);
 		expect(r.open).toEqual({ mine: true, status: ['running', 'queued', 'idle'], limit: PANE_OPEN });
-		expect(r.ended).toEqual([{ mine: true, status: ['failed', 'interrupted'], dismissed: 'false', updated_since: new Date(NOW - DAY).toISOString(), limit: PANE_PAGE, offset: 0 }]);
+		expect(r.ended).toEqual([{ mine: true, status: ['failed', 'interrupted', 'stopped'], limit: PANE_PAGE, offset: 0 }]);
+	});
+});
+
+describe('paneReads: hidden and archived (IMM-3642)', () => {
+	it('the default reads leave hidden and archived sessions out, and the filters add them', () => {
+		const r = paneReads(spec(), NOW, PANE_PAGE);
+		for (const q of [r.open!, ...r.ended]) {
+			expect(q).not.toHaveProperty('hidden');
+			expect(q).not.toHaveProperty('archived');
+		}
+		const on = paneReads(spec({ hidden: true, archived: true }), NOW, PANE_PAGE);
+		for (const q of [on.open!, ...on.ended]) expect(q).toMatchObject({ hidden: true, archived: true });
 	});
 });
 
@@ -68,12 +80,10 @@ describe('paneReads: the updated window', () => {
 		expect(paneReads(spec({ chips: chips('running', 'stopped') }), NOW, PANE_PAGE).open).not.toHaveProperty('updated_since');
 	});
 
-	it('in the default view the failed read takes the later of the person\'s window and the day', () => {
+	it('in the default view the ended read takes only the person\'s window', () => {
 		const hour = new Date(NOW - 3600_000).toISOString();
-		const day = new Date(NOW - DAY).toISOString();
 		expect(paneReads(spec({ updated: '1h' }), NOW, PANE_PAGE).ended[0]).toMatchObject({ updated_since: hour });
-		expect(paneReads(spec({ updated: '7d' }), NOW, PANE_PAGE).ended[0]).toMatchObject({ updated_since: day });
-		expect(paneReads(spec({ updated: '24h' }), NOW, PANE_PAGE).ended[0]).toMatchObject({ updated_since: day });
+		expect(paneReads(spec(), NOW, PANE_PAGE).ended[0]).not.toHaveProperty('updated_since');
 	});
 
 	it('the counts read takes the window too', () => {
@@ -382,17 +392,14 @@ describe('SessionsPaneList', () => {
 		c.destroy();
 	});
 
-	it('reads again when the oldest failed row leaves its day, and not before', async () => {
-		const edge = NOW + 3600_000;
-		const { c, fetcher } = make((q) => (q.status?.includes('failed') ? [row({ id: 'f', status: 'failed', state: 'failed', updated_at: new Date(edge - DAY).toISOString() })] : []));
+	it('the default view arms no expiry for an old failed or stopped row', async () => {
+		const { c, fetcher } = make((q) => (q.status?.includes('failed') ? [row({ id: 'f', status: 'failed', state: 'failed', updated_at: new Date(NOW - 2 * DAY).toISOString() })] : []));
 		c.start();
 		c.configure(spec());
 		await flush();
 		const n = fetcher.mock.calls.length;
-		await vi.advanceTimersByTimeAsync(3600_000 - 1);
+		await vi.advanceTimersByTimeAsync(2 * DAY);
 		expect(fetcher.mock.calls.length).toBe(n);
-		await vi.advanceTimersByTimeAsync(1001);
-		expect(fetcher.mock.calls.length).toBeGreaterThan(n);
 		c.destroy();
 	});
 

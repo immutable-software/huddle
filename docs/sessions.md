@@ -1890,11 +1890,28 @@ session never times out by age while it is alive.
   not sent"), never dropped silently. The cap is read when the harness
   launches, so a change applies from the next launch (a resume included), or from a restart of the session (IMM-2641, *Restart a session* below).
 
+**Idle release (IMM-3641).** IMM-2638 removed the idle timeout because it
+ended sessions that were not idle, and left idle sessions holding their pod
+(5Gi on a non-laptop node) for ever. A session whose run has had nothing going
+on for `HUDDLE_SESSION_IDLE_RELEASE` (chart `api.sessionIdleRelease`, a Go
+duration, default `30m`, `0` disables) has its harness stopped the way a
+server shutdown between turns stops it: status `idle`, `end_reason`
+`idle_release`, no Stopping state, the permission mode kept on the relaunch,
+and the next message resumes it on a new pod. Nothing is released while a turn
+is open or a message waits (to be sent or for a provider slot), a compaction, cut
+or dispatch is under way, a permission prompt or question is held for a person, a
+dispatched child run or one of the harness's own agents is running, or the
+session has a shell pod; each look that finds any of these restarts the clock
+(`releaseBlocker` in `server/sessionrun.go`; a look is every tenth of the
+window, at most 30s). Only the replica that owns the run looks at it. The
+release goes through `requestRelease`, the same path a person's Release action
+uses. A session ended `lost` or restarted is unaffected.
+
 **Summary.** The runner stores a `LabRunSummary` JSON. The API serves
 it as its own `ConversationSummary`: `prompts` is called `messages`, and
 `end_reason` lists only the endings a session can have (`stopped`,
 `idle_timeout` (legacy: no longer written since IMM-2638, but stored rows carry it), `interrupted` for a single-reply session a shutdown
-ended before its turn completed, `lost`, `run_cap` and `no_hello`
+ended before its turn completed, `idle_release` (IMM-3641, below), `lost`, `run_cap` and `no_hello`
 (IMM-2201), `out_of_memory` (IMM-2619: the harness's container was killed at its
 memory limit, `OOMKilled`; the summary's `errors` say the agent ran out of
 memory), `evicted` and `preempted` (IMM-3133: the kubelet evicted the harness's

@@ -520,7 +520,7 @@ func (w *wiring) buildStores(d *deps, cd app.Deps, cfg settings.Config, box *sec
 	if err != nil {
 		return fmt.Errorf("attachments: %w", err)
 	}
-	d.sessionAPI = server.NewSessionAPI(pool, d.planner, log).WithPermissionTimeout(cfg.PermissionTimeout).WithChildRetention(cfg.SessionsChildRetention).WithStartDeadline(cfg.KubeStartDeadline).WithAttachmentPolicy(attachments).WithActivityAccess(server.ActivityAccess{Authorizer: authz, Roles: authz}).WithProjectFiles(fileReaderOf(folders, log), server.ProjectFileAccess{Authorizer: authz, Roles: authz}).WithRunPushFanout(d.listener)
+	d.sessionAPI = server.NewSessionAPI(pool, d.planner, log).WithPermissionTimeout(cfg.PermissionTimeout).WithChildRetention(cfg.SessionsChildRetention).WithIdleRelease(cfg.SessionIdleRelease).WithStartDeadline(cfg.KubeStartDeadline).WithAttachmentPolicy(attachments).WithActivityAccess(server.ActivityAccess{Authorizer: authz, Roles: authz}).WithProjectFiles(fileReaderOf(folders, log), server.ProjectFileAccess{Authorizer: authz, Roles: authz}).WithRunPushFanout(d.listener)
 	d.publishListings = d.sessionAPI.AttachListings(d.listener)
 	d.projects.WithListingWake(d.sessionAPI.WakeListings)
 	d.organizations.WithListingWake(d.sessionAPI.WakeListings)
@@ -896,6 +896,10 @@ func (w *wiring) buildStores(d *deps, cd app.Deps, cfg settings.Config, box *sec
 	d.shellPods = newShellPods(cfg, d.runtime, shellPlannerFor(shellSrc), d.pool, log)
 	if kd, ok := d.runtime.(*kube.Driver); ok && d.shellPods != nil {
 		kd.SetShellPlacer(d.shellPods)
+	}
+	if d.shellPods != nil && d.sessionAPI != nil {
+		// A session with a shell pod keeps its harness pod (IMM-3641).
+		d.sessionAPI.WithShellLive(func(ctx context.Context, id string) bool { return d.shellPods.ShellNode(ctx, id) != "" })
 	}
 	if kd, ok := d.runtime.(*kube.Driver); ok && d.volumePods != nil {
 		kd.SetClaimReleaser(d.volumePods)
