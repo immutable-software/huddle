@@ -191,6 +191,8 @@ type sessionStore interface {
 // sessionRunner owns the sessions in flight on this server. The
 // HTTP handlers (IMM-2107) start sessions and reach them through it.
 type sessionRunner struct {
+	// pods caches the driver's pod listing for harness_live (IMM-3640).
+	pods podCache
 	// caps knows what each model takes as input (IMM-2718); nil falls
 	// back to the provider's inline_attachments override.
 	caps *ProviderAPI

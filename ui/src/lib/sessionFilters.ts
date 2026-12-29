@@ -1,7 +1,7 @@
 import { CHIPS, LIVE_CHIPS, UPDATED_WINDOWS, passesChips, resolveRef, sessionLabel, updatedWithin, type Chip } from '$lib/activity';
 import { filtersFromTuples, tuplesFromFilters, type Tuple } from '$lib/activityTuples';
 import { SESSION_SORTS, type SessionSort } from '$lib/sessionSort';
-import type { DashboardSession } from '$lib/sessions';
+import { holdsPod, type DashboardSession } from '$lib/sessions';
 
 /**
  * The sessions pane's search and filters (IMM-2943, step F of IMM-2937). They live in the page's URL, so a filtered
@@ -31,7 +31,8 @@ export const FILTER_QUERY = {
 	labels: 'label',
 	hidden: 'hidden',
 	archived: 'archived',
-	pinnedOnly: 'pinned'
+	pinnedOnly: 'pinned',
+	holding: 'pods'
 } as const;
 
 /** Whose sessions the pane lists: the caller's own, or every one the caller may read (the old page's team view). */
@@ -61,6 +62,8 @@ export type ListFilters = {
 	archived: boolean;
 	/** Hide unpinned (IMM-3363): only the sessions and runs the caller pinned. Checked in the browser, over the rows held. */
 	pinnedOnly: boolean;
+	/** Only the idle sessions that still hold a harness pod (IMM-3640, the "N holding pods" chip). Checked in the browser. */
+	holding: boolean;
 };
 
 const isChip = (v: string): v is Chip => (CHIPS as readonly string[]).includes(v);
@@ -88,7 +91,8 @@ export function parseListFilters(q: URLSearchParams): ListFilters {
 		labels: [...new Set((q.get(FILTER_QUERY.labels) ?? '').split(',').map((l) => l.trim()).filter((l) => l !== ''))],
 		hidden: q.get(FILTER_QUERY.hidden) === '1',
 		archived: q.get(FILTER_QUERY.archived) === '1',
-		pinnedOnly: q.get(FILTER_QUERY.pinnedOnly) === '1'
+		pinnedOnly: q.get(FILTER_QUERY.pinnedOnly) === '1',
+		holding: q.get(FILTER_QUERY.holding) === '1'
 	};
 }
 
@@ -113,6 +117,7 @@ export function withListFilters(url: URL, current: ListFilters, change: Partial<
 	if (f.hidden) q.set(FILTER_QUERY.hidden, '1');
 	if (f.archived) q.set(FILTER_QUERY.archived, '1');
 	if (f.pinnedOnly) q.set(FILTER_QUERY.pinnedOnly, '1');
+	if (f.holding) q.set(FILTER_QUERY.holding, '1');
 	const s = q.toString();
 	return `${url.pathname}${s ? `?${s}` : ''}`;
 }
@@ -143,7 +148,7 @@ export function changeOf(tuples: readonly Tuple[]): Pick<ListFilters, 'state' | 
 }
 
 /** How many filters are in force: the number the filter button shows. The scope counts when it is not the default. */
-export const activeCount = (f: ListFilters): number => tuplesOf(f).length + (f.scope === 'all' ? 1 : 0) + (f.labels.length > 0 ? 1 : 0) + (f.hidden ? 1 : 0) + (f.archived ? 1 : 0) + (f.pinnedOnly ? 1 : 0);
+export const activeCount = (f: ListFilters): number => tuplesOf(f).length + (f.scope === 'all' ? 1 : 0) + (f.labels.length > 0 ? 1 : 0) + (f.hidden ? 1 : 0) + (f.archived ? 1 : 0) + (f.pinnedOnly ? 1 : 0) + (f.holding ? 1 : 0);
 
 /** What the search matches against: the name and the details a row can show, whether or not the row shows them. */
 const haystack = (s: DashboardSession) => `${s.title || 'Untitled'}\n${s.organization.name}\n${s.project.name}\n${sessionLabel(s).model}`.toLocaleLowerCase();
@@ -173,7 +178,8 @@ export function passes(s: DashboardSession, f: ListFilters, now: number, labelsO
 		(!f.model || s.model === f.model) &&
 		updatedWithin(s.updated_at, f.updated, now) &&
 		(f.labels.length === 0 || labelsOf(s).some((l) => f.labels.includes(l.id))) &&
-		(!f.pinnedOnly || s.pinned === true)
+		(!f.pinnedOnly || s.pinned === true) &&
+		(!f.holding || holdsPod(s))
 	);
 }
 

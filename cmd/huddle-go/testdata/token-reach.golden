@@ -50,6 +50,7 @@ POST /api/v1/projects/{projectID}/conversations/{conversationID}/participants/di
 POST /api/v1/projects/{projectID}/conversations/{conversationID}/participants/join
 POST /api/v1/projects/{projectID}/conversations/{conversationID}/participants/leave
 POST /api/v1/projects/{projectID}/conversations/{conversationID}/questions/{requestID}
+POST /api/v1/projects/{projectID}/conversations/{conversationID}/release
 POST /api/v1/projects/{projectID}/conversations/{conversationID}/restart
 POST /api/v1/projects/{projectID}/conversations/{conversationID}/resume
 POST /api/v1/projects/{projectID}/conversations/{conversationID}/stop
@@ -70,6 +71,7 @@ POST /api/v1/projects/{projectID}/sessions/{sessionID}/participants/dismiss
 POST /api/v1/projects/{projectID}/sessions/{sessionID}/participants/join
 POST /api/v1/projects/{projectID}/sessions/{sessionID}/participants/leave
 POST /api/v1/projects/{projectID}/sessions/{sessionID}/questions/{requestID}
+POST /api/v1/projects/{projectID}/sessions/{sessionID}/release
 POST /api/v1/projects/{projectID}/sessions/{sessionID}/restart
 POST /api/v1/projects/{projectID}/sessions/{sessionID}/resume
 POST /api/v1/projects/{projectID}/sessions/{sessionID}/stop
@@ -132,6 +134,7 @@ POST /api/v1/projects/{projectID}/conversations/{conversationID}/participants/di
 POST /api/v1/projects/{projectID}/conversations/{conversationID}/participants/join
 POST /api/v1/projects/{projectID}/conversations/{conversationID}/participants/leave
 POST /api/v1/projects/{projectID}/conversations/{conversationID}/questions/{requestID}
+POST /api/v1/projects/{projectID}/conversations/{conversationID}/release
 POST /api/v1/projects/{projectID}/conversations/{conversationID}/restart
 POST /api/v1/projects/{projectID}/conversations/{conversationID}/resume
 POST /api/v1/projects/{projectID}/conversations/{conversationID}/stop
@@ -148,6 +151,7 @@ POST /api/v1/projects/{projectID}/sessions/{sessionID}/participants/dismiss
 POST /api/v1/projects/{projectID}/sessions/{sessionID}/participants/join
 POST /api/v1/projects/{projectID}/sessions/{sessionID}/participants/leave
 POST /api/v1/projects/{projectID}/sessions/{sessionID}/questions/{requestID}
+POST /api/v1/projects/{projectID}/sessions/{sessionID}/release
 POST /api/v1/projects/{projectID}/sessions/{sessionID}/restart
 POST /api/v1/projects/{projectID}/sessions/{sessionID}/resume
 POST /api/v1/projects/{projectID}/sessions/{sessionID}/stop
@@ -231,6 +235,7 @@ POST /api/v1/projects/{projectID}/conversations/{conversationID}/participants/di
 POST /api/v1/projects/{projectID}/conversations/{conversationID}/participants/join
 POST /api/v1/projects/{projectID}/conversations/{conversationID}/participants/leave
 POST /api/v1/projects/{projectID}/conversations/{conversationID}/questions/{requestID}
+POST /api/v1/projects/{projectID}/conversations/{conversationID}/release
 POST /api/v1/projects/{projectID}/conversations/{conversationID}/restart
 POST /api/v1/projects/{projectID}/conversations/{conversationID}/resume
 POST /api/v1/projects/{projectID}/conversations/{conversationID}/stop
@@ -251,6 +256,7 @@ POST /api/v1/projects/{projectID}/sessions/{sessionID}/participants/dismiss
 POST /api/v1/projects/{projectID}/sessions/{sessionID}/participants/join
 POST /api/v1/projects/{projectID}/sessions/{sessionID}/participants/leave
 POST /api/v1/projects/{projectID}/sessions/{sessionID}/questions/{requestID}
+POST /api/v1/projects/{projectID}/sessions/{sessionID}/release
 POST /api/v1/projects/{projectID}/sessions/{sessionID}/restart
 POST /api/v1/projects/{projectID}/sessions/{sessionID}/resume
 POST /api/v1/projects/{projectID}/sessions/{sessionID}/stop
@@ -315,6 +321,7 @@ POST /api/v1/projects/{projectID}/conversations/{conversationID}/participants/di
 POST /api/v1/projects/{projectID}/conversations/{conversationID}/participants/join
 POST /api/v1/projects/{projectID}/conversations/{conversationID}/participants/leave
 POST /api/v1/projects/{projectID}/conversations/{conversationID}/questions/{requestID}
+POST /api/v1/projects/{projectID}/conversations/{conversationID}/release
 POST /api/v1/projects/{projectID}/conversations/{conversationID}/restart
 POST /api/v1/projects/{projectID}/conversations/{conversationID}/resume
 POST /api/v1/projects/{projectID}/conversations/{conversationID}/stop
@@ -331,6 +338,7 @@ POST /api/v1/projects/{projectID}/sessions/{sessionID}/participants/dismiss
 POST /api/v1/projects/{projectID}/sessions/{sessionID}/participants/join
 POST /api/v1/projects/{projectID}/sessions/{sessionID}/participants/leave
 POST /api/v1/projects/{projectID}/sessions/{sessionID}/questions/{requestID}
+POST /api/v1/projects/{projectID}/sessions/{sessionID}/release
 POST /api/v1/projects/{projectID}/sessions/{sessionID}/restart
 POST /api/v1/projects/{projectID}/sessions/{sessionID}/resume
 POST /api/v1/projects/{projectID}/sessions/{sessionID}/stop

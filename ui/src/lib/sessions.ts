@@ -103,6 +103,35 @@ export function sessionStateText(s: DashboardSession): string {
 	return SESSION_STATE_LABELS[state] + (s.status === 'failed' ? ': ' : ', ') + note;
 }
 
+/**
+ * IMM-3640: whether an idle session (Idle, or Idle with unread) still holds its harness pod, which reserves memory on a
+ * node until it is stopped or released. `harness_live` is absent when false, so an older server reads as asleep.
+ */
+export function holdsPod(s: DashboardSession): boolean {
+	const state = sessionState(s);
+	return (state === 'idle' || state === 'unread') && s.harness_live === true;
+}
+
+/** The pod pip of an idle session: ready (a live pod) or asleep (none); '' for any other state, which shows its own pip. */
+export function podPip(s: DashboardSession): 'ready' | 'asleep' | '' {
+	const state = sessionState(s);
+	if (state !== 'idle' && state !== 'unread') return '';
+	return s.harness_live === true ? 'ready' : 'asleep';
+}
+
+/** The session header's pod pip, from the session read: only a stored-idle session has one (IMM-3640). */
+export function headerPod(s: { status: string; harness_live?: boolean } | null | undefined): 'ready' | 'asleep' | '' {
+	if (!s || s.status !== 'idle') return '';
+	return s.harness_live === true ? 'ready' : 'asleep';
+}
+
+/** The tooltip of the pod pip, "" when the session is not idle. */
+export function podPipTip(s: DashboardSession | { pod: 'ready' | 'asleep' | '' }): string {
+	const pip = 'pod' in s ? s.pod : podPip(s);
+	if (pip === 'ready') return 'Idle, its agent is running and holds a pod';
+	return pip === 'asleep' ? 'Idle, no pod; the next message starts it' : '';
+}
+
 /** What an idle session says when its last turn failed (IMM-2867): the turn failed, the session did not. */
 export const LAST_TURN_FAILED = ', last turn failed';
 

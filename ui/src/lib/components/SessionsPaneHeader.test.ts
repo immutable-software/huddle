@@ -14,6 +14,7 @@ import SessionsPaneHeader from './SessionsPaneHeader.svelte';
 import headerSource from './SessionsPaneHeader.svelte?raw';
 import { SessionLabels } from '$lib/sessionLabels.svelte';
 import { fakeLabelsApi } from '$lib/testing/labelsFixtures';
+import { sessionRow } from '$lib/testing/sessionFixtures';
 
 // The + button of the sessions pane (IMM-3172): a menu with New session and Run workflow for a person who may run
 // workflows in some project, the plain New session link for everyone else.
@@ -357,5 +358,27 @@ describe('the hidden and archived filters', () => {
 		expect(goto).toHaveBeenLastCalledWith('/?hidden=1&archived=1', expect.anything());
 		await fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
 		expect(goto).toHaveBeenLastCalledWith('/', expect.anything());
+	});
+});
+
+describe('the holding pods chip (IMM-3640)', () => {
+	const held = (id: string) => ({ ...sessionRow({ id, status: 'idle', state: 'idle' }), harness_live: true });
+	it('is absent with no idle session holding a pod', () => {
+		show({ rows: [sessionRow({ id: 'a', status: 'idle', state: 'idle' })] });
+		expect(screen.queryByTestId('holding-chip')).toBeNull();
+	});
+
+	it('says how many hold pods and, pressed, filters the list to them through the URL', async () => {
+		show({ rows: [held('a'), held('b'), sessionRow({ id: 'c', status: 'idle', state: 'idle' })] });
+		const chip = screen.getByTestId('holding-chip');
+		expect(chip.textContent?.trim()).toBe('2 holding pods');
+		expect(chip.getAttribute('aria-pressed')).toBe('false');
+		await fireEvent.click(chip);
+		expect(goto).toHaveBeenCalledWith('/?pods=1', expect.anything());
+	});
+
+	it('says "1 holding pod" in the singular', () => {
+		show({ rows: [held('a')] });
+		expect(screen.getByTestId('holding-chip').textContent?.trim()).toBe('1 holding pod');
 	});
 });

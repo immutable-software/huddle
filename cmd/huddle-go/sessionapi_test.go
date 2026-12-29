@@ -40,6 +40,7 @@ var sessionRoutes = []struct {
 	{http.MethodPost, server.ConversationDismissPath, "dismiss-conversation", server.Permission{Resource: server.AgentMessages, Verb: server.Create}},
 	{http.MethodPost, server.ConversationCancelTurnPath, "cancel-conversation-turn", server.Permission{Resource: server.AgentMessages, Verb: server.Create}},
 	{http.MethodPost, server.ConversationCompactPath, "compact-conversation", server.Permission{Resource: server.AgentMessages, Verb: server.Create}},
+	{http.MethodPost, server.ConversationReleasePath, "release-conversation", server.Permission{Resource: server.AgentMessages, Verb: server.Create}},
 	{http.MethodDelete, server.ConversationPath, "delete-conversation", server.Permission{Resource: server.AgentConversations, Verb: server.Delete}},
 	{http.MethodDelete, server.ConversationsPath, "delete-conversations", server.Permission{Resource: server.AgentConversations, Verb: server.Delete}},
 	{http.MethodPost, server.ConversationPermissionPath, "answer-permission-prompt", server.Permission{Resource: server.PermissionPrompts, Verb: server.Answer}},

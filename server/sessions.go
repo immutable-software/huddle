@@ -1849,6 +1849,7 @@ func (a *SessionAPI) List(ctx context.Context, in *ListSessionsInput) (*ListConv
 		c := a.fromRow(sessionOfListRow(r), a.runner.activeSession(uuidString(r.ID)))
 		// IMM-2867: an idle session whose last turn failed says so, as on the Activity listing.
 		c.LastTurnFailed, c.LastTurnError = lastTurnFailure(r.LastTurnEnded, r.LastTurnSuccess, r.LastTurnFailure, r.LastTurnError)
+		c.HarnessLive = a.runner.harnessLive(ctx, c.ID)
 		out.Body.Sessions = append(out.Body.Sessions, c)
 	}
 	if err := a.countDispatchedChildren(ctx, out.Body.Sessions); err != nil {
@@ -2090,6 +2091,7 @@ func (a *SessionAPI) detailMessages(ctx context.Context, row sqlc.Session, since
 	} else {
 		out.Body.Conversation.HarnessCLIImage = rec
 	}
+	out.Body.Conversation.HarnessLive = a.runner.harnessLive(ctx, uuidString(row.ID))
 	if row.Status == SessionIdle {
 		// IMM-2867: an idle session whose last turn failed says so.
 		t, err := a.q.LastEndedSessionTurn(ctx, row.ID)
@@ -3477,6 +3479,7 @@ type Conversation struct {
 	// IMM-2867.
 	LastTurnFailed bool   `json:"last_turn_failed,omitempty" required:"false" doc:"Absent unless true (IMM-2867). The session is idle and its latest completed turn failed: it did not succeed and was not a person's stop or cancel (failure stopped, cancelled or turn_interrupted). A later turn that succeeds clears it. The session is still resumable: the next message runs a new turn."`
 	LastTurnError  string `json:"last_turn_error,omitempty" required:"false" doc:"With last_turn_failed, why that turn failed: its stored error, redacted when it was stored, at most 500 characters. Absent when the turn recorded none."`
+	HarnessLive    bool   `json:"harness_live,omitempty" required:"false" doc:"Absent unless true (IMM-3640). A harness pod of the session is live now, on any replica: the pod the Kubernetes driver lists, or a run in flight here. An idle session with it still holds the pod (5Gi reserved) until it is stopped or released (POST .../release); idle without it is asleep and the next message starts it. Read from the cluster, at most a second old."`
 	Unattended     bool   `json:"unattended" doc:"The session runs unattended, as asked at create: its harness offers the model no tools, MCP servers, sub-agents or skills, and never asks a person. A turn whose agent attempts a tool anyway, or whose harness asks a person, fails with failure unattended_tool. Fixed for the session's life."`
 }
 

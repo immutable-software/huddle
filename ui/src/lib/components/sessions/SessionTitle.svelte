@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { tick } from 'svelte';
-	import { shownTitle } from '$lib/sessions';
+	import { podPipTip, shownTitle } from '$lib/sessions';
 
 	/**
 	 * The session's title (IMM-2610), editable in place for the person who started the session and a project manager.
@@ -15,7 +15,8 @@
 		canRename = false,
 		projectName = '',
 		save,
-		heading = $bindable()
+		heading = $bindable(),
+		pod = ''
 	}: {
 		title: string;
 		canRename?: boolean;
@@ -25,6 +26,8 @@
 		save: (title: string) => Promise<void>;
 		/** The heading, for the thread's focus fallback. */
 		heading?: HTMLElement | undefined;
+		/** IMM-3640: the pod pip before the name: ready (a live pod), asleep (none), or '' to show none. */
+		pod?: 'ready' | 'asleep' | '';
 	} = $props();
 
 	const MAX = 200;
@@ -124,8 +127,7 @@
 	</div>
 {:else}
 	<div class="show">
-		<h2 tabindex="-1" bind:this={heading}>
-			{#if canRename}<button
+		<h2 tabindex="-1" bind:this={heading}>{#if pod}<span class="pip" data-pod={pod} role="img" aria-label={podPipTip({ pod })} title={podPipTip({ pod })} data-testid="header-pod"></span>{/if}{#if canRename}<button
 				bind:this={control}
 					type="button"
 					class="title"
@@ -140,6 +142,24 @@
 {/if}
 
 <style>
+	/* IMM-3640: the list's pod pips (--pip-ready solid, --pip-asleep a ring), before the name. */
+	.pip {
+		display: inline-block;
+		width: 0.6rem;
+		height: 0.6rem;
+		margin-right: 0.4rem;
+		border-radius: 50%;
+		vertical-align: middle;
+	}
+
+	.pip[data-pod='ready'] {
+		background: var(--pip-ready);
+	}
+
+	.pip[data-pod='asleep'] {
+		box-shadow: inset 0 0 0 1.5px var(--pip-asleep);
+	}
+
 	.show {
 		min-width: 0;
 	}
