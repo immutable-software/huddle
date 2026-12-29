@@ -864,6 +864,15 @@ type SessionReadCutoff struct {
 	Cutoff  pgtype.Timestamptz
 }
 
+type SessionProgress struct {
+	SessionID pgtype.UUID
+	Title     string
+	Done      pgtype.Int4
+	Total     pgtype.Int4
+	Percent   pgtype.Int4
+	UpdatedAt pgtype.Timestamptz
+}
+
 type SessionReposReleased struct {
 	SessionID  pgtype.UUID
 	ReleasedAt pgtype.Timestamptz

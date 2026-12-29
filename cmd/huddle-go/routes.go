@@ -2484,6 +2484,17 @@ func registerSessions(router *server.Router, c *server.SessionAPI, sessions serv
 		},
 		func() error {
 			return server.Register(router, server.Operation{
+				OperationID: "get-conversation-progress",
+				Method:      http.MethodGet,
+				Path:        server.ConversationProgressPath,
+				Summary:     "Read a conversation's progress gauge",
+				Description: "IMM-3204. Answers `{\"progress\": {...}}`: the title the agent gave, `done` and `total` (null for a percentage gauge), `percent` (0 to 100), `label` (the value in words, \"9 of 17\" or \"53%\") and when it was last reported; `progress` is null when none is set. The agent sets and clears it through the built-in huddle_progress MCP server's progress_set and progress_clear tools; a `progress_changed` notice in the conversation's events says it changed. Needs AgentMessages: Read in the project and a participant of the conversation (or a Project Manager); 404 for an unknown id or one of another project.",
+				Tags:        []string{"conversations"},
+				Permission:  messagesRead,
+			}, c.GetProgress)
+		},
+		func() error {
+			return server.Register(router, server.Operation{
 				OperationID: "get-conversation-goal",
 				Method:      http.MethodGet,
 				Path:        server.ConversationGoalPath,

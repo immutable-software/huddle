@@ -20,7 +20,7 @@ import (
 // TestBuiltinNamesAreReserved: no project server can take a built-in name,
 // and a near name stays fair.
 func TestBuiltinNamesAreReserved(t *testing.T) {
-	for _, n := range []string{"huddle_mail", "huddle_github", "huddle_slack", "huddle_google"} {
+	for _, n := range []string{"huddle_mail", "huddle_github", "huddle_slack", "huddle_google", "huddle_progress"} {
 		err := validateMCPName(n)
 		if err == nil || !strings.Contains(err.Error(), "reserved") {
 			t.Errorf("validateMCPName(%q) = %v, want a reserved refusal", n, err)
