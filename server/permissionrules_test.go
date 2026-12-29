@@ -491,6 +491,8 @@ func TestValidateAlwaysAllow(t *testing.T) {
 		{"Bash", "npm test"}, {"Bash", "git status:*"}, {"WebFetch", "domain:example.com"},
 		// IMM-2904 (owner decision 2026-11-30): a whole-tool rule for any tool.
 		{"Write", ""}, {"Edit", ""}, {"Bash", ""}, {"WebFetch", ""}, {"WebSearch", ""}, {"mcp__x__y", ""},
+		// IMM-3639: a personal tool is ruled like any other MCP tool.
+		{"mcp__my_x__y", ""},
 	}
 	for _, c := range ok {
 		if err := validateAlwaysAllow(c[0], c[1]); err != nil {
@@ -498,7 +500,7 @@ func TestValidateAlwaysAllow(t *testing.T) {
 		}
 	}
 	bad := [][2]string{
-		{"", ""}, {"mcp__huddle_mail__send_email", ""}, {"mcp__my_x__y", ""}, {"mcp__x__*", ""}, {"mcp__x", ""},
+		{"", ""}, {"mcp__huddle_mail__send_email", ""}, {"mcp__x__*", ""}, {"mcp__x", ""},
 		// A tool name must be a tool's own, and some tools no rule can name.
 		{"*", ""}, {" Foo", ""}, {"Bash(rm -rf)", ""}, {"Foo-Bar", ""}, {"AskUserQuestion", ""}, {"Agent", ""}, {"Task", ""}, {"SendMessage", ""},
 		{"Bash", "   "}, {"Bash", "ls; rm"}, {"Bash", "ls | sh"}, {"Bash", "echo $HOME"}, {"Bash", "ls *"}, {"Bash", "a\nb"},
@@ -1093,8 +1095,13 @@ func TestWholeToolCandidate(t *testing.T) {
 	if len(cs) != 1 || cs[0].opt.SuggestionID != "" {
 		t.Fatalf("project MCP tool candidates = %+v, want the built exact tool once", cs)
 	}
-	// Personal and Huddle Mail tools get no whole-tool option at all.
-	for _, tool := range []string{"mcp__my_gmail__send", "mcp__huddle_mail__send_email"} {
+	// A personal tool is offered as a project MCP tool is (IMM-3639).
+	cs = alwaysAllowCandidates(&state.PermissionRequest{ToolName: "mcp__my_gmail__send", InputJSON: `{}`}, nil)
+	if len(cs) != 1 || cs[0].opt.SuggestionID != "" || cs[0].err != nil {
+		t.Fatalf("personal MCP tool candidates = %+v, want the built exact tool once", cs)
+	}
+	// Huddle Mail tools get no whole-tool option at all.
+	for _, tool := range []string{"mcp__huddle_mail__send_email"} {
 		for _, c := range alwaysAllowCandidates(&state.PermissionRequest{ToolName: tool, InputJSON: `{}`}, nil) {
 			if c.opt.SuggestionID == wholeToolOptionID || c.err == nil {
 				t.Errorf("%s: candidate %+v is storable", tool, c)
@@ -1103,10 +1110,12 @@ func TestWholeToolCandidate(t *testing.T) {
 	}
 }
 
-// TestCreatePermissionRuleRefusesPersonalAndMailToolsOfAttachedServers: the
-// refusal for a personal or Huddle Mail tool comes from validateMCPToolRule,
-// not from the missing-server check, which these servers would pass.
-func TestCreatePermissionRuleRefusesPersonalAndMailToolsOfAttachedServers(t *testing.T) {
+// TestCreatePermissionRuleRefusesMailToolsOfAttachedServers: the refusal for
+// a Huddle Mail tool comes from validateMCPToolRule, not from the
+// missing-server check, which this server would pass. A personal tool's rule
+// is stored like a project tool's (IMM-3639), for a server the caller's lookup
+// finds.
+func TestCreatePermissionRuleRefusesMailToolsOfAttachedServers(t *testing.T) {
 	t.Parallel()
 	rig := newPermissionRig(t, nil)
 	rig.api.runner.mcp = &mcpProxy{servers: &fakeMCPServers{servers: map[string]MCPServerConfig{
@@ -1115,14 +1124,14 @@ func TestCreatePermissionRuleRefusesPersonalAndMailToolsOfAttachedServers(t *tes
 	if code, _, body := rig.addRule(t, "mcp__docs__search", ""); code != http.StatusCreated {
 		t.Fatalf("a project server's tool = %d, want 201 (the server check passes): %s", code, body)
 	}
-	for _, tool := range []string{"mcp__my_gmail__send", "mcp__huddle_mail__send"} {
-		code, _, body := rig.addRule(t, tool, "")
-		if code != http.StatusUnprocessableEntity || !strings.Contains(body, "always asks") {
-			t.Errorf("%s = %d, want 422 from the tool gate: %s", tool, code, body)
-		}
+	if code, _, body := rig.addRule(t, "mcp__huddle_mail__send", ""); code != http.StatusUnprocessableEntity || !strings.Contains(body, "always asks") {
+		t.Errorf("mail = %d, want 422 from the tool gate: %s", code, body)
 	}
-	if got := rig.rules(t); len(got) != 1 {
-		t.Fatalf("rules = %+v, want only the docs rule", got)
+	if code, _, body := rig.addRule(t, "mcp__my_gmail__send", ""); code != http.StatusCreated {
+		t.Errorf("personal = %d, want 201: %s", code, body)
+	}
+	if got := rig.rules(t); len(got) != 2 {
+		t.Fatalf("rules = %+v, want the docs and the personal rules", got)
 	}
 }
 
