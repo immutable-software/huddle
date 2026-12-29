@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 
 	"github.com/danielgtaylor/huma/v2"
 )
@@ -25,10 +26,26 @@ func (a *SessionAPI) Release(ctx context.Context, in *SessionInput) (*Conversati
 	if row.SingleReply {
 		return nil, huma.Error409Conflict(errSingleReply.Error())
 	}
-	if !a.runner.harnessLive(ctx, uuidString(row.ID)) {
+	id := uuidString(row.ID)
+	if !a.runner.harnessLive(ctx, id) {
 		return a.Get(ctx, &GetSessionInput{ProjectID: in.ProjectID, SessionID: in.SessionID})
 	}
 	defer a.runner.forgetPods()
 	defer a.wakeStream(in.SessionID)
-	return a.endHarness(ctx, in, row, SessionEndRestart, "session pod released by the user")
+	if run := a.runner.activeSession(id); run != nil {
+		// The run here decides it, by the rules the idle timer uses (IMM-3641): nothing is released while a turn, a
+		// prompt, a sub-agent or a shell holds the pod, and the answer says what does.
+		released, blocker, err := run.requestRelease(ctx, SessionEndIdleRelease)
+		switch {
+		case errors.Is(err, errLabRunEnded):
+			// Ended meanwhile: as it is now.
+		case err != nil:
+			return nil, a.internal(ctx, "release the pod", err)
+		case !released:
+			return nil, huma.Error409Conflict("the pod cannot be released now: " + blocker)
+		}
+		return a.Get(ctx, &GetSessionInput{ProjectID: in.ProjectID, SessionID: in.SessionID})
+	}
+	// A pod with no run here (one the driver lists, whose run ended or is on another server): end it as a restart does.
+	return a.endHarness(ctx, in, row, SessionEndIdleRelease, "session pod released by the user")
 }

@@ -1907,6 +1907,17 @@ window, at most 30s). Only the replica that owns the run looks at it. The
 release goes through `requestRelease`, the same path a person's Release action
 uses. A session ended `lost` or restarted is unaffected.
 
+**Which idle sessions hold a pod, and Release pod (IMM-3640).** The session read, the list and the Activity listing carry
+`harness_live` (absent unless true): a harness pod of the session is live now, on any replica (a run in flight here, or
+a pod the driver lists, `server/sessionpods.go`, cached a second). Stored `idle` with it is **Ready** (the session holds
+its pod); without it, **Asleep** (the next message starts one). The sessions list and the session header show Ready as a
+solid dot (`--pip-ready`) and Asleep as a hollow ring (`--pip-asleep`), the other states keep their pips; the side menu
+header shows an "N holding pods" chip (URL `pods=1`) that lists only the Ready ones. `POST .../release` (`Release`,
+`server/sessionrelease.go`, row menu and the session's More menu, AgentMessages: Create as Stop) calls `requestRelease`
+with `idle_release`, so it obeys the timer's rules: 409 naming the blocker while a turn, a held prompt, a sub-agent or
+a shell holds the pod, and 409 for a session that is not idle. A session with no pod answers 200 unchanged. The Agent
+pods section of Settings, Activity for the global Admin is IMM-3640's child.
+
 **Summary.** The runner stores a `LabRunSummary` JSON. The API serves
 it as its own `ConversationSummary`: `prompts` is called `messages`, and
 `end_reason` lists only the endings a session can have (`stopped`,
