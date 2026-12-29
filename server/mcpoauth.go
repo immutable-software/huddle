@@ -130,6 +130,13 @@ type MCPOAuthAPI struct {
 	client      *mcpauth.Client
 	store       *mcpOAuthStore
 	authz       Authorizer
+	// shared, sharedTx and sharedURL serve the install's shared OAuth clients
+	// (IMM-3671, mcpsharedclients.go).
+	shared    mcpSharedClientDB
+	sharedTx  func(ctx context.Context, fn func(mcpSharedClientDB) error) error
+	sharedURL func(ctx context.Context, raw string) error
+	// allowHTTP is MCPOAuthConfig.AllowHTTP (tests).
+	allowHTTP bool
 	// clock is MCPOAuthConfig.Now, nil for time.Now (IMM-2708).
 	clock func() time.Time
 }
@@ -156,6 +163,12 @@ type MCPOAuthConfig struct {
 	LookupHost func(ctx context.Context, host string) ([]netip.Addr, error)
 	// Now is the clock; nil is time.Now.
 	Now func() time.Time
+	// Shared is the install's shared OAuth clients (IMM-3671) and SharedTx runs
+	// a transaction over them; nil Shared means there are none. SharedURL
+	// checks a shared client's server url; nil is the install tier's policy.
+	Shared    mcpSharedClientDB
+	SharedTx  func(ctx context.Context, fn func(mcpSharedClientDB) error) error
+	SharedURL func(ctx context.Context, raw string) error
 }
 
 // NewMCPOAuthAPI builds the OAuth routes' handlers. Every url mcpauth fetches
@@ -167,7 +180,10 @@ func NewMCPOAuthAPI(c MCPOAuthConfig) (*MCPOAuthAPI, error) {
 		log = zap.NewNop()
 	}
 	a := &MCPOAuthAPI{db: c.DB, box: c.Box, states: c.States, callbackURL: c.CallbackURL, authz: c.Authorizer, clock: c.Now,
-		log: log.With(zap.String("scope", "mcp_oauth"))}
+		log: log.With(zap.String("scope", "mcp_oauth")), shared: c.Shared, sharedTx: c.SharedTx, sharedURL: c.SharedURL, allowHTTP: c.AllowHTTP}
+	if a.sharedURL == nil {
+		a.sharedURL = mcpURLPolicy{}.Validate
+	}
 	lookup := c.LookupHost
 	if lookup == nil {
 		lookup = LookupMCPHost
@@ -176,7 +192,7 @@ func NewMCPOAuthAPI(c MCPOAuthConfig) (*MCPOAuthAPI, error) {
 	if hc == nil && !c.AllowHTTP {
 		hc = &http.Client{Transport: mcpclient.SafeTransport(mcpclient.Options{CheckAddr: CheckMCPServerAddr, LookupHost: lookup})}
 	}
-	store := &mcpOAuthStore{db: c.DB, box: c.Box, locker: c.Locker}
+	store := &mcpOAuthStore{db: c.DB, box: c.Box, locker: c.Locker, shared: c.Shared}
 	cl, err := mcpauth.New(mcpauth.Options{
 		Store: store, HTTP: hc, AllowHTTP: c.AllowHTTP, ClientName: "Huddle", Now: c.Now,
 		CheckURL: func(u *url.URL) error { return checkMCPAuthURL(context.Background(), u, c.AllowHTTP, lookup) },
@@ -244,6 +260,9 @@ type mcpOAuthStore struct {
 	db     mcpOAuthDB
 	box    *secretbox.Box
 	locker MCPOAuthLocker
+	// shared reads a connection's shared client (IMM-3671); nil when the
+	// install has none.
+	shared mcpSharedClientDB
 }
 
 func parseMCPServerUUID(id string) (pgtype.UUID, error) {
@@ -289,7 +308,13 @@ func (s *mcpOAuthStore) Load(ctx context.Context, serverID string) (*mcpauth.Sta
 		}
 		return string(p), nil
 	}
-	if st.ClientSecret, err = open(row.ClientSecretCiphertext, "client_secret"); err != nil {
+	if row.SharedClientID.Valid {
+		// The client is the install's shared one (IMM-3671): read now, never
+		// stored with the connection.
+		if err := s.loadShared(ctx, row.SharedClientID, st); err != nil {
+			return nil, err
+		}
+	} else if st.ClientSecret, err = open(row.ClientSecretCiphertext, "client_secret"); err != nil {
 		return nil, err
 	}
 	if st.AccessToken, err = open(row.AccessCiphertext, "access_token"); err != nil {
@@ -325,7 +350,15 @@ func (s *mcpOAuthStore) Save(ctx context.Context, serverID string, st *mcpauth.S
 		return ct, nil
 	}
 	p := sqlc.UpsertProjectMCPOAuthParams{ServerID: id, Metadata: meta, Scopes: strings.Fields(st.Scope)}
-	if p.ClientSecretCiphertext, err = seal(st.ClientSecret, "client_secret"); err != nil {
+	shared := st.SharedClient != ""
+	if shared {
+		// Only the reference is stored: the client id and secret stay the
+		// install's, read again at each Load (IMM-3671).
+		if p.SharedClientID, err = parseMCPServerUUID(st.SharedClient); err != nil {
+			return errors.New("mcpoauth: bad shared client id")
+		}
+		p.RegistrationKind = pgtype.Text{String: "shared", Valid: true}
+	} else if p.ClientSecretCiphertext, err = seal(st.ClientSecret, "client_secret"); err != nil {
 		return err
 	}
 	if p.AccessCiphertext, err = seal(st.AccessToken, "access_token"); err != nil {
@@ -334,7 +367,7 @@ func (s *mcpOAuthStore) Save(ctx context.Context, serverID string, st *mcpauth.S
 	if p.RefreshCiphertext, err = seal(st.RefreshToken, "refresh_token"); err != nil {
 		return err
 	}
-	if st.ClientID != "" {
+	if st.ClientID != "" && !shared {
 		p.ClientID = pgtype.Text{String: st.ClientID, Valid: true}
 		kind := "manual"
 		if st.Dynamic {
@@ -619,6 +652,8 @@ func (a *MCPOAuthAPI) mcpauthFailure(ctx context.Context, what string, err error
 	case errors.Is(err, mcpauth.ErrNeedsManualClient):
 		return mcpCodedError{Status: http.StatusConflict, Title: "Conflict", Code: "needs_manual_client",
 			Detail: "this server has no dynamic client registration; set a client id and secret on it (PATCH .../oauth-client) and connect again"}
+	case errors.Is(err, mcpauth.ErrIssuerMismatch):
+		return huma.Error422UnprocessableEntity("the server's authorization server is not the one its shared sign-in app is for; ask the administrator")
 	case errors.Is(err, mcpauth.ErrBlockedURL):
 		return huma.Error422UnprocessableEntity("the server's authorization endpoints are not valid addresses")
 	case oe != nil && oe.Description != "":
@@ -692,6 +727,14 @@ func (a *MCPOAuthAPI) connect(ctx context.Context, realm mcpRealm, rawServer str
 		return nil, errMCPOAuthOff()
 	}
 	redirect := a.mcpRedirectFor(callback)
+	// A user's own server at the url of one of the install's shared clients
+	// signs in through it (IMM-3671).
+	var shared *mcpSharedClient
+	if realm.tier == MCPTierPersonal {
+		if shared, err = a.sharedClientFor(ctx, row.Url); err != nil {
+			return nil, a.internal(ctx, "read shared MCP client", err)
+		}
+	}
 	// The read of the stored client, a registration and the scope write are
 	// one step under the lock: a refresh or a disconnect cannot slip between
 	// them and have its write overwritten by ours.
@@ -701,10 +744,19 @@ func (a *MCPOAuthAPI) connect(ctx context.Context, realm mcpRealm, rawServer str
 			return a.internal(ctx, "read MCP connection", err)
 		}
 		st := old
+		// A connection through a shared client that is no longer the one for
+		// this url is set up again.
+		if st != nil && st.SharedClient != "" && (shared == nil || st.SharedClient != shared.id) {
+			st = nil
+		}
 		if !mcpReusable(st, row.Url, redirect) {
 			var manual *mcpauth.ManualClient
-			if st != nil && !st.Dynamic && st.ClientID != "" {
+			switch {
+			case st != nil && !st.Dynamic && st.ClientID != "" && st.SharedClient == "":
+				// The user's own client, set by hand, wins over a shared one.
 				manual = &mcpauth.ManualClient{ClientID: st.ClientID, ClientSecret: st.ClientSecret}
+			case shared != nil:
+				manual = shared.manual()
 			}
 			if _, err := a.client.Setup(ctx, id, row.Url, redirect, "", manual); err != nil {
 				return a.mcpauthFailure(ctx, "MCP sign-in setup", err)
@@ -713,7 +765,11 @@ func (a *MCPOAuthAPI) connect(ctx context.Context, realm mcpRealm, rawServer str
 				return a.internal(ctx, "read MCP connection", err)
 			}
 		}
-		scope := mcpDefaultScope(st.ScopesSupported, allowWrite, scopeOverride)
+		override := scopeOverride
+		if override == "" && shared != nil && st.SharedClient == shared.id {
+			override = shared.scope
+		}
+		scope := mcpDefaultScope(st.ScopesSupported, allowWrite, override)
 		if scope != st.Scope {
 			st.Scope = scope
 			if err := a.store.Save(ctx, id, st); err != nil {
@@ -1061,8 +1117,12 @@ var _ mcpOAuthDB = (*sqlc.Queries)(nil)
 func NewPGMCPOAuthAPI(pool *pgxpool.Pool, box *secretbox.Box, states MCPOAuthStateStore, authz Authorizer, callbackURL string, log *zap.Logger) (*MCPOAuthAPI, error) {
 	c := MCPOAuthConfig{Box: box, States: states, CallbackURL: callbackURL, Log: log, Authorizer: authz}
 	if pool != nil {
-		c.DB = sqlc.New(pool)
+		q := sqlc.New(pool)
+		c.DB, c.Shared = q, q
 		c.Locker = NewPGMCPLocker(pool)
+		c.SharedTx = func(ctx context.Context, fn func(mcpSharedClientDB) error) error {
+			return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error { return fn(q.WithTx(tx)) })
+		}
 	}
 	return NewMCPOAuthAPI(c)
 }

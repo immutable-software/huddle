@@ -56,6 +56,8 @@ type oauthRig struct {
 	// relaysRefusals lets the fake's refusal text (LEAK) appear in an answer:
 	// the paste-back route shows the provider's own error (IMM-2707, IMM-2708).
 	relaysRefusals bool
+	// shared is the install's shared OAuth clients (IMM-3671).
+	shared *sharedClientFake
 }
 
 func newOAuthRig(t *testing.T, authKind string) *oauthRig {
@@ -77,8 +79,9 @@ func newOAuthRig(t *testing.T, authKind string) *oauthRig {
 	}
 	r.box, _ = secretbox.New(key)
 	log := zap.New(zapcore.NewCore(zapcore.NewJSONEncoder(zap.NewProductionEncoderConfig()), zapcore.AddSync(r.logs), zapcore.DebugLevel))
+	r.shared = newSharedClientFake(r.db)
 	api, err := NewMCPOAuthAPI(MCPOAuthConfig{DB: r.db, Box: r.box, States: r.states, Locker: r.locker, Authorizer: r.authz, CallbackURL: oauthCallback, Log: log, AllowHTTP: true,
-		Now: func() time.Time { return time.Now().Add(r.skew) }})
+		Now: func() time.Time { return time.Now().Add(r.skew) }, Shared: r.shared, SharedTx: r.shared.tx, SharedURL: r.shared.validURL})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,6 +104,14 @@ func newOAuthRig(t *testing.T, authKind string) *oauthRig {
 		Register(rt, op(http.MethodPost, AdminMCPServerDisconnectPath, instMCPDelete), api.DisconnectInstall),
 		Register(rt, op(http.MethodPatch, AdminMCPServerOAuthClientPath, instMCPPatch), api.SetInstallClient),
 		Register(rt, op(http.MethodPost, AdminMCPServerOAuthCompletePath, instMCPPatch), api.CompleteInstall),
+		// The personal tier's (IMM-2746) and the shared clients' (IMM-3671).
+		Register(rt, op(http.MethodPost, MeMCPServerConnectPath, Authenticated), api.ConnectPersonal),
+		Register(rt, op(http.MethodPost, MeMCPServerDisconnectPath, Authenticated), api.DisconnectPersonal),
+		Register(rt, op(http.MethodPatch, MeMCPServerOAuthClientPath, Authenticated), api.SetClientPersonal),
+		Register(rt, op(http.MethodGet, AdminMCPOAuthClientsPath, instMCPRead), api.ListSharedClients),
+		Register(rt, Operation{OperationID: "create-shared", Method: http.MethodPost, Path: AdminMCPOAuthClientsPath, Permission: instMCPCreate, DefaultStatus: http.StatusCreated}, api.CreateSharedClient),
+		Register(rt, op(http.MethodPatch, AdminMCPOAuthClientPath, instMCPPatch), api.PatchSharedClient),
+		Register(rt, op(http.MethodDelete, AdminMCPOAuthClientPath, instMCPDelete), api.DeleteSharedClient),
 	} {
 		if err != nil {
 			t.Fatal(err)
@@ -109,7 +120,7 @@ func newOAuthRig(t *testing.T, authKind string) *oauthRig {
 	r.h = mustBuild(t, rt, log)
 	t.Cleanup(func() {
 		all := strings.Join(r.bodies, "\n") + r.logs.String()
-		for _, s := range []string{fakeAccessPrefix, "rt-fake-", "code-", oauthManualSecret, "LEAK"} {
+		for _, s := range []string{fakeAccessPrefix, "rt-fake-", "code-", oauthManualSecret, oauthSharedSecret, "LEAK"} {
 			if s == "LEAK" && r.relaysRefusals {
 				continue
 			}
@@ -145,6 +156,8 @@ func (r *oauthRig) path(p string) string {
 		p = strings.Replace(p, ProjectMCPServerPath, OrganizationMCPServerPath, 1)
 	case MCPTierInstall:
 		p = strings.Replace(p, ProjectMCPServerPath, AdminMCPServerPath, 1)
+	case MCPTierPersonal:
+		p = strings.Replace(p, ProjectMCPServerPath, MeMCPServerPath, 1)
 	}
 	return strings.NewReplacer("{"+ProjectIDParam+"}", r.proj, "{"+OrganizationIDParam+"}", uuidString(r.org), "{serverID}", uuidString(r.srv)).Replace(p)
 }

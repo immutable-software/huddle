@@ -354,6 +354,7 @@ func registerRoutes(router *server.Router, d deps) error {
 		{d.tieredMCP != nil, func() error { return registerTieredMCPServers(router, d.tieredMCP) }},
 		{d.mcpTest != nil, func() error { return registerMCPTest(router, d.mcpTest) }},
 		{d.projectMCPOAuth != nil, func() error { return registerTieredMCPOAuth(router, d.projectMCPOAuth) }},
+		{d.projectMCPOAuth != nil, func() error { return registerMCPSharedClients(router, d.projectMCPOAuth) }},
 		{d.personalMCP != nil, func() error { return registerPersonalMCPServers(router, d.personalMCP) }},
 		{d.claudeLogin != nil, func() error { return registerClaudeLogin(router, d.claudeLogin) }},
 		{d.personalMCP != nil && d.projectMCPOAuth != nil, func() error { return registerPersonalMCPOAuth(router, d.projectMCPOAuth) }},
