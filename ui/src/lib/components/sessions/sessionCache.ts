@@ -14,6 +14,11 @@ import type { Conv } from './sessionState';
 
 /** The most recently opened sessions kept, besides the pinned ones. */
 export const RECENT_SESSIONS = 8;
+/**
+ * The most prefetched sessions kept (IMM-3691): a separate, small pool. A prefetch fills only this pool, so skimming the
+ * list can never evict a session the person opened or pinned from the main cache above.
+ */
+export const PREFETCHED_SESSIONS = 3;
 /** The most pinned sessions kept as well, so a long pin list cannot hold memory without bound. */
 export const PINNED_SESSIONS = 20;
 /**
@@ -26,11 +31,23 @@ type Entry = { projectID: string; conv: Conv };
 
 // Insertion order is recency: the most recently kept is last.
 const entries = new Map<string, Entry>();
+// Prefetched copies (IMM-3691), kept apart from `entries` so a prefetch never evicts from it. Opening one takes it out
+// of here, and closing it keeps it in `entries`: that is the promotion to the main cache.
+const prefetched = new Map<string, Entry>();
 // The sessions the caller pinned, as the sessions list reports them (the state stream does not carry `pinned`).
 let pinnedIDs = new Set<string>();
 
 function isPinned(e: Entry): boolean {
-	return pinnedIDs.has(e.conv.id) || e.conv.session.pinned === true;
+	return isPinnedConv(e.conv);
+}
+
+function isPinnedConv(c: Conv): boolean {
+	return pinnedIDs.has(c.id) || c.session.pinned === true;
+}
+
+/** Whether the caller pinned this session (or the copy says so): a pinned session is not prefetched. */
+export function isPinnedSession(id: string): boolean {
+	return pinnedIDs.has(id);
 }
 
 /** Drop the least recently kept until RECENT_SESSIONS unpinned and PINNED_SESSIONS pinned remain. */
@@ -60,15 +77,8 @@ export function keepable(c: Conv): boolean {
 	return c.loaded && c.historyLoaded && !c.gone && c.error === null && c.session.archived !== true;
 }
 
-/**
- * Keep a session the reader is leaving; a copy that may not be kept is dropped instead. The events are cut to
- * CACHED_EVENTS_CAP (the bound held while open, without its slack); a cut moves the window as trimHeld does, and
- * forgets an up-the-thread scroll, which would point at what was cut.
- */
-export function keepSession(projectID: string, c: Conv) {
-	entries.delete(c.id);
-	c.syncing = false;
-	if (!keepable(c)) return;
+/** Cut a copy to CACHED_EVENTS_CAP events, moving its window and forgetting a scroll into what was cut. */
+function cutToCap(c: Conv) {
 	c.loadingOlder = false;
 	c.olderError = null;
 	c.eventCap = CACHED_EVENTS_CAP;
@@ -79,41 +89,92 @@ export function keepSession(projectID: string, c: Conv) {
 		c.windowStart = Math.max(c.windowStart, c.events[0].seq);
 		delete c.scrollTop;
 	}
+}
+
+/**
+ * Keep a session the reader is leaving; a copy that may not be kept is dropped instead. The events are cut to
+ * CACHED_EVENTS_CAP (the bound held while open, without its slack); a cut moves the window as trimHeld does, and
+ * forgets an up-the-thread scroll, which would point at what was cut.
+ */
+export function keepSession(projectID: string, c: Conv) {
+	entries.delete(c.id);
+	prefetched.delete(c.id);
+	c.syncing = false;
+	if (!keepable(c)) return;
+	cutToCap(c);
 	entries.set(c.id, { projectID, conv: c });
 	evict();
 }
 
-/** Take a kept session out to open it: the copy, or null when none is kept for that project. */
+/**
+ * Keep a prefetched copy (IMM-3691) in the prefetch pool: at most PREFETCHED_SESSIONS, least recent dropped first. It
+ * never touches the main cache, and a pinned session is never held here (see isPinnedSession). A copy the main cache
+ * already holds is not added: that copy is the newer one.
+ */
+export function keepPrefetched(projectID: string, c: Conv) {
+	prefetched.delete(c.id);
+	c.syncing = false;
+	if (!keepable(c) || entries.has(c.id) || isPinnedConv(c)) return;
+	cutToCap(c);
+	prefetched.set(c.id, { projectID, conv: c });
+	evictPrefetched();
+}
+
+/** Drop the least recent unpinned prefetched copies until PREFETCHED_SESSIONS remain. Pinned copies are never dropped here. */
+function evictPrefetched() {
+	let unpinned = 0;
+	for (const e of prefetched.values()) if (!isPinned(e)) unpinned++;
+	for (const [id, e] of prefetched) {
+		if (unpinned <= PREFETCHED_SESSIONS) return;
+		if (isPinned(e)) continue;
+		prefetched.delete(id);
+		unpinned--;
+	}
+}
+
+/**
+ * Take a kept session out to open it: the copy, or null when none is kept for that project. A prefetched copy is
+ * promoted: it leaves the prefetch pool here and returns to the main cache when the session closes.
+ */
 export function takeSession(projectID: string, id: string): Conv | null {
-	const e = entries.get(id);
+	const e = entries.get(id) ?? prefetched.get(id);
 	if (!e || e.projectID !== projectID) return null;
 	entries.delete(id);
+	prefetched.delete(id);
 	return e.conv;
 }
 
-/** Whether a copy of the session is kept (IMM-3681: a prefetch is not read for one). */
+/** Whether a copy of the session is kept, main or prefetched (IMM-3681: a prefetch is not read for one). */
 export function hasSession(id: string): boolean {
-	return entries.has(id);
+	return entries.has(id) || prefetched.has(id);
 }
 
 /** Forget a session: the server said it is gone, or refused it. */
 export function dropSession(id: string) {
 	entries.delete(id);
+	prefetched.delete(id);
 }
 
 /** The caller's pinned sessions (from the sessions list), kept besides the recent ones. */
 export function setPinnedSessions(ids: Iterable<string>) {
 	pinnedIDs = new Set(ids);
 	evict();
+	evictPrefetched();
 }
 
-/** The ids kept, least recent first (tests and diagnostics). */
+/** The ids kept in the main cache, least recent first (tests and diagnostics). */
 export function cachedSessionIDs(): string[] {
 	return [...entries.keys()];
+}
+
+/** The ids in the prefetch pool, least recent first (tests and diagnostics). */
+export function prefetchedSessionIDs(): string[] {
+	return [...prefetched.keys()];
 }
 
 /** Forget everything (tests). */
 export function clearSessionCache() {
 	entries.clear();
+	prefetched.clear();
 	pinnedIDs = new Set();
 }
