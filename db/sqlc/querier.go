@@ -1461,6 +1461,10 @@ type Querier interface {
 	ListPinnedSessionIDs(ctx context.Context, arg ListPinnedSessionIDsParams) ([]pgtype.UUID, error)
 	// Which of ids the person pinned, for one page of a listing.
 	ListPinnedWorkflowRunIDs(ctx context.Context, arg ListPinnedWorkflowRunIDsParams) ([]pgtype.UUID, error)
+	// The sessions the Admin's pods list names (IMM-3676): each live harness pod's
+	// session, with its name, state, project, organization, owner and last change.
+	// Nothing of what was said in a session is read.
+	ListPodSessions(ctx context.Context, ids []pgtype.UUID) ([]ListPodSessionsRow, error)
 	// IMM-2890: named sub-agent profiles at the install, organization and project
 	// tiers. A "realm" is the owner of a profile's row, as in skills.sql:
 	// project_id set is the project tier, organization_id set the organization
