@@ -254,6 +254,12 @@ const (
 	// good. Top-level sessions are never deleted by it. Environment
 	// HUDDLE_SESSIONS_CHILD_RETENTION.
 	SessionsChildRetentionKey = "sessions_child_retention"
+	// SessionIdleReleaseKey is how long a session may sit idle (no turn, no
+	// held prompt, no sub-agent, no shell) before its harness pod is released
+	// (IMM-3641), as a Go duration (DefaultSessionIdleRelease by default). The
+	// session ends idle and the next message starts a fresh pod. 0 disables the
+	// release. Environment HUDDLE_SESSION_IDLE_RELEASE.
+	SessionIdleReleaseKey = "session_idle_release"
 	// NotificationClosedRetentionKey, NotificationReadRetentionKey and
 	// NotificationCreatedRetentionKey are the notification retention rules
 	// (IMM-3440, docs/design/notifications.md section 5): a row dismissed or
@@ -373,7 +379,7 @@ var AppKeys = []string{
 	FilesAccessModeKey, SessionsAccessModeKey, FilesSizeKey, SessionsSizeKey, RepoWorkspaceClassKey, RepoWorkspaceSizeKey, ClaudeAuthStorageClassKey, AgentsNamespaceKey, RuntimeDriverKey, KubeImageRepoKey, KubeImagePrefixKey, KubeImageRegistrySchemeKey, KubeTypeImagesKey, KubeHarnessCLIImageKey,
 	KubeHubNamespaceKey, KubeHubPodLabelsKey, KubeHubPortKey, KubeEgressProxyKey, KubeEnvKey, KubeMemoryRequestKey, KubePreferredNodesKey, KubeRequiredNodesKey, HubListenAddrKey, HubAdvertiseAddrKey,
 	KubeProviderEgressKey, KubePrivateProviderEgressKey, KubeAPIServerEgressKey, KubeEgressFloorCIDRsKey, KubeStartDeadlineKey, KubeLaunchEgressKey,
-	KubeEgressDiscoveryKey, LabClaudeImageKey, LabClaudeCommandKey, PermissionTimeoutKey, SessionsChildRetentionKey, NotificationClosedRetentionKey, NotificationReadRetentionKey, NotificationCreatedRetentionKey, NotificationRowCapKey, AttachmentOriginsKey,
+	KubeEgressDiscoveryKey, LabClaudeImageKey, LabClaudeCommandKey, PermissionTimeoutKey, SessionsChildRetentionKey, SessionIdleReleaseKey, NotificationClosedRetentionKey, NotificationReadRetentionKey, NotificationCreatedRetentionKey, NotificationRowCapKey, AttachmentOriginsKey,
 	AttachmentPrivateCIDRsKey, ProviderPrivateCIDRsKey, OrgProviderPrivateCIDRsKey, FilesBrokerURLKey, FilesTokenKey, FilesVolumePodImageKey, FilesVolumePodMaxKey, EgressProxyURLKey, EgressProxyKeyKey,
 	MCPOAuthCallbackURLKey, PersonalOrgBackfillKey,
 	PublicURLKey, InviteEmailFromKey, SESRegionKey, SESAccessKeyIDKey, SESSecretAccessKeyKey,
@@ -410,6 +416,11 @@ const MaxPermissionTimeout = 2 * time.Hour
 // hour leaves time to open a finished sub-agent from its parent's stream, and
 // keeps a busy parent's agent list from filling with dead ones.
 const DefaultSessionsChildRetention = time.Hour
+
+// DefaultSessionIdleRelease is SessionIdleReleaseKey's default (IMM-3641): an
+// idle session holds a 5Gi pod, and half an hour is long enough that a person
+// pausing between messages rarely meets the cold start.
+const DefaultSessionIdleRelease = 30 * time.Minute
 
 // Defaults of the notification retention rules (IMM-3440): 30 days after a
 // row was dismissed or resolved, 90 days after an unresolved row was read,
@@ -571,6 +582,9 @@ type Config struct {
 	// SessionsChildRetention is how long an ended sub-agent session is kept
 	// before the sweep deletes it (IMM-3115); 0 keeps them.
 	SessionsChildRetention time.Duration
+	// SessionIdleRelease is how long a session may be idle before its pod is
+	// released (IMM-3641); 0 never releases.
+	SessionIdleRelease time.Duration
 	// NotificationClosedRetention, NotificationReadRetention and
 	// NotificationCreatedRetention are the notification retention rules
 	// (IMM-3440); 0 switches one off. NotificationRowCap is the most rows one
@@ -634,6 +648,7 @@ func Default() Config {
 		PermissionTimeout:            DefaultPermissionTimeout,
 		SessionsReposRetention:       DefaultSessionsReposRetention,
 		SessionsChildRetention:       DefaultSessionsChildRetention,
+		SessionIdleRelease:           DefaultSessionIdleRelease,
 		NotificationClosedRetention:  DefaultNotificationClosedRetention,
 		NotificationReadRetention:    DefaultNotificationReadRetention,
 		NotificationCreatedRetention: DefaultNotificationCreatedRetention,
@@ -696,6 +711,7 @@ func (st *Set) Declare(i *app.Installer) error {
 		{LabClaudeImageKey, d.LabClaudeImage, "image conversations run the Claude harness from with the kubernetes driver"},
 		{LabClaudeCommandKey, d.LabClaudeCommand, "argv (space separated) conversations run the Claude harness with under the local driver"},
 		{PermissionTimeoutKey, d.PermissionTimeout.String(), "how long a permission prompt or an agent question may go unanswered, as a Go duration"},
+		{SessionIdleReleaseKey, d.SessionIdleRelease.String(), "how long a session may sit idle before its harness pod is released, as a Go duration; the session stays resumable and the next message starts a new pod; 0 never releases"},
 		{SessionsChildRetentionKey, d.SessionsChildRetention.String(), "how long an ended (stopped or failed) sub-agent session is kept before it is deleted, as a Go duration; 0 keeps them"},
 		{NotificationClosedRetentionKey, d.NotificationClosedRetention.String(), "how long after a notification is dismissed or resolved it is deleted, as a Go duration; 0 keeps them for this rule"},
 		{NotificationReadRetentionKey, d.NotificationReadRetention.String(), "how long after an unresolved notification is read it is deleted, as a Go duration; 0 keeps them for this rule"},
@@ -839,6 +855,9 @@ func (st *Set) Load() (Config, error) {
 	if cfg.SessionsChildRetention, err = parseDuration(s, SessionsChildRetentionKey); err != nil {
 		return Config{}, err
 	}
+	if cfg.SessionIdleRelease, err = parseDuration(s, SessionIdleReleaseKey); err != nil {
+		return Config{}, err
+	}
 	if cfg.NotificationClosedRetention, err = parseDuration(s, NotificationClosedRetentionKey); err != nil {
 		return Config{}, err
 	}
@@ -893,6 +912,9 @@ func (cfg *Config) validate() error {
 	}
 	if cfg.SessionsReposRetention < 0 {
 		return fmt.Errorf("load config: %s %s is negative; 0 keeps session repository workspaces", Env(SessionsReposRetentionKey), cfg.SessionsReposRetention)
+	}
+	if cfg.SessionIdleRelease < 0 {
+		return fmt.Errorf("load config: %s %s is negative; 0 never releases an idle session's pod", Env(SessionIdleReleaseKey), cfg.SessionIdleRelease)
 	}
 	if cfg.SessionsChildRetention < 0 {
 		return fmt.Errorf("load config: %s %s is negative; 0 keeps ended sub-agent sessions", Env(SessionsChildRetentionKey), cfg.SessionsChildRetention)

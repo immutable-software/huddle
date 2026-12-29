@@ -532,7 +532,9 @@ type SessionSummary struct {
 	Events      int64    `json:"events"`
 	// EndReason is what ended the harness, once something has: stopped,
 	// idle_timeout (legacy: no longer written since IMM-2638), interrupted (only a single-reply session the server's
-	// shutdown ended before its turn completed; it fails), lost (it stopped
+	// shutdown ended before its turn completed; it fails), idle_release (the
+	// idle session's pod was released after HUDDLE_SESSION_IDLE_RELEASE; it
+	// ends idle and the next message resumes it; IMM-3641), lost (it stopped
 	// responding: the session fails mid-turn, ends idle between turns),
 	// run_cap (a turn ran past its provider's run cap; the session fails),
 	// no_hello (a new session's harness never said Hello; it fails), or

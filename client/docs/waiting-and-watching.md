@@ -248,6 +248,7 @@ A session has no maximum run time while its harness is alive (IMM-2201; the old 
 |---|---|---|
 | `stopped` | a person stopped it (`StopSession`, or the UI), or a single-reply session stopped itself | `stopped` |
 | `idle_timeout` | legacy, no longer written (the idle timeout was removed, IMM-2638); stored rows from before carry it | `idle`; the next message resumes it |
+| `idle_release` | the session sat idle for `HUDDLE_SESSION_IDLE_RELEASE` (30 minutes by default) and its pod was released (IMM-3641); never while a turn runs or waits, a prompt or question waits for a person, a sub-agent runs or a shell is open | `idle`; the next message starts a fresh pod, keeping the permission mode |
 | `lost` | the harness stopped responding for 2 minutes | `failed` if a turn was running, `idle` between turns |
 | `run_cap` | work for a message ran past its provider's run cap (`run_cap_seconds`, at least 60, off unless the provider sets it). The running turn fails with `FailureInterrupted`; queued messages are unqueued, not dropped silently | `failed` |
 | `no_hello` | a new session's harness never said `Hello` within the runtime's start deadline plus a minute (3 minutes by default; the deadline is `runtime_kubernetes_start_deadline`) | `failed` |

@@ -256,6 +256,7 @@ Not every setting is a placeholder: a setting the manifests do not set takes its
 
 | variable | default | meaning |
 |---|---|---|
+| `HUDDLE_SESSION_IDLE_RELEASE` | `30m` (chart `api.sessionIdleRelease`) | how long a session may sit idle before its harness pod is released (IMM-3641, `docs/sessions.md`): it ends `idle` with `end_reason` `idle_release` and the next message starts a fresh pod; never while a turn, a held prompt, a sub-agent or a shell is live; a Go duration, `0` disables. |
 | `HUDDLE_SESSIONS_CHILD_RETENTION` | `1h` | how long an ended (stopped or failed) sub-agent session is kept before the child sweep deletes it with its messages and events (IMM-3115, `docs/sessions.md`); a Go duration, `0` keeps them for good, negative is refused at start. Top-level sessions are never deleted by it. |
 | `HUDDLE_NOTIFICATIONS_CLOSED_RETENTION` | `720h` (30 days) | how long after a notification is dismissed or resolved it is deleted by the hourly retention sweep (IMM-3440, `docs/design/notifications.md` section 5); a Go duration, `0` switches this rule off. |
 | `HUDDLE_NOTIFICATIONS_READ_RETENTION` | `2160h` (90 days) | how long after an unresolved notification is read it is deleted (IMM-3440); a Go duration, `0` switches this rule off. |
