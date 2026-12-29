@@ -1,4 +1,4 @@
-# Generated from charts/huddle/values-prod.yaml of commit 3d04488eedf11793fca7f482d74c20b35dd3a3b9,
+# Generated from charts/huddle/values-prod.yaml of commit b7298e89ebcf5ad2c9265e65b4ca8d80fcfc1e12,
 # nested under the dependency name. Do not edit by hand.
 huddle:
   # prod: namespace huddle-go-prod. Only what differs from values.yaml.
@@ -11,7 +11,11 @@ huddle:
     replicas: 2   # owner decision after the dev soak (IMM-3470, 2026-12-17)
     agentMemoryRequest: 5Gi
     agentPreferredNodes: "node.immutablesoftware.dev/class NotIn laptop"
-    agentRequiredNodes: "node.immutablesoftware.dev/class NotIn laptop"
+    # IMM-3641: release an idle session's pod after this long (0 disables).
+    sessionIdleRelease: 30m
+    # Never the CI node either (class workstation, mistake-not-ci): agent pods there starved
+    # CI steps, which were killed with exit 137 (owner, 2026-12-29).
+    agentRequiredNodes: "node.immutablesoftware.dev/class NotIn laptop,workstation"
     logLevel: info
   egressProxy:
     logLevel: info
