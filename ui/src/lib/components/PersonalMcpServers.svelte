@@ -4,6 +4,7 @@
 	import McpNameField from '$lib/components/McpNameField.svelte';
 	import McpOAuthSwitch from '$lib/components/McpOAuthSwitch.svelte';
 	import McpHeadersEditor from '$lib/components/McpHeadersEditor.svelte';
+	import McpEditForm, { type McpEditPatch } from '$lib/components/McpEditForm.svelte';
 	import McpServerRow, { type McpRowItem } from '$lib/components/McpServerRow.svelte';
 	import { mcpStatusOf } from '$lib/mcpStatus';
 	import { settingsGlyphs } from '$lib/components/settings/settingsGlyphs';
@@ -84,9 +85,8 @@
 	let formError: string | null = $state(null);
 	let headers: McpHeaderRow[] = $state([]);
 
-	// The Headers form, open for one server (IMM-3623).
+	// The Edit form, open for one server (IMM-3635; it holds the headers, IMM-3623).
 	let editing: McpServer | null = $state(null);
-	let editRows: McpHeaderRow[] = $state([]);
 	let editError: string | null = $state(null);
 
 	const nameProblem = $derived(touched.name ? mcpPersonalNameProblem(name) : null);
@@ -269,35 +269,36 @@
 		await load();
 	}
 
-	function openHeaders(server: McpServer) {
+	function openEdit(server: McpServer) {
 		manual = null;
 		pending = null;
 		notice = null;
 		editError = null;
-		editRows = headerRowsOf(server.headers);
 		editing = server;
 	}
 
-	async function saveHeaders(event: SubmitEvent) {
-		event.preventDefault();
+	function closeEdit() {
+		editing = null;
+		editError = null;
+	}
+
+	async function saveEdit(patch: McpEditPatch) {
 		const server = editing;
 		if (!server) return;
-		editError = mcpHeadersProblem(editRows, server.auth_kind);
-		if (editError) return;
 		busy = true;
 		try {
-			const next = await patchMcpServer(undefined, server.id, { headers: headerInputsOf(editRows) });
+			const next = await patchMcpServer(undefined, server.id, patch);
 			servers = servers.map((s) => (s.id === next.id ? next : s));
 		} catch (e) {
 			editError = describe(e, 'change');
+			if (e instanceof ApiError && e.status === 404) await load();
 			busy = false;
 			return;
 		}
 		// Secret values have been sent; they are not kept.
-		editRows = [];
-		editing = null;
+		closeEdit();
 		busy = false;
-		notice = `Headers of ${server.name} saved. Sessions started from now on send them.`;
+		notice = `${server.name} saved. Sessions started from now on use it.`;
 	}
 
 	function openManual(server: McpServer) {
@@ -397,7 +398,7 @@
 			if (s.oauth_callback === 'loopback') out.push({ id: 'paste', label: 'Paste address', glyph: settingsGlyphs.paste, run: () => openPending(s, null) });
 			if (s.oauth_connected) out.push({ id: 'disconnect', label: 'Disconnect', glyph: settingsGlyphs.disconnect, run: () => ask('disconnect', s) });
 		}
-		out.push({ id: 'headers', label: 'Headers', glyph: settingsGlyphs.edit, run: () => openHeaders(s) });
+		out.push({ id: 'edit', label: 'Edit', glyph: settingsGlyphs.edit, run: () => openEdit(s) });
 		out.push({ id: 'delete', label: 'Delete', glyph: settingsGlyphs.remove, danger: true, run: () => ask('delete', s) });
 		return out;
 	}
@@ -443,6 +444,7 @@
 						{busy}
 						items={menuItems(s)}
 						onswitch={(on) => toggle(s, on)}
+						onopen={() => openEdit(s)}
 					/>
 				</li>
 			{/each}
@@ -545,15 +547,11 @@
 	{/if}
 
 	{#if editing}
-		<form class="set" onsubmit={saveHeaders} aria-label="Headers of {editing.name}" use:revealInput>
-			<h3>Headers of <code>{editing.name}</code></h3>
-			<McpHeadersEditor bind:rows={editRows} idPrefix="mcp-edit-headers" disabled={busy} />
-			{#if editError}<p class="error" role="alert">{editError}</p>{/if}
-			<div class="form-actions">
-				<SettingsAction type="submit" variant="primary" glyph="save" label={busy ? 'Saving…' : 'Save headers'} disabled={busy} />
-				<SettingsAction glyph="cancel" label="Cancel" disabled={busy} onclick={() => ((editing = null), (editRows = []))} />
+		{#key editing.id}
+			<div class="set" use:revealInput>
+				<McpEditForm server={editing} {busy} error={editError} onsave={saveEdit} oncancel={closeEdit} />
 			</div>
-		</form>
+		{/key}
 	{/if}
 
 	{#if manual}

@@ -36,7 +36,8 @@
 		items = [],
 		busy = false,
 		toolCount = undefined,
-		onswitch
+		onswitch,
+		onopen = undefined
 	}: {
 		name: string;
 		host: string;
@@ -58,6 +59,8 @@
 		/** The server's tool count from its last listing; undefined where the tier has no tools listing (nothing shows). */
 		toolCount?: number;
 		onswitch?: (on: boolean) => void;
+		/** Tapping the name and host opens the server's Edit form (IMM-3635); omitted for an inherited server. */
+		onopen?: () => void;
 	} = $props();
 
 	const MARGIN = 8;
@@ -85,8 +88,15 @@
 
 <div class="row" class:dim data-testid="mcp-row">
 	<span class="dot {status.kind}" title={status.title} role="img" aria-label={status.title}></span>
-	<code class="name" title={name}>{name}</code>
-	<span class="host" title={host}>{host}</span>
+	{#if onopen}
+		<button type="button" class="open" aria-label="Edit {name}" title="Edit" disabled={busy} onclick={onopen}>
+			<code class="name" title={name}>{name}</code>
+			<span class="host" title={host}>{host}</span>
+		</button>
+	{:else}
+		<code class="name" title={name}>{name}</code>
+		<span class="host" title={host}>{host}</span>
+	{/if}
 	{#if tier}<span class="chip tier" title={tierTitle}>{tier}</span>{/if}
 	{#if status.label}<span class="chip {status.kind}" title={status.title}>{status.label}</span>{/if}
 	{#if toolCount !== undefined && status.kind !== 'unreachable'}
@@ -211,6 +221,26 @@
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
+	}
+
+	.open {
+		flex: 1 1 0;
+		display: flex;
+		align-items: center;
+		gap: var(--space-s);
+		min-width: 0;
+		min-height: var(--control-h);
+		padding: 0;
+		border: 0;
+		background: none;
+		color: inherit;
+		font: inherit;
+		text-align: left;
+		cursor: pointer;
+	}
+	.open:focus-visible {
+		outline: 2px solid var(--focus-ring);
+		outline-offset: 2px;
 	}
 
 	.spacer {

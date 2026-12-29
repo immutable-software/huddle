@@ -130,22 +130,22 @@ describe('the personal list (IMM-2750)', () => {
 		expect(d.querySelector('.dot.ok')).not.toBeNull();
 		expect(within(d).queryByText('Connected')).toBeNull();
 		// No wide button on the row: the switch and the ⋯ button only.
-		expect(within(a).getAllByRole('button').map((x) => x.getAttribute('aria-label'))).toEqual(['Actions for my_a']);
+		expect(within(a).getAllByRole('button').map((x) => x.getAttribute('aria-label'))).toEqual(['Edit my_a', 'Actions for my_a']);
 		expect(within(a).getByRole('switch', { name: 'Enabled my_a' })).toBeTruthy();
 	});
 
 	it('puts Connect, or Reconnect and Disconnect, in the ⋯ menu by whether the server is signed in', async () => {
 		listMock.mockResolvedValue([server(), server({ id: '2', name: 'my_b', status: 'connected', oauth_connected: true })]);
 		render(PersonalMcpServers);
-		expect(await menuLabels(await row('my_wiki'))).toEqual(['Connect', 'Headers', 'Delete']);
-		expect(await menuLabels(await row('my_b'))).toEqual(['Reconnect', 'Disconnect', 'Headers', 'Delete']);
+		expect(await menuLabels(await row('my_wiki'))).toEqual(['Connect', 'Edit', 'Delete']);
+		expect(await menuLabels(await row('my_b'))).toEqual(['Reconnect', 'Disconnect', 'Edit', 'Delete']);
 	});
 
-	it('a server with no sign-in has Headers and Delete in the menu, and the Enabled switch', async () => {
+	it('a server with no sign-in has Edit and Delete in the menu, and the Enabled switch', async () => {
 		listMock.mockResolvedValue([server({ auth_kind: 'none', status: 'connected' })]);
 		render(PersonalMcpServers);
 		const r = await row('my_wiki');
-		expect(await menuLabels(r)).toEqual(['Headers', 'Delete']);
+		expect(await menuLabels(r)).toEqual(['Edit', 'Delete']);
 		expect(within(r).getByRole('switch', { name: /Enabled/ })).toBeTruthy();
 	});
 
@@ -439,8 +439,8 @@ describe('custom headers (IMM-3623)', () => {
 		patchMock.mockResolvedValue({ ...s, headers: [s.headers![0], { name: 'X-Tenant', secret: false, value: 'other' }] });
 		render(PersonalMcpServers);
 		const r = await row('my_wiki');
-		await pickMenu(r, 'Headers');
-		const form = await screen.findByRole('form', { name: 'Headers of my_wiki' });
+		await pickMenu(r, 'Edit');
+		const form = await screen.findByRole('form', { name: 'Edit my_wiki' });
 		const dialog = await openHeaderDialog(form, 'x-litellm-api-key');
 		const secret = within(dialog).getByLabelText('Value') as HTMLInputElement;
 		expect(secret.value).toBe('');
@@ -460,18 +460,94 @@ describe('custom headers (IMM-3623)', () => {
 				]
 			})
 		);
-		expect(await screen.findByText(/Headers of my_wiki saved/)).toBeTruthy();
+		expect(await screen.findByText(/my_wiki saved/)).toBeTruthy();
 	});
 
 	it('asks for a value when a stored secret is turned plain', async () => {
 		listMock.mockResolvedValue([server({ auth_kind: 'none', headers: [{ name: 'X-Key', secret: true }] })]);
 		render(PersonalMcpServers);
 		const r = await row('my_wiki');
-		await pickMenu(r, 'Headers');
-		const form = await screen.findByRole('form', { name: 'Headers of my_wiki' });
+		await pickMenu(r, 'Edit');
+		const form = await screen.findByRole('form', { name: 'Edit my_wiki' });
 		await fireEvent.click(within(form).getByRole('button', { name: 'Secret X-Key' }));
 		await fireEvent.submit(form);
 		expect(await within(form).findByText('Enter a value for X-Key.')).toBeTruthy();
+		expect(patchMock).not.toHaveBeenCalled();
+	});
+});
+
+describe('Edit server (IMM-3635)', () => {
+	const open = async (over: Partial<McpServer> = {}) => {
+		listMock.mockResolvedValue([server({ auth_kind: 'none', status: 'connected', ...over })]);
+		render(PersonalMcpServers);
+		const r = await row('my_wiki');
+		await fireEvent.click(within(r).getByRole('button', { name: 'Edit my_wiki' }));
+		return screen.findByRole('form', { name: 'Edit my_wiki' });
+	};
+
+	it('opens from a tap on the row with the name read-only and the stored values', async () => {
+		const form = await open();
+		expect((within(form).getByLabelText('Name') as HTMLInputElement).readOnly).toBe(true);
+		expect((within(form).getByLabelText('Server address') as HTMLInputElement).value).toBe('https://wiki.example.com/mcp');
+		expect((within(form).getByLabelText('Transport') as HTMLSelectElement).value).toBe('http');
+	});
+
+	it('opens from the ⋯ menu too', async () => {
+		listMock.mockResolvedValue([server()]);
+		render(PersonalMcpServers);
+		await pickMenu(await row('my_wiki'), 'Edit');
+		expect(await screen.findByRole('form', { name: 'Edit my_wiki' })).toBeTruthy();
+	});
+
+	it('sends only what changed, and closes with a notice', async () => {
+		const form = await open();
+		await fireEvent.change(within(form).getByLabelText('Transport'), { target: { value: 'sse' } });
+		patchMock.mockResolvedValue(server({ transport: 'sse' }));
+		await fireEvent.submit(form);
+		await waitFor(() => expect(patchMock).toHaveBeenCalledWith(undefined, '11111111-1111-4111-8111-111111111111', { transport: 'sse' }));
+		expect(await screen.findByText('my_wiki saved. Sessions started from now on use it.')).toBeTruthy();
+		expect(screen.queryByRole('form', { name: 'Edit my_wiki' })).toBeNull();
+	});
+
+	it('says an address change signs a connected OAuth server out, and asks for secret values again', async () => {
+		const form = await open({ auth_kind: 'oauth', oauth_connected: true, headers: [{ name: 'X-Key', secret: true }] });
+		await fireEvent.input(within(form).getByLabelText('Server address'), { target: { value: 'https://other.example.com/mcp' } });
+		expect(within(form).getByRole('note').textContent).toMatch(/signs the server out.*every secret header value entered again/);
+		await fireEvent.submit(form);
+		expect(await within(form).findByText('Enter the secret value for X-Key again: the address changed.')).toBeTruthy();
+		expect(patchMock).not.toHaveBeenCalled();
+	});
+
+	it('sends the address with the headers when the address changes', async () => {
+		const form = await open({ headers: [{ name: 'X-Tenant', secret: false, value: 'acme' }] });
+		await fireEvent.input(within(form).getByLabelText('Server address'), { target: { value: ' https://other.example.com/mcp ' } });
+		patchMock.mockResolvedValue(server({ url: 'https://other.example.com/mcp' }));
+		await fireEvent.submit(form);
+		await waitFor(() =>
+			expect(patchMock).toHaveBeenCalledWith(undefined, '11111111-1111-4111-8111-111111111111', {
+				url: 'https://other.example.com/mcp',
+				headers: [{ name: 'X-Tenant', value: 'acme' }]
+			})
+		);
+	});
+
+	it('refuses a bad address before sending, and shows the server’s refusal', async () => {
+		const form = await open();
+		const url = within(form).getByLabelText('Server address');
+		await fireEvent.input(url, { target: { value: 'ftp://x' } });
+		await fireEvent.submit(form);
+		expect(patchMock).not.toHaveBeenCalled();
+		await fireEvent.input(url, { target: { value: 'https://other.example.com/mcp' } });
+		patchMock.mockRejectedValueOnce(problem(422, 'that address is not allowed'));
+		await fireEvent.submit(form);
+		expect(await within(form).findByText(/not allowed/)).toBeTruthy();
+		expect(screen.getByRole('form', { name: 'Edit my_wiki' })).toBeTruthy();
+	});
+
+	it('Cancel and an unchanged Save send nothing', async () => {
+		const form = await open();
+		await fireEvent.submit(form);
+		await waitFor(() => expect(screen.queryByRole('form', { name: 'Edit my_wiki' })).toBeNull());
 		expect(patchMock).not.toHaveBeenCalled();
 	});
 });

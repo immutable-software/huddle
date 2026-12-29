@@ -279,15 +279,15 @@ describe('the organization page', () => {
 		render(ProjectMcpServers, { scope, canManage: true });
 		const wiki = await row('wiki');
 		expect(wiki.textContent).not.toContain('acme');
-		await pickMenu(wiki, 'Headers');
-		const form = await screen.findByRole('form', { name: 'Headers of wiki' });
+		await pickMenu(wiki, 'Edit');
+		const form = await screen.findByRole('form', { name: 'Edit wiki' });
 		const dialog = await openHeaderDialog(form, 'X-Key');
 		expect((within(dialog).getByLabelText('Value') as HTMLInputElement).value).toBe('');
 		await fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
 		await fireEvent.click(within(form).getByRole('button', { name: 'Remove header X-Tenant' }));
 		await fireEvent.submit(form);
 		await waitFor(() => expect(reg.patch).toHaveBeenCalledWith('11111111-1111-4111-8111-111111111111', { headers: [{ name: 'X-Key', secret: true }] }));
-		expect(await screen.findByText('Headers of wiki saved. Sessions started from now on send them.')).toBeTruthy();
+		expect(await screen.findByText('wiki saved. Sessions started from now on use it.')).toBeTruthy();
 	});
 
 	it('shows a 403 as the organization’s, not the project’s', async () => {
@@ -342,5 +342,45 @@ describe('the opening paragraph (IMM-3333)', () => {
 		render(ProjectMcpServers, { projectID: PROJECT, canManage: true });
 		await screen.findByRole('button', { name: 'Add server...' });
 		expect(screen.queryByText(/Remote MCP servers give/)).toBeNull();
+	});
+});
+
+describe('Edit server on the organization page (IMM-3635)', () => {
+	const scope = { tier: 'organization', id: 'acme' } as const;
+
+	it('opens from a tap on an own row, saves through the tier’s patch, and inherited rows do not open it', async () => {
+		const reg = stubRegistry([
+			server({ auth_kind: 'none' }),
+			server({ id: '22222222-2222-4222-8222-222222222222', name: 'docs', tier: 'install', url: 'https://docs.example.com/mcp' })
+		]);
+		vi.mocked(reg.patch).mockResolvedValueOnce(server({ auth_kind: 'none', transport: 'sse' }));
+		render(ProjectMcpServers, { scope, canManage: true });
+		const docs = await row('docs');
+		expect(within(docs).queryByRole('button', { name: 'Edit docs' })).toBeNull();
+		expect(await menuLabels(docs)).not.toContain('Edit');
+		const wiki = await row('wiki');
+		await fireEvent.click(within(wiki).getByRole('button', { name: 'Edit wiki' }));
+		const form = await screen.findByRole('form', { name: 'Edit wiki' });
+		await fireEvent.change(within(form).getByLabelText('Transport'), { target: { value: 'sse' } });
+		await fireEvent.submit(form);
+		await waitFor(() => expect(reg.patch).toHaveBeenCalledWith('11111111-1111-4111-8111-111111111111', { transport: 'sse' }));
+	});
+
+	it('turning OAuth off sends auth_kind and warns about the connection', async () => {
+		const reg = stubRegistry([server()]);
+		render(ProjectMcpServers, { scope, canManage: true });
+		await pickMenu(await row('wiki'), 'Edit');
+		const form = await screen.findByRole('form', { name: 'Edit wiki' });
+		await fireEvent.click(within(form).getByRole('switch', { name: 'OAuth' }));
+		expect(within(form).getByRole('note').textContent).toContain('signs the server out');
+		await fireEvent.submit(form);
+		await waitFor(() => expect(reg.patch).toHaveBeenCalledWith('11111111-1111-4111-8111-111111111111', { auth_kind: 'none' }));
+	});
+
+	it('a viewer without manage rights has no Edit', async () => {
+		stubRegistry([server()]);
+		render(ProjectMcpServers, { scope, canManage: false });
+		const wiki = await row('wiki');
+		expect(within(wiki).queryByRole('button', { name: 'Edit wiki' })).toBeNull();
 	});
 });
