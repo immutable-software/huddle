@@ -46,9 +46,14 @@ const open = async () => {
 	await screen.findByRole('group', { name: 'Tools of todoist' });
 	await waitFor(() => expect(screen.queryByText(/Reading the server/)).toBeNull());
 };
-const allSwitch = () => screen.getByRole('switch', { name: /All tools/ });
+const allRadio = () => screen.getByRole('radio', { name: /All tools/ });
+const selectRadio = () => screen.getByRole('radio', { name: /Select tools/ });
+const picker = () => screen.getByRole('group', { name: 'Select tools of todoist' });
+const pickBoxes = () => within(within(picker()).getByRole('list', { name: 'Tools' })).getAllByRole('checkbox') as HTMLInputElement[];
+const useSelection = () => fireEvent.click(screen.getByRole('button', { name: /Use selection/ }));
+const saveTools = () => screen.getByRole('button', { name: /Save tools/ });
 
-describe('the tools dialog (IMM-2870, IMM-3631)', () => {
+describe('the tools dialog (IMM-2870, IMM-3631, IMM-3638)', () => {
 	it('is a dialog that reads the tools once, when it opens', async () => {
 		mount();
 		expect(screen.getByRole('alertdialog', { name: 'Tools of todoist' })).toBeTruthy();
@@ -65,28 +70,74 @@ describe('the tools dialog (IMM-2870, IMM-3631)', () => {
 		expect(onclose).toHaveBeenCalled();
 	});
 
-	it('starts on All tools with the tool list shown read-only and included, and Save is off until something changes', async () => {
+	it('is two radios, All tools chosen, with no explanatory lines, and Save is off until something changes', async () => {
 		mount();
 		await open();
-		expect(isChecked(allSwitch())).toBe(true);
-		const boxes = within(screen.getByRole('list', { name: 'Tools' })).getAllByRole('checkbox') as HTMLInputElement[];
-		expect(boxes.map((b) => [b.checked, b.disabled])).toEqual([[true, true], [true, true], [true, true]]);
-		expect(onreach).toHaveBeenCalledWith(undefined, 3);
-		expect(isOff(screen.getByRole('button', { name: /Save tools/ }))).toBe(true);
+		expect(isChecked(allRadio())).toBe(true);
+		expect(isChecked(selectRadio())).toBe(false);
+		expect(screen.queryByText(/Sessions load/)).toBeNull();
+		expect(screen.queryByRole('button', { name: /Edit selection/ })).toBeNull();
+		expect(isOff(saveTools())).toBe(true);
 	});
 
-	it('unticking All tools lists the server\'s tools, unticked, and Save needs at least one', async () => {
+	it('choosing Select tools opens the picker, with nothing ticked and Use selection off', async () => {
 		mount();
 		await open();
-		await fireEvent.click(allSwitch());
-		const list = screen.getByRole('list', { name: 'Tools' });
-		const boxes = within(list).getAllByRole('checkbox');
-		expect(boxes.map((b) => (b as HTMLInputElement).checked)).toEqual([false, false, false]);
-		expect(within(list).getByText('Add tasks')).toBeTruthy();
-		expect(screen.getByText(/Tick at least one tool/)).toBeTruthy();
-		expect(isOff(screen.getByRole('button', { name: /Save tools/ }))).toBe(true);
-		await fireEvent.click(boxes[0]);
-		expect(isOff(screen.getByRole('button', { name: /Save tools/ }))).toBe(false);
+		await fireEvent.click(selectRadio());
+		expect(pickBoxes().map((b) => b.checked)).toEqual([false, false, false]);
+		expect(isOff(screen.getByRole('button', { name: /Use selection/ }))).toBe(true);
+		expect(within(picker()).getByText(/Select at least one tool/)).toBeTruthy();
+	});
+
+	it('cancelling the first pick goes back to All tools', async () => {
+		mount();
+		await open();
+		await fireEvent.click(selectRadio());
+		await fireEvent.click(within(document.body).getAllByRole('button', { name: /Cancel/ }).at(-1)!);
+		await waitFor(() => expect(screen.queryByRole('group', { name: 'Select tools of todoist' })).toBeNull());
+		expect(isChecked(allRadio())).toBe(true);
+	});
+
+	it('shows the name on one line and the description on its own line below', async () => {
+		mount();
+		await open();
+		await fireEvent.click(selectRadio());
+		const items = within(within(picker()).getByRole('list', { name: 'Tools' })).getAllByRole('listitem');
+		const first = items[0];
+		const head = first.querySelector('label.head') as HTMLElement;
+		expect(head.querySelector('input[type=checkbox]')).toBeTruthy();
+		expect(head.querySelector('code')?.textContent).toBe('add_tasks');
+		expect(head.textContent).not.toContain('Add tasks');
+		const desc = first.querySelector('p.desc') as HTMLElement;
+		expect(desc.textContent).toBe('Add tasks');
+		expect(head.contains(desc)).toBe(false);
+		// A tool with no description has no description line.
+		expect(items[1].querySelector('p.desc')).toBeNull();
+		// The clamp can be lifted.
+		await fireEvent.click(within(first).getByRole('button', { name: /More/ }));
+		expect(desc.classList.contains('open')).toBe(true);
+	});
+
+	it('the filter matches name and description, case-insensitively, with a count; Select all and none apply to the filtered set', async () => {
+		mount();
+		await open();
+		await fireEvent.click(selectRadio());
+		const filter = within(picker()).getByRole('searchbox', { name: 'Filter tools' });
+		await fireEvent.input(filter, { target: { value: 'TASKS' } });
+		expect(pickBoxes()).toHaveLength(2);
+		expect(within(picker()).getByRole('status').textContent).toContain('2 of 3 tools');
+		await fireEvent.input(filter, { target: { value: 'anything' } });
+		expect(pickBoxes().map((b) => b.closest('li')?.querySelector('code')?.textContent)).toEqual(['delete_object']);
+		await fireEvent.input(filter, { target: { value: 'tasks' } });
+		await fireEvent.click(within(picker()).getByRole('button', { name: /Select all/ }));
+		await fireEvent.input(filter, { target: { value: '' } });
+		expect(pickBoxes().map((b) => b.checked)).toEqual([true, true, false]);
+		await fireEvent.input(filter, { target: { value: 'add' } });
+		await fireEvent.click(within(picker()).getByRole('button', { name: /Select none/ }));
+		await fireEvent.input(filter, { target: { value: '' } });
+		expect(pickBoxes().map((b) => b.checked)).toEqual([false, true, false]);
+		await fireEvent.input(filter, { target: { value: 'zzz' } });
+		expect(within(picker()).getByText('No tool matches the filter.')).toBeTruthy();
 	});
 
 	it('says so when the server returned no tools', async () => {
@@ -97,24 +148,18 @@ describe('the tools dialog (IMM-2870, IMM-3631)', () => {
 		expect(onreach).toHaveBeenCalledWith(undefined, 0);
 	});
 
-	it('makes the list editable when All tools is turned off', async () => {
+	it('saves exactly the picked names and closes', async () => {
 		mount();
 		await open();
-		await fireEvent.click(allSwitch());
-		const boxes = within(screen.getByRole('list', { name: 'Tools' })).getAllByRole('checkbox') as HTMLInputElement[];
-		expect(boxes.every((b) => !b.disabled && !b.checked)).toBe(true);
-	});
-
-	it('saves exactly the ticked names and closes', async () => {
-		mount();
-		await open();
-		await fireEvent.click(allSwitch());
-		const boxes = within(screen.getByRole('list', { name: 'Tools' })).getAllByRole('checkbox');
+		await fireEvent.click(selectRadio());
+		const boxes = pickBoxes();
 		await fireEvent.click(boxes[0]);
 		await fireEvent.click(boxes[1]);
-		await fireEvent.click(screen.getByRole('button', { name: /Save tools/ }));
+		await useSelection();
+		await waitFor(() => expect(screen.queryByRole('group', { name: 'Select tools of todoist' })).toBeNull());
+		expect(screen.getByRole('button', { name: /Edit selection/ }).textContent).toContain('2 of 3 selected');
+		await fireEvent.click(saveTools());
 		await waitFor(() => expect(putMock).toHaveBeenCalledWith(undefined, PROJECT, SERVER, ['add_tasks', 'find_tasks']));
-		// Saved: the dialog closes.
 		await waitFor(() => expect(onclose).toHaveBeenCalled());
 	});
 
@@ -122,34 +167,36 @@ describe('the tools dialog (IMM-2870, IMM-3631)', () => {
 		getMock.mockResolvedValue(view({ all: false, selected: ['find_tasks'] }));
 		mount();
 		await open();
-		await fireEvent.click(allSwitch());
-		await fireEvent.click(screen.getByRole('button', { name: /Save tools/ }));
+		expect(isChecked(selectRadio())).toBe(true);
+		await fireEvent.click(allRadio());
+		await fireEvent.click(saveTools());
 		await waitFor(() => expect(putMock).toHaveBeenCalledWith(undefined, PROJECT, SERVER, null));
 		await waitFor(() => expect(onclose).toHaveBeenCalled());
 	});
 
-	it('shows a saved choice ticked, and a saved name the server no longer lists, which can be removed', async () => {
+	it('shows a saved choice with its count, and a saved name the server no longer lists under No longer offered, which can be removed', async () => {
 		getMock.mockResolvedValue(view({ all: false, selected: ['find_tasks', 'gone_tool'] }));
 		mount();
 		await open();
-		const list = screen.getByRole('list', { name: 'Tools' });
-		const boxes = within(list).getAllByRole('checkbox') as HTMLInputElement[];
-		expect(boxes.map((b) => b.checked)).toEqual([false, true, false, true]);
-		expect(within(list).getByText('gone_tool')).toBeTruthy();
-		expect(within(list).getByText(/does not list this tool now/)).toBeTruthy();
-		await fireEvent.click(boxes[3]);
-		await fireEvent.click(screen.getByRole('button', { name: /Save tools/ }));
+		await fireEvent.click(screen.getByRole('button', { name: /Edit selection/ }));
+		expect(pickBoxes().map((b) => b.checked)).toEqual([false, true, false]);
+		const gone = within(within(picker()).getByRole('list', { name: 'No longer offered' })).getByRole('checkbox') as HTMLInputElement;
+		expect(within(picker()).getByText('gone_tool')).toBeTruthy();
+		expect(gone.checked).toBe(true);
+		await fireEvent.click(gone);
+		await useSelection();
+		await fireEvent.click(saveTools());
 		await waitFor(() => expect(putMock).toHaveBeenCalledWith(undefined, PROJECT, SERVER, ['find_tasks']));
 	});
 
-	it('says Unreachable with the error when the tools could not be listed, tells the list, and keeps the choice', async () => {
+	it('says Unreachable with the error when the tools could not be listed, and keeps the choice', async () => {
 		getMock.mockResolvedValue({ all: false, selected: ['find_tasks'], tools_error: 'the server needs to be connected first' });
 		mount();
 		await open();
 		expect(screen.getByRole('alert').textContent).toMatch(/Unreachable.*the server needs to be connected first/);
 		expect(onreach).toHaveBeenCalledWith('the server needs to be connected first', 0);
-		// The saved name is still shown, so it can be kept or removed.
-		expect(within(screen.getByRole('list', { name: 'Tools' })).getByText('find_tasks')).toBeTruthy();
+		await fireEvent.click(screen.getByRole('button', { name: /Edit selection/ }));
+		expect(within(picker()).getByText('find_tasks')).toBeTruthy();
 	});
 
 	it('shows a failed read and a failed save, and keeps the draft on a failed save', async () => {
@@ -163,22 +210,26 @@ describe('the tools dialog (IMM-2870, IMM-3631)', () => {
 		putMock.mockRejectedValueOnce(new ApiError(422, 'PUT x', { status: 422, title: 'x', detail: 'select at most 500 tools' } as never));
 		mount();
 		await open();
-		await fireEvent.click(allSwitch());
-		await fireEvent.click(within(screen.getByRole('list', { name: 'Tools' })).getAllByRole('checkbox')[2]);
-		await fireEvent.click(screen.getByRole('button', { name: /Save tools/ }));
+		await fireEvent.click(selectRadio());
+		await fireEvent.click(pickBoxes()[2]);
+		await useSelection();
+		await fireEvent.click(saveTools());
 		expect((await screen.findByRole('alert')).textContent).toContain('select at most 500 tools');
-		expect((within(screen.getByRole('list', { name: 'Tools' })).getAllByRole('checkbox')[2] as HTMLInputElement).checked).toBe(true);
-		expect(isOff(screen.getByRole('button', { name: /Save tools/ }))).toBe(false);
+		expect(screen.getByRole('button', { name: /Edit selection/ }).textContent).toContain('1 of 3 selected');
+		expect(isOff(saveTools())).toBe(false);
 	});
 
-	it('is read-only without canManage: no Save, every box disabled', async () => {
+	it('is read-only without canManage: no Save, radios disabled, the selection can be viewed but not changed', async () => {
 		getMock.mockResolvedValue(view({ all: false, selected: ['find_tasks'] }));
 		mount({ canManage: false });
 		await open();
 		expect(screen.queryByRole('button', { name: /Save tools/ })).toBeNull();
-		const boxes = [...screen.getAllByRole('checkbox'), ...screen.getAllByRole('switch')] as HTMLInputElement[];
-		expect(boxes.length).toBeGreaterThan(1);
-		expect(boxes.every((b) => b.disabled)).toBe(true);
+		expect(isOff(allRadio())).toBe(true);
+		expect(isOff(selectRadio())).toBe(true);
+		await fireEvent.click(screen.getByRole('button', { name: /View selection/ }));
+		expect(pickBoxes().every((b) => b.disabled)).toBe(true);
+		expect(screen.queryByRole('button', { name: /Select all/ })).toBeNull();
+		expect(screen.queryByRole('button', { name: /Use selection/ })).toBeNull();
 	});
 });
 

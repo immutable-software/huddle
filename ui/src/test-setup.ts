@@ -1,5 +1,6 @@
 import { afterEach } from 'vitest';
 import { clearRunViews } from '$lib/components/runViewState';
+import { clearSessionCache } from '$lib/components/sessions/sessionCache';
 import { setSharedListingFeed } from '$lib/listingFeed';
 import { tickFeed } from '$lib/testing/tickFeed';
 
@@ -10,3 +11,6 @@ setSharedListingFeed(tickFeed);
 
 // IMM-3557: a run's remembered view (its open step and picked items) must not leak into the next test.
 afterEach(clearRunViews);
+
+// IMM-3646: the browser's cache of recent sessions must not hand one test's session to the next.
+afterEach(clearSessionCache);
