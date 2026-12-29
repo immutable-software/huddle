@@ -308,6 +308,26 @@ type SessionHarnessLister interface {
 	LiveHarnessSessions(ctx context.Context) (map[string][]string, error)
 }
 
+// LivePod is one live harness pod the driver lists, metadata only (IMM-3676):
+// nothing of what the harness says or is sent. Node is empty until the pod is
+// scheduled; MemoryRequest is the bytes its containers request, summed.
+type LivePod struct {
+	Name          string
+	SessionID     string
+	Node          string
+	MemoryRequest int64
+	Phase         string
+	CreatedAt     time.Time
+}
+
+// LivePodLister is implemented by a driver that can list every live harness
+// pod with its node and memory request in one call (the Admin's pods list,
+// IMM-3676). It applies the rule of SessionHarnessLister: a pod that carries a
+// session label and has not Succeeded or Failed.
+type LivePodLister interface {
+	LiveHarnessPods(ctx context.Context) ([]LivePod, error)
+}
+
 // PolicyUpdater is implemented by a driver that can change a started
 // launch's network policy in place (IMM-2771; the Kubernetes driver replaces
 // the launch's NetworkPolicy, which the cluster enforces at once). spec is the

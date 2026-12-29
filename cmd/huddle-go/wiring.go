@@ -284,6 +284,7 @@ func specDeps(cd app.Deps) deps {
 		adminVolumeClasses:       server.NewAdminVolumeClassesAPI(nil, nil),
 		storage:                  server.NewStorageAPI(nil, nil, nil),
 		directory:                server.NewDirectoryAPI(nil, nil),
+		directoryPods:            server.NewDirectoryPodsAPI(nil, nil, nil),
 		filesWrite:               server.NewFilesWriteAPI(nil, nil),
 		filesVolumes:             server.NewFilesVolumesAPI(nil, nil),
 	}
@@ -871,6 +872,7 @@ func (w *wiring) buildStores(d *deps, cd app.Deps, cfg settings.Config, box *sec
 	}
 	d.adminUsers = server.NewAdminUserAPI(q, authz, d.blocked, log)
 	d.directory = server.NewDirectoryAPI(q, log)
+	d.directoryPods = server.NewDirectoryPodsAPI(q, d.sessionAPI, log)
 	d.adminUsers.WithListingWake(d.sessionAPI.WakeListings)
 	if vols != nil {
 		d.projects.WithVolumes(vols)
