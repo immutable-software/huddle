@@ -168,37 +168,23 @@ func mcpOwnerOf(ctx context.Context) string {
 	return s
 }
 
-// PersonalLaunch is the owner's enabled personal servers and the name the
-// session's notices call the owner (IMM-2747): the user's name, else their
-// email, else "its owner". It lists the owner's rows only; whether a session
-// may have them is SessionAPI's decision (withMCPServers).
-func (s *MCPStore) PersonalLaunch(ctx context.Context, owner string) (names []string, ownerName string, err error) {
+// PersonalLaunch is the owner's enabled personal servers (IMM-2747). It lists
+// the owner's rows only; whether a session may have them is SessionAPI's
+// decision (withMCPServers).
+func (s *MCPStore) PersonalLaunch(ctx context.Context, owner string) (names []string, err error) {
 	if owner == "" || strings.HasPrefix(owner, "token:") {
-		return nil, "", nil
+		return nil, nil
 	}
 	rows, err := s.q.ListEnabledPersonalMCPServers(ctx, pgtype.Text{String: owner, Valid: true})
 	if err != nil {
-		return nil, "", err
+		return nil, err
 	}
 	for _, r := range rows {
 		if strings.HasPrefix(r.Name, mcpPersonalPrefix) {
 			names = append(names, r.Name)
 		}
 	}
-	if len(names) == 0 {
-		return nil, "", nil
-	}
-	ownerName = "its owner"
-	// A name that cannot be read is not worth failing a launch for.
-	if us, uerr := s.q.GetUsersBySubject(ctx, []string{owner}); uerr == nil && len(us) == 1 {
-		switch {
-		case strings.TrimSpace(us[0].Name) != "":
-			ownerName = strings.TrimSpace(us[0].Name)
-		case strings.TrimSpace(us[0].Email) != "":
-			ownerName = strings.TrimSpace(us[0].Email)
-		}
-	}
-	return names, ownerName, nil
+	return names, nil
 }
 
 // personalShadow is the collision rule for the personal tier's my_ names

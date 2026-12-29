@@ -101,15 +101,12 @@ func TestPersonalMCPNamesHonoursTheSwitches(t *testing.T) {
 			withPersonal(rig.api, newPersonalSource())
 			rig.db.personalSwitches = map[pgtype.UUID]sqlc.GetProjectPersonalMCPSwitchesRow{project: c.row}
 			rig.db.failSwitches = c.fail
-			got, ns := rig.api.personalMCPNames(t.Context(), project, l)
+			got := rig.api.personalMCPNames(t.Context(), project, l)
 			if !slices.Equal(got, c.want) {
 				t.Errorf("names = %v, want %v", got, c.want)
 			}
-			if c.want == nil && ns != nil {
-				t.Errorf("notices = %q, want none: a switch that is off says nothing", notices(ns))
-			}
 			// The shared servers are the project's own and stay either way.
-			all, _, _, err := rig.api.launchMCPNames(t.Context(), project, l)
+			all, _, err := rig.api.launchMCPNames(t.Context(), project, l)
 			if err != nil || !slices.Equal(all, append([]string{"docs"}, c.want...)) {
 				t.Errorf("launch names = %v, err = %v, want docs plus %v", all, err, c.want)
 			}

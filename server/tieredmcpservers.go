@@ -290,7 +290,7 @@ func (a *TieredMCPServerAPI) read(ctx context.Context, realm mcpRealm, srv pgtyp
 		return nil, a.internal(ctx, "read MCP headers", err)
 	}
 	out := &ProjectMCPServerOutput{}
-	out.Body.Server = mcpServerOut(r.ProjectMcpServer, r.OauthConnected, r.ClientSecretSet)
+	out.Body.Server = mcpServerOut(r.ProjectMcpServer, r.OauthConnected, r.ClientSecretSet).withAuth(r.OauthConnected, r.OauthRefreshable, r.OauthExpiresAt)
 	out.Body.Server.HeaderValueSet = r.HeaderValueSet
 	out.Body.Server.Headers = mcpHeadersOut(hrows)
 	return out, nil
@@ -309,7 +309,7 @@ func (a *TieredMCPServerAPI) list(ctx context.Context, realm mcpRealm) (*ListPro
 	out := &ListProjectMCPServersOutput{}
 	out.Body.Servers = make([]ProjectMCPServer, 0, len(rows))
 	for _, r := range rows {
-		srv := mcpServerOut(r.ProjectMcpServer, r.OauthConnected, r.ClientSecretSet)
+		srv := mcpServerOut(r.ProjectMcpServer, r.OauthConnected, r.ClientSecretSet).withAuth(r.OauthConnected, r.OauthRefreshable, r.OauthExpiresAt)
 		srv.HeaderValueSet = r.HeaderValueSet
 		srv.Headers = mcpHeadersOut(byServer[r.ProjectMcpServer.ID])
 		out.Body.Servers = append(out.Body.Servers, srv)

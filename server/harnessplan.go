@@ -130,9 +130,6 @@ type labPlan struct {
 	kubeBindings        []agentdocs.KubeBinding
 	kubeBindingsUnknown bool
 	kubeAPIServer       bool
-	// mcpNotices are the notices of the personal MCP servers this launch
-	// attached or withheld (IMM-2747), stored first like egressNotices.
-	mcpNotices []SessionNotice
 	// mcpOwner is the person whose personal servers this launch attached,
 	// empty when it attached none (IMM-2747). The run resolves personal
 	// servers for this owner, whoever sent the message that launched it.

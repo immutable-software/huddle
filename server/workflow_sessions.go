@@ -95,6 +95,9 @@ func (s *SessionStepRunner) StartStep(ctx context.Context, l StepLaunch) error {
 		// source (sessionChoice.step), as a profile's names the profile.
 		return err
 	}
+	// The step's prompt is the workflow's brief, not its starter's message, so
+	// its personal-server calls are refused (IMM-3639).
+	p.mcpRequester = briefRequester()
 	if skill := strings.TrimSpace(l.Skill); skill != "" {
 		if prof != nil {
 			return fmt.Errorf("the step names both profile %q and skill %q, and a profiled session is offered no skills", prof.Name, skill)

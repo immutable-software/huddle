@@ -2580,7 +2580,7 @@
         "additionalProperties": false,
         "properties": {
           "rule_content": {
-            "description": "The pattern in the SDK's rule form, such as domain:www.amazon.com.au for WebFetch or npm test:* for Bash. Empty is a rule on the whole tool, which allows every call to it (any tool except personal and Huddle Mail MCP tools).",
+            "description": "The pattern in the SDK's rule form, such as domain:www.amazon.com.au for WebFetch or npm test:* for Bash. Empty is a rule on the whole tool, which allows every call to it (any tool except Huddle Mail MCP tools).",
             "maxLength": 2000,
             "type": "string"
           },
@@ -9836,6 +9836,15 @@
       "ProjectMCPServer": {
         "additionalProperties": false,
         "properties": {
+          "auth": {
+            "description": "auth_kind oauth only (IMM-3643): connected, expired (the access token has run out and there is no refresh token, so the server cannot be used until someone signs in again) or not_connected. Empty for other auth kinds.",
+            "enum": [
+              "connected",
+              "expired",
+              "not_connected"
+            ],
+            "type": "string"
+          },
           "auth_kind": {
             "description": "oauth or none. header is the one-header kind that custom headers replaced (IMM-3624): every such server was migrated to none with a secret header, and a server shows header only when its credential could not be moved.",
             "enum": [
@@ -9864,6 +9873,11 @@
           "enabled": {
             "description": "A disabled server is not offered to new sessions.",
             "type": "boolean"
+          },
+          "expires_at": {
+            "description": "auth_kind oauth only: when the stored access token expires or expired, when the server reported one.",
+            "format": "date-time",
+            "type": "string"
           },
           "header_name": {
             "description": "Deprecated (IMM-3624): a server still on auth_kind header only. Custom headers (headers) replace it.",
@@ -12976,7 +12990,7 @@
         "additionalProperties": false,
         "properties": {
           "rule_content": {
-            "description": "The pattern in the SDK's rule form, such as domain:www.amazon.com.au for WebFetch or npm test:* for Bash. Empty is a rule on the whole tool, which allows every call to it (any tool except personal and Huddle Mail MCP tools).",
+            "description": "The pattern in the SDK's rule form, such as domain:www.amazon.com.au for WebFetch or npm test:* for Bash. Empty is a rule on the whole tool, which allows every call to it (any tool except Huddle Mail MCP tools).",
             "maxLength": 2000,
             "type": "string"
           },
@@ -16727,7 +16741,7 @@
         ]
       },
       "post": {
-        "description": "Stores an always-allow rule (a tool name, and a pattern in rule_content or none for the whole tool), as for a project's own rules: 422 for a tool name that is not a tool's own name, a tool no rule can name (AskUserQuestion and the sub-agent tools), a Bash rule with a wildcard, pipe, separator or substitution, a WebFetch rule that is not domain:\u003chost\u003e, and a rule for a personal (mcp__my_) or Huddle Mail tool. An MCP rule must name a server this tier can see: 422 otherwise. A rule the tier already has is returned as it was and not audited. An MCP rule needs a server registered for the installation. Writes an audit event (kind permission_rule, in the instance's audit). Delivery to sessions comes with IMM-2907: until then a session receives only its project's own rules, so the rule is stored and listed but not yet enforced. Global Admin only (InstallPermissionRules: Create); every token (project, organization and install) is refused.",
+        "description": "Stores an always-allow rule (a tool name, and a pattern in rule_content or none for the whole tool), as for a project's own rules: 422 for a tool name that is not a tool's own name, a tool no rule can name (AskUserQuestion and the sub-agent tools), a Bash rule with a wildcard, pipe, separator or substitution, a WebFetch rule that is not domain:\u003chost\u003e, and a rule for a Huddle Mail tool (a personal mcp__my_ tool fails the server check: no tier sees one). An MCP rule must name a server this tier can see: 422 otherwise. A rule the tier already has is returned as it was and not audited. An MCP rule needs a server registered for the installation. Writes an audit event (kind permission_rule, in the instance's audit). Delivery to sessions comes with IMM-2907: until then a session receives only its project's own rules, so the rule is stored and listed but not yet enforced. Global Admin only (InstallPermissionRules: Create); every token (project, organization and install) is refused.",
         "operationId": "create-install-permission-rule",
         "requestBody": {
           "content": {
@@ -22234,7 +22248,7 @@
         ]
       },
       "post": {
-        "description": "Stores an always-allow rule (a tool name, and a pattern in rule_content or none for the whole tool), as for a project's own rules: 422 for a tool name that is not a tool's own name, a tool no rule can name (AskUserQuestion and the sub-agent tools), a Bash rule with a wildcard, pipe, separator or substitution, a WebFetch rule that is not domain:\u003chost\u003e, and a rule for a personal (mcp__my_) or Huddle Mail tool. An MCP rule must name a server this tier can see: 422 otherwise. A rule the tier already has is returned as it was and not audited. An MCP rule needs a server registered for the organization or for the installation. Writes an audit event (kind permission_rule, in the organization's audit). Delivery to sessions comes with IMM-2907: until then a session receives only its project's own rules, so the rule is stored and listed but not yet enforced. Needs OrganizationPermissionRules: Create in the organization (an Organization Admin or Owner); every token (project, organization and install) is refused.",
+        "description": "Stores an always-allow rule (a tool name, and a pattern in rule_content or none for the whole tool), as for a project's own rules: 422 for a tool name that is not a tool's own name, a tool no rule can name (AskUserQuestion and the sub-agent tools), a Bash rule with a wildcard, pipe, separator or substitution, a WebFetch rule that is not domain:\u003chost\u003e, and a rule for a Huddle Mail tool (a personal mcp__my_ tool fails the server check: no tier sees one). An MCP rule must name a server this tier can see: 422 otherwise. A rule the tier already has is returned as it was and not audited. An MCP rule needs a server registered for the organization or for the installation. Writes an audit event (kind permission_rule, in the organization's audit). Delivery to sessions comes with IMM-2907: until then a session receives only its project's own rules, so the rule is stored and listed but not yet enforced. Needs OrganizationPermissionRules: Create in the organization (an Organization Admin or Owner); every token (project, organization and install) is refused.",
         "operationId": "create-organization-permission-rule",
         "parameters": [
           {
@@ -28422,7 +28436,7 @@
     "/api/v1/projects/{projectID}/conversations/{conversationID}/permissions/{requestID}/always-allow": {
       "post": {
         "deprecated": true,
-        "description": "Allows the held call and stores a rule so later matching calls in every conversation of the project run without a prompt until the rule is deleted. The rule is one the request lists in always_allow, named by suggestion_id (empty for the one built from the call); no other rule can be sent. For a compound Bash call (IMM-2580) the options are `compound` and `compound-exact`, each storing one rule per part that no stored rule allows yet, and the answer's `rules` lists them all. 422 when no such rule is on offer or it may not be stored (a rule for a personal or Huddle Mail tool, a tool no rule can name such as AskUserQuestion or a sub-agent tool, or a Bash or WebFetch pattern the harness cannot enforce; a whole-tool rule is accepted for any other tool). 409 when the request is not pending (nothing is stored) or the harness cannot take project rules. Needs PermissionRules: Create and PermissionPrompts: Answer in the project (403 without either); every token (project, organization and install) is refused. undelivered_conversations lists running conversations that did not take the new list.",
+        "description": "Allows the held call and stores a rule so later matching calls in every conversation of the project run without a prompt until the rule is deleted. The rule is one the request lists in always_allow, named by suggestion_id (empty for the one built from the call); no other rule can be sent. For a compound Bash call (IMM-2580) the options are `compound` and `compound-exact`, each storing one rule per part that no stored rule allows yet, and the answer's `rules` lists them all. 422 when no such rule is on offer or it may not be stored (a rule for a Huddle Mail tool, a tool no rule can name such as AskUserQuestion or a sub-agent tool, or a Bash or WebFetch pattern the harness cannot enforce; a whole-tool rule is accepted for any other tool). 409 when the request is not pending (nothing is stored) or the harness cannot take project rules. Needs PermissionRules: Create and PermissionPrompts: Answer in the project (403 without either); every token (project, organization and install) is refused. undelivered_conversations lists running conversations that did not take the new list.",
         "operationId": "always-allow-permission-prompt",
         "parameters": [
           {
@@ -33957,7 +33971,7 @@
         ]
       },
       "post": {
-        "description": "Stores a rule from project settings (IMM-2900) without a prompt to answer, and gives every running session of the project the new list at once, so the next matching call runs without a prompt. The rule is checked as Always allow on a prompt is: 422 for a tool name that is not a tool's own name (a pattern belongs in rule_content), a tool no rule can name (AskUserQuestion and the sub-agent tools), a Bash rule with a wildcard, pipe, separator or substitution, a WebFetch rule that is not domain:\u003chost\u003e, a rule for a personal (mcp__my_) or Huddle Mail tool, and an MCP rule for a server the project does not have. A rule the project already has is returned as it was (a rule it inherits does not count: it is stored again as the project's own). undelivered_conversations lists running conversations that did not take the new list. Needs PermissionRules: Create in the project (a Contributor or above); every token is refused.",
+        "description": "Stores a rule from project settings (IMM-2900) without a prompt to answer, and gives every running session of the project the new list at once, so the next matching call runs without a prompt. The rule is checked as Always allow on a prompt is: 422 for a tool name that is not a tool's own name (a pattern belongs in rule_content), a tool no rule can name (AskUserQuestion and the sub-agent tools), a Bash rule with a wildcard, pipe, separator or substitution, a WebFetch rule that is not domain:\u003chost\u003e, a rule for a Huddle Mail tool, and an MCP rule for a server the project does not have (a personal mcp__my_ server counts when it is the caller's own). A rule the project already has is returned as it was (a rule it inherits does not count: it is stored again as the project's own). undelivered_conversations lists running conversations that did not take the new list. Needs PermissionRules: Create in the project (a Contributor or above); every token is refused.",
         "operationId": "create-project-permission-rule",
         "parameters": [
           {
@@ -37575,7 +37589,7 @@
     },
     "/api/v1/projects/{projectID}/sessions/{sessionID}/permissions/{requestID}/always-allow": {
       "post": {
-        "description": "The /sessions form of always-allow-permission-prompt, which is deprecated: the same route and permission, with session where its JSON says conversation (sessionID in the path; session, sessions and undelivered_sessions in the body; `event: session` on the state stream). Allows the held call and stores a rule so later matching calls in every conversation of the project run without a prompt until the rule is deleted. The rule is one the request lists in always_allow, named by suggestion_id (empty for the one built from the call); no other rule can be sent. For a compound Bash call (IMM-2580) the options are `compound` and `compound-exact`, each storing one rule per part that no stored rule allows yet, and the answer's `rules` lists them all. 422 when no such rule is on offer or it may not be stored (a rule for a personal or Huddle Mail tool, a tool no rule can name such as AskUserQuestion or a sub-agent tool, or a Bash or WebFetch pattern the harness cannot enforce; a whole-tool rule is accepted for any other tool). 409 when the request is not pending (nothing is stored) or the harness cannot take project rules. Needs PermissionRules: Create and PermissionPrompts: Answer in the project (403 without either); every token (project, organization and install) is refused. undelivered_conversations lists running conversations that did not take the new list.",
+        "description": "The /sessions form of always-allow-permission-prompt, which is deprecated: the same route and permission, with session where its JSON says conversation (sessionID in the path; session, sessions and undelivered_sessions in the body; `event: session` on the state stream). Allows the held call and stores a rule so later matching calls in every conversation of the project run without a prompt until the rule is deleted. The rule is one the request lists in always_allow, named by suggestion_id (empty for the one built from the call); no other rule can be sent. For a compound Bash call (IMM-2580) the options are `compound` and `compound-exact`, each storing one rule per part that no stored rule allows yet, and the answer's `rules` lists them all. 422 when no such rule is on offer or it may not be stored (a rule for a Huddle Mail tool, a tool no rule can name such as AskUserQuestion or a sub-agent tool, or a Bash or WebFetch pattern the harness cannot enforce; a whole-tool rule is accepted for any other tool). 409 when the request is not pending (nothing is stored) or the harness cannot take project rules. Needs PermissionRules: Create and PermissionPrompts: Answer in the project (403 without either); every token (project, organization and install) is refused. undelivered_conversations lists running conversations that did not take the new list.",
         "operationId": "always-allow-session-permission-prompt",
         "parameters": [
           {

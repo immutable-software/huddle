@@ -97,16 +97,7 @@ func (a *SessionAPI) AnswerPermission(ctx context.Context, in *AnswerPermissionI
 	if r == nil {
 		return nil, huma.Error409Conflict(errSessionEnded.Error())
 	}
-	// A personal tool's prompt is the owner's alone (IMM-2748).
-	personal, err := r.checkPersonalAnswer(row, in.RequestID, by)
-	if err != nil {
-		return nil, err
-	}
 	d := personDecision(in, by)
-	if personal {
-		// No "for this session" rule may make a personal tool prompt-free.
-		d.SuggestionIds = nil
-	}
 	switch err := r.decidePermission(ctx, d); {
 	case errors.Is(err, errPermissionNotPending), errors.Is(err, errPermissionsUnsupported), errors.Is(err, errPermissionNoHarness):
 		return nil, huma.Error409Conflict(err.Error())

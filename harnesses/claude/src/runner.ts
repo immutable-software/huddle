@@ -1191,7 +1191,7 @@ const NEVER_RULED: ReadonlySet<string> = new Set([QUESTION_TOOL, ...SDK_SUBAGENT
 /**
  * Whether the harness can enforce rule (IMM-2011): a whole-tool rule (no
  * content) for any tool (IMM-2904, owner decision 2026-11-30; the server's
- * gate still refuses personal and Huddle Mail MCP tools), a Bash rule naming one exact command or a `prefix:*` command
+ * gate still refuses Huddle Mail MCP tools), a Bash rule naming one exact command or a `prefix:*` command
  * prefix that names a subcommand and does not start with a command runner,
  * or a WebFetch
  * `domain:<host>` rule. Anything else (path globs,
@@ -1200,9 +1200,11 @@ const NEVER_RULED: ReadonlySet<string> = new Set([QUESTION_TOOL, ...SDK_SUBAGENT
 export function ruleMatchable(rule: PermissionRuleValue): boolean {
   // Never a rule (IMM-2904, mirrored by neverRuled in server/permissionrules.go):
   // a question is for a person to answer, so a rule would run it with no answer;
-  // the sub-agent tools are decided by the harness itself; a personal MCP tool
-  // and the built-in Huddle servers (mail, github, slack, google) always ask, even if an old stored row says otherwise.
-  if (NEVER_RULED.has(rule.toolName) || /^mcp__(my_|huddle_(mail|github|slack|google)__)/.test(rule.toolName)) return false;
+  // the sub-agent tools are decided by the harness itself; the built-in Huddle
+  // servers (mail, github, slack, google) always ask, even if an old stored row
+  // says otherwise. A personal MCP tool (mcp__my_) is ruled like any other
+  // (IMM-3639): Huddle's proxy runs it only on turns its owner started.
+  if (NEVER_RULED.has(rule.toolName) || /^mcp__huddle_(mail|github|slack|google)__/.test(rule.toolName)) return false;
   const content = rule.ruleContent;
   if (!content) return true;
   if (rule.toolName === 'Bash') {

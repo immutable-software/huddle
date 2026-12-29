@@ -44,6 +44,8 @@ func (q *Queries) DeletePersonalMCPServer(ctx context.Context, arg DeletePersona
 const getPersonalMCPServer = `-- name: GetPersonalMCPServer :one
 SELECT s.id, s.project_id, s.name, s.url, s.transport, s.auth_kind, s.header_name, s.header_secret_name, s.enabled, s.status, s.status_detail, s.created_by, s.updated_by, s.created_at, s.updated_at, s.oauth_callback, s.organization_id, s.owner_user_id,
     (o.access_ciphertext IS NOT NULL)::boolean AS oauth_connected,
+    (o.refresh_ciphertext IS NOT NULL)::boolean AS oauth_refreshable,
+    o.expires_at AS oauth_expires_at,
     (o.client_secret_ciphertext IS NOT NULL)::boolean AS client_secret_set
 FROM project_mcp_servers s
 LEFT JOIN project_mcp_oauth o ON o.server_id = s.id
@@ -58,6 +60,8 @@ type GetPersonalMCPServerParams struct {
 type GetPersonalMCPServerRow struct {
 	ProjectMcpServer ProjectMcpServer
 	OauthConnected   bool
+	OauthRefreshable bool
+	OauthExpiresAt   pgtype.Timestamptz
 	ClientSecretSet  bool
 }
 
@@ -85,6 +89,8 @@ func (q *Queries) GetPersonalMCPServer(ctx context.Context, arg GetPersonalMCPSe
 		&i.ProjectMcpServer.OrganizationID,
 		&i.ProjectMcpServer.OwnerUserID,
 		&i.OauthConnected,
+		&i.OauthRefreshable,
+		&i.OauthExpiresAt,
 		&i.ClientSecretSet,
 	)
 	return i, err
@@ -213,6 +219,8 @@ const listPersonalMCPServers = `-- name: ListPersonalMCPServers :many
 
 SELECT s.id, s.project_id, s.name, s.url, s.transport, s.auth_kind, s.header_name, s.header_secret_name, s.enabled, s.status, s.status_detail, s.created_by, s.updated_by, s.created_at, s.updated_at, s.oauth_callback, s.organization_id, s.owner_user_id,
     (o.access_ciphertext IS NOT NULL)::boolean AS oauth_connected,
+    (o.refresh_ciphertext IS NOT NULL)::boolean AS oauth_refreshable,
+    o.expires_at AS oauth_expires_at,
     (o.client_secret_ciphertext IS NOT NULL)::boolean AS client_secret_set
 FROM project_mcp_servers s
 LEFT JOIN project_mcp_oauth o ON o.server_id = s.id
@@ -223,6 +231,8 @@ ORDER BY s.name
 type ListPersonalMCPServersRow struct {
 	ProjectMcpServer ProjectMcpServer
 	OauthConnected   bool
+	OauthRefreshable bool
+	OauthExpiresAt   pgtype.Timestamptz
 	ClientSecretSet  bool
 }
 
@@ -263,6 +273,8 @@ func (q *Queries) ListPersonalMCPServers(ctx context.Context, ownerUserID pgtype
 			&i.ProjectMcpServer.OrganizationID,
 			&i.ProjectMcpServer.OwnerUserID,
 			&i.OauthConnected,
+			&i.OauthRefreshable,
+			&i.OauthExpiresAt,
 			&i.ClientSecretSet,
 		); err != nil {
 			return nil, err

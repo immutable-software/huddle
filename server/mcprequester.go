@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"strings"
 
 	"go.uber.org/zap"
@@ -9,18 +10,18 @@ import (
 	harnessv1 "github.com/andrewmyhre/huddle/harness/gen/harnessv1"
 )
 
-// The per-call check of personal MCP servers (IMM-2782).
+// The per-call check of personal MCP servers (IMM-2782, IMM-3639).
 //
-// A personal server is its owner's own account, and what a tool returns is
-// stored as a session event that the session's participants read. So a call
-// to a personal server (`my_*`) goes through only when the person who asked
-// for the current turn owns that connection. Who else is in the session does
-// not matter, and nothing is attached or detached when someone joins or
-// leaves: the servers stay in the session's list (subject to the
-// allow_personal_mcp switches and the unattended rule) and each call is
-// judged on its own.
+// A personal server is its owner's own account. Only its owner may use its
+// tools, decided by who started the turn: a call to a personal server (`my_*`)
+// goes through only on a turn the connection's owner started, and then it is
+// like any other tool (the session's permission mode and rules apply, with no
+// owner-only prompt). On any other turn the proxy refuses the call with a
+// short error result ("only <owner> can use my_gmail"); it never raises a
+// prompt. Who else is in the session does not matter, and nothing is attached
+// or detached when someone joins or leaves.
 //
-// Who the requester is:
+// Who the requester is (when in doubt, nobody):
 //
 //   - A turn a person's message started: that person. The steps the agent
 //     takes within that turn have the same requester. A message folded into a
@@ -30,16 +31,20 @@ import (
 //     author is the owner (which is one person).
 //   - A message from a project token: the token's creator, when that is a
 //     person. Otherwise nobody.
-//   - A turn the harness started by itself (a background sub-agent finished,
-//     which no message asked for): the author of the latest message given to the
-//     harness, whose work it continues. A session with no message has nobody.
-//   - A child session: the requester of the parent's turn that dispatched it,
-//     fixed when it launched (mcpRequester.fixed). A child that is resumed has
-//     nobody, since the requester is not stored. An unattended session has
-//     no MCP server at all, so it never has a requester to check.
+//   - A turn a sub-agent's result started (IMM-3096): nobody, even when the
+//     turn that dispatched it was the owner's. The result is the child's text,
+//     not the owner's message.
+//   - A turn the harness started by itself, which no message asked for:
+//     nobody.
+//   - A dispatched sub-agent (a child session) and a workflow step: nobody,
+//     fixed at launch (mcpRequester.fixed) and on a relaunch. Their turns are a
+//     brief, not their owner's message.
+//   - A goal kick (sessiongoalkick.go) is a message by the person who set or
+//     approved the goal, and is that person's turn.
 //
-// The check is made where the proxy resolves a call (mcpCheck), so it holds
-// for a harness that never learns the list changed.
+// An unattended session has no MCP server at all, so it never has a requester
+// to check. The check is made where the proxy resolves a call (mcpCheck), so
+// it holds for a harness that never learns the list changed.
 
 // mcpRequester is who a turn's personal-server calls act for.
 type mcpRequester struct {
@@ -48,8 +53,8 @@ type mcpRequester struct {
 	who string
 	// refuse says, in words the agent can relay, why no one person asked.
 	refuse string
-	// fixed is set on a child's requester: the parent's, taken at dispatch,
-	// which the child's own message does not change.
+	// fixed is set on a child's or a workflow step's requester: nobody,
+	// which the session's own messages do not change.
 	fixed bool
 }
 
@@ -57,6 +62,7 @@ const (
 	requesterNobody  = "nobody who can own a personal server asked for this turn"
 	requesterSeveral = "several people asked for this turn"
 	requesterUnknown = "who asked for this turn could not be read"
+	requesterBrief   = "a sub-agent or workflow step's brief started this turn"
 )
 
 // mcpTokenOwners reads the person who created a project token. It is an
@@ -174,11 +180,11 @@ func (r *sessionRun) tokenCreator(ctx context.Context, name string) (string, boo
 	return t.ProjectTokenCreator(ctx, r.projectID, name)
 }
 
-// resumedChildRequester is the requester of a child launched again from its
-// row: nobody, because the parent's turn that dispatched it is not stored, and
-// the row's own author is the starter, not who asked.
-func resumedChildRequester() mcpRequester {
-	return mcpRequester{refuse: requesterNobody, fixed: true}
+// briefRequester is the requester of a dispatched sub-agent or a workflow
+// step, at its launch and on a relaunch: nobody, whoever started its parent's
+// turn or the workflow (IMM-3639).
+func briefRequester() mcpRequester {
+	return mcpRequester{refuse: requesterBrief, fixed: true}
 }
 
 // personalCallRefusal is the words for the agent when the turn's requester
@@ -186,7 +192,7 @@ func resumedChildRequester() mcpRequester {
 func (r *sessionRun) personalCallRefusal(ctx context.Context, name string) string {
 	owner := r.mcpOwnerNow()
 	q := r.requesterNow(ctx)
-	if q.who != "" && q.who == owner {
+	if owner != "" && q.who == owner {
 		return ""
 	}
 	owned := "its owner"
@@ -197,11 +203,7 @@ func (r *sessionRun) personalCallRefusal(ctx context.Context, name string) strin
 			}
 		}
 	}
-	base := "the MCP server " + quoteName(name) + " belongs to " + owned
-	if q.who == "" {
-		return base + ", and it cannot be used now: " + q.refuse + ". Ask " + owned + " to send this request."
-	}
-	return base + ", who did not ask for this turn. Ask " + owned + " to send this request."
+	return "only " + owned + " can use " + name
 }
 
 // personalNotConfigured is the refusal mcpCheck returns for a personal call
@@ -211,4 +213,82 @@ func (r *sessionRun) personalNotConfigured(ctx context.Context, name string) (ha
 		return harnessv1.McpErrorKind_MCP_ERROR_KIND_NOT_CONFIGURED, msg, true
 	}
 	return 0, "", false
+}
+
+// isPersonalMCPTool reports whether tool is mcp__my_<name>__<tool>: the
+// server name, cut at the first "__" after "mcp__" (a server's name never
+// holds "__"), starts my_. So a server named "my" is not personal, while its
+// tool "mcp__my__read" is not mistaken for one.
+func isPersonalMCPTool(tool string) bool {
+	rest, ok := strings.CutPrefix(tool, mcpToolPrefix)
+	if !ok {
+		return false
+	}
+	server, _, _ := strings.Cut(rest, "__")
+	return strings.HasPrefix(server, mcpPersonalPrefix)
+}
+
+// personalPromptDecision is the denial of a held prompt for a personal tool,
+// with the refusal for the agent.
+func personalPromptDecision(id, msg string) *harnessv1.PermissionDecision {
+	return &harnessv1.PermissionDecision{
+		RequestId:  id,
+		Allow:      false,
+		Message:    msg,
+		AnsweredBy: harnessv1.PermissionAnswerer_PERMISSION_ANSWERER_RULE,
+		Answerer:   "huddle:personal-mcp",
+	}
+}
+
+// refusePersonalPending denies the held prompts for a personal tool whose
+// server the current turn's requester does not own, and returns the rest of
+// held. The harness asks before the call reaches the proxy, so without this a
+// call on someone else's turn would wait for a person, only to be refused at
+// the proxy (IMM-3639). It is judged by the turn now: the agent holding the
+// prompt is still in that turn. A tool of a my_ server that is not one of the
+// session's personal servers (a shared one from before the reservation) is
+// left to the normal rules, as the proxy leaves it.
+func (r *sessionRun) refusePersonalPending(ctx context.Context, held []heldCall) []heldCall {
+	out := held[:0:0]
+	for _, c := range held {
+		if c.kind != heldPermission || !isPersonalMCPTool(c.toolName) {
+			out = append(out, c)
+			continue
+		}
+		server, _, _ := strings.Cut(strings.TrimPrefix(c.toolName, mcpToolPrefix), "__")
+		if !r.personalServer(ctx, server) {
+			out = append(out, c)
+			continue
+		}
+		msg := r.personalCallRefusal(ctx, server)
+		if msg == "" {
+			out = append(out, c)
+			continue
+		}
+		switch err := r.decidePermission(ctx, personalPromptDecision(c.id, msg)); {
+		case err == nil:
+			r.log.Info("permission prompt for a personal tool refused: not the owner's turn",
+				zap.String("session_id", r.idStr), zap.String("permission_request_id", c.id))
+		case errors.Is(err, errPermissionNotPending), errors.Is(err, errPermissionsUnsupported), errors.Is(err, errPermissionNoHarness):
+		default:
+			r.log.Warn("personal tool refusal not delivered", zap.String("session_id", r.idStr),
+				zap.String("permission_request_id", c.id), zap.Error(err))
+		}
+	}
+	return out
+}
+
+// personalServer reports whether name is one of the session's personal
+// servers, as the proxy resolves it. A lookup that fails counts as personal,
+// so the prompt is refused (fail closed).
+func (r *sessionRun) personalServer(ctx context.Context, name string) bool {
+	p := r.c.mcp
+	if p == nil || p.servers == nil {
+		return true
+	}
+	cfg, ok, err := p.servers.MCPServer(withMCPOwner(ctx, r.mcpOwnerNow()), r.projectID, name)
+	if err != nil {
+		return true
+	}
+	return !ok || cfg.Tier == MCPTierPersonal
 }
