@@ -173,6 +173,8 @@ func (q *Queries) GetProjectMCPOAuth(ctx context.Context, serverID pgtype.UUID) 
 const getProjectMCPServer = `-- name: GetProjectMCPServer :one
 SELECT s.id, s.project_id, s.name, s.url, s.transport, s.auth_kind, s.header_name, s.header_secret_name, s.enabled, s.status, s.status_detail, s.created_by, s.updated_by, s.created_at, s.updated_at, s.oauth_callback, s.organization_id, s.owner_user_id,
     (o.access_ciphertext IS NOT NULL)::boolean AS oauth_connected,
+    (o.refresh_ciphertext IS NOT NULL)::boolean AS oauth_refreshable,
+    o.expires_at AS oauth_expires_at,
     (o.client_secret_ciphertext IS NOT NULL)::boolean AS client_secret_set
 FROM project_mcp_servers s
 LEFT JOIN project_mcp_oauth o ON o.server_id = s.id
@@ -187,6 +189,8 @@ type GetProjectMCPServerParams struct {
 type GetProjectMCPServerRow struct {
 	ProjectMcpServer ProjectMcpServer
 	OauthConnected   bool
+	OauthRefreshable bool
+	OauthExpiresAt   pgtype.Timestamptz
 	ClientSecretSet  bool
 }
 
@@ -214,6 +218,8 @@ func (q *Queries) GetProjectMCPServer(ctx context.Context, arg GetProjectMCPServ
 		&i.ProjectMcpServer.OrganizationID,
 		&i.ProjectMcpServer.OwnerUserID,
 		&i.OauthConnected,
+		&i.OauthRefreshable,
+		&i.OauthExpiresAt,
 		&i.ClientSecretSet,
 	)
 	return i, err
@@ -342,6 +348,8 @@ SELECT DISTINCT ON (s.name) s.id, s.project_id, s.name, s.url, s.transport, s.au
     o.enabled AS override_enabled,
     (s.enabled AND COALESCE(o.enabled, true))::boolean AS effective_enabled,
     (c.access_ciphertext IS NOT NULL)::boolean AS oauth_connected,
+    (c.refresh_ciphertext IS NOT NULL)::boolean AS oauth_refreshable,
+    c.expires_at AS oauth_expires_at,
     (c.client_secret_ciphertext IS NOT NULL)::boolean AS client_secret_set
 FROM project_mcp_servers s
 JOIN projects p ON p.id = $1
@@ -360,6 +368,8 @@ type ListEffectiveProjectMCPServersRow struct {
 	OverrideEnabled  pgtype.Bool
 	EffectiveEnabled bool
 	OauthConnected   bool
+	OauthRefreshable bool
+	OauthExpiresAt   pgtype.Timestamptz
 	ClientSecretSet  bool
 }
 
@@ -404,6 +414,8 @@ func (q *Queries) ListEffectiveProjectMCPServers(ctx context.Context, projectID 
 			&i.OverrideEnabled,
 			&i.EffectiveEnabled,
 			&i.OauthConnected,
+			&i.OauthRefreshable,
+			&i.OauthExpiresAt,
 			&i.ClientSecretSet,
 		); err != nil {
 			return nil, err
@@ -483,6 +495,8 @@ func (q *Queries) ListProjectMCPOverrides(ctx context.Context, projectID pgtype.
 const listProjectMCPServers = `-- name: ListProjectMCPServers :many
 SELECT s.id, s.project_id, s.name, s.url, s.transport, s.auth_kind, s.header_name, s.header_secret_name, s.enabled, s.status, s.status_detail, s.created_by, s.updated_by, s.created_at, s.updated_at, s.oauth_callback, s.organization_id, s.owner_user_id,
     (o.access_ciphertext IS NOT NULL)::boolean AS oauth_connected,
+    (o.refresh_ciphertext IS NOT NULL)::boolean AS oauth_refreshable,
+    o.expires_at AS oauth_expires_at,
     (o.client_secret_ciphertext IS NOT NULL)::boolean AS client_secret_set
 FROM project_mcp_servers s
 LEFT JOIN project_mcp_oauth o ON o.server_id = s.id
@@ -493,6 +507,8 @@ ORDER BY s.name
 type ListProjectMCPServersRow struct {
 	ProjectMcpServer ProjectMcpServer
 	OauthConnected   bool
+	OauthRefreshable bool
+	OauthExpiresAt   pgtype.Timestamptz
 	ClientSecretSet  bool
 }
 
@@ -527,6 +543,8 @@ func (q *Queries) ListProjectMCPServers(ctx context.Context, projectID pgtype.UU
 			&i.ProjectMcpServer.OrganizationID,
 			&i.ProjectMcpServer.OwnerUserID,
 			&i.OauthConnected,
+			&i.OauthRefreshable,
+			&i.OauthExpiresAt,
 			&i.ClientSecretSet,
 		); err != nil {
 			return nil, err

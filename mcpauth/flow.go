@@ -8,6 +8,8 @@ import (
 	"encoding/base64"
 	"errors"
 	"net/url"
+	"slices"
+	"strings"
 )
 
 // Pending is what the caller keeps between StartAuth and Complete (Redis, bound
@@ -89,11 +91,43 @@ func (c *Client) BuildAuthURL(ctx context.Context, serverID, state, verifier str
 	q.Set("code_challenge_method", "S256")
 	q.Set("state", state)
 	q.Set("resource", st.Resource)
-	if st.Scope != "" {
-		q.Set("scope", st.Scope)
+	if scope := offlineScope(st); scope != "" {
+		q.Set("scope", scope)
+	}
+	if isGoogleIssuer(st) {
+		// Google issues a refresh token only to a request for offline access,
+		// reliably only with a consent prompt (IMM-3643).
+		q.Set("access_type", "offline")
+		q.Set("prompt", "consent")
 	}
 	u.RawQuery = q.Encode()
 	return u.String(), nil
+}
+
+// isGoogleIssuer reports whether the authorization server is Google's.
+func isGoogleIssuer(st *State) bool {
+	for _, raw := range []string{st.Issuer, st.AuthorizationEndpoint} {
+		if u, err := url.Parse(raw); err == nil && u.Hostname() == "accounts.google.com" {
+			return true
+		}
+	}
+	return false
+}
+
+// offlineScope is the stored scope with offline_access added when the server
+// advertises it, the generic OAuth way to ask for a refresh token.
+func offlineScope(st *State) string {
+	scope := st.Scope
+	if !slices.Contains(st.ScopesSupported, "offline_access") {
+		return scope
+	}
+	if slices.Contains(strings.Fields(scope), "offline_access") {
+		return scope
+	}
+	if scope == "" {
+		return "offline_access"
+	}
+	return scope + " offline_access"
 }
 
 // Complete finishes the flow: it refuses a returned state that is not

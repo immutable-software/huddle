@@ -3793,6 +3793,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{projectID}/conversations/{conversationID}/release": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Release an idle conversation's harness pod
+         * @deprecated
+         * @description Gives back the pod an idle conversation still holds (IMM-3640): the harness stops and the conversation stays idle and resumable, so its next message starts a new pod on the same SDK session, keeping its history and permission mode (the end is recorded as summary.end_reason idle_release, as the idle timer records it, IMM-3641; the run applies the timer's rules, so a turn, a held prompt, a sub-agent or an open shell keeps the pod and answers 409 naming what holds it). Only an idle conversation releases: 409 for any other status, for a single-reply conversation and for one something still holds. An idle conversation that holds no pod is answered as it is (200), so a repeat changes nothing. The answer is the conversation. 404 for an unknown id or one of another project. 503 while it is still stopping when the request ends. Needs AgentMessages: Create in the project, as Stop does.
+         */
+        post: operations["release-conversation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{projectID}/conversations/{conversationID}/restart": {
         parameters: {
             query?: never;
@@ -5798,6 +5819,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{projectID}/sessions/{sessionID}/release": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Release an idle session's harness pod
+         * @description The /sessions form of release-conversation, which is deprecated: the same route and permission, with session where its JSON says conversation (sessionID in the path; session, sessions and undelivered_sessions in the body; `event: session` on the state stream). Gives back the pod an idle conversation still holds (IMM-3640): the harness stops and the conversation stays idle and resumable, so its next message starts a new pod on the same SDK session, keeping its history and permission mode (the end is recorded as summary.end_reason idle_release, as the idle timer records it, IMM-3641; the run applies the timer's rules, so a turn, a held prompt, a sub-agent or an open shell keeps the pod and answers 409 naming what holds it). Only an idle conversation releases: 409 for any other status, for a single-reply conversation and for one something still holds. An idle conversation that holds no pod is answered as it is (200), so a repeat changes nothing. The answer is the conversation. 404 for an unknown id or one of another project. 503 while it is still stopping when the request ends. Needs AgentMessages: Create in the project, as Stop does.
+         */
+        post: operations["release-session"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{projectID}/sessions/{sessionID}/restart": {
         parameters: {
             query?: never;
@@ -6401,6 +6442,8 @@ export interface components {
             depth?: number;
             /** @description While waiting, what the root agent waits for: its earliest open request's tool and command (Bash: go test ./...), its tool and input, or a question's text. For a failed session, the first error its summary recorded that is not a note about storage. Empty otherwise. At most 500 characters, with the conversation's credential redacted. */
             detail: string;
+            /** @description Absent unless true (IMM-3640). A harness pod of the session is live now, on any replica, as on the session read. An idle session with it holds a pod until it is stopped or released (POST .../release); idle without it is asleep. */
+            harness_live?: boolean;
             /** @description Absent unless true (IMM-3326). Whether the caller hid this session (PUT .../hide). Personal. Only true when the listing asked for hidden=true. */
             hidden?: boolean;
             /**
@@ -6953,6 +6996,8 @@ export interface components {
             harness: string;
             /** @description The harness CLI image the session's first launch injected into its catalog image (IMM-3087, IMM-3112, digest-pinned); every resume injects the same one. Absent for a session on the stock image, which carries its own harness. On the session read only. */
             harness_cli_image?: string;
+            /** @description Absent unless true (IMM-3640). A harness pod of the session is live now, on any replica: the pod the Kubernetes driver lists, or a run in flight here. An idle session with it still holds the pod (5Gi reserved) until it is stopped or released (POST .../release); idle without it is asleep and the next message starts it. Read from the cluster, at most a second old. */
+            harness_live?: boolean;
             /** @description Absent unless true (IMM-3326). Whether the caller hid this session (PUT .../hide). Personal: another person's hides never show. On the session read, and on the list when it was asked for hidden=true. */
             hidden?: boolean;
             /** Format: uuid */
@@ -10073,6 +10118,11 @@ export interface components {
         };
         ProjectMCPServer: {
             /**
+             * @description auth_kind oauth only (IMM-3643): connected, expired (the access token has run out and there is no refresh token, so the server cannot be used until someone signs in again) or not_connected. Empty for other auth kinds.
+             * @enum {string}
+             */
+            auth?: "connected" | "expired" | "not_connected";
+            /**
              * @description oauth or none. header is the one-header kind that custom headers replaced (IMM-3624): every such server was migrated to none with a secret header, and a server shows header only when its credential could not be moved.
              * @enum {string}
              */
@@ -10087,6 +10137,11 @@ export interface components {
             effective_enabled?: boolean;
             /** @description A disabled server is not offered to new sessions. */
             enabled: boolean;
+            /**
+             * Format: date-time
+             * @description auth_kind oauth only: when the stored access token expires or expired, when the server reported one.
+             */
+            expires_at?: string;
             /** @description Deprecated (IMM-3624): a server still on auth_kind header only. Custom headers (headers) replace it. */
             header_name?: string;
             /** @description Deprecated (IMM-3624): a project server still on auth_kind header only. A secret header's secret_name replaces it. */
@@ -20925,6 +20980,43 @@ export interface operations {
             };
         };
     };
+    "release-conversation": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The organization a project slug in the path is resolved in, by id or slug. Without it, a project token's own organization, else the signed-in caller's only one (400 when there is more than one). A project id works without it; an id outside the named organization is not found. A project token should not send it. */
+                "Huddle-Organization"?: string;
+            };
+            path: {
+                /** @description The project's id or its slug. */
+                projectID: string;
+                /** @description Session id. */
+                conversationID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "restart-conversation": {
         parameters: {
             query?: never;
@@ -26040,6 +26132,43 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MarkConversationReadOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "release-session": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The organization a project slug in the path is resolved in, by id or slug. Without it, a project token's own organization, else the signed-in caller's only one (400 when there is more than one). A project id works without it; an id outside the named organization is not found. A project token should not send it. */
+                "Huddle-Organization"?: string;
+            };
+            path: {
+                /** @description The project's id or its slug. */
+                projectID: string;
+                /** @description Session id. */
+                sessionID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionsRouteConversationOutputBody"];
                 };
             };
             /** @description Error */

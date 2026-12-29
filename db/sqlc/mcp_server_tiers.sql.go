@@ -139,6 +139,8 @@ func (q *Queries) GetMCPServerIDByNameInRealm(ctx context.Context, arg GetMCPSer
 const getMCPServerInRealm = `-- name: GetMCPServerInRealm :one
 SELECT s.id, s.project_id, s.name, s.url, s.transport, s.auth_kind, s.header_name, s.header_secret_name, s.enabled, s.status, s.status_detail, s.created_by, s.updated_by, s.created_at, s.updated_at, s.oauth_callback, s.organization_id, s.owner_user_id,
     (o.access_ciphertext IS NOT NULL)::boolean AS oauth_connected,
+    (o.refresh_ciphertext IS NOT NULL)::boolean AS oauth_refreshable,
+    o.expires_at AS oauth_expires_at,
     (o.client_secret_ciphertext IS NOT NULL)::boolean AS client_secret_set,
     (h.server_id IS NOT NULL)::boolean AS header_value_set
 FROM project_mcp_servers s
@@ -160,6 +162,8 @@ type GetMCPServerInRealmParams struct {
 type GetMCPServerInRealmRow struct {
 	ProjectMcpServer ProjectMcpServer
 	OauthConnected   bool
+	OauthRefreshable bool
+	OauthExpiresAt   pgtype.Timestamptz
 	ClientSecretSet  bool
 	HeaderValueSet   bool
 }
@@ -194,6 +198,8 @@ func (q *Queries) GetMCPServerInRealm(ctx context.Context, arg GetMCPServerInRea
 		&i.ProjectMcpServer.OrganizationID,
 		&i.ProjectMcpServer.OwnerUserID,
 		&i.OauthConnected,
+		&i.OauthRefreshable,
+		&i.OauthExpiresAt,
 		&i.ClientSecretSet,
 		&i.HeaderValueSet,
 	)
@@ -346,6 +352,8 @@ const listMCPServersInRealm = `-- name: ListMCPServersInRealm :many
 
 SELECT s.id, s.project_id, s.name, s.url, s.transport, s.auth_kind, s.header_name, s.header_secret_name, s.enabled, s.status, s.status_detail, s.created_by, s.updated_by, s.created_at, s.updated_at, s.oauth_callback, s.organization_id, s.owner_user_id,
     (o.access_ciphertext IS NOT NULL)::boolean AS oauth_connected,
+    (o.refresh_ciphertext IS NOT NULL)::boolean AS oauth_refreshable,
+    o.expires_at AS oauth_expires_at,
     (o.client_secret_ciphertext IS NOT NULL)::boolean AS client_secret_set,
     (h.server_id IS NOT NULL)::boolean AS header_value_set
 FROM project_mcp_servers s
@@ -365,6 +373,8 @@ type ListMCPServersInRealmParams struct {
 type ListMCPServersInRealmRow struct {
 	ProjectMcpServer ProjectMcpServer
 	OauthConnected   bool
+	OauthRefreshable bool
+	OauthExpiresAt   pgtype.Timestamptz
 	ClientSecretSet  bool
 	HeaderValueSet   bool
 }
@@ -409,6 +419,8 @@ func (q *Queries) ListMCPServersInRealm(ctx context.Context, arg ListMCPServersI
 			&i.ProjectMcpServer.OrganizationID,
 			&i.ProjectMcpServer.OwnerUserID,
 			&i.OauthConnected,
+			&i.OauthRefreshable,
+			&i.OauthExpiresAt,
 			&i.ClientSecretSet,
 			&i.HeaderValueSet,
 		); err != nil {

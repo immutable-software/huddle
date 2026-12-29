@@ -376,6 +376,8 @@ type ProjectMCPServer struct {
 	Enabled          bool        `json:"enabled" doc:"A disabled server is not offered to new sessions."`
 	Status           string      `json:"status" enum:"needs_auth,connected,error" doc:"needs_auth: an oauth server that is not connected, or whose refresh failed (shown as Connect or Reconnect). connected. error: see status_detail."`
 	StatusDetail     string      `json:"status_detail" doc:"A short reason for the status: one of a fixed set of strings, never an upstream response body, a token or a url."`
+	Auth             string      `json:"auth,omitempty" enum:"connected,expired,not_connected" doc:"auth_kind oauth only (IMM-3643): connected, expired (the access token has run out and there is no refresh token, so the server cannot be used until someone signs in again) or not_connected. Empty for other auth kinds."`
+	AuthExpiresAt    *time.Time  `json:"expires_at,omitempty" doc:"auth_kind oauth only: when the stored access token expires or expired, when the server reported one."`
 	OAuthConnected   bool        `json:"oauth_connected" doc:"True when the server holds an access token. The token is never returned."`
 	ClientSecretSet  bool        `json:"client_secret_set" doc:"True when an OAuth client secret is stored for the server. Write-only: never returned."`
 	HeaderValueSet   bool        `json:"header_value_set,omitempty" doc:"Deprecated (IMM-3624): an organization or install server still on auth_kind header, whose sealed credential is stored. The value is never returned."`
@@ -393,6 +395,43 @@ func mcpServerOut(s sqlc.ProjectMcpServer, connected, secretSet bool) ProjectMCP
 		Status: s.Status, StatusDetail: s.StatusDetail, OAuthConnected: connected, ClientSecretSet: secretSet,
 		CreatedBy: s.CreatedBy, UpdatedBy: s.UpdatedBy, CreatedAt: s.CreatedAt.Time, UpdatedAt: s.UpdatedAt.Time,
 	}
+}
+
+// MCP auth states of ProjectMCPServer.Auth.
+const (
+	MCPAuthConnected    = "connected"
+	MCPAuthExpired      = "expired"
+	MCPAuthNotConnected = "not_connected"
+)
+
+// mcpConn is a server's stored connection, without any token.
+type mcpConn struct {
+	connected, refreshable bool
+	expires                pgtype.Timestamptz
+}
+
+// mcpAuthOf is the auth state of an oauth server (IMM-3643): an access token
+// that has run out with no refresh token behind it is expired, never connected.
+func mcpAuthOf(authKind string, connected, refreshable bool, expires pgtype.Timestamptz, now time.Time) string {
+	switch {
+	case authKind != "oauth":
+		return ""
+	case !connected:
+		return MCPAuthNotConnected
+	case !refreshable && expires.Valid && !expires.Time.After(now):
+		return MCPAuthExpired
+	}
+	return MCPAuthConnected
+}
+
+// withAuth sets Auth and AuthExpiresAt from the stored connection.
+func (s ProjectMCPServer) withAuth(connected, refreshable bool, expires pgtype.Timestamptz) ProjectMCPServer {
+	s.Auth = mcpAuthOf(s.AuthKind, connected, refreshable, expires, time.Now())
+	if s.AuthKind == "oauth" && connected && expires.Valid {
+		t := expires.Time.UTC()
+		s.AuthExpiresAt = &t
+	}
+	return s
 }
 
 // ProjectMCPServersInput names a project's MCP servers.
@@ -603,7 +642,7 @@ func (a *ProjectMCPServerAPI) List(ctx context.Context, in *ProjectMCPServersInp
 	out := &ListProjectMCPServersOutput{}
 	out.Body.Servers = make([]ProjectMCPServer, 0, len(rows))
 	for _, r := range rows {
-		srv := mcpServerOut(r.ProjectMcpServer, r.OauthConnected, r.ClientSecretSet)
+		srv := mcpServerOut(r.ProjectMcpServer, r.OauthConnected, r.ClientSecretSet).withAuth(r.OauthConnected, r.OauthRefreshable, r.OauthExpiresAt)
 		if r.Tier == MCPTierProject {
 			srv.Headers = mcpHeadersOut(byServer[r.ProjectMcpServer.ID])
 		}
@@ -646,7 +685,7 @@ func (a *ProjectMCPServerAPI) read(ctx context.Context, project, srv pgtype.UUID
 		return nil, a.internal(ctx, "read project MCP headers", err)
 	}
 	out := &ProjectMCPServerOutput{}
-	out.Body.Server = mcpServerOut(r.ProjectMcpServer, r.OauthConnected, r.ClientSecretSet)
+	out.Body.Server = mcpServerOut(r.ProjectMcpServer, r.OauthConnected, r.ClientSecretSet).withAuth(r.OauthConnected, r.OauthRefreshable, r.OauthExpiresAt)
 	out.Body.Server.Headers = mcpHeadersOut(hrows)
 	return out, nil
 }

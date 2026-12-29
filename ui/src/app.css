@@ -83,6 +83,10 @@
 	--pip-unread: light-dark(#2563eb, #60a5fa);
 	--pip-needs-input: light-dark(#f97316, #fb923c);
 	--pip-failed: var(--tone-red);
+	/* IMM-3640: an idle session that still holds its harness pod (Ready) is a solid teal dot, apart from the running
+	   green; one with no pod (Asleep) is a hollow ring in this gray. */
+	--pip-ready: light-dark(#0e7490, #22d3ee);
+	--pip-asleep: light-dark(#8b8b94, #8b8b94);
 	/* IMM-3359: a person's avatar in the session stream. Each person takes one of six (pale ground, dark letter) pairs,
 	   chosen from their subject (avatarColor.ts), so the colour is theirs in every session. Each pair is contrast
 	   checked for the letter in theme.test.ts. */

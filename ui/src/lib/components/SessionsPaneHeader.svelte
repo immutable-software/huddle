@@ -7,6 +7,7 @@
 	import { rowReason, type BulkPermissions, type RowOutcome } from '$lib/bulkActions';
 	import type { Me } from '$lib/api';
 	import { MENU_ICONS } from '$lib/menuIcons';
+	import { holdsPod } from '$lib/sessions';
 	import { openGoTo } from '$lib/goTo';
 	import { isMacPlatform } from '$lib/commandPalette';
 	import { MenuButton } from '$lib/menuButton.svelte';
@@ -147,6 +148,8 @@
 	// A slug a link carried shows as the thing it names: the panel's chips read names, and the choices are ids.
 	const tuples = $derived(tuplesOf({ ...filters, org: orgID, project: projectID }));
 	const count = $derived(activeCount(filters));
+	/** IMM-3640: how many listed sessions are idle and hold a pod. */
+	const holding = $derived(rows.filter(holdsPod).length);
 	let panelOpen = $state(false);
 	const panelFields = $derived<TupleField[]>(multiOrg ? ['state', 'organization', 'project', 'model', 'updated'] : ['state', 'project', 'model', 'updated']);
 	$effect(() => {
@@ -191,7 +194,7 @@
 	}
 
 	function clearFilters() {
-		go({ state: null, org: '', project: '', model: '', updated: '', scope: 'mine', labels: [], hidden: false, archived: false, pinnedOnly: false });
+		go({ state: null, org: '', project: '', model: '', updated: '', scope: 'mine', labels: [], hidden: false, archived: false, pinnedOnly: false, holding: false });
 		panelOpen = false;
 	}
 
@@ -328,6 +331,14 @@
 		</div>
 	</div>
 
+	{#if holding > 0 || filters.holding}
+		<!-- IMM-3640: the idle sessions that still hold a harness pod; pressed, the list shows only them. -->
+		<div class="podchip"><button type="button" aria-pressed={filters.holding} title="Idle sessions that still hold a harness pod (5Gi each). Press to list them." data-testid="holding-chip" onclick={() => go({ holding: !filters.holding })}>
+			<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12L4 7.5" /></svg>
+			{holding} holding {holding === 1 ? 'pod' : 'pods'}
+		</button></div>
+	{/if}
+
 	{#if panelOpen}
 		<div class="panel" id="{uid}-panel" role="group" aria-label="Filters">
 			<!-- Scope (IMM-2947): whose sessions the list reads. Mine is the default and is not in the URL. -->
@@ -395,6 +406,29 @@
 		min-width: 0;
 		/* A horizontal-only clip: overflow would also cut off the menus that open below the row. */
 		clip-path: inset(-100vmax 0 -100vmax 0);
+	}
+
+	.podchip {
+		margin-top: 0.35rem;
+	}
+
+	.podchip button {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.35rem;
+		min-height: var(--control-h);
+		padding: 0 var(--control-pad-x);
+		border: var(--edge-control) solid var(--border);
+		border-radius: 999px;
+		background: none;
+		color: var(--ink);
+		font: inherit;
+		cursor: pointer;
+	}
+
+	.podchip button[aria-pressed='true'] {
+		border-color: var(--pip-ready);
+		background: var(--surface-2, var(--page));
 	}
 
 	.search {

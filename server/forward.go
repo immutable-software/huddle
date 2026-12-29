@@ -65,6 +65,7 @@ var ForwardRoutes = append(forwardBoth(
 	ForwardRoute{Method: http.MethodPost, Path: ConversationStopPath},
 	ForwardRoute{Method: http.MethodPost, Path: ConversationResumePath},
 	ForwardRoute{Method: http.MethodPost, Path: ConversationRestartPath},
+	ForwardRoute{Method: http.MethodPost, Path: ConversationReleasePath},
 	ForwardRoute{Method: http.MethodPost, Path: ConversationCancelTurnPath},
 	ForwardRoute{Method: http.MethodPost, Path: ConversationCompactPath},
 	ForwardRoute{Method: http.MethodPost, Path: ConversationAgentDismissPath},

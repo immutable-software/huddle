@@ -95,8 +95,19 @@ type State struct {
 	Expiry       time.Time `json:"expiry,omitzero"`
 }
 
-// Connected reports whether any token is stored.
-func (s *State) Connected() bool { return s.AccessToken != "" || s.RefreshToken != "" }
+// Connected reports whether the stored authorization is usable: a refresh
+// token, or an access token that has not run out. An access token that has
+// expired with no refresh token behind it is not connected (IMM-3643): the
+// server needs a new sign-in.
+func (s *State) Connected() bool { return s.ConnectedAt(time.Now()) }
+
+// ConnectedAt is Connected at now.
+func (s *State) ConnectedAt(now time.Time) bool {
+	if s.RefreshToken != "" {
+		return true
+	}
+	return s.AccessToken != "" && (s.Expiry.IsZero() || s.Expiry.After(now))
+}
 
 // Store holds State per MCP server id.
 type Store interface {

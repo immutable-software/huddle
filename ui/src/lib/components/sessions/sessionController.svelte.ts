@@ -11,6 +11,7 @@ import {
 	stopSession,
 	resumeSession,
 	restartSession,
+	releaseSessionPod,
 	changeSessionModel,
 	changeSessionImage,
 	cancelTurn,
@@ -1333,6 +1334,24 @@ export class SessionController {
 			if (this.session === s) this.restartError = describe(e, 'Could not restart the session. Please try again.');
 		} finally {
 			this.restarting = false;
+		}
+	};
+
+	/** IMM-3640: Release pod of the open idle session; the answer is the idle session with no pod, so the pip flips at once. */
+	releasing = $state(false);
+	releaseError: string | null = $state(null);
+	releasePod = async () => {
+		const s = this.session;
+		if (!s || this.releasing || s.session.status !== 'idle') return;
+		this.releasing = true;
+		this.releaseError = null;
+		try {
+			const d = await releaseSessionPod(this.client, this.projectID, s.id);
+			this.adopt(s, d);
+		} catch (e) {
+			if (this.session === s) this.releaseError = describe(e, 'Could not release the pod. Please try again.');
+		} finally {
+			this.releasing = false;
 		}
 	};
 
