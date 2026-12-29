@@ -116,6 +116,8 @@ func TestListCarriesHarnessLive(t *testing.T) {
 	if !live() {
 		t.Fatal("the list says an idle session with a harness is not live")
 	}
-	rig.releaseConv(t, c.ID)
+	if code, _ := rig.releaseWhenIdle(t, c.ID); code != http.StatusOK {
+		t.Fatalf("release = %d, want 200", code)
+	}
 	waitUntil(t, "list flips to asleep", func() bool { return !live() })
 }
