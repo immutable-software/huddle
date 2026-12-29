@@ -250,6 +250,20 @@ type McpServerHeaderSecret struct {
 	UpdatedAt       pgtype.Timestamptz
 }
 
+type McpSharedOauthClient struct {
+	ID                     pgtype.UUID
+	Name                   string
+	ServerUrl              string
+	Issuer                 string
+	ClientID               string
+	ClientSecretCiphertext []byte
+	Scope                  string
+	CreatedBy              string
+	UpdatedBy              string
+	CreatedAt              pgtype.Timestamptz
+	UpdatedAt              pgtype.Timestamptz
+}
+
 type Notification struct {
 	ID             pgtype.UUID
 	UserID         string
@@ -527,6 +541,7 @@ type ProjectMcpOauth struct {
 	ConnectedAt            pgtype.Timestamptz
 	CreatedAt              pgtype.Timestamptz
 	UpdatedAt              pgtype.Timestamptz
+	SharedClientID         pgtype.UUID
 }
 
 type ProjectMcpOverride struct {

@@ -69,11 +69,11 @@ SELECT * FROM project_mcp_oauth WHERE server_id = sqlc.arg(server_id);
 -- not touched: MarkProjectMCPOAuthConnected sets them when a sign-in finishes,
 -- so a refresh does not claim to be one.
 INSERT INTO project_mcp_oauth (server_id, metadata, client_id, client_secret_ciphertext, registration_kind,
-    access_ciphertext, refresh_ciphertext, expires_at, scopes)
+    access_ciphertext, refresh_ciphertext, expires_at, scopes, shared_client_id)
 VALUES (sqlc.arg(server_id), sqlc.arg(metadata), sqlc.narg(client_id), sqlc.narg(client_secret_ciphertext), sqlc.narg(registration_kind),
-    sqlc.narg(access_ciphertext), sqlc.narg(refresh_ciphertext), sqlc.narg(expires_at), sqlc.arg(scopes))
+    sqlc.narg(access_ciphertext), sqlc.narg(refresh_ciphertext), sqlc.narg(expires_at), sqlc.arg(scopes), sqlc.narg(shared_client_id))
 ON CONFLICT (server_id) DO UPDATE SET
-    metadata = EXCLUDED.metadata, client_id = EXCLUDED.client_id,
+    metadata = EXCLUDED.metadata, client_id = EXCLUDED.client_id, shared_client_id = EXCLUDED.shared_client_id,
     client_secret_ciphertext = EXCLUDED.client_secret_ciphertext, registration_kind = EXCLUDED.registration_kind,
     access_ciphertext = EXCLUDED.access_ciphertext, refresh_ciphertext = EXCLUDED.refresh_ciphertext,
     expires_at = EXCLUDED.expires_at, scopes = EXCLUDED.scopes, updated_at = now();
