@@ -76,8 +76,8 @@ func TestPersonalMCPLaunchQueriesOverPostgres(t *testing.T) {
 	if _, ok, err := s.MCPServer(ctx, pid, "my_a"); ok || err != nil {
 		t.Errorf("a lookup with no owner found a personal server: %v %v", ok, err)
 	}
-	if n, who, err := s.PersonalLaunch(ctx, ua); err != nil || !slices.Equal(n, []string{"my_a", "my_c"}) || who != "Name "+ua {
-		t.Errorf("PersonalLaunch = %v %q %v", n, who, err)
+	if n, err := s.PersonalLaunch(ctx, ua); err != nil || !slices.Equal(n, []string{"my_a", "my_c"}) {
+		t.Errorf("PersonalLaunch = %v %v", n, err)
 	}
 
 	// The creator of a project token, which a personal MCP call made for the
