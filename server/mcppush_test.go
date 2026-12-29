@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgtype"
-	"go.uber.org/zap"
 
 	"github.com/andrewmyhre/huddle/db/sqlc"
 	harnessv1 "github.com/andrewmyhre/huddle/harness/gen/harnessv1"
@@ -569,48 +568,6 @@ func TestMCPChangeUnattendedRunGetsNothing(t *testing.T) {
 	rig.api.refreshRunMCP(t.Context(), r)
 	if got := pushes(s); len(got) != 0 || r.mcpAllows("docs") {
 		t.Fatalf("an unattended run was given %v", got)
-	}
-}
-
-// Turning a switch off recomputes the running sessions: the owner's personal
-// servers leave the list and the set at once, not at the next restart.
-// Kills: dropping the hook call in SetOrganization (assertion: still listed),
-// dropping it in SetProject (assertion), passing the wrong project (assertion
-// on the project's own run).
-func TestMCPChangeSwitchesTakeEffectAtOnce(t *testing.T) {
-	t.Parallel()
-	for _, c := range []string{"organization", "project"} {
-		t.Run(c, func(t *testing.T) {
-			t.Parallel()
-			rig := newPushRig(t, true)
-			rig.edit(func(q *fakeMCPQueries) { q.personal[alice] = []sqlc.ProjectMcpServer{pushRow(t, "my_alice", true)} })
-			rig.api.MCPChanged(t.Context(), pgtype.UUID{})
-			if !callableBy(rig.r, t, "my_alice") {
-				t.Fatal("the personal server is not attached before the switch is turned off")
-			}
-			rig.db.mu.Lock()
-			rig.db.personalSwitches = map[pgtype.UUID]sqlc.GetProjectPersonalMCPSwitchesRow{
-				rig.project(): {IsPersonal: true, OrganizationExplicit: tri(boolPtr(c != "organization")), ProjectExplicit: tri(boolPtr(c != "project"))},
-			}
-			rig.db.mu.Unlock()
-			sw := (&PersonalMCPSwitchAPI{store: &switchStore{}, log: zap.NewNop()}).WithMCPChanged(rig.api.MCPChanged)
-			ctx := signedInSwitch(t.Context())
-			var err error
-			if c == "organization" {
-				in := &SetOrganizationPersonalMCPInput{OrgID: switchOrg}
-				_, err = sw.SetOrganization(ctx, in)
-			} else {
-				in := &SetProjectPersonalMCPInput{ProjectID: uuidString(rig.project())}
-				_, err = sw.SetProject(ctx, in)
-			}
-			if err != nil {
-				t.Fatal(err)
-			}
-			got := pushes(rig.s)
-			if last := got[len(got)-1]; pushedAny([][]string{last}, "my_alice") || rig.r.mcpAllows("my_alice") || callableBy(rig.r, t, "my_alice") {
-				t.Fatalf("after the %s switch was turned off the run still has the personal server: %v", c, last)
-			}
-		})
 	}
 }
 

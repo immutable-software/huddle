@@ -180,8 +180,6 @@ type sessionQueries interface {
 	// IMM-3300, the Activity listing's pins on its workflow runs (activity.go).
 	ListPinnedWorkflowRunIDs(ctx context.Context, arg sqlc.ListPinnedWorkflowRunIDsParams) ([]pgtype.UUID, error)
 	// IMM-2747.
-	// IMM-2749, personalmcpswitches.go.
-	GetProjectPersonalMCPSwitches(ctx context.Context, projectID pgtype.UUID) (sqlc.GetProjectPersonalMCPSwitchesRow, error)
 	// IMM-2455.
 	LatestSessionContextUsage(ctx context.Context, sessionID pgtype.UUID) (sqlc.LatestSessionContextUsageRow, error)
 	// IMM-2958: the owner's opt-in for participants on a subscription session.

@@ -266,7 +266,7 @@ func TestAlwaysAllowRefusedForEveryBuiltin(t *testing.T) {
 // the database and the API cannot drift apart.
 func TestReservedNamesAreRefusedAtEveryTier(t *testing.T) {
 	reserved := append([]string{mcpReservedName, mcpReservedGoalName}, builtinMCPNames...)
-	body, err := os.ReadFile("../db/migrations/000158_session_progress.sql")
+	body, err := os.ReadFile("../db/migrations/000159_session_progress.sql")
 	if err != nil {
 		t.Fatal(err)
 	}

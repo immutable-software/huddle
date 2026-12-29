@@ -264,7 +264,6 @@ func specDeps(cd app.Deps) deps {
 		projectKubeAccess:        server.NewProjectKubeAccessAPI("", false),
 		projectInstructions:      server.NewProjectInstructionAPI(nil, nil),
 		organizationInstructions: server.NewOrganizationInstructionAPI(nil, nil),
-		personalMCPSwitches:      server.NewPersonalMCPSwitchAPI(nil, nil),
 		organizationEmail:        server.NewOrganizationEmailAPI(nil, nil, nil),
 		integrationEvents:        server.NewIntegrationEventsAPI(nil, nil, nil, nil),
 		organizationIntegrations: server.NewOrganizationIntegrationsAPI(nil, nil, nil, nil),
@@ -598,7 +597,6 @@ func (w *wiring) buildStores(d *deps, cd app.Deps, cfg settings.Config, box *sec
 	}
 	d.projectInstructions = server.NewProjectInstructionAPI(pool, log)
 	d.organizationInstructions = server.NewOrganizationInstructionAPI(pool, log)
-	d.personalMCPSwitches = server.NewPersonalMCPSwitchAPI(pool, log).WithMCPChanged(d.sessionAPI.MCPChanged)
 	// A user's own Claude subscriptions (IMM-2956): a registry, each with its
 	// own auth volume. No credential is stored here; the launch planner reaches
 	// it through OpenSubscription (IMM-2958). Without volumes a subscription

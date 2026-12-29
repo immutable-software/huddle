@@ -141,11 +141,6 @@ type memConvDB struct {
 	// install's own default permission mode (IMM-2928), seen by every project.
 	orgDefaultMode, installDefaultMode pgtype.Text
 	modeAudits                         []sqlc.InsertProjectAuditEventParams
-	// personalSwitches is project_mcp_settings and organization_mcp_settings
-	// as the launch reads them (IMM-2749), by project; a project with no entry
-	// is in a personal organization with no choice made, which allows. failSwitches fails its reads.
-	personalSwitches map[pgtype.UUID]sqlc.GetProjectPersonalMCPSwitchesRow
-	failSwitches     bool
 	// modelAudits are the session_model audit rows ChangeSessionModel wrote (IMM-2716).
 	modelAudits []sqlc.InsertProjectAuditEventParams
 	// titleAudits are the conversation_title audit rows a rename wrote (IMM-2610).
