@@ -98,6 +98,8 @@ export interface Scroller {
 	reducedMotion(): boolean;
 	/** Run `cb` once layout has settled (next frame). Optional: a scroller without it only follows once. */
 	afterLayout?(cb: () => void): void;
+	/** Scroll to `top` at once. Optional: without it a resumed session starts at the top of what is shown. */
+	scrollTo?(top: number): void;
 }
 
 /** The page scrolls (the composer is sticky within it), so the scroller is the document. */
@@ -110,6 +112,9 @@ export function pageScroller(): Scroller {
 		scrollToBottom(behavior) {
 			const e = document.scrollingElement ?? document.documentElement;
 			window.scrollTo({ top: e.scrollHeight, behavior });
+		},
+		scrollTo(top) {
+			window.scrollTo({ top, behavior: 'instant' });
 		},
 		afterLayout(cb) {
 			// Reading scrollHeight already forced layout; this runs after the frame's other work (images, markdown) is queued.
@@ -158,6 +163,29 @@ export class StickToBottom {
 		this.settled = false;
 		const gen = ++this.generation;
 		this.follow();
+		const done = () => {
+			if (gen === this.generation) this.settled = true;
+		};
+		if (this.scroller.afterLayout) this.scroller.afterLayout(done);
+		else done();
+	}
+
+	/**
+	 * A kept session opened again where the reader left it, up the thread (IMM-3646): back at `top`, not pinned, so
+	 * what came in since counts as unseen rather than pulling them down.
+	 */
+	resume(count: number, top: number) {
+		this.count = count;
+		this.pinned = false;
+		this.unseen = 0;
+		this.settling = false;
+		this.streamHeight = 0;
+		this.tappedAt = -Infinity;
+		this.opening = false;
+		this.settled = false;
+		const gen = ++this.generation;
+		this.scroller.scrollTo?.(top);
+		this.remember();
 		const done = () => {
 			if (gen === this.generation) this.settled = true;
 		};
