@@ -25,7 +25,7 @@ var (
 )
 
 const (
-	tierRuleCreateDesc = "Stores an always-allow rule (a tool name, and a pattern in rule_content or none for the whole tool), as for a project's own rules: 422 for a tool name that is not a tool's own name, a tool no rule can name (AskUserQuestion and the sub-agent tools), a Bash rule with a wildcard, pipe, separator or substitution, a WebFetch rule that is not domain:<host>, and a rule for a personal (mcp__my_) or Huddle Mail tool. An MCP rule must name a server this tier can see: 422 otherwise. A rule the tier already has is returned as it was and not audited. "
+	tierRuleCreateDesc = "Stores an always-allow rule (a tool name, and a pattern in rule_content or none for the whole tool), as for a project's own rules: 422 for a tool name that is not a tool's own name, a tool no rule can name (AskUserQuestion and the sub-agent tools), a Bash rule with a wildcard, pipe, separator or substitution, a WebFetch rule that is not domain:<host>, and a rule for a Huddle Mail tool (a personal mcp__my_ tool fails the server check: no tier sees one). An MCP rule must name a server this tier can see: 422 otherwise. A rule the tier already has is returned as it was and not audited. "
 	tierRuleNotLive    = " Delivery to sessions comes with IMM-2907: until then a session receives only its project's own rules, so the rule is stored and listed but not yet enforced."
 	tierRuleTokens     = "; every token (project, organization and install) is refused."
 )

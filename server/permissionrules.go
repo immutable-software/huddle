@@ -448,7 +448,7 @@ type CreateProjectPermissionRuleInput struct {
 	ProjectID string `path:"projectID" doc:"The project's id or its slug."`
 	Body      struct {
 		ToolName    string `json:"tool_name" minLength:"1" maxLength:"200" doc:"The tool the rule is for, such as Bash, WebFetch or Read, or an MCP tool as mcp__<server>__<tool>."`
-		RuleContent string `json:"rule_content,omitempty" maxLength:"2000" doc:"The pattern in the SDK's rule form, such as domain:www.amazon.com.au for WebFetch or npm test:* for Bash. Empty is a rule on the whole tool, which allows every call to it (any tool except personal and Huddle Mail MCP tools)."`
+		RuleContent string `json:"rule_content,omitempty" maxLength:"2000" doc:"The pattern in the SDK's rule form, such as domain:www.amazon.com.au for WebFetch or npm test:* for Bash. Empty is a rule on the whole tool, which allows every call to it (any tool except Huddle Mail MCP tools)."`
 	}
 }
 
