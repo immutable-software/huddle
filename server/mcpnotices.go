@@ -41,6 +41,9 @@ const (
 func mcpNoticeFor(cfg MCPServerConfig, name string, err error) (code, slot, text string, ok bool) {
 	switch {
 	case errors.Is(err, mcpclient.ErrNeedsAuth):
+		if cfg.AuthKind == "oauth" && cfg.Tier == MCPTierPersonal {
+			return NoticeMCPNeedsAuth, "auth", mcpPersonalSignInText(name), true
+		}
 		if cfg.AuthKind != "oauth" {
 			return NoticeMCPNeedsAuth, "auth", "The MCP server " + name + " needs a credential the project does not have. Check the credential for " + name + " in project settings.", true
 		}
@@ -78,4 +81,13 @@ func (r *sessionRun) noticeMCPFailure(res *mcpResolved, name string, err error) 
 	r.mcpNoticed[key] = true
 	r.mu.Unlock()
 	r.notice(SessionNotice{Code: code, Text: r.scrub.text(text)})
+}
+
+// mcpPersonalSignInText is the notice, and the words the agent gets, when a
+// personal server cannot be used because its sign-in expired or was never
+// finished (IMM-3643). A personal server is attached for the session's starter
+// and the sender of the turn, so it is that person who signs in again.
+func mcpPersonalSignInText(name string) string {
+	return name + " needs you to sign in again: Account, MCP Servers, Reconnect; then Stop and send again. " +
+		"A personal MCP server is attached for the person who started the session and the sender of the turn."
 }

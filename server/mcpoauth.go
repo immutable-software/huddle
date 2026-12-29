@@ -432,12 +432,18 @@ func (a *MCPOAuthAPI) setStatus(ctx context.Context, realm mcpRealm, srv pgtype.
 // getServer is the server of realm with its connection flags: found only in
 // its own realm, so another realm's id is 404.
 func (a *MCPOAuthAPI) getServer(ctx context.Context, realm mcpRealm, srv pgtype.UUID) (sqlc.ProjectMcpServer, bool, bool, error) {
+	r, c, secretSet, err := a.getServerConn(ctx, realm, srv)
+	return r, c.connected, secretSet, err
+}
+
+// getServerConn is getServer with the whole connection state.
+func (a *MCPOAuthAPI) getServerConn(ctx context.Context, realm mcpRealm, srv pgtype.UUID) (sqlc.ProjectMcpServer, mcpConn, bool, error) {
 	if realm.tier == MCPTierProject {
 		r, err := a.db.GetProjectMCPServer(ctx, sqlc.GetProjectMCPServerParams{ProjectID: realm.project, ID: srv})
-		return r.ProjectMcpServer, r.OauthConnected, r.ClientSecretSet, err
+		return r.ProjectMcpServer, mcpConn{r.OauthConnected, r.OauthRefreshable, r.OauthExpiresAt}, r.ClientSecretSet, err
 	}
 	r, err := a.db.GetMCPServerInRealm(ctx, sqlc.GetMCPServerInRealmParams{ID: srv, ProjectID: realm.project, OrganizationID: realm.org, OwnerUserID: realm.ownerUser()})
-	return r.ProjectMcpServer, r.OauthConnected, r.ClientSecretSet, err
+	return r.ProjectMcpServer, mcpConn{r.OauthConnected, r.OauthRefreshable, r.OauthExpiresAt}, r.ClientSecretSet, err
 }
 
 // RevokeAndHold is the registry's MCPOAuthRevoker: it takes the server's
@@ -1035,14 +1041,14 @@ func (a *MCPOAuthAPI) setClient(ctx context.Context, realm mcpRealm, rawServer, 
 }
 
 func (a *MCPOAuthAPI) read(ctx context.Context, realm mcpRealm, srv pgtype.UUID) (*ProjectMCPServerOutput, error) {
-	r, connected, secretSet, err := a.getServer(ctx, realm, srv)
+	r, conn, secretSet, err := a.getServerConn(ctx, realm, srv)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, errNoSuchMCPServer()
 	} else if err != nil {
 		return nil, a.internal(ctx, "read MCP server", err)
 	}
 	out := &ProjectMCPServerOutput{}
-	out.Body.Server = mcpServerOut(r, connected, secretSet)
+	out.Body.Server = mcpServerOut(r, conn.connected, secretSet).withAuth(conn.connected, conn.refreshable, conn.expires)
 	return out, nil
 }
 

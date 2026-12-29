@@ -248,7 +248,7 @@ func (a *PersonalMCPServerAPI) List(ctx context.Context, _ *struct{}) (*ListProj
 	out := &ListProjectMCPServersOutput{}
 	out.Body.Servers = make([]ProjectMCPServer, 0, len(rows))
 	for _, r := range rows {
-		srv := mcpServerOut(r.ProjectMcpServer, r.OauthConnected, r.ClientSecretSet)
+		srv := mcpServerOut(r.ProjectMcpServer, r.OauthConnected, r.ClientSecretSet).withAuth(r.OauthConnected, r.OauthRefreshable, r.OauthExpiresAt)
 		srv.Headers = mcpHeadersOut(byServer[r.ProjectMcpServer.ID])
 		out.Body.Servers = append(out.Body.Servers, srv)
 	}
@@ -282,7 +282,7 @@ func (a *PersonalMCPServerAPI) read(ctx context.Context, owner string, srv pgtyp
 		return nil, a.internal(ctx, "read personal MCP headers", err)
 	}
 	out := &ProjectMCPServerOutput{}
-	out.Body.Server = mcpServerOut(r.ProjectMcpServer, r.OauthConnected, r.ClientSecretSet)
+	out.Body.Server = mcpServerOut(r.ProjectMcpServer, r.OauthConnected, r.ClientSecretSet).withAuth(r.OauthConnected, r.OauthRefreshable, r.OauthExpiresAt)
 	out.Body.Server.Headers = mcpHeadersOut(hrows)
 	return out, nil
 }

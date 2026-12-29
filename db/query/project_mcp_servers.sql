@@ -3,6 +3,8 @@
 -- row, never any ciphertext. By name.
 SELECT sqlc.embed(s),
     (o.access_ciphertext IS NOT NULL)::boolean AS oauth_connected,
+    (o.refresh_ciphertext IS NOT NULL)::boolean AS oauth_refreshable,
+    o.expires_at AS oauth_expires_at,
     (o.client_secret_ciphertext IS NOT NULL)::boolean AS client_secret_set
 FROM project_mcp_servers s
 LEFT JOIN project_mcp_oauth o ON o.server_id = s.id
@@ -13,6 +15,8 @@ ORDER BY s.name;
 -- One server of the project; a server of another project is not found.
 SELECT sqlc.embed(s),
     (o.access_ciphertext IS NOT NULL)::boolean AS oauth_connected,
+    (o.refresh_ciphertext IS NOT NULL)::boolean AS oauth_refreshable,
+    o.expires_at AS oauth_expires_at,
     (o.client_secret_ciphertext IS NOT NULL)::boolean AS client_secret_set
 FROM project_mcp_servers s
 LEFT JOIN project_mcp_oauth o ON o.server_id = s.id
@@ -126,6 +130,8 @@ SELECT DISTINCT ON (s.name) sqlc.embed(s),
     o.enabled AS override_enabled,
     (s.enabled AND COALESCE(o.enabled, true))::boolean AS effective_enabled,
     (c.access_ciphertext IS NOT NULL)::boolean AS oauth_connected,
+    (c.refresh_ciphertext IS NOT NULL)::boolean AS oauth_refreshable,
+    c.expires_at AS oauth_expires_at,
     (c.client_secret_ciphertext IS NOT NULL)::boolean AS client_secret_set
 FROM project_mcp_servers s
 JOIN projects p ON p.id = sqlc.arg(project_id)
