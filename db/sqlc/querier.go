@@ -384,6 +384,9 @@ type Querier interface {
 	// Clears an expired invitation for the same place, email and role, so the
 	// inviter can invite again without the unique key refusing (IMM-2248).
 	DeleteExpiredInvitation(ctx context.Context, arg DeleteExpiredInvitationParams) (int64, error)
+	// Forgets the project's purges made before the cutoff (IMM-3675): a launch
+	// has sent each one for the grace, so the harness has had its chance.
+	DeleteExpiredSessionTranscriptPurges(ctx context.Context, arg DeleteExpiredSessionTranscriptPurgesParams) (int64, error)
 	// The installation was deleted on GitHub: the organization's binding goes,
 	// and with it the repository links made through it (ON DELETE CASCADE).
 	DeleteGitHubInstallation(ctx context.Context, arg DeleteGitHubInstallationParams) (int64, error)
@@ -1293,6 +1296,11 @@ type Querier interface {
 	ListHiddenSessionIDs(ctx context.Context, arg ListHiddenSessionIDsParams) ([]pgtype.UUID, error)
 	// Which of ids the person hid, for one page of a listing.
 	ListHiddenWorkflowRunIDs(ctx context.Context, arg ListHiddenWorkflowRunIDsParams) ([]pgtype.UUID, error)
+	// The project's sessions, other than exclude_id, that have not been written
+	// since updated_before and are not in flight (IMM-3675), oldest first, at most
+	// row_limit. A launch asks its harness to remove their transcripts; a session
+	// resumed since has a newer updated_at and is left out.
+	ListIdleSessionsToPrune(ctx context.Context, arg ListIdleSessionsToPruneParams) ([]pgtype.UUID, error)
 	// The install tier's stored config of every kind (IMM-3040).
 	ListInstallIntegrations(ctx context.Context) ([]InstallIntegration, error)
 	ListInstallPermissionRules(ctx context.Context) ([]InstallPermissionRule, error)
@@ -1700,6 +1708,11 @@ type Querier interface {
 	// session_messages_pkey (session_id, n). Scoping is the caller's: it passes
 	// the ids of rows it was already allowed to read.
 	ListSessionRowData(ctx context.Context, ids []pgtype.UUID) ([]ListSessionRowDataRow, error)
+	// The sessions of the project deleted since their transcripts were last
+	// purged (IMM-3675), oldest first, at most row_limit. The rows stay until
+	// DeleteExpiredSessionTranscriptPurges: a launch that fails after reading them
+	// finds them again on the next one.
+	ListSessionTranscriptPurges(ctx context.Context, arg ListSessionTranscriptPurgesParams) ([]ListSessionTranscriptPurgesRow, error)
 	// IMM-3173: the workflow run each of ids is a step session of, one row at most
 	// per session (the newest run's latest execution that used it), for the sessions lists.
 	// IMM-3181: the line is the TOP run's (a child run's step sessions group under it); the run the
