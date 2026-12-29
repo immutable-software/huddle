@@ -188,7 +188,9 @@ type ListMCPSharedClientsOutput struct {
 // MCPSharedClientOutput is one shared client, with how many connections a
 // write signed out.
 type MCPSharedClientOutput struct {
-	Body struct {
+	// Status is the success status Register applies (Operation.DefaultStatus).
+	Status int
+	Body   struct {
 		Client    *MCPSharedClient `json:"client,omitempty"`
 		SignedOut int64            `json:"signed_out" doc:"How many users' connections the write signed out; they must connect again."`
 	}
@@ -239,7 +241,7 @@ func (a *MCPOAuthAPI) validShared(ctx context.Context, f mcpSharedFields) error 
 	}
 	if f.issuer != "" {
 		u, err := url.Parse(f.issuer)
-		if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || len(f.issuer) > maxMCPURL {
+		if err != nil || (u.Scheme != "https" && !(a.allowHTTP && u.Scheme == "http")) || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || len(f.issuer) > maxMCPURL {
 			return huma.Error422UnprocessableEntity("issuer must be an https url with no user name, query or fragment")
 		}
 	}

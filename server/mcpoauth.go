@@ -135,6 +135,8 @@ type MCPOAuthAPI struct {
 	shared    mcpSharedClientDB
 	sharedTx  func(ctx context.Context, fn func(mcpSharedClientDB) error) error
 	sharedURL func(ctx context.Context, raw string) error
+	// allowHTTP is MCPOAuthConfig.AllowHTTP (tests).
+	allowHTTP bool
 	// clock is MCPOAuthConfig.Now, nil for time.Now (IMM-2708).
 	clock func() time.Time
 }
@@ -178,7 +180,7 @@ func NewMCPOAuthAPI(c MCPOAuthConfig) (*MCPOAuthAPI, error) {
 		log = zap.NewNop()
 	}
 	a := &MCPOAuthAPI{db: c.DB, box: c.Box, states: c.States, callbackURL: c.CallbackURL, authz: c.Authorizer, clock: c.Now,
-		log: log.With(zap.String("scope", "mcp_oauth")), shared: c.Shared, sharedTx: c.SharedTx, sharedURL: c.SharedURL}
+		log: log.With(zap.String("scope", "mcp_oauth")), shared: c.Shared, sharedTx: c.SharedTx, sharedURL: c.SharedURL, allowHTTP: c.AllowHTTP}
 	if a.sharedURL == nil {
 		a.sharedURL = mcpURLPolicy{}.Validate
 	}
