@@ -2,7 +2,7 @@
 # Some handlers then refuse a token themselves (project secret names, audit list, instructions, personal MCP, members, participants, workflow run pins and hides).
 # Regenerate with: go test ./cmd/huddle-go -run TestTokenReach -update-token-reach
 
-## project agent-client (84)
+## project agent-client (86)
 DELETE /api/v1/projects/{projectID}/conversations/{conversationID}/goal
 DELETE /api/v1/projects/{projectID}/conversations/{conversationID}/hide
 DELETE /api/v1/projects/{projectID}/conversations/{conversationID}/participants/{userID}
@@ -90,7 +90,7 @@ PUT /api/v1/projects/{projectID}/sessions/{sessionID}/pin
 PUT /api/v1/projects/{projectID}/sessions/{sessionID}/read
 PUT /api/v1/projects/{projectID}/sessions/{sessionID}/subscription-share
 
-## project project-agent-client (76)
+## project project-agent-client (78)
 DELETE /api/v1/projects/{projectID}/conversations/{conversationID}/goal
 DELETE /api/v1/projects/{projectID}/conversations/{conversationID}/hide
 DELETE /api/v1/projects/{projectID}/conversations/{conversationID}/participants/{userID}
@@ -186,7 +186,7 @@ POST /api/v1/projects/{projectID}/files/mkdir
 POST /api/v1/projects/{projectID}/files/move
 PUT /api/v1/projects/{projectID}/files/content
 
-## organization agent-client (85)
+## organization agent-client (87)
 DELETE /api/v1/projects/{projectID}/conversations/{conversationID}/goal
 DELETE /api/v1/projects/{projectID}/conversations/{conversationID}/hide
 DELETE /api/v1/projects/{projectID}/conversations/{conversationID}/participants/{userID}
@@ -275,7 +275,7 @@ PUT /api/v1/projects/{projectID}/sessions/{sessionID}/pin
 PUT /api/v1/projects/{projectID}/sessions/{sessionID}/read
 PUT /api/v1/projects/{projectID}/sessions/{sessionID}/subscription-share
 
-## organization project-agent-client (78)
+## organization project-agent-client (80)
 DELETE /api/v1/projects/{projectID}/conversations/{conversationID}/goal
 DELETE /api/v1/projects/{projectID}/conversations/{conversationID}/hide
 DELETE /api/v1/projects/{projectID}/conversations/{conversationID}/participants/{userID}
