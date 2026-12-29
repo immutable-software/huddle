@@ -21,6 +21,7 @@ var installIntegrationRoutes = []struct {
 	{http.MethodGet, server.AdminIntegrationPath, "get-install-integration", server.Permission{Resource: server.InstallIntegrations, Verb: server.Read}},
 	{http.MethodPut, server.AdminIntegrationPath, "set-install-integration", server.Permission{Resource: server.InstallIntegrations, Verb: server.Patch}},
 	{http.MethodDelete, server.AdminIntegrationPath, "delete-install-integration", server.Permission{Resource: server.InstallIntegrations, Verb: server.Patch}},
+	{http.MethodPost, server.AdminIntegrationTestPath, "test-install-integration", server.Permission{Resource: server.InstallIntegrations, Verb: server.Patch}},
 	{http.MethodPost, server.GitHubManifestPath, "start-github-app-manifest", server.Permission{Resource: server.InstallIntegrations, Verb: server.Patch}},
 	{http.MethodGet, server.GitHubManifestCallbackPath, "github-app-manifest-callback", server.Permission{Resource: server.InstallIntegrations, Verb: server.Patch}},
 }

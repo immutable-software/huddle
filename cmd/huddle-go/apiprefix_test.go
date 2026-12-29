@@ -312,7 +312,7 @@ func TestOpenAPISpecPathsCarryThePrefix(t *testing.T) {
 		// The organization's Linear team links (IMM-3382).
 		"/api/v1/orgs/{orgID}/integrations/linear/teams": true, "/api/v1/orgs/{orgID}/integrations/linear/projects": true, "/api/v1/integrations/linear/callback": true,
 		// The install tier of an integration's config and the GitHub App manifest flow (IMM-3040).
-		"/api/v1/admin/integrations": true, "/api/v1/admin/integrations/{kind}": true,
+		"/api/v1/admin/integrations": true, "/api/v1/admin/integrations/{kind}": true, "/api/v1/admin/integrations/{kind}/test": true,
 		"/api/v1/admin/integrations/volumes/storage-classes": true, "/api/v1/admin/integrations/github/manifest": true, "/api/v1/admin/integrations/github/manifest/callback": true,
 		// A project's integration links (IMM-2999).
 		"/api/v1/projects/{projectID}/integrations": true, "/api/v1/projects/{projectID}/integrations/links/{linkID}": true,

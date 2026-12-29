@@ -34,7 +34,7 @@ import (
 // second per write, so the listing order is determined.
 type memConvDB struct {
 	mu sync.Mutex
-	// purges are the transcript purges the trigger of migration 000160 wrote
+	// purges are the transcript purges the trigger of migration 000161 wrote
 	// for deleted sessions (IMM-3675, sessiontranscripts_test.go).
 	purges map[pgtype.UUID]memPurge
 	// personalAudits are the rows InsertPersonalTokenMessageAudit wrote (IMM-2871).

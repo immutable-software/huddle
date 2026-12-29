@@ -13,7 +13,7 @@ import (
 )
 
 // These tests cover the transcript purge list (IMM-3675) over memConvDB: the
-// purge a delete leaves (the trigger of migration 000160, mirrored here), the
+// purge a delete leaves (the trigger of migration 000161, mirrored here), the
 // idle prune, the grace, and the retention 0 switch. The SQL itself is tested
 // against Postgres in db/session_transcripts_test.go, in CI.
 
