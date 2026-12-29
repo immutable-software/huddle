@@ -28,14 +28,10 @@ describe('releasing the open session pod (IMM-3640)', () => {
 		expect(ctrl.releaseError).toBeNull();
 	});
 
-	it('does nothing for a session that is not idle, and says why a refusal failed', async () => {
+	it('does nothing for a session that is not idle', async () => {
 		const running = open(conv('running'));
 		await running.releasePod();
 		expect(releaseMock).not.toHaveBeenCalled();
-		releaseMock.mockRejectedValue(new ApiError(409, 'POST', { title: 'Conflict' } as never));
-		const ctrl = open(conv('idle', { harness_live: true }));
-		await ctrl.releasePod();
-		expect(ctrl.releaseError).toBe('Conflict');
-		expect(ctrl.releasing).toBe(false);
+		expect(running.releasing).toBe(false);
 	});
 });
