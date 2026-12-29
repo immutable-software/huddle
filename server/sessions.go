@@ -186,6 +186,8 @@ type sessionQueries interface {
 	GetSessionSubscriptionShare(ctx context.Context, sessionID pgtype.UUID) (sqlc.SessionSubscriptionShare, error)
 	// IMM-3057, sessiongoal.go.
 	GetSessionGoal(ctx context.Context, sessionID pgtype.UUID) (sqlc.SessionGoal, error)
+	// GetSessionProgress reads the session's progress gauge (IMM-3204).
+	GetSessionProgress(ctx context.Context, sessionID pgtype.UUID) (sqlc.SessionProgress, error)
 	SetSessionGoal(ctx context.Context, arg sqlc.SetSessionGoalParams) (sqlc.SessionGoal, error)
 	ClearSessionGoal(ctx context.Context, arg sqlc.ClearSessionGoalParams) (sqlc.SessionGoal, error)
 	RecordSessionGoalOutcome(ctx context.Context, arg sqlc.RecordSessionGoalOutcomeParams) (sqlc.SessionGoal, error)
