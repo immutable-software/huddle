@@ -46,13 +46,10 @@ export function mcpScopePath(scope: McpScope): string {
  * cannot see (it is not the Huddle sign-in), so the text names the host and
  * tells the person to use a service account.
  */
-export function mcpConnectWarning(tier: 'project' | 'organization' | 'install', host: string): string {
-	if (tier === 'organization')
-		return `Every member of this organization will act as you on ${host}, in every project of the organization. Their sessions get your access and your data there, and the host’s audit trail shows you.`;
-	if (tier === 'install') {
-		return `Every user of this installation will act as the account you sign in with on ${host}, in every organization and project. Their sessions get that account’s access and data, and the host’s audit trail shows it. Connect a dedicated service account, never a personal one.`;
-	}
-	return `Every member’s sessions in this project will act as you on ${host}.`;
+export function mcpConnectWarning(tier: 'project' | 'organization' | 'install', _host: string): string {
+	// One short line for every shared tier (IMM-3634): the tier's reach is on the page the dialog opened from.
+	void tier;
+	return 'Everyone using this server acts as the account you connect. Use a service account.';
 }
 
 const PROJECT_NEW_TEST = '/api/v1/projects/{projectID}/mcp-servers/test';

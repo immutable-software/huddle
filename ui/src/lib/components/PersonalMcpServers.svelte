@@ -1,5 +1,10 @@
 <script lang="ts">
 	import { onMount, untrack } from 'svelte';
+	import DisclosureForm from '$lib/components/DisclosureForm.svelte';
+	import SettingsTable from '$lib/components/settings/SettingsTable.svelte';
+	import SettingsForm from '$lib/components/settings/SettingsForm.svelte';
+	import SettingsField from '$lib/components/settings/SettingsField.svelte';
+	import McpConnectOptions from '$lib/components/McpConnectOptions.svelte';
 	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
 	import McpNameField from '$lib/components/McpNameField.svelte';
 	import McpOAuthSwitch from '$lib/components/McpOAuthSwitch.svelte';
@@ -43,13 +48,16 @@
 	let {
 		callback = null,
 		onCallbackHandled,
-		navigate = (url: string) => window.location.assign(url)
+		navigate = (url: string) => window.location.assign(url),
+		heading = true
 	}: {
 		// The sign-in outcome the callback put in the address (/account?mcp_result=...), shown once.
 		callback?: McpCallback | null;
 		onCallbackHandled?: () => void;
 		// Where the browser is sent to sign in; replaceable for tests.
 		navigate?: (url: string) => void;
+		// The section's own heading; off where the page's name is already shown (the Account menu).
+		heading?: boolean;
 	} = $props();
 
 	// Text plus a shape, never colour alone.
@@ -82,7 +90,7 @@
 	// The add form.
 	let name = $state('');
 	let url = $state('');
-	let authKind = $state<'oauth' | 'none'>('oauth');
+	let authKind = $state<'oauth' | 'none'>('none');
 	let transport = $state<'http' | 'sse'>('http');
 	let touched = $state({ name: false, url: false });
 	let formError: string | null = $state(null);
@@ -133,10 +141,17 @@
 		});
 	});
 
+	let addOpen = $state(false);
+
+	function closeAdd() {
+		addOpen = false;
+		resetForm();
+	}
+
 	function resetForm() {
 		name = '';
 		url = '';
-		authKind = 'oauth';
+		authKind = 'none';
 		transport = 'http';
 		touched = { name: false, url: false };
 		formError = null;
@@ -178,7 +193,7 @@
 		busy = true;
 		try {
 			const made = await createMcpServer(undefined, input);
-			resetForm();
+			closeAdd();
 			notice = made.auth_kind === 'oauth' ? `${made.name} added. Connect it to sign in.` : `${made.name} added.`;
 			await load();
 		} catch (e) {
@@ -424,45 +439,92 @@
 	}
 </script>
 
-<section class="mcp" aria-labelledby="mcp-heading">
-	<h2 id="mcp-heading">Connections</h2>
+<section class="mcp" aria-labelledby={heading ? 'mcp-heading' : undefined} aria-label={heading ? undefined : 'MCP servers'}>
+	{#if heading}<h2 id="mcp-heading">MCP servers</h2>{/if}
 	{#if callbackNote}
 		<p class={callbackNote.ok ? 'notice' : 'error'} role={callbackNote.ok ? 'status' : 'alert'}>
 			<span aria-hidden="true">{callbackNote.ok ? '✓' : '✕'}</span>
 			{callbackNote.text}
 		</p>
 	{/if}
-	{#if actionError}
-		<p class="error" role="alert">{actionError}</p>
-	{/if}
 	{#if notice}
 		<p class="notice" role="status">{notice}</p>
 	{/if}
 
+	<DisclosureForm id="mcp-add" label="Add server..." glyph="add" open={addOpen} onopen={() => (addOpen = true)} onclose={closeAdd} disabled={busy}>
+		{#snippet children(close)}
+			<h3>Add a server</h3>
+			<SettingsForm
+				label="Add a personal MCP server"
+				onsubmit={add}
+				{busy}
+				submitLabel="Add server"
+				busyLabel="Adding…"
+				submitGlyph="add"
+				oncancel={close}
+				error={formError}
+				novalidate
+			>
+				{#snippet extra()}
+					<McpTestButton body={addTestBody} send={(b) => testMcpServer(undefined, undefined, b)} disabled={busy} />
+				{/snippet}
+				<SettingsField id="mcp-url" label="Server address" help="An http or https address." error={urlProblem}>
+					{#snippet children(describedby)}
+						<input
+							id="mcp-url"
+							type="text"
+							inputmode="url"
+							bind:value={url}
+							onblur={() => (touched.url = true)}
+							autocomplete="off"
+							autocapitalize="off"
+							spellcheck="false"
+							placeholder="https://"
+							aria-invalid={urlProblem ? 'true' : undefined}
+							aria-describedby={describedby}
+						/>
+					{/snippet}
+				</SettingsField>
+				<McpNameField id="mcp-name" bind:value={name} rule={mcpPersonalNameProblem} error={nameProblem} onblur={() => (touched.name = true)} maxlength={MCP_NAME_MAX + 10} />
+				<McpOAuthSwitch checked={authKind === 'oauth'} disabled={busy} onchange={(on) => (authKind = on ? 'oauth' : 'none')} />
+				<McpHeadersEditor bind:rows={headers} idPrefix="mcp-add-headers" disabled={busy} />
+				<SettingsField id="mcp-transport" label="Transport">
+					{#snippet children()}
+						<select id="mcp-transport" bind:value={transport}>
+							<option value="http">Streamable HTTP</option>
+							<option value="sse">SSE</option>
+						</select>
+					{/snippet}
+				</SettingsField>
+			</SettingsForm>
+		{/snippet}
+	</DisclosureForm>
+
 	{#if loading}
 		<p role="status">Loading MCP servers…</p>
-	{:else if listError}
-		<p class="error" role="alert">{listError}</p>
-	{:else if servers.length === 0}
-		<p class="empty">You have no personal MCP servers yet.</p>
 	{:else}
-		<ul class="list" aria-label="Your MCP servers">
-			{#each servers as s (s.id)}
-				<li class="row">
-					<McpServerRow
-						name={s.name}
-						host={mcpAddress(s.url)}
-						status={mcpStatusOf(s, undefined, s.enabled)}
-						enabled={s.enabled}
-						dim={!s.enabled}
-						{busy}
-						items={menuItems(s)}
-						onswitch={(on) => toggle(s, on)}
-						onopen={() => openEdit(s)}
-					/>
-				</li>
-			{/each}
-		</ul>
+		<SettingsTable
+			label="Your MCP servers"
+			items={servers}
+			key={(s) => s.id}
+			empty="You have no personal MCP servers yet."
+			error={listError}
+			{actionError}
+		>
+			{#snippet row(s)}
+				<McpServerRow
+					name={s.name}
+					host={mcpAddress(s.url)}
+					status={mcpStatusOf(s, undefined, s.enabled)}
+					enabled={s.enabled}
+					dim={!s.enabled}
+					{busy}
+					items={menuItems(s)}
+					onswitch={(on) => toggle(s, on)}
+					onopen={() => openEdit(s)}
+				/>
+			{/snippet}
+		</SettingsTable>
 	{/if}
 
 	{#if confirm}
@@ -477,22 +539,8 @@
 				oncancel={() => (confirm = null)}
 				onconfirm={() => confirm && connect(confirm.server)}
 			>
-				<p class="warning" role="note">
-					Sessions you start will act as you on {mcpHost(confirm.server.url)}. Nobody else can use this connection.
-				</p>
-				<label class="check">
-					<input type="checkbox" bind:checked={allowWrite} disabled={busy} />
-					<span>Allow changes (write access)</span>
-				</label>
-				<p class="meta">Off, the agent can only read. On, it may also change things on {mcpHost(confirm.server.url)}.</p>
-				<label class="check">
-					<input type="checkbox" bind:checked={pasteBack} disabled={busy} />
-					<span>Sign in by pasting the address back</span>
-				</label>
-				<p class="meta">
-					For a provider that refuses Huddle’s own callback address. You sign in, your browser shows a page that cannot be reached,
-					and you paste that page’s address here. Changing this signs the server out.
-				</p>
+				<p class="warning" role="note">Sessions you start act as you on {mcpHost(confirm.server.url)}. Nobody else can use this connection.</p>
+				<McpConnectOptions bind:allowWrite bind:pasteBack {busy} />
 				{#if pasteBack}
 					<p>You will open the sign-in page, then paste an address back here.</p>
 				{:else}
@@ -613,49 +661,6 @@
 			</div>
 		</form>
 	{/if}
-
-	<form
-		class="set"
-		onsubmit={add}
-		aria-label="Add a personal MCP server"
-		aria-describedby={formError ? 'mcp-form-error' : undefined}
-		novalidate
-	>
-		<h3>Add a server</h3>
-		<div class="field">
-			<label for="mcp-url">Server address</label>
-			<input
-				id="mcp-url"
-				type="text"
-				inputmode="url"
-				bind:value={url}
-				onblur={() => (touched.url = true)}
-				autocomplete="off"
-				autocapitalize="off"
-				spellcheck="false"
-				placeholder="https://"
-				aria-invalid={urlProblem ? 'true' : undefined}
-				aria-describedby={urlProblem ? 'mcp-url-note mcp-url-error' : 'mcp-url-note'}
-			/>
-			<p class="field-note" id="mcp-url-note">An http or https address.</p>
-			{#if urlProblem}<p class="field-error" id="mcp-url-error">{urlProblem}</p>{/if}
-		</div>
-		<McpNameField id="mcp-name" bind:value={name} rule={mcpPersonalNameProblem} error={nameProblem} onblur={() => (touched.name = true)} maxlength={MCP_NAME_MAX + 10} />
-		<McpOAuthSwitch checked={authKind === 'oauth'} disabled={busy} onchange={(on) => (authKind = on ? 'oauth' : 'none')} />
-		<McpHeadersEditor bind:rows={headers} idPrefix="mcp-add-headers" disabled={busy} />
-		<div class="field">
-			<label for="mcp-transport">Transport</label>
-			<select id="mcp-transport" bind:value={transport}>
-				<option value="http">Streamable HTTP</option>
-				<option value="sse">SSE</option>
-			</select>
-		</div>
-		{#if formError}<p class="error" id="mcp-form-error" role="alert">{formError}</p>{/if}
-		<div class="form-actions">
-			<button type="submit" class="button primary" disabled={busy}>{busy ? 'Adding…' : 'Add server'}</button>
-			<McpTestButton body={addTestBody} send={(b) => testMcpServer(undefined, undefined, b)} disabled={busy} />
-		</div>
-	</form>
 </section>
 
 <style>
@@ -666,10 +671,6 @@
 		min-width: 0;
 	}
 
-	.empty {
-		margin: 0;
-		color: var(--ink-dim);
-	}
 
 	.error,
 	.field-error {
@@ -694,22 +695,7 @@
 		font-weight: var(--font-semibold);
 	}
 
-	.list {
-		list-style: none;
-		margin: 0;
-		padding: 0;
-		display: grid;
-		gap: var(--space-s, 0.5rem);
-	}
 
-	.row {
-		display: flex;
-		min-width: 0;
-		padding: var(--row-pad-y) var(--row-pad-x);
-		border: var(--edge-width) solid var(--border);
-		box-shadow: var(--shadow-card);
-		border-radius: var(--radius-xs);
-	}
 
 	.form-actions {
 		display: flex;
@@ -751,10 +737,9 @@
 	}
 
 	.field input[type='text'],
-	.field input[type='password'],
-	.field select {
+	.field input[type='password'] {
 		font: inherit;
-		min-height: 44px;
+		min-height: var(--control-h);
 		color: var(--ink);
 		max-width: 30rem;
 		width: 100%;
@@ -765,18 +750,7 @@
 		border-color: var(--tone-red);
 	}
 
-	.check {
-		display: flex;
-		align-items: center;
-		gap: var(--space-s, 0.5rem);
-		min-height: 44px;
-	}
 
-	.check input {
-		width: 1.25rem;
-		height: 1.25rem;
-		flex: none;
-	}
 
 	.mcp :global(.button) {
 		min-height: var(--control-h);

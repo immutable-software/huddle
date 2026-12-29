@@ -28,7 +28,8 @@ describe('goToPages (IMM-2942)', () => {
 			'Settings:Directory:/settings/directory',
 			'Settings:Protected namespaces:/settings/protected-namespaces',
 			'Settings:Activity:/settings/activity',
-			'Account:Connections:/account',
+			'Account:General:/account',
+			'Account:MCP Servers:/account/mcp-servers',
 			'Account:Subscriptions:/account/subscriptions',
 			'Account:Tokens:/account/tokens',
 			'Account:Appearance:/account/appearance'

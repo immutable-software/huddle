@@ -201,8 +201,7 @@ describe('the organization page', () => {
 		await pickMenu(wiki, 'Connect');
 		const dialog = await screen.findByRole('alertdialog', { name: 'Connect wiki?' });
 		const note = within(dialog).getByRole('note').textContent ?? '';
-		expect(note).toContain('Every member of this organization will act as you on wiki.example.com, in every project of the organization.');
-		expect(note).not.toContain('in this project will');
+		expect(note).toBe('Everyone using this server acts as the account you connect. Use a service account.');
 		await fireEvent.click(within(dialog).getByRole('button', { name: 'Connect' }));
 		await waitFor(() => expect(reg.connect).toHaveBeenCalledWith('11111111-1111-4111-8111-111111111111', { allow_write: false }));
 		await waitFor(() => expect(navigate).toHaveBeenCalledWith('https://auth.example.com/authorize?state=abc'));
@@ -258,7 +257,6 @@ describe('the organization page', () => {
 		expect(within(form).queryByRole('radio', { name: /header/ })).toBeNull();
 		await fireEvent.input(within(form).getByLabelText('Server address'), { target: { value: 'https://notes.example.com/mcp' } });
 		await fireEvent.input(within(form).getByLabelText('Name'), { target: { value: 'notes' } });
-		await fireEvent.click(within(form).getByRole('switch', { name: 'OAuth' }));
 		const dialog = await openHeaderDialog(form, 'add');
 		await fillHeaderDialog(dialog, { name: 'X-Litellm-Api-Key', secret: true });
 		const value = within(dialog).getByLabelText('Value') as HTMLInputElement;
@@ -311,8 +309,7 @@ describe('the Admin page', () => {
 		await pickMenu(wiki, 'Connect');
 		const dialog = await screen.findByRole('alertdialog', { name: 'Connect wiki?' });
 		const note = within(dialog).getByRole('note').textContent ?? '';
-		expect(note).toContain('Every user of this installation will act as the account you sign in with on wiki.example.com');
-		expect(note).toContain('Connect a dedicated service account, never a personal one.');
+		expect(note).toBe('Everyone using this server acts as the account you connect. Use a service account.');
 	});
 
 	it('uses the install registry and the installation’s own words for a refusal', async () => {

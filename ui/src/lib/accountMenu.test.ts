@@ -2,9 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { accountMenu } from './accountMenu';
 
 describe('the Account menu (IMM-2941)', () => {
-	it('lists Connections, Subscriptions, Tokens, Appearance and Activity, with their addresses', () => {
+	it('lists General, MCP Servers, Subscriptions, Tokens, Appearance and Activity, with their addresses', () => {
 		expect(accountMenu('/account').map((i) => [i.label, i.href])).toEqual([
-			['Connections', '/account'],
+			['General', '/account'],
+			['MCP Servers', '/account/mcp-servers'],
 			['Subscriptions', '/account/subscriptions'],
 			['Tokens', '/account/tokens'],
 			['Appearance', '/account/appearance'],
@@ -13,8 +14,9 @@ describe('the Account menu (IMM-2941)', () => {
 	});
 
 	it.each([
-		['/account', 'connections'],
-		['/account/', 'connections'],
+		['/account', 'general'],
+		['/account/', 'general'],
+		['/account/mcp-servers', 'mcp-servers'],
 		['/account/subscriptions', 'subscriptions'],
 		['/account/tokens', 'tokens'],
 		['/account/appearance', 'appearance']

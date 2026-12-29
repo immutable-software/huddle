@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 	"go.uber.org/zap"
@@ -23,6 +24,8 @@ type MeOutput struct {
 		Email  string   `json:"email" doc:"Email, shown only and never matched on. Empty unless Google says it is verified."`
 		Avatar string   `json:"avatar" doc:"Avatar URL."`
 		Roles  []MeRole `json:"roles" nullable:"false" doc:"Every role the user is bound to, in every domain, read from the role bindings. Sorted by domain, then role."`
+		// IMM-3634: the Account page's General summary shows when the account was made.
+		CreatedAt *time.Time `json:"created_at,omitempty" doc:"When the account was first seen (first sign-in). Left out when it is not known."`
 		// IMM-2185: the UI's project paths depend on it, the same for every
 		// user: /{project}/... with one organization, /{org}/{project}/...
 		// with several. It says only whether there is more than one, not
@@ -38,6 +41,13 @@ type MeOutput struct {
 // ListOrganizations). GET /api/v1/me uses it only to count them.
 type OrganizationLister interface {
 	ListOrganizations(ctx context.Context) ([]sqlc.Organization, error)
+}
+
+// userCreatedReader is what the account's creation time is read from: the
+// same sqlc Queries that lists the organizations, when it also reads users
+// (GetUsersBySubject). Optional: without it created_at is left out.
+type userCreatedReader interface {
+	GetUsersBySubject(ctx context.Context, subjects []string) ([]sqlc.User, error)
 }
 
 // NewMe returns the GET /api/v1/me handler, reading the user's roles from
@@ -89,6 +99,13 @@ func NewMeWithShell(roles RoleReader, orgs OrganizationLister, log *zap.Logger, 
 				}
 			}
 			out.Body.MultipleOrganizations = shared > 1
+		}
+		if u, ok := orgs.(userCreatedReader); ok {
+			// Best effort: a failure here leaves created_at out rather than failing the account page.
+			if rows, err := u.GetUsersBySubject(ctx, []string{s.UserID}); err == nil && len(rows) == 1 && rows[0].FirstSeen.Valid {
+				t := rows[0].FirstSeen.Time
+				out.Body.CreatedAt = &t
+			}
 		}
 		if roles == nil {
 			return out, nil

@@ -23,11 +23,12 @@ afterEach(cleanup);
 const menu = () => screen.getByRole('navigation', { name: 'Account sections' });
 
 describe('the Account layout (IMM-2941)', () => {
-	it('shows the page and, in the left pane, Connections, Subscriptions, Tokens, Appearance and Activity', () => {
+	it('shows the page and, in the left pane, General, MCP Servers, Subscriptions, Tokens, Appearance and Activity', () => {
 		render(Host, { layout: Layout, children: child });
 		expect(screen.getByText('the page')).toBeTruthy();
 		expect(within(menu()).getAllByRole('link').map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
-			['Connections', '/account'],
+			['General', '/account'],
+			['MCP Servers', '/account/mcp-servers'],
 			['Subscriptions', '/account/subscriptions'],
 			['Tokens', '/account/tokens'],
 			['Appearance', '/account/appearance'],

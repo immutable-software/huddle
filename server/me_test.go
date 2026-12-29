@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
 
@@ -173,5 +174,56 @@ func TestMeSessionShellEnabled(t *testing.T) {
 	out, err := NewMe(nil, nil, nil)(noteRequestSession(context.Background(), &Session{UserID: "u"}), &struct{}{})
 	if err != nil || out.Body.SessionShellEnabled {
 		t.Fatalf("NewMe: %v, %v; want off", out, err)
+	}
+}
+
+// orgsWithUsers is an organization lister that also reads users, as sqlc's Queries does.
+type orgsWithUsers struct {
+	orgLister
+	users map[string]time.Time
+	err   error
+}
+
+func (o orgsWithUsers) GetUsersBySubject(_ context.Context, subjects []string) ([]sqlc.User, error) {
+	if o.err != nil {
+		return nil, o.err
+	}
+	var out []sqlc.User
+	for _, s := range subjects {
+		if t, ok := o.users[s]; ok {
+			out = append(out, sqlc.User{Subject: s, FirstSeen: pgtype.Timestamptz{Time: t, Valid: true}})
+		}
+	}
+	return out, nil
+}
+
+// TestMeReportsWhenTheAccountWasCreated (IMM-3634): created_at is the user's
+// first_seen when the lister can read users, and left out otherwise, including
+// when the read fails (the account page still loads).
+func TestMeReportsWhenTheAccountWasCreated(t *testing.T) {
+	t.Parallel()
+	first := time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)
+	for _, tc := range []struct {
+		name string
+		orgs OrganizationLister
+		want bool
+	}{
+		{"known", orgsWithUsers{users: map[string]time.Time{testSub: first}}, true},
+		{"unknown user", orgsWithUsers{users: map[string]time.Time{}}, false},
+		{"read fails", orgsWithUsers{err: errors.New("db down")}, false},
+		{"lister cannot read users", orgLister{}, false},
+	} {
+		r := NewRouter("t", "0").WithAuth(newMemStore(), nil)
+		if err := Register(r, op(http.MethodGet, MePath, Authenticated), NewMe(&roleReader{}, tc.orgs, nil)); err != nil {
+			t.Fatal(err)
+		}
+		rec := request(mustBuild(t, r, nil), http.MethodGet, MePath, testSessionID)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s: GET /api/v1/me = %d %s", tc.name, rec.Code, rec.Body)
+		}
+		has := bytes.Contains(rec.Body.Bytes(), []byte(`"created_at":"2026-03-04T05:06:07Z"`))
+		if has != tc.want {
+			t.Errorf("%s: created_at present = %v, want %v (%s)", tc.name, has, tc.want, rec.Body)
+		}
 	}
 }

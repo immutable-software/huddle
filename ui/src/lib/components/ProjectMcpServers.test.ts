@@ -239,11 +239,11 @@ describe('the add form', () => {
 	const form = () => screen.getByRole('form', { name: 'Add an MCP server' });
 	const openForm = () => fireEvent.click(screen.getByRole('button', { name: 'Add server...' }));
 
-	it('defaults to OAuth and HTTP', async () => {
+	it('defaults to OAuth off and HTTP (IMM-3634)', async () => {
 		mount();
 		await row('monarch');
 		await openForm();
-		expect(within(form()).getByRole('switch', { name: 'OAuth' }).getAttribute('aria-checked')).toBe('true');
+		expect(within(form()).getByRole('switch', { name: 'OAuth' }).getAttribute('aria-checked')).toBe('false');
 		expect((within(form()).getByLabelText('Transport') as HTMLSelectElement).value).toBe('http');
 	});
 
@@ -354,6 +354,7 @@ describe('the add form', () => {
 		await openForm();
 		await fireEvent.input(within(form()).getByLabelText('Server address'), { target: { value: ' https://notes.example/mcp ' } });
 		await fireEvent.input(within(form()).getByLabelText('Name'), { target: { value: 'notes' } });
+		await fireEvent.click(within(form()).getByRole('switch', { name: 'OAuth' }));
 		await fireEvent.submit(form());
 		await waitFor(() =>
 			expect(createMock).toHaveBeenCalledWith(undefined, PROJECT, {
@@ -414,7 +415,6 @@ describe('the add form', () => {
 		expect(within(form()).getByRole('link', { name: 'Open the Secrets page' }).getAttribute('href')).toBe(projectSectionHref({ slug: 'research', organization_slug: 'acme' }, 'secrets'));
 		await fireEvent.input(within(form()).getByLabelText('Server address'), { target: { value: 'https://k.example/mcp' } });
 		await fireEvent.input(within(form()).getByLabelText('Name'), { target: { value: 'keyed' } });
-		await fireEvent.click(within(form()).getByRole('switch', { name: 'OAuth' }));
 		await fireEvent.submit(form());
 		expect(createMock).not.toHaveBeenCalled();
 		expect(screen.getByText('Name the secret whose value X-Api-Key sends.')).toBeTruthy();
@@ -468,11 +468,23 @@ describe('Connect and Reconnect', () => {
 		const r = await row('monarch');
 		await pickMenu(r, /^Connect/);
 		const dialog = screen.getByRole('alertdialog', { name: 'Connect monarch?' });
-		expect(within(dialog).getByRole('note').textContent).toContain('Every member’s sessions in this project will act as you on api.monarch.com.');
+		expect(within(dialog).getByRole('note').textContent).toBe('Everyone using this server acts as the account you connect. Use a service account.');
 		expect(connectMock).not.toHaveBeenCalled();
 		await fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
 		expect(screen.queryByRole('alertdialog')).toBeNull();
 		expect(connectMock).not.toHaveBeenCalled();
+	});
+
+	it('keeps the advanced options behind More options, closed (IMM-3634)', async () => {
+		mount();
+		const r = await row('monarch');
+		await pickMenu(r, /^Connect/);
+		const dialog = screen.getByRole('alertdialog', { name: 'Connect monarch?' });
+		const more = dialog.querySelector('details') as HTMLDetailsElement;
+		expect(more.open).toBe(false);
+		expect(more.querySelector('summary')?.textContent).toContain('More options');
+		expect(more.contains(within(dialog).getByLabelText('Allow changes (write access)'))).toBe(true);
+		expect(more.contains(within(dialog).getByLabelText(/pasting the address back/))).toBe(true);
 	});
 
 	it('offers write access, off by default, and sends the choice', async () => {
@@ -679,7 +691,7 @@ describe('the manual client form', () => {
 		await fireEvent.submit(f);
 		await waitFor(() => expect(clientMock).toHaveBeenCalledWith(undefined, PROJECT, server().id, { client_id: 'cid-1', client_secret: 'shh' }));
 		const dialog = await screen.findByRole('alertdialog', { name: 'Connect monarch?' });
-		expect(within(dialog).getByRole('note').textContent).toContain('Every member’s sessions in this project will act as you on api.monarch.com.');
+		expect(within(dialog).getByRole('note').textContent).toBe('Everyone using this server acts as the account you connect. Use a service account.');
 		expect(connectMock).toHaveBeenCalledTimes(1);
 		expect(navigate).not.toHaveBeenCalled();
 		await fireEvent.click(within(dialog).getByRole('button', { name: 'Connect' }));
