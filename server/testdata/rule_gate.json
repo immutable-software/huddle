@@ -424,8 +424,8 @@
   {
    "tool": "mcp__my_monarch__list_accounts",
    "content": "",
-   "harness": false,
-   "server": false
+   "harness": true,
+   "server": true
   },
   {
    "tool": "AskUserQuestion",

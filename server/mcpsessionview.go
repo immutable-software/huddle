@@ -34,7 +34,7 @@ func (a *SessionAPI) sessionMCPServers(ctx context.Context, row sqlc.Session, r 
 		// The next launch's list, personal servers as that launch would have
 		// them (IMM-2747): no run here, so nobody is acting by hand.
 		var err error
-		names, _, _, err = a.launchMCPNames(ctx, row.ProjectID, mcpLaunch{starter: row.CreatedBy, unattended: row.Unattended})
+		names, _, err = a.launchMCPNames(ctx, row.ProjectID, mcpLaunch{starter: row.CreatedBy, unattended: row.Unattended})
 		if err != nil {
 			a.log.Warn("session: read the project's MCP servers for a session read failed", zap.Error(err))
 			return nil

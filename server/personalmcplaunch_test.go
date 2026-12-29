@@ -6,7 +6,6 @@ import (
 	"errors"
 	"net/http"
 	"slices"
-	"strings"
 	"sync"
 	"testing"
 
@@ -25,19 +24,18 @@ import (
 type personalSource struct {
 	mu      sync.Mutex
 	servers map[string][]string
-	names   map[string]string
 	err     error
 	asked   []string
 }
 
-func (p *personalSource) list(_ context.Context, owner string) ([]string, string, error) {
+func (p *personalSource) list(_ context.Context, owner string) ([]string, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.asked = append(p.asked, owner)
 	if p.err != nil {
-		return nil, "", p.err
+		return nil, p.err
 	}
-	return p.servers[owner], p.names[owner], nil
+	return p.servers[owner], nil
 }
 
 func (p *personalSource) askedFor() []string {
@@ -57,17 +55,12 @@ func newPersonalSource() *personalSource {
 		// A token's and an empty starter's servers exist only so that the
 		// guards against them can be seen to work.
 		servers: map[string][]string{alice: {"my_gmail", "my_notes"}, bob: {"my_bank"}, "token:ci": {"my_tok"}, "": {"my_none"}},
-		names:   map[string]string{alice: "Alice", bob: "Bob", "token:ci": "CI", "": "Nobody"},
 	}
 }
 
-func notices(ns []SessionNotice) []string {
-	var out []string
-	for _, n := range ns {
-		out = append(out, n.Code+": "+n.Text)
-	}
-	return out
-}
+// personalAttachedNotice is the code of the notice a launch left for each
+// personal server before IMM-3639, which no launch leaves now.
+const personalAttachedNotice = "personal_mcp_attached"
 
 // TestPersonalMCPNamesRules is every guard of personalMCPNames, one row each.
 // Who else is in the session is not a guard (IMM-2782): the rows with other
@@ -84,13 +77,11 @@ func TestPersonalMCPNamesRules(t *testing.T) {
 		hook   func(*personalSource)
 		nilAPI bool
 		want   []string
-		note   []string
 	}
-	attached := []string{"personal_mcp_attached: this session uses Alice's my_gmail", "personal_mcp_attached: this session uses Alice's my_notes"}
 	both := []string{"my_gmail", "my_notes"}
 	for _, c := range []row{
-		{name: "a create", l: mcpLaunch{starter: alice}, want: both, note: attached},
-		{name: "a relaunch of the starter's session", l: mcpLaunch{starter: alice}, want: both, note: attached},
+		{name: "a create", l: mcpLaunch{starter: alice}, want: both},
+		{name: "a relaunch of the starter's session", l: mcpLaunch{starter: alice}, want: both},
 		{name: "a token's session", l: mcpLaunch{starter: "token:ci"}},
 		{name: "no starter", l: mcpLaunch{}},
 		{name: "unattended", l: mcpLaunch{starter: alice, unattended: true}},
@@ -108,12 +99,9 @@ func TestPersonalMCPNamesRules(t *testing.T) {
 			if !c.nilAPI {
 				withPersonal(rig.api, src)
 			}
-			got, ns := rig.api.personalMCPNames(t.Context(), pgtype.UUID{}, c.l)
+			got := rig.api.personalMCPNames(t.Context(), pgtype.UUID{}, c.l)
 			if !slices.Equal(got, c.want) {
 				t.Errorf("names = %v, want %v", got, c.want)
-			}
-			if !slices.Equal(notices(ns), c.note) {
-				t.Errorf("notices = %q, want %q", notices(ns), c.note)
 			}
 		})
 	}
@@ -125,12 +113,12 @@ func TestLaunchMCPNamesJoinsBothTiers(t *testing.T) {
 	t.Parallel()
 	rig := newConvAPIRig(t, nil)
 	withPersonal(rig.api, newPersonalSource())
-	names, ns, _, err := rig.api.launchMCPNames(t.Context(), pgtype.UUID{}, mcpLaunch{starter: alice})
-	if err != nil || !slices.Equal(names, []string{"docs", "my_gmail", "my_notes"}) || len(ns) != 2 {
-		t.Fatalf("names = %v, notices = %v, err = %v", names, ns, err)
+	names, owner, err := rig.api.launchMCPNames(t.Context(), pgtype.UUID{}, mcpLaunch{starter: alice})
+	if err != nil || !slices.Equal(names, []string{"docs", "my_gmail", "my_notes"}) || owner != alice {
+		t.Fatalf("names = %v, owner = %q, err = %v", names, owner, err)
 	}
 	rig.api.WithMCPServers(func(context.Context, pgtype.UUID) ([]string, error) { return nil, errors.New("db down") })
-	if _, _, _, err := rig.api.launchMCPNames(t.Context(), pgtype.UUID{}, mcpLaunch{starter: alice}); err == nil {
+	if _, _, err := rig.api.launchMCPNames(t.Context(), pgtype.UUID{}, mcpLaunch{starter: alice}); err == nil {
 		t.Fatal("a failed shared list did not fail the read")
 	}
 }
@@ -143,6 +131,24 @@ func launchedEnv(rig *convAPIRig, n int) (string, bool) {
 	}
 	v, ok := all[n].spec.Env[MCPServersEnv]
 	return v, ok
+}
+
+// noPersonalNotice waits for session id's first message to be stored, by
+// which time a launch's notices would be, and fails on any personal server
+// notice (IMM-3639).
+func (rig *convAPIRig) noPersonalNotice(t *testing.T, id string) {
+	t.Helper()
+	waitUntil(t, "the session's first message", func() bool {
+		for _, e := range rig.eventsAs(t, "", id) {
+			if e.Kind != noticeEventKind {
+				return true
+			}
+		}
+		return false
+	})
+	if n := rig.noticeTexts(t, id, personalAttachedNotice); len(n) != 0 {
+		t.Errorf("the launch left personal server notices %q", n)
+	}
 }
 
 // noticeTexts are the stored notices of session id with the given code.
@@ -164,8 +170,9 @@ func (rig *convAPIRig) noticeTexts(t *testing.T, id, code string) []string {
 
 // TestPersonalMCPAttachesToTheStartersSession: a session a person starts is
 // launched with that person's personal servers beside the project's, under the
-// prefixed names, every notice says whose they are, and the session read lists
-// them. Another user's servers are never asked for.
+// prefixed names, with no notice about them (IMM-3639), and the session read
+// lists them. Another user's servers are never asked for.
+// Kills: the attach notice left in the launch (assertion).
 func TestPersonalMCPAttachesToTheStartersSession(t *testing.T) {
 	t.Parallel()
 	rig := newPartRig(t)
@@ -178,11 +185,7 @@ func TestPersonalMCPAttachesToTheStartersSession(t *testing.T) {
 	if got, _ := launchedEnv(rig.convAPIRig, 0); got != "docs,my_gmail,my_notes" {
 		t.Fatalf("%s = %q, want the project's server and the starter's two", MCPServersEnv, got)
 	}
-	want := []string{"this session uses Alice's my_gmail", "this session uses Alice's my_notes"}
-	waitUntil(t, "the attach notices", func() bool {
-		return slices.Equal(rig.noticeTexts(t, id, NoticePersonalMCPAttached), want)
-	})
-	// Bob reads the same notices: they are session events.
+	rig.noPersonalNotice(t, id)
 	if got := rig.get(t, id).Body.Conversation.MCPServers; len(got) != 3 {
 		t.Errorf("mcp_servers = %+v, want three", got)
 	}
@@ -227,9 +230,7 @@ func TestPersonalMCPChildInherits(t *testing.T) {
 	if got, _ := launchedEnv(rig.convAPIRig, 1); got != "docs,my_gmail,my_notes" {
 		t.Fatalf("child %s = %q, want the starter's servers", MCPServersEnv, got)
 	}
-	waitUntil(t, "the child's notices", func() bool {
-		return len(rig.noticeTexts(t, uuidString(child.ID), NoticePersonalMCPAttached)) == 2
-	})
+	rig.noPersonalNotice(t, uuidString(child.ID))
 }
 
 // An unattended session has no MCP servers and no notice about them.
@@ -243,7 +244,7 @@ func TestPersonalMCPUnattendedHasNone(t *testing.T) {
 	if v, ok := launchedEnv(rig.convAPIRig, 0); ok {
 		t.Fatalf("an unattended session was given %s = %q", MCPServersEnv, v)
 	}
-	if n := rig.noticeTexts(t, c.ID, NoticePersonalMCPAttached); len(n) != 0 {
+	if n := rig.noticeTexts(t, c.ID, personalAttachedNotice); len(n) != 0 {
 		t.Errorf("an unattended session has attach notices %q", n)
 	}
 	if got := rig.api.sessionMCPServers(t.Context(), sqlc.Session{Unattended: true, CreatedBy: alice}, nil); got != nil {
@@ -322,27 +323,20 @@ func TestMCPStorePersonalLaunch(t *testing.T) {
 		users: map[string]sqlc.User{alice: {Subject: alice, Name: " Alice ", Email: "a@example.com"}, bob: {Subject: bob, Email: "b@example.com"}},
 	}
 	s := NewMCPStore(q, nil, nil)
-	names, who, err := s.PersonalLaunch(ctx, alice)
-	if err != nil || !slices.Equal(names, []string{"my_gmail"}) || who != "Alice" {
-		t.Fatalf("alice = %v %q %v, want my_gmail only (enabled, prefixed) and a trimmed name", names, who, err)
-	}
-	if _, who, _ := s.PersonalLaunch(ctx, bob); who != "b@example.com" {
-		t.Errorf("a user with no name is called %q, want the email", who)
-	}
-	q.users = nil
-	if _, who, _ := s.PersonalLaunch(ctx, bob); who != "its owner" {
-		t.Errorf("an unknown user is called %q, want a neutral name", who)
+	names, err := s.PersonalLaunch(ctx, alice)
+	if err != nil || !slices.Equal(names, []string{"my_gmail"}) {
+		t.Fatalf("alice = %v %v, want my_gmail only (enabled, prefixed)", names, err)
 	}
 	for _, owner := range []string{"", "token:ci", "nobody"} {
-		if names, who, err := s.PersonalLaunch(ctx, owner); names != nil || who != "" || err != nil {
-			t.Errorf("owner %q = %v %q %v, want nothing", owner, names, who, err)
+		if names, err := s.PersonalLaunch(ctx, owner); names != nil || err != nil {
+			t.Errorf("owner %q = %v %v, want nothing", owner, names, err)
 		}
 	}
 	if slices.Contains(q.owners, "") || slices.Contains(q.owners, "token:ci") {
 		t.Errorf("the registry was read for %v: an ownerless starter must not reach it", q.owners)
 	}
 	q.personalErr = errors.New("db down")
-	if _, _, err := s.PersonalLaunch(ctx, alice); err == nil {
+	if _, err := s.PersonalLaunch(ctx, alice); err == nil {
 		t.Error("a failed read was swallowed")
 	}
 }
@@ -400,33 +394,12 @@ func TestMCPStoreLookupIsScopedToTheOwnerOfTheContext(t *testing.T) {
 	}
 }
 
-// An unattended session stores no personal MCP notice even if a plan carries
-// one, and the session read of a session with no run shows the status of the
+// The session read of a session with no run shows the status of the
 // starter's personal server, which only the owner-scoped lookup can find.
-// Kills: dropping the unattended skip in launchSession (assertion), dropping
-// withMCPOwner from the session read (assertion: the status reads unavailable).
-func TestPersonalMCPUnattendedStoresNoNoticeAndViewUsesTheOwner(t *testing.T) {
+// Kills: dropping withMCPOwner from the session read (assertion: the status
+// reads unavailable).
+func TestPersonalMCPViewUsesTheOwner(t *testing.T) {
 	t.Parallel()
-	rig := newMCPRig(t)
-	id, _ := newUUID()
-	p := labPlan{
-		cfg: LabConfig{Harness: LabHarnessClaude, Model: "claude-test"}, secret: []byte(convSecret),
-		env:        map[string]string{"ANTHROPIC_API_KEY": convSecret, "HUDDLE_MODEL": "claude-test"},
-		harness:    LabHarness{Image: "registry.invalid/harness:1", Command: []string{"node", "main.js"}},
-		mcpNotices: []SessionNotice{{Code: NoticePersonalMCPAttached, Text: "x"}},
-	}
-	r, err := rig.runner.startSession(sqlc.Session{ID: id, ProjectID: rig.project, Status: SessionRunning, Generation: 1, Unattended: true, CreatedBy: alice}, p, "go", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	r.mu.Lock()
-	for _, e := range r.pending {
-		if e.kind == noticeEventKind && strings.Contains(string(e.event), NoticePersonalMCPAttached) {
-			t.Errorf("an unattended session stored %s", e.event)
-		}
-	}
-	r.mu.Unlock()
-
 	// The view: no run here, so the next launch's list, with each status.
 	pid := mustUUID(t, "00000000-0000-4000-8000-0000000000b3")
 	q := &fakeMCPQueries{personal: map[string][]sqlc.ProjectMcpServer{alice: {{ID: pid, Name: "my_gmail", Url: "https://mail.example/mcp", Transport: "http", AuthKind: "none", Enabled: true, Status: MCPStatusConnected}}}}

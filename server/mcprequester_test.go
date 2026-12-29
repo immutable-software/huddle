@@ -12,10 +12,15 @@ import (
 	harnessv1 "github.com/andrewmyhre/huddle/harness/gen/harnessv1"
 )
 
-// IMM-2782: a personal MCP call goes through only when the person who asked
-// for the current turn owns the connection (mcprequester.go). Each test row is
+// IMM-2782, IMM-3639: a personal MCP call goes through only on a turn the
+// connection's owner started (mcprequester.go), and is refused otherwise with
+// "only <owner> can use <server>". Each test row is
 // one row of the issue's table of who the requester is, and the Kills lines
 // name the guard each one mutates.
+
+// aliceOnly is the refusal of a call to alice's my_gmail on a turn she did
+// not start.
+const aliceOnly = "only Alice can use my_gmail"
 
 // turnPrompt is a message of the run: author, whether the harness was given it
 // and whether the agent took it in, and whether its turn is over.
@@ -91,9 +96,9 @@ func TestPersonalCallByRequester(t *testing.T) {
 	}
 	for _, c := range []row{
 		{name: "the owner's own message", consumedCapable: true, prompts: []labPrompt{turnPrompt(1, alice, true, true, false)}, allow: true},
-		{name: "another person's message", consumedCapable: true, prompts: []labPrompt{turnPrompt(1, bob, true, true, false)}, reason: "belongs to Alice"},
+		{name: "another person's message", consumedCapable: true, prompts: []labPrompt{turnPrompt(1, bob, true, true, false)}, reason: bob},
 		{name: "a harness that does not say when a message is read, the owner", prompts: []labPrompt{turnPrompt(1, alice, true, false, false)}, allow: true},
-		{name: "a harness that does not say when a message is read, another person", prompts: []labPrompt{turnPrompt(1, bob, true, false, false)}, reason: "belongs to Alice"},
+		{name: "a harness that does not say when a message is read, another person", prompts: []labPrompt{turnPrompt(1, bob, true, false, false)}, reason: bob},
 		{name: "queued messages from the owner only", consumedCapable: true, prompts: []labPrompt{turnPrompt(1, alice, true, true, false), turnPrompt(2, alice, true, true, false)}, allow: true},
 		{name: "queued messages from several people, the owner among them", consumedCapable: true, prompts: []labPrompt{turnPrompt(1, alice, true, true, false), turnPrompt(2, bob, true, true, false)}, reason: "several people"},
 		{name: "queued messages from several people, the owner not among them", consumedCapable: true, prompts: []labPrompt{turnPrompt(1, bob, true, true, false), turnPrompt(2, carol, true, true, false)}, reason: "several people"},
@@ -105,6 +110,7 @@ func TestPersonalCallByRequester(t *testing.T) {
 		{name: "a turn the harness began itself after another person's message", consumedCapable: true, prompts: []labPrompt{turnPrompt(1, alice, true, true, true), turnPrompt(2, bob, true, true, true)}, reason: "nobody who can own"},
 		{name: "no message at all", consumedCapable: true, reason: "nobody who can own"},
 		{name: "a message with no author", consumedCapable: true, prompts: []labPrompt{turnPrompt(1, "", true, true, false)}, reason: "nobody who can own"},
+		{name: "a sub-agent's result after the owner's turn", consumedCapable: true, prompts: []labPrompt{turnPrompt(1, alice, true, true, true), turnPrompt(2, subagentSubjectPrefix+"c1", true, true, false)}, reason: "nobody who can own"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -119,8 +125,11 @@ func TestPersonalCallByRequester(t *testing.T) {
 				if res != nil || kind != harnessv1.McpErrorKind_MCP_ERROR_KIND_NOT_CONFIGURED {
 					t.Fatalf("the call went through, or was refused with %v", kind)
 				}
-				if !strings.Contains(msg, c.reason) || !strings.Contains(msg, "my_gmail") || !strings.Contains(msg, "Ask Alice to send this request") {
-					t.Errorf("refusal = %q, want my_gmail, %q and who to ask", msg, c.reason)
+				if msg != aliceOnly {
+					t.Errorf("refusal = %q, want %q", msg, aliceOnly)
+				}
+				if q := r.requesterNow(t.Context()); q.who == alice || !strings.Contains(q.refuse+q.who, c.reason) {
+					t.Errorf("requester = %+v, want %q", q, c.reason)
 				}
 			}
 			// A project server is not personal: whoever asked, it is callable.
@@ -146,7 +155,7 @@ func TestPersonalCallByTokenRequester(t *testing.T) {
 	}
 	for _, c := range []row{
 		{name: "a token the owner created", creators: map[string]string{"ci": alice}, allow: true},
-		{name: "a token another person created", creators: map[string]string{"ci": bob}, reason: "belongs to Alice"},
+		{name: "a token another person created", creators: map[string]string{"ci": bob}, reason: bob},
 		{name: "a token made by a token", creators: map[string]string{"ci": "token:other"}, reason: "nobody who can own"},
 		{name: "a token that is gone", creators: map[string]string{}, reason: "nobody who can own"},
 		{name: "a creator that cannot be read", err: errors.New("db down"), reason: "could not be read"},
@@ -162,8 +171,13 @@ func TestPersonalCallByTokenRequester(t *testing.T) {
 			if c.allow != (res != nil) {
 				t.Fatalf("allowed = %v, want %v (%q)", res != nil, c.allow, msg)
 			}
-			if !c.allow && !strings.Contains(msg, c.reason) {
-				t.Errorf("refusal = %q, want %q", msg, c.reason)
+			if !c.allow {
+				if msg != aliceOnly {
+					t.Errorf("refusal = %q, want %q", msg, aliceOnly)
+				}
+				if q := r.requesterNow(t.Context()); !strings.Contains(q.refuse+q.who, c.reason) {
+					t.Errorf("requester = %+v, want %q", q, c.reason)
+				}
 			}
 		})
 	}
@@ -203,29 +217,31 @@ func TestPersonalCallJudgedByTheTurnAtReceipt(t *testing.T) {
 	}
 }
 
-// A child launched again from its row has nobody for a requester: the parent's
-// turn is not stored, and its own author is the starter. A root has none fixed.
-// Kills: not setting it on a child's relaunch (assertion), setting it on a root (assertion).
-func TestResumedChildHasNoRequester(t *testing.T) {
+// A brief's requester (a sub-agent's or a workflow step's) is nobody, and the
+// session's own message, authored by the starter, does not change it.
+// Kills: resolving the turn's authors over a fixed requester (assertion: the
+// owner-authored brief is let through), a brief requester with someone in it
+// (assertion).
+func TestBriefRequesterRefusesTheOwnersBrief(t *testing.T) {
 	t.Parallel()
 	_, r := requesterRig(t, nil)
-	r.mcpRequester = resumedChildRequester()
+	r.mcpRequester = briefRequester()
 	setTurn(r, true, turnPrompt(1, alice, true, true, false))
 	res, _, msg := r.mcpCheck(t.Context(), "my_gmail")
-	if res != nil || !strings.Contains(msg, "nobody who can own") {
-		t.Fatalf("a resumed child's call = %v %q, want refused for nobody", res != nil, msg)
+	if res != nil || msg != aliceOnly {
+		t.Fatalf("a brief's call = %v %q, want refused with %q", res != nil, msg, aliceOnly)
 	}
-	if q := resumedChildRequester(); !q.fixed || q.who != "" {
-		t.Errorf("resumedChildRequester = %+v", q)
+	if q := briefRequester(); !q.fixed || q.who != "" || q.refuse != requesterBrief {
+		t.Errorf("briefRequester = %+v", q)
 	}
 }
 
-// A child's calls carry the requester of the parent's turn that dispatched it,
-// fixed at launch: its own message, authored by the starter, changes nothing.
-// Kills: resolving the child's own turn instead of the fixed requester
-// (assertion: the bob-dispatched child is let through), not setting fixed in
-// the dispatch (assertion), not carrying the plan's requester onto the run
-// (assertion).
+// A dispatched sub-agent's calls are refused, whoever asked for the parent's
+// turn that dispatched it (IMM-3639): its turns are a brief. Its own message,
+// authored by the starter, changes nothing.
+// Kills: taking the parent's requester at dispatch (assertion: the child of the
+// owner's turn is let through), not setting fixed in the dispatch (assertion),
+// not carrying the plan's requester onto the run (assertion).
 func TestPersonalCallByChildRequester(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
@@ -233,7 +249,7 @@ func TestPersonalCallByChildRequester(t *testing.T) {
 		parent []labPrompt
 		allow  bool
 	}{
-		{name: "dispatched in the owner's turn", parent: []labPrompt{turnPrompt(1, alice, true, true, false)}, allow: true},
+		{name: "dispatched in the owner's turn", parent: []labPrompt{turnPrompt(1, alice, true, true, false)}},
 		{name: "dispatched in another person's turn", parent: []labPrompt{turnPrompt(1, bob, true, true, false)}},
 		{name: "dispatched in a turn of several people", parent: []labPrompt{turnPrompt(1, alice, true, true, false), turnPrompt(2, bob, true, true, false)}},
 	} {
@@ -337,7 +353,7 @@ func TestPersonalCallRefusalReachesTheAgent(t *testing.T) {
 		t.Fatalf("bob's list = %v %q, want tools", kind, msg)
 	}
 	out := r.mcpCallTool(t.Context(), &harnessv1.McpCallTool{RequestId: "c1", Server: "my_gmail", Tool: "send", ArgumentsJson: "{}"})
-	if out.GetErrorKind() != harnessv1.McpErrorKind_MCP_ERROR_KIND_NOT_CONFIGURED || !strings.Contains(out.GetError(), "belongs to Alice") {
+	if out.GetErrorKind() != harnessv1.McpErrorKind_MCP_ERROR_KIND_NOT_CONFIGURED || out.GetError() != aliceOnly {
 		t.Fatalf("call = %v %q", out.GetErrorKind(), out.GetError())
 	}
 	client.mu.Lock()

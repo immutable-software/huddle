@@ -967,9 +967,11 @@ describe('Runner', () => {
       expect(await gatedHook(fake, 'Bash', { command: 'ls | wc -l' }, 't1')).toEqual(HOOK_ALLOW);
       expect(await gatedHook(fake, 'Write', { file_path: '/x' }, 't2')).toEqual(ASK);
       expect(runner.projectRuleFor('AskUserQuestion', { questions: [] })).toBeUndefined();
-      // A stored row for a personal or Huddle Mail tool is never honoured, nor one for a sub-agent tool.
+      // A stored row for a Huddle Mail tool is never honoured, nor one for a sub-agent tool.
       runner.setProjectRules([{ toolName: 'mcp__my_gmail__send', ruleContent: '' }, { toolName: 'mcp__huddle_mail__send_email', ruleContent: '' }, { toolName: 'mcp__huddle_slack__post', ruleContent: '' }, { toolName: 'mcp__huddle_github__x', ruleContent: '' }, { toolName: 'mcp__huddle_google__x', ruleContent: '' }, { toolName: 'Task', ruleContent: '' }]);
-      for (const t of ['mcp__my_gmail__send', 'mcp__huddle_mail__send_email', 'mcp__huddle_slack__post', 'mcp__huddle_github__x', 'mcp__huddle_google__x', 'Task']) expect(runner.projectRuleFor(t, {}), t).toBeUndefined();
+      for (const t of ['mcp__huddle_mail__send_email', 'mcp__huddle_slack__post', 'mcp__huddle_github__x', 'mcp__huddle_google__x', 'Task']) expect(runner.projectRuleFor(t, {}), t).toBeUndefined();
+      // A personal tool's rule is honoured like any other MCP tool's (IMM-3639): the proxy decides whose turn may run it.
+      expect(runner.projectRuleFor('mcp__my_gmail__send', {})).toBeDefined();
     });
 
     describe('compound Bash commands by parts (IMM-2580)', () => {
