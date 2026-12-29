@@ -262,11 +262,11 @@ func TestAlwaysAllowRefusedForEveryBuiltin(t *testing.T) {
 // TestReservedNamesAreRefusedAtEveryTier (IMM-3006): the create routes of the
 // project, organization and install tiers refuse every reserved name, built-in
 // or not, with a rule error (422), and the names in the Up section of
-// migration 000104's name check are exactly that set, compared both ways, so
+// migration 000158's name check (the newest to set it; 000104 first did, IMM-3004) are exactly that set, compared both ways, so
 // the database and the API cannot drift apart.
 func TestReservedNamesAreRefusedAtEveryTier(t *testing.T) {
 	reserved := append([]string{mcpReservedName, mcpReservedGoalName}, builtinMCPNames...)
-	body, err := os.ReadFile("../db/migrations/000104_email_integration_rows.sql")
+	body, err := os.ReadFile("../db/migrations/000158_session_progress.sql")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -283,12 +283,12 @@ func TestReservedNamesAreRefusedAtEveryTier(t *testing.T) {
 	for _, n := range reserved {
 		inGo[n] = true
 		if !inCheck[n] {
-			t.Errorf("%q is reserved by the API and missing from migration 000104's check", n)
+			t.Errorf("%q is reserved by the API and missing from migration 000158's check", n)
 		}
 	}
 	for n := range inCheck {
 		if !inGo[n] {
-			t.Errorf("%q is in migration 000104's check but the API does not reserve it", n)
+			t.Errorf("%q is in migration 000158's check but the API does not reserve it", n)
 		}
 	}
 	for _, n := range reserved {

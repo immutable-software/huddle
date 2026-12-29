@@ -168,11 +168,11 @@ type Querier interface {
 	// The owner clears the goal: the status becomes cleared and the objective is
 	// kept. No row: the session has no goal.
 	ClearSessionGoal(ctx context.Context, arg ClearSessionGoalParams) (SessionGoal, error)
-	// The agent clears the gauge. Zero rows: none was set.
-	ClearSessionProgress(ctx context.Context, sessionID pgtype.UUID) (int64, error)
 	// Clears the key of a create that was refused after its row was written
 	// (its harness could not launch), so a retry with the key is a new create.
 	ClearSessionKey(ctx context.Context, id pgtype.UUID) (int64, error)
+	// The agent clears the gauge. Zero rows: none was set.
+	ClearSessionProgress(ctx context.Context, sessionID pgtype.UUID) (int64, error)
 	// A launch mounted a repository workspace for session id (IMM-3136): it is not
 	// released any more.
 	ClearSessionReposReleased(ctx context.Context, id pgtype.UUID) error
