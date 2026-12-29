@@ -269,7 +269,7 @@ type sessionRunner struct {
 	// launch in its project asks its harness to remove its transcript
 	// (IMM-3675); 0 keeps idle transcripts.
 	transcriptRetention time.Duration
-	lostCheck              time.Duration
+	lostCheck           time.Duration
 	// runCapUnit is what one second of a provider's run_cap_seconds is:
 	// time.Second, shorter in a test.
 	runCapUnit time.Duration
