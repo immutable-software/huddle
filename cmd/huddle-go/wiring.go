@@ -738,6 +738,10 @@ func (w *wiring) buildStores(d *deps, cd app.Deps, cfg settings.Config, box *sec
 	// sealed, loaded here and live on every save. The environment still wins.
 	d.installIntegrations = server.NewInstallIntegrationsAPI(pool, box, integrationKinds, integrationGlobal, cfg.PublicURL, log)
 	d.installIntegrations.WithAllowlist(d.providerAllowlist.Allowlist())
+	// Every stored session event is shipped to the Transcript sink while one is
+	// configured (IMM-3674); started with the sessions.
+	d.transcriptShipper = d.installIntegrations.NewTranscriptShipper(log)
+	d.sessionAPI.WithTranscriptShipper(d.transcriptShipper)
 	d.installIntegrations.Load(context.Background())
 	// The sessions and repository workspace settings are the Volumes kind's
 	// builtin (IMM-3151), seeded from the environment when it has none.
