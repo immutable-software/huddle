@@ -10,7 +10,9 @@ api:
   agentPreferredNodes: "node.immutablesoftware.dev/class NotIn laptop"
   # IMM-3641: release an idle session's pod after this long (0 disables).
   sessionIdleRelease: 30m
-  agentRequiredNodes: "node.immutablesoftware.dev/class NotIn laptop"
+  # Never the CI node either (class workstation, mistake-not-ci): agent pods there starved
+  # CI steps, which were killed with exit 137 (owner, 2026-12-29).
+  agentRequiredNodes: "node.immutablesoftware.dev/class NotIn laptop,workstation"
   logLevel: debug
 # IMM-2985: provider calls go through the egress proxy in dev. The Secret
 # huddle-go-egress-proxy (key `key`) must exist in huddle-go-dev first, or the
