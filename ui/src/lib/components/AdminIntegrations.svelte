@@ -14,6 +14,7 @@
 		removeInstallIntegration,
 		setInstallIntegration,
 		startGitHubManifest,
+		testInstallIntegration,
 		type InstallIntegration,
 		type SetInstallIntegrationInput,
 		optionLoader
@@ -41,6 +42,8 @@
 	let actionError: string | null = $state(null);
 	let notice: string | null = $state(null);
 	let confirmRemove = $state<string | null>(null);
+	/** The last Test outcome by kind: one line, never a credential. */
+	let tested = $state<Record<string, { ok: boolean; message: string }>>({});
 	/** Set while the Admin is asked to confirm replacing the stored GitHub App. */
 	let confirmReplace = $state<InstallIntegration | null>(null);
 	/** The GitHub organization that should own a new App; empty for the Admin's own account. */
@@ -103,6 +106,20 @@
 			actionError = integrationErrorText(err, 'remove');
 		} finally {
 			confirmRemove = null;
+			busy = false;
+		}
+	}
+
+	/** Sends one test line to the kind's destination and shows what came back. */
+	async function runTest(kind: string) {
+		busy = true;
+		actionError = notice = null;
+		try {
+			const r = await testInstallIntegration(undefined, kind);
+			tested = { ...tested, [kind]: { ok: r.ok, message: r.message } };
+		} catch (err) {
+			tested = { ...tested, [kind]: { ok: false, message: integrationErrorText(err, 'test') } };
+		} finally {
 			busy = false;
 		}
 	}
@@ -208,6 +225,9 @@
 							{/each}
 						</ul>
 					{/if}
+					{#if tested[kind.kind]}
+						<p class={tested[kind.kind].ok ? 'notice' : 'error'} role="status" data-testid="test-{kind.kind}">{tested[kind.kind].message}</p>
+					{/if}
 					{#if kind.docs_url}<p class="meta"><a href={kind.docs_url} rel="noreferrer noopener" target="_blank">Documentation</a></p>{/if}
 
 					{#if kind.can_create_app}
@@ -258,6 +278,9 @@
 					disabled={busy}
 					onclick={() => ((editing = kind.kind), (actionError = notice = null))}
 				/>
+				{#if kind.can_test && kind.status.state === 'configured'}
+					<SettingsAction glyph="send" label="Test" ariaLabel="Test {kind.name}" disabled={busy} onclick={() => runTest(kind.kind)} />
+				{/if}
 				{#if kind.status.state !== 'not_configured' && kind.updated_at}
 					<SettingsAction
 						variant="danger"

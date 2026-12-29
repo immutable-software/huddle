@@ -4474,6 +4474,10 @@
             "description": "True for github: POST .../github/manifest starts creating the App on GitHub.",
             "type": "boolean"
           },
+          "can_test": {
+            "description": "True for a kind whose install-level config POST .../{kind}/test can try (transcript_sink).",
+            "type": "boolean"
+          },
           "config": {
             "additionalProperties": {},
             "description": "The stored public values.",
@@ -4525,7 +4529,8 @@
           "status",
           "config",
           "secrets_set",
-          "can_create_app"
+          "can_create_app",
+          "can_test"
         ],
         "type": "object"
       },
@@ -4562,6 +4567,24 @@
         "required": [
           "state",
           "env_ignored"
+        ],
+        "type": "object"
+      },
+      "InstallIntegrationTestOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "message": {
+            "description": "One line saying what happened. Never carries a credential.",
+            "type": "string"
+          },
+          "ok": {
+            "description": "True when the destination accepted the test line.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok",
+          "message"
         ],
         "type": "object"
       },
@@ -16034,6 +16057,51 @@
           }
         },
         "summary": "Set one kind's install-level config",
+        "tags": [
+          "admin",
+          "integrations"
+        ]
+      }
+    },
+    "/api/v1/admin/integrations/{kind}/test": {
+      "post": {
+        "description": "For a kind that can be tested (transcript_sink): sends one JSON log line to the configured destination with the config in use and answers {ok, message}. A destination that refuses answers 200 with ok false and the reason (never a credential). 404 for a kind with no test, 409 while no valid config is in use. Audited (action test, no values). Global Admin only (InstallIntegrations); every token (project, organization and install) is refused. A secret is never returned: an answer says only which are set. The stored value wins: the deployment environment only seeds the first value, and DELETE returns to it.",
+        "operationId": "test-install-integration",
+        "parameters": [
+          {
+            "description": "The integration kind: github, email, slack, google or volumes (those that list the global level).",
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "description": "The integration kind: github, email, slack, google or volumes (those that list the global level).",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstallIntegrationTestOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Send one test line with a kind's install-level config",
         "tags": [
           "admin",
           "integrations"

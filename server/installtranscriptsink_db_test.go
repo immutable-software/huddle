@@ -176,4 +176,3 @@ func TestInstallTestRefusesAKindWithoutOne(t *testing.T) {
 		t.Error("an unknown kind was tested")
 	}
 }
-

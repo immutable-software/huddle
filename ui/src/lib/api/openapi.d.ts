@@ -380,6 +380,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/integrations/{kind}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send one test line with a kind's install-level config
+         * @description For a kind that can be tested (transcript_sink): sends one JSON log line to the configured destination with the config in use and answers {ok, message}. A destination that refuses answers 200 with ok false and the reason (never a credential). 404 for a kind with no test, 409 while no valid config is in use. Audited (action test, no values). Global Admin only (InstallIntegrations); every token (project, organization and install) is refused. A secret is never returned: an answer says only which are set. The stored value wins: the deployment environment only seeds the first value, and DELETE returns to it.
+         */
+        post: operations["test-install-integration"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/mcp-servers": {
         parameters: {
             query?: never;
@@ -8267,6 +8287,8 @@ export interface components {
         InstallIntegration: {
             /** @description True for github: POST .../github/manifest starts creating the App on GitHub. */
             can_create_app: boolean;
+            /** @description True for a kind whose install-level config POST .../{kind}/test can try (transcript_sink). */
+            can_test: boolean;
             /** @description The stored public values. */
             config: {
                 [key: string]: unknown;
@@ -8301,6 +8323,12 @@ export interface components {
              * @enum {string}
              */
             state: "not_configured" | "configured" | "invalid";
+        };
+        InstallIntegrationTestOutputBody: {
+            /** @description One line saying what happened. Never carries a credential. */
+            message: string;
+            /** @description True when the destination accepted the test line. */
+            ok: boolean;
         };
         InstallIntegrationsOutputBody: {
             /** @description The registered kinds that list the global level, sorted by kind. */
@@ -12876,6 +12904,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["InstallIntegration"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "test-install-integration": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The integration kind: github, email, slack, google or volumes (those that list the global level). */
+                kind: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InstallIntegrationTestOutputBody"];
                 };
             };
             /** @description Error */
