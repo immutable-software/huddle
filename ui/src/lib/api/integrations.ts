@@ -40,6 +40,7 @@ export type ProjectLinkableIntegration = components['schemas']['ProjectLinkableI
 export type ProjectIntegrationResource = components['schemas']['ProjectIntegrationResource'];
 export type InstallIntegration = components['schemas']['InstallIntegration'];
 export type InstallIntegrationStatus = components['schemas']['InstallIntegrationStatus'];
+export type InstallIntegrationTestResult = Omit<components['schemas']['InstallIntegrationTestOutputBody'], '$schema'>;
 export type SetInstallIntegrationInput = Omit<components['schemas']['SetInstallIntegrationInputBody'], '$schema'>;
 export type GitHubManifestForm = Omit<components['schemas']['GitHubManifestOutputBody'], '$schema'>;
 export type LinearTeam = components['schemas']['LinearTeam'];
@@ -63,6 +64,7 @@ export const LINEAR_INSTALL_PATH = '/api/v1/orgs/{orgID}/integrations/linear/ins
 export const LINEAR_TEAMS_PATH = '/api/v1/orgs/{orgID}/integrations/linear/teams' satisfies keyof paths;
 export const LINEAR_PROJECTS_PATH = '/api/v1/orgs/{orgID}/integrations/linear/projects' satisfies keyof paths;
 export const INSTALL_INTEGRATIONS_PATH = '/api/v1/admin/integrations' satisfies keyof paths;
+export const INSTALL_INTEGRATION_TEST_PATH = '/api/v1/admin/integrations/{kind}/test' satisfies keyof paths;
 export const INSTALL_INTEGRATION_PATH = '/api/v1/admin/integrations/{kind}' satisfies keyof paths;
 export const GITHUB_MANIFEST_PATH = '/api/v1/admin/integrations/github/manifest' satisfies keyof paths;
 export const PROJECT_INTEGRATIONS_PATH = '/api/v1/projects/{projectID}/integrations' satisfies keyof paths;
@@ -425,6 +427,13 @@ export async function setInstallIntegration(client: ApiClient = createApiClient(
 export async function removeInstallIntegration(client: ApiClient = createApiClient(), kind: string): Promise<InstallIntegration> {
 	const { data, error, response } = await client.DELETE(INSTALL_INTEGRATION_PATH, { params: { path: { kind } } });
 	if (!response.ok || !data) throw fail(`DELETE ${installUrl(kind)}`, response, error);
+	return data;
+}
+
+/** POST /api/v1/admin/integrations/{kind}/test (InstallIntegrations: Patch): sends one test line to the kind's destination with the config in use. A refusal is `ok: false` with the reason, never an error. */
+export async function testInstallIntegration(client: ApiClient = createApiClient(), kind: string): Promise<InstallIntegrationTestResult> {
+	const { data, error, response } = await client.POST(INSTALL_INTEGRATION_TEST_PATH, { params: { path: { kind } } });
+	if (!response.ok || !data) throw fail(`POST ${installUrl(kind)}/test`, response, error);
 	return data;
 }
 

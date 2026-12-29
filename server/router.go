@@ -323,6 +323,9 @@ const (
 	AdminDirectoryProjectMembersPath      = AdminDirectoryProjectsPath + "/{targetProjectID}/members"
 	AdminDirectorySessionsPath            = AdminDirectoryPath + "/sessions"
 	AdminDirectorySessionParticipantsPath = AdminDirectorySessionsPath + "/{targetSessionID}/participants"
+	// AdminDirectoryPodsPath lists every live harness pod on the install, for
+	// the global Admin's agent pods list (IMM-3676, server/directorypods.go).
+	AdminDirectoryPodsPath = AdminDirectoryPath + "/pods"
 	// AdminOrganizationsPath is the Admin's list of every organization with
 	// counts (IMM-2255).
 	AdminOrganizationsPath = APIPrefix + "/admin/organizations"

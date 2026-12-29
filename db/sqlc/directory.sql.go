@@ -369,3 +369,66 @@ func (q *Queries) ListDirectorySessions(ctx context.Context, arg ListDirectorySe
 	}
 	return items, nil
 }
+
+const listPodSessions = `-- name: ListPodSessions :many
+SELECT s.id, s.title, s.status, s.created_by, COALESCE(u.name, '')::text AS created_by_name,
+       s.updated_at, s.project_id, p.name AS project_name,
+       p.organization_id,
+       CASE WHEN o.personal_owner IS NULL THEN o.name
+            ELSE 'Personal (' || COALESCE(NULLIF(ou.name, ''), o.personal_owner) || ')' END::text AS organization_name, o.slug AS organization_slug
+FROM sessions s
+JOIN projects p ON p.id = s.project_id
+JOIN organizations o ON o.id = p.organization_id
+LEFT JOIN users u ON u.subject = s.created_by
+LEFT JOIN users ou ON ou.subject = o.personal_owner
+WHERE s.id = ANY ($1::uuid[])
+`
+
+type ListPodSessionsRow struct {
+	ID               pgtype.UUID
+	Title            string
+	Status           string
+	CreatedBy        string
+	CreatedByName    string
+	UpdatedAt        pgtype.Timestamptz
+	ProjectID        pgtype.UUID
+	ProjectName      string
+	OrganizationID   pgtype.UUID
+	OrganizationName string
+	OrganizationSlug string
+}
+
+// The sessions the Admin's pods list names (IMM-3676): each live harness pod's
+// session, with its name, state, project, organization, owner and last change.
+// Nothing of what was said in a session is read.
+func (q *Queries) ListPodSessions(ctx context.Context, ids []pgtype.UUID) ([]ListPodSessionsRow, error) {
+	rows, err := q.db.Query(ctx, listPodSessions, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPodSessionsRow
+	for rows.Next() {
+		var i ListPodSessionsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Title,
+			&i.Status,
+			&i.CreatedBy,
+			&i.CreatedByName,
+			&i.UpdatedAt,
+			&i.ProjectID,
+			&i.ProjectName,
+			&i.OrganizationID,
+			&i.OrganizationName,
+			&i.OrganizationSlug,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}

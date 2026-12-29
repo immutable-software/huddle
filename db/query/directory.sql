@@ -84,3 +84,19 @@ SELECT EXISTS (SELECT 1 FROM projects WHERE id = sqlc.arg(id)) AS found;
 
 -- name: DirectorySessionExists :one
 SELECT EXISTS (SELECT 1 FROM sessions WHERE id = sqlc.arg(id)) AS found;
+
+-- name: ListPodSessions :many
+-- The sessions the Admin's pods list names (IMM-3676): each live harness pod's
+-- session, with its name, state, project, organization, owner and last change.
+-- Nothing of what was said in a session is read.
+SELECT s.id, s.title, s.status, s.created_by, COALESCE(u.name, '')::text AS created_by_name,
+       s.updated_at, s.project_id, p.name AS project_name,
+       p.organization_id,
+       CASE WHEN o.personal_owner IS NULL THEN o.name
+            ELSE 'Personal (' || COALESCE(NULLIF(ou.name, ''), o.personal_owner) || ')' END::text AS organization_name, o.slug AS organization_slug
+FROM sessions s
+JOIN projects p ON p.id = s.project_id
+JOIN organizations o ON o.id = p.organization_id
+LEFT JOIN users u ON u.subject = s.created_by
+LEFT JOIN users ou ON ou.subject = o.personal_owner
+WHERE s.id = ANY (sqlc.arg(ids)::uuid[]);

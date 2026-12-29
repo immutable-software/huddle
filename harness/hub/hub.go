@@ -238,6 +238,21 @@ func (h *Hub) LiveHarnessSessions(ctx context.Context) (live map[string][]string
 	return live, true, nil
 }
 
+// LiveHarnessPods lists every live harness pod the driver has, with its node
+// and memory request, for the Admin's pods list (IMM-3676). ok reports whether
+// the driver can list them; a driver that cannot maps to none.
+func (h *Hub) LiveHarnessPods(ctx context.Context) (pods []runtime.LivePod, ok bool, err error) {
+	l, ok := h.driver.(runtime.LivePodLister)
+	if !ok {
+		return nil, false, nil
+	}
+	pods, err = l.LiveHarnessPods(ctx)
+	if err != nil {
+		return nil, true, fmt.Errorf("hub: list harness pods: %w", err)
+	}
+	return pods, true, nil
+}
+
 // Launch starts one harness and returns its session. The token is delivered
 // to the harness by the driver and is not exposed here. The launch is
 // registered before the driver starts, so a harness that dials back at once

@@ -8,6 +8,7 @@ import {
 	removeInstallIntegration,
 	setInstallIntegration,
 	startGitHubManifest,
+	testInstallIntegration,
 	type InstallIntegration
 } from '$lib/api/integrations';
 
@@ -19,6 +20,7 @@ vi.mock('$lib/api/integrations', async (importOriginal) => {
 		setInstallIntegration: vi.fn(),
 		removeInstallIntegration: vi.fn(),
 		startGitHubManifest: vi.fn(),
+		testInstallIntegration: vi.fn(),
 		postForm: vi.fn()
 	};
 });
@@ -28,6 +30,7 @@ const setMock = vi.mocked(setInstallIntegration);
 const removeMock = vi.mocked(removeInstallIntegration);
 const manifestMock = vi.mocked(startGitHubManifest);
 const postMock = vi.mocked(postForm);
+const testMock = vi.mocked(testInstallIntegration);
 
 const SECRET = 'whsec-0123456789abcdef0123';
 
@@ -51,6 +54,7 @@ const github = (over: Partial<InstallIntegration> = {}): InstallIntegration => (
 	config: {},
 	secrets_set: [],
 	can_create_app: true,
+	can_test: false,
 	...over
 });
 
@@ -203,5 +207,48 @@ describe('install integrations (IMM-3040)', () => {
 		await fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Remove' }));
 		await waitFor(() => expect(removeMock).toHaveBeenCalledWith(undefined, 'github'));
 		expect((await screen.findByTestId('state-github')).textContent?.trim()).toBe('Not configured');
+	});
+
+	const sink = (over: Partial<InstallIntegration> = {}): InstallIntegration =>
+		github({
+			kind: 'transcript_sink',
+			name: 'Transcript sink',
+			can_create_app: false,
+			can_test: true,
+			schema: {
+				type: 'object',
+				properties: { url: { type: 'string', title: 'Push URL' }, password: { type: 'string', title: 'Basic auth password', writeOnly: true } }
+			},
+			status: { state: 'configured', source: 'stored', env_ignored: false },
+			config: { url: 'https://loki.example.com/loki/api/v1/push' },
+			secrets_set: ['password'],
+			updated_at: '2026-12-29T00:00:00Z',
+			...over
+		});
+
+	it('offers Test only for a configured kind that can be tested, and shows the result line (IMM-3673)', async () => {
+		listMock.mockResolvedValue([github({ status: { state: 'configured', source: 'stored', env_ignored: false }, config: { app_id: '1' }, updated_at: '2026-12-04T00:00:00Z' }), sink()]);
+		testMock.mockResolvedValue({ ok: true, message: 'the loki destination accepted the test line (HTTP 204)' });
+		render(AdminIntegrations);
+		await screen.findByTestId('state-transcript_sink');
+		expect(screen.queryByRole('button', { name: 'Test GitHub' })).toBeNull();
+		await fireEvent.click(screen.getByRole('button', { name: 'Test Transcript sink' }));
+		await waitFor(() => expect(testMock).toHaveBeenCalledWith(undefined, 'transcript_sink'));
+		expect((await screen.findByTestId('test-transcript_sink')).textContent).toContain('HTTP 204');
+		// The credential is shown only as Set.
+		expect(document.body.textContent).toContain('Set');
+	});
+
+	it('shows a refused test as an error line and offers no Test while the sink is not configured', async () => {
+		listMock.mockResolvedValue([sink()]);
+		testMock.mockResolvedValue({ ok: false, message: 'the destination answered HTTP 401' });
+		render(AdminIntegrations);
+		await fireEvent.click(await screen.findByRole('button', { name: 'Test Transcript sink' }));
+		expect((await screen.findByTestId('test-transcript_sink')).textContent).toContain('HTTP 401');
+		cleanup();
+		listMock.mockResolvedValue([sink({ status: { state: 'not_configured', env_ignored: false }, updated_at: undefined, config: {}, secrets_set: [] })]);
+		render(AdminIntegrations);
+		await screen.findByTestId('state-transcript_sink');
+		expect(screen.queryByRole('button', { name: /^Test/ })).toBeNull();
 	});
 });
