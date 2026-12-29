@@ -14,6 +14,7 @@ import {
 	patchMcpServer,
 	setMcpClient,
 	setMcpOverride,
+	getMcpTools,
 	type McpServer
 } from '$lib/api/mcpServers';
 
@@ -33,7 +34,8 @@ vi.mock('$lib/api/mcpServers', async (importOriginal) => {
 		completeMcpOAuth: vi.fn(),
 		disconnectMcpServer: vi.fn(),
 		setMcpClient: vi.fn(),
-		setMcpOverride: vi.fn()
+		setMcpOverride: vi.fn(),
+		getMcpTools: vi.fn(async () => { throw new Error('not listed'); })
 	};
 });
 
@@ -45,6 +47,7 @@ vi.mock('$lib/api/huddleMail', () => ({
 Element.prototype.scrollIntoView = vi.fn();
 
 const listMock = vi.mocked(listMcpServers);
+const toolsMock = vi.mocked(getMcpTools);
 const createMock = vi.mocked(createMcpServer);
 const patchMock = vi.mocked(patchMcpServer);
 const deleteMock = vi.mocked(deleteMcpServer);
@@ -141,6 +144,25 @@ describe('the list (IMM-2677)', () => {
 			expect(li.querySelector('.host')).not.toBeNull();
 			expect(controls(li)).toEqual([]);
 		}
+	});
+
+	it('a working no-sign-in server has a green dot and no badge (IMM-3633)', async () => {
+		listMock.mockResolvedValue([server({ name: 'plain', status: 'connected', auth_kind: 'none' })]);
+		toolsMock.mockResolvedValue({ tools: [{ name: 't' }] } as never);
+		mount();
+		const r = await row('plain');
+		expect(r.querySelector('.dot.ok')).not.toBeNull();
+		expect(r.querySelector('.chip')).toBeNull();
+	});
+
+	it('a disabled server says Disabled with a grey dot, is never probed, and never says Unreachable (IMM-3633)', async () => {
+		listMock.mockResolvedValue([server({ name: 'off', enabled: false, status: 'error', status_detail: 'The server could not be reached.' })]);
+		mount();
+		const r = await row('off');
+		expect(within(r).getByText('Disabled')).toBeTruthy();
+		expect(within(r).queryByText('Unreachable')).toBeNull();
+		expect(r.querySelector('.dot.disabled')).not.toBeNull();
+		expect(toolsMock).not.toHaveBeenCalled();
 	});
 
 	it('a disabled server has its switch off, and its row says nothing else', async () => {

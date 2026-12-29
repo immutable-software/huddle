@@ -3,7 +3,6 @@ import { screen, waitFor } from "@testing-library/svelte";
 import Page from "./+page.svelte";
 import { getOrgPersonalMcp } from "$lib/api/personalMcpSwitch";
 import {
-  acme,
   acmeAdmin,
   contributor,
   renderTab,
@@ -52,15 +51,9 @@ describe("details tab (IMM-2365)", () => {
   });
 });
 
-describe("personal MCP switch on the details tab (IMM-2749)", () => {
-  it("offers it to someone who may patch the organization, reading it by id", async () => {
+describe("details tab and the personal MCP switch (IMM-3633)", () => {
+  it("no longer carries the switch, for anyone, and never reads it", () => {
     renderTab(Page, { me: acmeAdmin });
-    expect(await screen.findByRole("checkbox")).toBeTruthy();
-    expect(getMock).toHaveBeenCalledWith(undefined, acme.id);
-  });
-
-  it("does not offer it, nor ask for it, to a lesser role", () => {
-    renderTab(Page, { me: contributor });
     expect(screen.queryByRole("checkbox")).toBeNull();
     expect(getMock).not.toHaveBeenCalled();
   });

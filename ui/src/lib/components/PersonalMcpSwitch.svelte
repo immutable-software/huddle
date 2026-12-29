@@ -63,19 +63,13 @@
 	}
 </script>
 
-<section aria-labelledby="personal-mcp-{scope}">
-	<h3 id="personal-mcp-{scope}">Personal MCP servers</h3>
-	<p class="lede">
-		A personal MCP server is someone&rsquo;s own account, such as their Gmail. An agent that can read this {noun}&rsquo;s files
-		could send them out through it, so personal servers attach to a session only when the organization and the project both
-		allow it. It is off by default in a team organization and its projects, and on in a personal one.
-	</p>
+<section aria-label="Personal MCP servers">
 	{#if status === 'loading'}
 		<p role="status">Loading&hellip;</p>
 	{:else if status === 'failed'}
 		<p class="error" role="alert">{failure}</p>
 	{:else}
-		<label class="row">
+		<label class="row" title="A personal server is someone’s own account, so an agent that can read the {noun}’s files could send them out through it. Off by default in a team organization, on in a personal one.">
 			<input type="checkbox" bind:checked={allow} disabled={saving} onchange={toggle} />
 			<span>Allow personal MCP servers in this {noun}{isDefault ? ' (default)' : ''}</span>
 		</label>
@@ -98,9 +92,5 @@
 	.error {
 		margin: 0;
 		color: var(--red);
-	}
-
-	.lede {
-		color: var(--ink-dim);
 	}
 </style>

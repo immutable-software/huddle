@@ -177,6 +177,13 @@
 		background: var(--tone-green, var(--ink));
 		border-color: var(--tone-green, var(--ink));
 	}
+	.dot.ok {
+		background: var(--tone-green, var(--ink));
+		border-color: var(--tone-green, var(--ink));
+	}
+	.dot.disabled {
+		background: var(--ink-dim);
+	}
 	.dot.signin {
 		background: var(--tone-amber);
 		border-color: var(--tone-amber);
@@ -225,6 +232,10 @@
 	.chip.connected {
 		color: var(--tone-green, inherit);
 	}
+	.chip.disabled {
+		color: var(--ink-dim);
+		border-color: var(--border);
+	}
 	.chip.signin {
 		color: var(--tone-amber);
 	}
@@ -245,6 +256,7 @@
 	@media (max-width: 520px) {
 		.chip.connected,
 		.chip.signin,
+		.chip.disabled,
 		.chip.unreachable,
 		.stext,
 		.cword {
@@ -290,9 +302,11 @@
 		position: relative;
 		width: 2.1rem;
 		height: 1.15rem;
-		border: var(--edge-width, 1px) solid var(--border);
+		border: 1px solid var(--ink-dim);
 		border-radius: 999px;
-		background: var(--surface);
+		/* Off must read as a switch on the row's own surface: a tinted track, not a bare knob. */
+		background: color-mix(in srgb, var(--ink-dim) 22%, transparent);
+		box-sizing: border-box;
 		flex: none;
 	}
 	.switch.on .track {

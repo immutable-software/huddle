@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { screen, fireEvent, waitFor, within } from '@testing-library/svelte';
 import Page from './+page.svelte';
 import type { McpServer } from '$lib/api/mcpServers';
+import { getOrgPersonalMcp } from '$lib/api/personalMcpSwitch';
 import { mcpRegistry, type McpRegistry } from '$lib/api/mcpRegistry';
 import { acme, acmeAdmin, acmeOwner, contributor, providerManager, renderTab } from '$lib/testing/orgFixtures';
 
@@ -14,6 +15,12 @@ vi.mock('$lib/api/mcpRegistry', async (importOriginal) => {
 	const actual = (await importOriginal()) as Record<string, unknown>;
 	return { ...actual, mcpRegistry: vi.fn() };
 });
+vi.mock('$lib/api/personalMcpSwitch', () => ({
+	getOrgPersonalMcp: vi.fn(async () => ({ allow_personal_mcp: false, default_allow_personal_mcp: false, explicit: false })),
+	setOrgPersonalMcp: vi.fn(),
+	getProjectPersonalMcp: vi.fn(),
+	setProjectPersonalMcp: vi.fn()
+}));
 vi.mock('$lib/api/huddleMail', () => ({ getHuddleMail: vi.fn(), setHuddleMail: vi.fn() }));
 
 const registryMock = vi.mocked(mcpRegistry);
@@ -73,6 +80,15 @@ describe('organization MCP servers tab (IMM-2745)', () => {
 		expect(registryMock).toHaveBeenCalledWith({ tier: 'organization', id: acme.id });
 		expect(reg.list).toHaveBeenCalled();
 		expect(await menuLabels(within(list).getByText('wiki', { selector: 'code' }).closest('li') as HTMLElement)).toContain('Connect');
+	});
+
+	it('has the personal MCP switch as one line below the list, for whoever may rename the organization (IMM-3633)', async () => {
+		stub();
+		renderTab(Page, { me: acmeAdmin });
+		const box = await screen.findByRole('checkbox');
+		expect(box.closest('label')!.textContent!.trim()).toBe('Allow personal MCP servers in this organization (default)');
+		expect(screen.queryByRole('heading', { name: 'Personal MCP servers' })).toBeNull();
+		expect(vi.mocked(getOrgPersonalMcp)).toHaveBeenCalledWith(undefined, acme.id);
 	});
 
 	it.each([

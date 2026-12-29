@@ -1,18 +1,13 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
-	import { organizationAccess } from '$lib/api';
 	import { getOrgContext } from '$lib/components/orgContext';
-	import PersonalMcpSwitch from '$lib/components/PersonalMcpSwitch.svelte';
 	import { organizationHref } from '$lib/routing';
 	import { MCP_CALLBACK_PARAMS } from '$lib/mcpCallback';
 
 	/** The General page (IMM-2365): the organization's basic details. */
 	const ctx = getOrgContext();
 	const org = $derived(ctx.org);
-	// The personal MCP switch is read with Organizations: Read and set with
-	// Organizations: Patch, the permission that renames the organization.
-	const canSwitch = $derived(organizationAccess(ctx.me).canRename(ctx.org.id));
 
 	// An organization MCP server's sign-in ends at /orgs/<id>?tab=mcp&mcp_result=... (the
 	// callback, server/mcprealm.go); the MCP servers tab is its own page, so carry the
@@ -40,12 +35,6 @@
 		<dd>{when(org.created_at)}</dd>
 	</dl>
 </section>
-
-{#if canSwitch}
-	{#key org.id}
-		<PersonalMcpSwitch scope="organization" id={org.id} />
-	{/key}
-{/if}
 
 <style>
 	dl {
