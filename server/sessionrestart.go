@@ -39,6 +39,13 @@ func (a *SessionAPI) Restart(ctx context.Context, in *SessionInput) (*Conversati
 	if row.SingleReply {
 		return nil, huma.Error409Conflict(errSingleReply.Error())
 	}
+	return a.endHarness(ctx, in, row, SessionEndRestart, "session restarted by the user")
+}
+
+// endHarness is Restart's body and the release path's (IMM-3640): Stop, then a reopen that records reason, leaving the
+// session idle with no harness so its next message relaunches it. The automatic release after idling (IMM-3641) uses
+// it too, with its own reason.
+func (a *SessionAPI) endHarness(ctx context.Context, in *SessionInput, row sqlc.Session, reason, logMsg string) (*ConversationOutput, error) {
 	stopped, err := a.Stop(ctx, in)
 	if err != nil {
 		return nil, err
@@ -54,11 +61,11 @@ func (a *SessionAPI) Restart(ctx context.Context, in *SessionInput) (*Conversati
 		// Stop answered, then another request moved it (a resume): as it is.
 		return stopped, nil
 	}
-	out, err := a.reopenStopped(ctx, cur, SessionEndRestart)
+	out, err := a.reopenStopped(ctx, cur, reason)
 	if err != nil {
 		return nil, err
 	}
-	a.log.Info("session restarted by the user",
+	a.log.Info(logMsg,
 		zap.String("scope", logging.ScopeAPI),
 		zap.String("request_id", RequestIDFromContext(ctx)),
 		zap.String("session_id", uuidString(row.ID)))

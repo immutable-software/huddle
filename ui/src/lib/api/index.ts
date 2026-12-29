@@ -1415,6 +1415,25 @@ export async function restartSession(
 }
 
 /**
+ * Release an idle session's harness pod (IMM-3640). POST .../sessions/{sessionID}/release: the harness stops and the
+ * session stays idle and resumable, so its next message starts a new pod. Refused (409) unless the session is idle.
+ */
+export async function releaseSessionPod(
+	client: ApiClient = createApiClient(),
+	projectID: string,
+	sessionID: string,
+	opts: { signal?: AbortSignal } = {}
+): Promise<SessionDetail> {
+	const { data, error, response } = await client.POST(
+		'/api/v1/projects/{projectID}/sessions/{sessionID}/release',
+		{ params: { path: { projectID, sessionID } }, ...(opts.signal ? { signal: opts.signal } : {}) }
+	);
+	if (!response.ok || !data)
+		throw new ApiError(response.status, `POST ${sessionPath(projectID, sessionID)}/release`, asProblem(error));
+	return data;
+}
+
+/**
  * Change the model a session runs on (IMM-2716). PUT .../sessions/{sessionID}/model with the provider and model
  * chosen from the project's allowed ones. A session whose harness runs is restarted by the same call, keeping its
  * history and permission mode; otherwise the choice is stored for its next launch. Answers the session.
