@@ -10,6 +10,8 @@
 -- name: ListPersonalMCPServers :many
 SELECT sqlc.embed(s),
     (o.access_ciphertext IS NOT NULL)::boolean AS oauth_connected,
+    (o.refresh_ciphertext IS NOT NULL)::boolean AS oauth_refreshable,
+    o.expires_at AS oauth_expires_at,
     (o.client_secret_ciphertext IS NOT NULL)::boolean AS client_secret_set
 FROM project_mcp_servers s
 LEFT JOIN project_mcp_oauth o ON o.server_id = s.id
@@ -20,6 +22,8 @@ ORDER BY s.name;
 -- One server of the owner; another user's is not found.
 SELECT sqlc.embed(s),
     (o.access_ciphertext IS NOT NULL)::boolean AS oauth_connected,
+    (o.refresh_ciphertext IS NOT NULL)::boolean AS oauth_refreshable,
+    o.expires_at AS oauth_expires_at,
     (o.client_secret_ciphertext IS NOT NULL)::boolean AS client_secret_set
 FROM project_mcp_servers s
 LEFT JOIN project_mcp_oauth o ON o.server_id = s.id

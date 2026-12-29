@@ -290,3 +290,40 @@ func TestSessionReadListsItsMCPServers(t *testing.T) {
 		t.Fatalf("no servers = %+v, want none", got)
 	}
 }
+
+func TestPersonalOAuthNeedsAuthNoticeNamesTheFix(t *testing.T) {
+	cfg := MCPServerConfig{AuthKind: "oauth", Tier: MCPTierPersonal, Status: MCPStatusConnected}
+	code, _, text, ok := mcpNoticeFor(cfg, "my_gmail", mcpclient.ErrNeedsAuth)
+	if !ok || code != NoticeMCPNeedsAuth {
+		t.Fatalf("code %q ok %v", code, ok)
+	}
+	for _, want := range []string{"my_gmail needs you to sign in again", "Account, MCP Servers, Reconnect", "Stop and send again", "started the session and the sender of the turn"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("notice lacks %q: %s", want, text)
+		}
+	}
+}
+
+func TestMCPAuthOf(t *testing.T) {
+	now := time.Now()
+	past := pgtype.Timestamptz{Time: now.Add(-time.Minute), Valid: true}
+	future := pgtype.Timestamptz{Time: now.Add(time.Hour), Valid: true}
+	cases := []struct {
+		kind               string
+		connected, refresh bool
+		exp                pgtype.Timestamptz
+		want               string
+	}{
+		{"none", true, false, past, ""},
+		{"oauth", false, false, pgtype.Timestamptz{}, MCPAuthNotConnected},
+		{"oauth", true, false, past, MCPAuthExpired},
+		{"oauth", true, true, past, MCPAuthConnected},
+		{"oauth", true, false, future, MCPAuthConnected},
+		{"oauth", true, false, pgtype.Timestamptz{}, MCPAuthConnected},
+	}
+	for i, c := range cases {
+		if got := mcpAuthOf(c.kind, c.connected, c.refresh, c.exp, now); got != c.want {
+			t.Errorf("case %d: got %q want %q", i, got, c.want)
+		}
+	}
+}

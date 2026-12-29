@@ -13,6 +13,8 @@
 -- its sealed header credential), never any ciphertext. By name.
 SELECT sqlc.embed(s),
     (o.access_ciphertext IS NOT NULL)::boolean AS oauth_connected,
+    (o.refresh_ciphertext IS NOT NULL)::boolean AS oauth_refreshable,
+    o.expires_at AS oauth_expires_at,
     (o.client_secret_ciphertext IS NOT NULL)::boolean AS client_secret_set,
     (h.server_id IS NOT NULL)::boolean AS header_value_set
 FROM project_mcp_servers s
@@ -28,6 +30,8 @@ ORDER BY s.name;
 -- server, found by no one else.
 SELECT sqlc.embed(s),
     (o.access_ciphertext IS NOT NULL)::boolean AS oauth_connected,
+    (o.refresh_ciphertext IS NOT NULL)::boolean AS oauth_refreshable,
+    o.expires_at AS oauth_expires_at,
     (o.client_secret_ciphertext IS NOT NULL)::boolean AS client_secret_set,
     (h.server_id IS NOT NULL)::boolean AS header_value_set
 FROM project_mcp_servers s

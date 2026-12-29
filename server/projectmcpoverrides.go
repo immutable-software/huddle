@@ -47,7 +47,7 @@ func (a *ProjectMCPServerAPI) inherited(ctx context.Context, project, srv pgtype
 		if r.ProjectMcpServer.ID != srv || r.Tier == MCPTierProject {
 			continue
 		}
-		out := mcpServerOut(r.ProjectMcpServer, r.OauthConnected, r.ClientSecretSet)
+		out := mcpServerOut(r.ProjectMcpServer, r.OauthConnected, r.ClientSecretSet).withAuth(r.OauthConnected, r.OauthRefreshable, r.OauthExpiresAt)
 		eff := r.EffectiveEnabled
 		out.EffectiveEnabled = &eff
 		if r.OverrideEnabled.Valid {
