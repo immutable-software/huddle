@@ -2387,6 +2387,37 @@
         ],
         "type": "object"
       },
+      "CreateMCPSharedClientInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "client_id": {
+            "type": "string"
+          },
+          "client_secret": {
+            "description": "Write-only: never returned or logged. Absent for a public client.",
+            "type": "string"
+          },
+          "issuer": {
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 64,
+            "type": "string"
+          },
+          "scope": {
+            "type": "string"
+          },
+          "server_url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "server_url",
+          "client_id"
+        ],
+        "type": "object"
+      },
       "CreateOrganizationInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -6308,6 +6339,24 @@
         ],
         "type": "object"
       },
+      "ListMCPSharedClientsOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "clients": {
+            "items": {
+              "$ref": "#/components/schemas/MCPSharedClient"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "clients"
+        ],
+        "type": "object"
+      },
       "ListNotificationsOutputBody": {
         "additionalProperties": false,
         "properties": {
@@ -6982,6 +7031,83 @@
         },
         "required": [
           "name"
+        ],
+        "type": "object"
+      },
+      "MCPSharedClient": {
+        "additionalProperties": false,
+        "properties": {
+          "client_id": {
+            "type": "string"
+          },
+          "client_secret_set": {
+            "description": "Whether a secret is stored. The secret itself is never returned.",
+            "type": "boolean"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "created_by": {
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "issuer": {
+            "description": "The authorization server the client is registered with (for Google https://accounts.google.com). Empty does not pin one.",
+            "type": "string"
+          },
+          "name": {
+            "description": "What users see, for example Gmail.",
+            "type": "string"
+          },
+          "scope": {
+            "description": "The scope a sign-in asks for when the user names none, space separated. Empty uses the server's offered scopes.",
+            "type": "string"
+          },
+          "server_url": {
+            "description": "The MCP server url the client serves. A user's own server at this url signs in through it.",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "updated_by": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "server_url",
+          "issuer",
+          "client_id",
+          "client_secret_set",
+          "scope",
+          "created_by",
+          "updated_by",
+          "created_at",
+          "updated_at"
+        ],
+        "type": "object"
+      },
+      "MCPSharedClientOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "client": {
+            "$ref": "#/components/schemas/MCPSharedClient"
+          },
+          "signed_out": {
+            "description": "How many users' connections the write signed out; they must connect again.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "signed_out"
         ],
         "type": "object"
       },
@@ -8245,6 +8371,32 @@
           },
           "name": {
             "description": "The new name, as on create. Omit to keep it.",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "PatchMCPSharedClientInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "client_id": {
+            "type": "string"
+          },
+          "client_secret": {
+            "description": "Write-only. Absent keeps the stored secret; empty removes it.",
+            "type": "string"
+          },
+          "issuer": {
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 64,
+            "type": "string"
+          },
+          "scope": {
+            "type": "string"
+          },
+          "server_url": {
             "type": "string"
           }
         },
@@ -16351,6 +16503,176 @@
         ]
       }
     },
+    "/api/v1/admin/mcp-oauth-clients": {
+      "get": {
+        "description": "The OAuth clients the global Admin registered once for an MCP server url (for example Google's, for the Gmail MCP server), through which every user's own server at that url signs in with the user's own account. client_secret_set says whether a secret is stored. The client secret is sealed and write-only: no route returns it and nothing logs it; it is used only by the server, in a user's sign-in and token refresh. Global Admin only (InstallMCPServers: Read), and an install token holding it.",
+        "operationId": "list-mcp-shared-oauth-clients",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListMCPSharedClientsOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List the installation's shared MCP sign-in apps",
+        "tags": [
+          "admin",
+          "install-mcp-servers"
+        ]
+      },
+      "post": {
+        "description": "Stores a client id and secret registered by hand with an authorization server, for one MCP server url. A user's own server (personal tier only) at that url then connects through it: the user signs in with their own account and stores only their own tokens, never the client. issuer, when set, pins the authorization server: a sign-in whose discovery finds another is refused (422) before the secret is used. scope is asked for when the user names none. For Google, set issuer https://accounts.google.com; offline access and the consent prompt are always asked for, and while the Google app is in Testing only its listed test users (up to 100) can sign in. 422 for a field the rules refuse, 409 for a name or url already used, 503 without a credentials key for a secret. The client secret is sealed and write-only: no route returns it and nothing logs it; it is used only by the server, in a user's sign-in and token refresh. Global Admin only (InstallMCPServers: Create).",
+        "operationId": "create-mcp-shared-oauth-client",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateMCPSharedClientInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MCPSharedClientOutputBody"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Register a shared MCP sign-in app",
+        "tags": [
+          "admin",
+          "install-mcp-servers"
+        ]
+      }
+    },
+    "/api/v1/admin/mcp-oauth-clients/{clientID}": {
+      "delete": {
+        "description": "Removes the app and every connection made through it: those servers become needs_auth with a notice, and signed_out counts them. Their tokens are dropped, not revoked at the provider. Global Admin only (InstallMCPServers: Delete).",
+        "operationId": "delete-mcp-shared-oauth-client",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "clientID",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MCPSharedClientOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Remove a shared MCP sign-in app",
+        "tags": [
+          "admin",
+          "install-mcp-servers"
+        ]
+      },
+      "patch": {
+        "description": "Absent fields stay. Rotating only the secret or the scope keeps every user's connection: the client id is the same, so their refresh tokens stay valid. A new client_id, server_url or issuer signs every connection made through the app out (their tokens were issued to the old client): those servers become needs_auth with a notice to connect again, and signed_out counts them. The client secret is sealed and write-only: no route returns it and nothing logs it; it is used only by the server, in a user's sign-in and token refresh. Global Admin only (InstallMCPServers: Patch).",
+        "operationId": "patch-mcp-shared-oauth-client",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "clientID",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PatchMCPSharedClientInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MCPSharedClientOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Change a shared MCP sign-in app",
+        "tags": [
+          "admin",
+          "install-mcp-servers"
+        ]
+      }
+    },
     "/api/v1/admin/mcp-servers": {
       "get": {
         "description": "The remote MCP servers registered for the whole installation, which every project of every organization inherits, by name, with each one's status. No route returns a token or a client secret. Global Admin only (InstallMCPServers: Read), and an install token holding it; a project token and an organization token are refused.",
@@ -19210,7 +19532,7 @@
     },
     "/api/v1/me/mcp-servers/{serverID}/connect": {
       "post": {
-        "description": "As connecting a project's server: discovers the server's authorization server, registers a client unless one is stored, and returns the url to send the browser to. The web sign-in comes back to /api/v1/mcp/oauth/callback, which redirects to /account?mcp_server=\u003cname\u003e\u0026mcp_result=connected, or mcp_result=error with mcp_error. 409 with code needs_manual_client when the server has no dynamic registration and no client is stored; 422 for a server that is not auth_kind oauth; 502 when its metadata is unreachable or refused. Only the signed-in user's own servers: another user's is 404, for an Admin too. Every token (project, organization and install) is refused.",
+        "description": "As connecting a project's server: discovers the server's authorization server, registers a client unless one is stored, and returns the url to send the browser to. A server at the url of one of the installation's shared sign-in apps (GET /api/v1/admin/mcp-oauth-clients) signs in through it unless the user set a client by hand: the user signs in with their own account, never sees the app's client id or secret, and only the user's own tokens are stored; 422 when the server's authorization server is not the one the app is pinned to. The web sign-in comes back to /api/v1/mcp/oauth/callback, which redirects to /account?mcp_server=\u003cname\u003e\u0026mcp_result=connected, or mcp_result=error with mcp_error. 409 with code needs_manual_client when the server has no dynamic registration and no client is stored; 422 for a server that is not auth_kind oauth; 502 when its metadata is unreachable or refused. Only the signed-in user's own servers: another user's is 404, for an Admin too. Every token (project, organization and install) is refused.",
         "operationId": "connect-my-mcp-server",
         "parameters": [
           {

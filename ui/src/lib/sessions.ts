@@ -66,10 +66,28 @@ export function sessionState(s: DashboardSession): SessionState {
 	if (s.status === 'interrupted') return 'interrupted';
 	if (s.status === 'stopped') return 'stopped';
 	const stuck = s.state === 'lost' || s.state === 'stopping';
-	if (!stuck && (s.state === 'waiting' || s.attention)) return 'needs-input';
+	// IMM-3683: a sub-agent waiting for a person makes the parent need input, as `attention` does for a folded child.
+	if (!stuck && (s.state === 'waiting' || s.attention || (s.sub_agents ?? []).some((a) => a.waiting))) return 'needs-input';
 	if (s.state === 'starting') return 'starting';
-	if (s.state === 'idle') return s.unread === true ? 'unread' : 'idle';
+	// IMM-3683: an idle parent whose sub-agents still run is working (needs-input above still wins).
+	if (s.state === 'idle') return runningSubAgents(s) > 0 ? 'working' : s.unread === true ? 'unread' : 'idle';
 	return 'working';
+}
+
+/**
+ * IMM-3683: how many of a listed session's sub-agents run now, the parent itself excluded. The listing's `sub_agents`
+ * holds the harness's own sub-agents and, once the UI has folded them in (`foldDispatched`), the dispatched children
+ * of the same page, each with its state; only `running` counts (a waiting one is needs-input, a done, idle, failed,
+ * stopping or lost one does not run). Nothing for a session that ended or whose harness is lost.
+ */
+export function runningSubAgents(s: Pick<DashboardSession, 'status' | 'state' | 'sub_agents'>): number {
+	if (s.status === 'failed' || s.status === 'interrupted' || s.status === 'stopped' || s.state === 'lost') return 0;
+	return (s.sub_agents ?? []).filter((a) => a.state === 'running').length;
+}
+
+/** "1 sub-agent working", "3 sub-agents working": the tooltip of the count, '' at 0. */
+export function subAgentsTip(n: number): string {
+	return n <= 0 ? '' : n === 1 ? '1 sub-agent working' : `${n} sub-agents working`;
 }
 
 /** The extra word a working row carries when it is not simply working. */
@@ -96,6 +114,8 @@ export function failureReason(detail: string | undefined | null): string {
 export function sessionStateText(s: DashboardSession): string {
 	const state = sessionState(s);
 	const note = sessionNote(s);
+	const subs = state === 'working' ? subAgentsTip(runningSubAgents(s)) : '';
+	if (!note && subs) return `${SESSION_STATE_LABELS[state]}, ${subs}`;
 	if (!note) {
 		const waiting = waitingOnBackground(s) ? `, ${backgroundWaitText(s.background_tasks ?? [])}` : '';
 		return SESSION_STATE_LABELS[state] + (idleAfterFailedTurn(s) ? LAST_TURN_FAILED : '') + waiting;
@@ -117,6 +137,35 @@ export function podPip(s: DashboardSession): 'ready' | 'asleep' | '' {
 	const state = sessionState(s);
 	if (state !== 'idle' && state !== 'unread') return '';
 	return s.harness_live === true ? 'ready' : 'asleep';
+}
+
+/**
+ * IMM-3683: the sub-agents the open session runs now, for its header, from what the read carries: the live view's
+ * tree below the root when there is one (the dispatched children grafted into it have their live state), else the
+ * stored status of `dispatched_children` (a parent not in flight on this server has no view). Waiting ones are not
+ * counted; `waiting` says one holds a prompt, which the header shows as needs-input.
+ */
+export function headerSubAgents(
+	view: { lost: boolean; roots: readonly { children?: readonly unknown[] }[] } | null | undefined,
+	kids: readonly { status: string }[] = []
+): { running: number; waiting: boolean } {
+	if (view) {
+		if (view.lost) return { running: 0, waiting: false };
+		let running = 0;
+		let waiting = false;
+		const walk = (as: readonly unknown[]) => {
+			for (const raw of as) {
+				const a = raw as { state?: string; children?: readonly unknown[]; permission_requests?: { answered?: boolean }[]; question_requests?: { answered?: boolean }[] };
+				const st = (a.state ?? '').replace(/^AGENT_STATE_/, '');
+				if (st === 'STARTING' || st === 'WORKING') running++;
+				if (st === 'AWAITING_PERMISSION' || (a.permission_requests ?? []).some((p) => !p.answered) || (a.question_requests ?? []).some((q) => !q.answered)) waiting = true;
+				walk(a.children ?? []);
+			}
+		};
+		for (const r of view.roots ?? []) walk(r.children ?? []);
+		return { running, waiting };
+	}
+	return { running: kids.filter((k) => k.status === 'running' || k.status === 'queued').length, waiting: false };
 }
 
 /** The session header's pod pip, from the session read: only a stored-idle session has one (IMM-3640). */

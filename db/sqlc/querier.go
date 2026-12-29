@@ -425,6 +425,11 @@ type Querier interface {
 	// Its OAuth row and its project_mcp_overrides rows go with it (the foreign
 	// keys cascade).
 	DeleteMCPServerInRealm(ctx context.Context, arg DeleteMCPServerInRealmParams) (int64, error)
+	// The connections made through it go with it (ON DELETE CASCADE).
+	DeleteMCPSharedOAuthClient(ctx context.Context, id pgtype.UUID) (int64, error)
+	// Drops every connection made through the client (registration, discovery and
+	// tokens), so the next Connect sets the server up again.
+	DeleteMCPSharedOAuthClientConnections(ctx context.Context, sharedClientID pgtype.UUID) (int64, error)
 	DeleteModelCapabilitiesOfProvider(ctx context.Context, providerID pgtype.UUID) error
 	DeleteModelCapability(ctx context.Context, arg DeleteModelCapabilityParams) error
 	// A rule of another organization is not touched. Its project switch-offs go
@@ -704,6 +709,7 @@ type Querier interface {
 	// owner_user_id is set only by the personal realm (IMM-2746): the owner's own
 	// server, found by no one else.
 	GetMCPServerInRealm(ctx context.Context, arg GetMCPServerInRealmParams) (GetMCPServerInRealmRow, error)
+	GetMCPSharedOAuthClient(ctx context.Context, id pgtype.UUID) (McpSharedOauthClient, error)
 	GetModelCapability(ctx context.Context, arg GetModelCapabilityParams) (ProviderModelCapability, error)
 	// IMM-2906: the queries the tier routes need on top of the ones above.
 	// Locked, so a delete reads the rule it audits. A rule of another
@@ -944,6 +950,7 @@ type Querier interface {
 	InsertInstallMCPServer(ctx context.Context, arg InsertInstallMCPServerParams) (ProjectMcpServer, error)
 	InsertInstanceAuditEvent(ctx context.Context, arg InsertInstanceAuditEventParams) error
 	InsertMCPServerHeader(ctx context.Context, arg InsertMCPServerHeaderParams) error
+	InsertMCPSharedOAuthClient(ctx context.Context, arg InsertMCPSharedOAuthClientParams) (McpSharedOauthClient, error)
 	// Notifications (IMM-3436, docs/design/notifications.md section 5). A row is
 	// one person's; every statement that changes one is scoped by user_id, so an
 	// id that is not the caller's finds nothing. Open means not dismissed.
@@ -1354,6 +1361,10 @@ type Querier interface {
 	// What the API shows: the server's own columns and three flags (its OAuth row,
 	// its sealed header credential), never any ciphertext. By name.
 	ListMCPServersInRealm(ctx context.Context, arg ListMCPServersInRealmParams) ([]ListMCPServersInRealmRow, error)
+	// The install's shared OAuth clients for MCP servers (IMM-3671). Only the
+	// OAuth store opens a secret; the routes read client_secret_ciphertext only
+	// to say whether one is set.
+	ListMCPSharedOAuthClients(ctx context.Context) ([]McpSharedOauthClient, error)
 	// Every cached capability of an organization's providers, for a project's
 	// providers list (one read, never a probe).
 	ListModelCapabilitiesOfOrganization(ctx context.Context, organizationID pgtype.UUID) ([]ProviderModelCapability, error)
@@ -1854,6 +1865,7 @@ type Querier interface {
 	LockMCPOwner(ctx context.Context, subject string) (string, error)
 	// The server's row, locked for the rest of the transaction.
 	LockMCPServerInRealm(ctx context.Context, arg LockMCPServerInRealmParams) (ProjectMcpServer, error)
+	LockMCPSharedOAuthClient(ctx context.Context, id pgtype.UUID) (McpSharedOauthClient, error)
 	// Locks the organization's row for the rest of the transaction, so two edits
 	// of its email backend run one after the other and a secret left out of the
 	// second is read from what the first stored. No rows: no such organization.
@@ -2336,6 +2348,9 @@ type Querier interface {
 	// Keeps a pre-IMM-3150 row whose kind the environment does not supply: it
 	// becomes an ordinary stored row. Zero rows: it was already settled.
 	SettleLegacyInstallIntegration(ctx context.Context, kind string) (int64, error)
+	// Every server connected through the client needs a new sign-in: status
+	// needs_auth with the fixed detail text the caller gives.
+	SignOutMCPSharedOAuthClientServers(ctx context.Context, arg SignOutMCPSharedOAuthClientServersParams) (int64, error)
 	// Records the turn a message started, once the harness says TurnStarted
 	// for it (IMM-2017), so a stored message with a turn id reached the
 	// harness and one without never did, whether or not its turn completed.
@@ -2397,6 +2412,9 @@ type Querier interface {
 	// header_secret_name is not set: it names a project secret, which these tiers
 	// have none of (their credential is mcp_server_header_secrets, IMM-2744).
 	UpdateMCPServerInRealm(ctx context.Context, arg UpdateMCPServerInRealmParams) (int64, error)
+	// Every field is written as given; the caller passes the stored secret back
+	// when the request did not carry a new one.
+	UpdateMCPSharedOAuthClient(ctx context.Context, arg UpdateMCPSharedOAuthClientParams) (McpSharedOauthClient, error)
 	// The slug is fixed at creation, like a project's: a UI path names the
 	// organization by it (IMM-2185), so only the name changes.
 	UpdateOrganization(ctx context.Context, arg UpdateOrganizationParams) (Organization, error)

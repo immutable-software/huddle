@@ -144,7 +144,7 @@ func (q *Queries) ForceProjectMCPServerStatus(ctx context.Context, arg ForceProj
 }
 
 const getProjectMCPOAuth = `-- name: GetProjectMCPOAuth :one
-SELECT server_id, metadata, client_id, client_secret_ciphertext, registration_kind, access_ciphertext, refresh_ciphertext, expires_at, scopes, connected_by, connected_at, created_at, updated_at FROM project_mcp_oauth WHERE server_id = $1
+SELECT server_id, metadata, client_id, client_secret_ciphertext, registration_kind, access_ciphertext, refresh_ciphertext, expires_at, scopes, connected_by, connected_at, created_at, updated_at, shared_client_id FROM project_mcp_oauth WHERE server_id = $1
 `
 
 // A server's OAuth row, ciphertexts included: only mcpauth's store reads it,
@@ -166,6 +166,7 @@ func (q *Queries) GetProjectMCPOAuth(ctx context.Context, serverID pgtype.UUID) 
 		&i.ConnectedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.SharedClientID,
 	)
 	return i, err
 }
@@ -755,11 +756,11 @@ func (q *Queries) UpsertProjectBuiltinToolSelection(ctx context.Context, arg Ups
 
 const upsertProjectMCPOAuth = `-- name: UpsertProjectMCPOAuth :exec
 INSERT INTO project_mcp_oauth (server_id, metadata, client_id, client_secret_ciphertext, registration_kind,
-    access_ciphertext, refresh_ciphertext, expires_at, scopes)
+    access_ciphertext, refresh_ciphertext, expires_at, scopes, shared_client_id)
 VALUES ($1, $2, $3, $4, $5,
-    $6, $7, $8, $9)
+    $6, $7, $8, $9, $10)
 ON CONFLICT (server_id) DO UPDATE SET
-    metadata = EXCLUDED.metadata, client_id = EXCLUDED.client_id,
+    metadata = EXCLUDED.metadata, client_id = EXCLUDED.client_id, shared_client_id = EXCLUDED.shared_client_id,
     client_secret_ciphertext = EXCLUDED.client_secret_ciphertext, registration_kind = EXCLUDED.registration_kind,
     access_ciphertext = EXCLUDED.access_ciphertext, refresh_ciphertext = EXCLUDED.refresh_ciphertext,
     expires_at = EXCLUDED.expires_at, scopes = EXCLUDED.scopes, updated_at = now()
@@ -775,6 +776,7 @@ type UpsertProjectMCPOAuthParams struct {
 	RefreshCiphertext      []byte
 	ExpiresAt              pgtype.Timestamptz
 	Scopes                 []string
+	SharedClientID         pgtype.UUID
 }
 
 // Writes the registration and the tokens. connected_by and connected_at are
@@ -791,6 +793,7 @@ func (q *Queries) UpsertProjectMCPOAuth(ctx context.Context, arg UpsertProjectMC
 		arg.RefreshCiphertext,
 		arg.ExpiresAt,
 		arg.Scopes,
+		arg.SharedClientID,
 	)
 	return err
 }
