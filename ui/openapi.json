@@ -580,6 +580,122 @@
         ],
         "type": "object"
       },
+      "AdminPod": {
+        "additionalProperties": false,
+        "properties": {
+          "lastActivityAt": {
+            "description": "When the session last changed. For an idle pod, that is since when it has been idle.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "memoryRequestBytes": {
+            "description": "The memory the pod's containers request, in bytes, summed.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "name": {
+            "description": "The harness pod's name.",
+            "type": "string"
+          },
+          "node": {
+            "description": "The node the pod is scheduled on. Empty until it is scheduled.",
+            "type": "string"
+          },
+          "organizationId": {
+            "description": "The organization of the session's project. Empty when the session row is gone.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "organizationName": {
+            "description": "That organization's name. Not unique: every personal organization is named Personal.",
+            "type": "string"
+          },
+          "organizationSlug": {
+            "description": "That organization's slug.",
+            "type": "string"
+          },
+          "owner": {
+            "description": "The subject of whoever started the session.",
+            "type": "string"
+          },
+          "ownerName": {
+            "description": "That person's display name, when they have signed in.",
+            "type": "string"
+          },
+          "podCreatedAt": {
+            "description": "When the pod was created.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "projectId": {
+            "description": "The session's project.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "projectName": {
+            "description": "That project's name.",
+            "type": "string"
+          },
+          "sessionId": {
+            "description": "The session the pod serves.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "sessionName": {
+            "description": "The session's title: its name, not its content. Empty when the session row is gone.",
+            "type": "string"
+          },
+          "state": {
+            "description": "running: a turn is in flight (or queued). waiting: a permission prompt or question is open for a person (only for a session in flight on the server that answers this request; another replica's run reads as running). idle: between turns, holding its pod until stopped or released, since lastActivityAt. ending: the session has failed, been interrupted or stopped while its pod still runs. unknown: the pod has no session row.",
+            "enum": [
+              "running",
+              "waiting",
+              "idle",
+              "ending",
+              "unknown"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "sessionId",
+          "sessionName",
+          "organizationId",
+          "organizationName",
+          "organizationSlug",
+          "projectId",
+          "projectName",
+          "owner",
+          "ownerName",
+          "state",
+          "lastActivityAt",
+          "node",
+          "memoryRequestBytes",
+          "podCreatedAt"
+        ],
+        "type": "object"
+      },
+      "AdminPodTotals": {
+        "additionalProperties": false,
+        "properties": {
+          "memoryRequestBytes": {
+            "description": "The memory all of them request together, in bytes.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "pods": {
+            "description": "How many live harness pods the list has.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "pods",
+          "memoryRequestBytes"
+        ],
+        "type": "object"
+      },
       "AdminProjectView": {
         "additionalProperties": false,
         "properties": {
@@ -5818,6 +5934,37 @@
         },
         "required": [
           "organizations"
+        ],
+        "type": "object"
+      },
+      "ListAdminPodsOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "asOf": {
+            "description": "When the cluster was read.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "listed": {
+            "description": "false when this install's driver cannot list pods (it has no cluster): pods is then empty, and nothing is wrong.",
+            "type": "boolean"
+          },
+          "pods": {
+            "description": "By name. Not paged: the live pods of one install.",
+            "items": {
+              "$ref": "#/components/schemas/AdminPod"
+            },
+            "type": "array"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/AdminPodTotals"
+          }
+        },
+        "required": [
+          "listed",
+          "pods",
+          "totals",
+          "asOf"
         ],
         "type": "object"
       },
@@ -15194,6 +15341,39 @@
           }
         },
         "summary": "List the people who hold a role in an organization",
+        "tags": [
+          "admin",
+          "directory"
+        ]
+      }
+    },
+    "/api/v1/admin/directory/pods": {
+      "get": {
+        "description": "Every harness pod the install runs now, by pod name: its session and project, organization, owner, state (running, waiting for a person, idle since when, ending, or unknown), the node it is scheduled on and the memory its containers request, with the total. Not paged. listed is false on an install whose driver has no cluster to list. 503 when the cluster cannot be read; try again. Read-only and metadata only: never a transcript, message, event, file, prompt or secret (reading a session stays behind the project roles). Paged: pass nextCursor as cursor. Writes an audit event in the instance's audit (kind directory, action list). Global Admin only (InstallDirectory: Read); every token (project, organization and install) is refused.",
+        "operationId": "list-directory-pods",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListAdminPodsOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List every live agent pod with its session, owner, state, node and memory request",
         "tags": [
           "admin",
           "directory"

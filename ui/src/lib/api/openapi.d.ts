@@ -84,6 +84,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/directory/pods": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List every live agent pod with its session, owner, state, node and memory request
+         * @description Every harness pod the install runs now, by pod name: its session and project, organization, owner, state (running, waiting for a person, idle since when, ending, or unknown), the node it is scheduled on and the memory its containers request, with the total. Not paged. listed is false on an install whose driver has no cluster to list. 503 when the cluster cannot be read; try again. Read-only and metadata only: never a transcript, message, event, file, prompt or secret (reading a session stays behind the project roles). Paged: pass nextCursor as cursor. Writes an audit event in the instance's audit (kind directory, action list). Global Admin only (InstallDirectory: Read); every token (project, organization and install) is refused.
+         */
+        get: operations["list-directory-pods"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/directory/projects": {
         parameters: {
             query?: never;
@@ -6718,6 +6738,71 @@ export interface components {
             /** @description DNS label, unique across the instance. */
             slug: string;
         };
+        AdminPod: {
+            /**
+             * Format: date-time
+             * @description When the session last changed. For an idle pod, that is since when it has been idle.
+             */
+            lastActivityAt: string;
+            /**
+             * Format: int64
+             * @description The memory the pod's containers request, in bytes, summed.
+             */
+            memoryRequestBytes: number;
+            /** @description The harness pod's name. */
+            name: string;
+            /** @description The node the pod is scheduled on. Empty until it is scheduled. */
+            node: string;
+            /**
+             * Format: uuid
+             * @description The organization of the session's project. Empty when the session row is gone.
+             */
+            organizationId: string;
+            /** @description That organization's name. Not unique: every personal organization is named Personal. */
+            organizationName: string;
+            /** @description That organization's slug. */
+            organizationSlug: string;
+            /** @description The subject of whoever started the session. */
+            owner: string;
+            /** @description That person's display name, when they have signed in. */
+            ownerName: string;
+            /**
+             * Format: date-time
+             * @description When the pod was created.
+             */
+            podCreatedAt: string;
+            /**
+             * Format: uuid
+             * @description The session's project.
+             */
+            projectId: string;
+            /** @description That project's name. */
+            projectName: string;
+            /**
+             * Format: uuid
+             * @description The session the pod serves.
+             */
+            sessionId: string;
+            /** @description The session's title: its name, not its content. Empty when the session row is gone. */
+            sessionName: string;
+            /**
+             * @description running: a turn is in flight (or queued). waiting: a permission prompt or question is open for a person (only for a session in flight on the server that answers this request; another replica's run reads as running). idle: between turns, holding its pod until stopped or released, since lastActivityAt. ending: the session has failed, been interrupted or stopped while its pod still runs. unknown: the pod has no session row.
+             * @enum {string}
+             */
+            state: "running" | "waiting" | "idle" | "ending" | "unknown";
+        };
+        AdminPodTotals: {
+            /**
+             * Format: int64
+             * @description The memory all of them request together, in bytes.
+             */
+            memoryRequestBytes: number;
+            /**
+             * Format: int64
+             * @description How many live harness pods the list has.
+             */
+            pods: number;
+        };
         AdminProjectView: {
             /**
              * Format: uuid
@@ -8765,6 +8850,18 @@ export interface components {
         ListAdminOrganizationsOutputBody: {
             /** @description Every organization on the instance, sorted by slug, with counts. */
             organizations: components["schemas"]["AdminOrganization"][];
+        };
+        ListAdminPodsOutputBody: {
+            /**
+             * Format: date-time
+             * @description When the cluster was read.
+             */
+            asOf: string;
+            /** @description false when this install's driver cannot list pods (it has no cluster): pods is then empty, and nothing is wrong. */
+            listed: boolean;
+            /** @description By name. Not paged: the live pods of one install. */
+            pods: components["schemas"]["AdminPod"][];
+            totals: components["schemas"]["AdminPodTotals"];
         };
         ListAdminProjectsOutputBody: {
             /** @description Every project of every organization, by organization name, then organization id, then project name. */
@@ -12354,6 +12451,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DirectoryMembersOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-directory-pods": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListAdminPodsOutputBody"];
                 };
             };
             /** @description Error */

@@ -17,7 +17,7 @@ var installDirectoryRead = server.Permission{Resource: server.InstallDirectory, 
 const directoryNote = " Read-only and metadata only: never a transcript, message, event, file, prompt or secret (reading a session stays behind the project roles). Paged: pass nextCursor as cursor. Writes an audit event in the instance's audit (kind directory, action list). Global Admin only (InstallDirectory: Read); every token (project, organization and install) is refused."
 
 // registerDirectory registers the directory routes.
-func registerDirectory(router *server.Router, a *server.DirectoryAPI) error {
+func registerDirectory(router *server.Router, a *server.DirectoryAPI, pods *server.DirectoryPodsAPI) error {
 	tags := []string{"admin", "directory"}
 	for _, err := range []error{
 		server.Register(router, server.Operation{
@@ -56,6 +56,12 @@ func registerDirectory(router *server.Router, a *server.DirectoryAPI) error {
 			Description: "The owner, the joined and the invited, by person, each with their role and state. A person who left or declined is not listed. 404 for a session that does not exist." + directoryNote,
 			Tags:        tags, Permission: installDirectoryRead,
 		}, a.ListSessionParticipants),
+		server.Register(router, server.Operation{
+			OperationID: "list-directory-pods", Method: http.MethodGet, Path: server.AdminDirectoryPodsPath,
+			Summary:     "List every live agent pod with its session, owner, state, node and memory request",
+			Description: "Every harness pod the install runs now, by pod name: its session and project, organization, owner, state (running, waiting for a person, idle since when, ending, or unknown), the node it is scheduled on and the memory its containers request, with the total. Not paged. listed is false on an install whose driver has no cluster to list. 503 when the cluster cannot be read; try again." + directoryNote,
+			Tags:        tags, Permission: installDirectoryRead,
+		}, pods.ListPods),
 	} {
 		if err != nil {
 			return err

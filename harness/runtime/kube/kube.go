@@ -1644,6 +1644,37 @@ func (d *Driver) LiveHarnessSessions(ctx context.Context) (map[string][]string, 
 	return out, nil
 }
 
+// LiveHarnessPods implements runtime.LivePodLister (IMM-3676): the same list
+// as LiveHarnessSessions, one entry per live harness pod with its node, the
+// memory its containers request, and its phase and creation time. The pod
+// spec is read, never the container's env, args or logs.
+func (d *Driver) LiveHarnessPods(ctx context.Context) ([]runtime.LivePod, error) {
+	c, cancel := context.WithTimeout(ctx, d.timeout)
+	defer cancel()
+	pods, err := d.client.CoreV1().Pods(d.ns).List(c, metav1.ListOptions{LabelSelector: selector + "," + SessionLabel})
+	if err != nil {
+		return nil, fmt.Errorf("kube: list pods: %w", err)
+	}
+	out := make([]runtime.LivePod, 0, len(pods.Items))
+	for _, p := range pods.Items {
+		sid := p.Labels[SessionLabel]
+		if sid == "" || p.Status.Phase == corev1.PodSucceeded || p.Status.Phase == corev1.PodFailed {
+			continue
+		}
+		var mem int64
+		for _, ct := range p.Spec.Containers {
+			if q, ok := ct.Resources.Requests[corev1.ResourceMemory]; ok {
+				mem += q.Value()
+			}
+		}
+		out = append(out, runtime.LivePod{
+			Name: p.Name, SessionID: sid, Node: p.Spec.NodeName, MemoryRequest: mem,
+			Phase: string(p.Status.Phase), CreatedAt: p.CreationTimestamp.Time,
+		})
+	}
+	return out, nil
+}
+
 // Status is a harness pod's phase and, once it has terminated, why.
 type Status struct {
 	Phase  corev1.PodPhase
