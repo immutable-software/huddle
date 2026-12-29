@@ -99,11 +99,34 @@ func TestPersonalMCPNamesRules(t *testing.T) {
 			if !c.nilAPI {
 				withPersonal(rig.api, src)
 			}
-			got := rig.api.personalMCPNames(t.Context(), pgtype.UUID{}, c.l)
+			got := rig.api.personalMCPNames(t.Context(), c.l)
 			if !slices.Equal(got, c.want) {
 				t.Errorf("names = %v, want %v", got, c.want)
 			}
 		})
+	}
+}
+
+// TestPersonalMCPAttachesWithNoSetting: a person's servers attach to that
+// person's own session in any project, with no organization or project setting
+// to turn them on (IMM-3637 removed the allow_personal_mcp switches). The
+// project is in a team organization here, where the switches used to default
+// to off. Kills: a gate reinstated in personalMCPNames (assertion: the team
+// project lists none), and a gate that reads the project (assertion: the read
+// is not made, so the project's id does not matter).
+func TestPersonalMCPAttachesWithNoSetting(t *testing.T) {
+	t.Parallel()
+	rig := newConvAPIRig(t, nil)
+	withPersonal(rig.api, newPersonalSource())
+	teamProject := mustUUID(t, "00000000-0000-4000-8000-0000000000c3")
+	names, owner, err := rig.api.launchMCPNames(t.Context(), teamProject, mcpLaunch{starter: alice})
+	if err != nil || !slices.Equal(names, []string{"docs", "my_gmail", "my_notes"}) || owner != alice {
+		t.Fatalf("team project: names = %v, owner = %q, err = %v", names, owner, err)
+	}
+	// Still never another person's servers: bob's session gets bob's, not alice's.
+	names, owner, err = rig.api.launchMCPNames(t.Context(), teamProject, mcpLaunch{starter: bob})
+	if err != nil || !slices.Equal(names, []string{"docs", "my_bank"}) || owner != bob {
+		t.Fatalf("bob's session: names = %v, owner = %q, err = %v", names, owner, err)
 	}
 }
 

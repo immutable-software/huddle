@@ -4,7 +4,6 @@
 	import ProjectDefault from './ProjectDefault.svelte';
 	import ProjectImages from './ProjectImages.svelte';
 	import ProjectInstructions from './ProjectInstructions.svelte';
-	import PersonalMcpSwitch from './PersonalMcpSwitch.svelte';
 	import ProjectPermissionRules from './ProjectPermissionRules.svelte';
 	import DefaultPermissionMode from './DefaultPermissionMode.svelte';
 	import ProjectMcpServers from './ProjectMcpServers.svelte';
@@ -134,9 +133,6 @@
 				onCallbackHandled={onMcpCallbackHandled}
 				heading={false}
 			/>
-			{#if canEdit}
-				<PersonalMcpSwitch scope="project" id={project.id} />
-			{/if}
 		{:else if shown === 'skills'}
 			<ProjectSkills projectID={project.id} canManage={canManageSkills} heading={false} />
 		{:else if shown === 'profiles'}

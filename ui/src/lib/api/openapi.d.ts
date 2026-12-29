@@ -2338,30 +2338,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/orgs/{orgID}/personal-mcp": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Read an organization's allow_personal_mcp switch
-         * @description Whether sessions in the organization's projects may attach their starter's personal MCP servers. Personal servers attach only when the organization and the project both allow them. Off by default in a team organization, on in a personal one. Needs Organizations: Read in the organization. The switch is read at each launch, and setting it recomputes the servers of every running session it affects, so turning it off takes personal servers out of running sessions at once. A server's allow_write does not change it.
-         */
-        get: operations["get-organization-personal-mcp"];
-        /**
-         * Set an organization's allow_personal_mcp switch
-         * @description Turns the organization's switch on or off. Turning it on lets an agent that reads project files use a person's own accounts (a personal Gmail, say), so it can carry project data out: leave it off for an organization whose projects are shared. Needs Organizations: Patch in the organization (an Organization Admin or Owner); every token (project, organization and install) is refused. The switch is read at each launch, and setting it recomputes the servers of every running session it affects, so turning it off takes personal servers out of running sessions at once. A server's allow_write does not change it.
-         */
-        put: operations["set-organization-personal-mcp"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/orgs/{orgID}/profiles": {
         parameters: {
             query?: never;
@@ -5062,30 +5038,6 @@ export interface paths {
          * @description Removes the project's switch-off, so it inherits the rule as its tier set it. Idempotent: 200 with the rule whether or not a switch-off was stored, and only a change writes an audit event (action enable). 404 for a rule the project does not inherit. Needs PermissionRules: Delete in the project (a Project Manager); every token (project, organization and install) is refused.
          */
         delete: operations["delete-project-permission-rule-override"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/projects/{projectID}/personal-mcp": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Read a project's allow_personal_mcp switch
-         * @description The project's switch, the organization's, and whether both allow, which is when a launch attaches personal servers. Needs Projects: Read in the project; any token is refused. The switch is read at each launch, and setting it recomputes the servers of every running session it affects, so turning it off takes personal servers out of running sessions at once. A server's allow_write does not change it.
-         */
-        get: operations["get-project-personal-mcp"];
-        /**
-         * Set a project's allow_personal_mcp switch
-         * @description Turns the project's switch on or off. It takes effect only while the organization's switch is on too. Needs Projects: Patch in the project; every token (project, organization and install) is refused. The switch is read at each launch, and setting it recomputes the servers of every running session it affects, so turning it off takes personal servers out of running sessions at once. A server's allow_write does not change it.
-         */
-        put: operations["set-project-personal-mcp"];
-        post?: never;
-        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -9294,14 +9246,6 @@ export interface components {
         OrganizationIntegrationsOutputBody: {
             integrations: components["schemas"]["OrganizationIntegration"][] | null;
         };
-        OrganizationPersonalMCPOutputBody: {
-            /** @description The organization's switch as it stands: the stored choice, else the default. */
-            allow_personal_mcp: boolean;
-            /** @description What the switch is when nobody has chosen: on in a personal organization, off in a team one. */
-            default_allow_personal_mcp: boolean;
-            /** @description true when someone chose the value; false when it is the default. */
-            explicit: boolean;
-        };
         OrganizationSecret: {
             /** Format: date-time */
             created_at: string;
@@ -10313,18 +10257,6 @@ export interface components {
         ProjectPermissionRuleOutputBody: {
             rule: components["schemas"]["ProjectPermissionRule"];
         };
-        ProjectPersonalMCPOutputBody: {
-            /** @description The project's own switch as it stands: the stored choice, else the default. */
-            allow_personal_mcp: boolean;
-            /** @description What the switch is when nobody has chosen: on in a personal organization's projects, off in a team organization's. */
-            default_allow_personal_mcp: boolean;
-            /** @description true when both allow, which is when a launch attaches personal servers. */
-            effective: boolean;
-            /** @description true when someone chose the value; false when it is the default. */
-            explicit: boolean;
-            /** @description The organization's switch. The narrower of the two wins. */
-            organization_allows_personal_mcp: boolean;
-        };
         ProjectProfileOverrideOutputBody: {
             profile: components["schemas"]["EffectiveProfile"];
         };
@@ -11125,10 +11057,6 @@ export interface components {
             /** @description Write-only: never returned. Absent for a public client. */
             client_secret?: string;
         };
-        SetOrganizationPersonalMCPInputBody: {
-            /** @description true: sessions in the organization's projects may attach their starter's personal MCP servers, where the project allows it too. false: none may. */
-            allow_personal_mcp: boolean;
-        };
         SetOrganizationSecretInputBody: {
             /** @description The value. Write-only: it is never returned. 1 to 8192 bytes of UTF-8 with no NUL. A value shorter than 8 characters is not redacted from the agent's output. */
             value: string;
@@ -11181,10 +11109,6 @@ export interface components {
              * @description The new limit, 0 to 100000 (0 refuses every create), or null to go back to the install default (50).
              */
             project_limit: number | null;
-        };
-        SetProjectPersonalMCPInputBody: {
-            /** @description true: sessions in the project may attach their starter's personal MCP servers, where the organization allows it too. false: none may. */
-            allow_personal_mcp: boolean;
         };
         SetProjectSecretInputBody: {
             /** @description The value. Write-only: it is never returned. 1 to 8192 bytes of UTF-8 with no NUL. A value shorter than 8 characters is not redacted from the agent's output. */
@@ -17386,74 +17310,6 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ErrorModel"];
-                };
-            };
-        };
-    };
-    "get-organization-personal-mcp": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description The organization's id or its slug. */
-                orgID: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["OrganizationPersonalMCPOutputBody"];
-                };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ErrorModel"];
-                };
-            };
-        };
-    };
-    "set-organization-personal-mcp": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description The organization's id or its slug. */
-                orgID: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SetOrganizationPersonalMCPInputBody"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["OrganizationPersonalMCPOutputBody"];
-                };
             };
             /** @description Error */
             default: {
@@ -24305,80 +24161,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProjectPermissionRuleOutputBody"];
-                };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ErrorModel"];
-                };
-            };
-        };
-    };
-    "get-project-personal-mcp": {
-        parameters: {
-            query?: never;
-            header?: {
-                /** @description The organization a project slug in the path is resolved in, by id or slug. Without it, a project token's own organization, else the signed-in caller's only one (400 when there is more than one). A project id works without it; an id outside the named organization is not found. A project token should not send it. */
-                "Huddle-Organization"?: string;
-            };
-            path: {
-                /** @description The project's id or its slug. */
-                projectID: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ProjectPersonalMCPOutputBody"];
-                };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ErrorModel"];
-                };
-            };
-        };
-    };
-    "set-project-personal-mcp": {
-        parameters: {
-            query?: never;
-            header?: {
-                /** @description The organization a project slug in the path is resolved in, by id or slug. Without it, a project token's own organization, else the signed-in caller's only one (400 when there is more than one). A project id works without it; an id outside the named organization is not found. A project token should not send it. */
-                "Huddle-Organization"?: string;
-            };
-            path: {
-                /** @description The project's id or its slug. */
-                projectID: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SetProjectPersonalMCPInputBody"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ProjectPersonalMCPOutputBody"];
                 };
             };
             /** @description Error */

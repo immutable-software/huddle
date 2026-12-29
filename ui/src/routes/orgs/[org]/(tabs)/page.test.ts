@@ -1,9 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { screen, waitFor } from "@testing-library/svelte";
 import Page from "./+page.svelte";
-import { getOrgPersonalMcp } from "$lib/api/personalMcpSwitch";
 import {
-  acmeAdmin,
   contributor,
   renderTab,
 } from "$lib/testing/orgFixtures";
@@ -13,23 +11,9 @@ vi.mock("$app/state", () => route);
 const gotoMock = vi.hoisted(() => vi.fn());
 vi.mock("$app/navigation", () => ({ goto: gotoMock }));
 
-vi.mock("$lib/api/personalMcpSwitch", () => ({
-  getOrgPersonalMcp: vi.fn(),
-  setOrgPersonalMcp: vi.fn(),
-  getProjectPersonalMcp: vi.fn(),
-  setProjectPersonalMcp: vi.fn(),
-}));
-
-const getMock = vi.mocked(getOrgPersonalMcp);
-
 beforeEach(() => {
   vi.clearAllMocks();
   route.page.url = new URL("http://huddle.test/orgs/acme");
-  getMock.mockResolvedValue({
-    allow_personal_mcp: false,
-    default_allow_personal_mcp: false,
-    explicit: false,
-  });
 });
 
 describe("details tab (IMM-2365)", () => {
@@ -48,14 +32,6 @@ describe("details tab (IMM-2365)", () => {
   it("shows the same to a lesser role", () => {
     renderTab(Page, { me: contributor });
     expect(screen.getAllByRole("definition")[0].textContent).toBe("Acme");
-  });
-});
-
-describe("details tab and the personal MCP switch (IMM-3633)", () => {
-  it("no longer carries the switch, for anyone, and never reads it", () => {
-    renderTab(Page, { me: acmeAdmin });
-    expect(screen.queryByRole("checkbox")).toBeNull();
-    expect(getMock).not.toHaveBeenCalled();
   });
 });
 

@@ -338,41 +338,6 @@ func TestProjectMCPServerRoutesPermissions(t *testing.T) {
 	}
 }
 
-// TestPersonalMCPSwitchRoutesPermissions: the allow_personal_mcp switches
-// (IMM-2749) are registered at their paths, reading with Read and replacing
-// with Patch, in the organization and in the project. The behaviour is tested
-// in server/personalmcpswitches_test.go. Kills: a setter registered with the
-// read permission (assertion on the permission).
-func TestPersonalMCPSwitchRoutesPermissions(t *testing.T) {
-	router, err := newRouter(deps{sessions: sessionsOf{}, authorizer: grantsOnly{}, personalMCPSwitches: server.NewPersonalMCPSwitchAPI(nil, nil)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	got := map[string]server.RouteInfo{}
-	for _, r := range router.Routes() {
-		got[r.OperationID] = r
-	}
-	for _, w := range []struct {
-		method, id, path string
-		perm             server.Permission
-	}{
-		{http.MethodGet, "get-organization-personal-mcp", "/api/v1/orgs/{orgID}/personal-mcp", server.InOrganization(server.Permission{Resource: server.Organizations, Verb: server.Read})},
-		{http.MethodPut, "set-organization-personal-mcp", "/api/v1/orgs/{orgID}/personal-mcp", server.InOrganization(server.Permission{Resource: server.Organizations, Verb: server.Patch})},
-		{http.MethodGet, "get-project-personal-mcp", "/api/v1/projects/{projectID}/personal-mcp", server.InProject(server.Permission{Resource: server.Projects, Verb: server.Read})},
-		{http.MethodPut, "set-project-personal-mcp", "/api/v1/projects/{projectID}/personal-mcp", server.InProject(server.Permission{Resource: server.Projects, Verb: server.Patch})},
-	} {
-		r, ok := got[w.id]
-		if !ok {
-			t.Errorf("route %s is not registered", w.id)
-			continue
-		}
-		if r.Method != w.method || r.Path != w.path || r.Permission != w.perm ||
-			server.OrganizationPersonalMCPPath != "/api/v1/orgs/{orgID}/personal-mcp" || server.ProjectPersonalMCPPath != "/api/v1/projects/{projectID}/personal-mcp" {
-			t.Errorf("route %s = %+v, want %s %s %v", w.id, r, w.method, w.path, w.perm)
-		}
-	}
-}
-
 // TestLinearOrgTeamRoutesPermissions: the organization's Linear team routes
 // (IMM-3382) are registered with OrganizationIntegrations: Read in the
 // organization; the bulk link checks ProjectIntegrations: Create per project in
