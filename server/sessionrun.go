@@ -1527,14 +1527,6 @@ func (c *sessionRunner) launchSession(row sqlc.Session, p labPlan, first string,
 	for _, n := range p.githubNotices {
 		r.notice(n)
 	}
-	// And the personal MCP servers it attached or withheld (IMM-2747), which
-	// every person in the session reads. An unattended session has no MCP
-	// servers, so it has no notice about them either.
-	if !row.Unattended {
-		for _, n := range p.mcpNotices {
-			r.notice(n)
-		}
-	}
 	// Recorded now, so a resume can answer with it and a message sent
 	// before Hello queues behind it; sent once the harness says Hello. A
 	// resume with no message of its own (IMM-2209, resumeQueued) only

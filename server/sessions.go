@@ -245,10 +245,9 @@ type SessionAPI struct {
 	// skills resolves a launch's skills (SessionAPI.WithSkills, IMM-2878); nil
 	// launches with none.
 	skills SkillSource
-	// personalMCP lists a user's enabled personal MCP servers and the name
-	// the notices call them (MCPStore.PersonalLaunch, IMM-2747); nil attaches
-	// none.
-	personalMCP func(ctx context.Context, owner string) (names []string, ownerName string, err error)
+	// personalMCP lists a user's enabled personal MCP servers
+	// (MCPStore.PersonalLaunch, IMM-2747); nil attaches none.
+	personalMCP func(ctx context.Context, owner string) (names []string, err error)
 	// projectSecrets opens a project's secrets for a launch
 	// (ProjectSecretAPI.LaunchEnv, IMM-2461); nil launches with none.
 	projectSecrets func(ctx context.Context, project pgtype.UUID) (map[string]string, error)
@@ -2573,9 +2572,11 @@ func (a *SessionAPI) resume(ctx context.Context, row sqlc.Session, text, by stri
 	p = a.withMCPServers(ctx, project.ID, mcpLaunch{starter: row.CreatedBy, unattended: row.Unattended}, p)
 	// And its skills as they are now (IMM-2878).
 	p = a.withSkills(ctx, project.ID, row.Unattended, p)
-	if row.ParentSessionID.Valid {
-		// A child relaunched: who asked for the parent's turn is not stored.
-		p.mcpRequester = resumedChildRequester()
+	if row.ParentSessionID.Valid || row.SingleReply {
+		// A child or a single-reply session (a workflow step is one)
+		// relaunched: its turn is a brief, or who asked for it is not
+		// stored, so its personal-server calls are refused (IMM-3639).
+		p.mcpRequester = briefRequester()
 	}
 	// A child launched under a launch profile comes back under it (IMM-2883):
 	// relaunched without it, it would start with the full tool set and the
@@ -3741,13 +3742,13 @@ func (a *SessionAPI) withMCPServers(ctx context.Context, project pgtype.UUID, l 
 	if a.mcpServers == nil {
 		return p
 	}
-	names, notices, owner, err := a.launchMCPNames(ctx, project, l)
+	names, owner, err := a.launchMCPNames(ctx, project, l)
 	if err != nil {
 		a.log.Warn("session: read the project's MCP servers failed", zap.String("request_id", RequestIDFromContext(ctx)),
 			zap.String("project_id", uuidString(project)), zap.Error(err))
 		return p
 	}
-	p.mcpServers, p.mcpNotices, p.mcpOwner = names, notices, owner
+	p.mcpServers, p.mcpOwner = names, owner
 	p.mcpLaunch = l
 	if a.mcpTools != nil {
 		// A selection that cannot be read launches without one: the proxy

@@ -37,8 +37,10 @@ import (
 // that tool. Owner decision, 2026-11-30 (IMM-2904), reversing the 2026-11-18
 // one that limited it to Read, Grep and Glob: it is accepted for any tool,
 // Bash, Write, Edit, WebFetch, WebSearch and a project MCP server's exact tool
-// included. Personal MCP tools and Huddle Mail are still refused at every
-// path (validateMCPToolRule). Pattern rules keep their own forms.
+// included. Huddle Mail is still refused at every path (validateMCPToolRule).
+// A personal MCP tool (mcp__my_) is ruled like any other MCP tool (IMM-3639):
+// its calls run only on turns its owner started (mcprequester.go). Pattern
+// rules keep their own forms.
 
 // builtinToolName is the form of a built-in tool's name in a rule. Anything
 // else (`*`, `Bash(rm)`, a leading space) would show as an active rule and
@@ -158,13 +160,6 @@ func validateMCPToolRule(tool, content string) error {
 	server, name, ok := strings.Cut(strings.TrimPrefix(tool, mcpToolPrefix), "__")
 	if !ok || name == "" {
 		return errAlwaysAllow("an MCP rule must name one tool, as mcp__<server>__<tool>: a whole-server rule is not allowed")
-	}
-	if strings.HasPrefix(server, mcpPersonalPrefix) {
-		// IMM-2748: a project rule applies to every member's session, and a
-		// personal tool acts as its owner's own accounts, so no rule is ever
-		// stored for one, at any tier. A my_ server that predates the
-		// reservation is refused too (it fails closed).
-		return errAlwaysAllow("a personal tool always asks the owner: an always-allow rule cannot be stored for mcp__my_ tools")
 	}
 	if isBuiltinMCPName(server) {
 		// Deliberate (IMM-2754): every send waits for a person, and no rule
@@ -471,9 +466,9 @@ type CreateProjectPermissionRuleOutput struct {
 // answer, and gives every running session of the project the new list at
 // once. The rule goes through the same gate as Always allow on a prompt
 // (validateAlwaysAllow, so a Bash rule
-// with shell control and a rule for a personal or Huddle Mail MCP tool are
-// 422) and the same MCP server check. A rule the project already has is
-// returned as it was.
+// with shell control and a rule for a Huddle Mail MCP tool are 422) and the
+// same MCP server check, which sees the caller's own personal servers. A rule
+// the project already has is returned as it was.
 func (a *SessionAPI) CreatePermissionRule(ctx context.Context, in *CreateProjectPermissionRuleInput) (*CreateProjectPermissionRuleOutput, error) {
 	by, ok := actorFromContext(ctx)
 	if !ok {
@@ -487,7 +482,7 @@ func (a *SessionAPI) CreatePermissionRule(ctx context.Context, in *CreateProject
 	if err := validateAlwaysAllow(tool, content); err != nil {
 		return nil, huma.Error422UnprocessableEntity(err.Error())
 	}
-	if err := a.checkMCPRuleServer(ctx, project, tool); err != nil {
+	if err := a.checkMCPRuleServer(withMCPOwner(ctx, by), project, tool); err != nil {
 		return nil, err
 	}
 	id, err := newUUID()
@@ -627,9 +622,6 @@ func (a *SessionAPI) AlwaysAllow(ctx context.Context, in *AlwaysAllowInput) (*Al
 	if req == nil {
 		return nil, huma.Error409Conflict(errPermissionNotPending.Error())
 	}
-	if err := requirePersonalToolOwner(row, req, by); err != nil {
-		return nil, err
-	}
 	held, err := a.q.ListProjectPermissionRules(ctx, row.ProjectID)
 	if err != nil {
 		return nil, a.ruleStoreError(ctx, "list permission rules", err)
@@ -649,8 +641,11 @@ func (a *SessionAPI) AlwaysAllow(ctx context.Context, in *AlwaysAllowInput) (*Al
 	// A rule for an MCP tool is stored only for a server the project has
 	// (IMM-2678): a rule for a name nothing owns yet would run the tools of
 	// whatever server later takes that name, unasked.
-	for _, r := range toStore {
-		if err := a.checkMCPRuleServer(ctx, row.ProjectID, r.ToolName); err != nil {
+	// The session's own personal servers are in the lookup, as the proxy
+	// sees them (IMM-3639).
+	ownerCtx := withMCPOwner(ctx, r.mcpOwnerNow())
+	for _, rule := range toStore {
+		if err := a.checkMCPRuleServer(ownerCtx, row.ProjectID, rule.ToolName); err != nil {
 			return nil, err
 		}
 	}
@@ -823,11 +818,6 @@ func (c *sessionRunner) effectiveRulesWire(ctx context.Context, project pgtype.U
 	tiers := map[string]string{} // MCP server name -> tier of the project's server of that name, "" for none
 	out := make([]*harnessv1.PermissionRule, 0, len(rows))
 	for _, r := range rows {
-		// A rule stored before IMM-2748 for a my_ server is never sent: the
-		// personal server of that name shadows it, and its tools must ask.
-		if isPersonalMCPTool(r.ToolName) {
-			continue
-		}
 		if r.Tier != MCPTierProject {
 			if rest, ok := strings.CutPrefix(r.ToolName, mcpToolPrefix); ok {
 				name, _, _ := strings.Cut(rest, "__")

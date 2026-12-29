@@ -1197,11 +1197,9 @@ func (a *SessionAPI) dispatchChild(ctx context.Context, parent *sessionRun, req 
 			return nil, err
 		}
 	}
-	// Its personal-server calls act for whoever asked for the parent's turn
-	// that dispatched it, and the child's own message changes nothing
-	// (IMM-2782).
-	p.mcpRequester = parent.requesterNow(ctx)
-	p.mcpRequester.fixed = true
+	// Its personal-server calls are refused: its turns are a brief, not the
+	// owner's message, whoever asked for the parent's turn (IMM-3639).
+	p.mcpRequester = briefRequester()
 	mode, err := a.storedPermissionMode(ctx, parent.id)
 	if err != nil {
 		// An unreadable mode is Ask, the safe side.

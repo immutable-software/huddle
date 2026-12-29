@@ -165,7 +165,7 @@ func wireMCPTier(tier string) harnessv1.McpTier {
 // false when they could not be worked out, in which case the run is left as it
 // is (the proxy still asks the registry on every call).
 func (a *SessionAPI) runMCPEntries(ctx context.Context, r *sessionRun) (entries []mcpEntry, owner string, ok bool) {
-	names, _, owner, err := a.launchMCPNames(ctx, r.projectID2(), r.mcpLaunch)
+	names, owner, err := a.launchMCPNames(ctx, r.projectID2(), r.mcpLaunch)
 	if err != nil {
 		a.log.Warn("session: recompute the MCP servers failed", zap.String("session_id", r.idStr), zap.Error(err))
 		return nil, "", false
