@@ -1,4 +1,5 @@
-import { LIVE_EVENTS_CAP, type Conv } from './sessionState';
+// Types only: the test setup clears this cache, and a runtime import here would load $lib/api before a test mocks it.
+import type { Conv } from './sessionState';
 
 /**
  * The browser's cache of recently opened sessions (IMM-3646), so a switch shows the copy it holds at once and reads
@@ -15,8 +16,11 @@ import { LIVE_EVENTS_CAP, type Conv } from './sessionState';
 export const RECENT_SESSIONS = 8;
 /** The most pinned sessions kept as well, so a long pin list cannot hold memory without bound. */
 export const PINNED_SESSIONS = 20;
-/** The most events kept per session; the rest are dropped oldest first, and scrolling up reads them again. */
-export const CACHED_EVENTS_CAP = LIVE_EVENTS_CAP;
+/**
+ * The most events kept per session (LIVE_EVENTS_CAP, the bound an open session holds; a test pins them equal); the rest
+ * are dropped oldest first, and scrolling up reads them again.
+ */
+export const CACHED_EVENTS_CAP = 1000;
 
 type Entry = { projectID: string; conv: Conv };
 

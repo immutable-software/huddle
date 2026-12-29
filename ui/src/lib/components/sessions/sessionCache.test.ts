@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, getSession, listSessionEvents, listSessionEventsBefore, listSessionPage, type LabEvent, type Session } from '$lib/api';
 import { SessionController } from './sessionController.svelte';
 import { CACHED_EVENTS_CAP, RECENT_SESSIONS, cachedSessionIDs, keepSession, setPinnedSessions, takeSession } from './sessionCache';
-import { HISTORY_STRETCH_CAP, newConv } from './sessionState';
+import { HISTORY_STRETCH_CAP, LIVE_EVENTS_CAP, newConv } from './sessionState';
 
 vi.mock('$lib/api', async (importOriginal) => {
 	const original = await importOriginal<typeof import('$lib/api')>();
@@ -231,6 +231,10 @@ describe('the cache bounds (IMM-3646)', () => {
 		expect(cachedSessionIDs()).toHaveLength(RECENT_SESSIONS + 1);
 		setPinnedSessions([]);
 		expect(cachedSessionIDs()).not.toContain('pin');
+	});
+
+	it('holds as many events per kept session as an open one does', () => {
+		expect(CACHED_EVENTS_CAP).toBe(LIVE_EVENTS_CAP);
 	});
 
 	it('cuts a kept session to CACHED_EVENTS_CAP events and forgets a scroll into what was cut', () => {
