@@ -3,6 +3,7 @@
 	import { ApiError, listActivityCounts, type ActivityOrganizationCounts } from '$lib/api';
 	import SettingsAction from './settings/SettingsAction.svelte';
 	import ActivityCounts from '$lib/components/ActivityCounts.svelte';
+	import AdminPods from '$lib/components/AdminPods.svelte';
 
 	/**
 	 * Settings > Activity (IMM-2946, step G of IMM-2937): the global Admin's per-organization session counts, the
@@ -31,6 +32,7 @@
 </script>
 
 <div class="stack">
+	<AdminPods />
 	{#if phase === 'loading'}
 		<p role="status">Loading activity…</p>
 	{:else if phase === 'forbidden'}

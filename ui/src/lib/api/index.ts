@@ -2464,6 +2464,20 @@ export type DirectoryPage<T> = { rows: T[]; nextCursor: string | null };
 /** The filters of the sessions list. */
 export type DirectorySessionFilter = { organizationId?: string; projectId?: string; state?: DirectorySession['state'] };
 
+export const ADMIN_DIRECTORY_PODS_PATH = '/api/v1/admin/directory/pods' satisfies keyof paths;
+
+/** One live agent pod with its session's metadata (IMM-3676). */
+export type AdminPod = components['schemas']['AdminPod'];
+/** The agent pods list: the pods and their totals. `listed` is false on an install with no cluster. */
+export type AdminPods = components['schemas']['ListAdminPodsOutputBody'];
+
+/** Every live agent pod of the install: GET /admin/directory/pods (global Admin only; metadata only). */
+export async function listAdminPods(client: ApiClient = createApiClient()): Promise<AdminPods> {
+	const { data, error, response } = await client.GET(ADMIN_DIRECTORY_PODS_PATH);
+	if (!response.ok || !data) throw new ApiError(response.status, `GET ${ADMIN_DIRECTORY_PODS_PATH}`, asProblem(error));
+	return data;
+}
+
 /** One page of organizations by slug: GET /admin/directory/organizations (global Admin only). */
 export async function listDirectoryOrganizations(client: ApiClient = createApiClient(), cursor?: string): Promise<DirectoryPage<DirectoryOrganization>> {
 	const { data, error, response } = await client.GET(ADMIN_DIRECTORY_ORGANIZATIONS_PATH, { params: { query: { cursor } } });

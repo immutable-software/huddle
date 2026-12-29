@@ -22,6 +22,8 @@ const (
 	KindGoogle  = "google"
 	KindVolumes = "volumes"
 	KindLinear  = "linear"
+	// KindTranscriptSink is the install-level destination for session transcripts (IMM-3673).
+	KindTranscriptSink = "transcript_sink"
 )
 
 // AuthModel says how an integration's connection is made.
@@ -121,6 +123,13 @@ type Integration interface {
 	Test(ctx context.Context, h Host, cfg Config) (TestResult, error)
 
 	AuthModel() AuthModel
+}
+
+// GlobalTestable marks a kind whose install-level config can be tested from
+// the Admin's Integrations page (POST /api/v1/admin/integrations/{kind}/test):
+// the server calls Test with the live global config.
+type GlobalTestable interface {
+	TestsGlobal() bool
 }
 
 // Host is what the core hands an integration. It carries no database handle.
