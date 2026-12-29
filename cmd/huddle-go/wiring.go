@@ -248,6 +248,7 @@ func specDeps(cd app.Deps) deps {
 		projectSkills:            server.NewProjectEffectiveSkillAPI(nil, nil),
 		projectMCPOAuth:          mustMCPOAuth(),
 		tieredMCP:                server.NewTieredMCPServerAPI(nil, nil),
+		mcpTest:                  server.NewMCPTestAPI(nil, nil),
 		skills:                   server.NewSkillAPI(nil, nil),
 		profiles:                 server.NewProfileAPI(nil, nil),
 		workflows:                server.NewWorkflowAPI(nil, nil),
