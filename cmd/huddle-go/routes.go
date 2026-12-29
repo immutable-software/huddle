@@ -135,6 +135,8 @@ type deps struct {
 	projectMCPOAuth *server.MCPOAuthAPI
 	// tieredMCP is the organization and install MCP server registries (IMM-2742).
 	tieredMCP *server.TieredMCPServerAPI
+	// mcpTest is the Test button's routes of every MCP tier (IMM-3636).
+	mcpTest *server.MCPTestAPI
 	// skills is the skills management API at the three tiers (IMM-2877).
 	skills *server.SkillAPI
 	// profiles is the named sub-agent profiles API at the three tiers and a
@@ -347,6 +349,7 @@ func registerRoutes(router *server.Router, d deps) error {
 		{d.projectBuiltinTools != nil, func() error { return registerProjectBuiltinTools(router, d.projectBuiltinTools) }},
 		{d.projectMCPOAuth != nil, func() error { return registerMCPOAuth(router, d.projectMCPOAuth) }},
 		{d.tieredMCP != nil, func() error { return registerTieredMCPServers(router, d.tieredMCP) }},
+		{d.mcpTest != nil, func() error { return registerMCPTest(router, d.mcpTest) }},
 		{d.projectMCPOAuth != nil, func() error { return registerTieredMCPOAuth(router, d.projectMCPOAuth) }},
 		{d.personalMCP != nil, func() error { return registerPersonalMCPServers(router, d.personalMCP) }},
 		{d.claudeLogin != nil, func() error { return registerClaudeLogin(router, d.claudeLogin) }},
