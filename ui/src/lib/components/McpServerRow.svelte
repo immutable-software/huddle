@@ -198,6 +198,7 @@
 		background: var(--tone-amber);
 		border-color: var(--tone-amber);
 	}
+	.dot.expired,
 	.dot.unreachable {
 		background: var(--tone-red);
 		border-color: var(--tone-red);
@@ -269,6 +270,7 @@
 	.chip.signin {
 		color: var(--tone-amber);
 	}
+	.chip.expired,
 	.chip.unreachable {
 		color: var(--tone-red);
 	}

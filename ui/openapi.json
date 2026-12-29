@@ -9828,6 +9828,15 @@
       "ProjectMCPServer": {
         "additionalProperties": false,
         "properties": {
+          "auth": {
+            "description": "auth_kind oauth only (IMM-3643): connected, expired (the access token has run out and there is no refresh token, so the server cannot be used until someone signs in again) or not_connected. Empty for other auth kinds.",
+            "enum": [
+              "connected",
+              "expired",
+              "not_connected"
+            ],
+            "type": "string"
+          },
           "auth_kind": {
             "description": "oauth or none. header is the one-header kind that custom headers replaced (IMM-3624): every such server was migrated to none with a secret header, and a server shows header only when its credential could not be moved.",
             "enum": [
@@ -9856,6 +9865,11 @@
           "enabled": {
             "description": "A disabled server is not offered to new sessions.",
             "type": "boolean"
+          },
+          "expires_at": {
+            "description": "auth_kind oauth only: when the stored access token expires or expired, when the server reported one.",
+            "format": "date-time",
+            "type": "string"
           },
           "header_name": {
             "description": "Deprecated (IMM-3624): a server still on auth_kind header only. Custom headers (headers) replace it.",

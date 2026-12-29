@@ -376,7 +376,7 @@ type ProjectMCPServer struct {
 	Enabled          bool        `json:"enabled" doc:"A disabled server is not offered to new sessions."`
 	Status           string      `json:"status" enum:"needs_auth,connected,error" doc:"needs_auth: an oauth server that is not connected, or whose refresh failed (shown as Connect or Reconnect). connected. error: see status_detail."`
 	StatusDetail     string      `json:"status_detail" doc:"A short reason for the status: one of a fixed set of strings, never an upstream response body, a token or a url."`
-	Auth             string      `json:"auth" enum:"connected,expired,not_connected" doc:"auth_kind oauth only (IMM-3643): connected, expired (the access token has run out and there is no refresh token, so the server cannot be used until someone signs in again) or not_connected. Empty for other auth kinds."`
+	Auth             string      `json:"auth,omitempty" enum:"connected,expired,not_connected" doc:"auth_kind oauth only (IMM-3643): connected, expired (the access token has run out and there is no refresh token, so the server cannot be used until someone signs in again) or not_connected. Empty for other auth kinds."`
 	AuthExpiresAt    *time.Time  `json:"expires_at,omitempty" doc:"auth_kind oauth only: when the stored access token expires or expired, when the server reported one."`
 	OAuthConnected   bool        `json:"oauth_connected" doc:"True when the server holds an access token. The token is never returned."`
 	ClientSecretSet  bool        `json:"client_secret_set" doc:"True when an OAuth client secret is stored for the server. Write-only: never returned."`
