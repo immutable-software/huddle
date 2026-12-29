@@ -63,3 +63,26 @@ describe('pod pips in the sessions list (IMM-3640)', () => {
 		expect(screen.queryByRole('menuitem', { name: 'Release pod' })).toBeNull();
 	});
 });
+
+// IMM-3683: an idle session whose sub-agents run is working, with the count beside the pip.
+describe('working sub-agents in the sessions list (IMM-3683)', () => {
+	const sub = (id: string, state: 'running' | 'waiting' | 'done', waiting = false) => ({ id, parent_id: 'a', name: id, model: 'm', state, state_since: '2026-12-29T00:00:00Z', waiting, detail: '' });
+
+	it('shows working with the count, and flips back when the last child ends', async () => {
+		const idle = sessionRow({ id: 'a', status: 'idle', state: 'idle', sub_agents: [sub('x', 'running'), sub('y', 'running'), sub('z', 'done')] });
+		const view = render(SessionsList, props([idle]));
+		expect(li('a').dataset.state).toBe('working');
+		expect(li('a').dataset.pod).toBeUndefined();
+		expect(li('a').querySelector('[data-testid="row-subagents"]')!.textContent).toBe('2');
+		expect(li('a').querySelector('[data-testid="row-subagents"]')!.getAttribute('title')).toBe('2 sub-agents working');
+		await view.rerender(props([{ ...idle, sub_agents: [sub('x', 'done')] }]));
+		expect(li('a').dataset.state).toBe('idle');
+		expect(li('a').querySelector('[data-testid="row-subagents"]')).toBeNull();
+	});
+
+	it('a child waiting for a person makes the row needs-input with no count', () => {
+		render(SessionsList, props([sessionRow({ id: 'a', status: 'idle', state: 'idle', sub_agents: [sub('x', 'running'), sub('y', 'waiting', true)] })]));
+		expect(li('a').dataset.state).toBe('needs-input');
+		expect(li('a').querySelector('[data-testid="row-subagents"]')).toBeNull();
+	});
+});

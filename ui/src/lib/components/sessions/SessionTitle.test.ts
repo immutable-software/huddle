@@ -253,3 +253,22 @@ describe('the pod pip (IMM-3640)', () => {
 		expect(screen.queryByTestId('header-pod')).toBeNull();
 	});
 });
+
+// IMM-3683: the header shows the working sub-agents with the list's pip and count; a waiting one wins.
+describe('SessionTitle sub-agents (IMM-3683)', () => {
+	it('shows the working pip and the count in place of the pod pip, hidden at 0', async () => {
+		const view = render(SessionTitle, { title: 'T', save: vi.fn(), pod: 'ready', subAgents: 3 });
+		expect(screen.getByTestId('header-working').getAttribute('title')).toBe('3 sub-agents working');
+		expect(screen.getByTestId('header-subagents').textContent).toBe('3');
+		expect(screen.queryByTestId('header-pod')).toBeNull();
+		await view.rerender({ title: 'T', save: vi.fn(), pod: 'ready', subAgents: 0 });
+		expect(screen.queryByTestId('header-subagents')).toBeNull();
+		expect(screen.getByTestId('header-pod')).toBeTruthy();
+	});
+
+	it('shows needs-input when a sub-agent waits for a person, over working', () => {
+		render(SessionTitle, { title: 'T', save: vi.fn(), subAgents: 2, subWaiting: true });
+		expect(screen.getByTestId('header-needs-input')).toBeTruthy();
+		expect(screen.queryByTestId('header-subagents')).toBeNull();
+	});
+});

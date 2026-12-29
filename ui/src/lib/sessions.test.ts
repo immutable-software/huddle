@@ -8,6 +8,9 @@ import {
 	failureReason,
 	isListed,
 	isOpen,
+	headerSubAgents,
+	runningSubAgents,
+	subAgentsTip,
 	selectedSessionID,
 	runHref,
 	selectedRun,
@@ -404,5 +407,60 @@ describe('pod pips (IMM-3640)', () => {
 			expect(holdsPod(r), over.state).toBe(false);
 		}
 		expect(headerPod({ status: 'running', harness_live: true })).toBe('');
+	});
+});
+
+// IMM-3683: an idle session whose sub-agents still run shows as working, with a count.
+describe('working sub-agents', () => {
+	const sub = (id: string, state: 'running' | 'waiting' | 'done' | 'failed' | 'idle', waiting = false) => ({
+		id,
+		parent_id: 'p',
+		name: id,
+		model: 'm',
+		state,
+		state_since: '2026-12-29T00:00:00Z',
+		waiting,
+		detail: ''
+	});
+
+	it('an idle parent with a running child is working, count 1', () => {
+		const r = row({ status: 'idle', state: 'idle', sub_agents: [sub('a', 'running')] });
+		expect(sessionState(r)).toBe('working');
+		expect(runningSubAgents(r)).toBe(1);
+		expect(subAgentsTip(1)).toBe('1 sub-agent working');
+		expect(sessionStateText(r)).toBe('Working, 1 sub-agent working');
+	});
+
+	it('the count leaves out the parent and sub-agents that do not run', () => {
+		const r = row({ status: 'running', state: 'running', sub_agents: [sub('a', 'running'), sub('b', 'running'), sub('c', 'done'), sub('d', 'failed'), sub('e', 'idle')] });
+		expect(runningSubAgents(r)).toBe(2);
+		expect(subAgentsTip(3)).toBe('3 sub-agents working');
+		expect(subAgentsTip(0)).toBe('');
+	});
+
+	it('a sub-agent waiting for a person makes the parent need input, over working', () => {
+		const r = row({ status: 'idle', state: 'idle', sub_agents: [sub('a', 'running'), sub('b', 'waiting', true)] });
+		expect(sessionState(r)).toBe('needs-input');
+	});
+
+	it('flips back to idle when the last child ends', () => {
+		const r = row({ status: 'idle', state: 'idle', sub_agents: [sub('a', 'running')] });
+		expect(sessionState(r)).toBe('working');
+		expect(sessionState({ ...r, sub_agents: [sub('a', 'done')] })).toBe('idle');
+		expect(sessionState({ ...r, sub_agents: [] })).toBe('idle');
+	});
+
+	it('an ended or lost session counts none', () => {
+		expect(runningSubAgents(row({ status: 'stopped', sub_agents: [sub('a', 'running')] }))).toBe(0);
+		expect(runningSubAgents(row({ status: 'running', state: 'lost', sub_agents: [sub('a', 'running')] }))).toBe(0);
+	});
+
+	it('the header counts the tree below the root, or the stored children without a view', () => {
+		const agent = (state: string, children: unknown[] = []) => ({ state, children });
+		const view = { lost: false, roots: [agent('IDLE', [agent('WORKING'), agent('WORKING', [agent('STARTING')]), agent('STOPPED')])] };
+		expect(headerSubAgents(view)).toEqual({ running: 3, waiting: false });
+		expect(headerSubAgents({ lost: false, roots: [agent('WORKING', [agent('AWAITING_PERMISSION')])] })).toEqual({ running: 0, waiting: true });
+		expect(headerSubAgents({ lost: true, roots: view.roots })).toEqual({ running: 0, waiting: false });
+		expect(headerSubAgents(null, [{ status: 'running' }, { status: 'idle' }, { status: 'queued' }])).toEqual({ running: 2, waiting: false });
 	});
 });
