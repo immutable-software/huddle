@@ -249,6 +249,7 @@ func (s *TranscriptShipper) Start(ctx context.Context) {
 }
 
 func (s *TranscriptShipper) run(ctx context.Context) {
+	// replica-safe: ships only the events this replica's own runs stored; no state is shared
 	t := time.NewTicker(shipFlushEvery)
 	defer t.Stop()
 	for {
