@@ -537,6 +537,9 @@ func (r *sessionRun) mcpFailure(res *mcpResolved, name string, err error) (harne
 	var rpc *mcpclient.RPCError
 	switch {
 	case errors.Is(err, mcpclient.ErrNeedsAuth):
+		if res != nil && res.cfg.AuthKind == "oauth" && res.cfg.Tier == MCPTierPersonal {
+			return harnessv1.McpErrorKind_MCP_ERROR_KIND_NEEDS_AUTH, "the MCP server " + n + " has no tools because its sign-in expired: " + mcpPersonalSignInText(name)
+		}
 		return harnessv1.McpErrorKind_MCP_ERROR_KIND_NEEDS_AUTH, "the MCP server " + n + " needs to be connected again in the project's settings"
 	case errors.Is(err, mcpclient.ErrTimeout):
 		return harnessv1.McpErrorKind_MCP_ERROR_KIND_TIMEOUT, "the MCP server " + n + " did not answer in time"

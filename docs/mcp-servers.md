@@ -165,6 +165,22 @@ The registry status is one of `connected`, `needs_auth` or `error`. The page sho
 
 The session read adds two values for a server a session uses: `unavailable` when the project has since disabled or removed it, and `unknown` when the registry cannot be read.
 
+### The auth state (IMM-3643)
+
+Every list and read of every tier (personal, project, organization, install) also carries `auth` (OAuth servers only): `connected`, `expired` or `not_connected`, and `expires_at` when the stored access token has an expiry. `expired` means the access token has run out and there is no refresh token to renew it, so the server cannot be used until someone signs in again. The row shows a red dot and "Sign in again", never "Connected", and Reconnect is the first item of its menu. A server whose renewal failed (`needs_auth` with `refresh_failed`) shows the same.
+
+### Offline access and Google Workspace MCP servers (IMM-3643)
+
+Huddle asks for a refresh token when it connects. For Google's authorization server (`accounts.google.com`) the authorization request carries `access_type=offline` and `prompt=consent`; without them Google issues a one-hour access token and no refresh token, and the server stops working after an hour. For any server whose metadata lists `offline_access` in `scopes_supported`, Huddle adds the `offline_access` scope. Other servers' requests are unchanged. The scope list is the one the resource or authorization server metadata offered.
+
+For a Google Workspace MCP server such as Gmail (`https://gmailmcp.googleapis.com/mcp/v1`):
+
+- Create the OAuth client as type **Web application**, with "Use this client for an AI-powered agent" ticked.
+- Its redirect URI is `https://<host>/api/v1/mcp/oauth/callback`.
+- While the Google Cloud project's consent screen is in **Testing** mode, refresh tokens expire after 7 days: publish the app to avoid signing in weekly.
+
+When a personal server cannot list its tools because it needs a new sign-in, the session gets an `mcp_needs_auth` notice and the agent a tool error that say: "`my_gmail` needs you to sign in again: Account, MCP Servers, Reconnect; then Stop and send again." A personal server is attached for the person who started the session and the sender of the turn. Tools are listed when the session launches, so a reconnect does not give a running session its tools: stop it and send again. Re-listing in a running session needs the CLI to honour a tools/list_changed notification through the MCP proxy, which has not been verified.
+
 ### "Busy, try again" (503)
 
 A 503 with "the MCP server is busy; try again" (connect, disconnect, the manual client) or "the MCP server's sign-in is busy; try again" (edit or delete) means another operation holds that server's lock. A token refresh or a sign-in finishing is the usual holder. The wait is bounded; when it runs out the request gives up and changes nothing. Retry in a moment. The bound and the lock's behaviour are in [mcp-oauth.md](mcp-oauth.md#locking-and-the-network).

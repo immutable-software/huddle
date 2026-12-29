@@ -114,6 +114,15 @@ describe('the list (IMM-2677)', () => {
 		expect(await screen.findByText('No MCP servers yet.')).toBeTruthy();
 	});
 
+	it('an expired sign-in with no refresh token is never Connected: red dot, Sign in again, Reconnect in the menu (IMM-3643)', async () => {
+		listMock.mockResolvedValue([server({ name: 'x', status: 'connected', oauth_connected: true, auth: 'expired', expires_at: '2026-12-29T10:00:00Z' })]);
+		mount();
+		const r = await row('x');
+		expect(within(r).getByText('Sign in again')).toBeTruthy();
+		expect(within(r).queryByText('Connected')).toBeNull();
+		expect(r.querySelector('.dot.expired')).not.toBeNull();
+	});
+
 	it('is one non-wrapping row per server with the status that is true for each case (IMM-3631)', async () => {
 		listMock.mockResolvedValue([
 			server({ name: 'a', status: 'connected', status_detail: '', oauth_connected: true }),

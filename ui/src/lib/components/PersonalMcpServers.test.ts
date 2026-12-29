@@ -106,6 +106,15 @@ describe('the personal list (IMM-2750)', () => {
 		expect(r.querySelector('.dot.disabled')).not.toBeNull();
 	});
 
+	it('an expired sign-in with no refresh token is never Connected: red dot, Sign in again, Reconnect in the menu (IMM-3643)', async () => {
+		listMock.mockResolvedValue([server({ name: 'my_x', status: 'connected', oauth_connected: true, auth: 'expired', expires_at: '2026-12-29T10:00:00Z' })]);
+		render(PersonalMcpServers);
+		const r = await row('my_x');
+		expect(within(r).getByText('Sign in again')).toBeTruthy();
+		expect(within(r).queryByText('Connected')).toBeNull();
+		expect(r.querySelector('.dot.expired')).not.toBeNull();
+	});
+
 	it('is one non-wrapping row per server: dot, name, host, status, switch and a ⋯ menu, with the right status for each case (IMM-3631)', async () => {
 		listMock.mockResolvedValue([
 			server({ name: 'my_a', status: 'connected', status_detail: '', oauth_connected: true }),
