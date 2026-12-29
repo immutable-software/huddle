@@ -1907,6 +1907,17 @@ window, at most 30s). Only the replica that owns the run looks at it. The
 release goes through `requestRelease`, the same path a person's Release action
 uses. A session ended `lost` or restarted is unaffected.
 
+**Which idle sessions hold a pod, and Release pod (IMM-3640).** The session read, the list and the Activity listing carry
+`harness_live` (absent unless true): a harness pod of the session is live now, on any replica (a run in flight here, or
+a pod the driver lists, `server/sessionpods.go`, cached a second). Stored `idle` with it is **Ready** (the session holds
+its pod); without it, **Asleep** (the next message starts one). The sessions list and the session header show Ready as a
+solid dot (`--pip-ready`) and Asleep as a hollow ring (`--pip-asleep`), the other states keep their pips; the side menu
+header shows an "N holding pods" chip (URL `pods=1`) that lists only the Ready ones. `POST .../release` (`Release`,
+`server/sessionrelease.go`, row menu and the session's More menu, AgentMessages: Create as Stop) calls `requestRelease`
+with `idle_release`, so it obeys the timer's rules: 409 naming the blocker while a turn, a held prompt, a sub-agent or
+a shell holds the pod, and 409 for a session that is not idle. A session with no pod answers 200 unchanged. The Agent
+pods section of Settings, Activity for the global Admin is IMM-3640's child.
+
 **Summary.** The runner stores a `LabRunSummary` JSON. The API serves
 it as its own `ConversationSummary`: `prompts` is called `messages`, and
 `end_reason` lists only the endings a session can have (`stopped`,
@@ -3263,7 +3274,7 @@ Live already. Every session pod launches with its project's ServiceAccount (IMM-
 
 ### Personal MCP launch rules (IMM-2747, IMM-2782)
 
-A session lists its starter's personal servers (unless the session is unattended or an `allow_personal_mcp` switch is off) and keeps them in its list whoever joins or leaves. The first design detached them when a second person was in the session (IMM-2747, IMM-2777, IMM-2778); it was replaced by one check per call. A `my_*` call goes through only on a turn its owner started (IMM-3639) (`sessionRun.mcpCheck`, `server/mcprequester.go`). The requester is read from the run's own messages (`turnAuthorsLocked`): the authors of the messages the agent has taken in and not finished, nobody for a turn the harness began itself or a sub-agent's result started, a project token's creator for a token's message, and nobody for a child or a workflow step (IMM-3639). The harness carries nothing new: a call names no turn, so the server uses what it already tracks for each message (`sent`, `consumedAt`, `done`). No migration: the table `session_personal_mcp` of the old opt-in is unused and left in the schema. The rules and the table of requesters are in `docs/mcp-servers.md`, *Personal servers in a session*.
+A session lists its starter's personal servers (unless the session is unattended) and keeps them in its list whoever joins or leaves. The first design detached them when a second person was in the session (IMM-2747, IMM-2777, IMM-2778); it was replaced by one check per call. A `my_*` call goes through only on a turn its owner started (IMM-3639) (`sessionRun.mcpCheck`, `server/mcprequester.go`). The requester is read from the run's own messages (`turnAuthorsLocked`): the authors of the messages the agent has taken in and not finished, nobody for a turn the harness began itself or a sub-agent's result started, a project token's creator for a token's message, and nobody for a child or a workflow step (IMM-3639). The harness carries nothing new: a call names no turn, so the server uses what it already tracks for each message (`sent`, `consumedAt`, `done`). No migration: the table `session_personal_mcp` of the old opt-in is unused and left in the schema. The rules and the table of requesters are in `docs/mcp-servers.md`, *Personal servers in a session*.
 
 ## Change a session's model (IMM-2716)
 

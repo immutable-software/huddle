@@ -111,6 +111,10 @@
             "description": "While waiting, what the root agent waits for: its earliest open request's tool and command (Bash: go test ./...), its tool and input, or a question's text. For a failed session, the first error its summary recorded that is not a note about storage. Empty otherwise. At most 500 characters, with the conversation's credential redacted.",
             "type": "string"
           },
+          "harness_live": {
+            "description": "Absent unless true (IMM-3640). A harness pod of the session is live now, on any replica, as on the session read. An idle session with it holds a pod until it is stopped or released (POST .../release); idle without it is asleep.",
+            "type": "boolean"
+          },
           "hidden": {
             "description": "Absent unless true (IMM-3326). Whether the caller hid this session (PUT .../hide). Personal. Only true when the listing asked for hidden=true.",
             "type": "boolean"
@@ -1391,6 +1395,10 @@
           "harness_cli_image": {
             "description": "The harness CLI image the session's first launch injected into its catalog image (IMM-3087, IMM-3112, digest-pinned); every resume injects the same one. Absent for a session on the stock image, which carries its own harness. On the session read only.",
             "type": "string"
+          },
+          "harness_live": {
+            "description": "Absent unless true (IMM-3640). A harness pod of the session is live now, on any replica: the pod the Kubernetes driver lists, or a run in flight here. An idle session with it still holds the pod (5Gi reserved) until it is stopped or released (POST .../release); idle without it is asleep and the next message starts it. Read from the cluster, at most a second old.",
+            "type": "boolean"
           },
           "hidden": {
             "description": "Absent unless true (IMM-3326). Whether the caller hid this session (PUT .../hide). Personal: another person's hides never show. On the session read, and on the list when it was asked for hidden=true.",
@@ -7512,29 +7520,6 @@
         ],
         "type": "object"
       },
-      "OrganizationPersonalMCPOutputBody": {
-        "additionalProperties": false,
-        "properties": {
-          "allow_personal_mcp": {
-            "description": "The organization's switch as it stands: the stored choice, else the default.",
-            "type": "boolean"
-          },
-          "default_allow_personal_mcp": {
-            "description": "What the switch is when nobody has chosen: on in a personal organization, off in a team one.",
-            "type": "boolean"
-          },
-          "explicit": {
-            "description": "true when someone chose the value; false when it is the default.",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "allow_personal_mcp",
-          "default_allow_personal_mcp",
-          "explicit"
-        ],
-        "type": "object"
-      },
       "OrganizationSecret": {
         "additionalProperties": false,
         "properties": {
@@ -10186,39 +10171,6 @@
         ],
         "type": "object"
       },
-      "ProjectPersonalMCPOutputBody": {
-        "additionalProperties": false,
-        "properties": {
-          "allow_personal_mcp": {
-            "description": "The project's own switch as it stands: the stored choice, else the default.",
-            "type": "boolean"
-          },
-          "default_allow_personal_mcp": {
-            "description": "What the switch is when nobody has chosen: on in a personal organization's projects, off in a team organization's.",
-            "type": "boolean"
-          },
-          "effective": {
-            "description": "true when both allow, which is when a launch attaches personal servers.",
-            "type": "boolean"
-          },
-          "explicit": {
-            "description": "true when someone chose the value; false when it is the default.",
-            "type": "boolean"
-          },
-          "organization_allows_personal_mcp": {
-            "description": "The organization's switch. The narrower of the two wins.",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "allow_personal_mcp",
-          "default_allow_personal_mcp",
-          "explicit",
-          "organization_allows_personal_mcp",
-          "effective"
-        ],
-        "type": "object"
-      },
       "ProjectProfileOverrideOutputBody": {
         "additionalProperties": false,
         "properties": {
@@ -12240,19 +12192,6 @@
         ],
         "type": "object"
       },
-      "SetOrganizationPersonalMCPInputBody": {
-        "additionalProperties": false,
-        "properties": {
-          "allow_personal_mcp": {
-            "description": "true: sessions in the organization's projects may attach their starter's personal MCP servers, where the project allows it too. false: none may.",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "allow_personal_mcp"
-        ],
-        "type": "object"
-      },
       "SetOrganizationSecretInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -12381,19 +12320,6 @@
         },
         "required": [
           "project_limit"
-        ],
-        "type": "object"
-      },
-      "SetProjectPersonalMCPInputBody": {
-        "additionalProperties": false,
-        "properties": {
-          "allow_personal_mcp": {
-            "description": "true: sessions in the project may attach their starter's personal MCP servers, where the organization allows it too. false: none may.",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "allow_personal_mcp"
         ],
         "type": "object"
       },
@@ -22340,102 +22266,6 @@
         ]
       }
     },
-    "/api/v1/orgs/{orgID}/personal-mcp": {
-      "get": {
-        "description": "Whether sessions in the organization's projects may attach their starter's personal MCP servers. Personal servers attach only when the organization and the project both allow them. Off by default in a team organization, on in a personal one. Needs Organizations: Read in the organization. The switch is read at each launch, and setting it recomputes the servers of every running session it affects, so turning it off takes personal servers out of running sessions at once. A server's allow_write does not change it.",
-        "operationId": "get-organization-personal-mcp",
-        "parameters": [
-          {
-            "description": "The organization's id or its slug.",
-            "in": "path",
-            "name": "orgID",
-            "required": true,
-            "schema": {
-              "description": "The organization's id or its slug.",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OrganizationPersonalMCPOutputBody"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "default": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorModel"
-                }
-              }
-            },
-            "description": "Error"
-          }
-        },
-        "summary": "Read an organization's allow_personal_mcp switch",
-        "tags": [
-          "personal-mcp-switches"
-        ]
-      },
-      "put": {
-        "description": "Turns the organization's switch on or off. Turning it on lets an agent that reads project files use a person's own accounts (a personal Gmail, say), so it can carry project data out: leave it off for an organization whose projects are shared. Needs Organizations: Patch in the organization (an Organization Admin or Owner); every token (project, organization and install) is refused. The switch is read at each launch, and setting it recomputes the servers of every running session it affects, so turning it off takes personal servers out of running sessions at once. A server's allow_write does not change it.",
-        "operationId": "set-organization-personal-mcp",
-        "parameters": [
-          {
-            "description": "The organization's id or its slug.",
-            "in": "path",
-            "name": "orgID",
-            "required": true,
-            "schema": {
-              "description": "The organization's id or its slug.",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SetOrganizationPersonalMCPInputBody"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OrganizationPersonalMCPOutputBody"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "default": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorModel"
-                }
-              }
-            },
-            "description": "Error"
-          }
-        },
-        "summary": "Set an organization's allow_personal_mcp switch",
-        "tags": [
-          "personal-mcp-switches"
-        ]
-      }
-    },
     "/api/v1/orgs/{orgID}/profiles": {
       "get": {
         "description": "The profiles at this tier, by name. Needs OrganizationProfiles: Read in the organization (an Organization Admin or Owner); every token (project, organization and install) is refused.",
@@ -28797,6 +28627,70 @@
         ]
       }
     },
+    "/api/v1/projects/{projectID}/conversations/{conversationID}/release": {
+      "post": {
+        "deprecated": true,
+        "description": "Gives back the pod an idle conversation still holds (IMM-3640): the harness stops and the conversation stays idle and resumable, so its next message starts a new pod on the same SDK session, keeping its history and permission mode (the end is recorded as summary.end_reason idle_release, as the idle timer records it, IMM-3641; the run applies the timer's rules, so a turn, a held prompt, a sub-agent or an open shell keeps the pod and answers 409 naming what holds it). Only an idle conversation releases: 409 for any other status, for a single-reply conversation and for one something still holds. An idle conversation that holds no pod is answered as it is (200), so a repeat changes nothing. The answer is the conversation. 404 for an unknown id or one of another project. 503 while it is still stopping when the request ends. Needs AgentMessages: Create in the project, as Stop does.",
+        "operationId": "release-conversation",
+        "parameters": [
+          {
+            "description": "The organization a project slug in the path is resolved in, by id or slug. Without it, a project token's own organization, else the signed-in caller's only one (400 when there is more than one). A project id works without it; an id outside the named organization is not found. A project token should not send it.",
+            "in": "header",
+            "name": "Huddle-Organization",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The project's id or its slug.",
+            "in": "path",
+            "name": "projectID",
+            "required": true,
+            "schema": {
+              "description": "The project's id or its slug.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Session id.",
+            "in": "path",
+            "name": "conversationID",
+            "required": true,
+            "schema": {
+              "description": "Session id.",
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Release an idle conversation's harness pod",
+        "tags": [
+          "conversations"
+        ]
+      }
+    },
     "/api/v1/projects/{projectID}/conversations/{conversationID}/restart": {
       "post": {
         "deprecated": true,
@@ -34146,118 +34040,6 @@
         ]
       }
     },
-    "/api/v1/projects/{projectID}/personal-mcp": {
-      "get": {
-        "description": "The project's switch, the organization's, and whether both allow, which is when a launch attaches personal servers. Needs Projects: Read in the project; any token is refused. The switch is read at each launch, and setting it recomputes the servers of every running session it affects, so turning it off takes personal servers out of running sessions at once. A server's allow_write does not change it.",
-        "operationId": "get-project-personal-mcp",
-        "parameters": [
-          {
-            "description": "The organization a project slug in the path is resolved in, by id or slug. Without it, a project token's own organization, else the signed-in caller's only one (400 when there is more than one). A project id works without it; an id outside the named organization is not found. A project token should not send it.",
-            "in": "header",
-            "name": "Huddle-Organization",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "The project's id or its slug.",
-            "in": "path",
-            "name": "projectID",
-            "required": true,
-            "schema": {
-              "description": "The project's id or its slug.",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProjectPersonalMCPOutputBody"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "default": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorModel"
-                }
-              }
-            },
-            "description": "Error"
-          }
-        },
-        "summary": "Read a project's allow_personal_mcp switch",
-        "tags": [
-          "personal-mcp-switches"
-        ]
-      },
-      "put": {
-        "description": "Turns the project's switch on or off. It takes effect only while the organization's switch is on too. Needs Projects: Patch in the project; every token (project, organization and install) is refused. The switch is read at each launch, and setting it recomputes the servers of every running session it affects, so turning it off takes personal servers out of running sessions at once. A server's allow_write does not change it.",
-        "operationId": "set-project-personal-mcp",
-        "parameters": [
-          {
-            "description": "The organization a project slug in the path is resolved in, by id or slug. Without it, a project token's own organization, else the signed-in caller's only one (400 when there is more than one). A project id works without it; an id outside the named organization is not found. A project token should not send it.",
-            "in": "header",
-            "name": "Huddle-Organization",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "The project's id or its slug.",
-            "in": "path",
-            "name": "projectID",
-            "required": true,
-            "schema": {
-              "description": "The project's id or its slug.",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SetProjectPersonalMCPInputBody"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProjectPersonalMCPOutputBody"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "default": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorModel"
-                }
-              }
-            },
-            "description": "Error"
-          }
-        },
-        "summary": "Set a project's allow_personal_mcp switch",
-        "tags": [
-          "personal-mcp-switches"
-        ]
-      }
-    },
     "/api/v1/projects/{projectID}/profiles": {
       "get": {
         "description": "The profiles at this tier, by name. Needs ProjectProfiles: Read in the project (a Project Manager); every token (project, organization and install) is refused.",
@@ -37877,6 +37659,69 @@
           }
         },
         "summary": "Advance the caller's read marker of a session",
+        "tags": [
+          "sessions"
+        ]
+      }
+    },
+    "/api/v1/projects/{projectID}/sessions/{sessionID}/release": {
+      "post": {
+        "description": "The /sessions form of release-conversation, which is deprecated: the same route and permission, with session where its JSON says conversation (sessionID in the path; session, sessions and undelivered_sessions in the body; `event: session` on the state stream). Gives back the pod an idle conversation still holds (IMM-3640): the harness stops and the conversation stays idle and resumable, so its next message starts a new pod on the same SDK session, keeping its history and permission mode (the end is recorded as summary.end_reason idle_release, as the idle timer records it, IMM-3641; the run applies the timer's rules, so a turn, a held prompt, a sub-agent or an open shell keeps the pod and answers 409 naming what holds it). Only an idle conversation releases: 409 for any other status, for a single-reply conversation and for one something still holds. An idle conversation that holds no pod is answered as it is (200), so a repeat changes nothing. The answer is the conversation. 404 for an unknown id or one of another project. 503 while it is still stopping when the request ends. Needs AgentMessages: Create in the project, as Stop does.",
+        "operationId": "release-session",
+        "parameters": [
+          {
+            "description": "The organization a project slug in the path is resolved in, by id or slug. Without it, a project token's own organization, else the signed-in caller's only one (400 when there is more than one). A project id works without it; an id outside the named organization is not found. A project token should not send it.",
+            "in": "header",
+            "name": "Huddle-Organization",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The project's id or its slug.",
+            "in": "path",
+            "name": "projectID",
+            "required": true,
+            "schema": {
+              "description": "The project's id or its slug.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Session id.",
+            "in": "path",
+            "name": "sessionID",
+            "required": true,
+            "schema": {
+              "description": "Session id.",
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionsRouteConversationOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Release an idle session's harness pod",
         "tags": [
           "sessions"
         ]

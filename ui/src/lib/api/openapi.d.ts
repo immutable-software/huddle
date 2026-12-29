@@ -2338,30 +2338,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/orgs/{orgID}/personal-mcp": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Read an organization's allow_personal_mcp switch
-         * @description Whether sessions in the organization's projects may attach their starter's personal MCP servers. Personal servers attach only when the organization and the project both allow them. Off by default in a team organization, on in a personal one. Needs Organizations: Read in the organization. The switch is read at each launch, and setting it recomputes the servers of every running session it affects, so turning it off takes personal servers out of running sessions at once. A server's allow_write does not change it.
-         */
-        get: operations["get-organization-personal-mcp"];
-        /**
-         * Set an organization's allow_personal_mcp switch
-         * @description Turns the organization's switch on or off. Turning it on lets an agent that reads project files use a person's own accounts (a personal Gmail, say), so it can carry project data out: leave it off for an organization whose projects are shared. Needs Organizations: Patch in the organization (an Organization Admin or Owner); every token (project, organization and install) is refused. The switch is read at each launch, and setting it recomputes the servers of every running session it affects, so turning it off takes personal servers out of running sessions at once. A server's allow_write does not change it.
-         */
-        put: operations["set-organization-personal-mcp"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/orgs/{orgID}/profiles": {
         parameters: {
             query?: never;
@@ -3817,6 +3793,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{projectID}/conversations/{conversationID}/release": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Release an idle conversation's harness pod
+         * @deprecated
+         * @description Gives back the pod an idle conversation still holds (IMM-3640): the harness stops and the conversation stays idle and resumable, so its next message starts a new pod on the same SDK session, keeping its history and permission mode (the end is recorded as summary.end_reason idle_release, as the idle timer records it, IMM-3641; the run applies the timer's rules, so a turn, a held prompt, a sub-agent or an open shell keeps the pod and answers 409 naming what holds it). Only an idle conversation releases: 409 for any other status, for a single-reply conversation and for one something still holds. An idle conversation that holds no pod is answered as it is (200), so a repeat changes nothing. The answer is the conversation. 404 for an unknown id or one of another project. 503 while it is still stopping when the request ends. Needs AgentMessages: Create in the project, as Stop does.
+         */
+        post: operations["release-conversation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{projectID}/conversations/{conversationID}/restart": {
         parameters: {
             query?: never;
@@ -5046,30 +5043,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/projects/{projectID}/personal-mcp": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Read a project's allow_personal_mcp switch
-         * @description The project's switch, the organization's, and whether both allow, which is when a launch attaches personal servers. Needs Projects: Read in the project; any token is refused. The switch is read at each launch, and setting it recomputes the servers of every running session it affects, so turning it off takes personal servers out of running sessions at once. A server's allow_write does not change it.
-         */
-        get: operations["get-project-personal-mcp"];
-        /**
-         * Set a project's allow_personal_mcp switch
-         * @description Turns the project's switch on or off. It takes effect only while the organization's switch is on too. Needs Projects: Patch in the project; every token (project, organization and install) is refused. The switch is read at each launch, and setting it recomputes the servers of every running session it affects, so turning it off takes personal servers out of running sessions at once. A server's allow_write does not change it.
-         */
-        put: operations["set-project-personal-mcp"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/projects/{projectID}/profiles": {
         parameters: {
             query?: never;
@@ -5846,6 +5819,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{projectID}/sessions/{sessionID}/release": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Release an idle session's harness pod
+         * @description The /sessions form of release-conversation, which is deprecated: the same route and permission, with session where its JSON says conversation (sessionID in the path; session, sessions and undelivered_sessions in the body; `event: session` on the state stream). Gives back the pod an idle conversation still holds (IMM-3640): the harness stops and the conversation stays idle and resumable, so its next message starts a new pod on the same SDK session, keeping its history and permission mode (the end is recorded as summary.end_reason idle_release, as the idle timer records it, IMM-3641; the run applies the timer's rules, so a turn, a held prompt, a sub-agent or an open shell keeps the pod and answers 409 naming what holds it). Only an idle conversation releases: 409 for any other status, for a single-reply conversation and for one something still holds. An idle conversation that holds no pod is answered as it is (200), so a repeat changes nothing. The answer is the conversation. 404 for an unknown id or one of another project. 503 while it is still stopping when the request ends. Needs AgentMessages: Create in the project, as Stop does.
+         */
+        post: operations["release-session"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{projectID}/sessions/{sessionID}/restart": {
         parameters: {
             query?: never;
@@ -6449,6 +6442,8 @@ export interface components {
             depth?: number;
             /** @description While waiting, what the root agent waits for: its earliest open request's tool and command (Bash: go test ./...), its tool and input, or a question's text. For a failed session, the first error its summary recorded that is not a note about storage. Empty otherwise. At most 500 characters, with the conversation's credential redacted. */
             detail: string;
+            /** @description Absent unless true (IMM-3640). A harness pod of the session is live now, on any replica, as on the session read. An idle session with it holds a pod until it is stopped or released (POST .../release); idle without it is asleep. */
+            harness_live?: boolean;
             /** @description Absent unless true (IMM-3326). Whether the caller hid this session (PUT .../hide). Personal. Only true when the listing asked for hidden=true. */
             hidden?: boolean;
             /**
@@ -7001,6 +6996,8 @@ export interface components {
             harness: string;
             /** @description The harness CLI image the session's first launch injected into its catalog image (IMM-3087, IMM-3112, digest-pinned); every resume injects the same one. Absent for a session on the stock image, which carries its own harness. On the session read only. */
             harness_cli_image?: string;
+            /** @description Absent unless true (IMM-3640). A harness pod of the session is live now, on any replica: the pod the Kubernetes driver lists, or a run in flight here. An idle session with it still holds the pod (5Gi reserved) until it is stopped or released (POST .../release); idle without it is asleep and the next message starts it. Read from the cluster, at most a second old. */
+            harness_live?: boolean;
             /** @description Absent unless true (IMM-3326). Whether the caller hid this session (PUT .../hide). Personal: another person's hides never show. On the session read, and on the list when it was asked for hidden=true. */
             hidden?: boolean;
             /** Format: uuid */
@@ -9249,14 +9246,6 @@ export interface components {
         OrganizationIntegrationsOutputBody: {
             integrations: components["schemas"]["OrganizationIntegration"][] | null;
         };
-        OrganizationPersonalMCPOutputBody: {
-            /** @description The organization's switch as it stands: the stored choice, else the default. */
-            allow_personal_mcp: boolean;
-            /** @description What the switch is when nobody has chosen: on in a personal organization, off in a team one. */
-            default_allow_personal_mcp: boolean;
-            /** @description true when someone chose the value; false when it is the default. */
-            explicit: boolean;
-        };
         OrganizationSecret: {
             /** Format: date-time */
             created_at: string;
@@ -10268,18 +10257,6 @@ export interface components {
         ProjectPermissionRuleOutputBody: {
             rule: components["schemas"]["ProjectPermissionRule"];
         };
-        ProjectPersonalMCPOutputBody: {
-            /** @description The project's own switch as it stands: the stored choice, else the default. */
-            allow_personal_mcp: boolean;
-            /** @description What the switch is when nobody has chosen: on in a personal organization's projects, off in a team organization's. */
-            default_allow_personal_mcp: boolean;
-            /** @description true when both allow, which is when a launch attaches personal servers. */
-            effective: boolean;
-            /** @description true when someone chose the value; false when it is the default. */
-            explicit: boolean;
-            /** @description The organization's switch. The narrower of the two wins. */
-            organization_allows_personal_mcp: boolean;
-        };
         ProjectProfileOverrideOutputBody: {
             profile: components["schemas"]["EffectiveProfile"];
         };
@@ -11080,10 +11057,6 @@ export interface components {
             /** @description Write-only: never returned. Absent for a public client. */
             client_secret?: string;
         };
-        SetOrganizationPersonalMCPInputBody: {
-            /** @description true: sessions in the organization's projects may attach their starter's personal MCP servers, where the project allows it too. false: none may. */
-            allow_personal_mcp: boolean;
-        };
         SetOrganizationSecretInputBody: {
             /** @description The value. Write-only: it is never returned. 1 to 8192 bytes of UTF-8 with no NUL. A value shorter than 8 characters is not redacted from the agent's output. */
             value: string;
@@ -11136,10 +11109,6 @@ export interface components {
              * @description The new limit, 0 to 100000 (0 refuses every create), or null to go back to the install default (50).
              */
             project_limit: number | null;
-        };
-        SetProjectPersonalMCPInputBody: {
-            /** @description true: sessions in the project may attach their starter's personal MCP servers, where the organization allows it too. false: none may. */
-            allow_personal_mcp: boolean;
         };
         SetProjectSecretInputBody: {
             /** @description The value. Write-only: it is never returned. 1 to 8192 bytes of UTF-8 with no NUL. A value shorter than 8 characters is not redacted from the agent's output. */
@@ -17353,74 +17322,6 @@ export interface operations {
             };
         };
     };
-    "get-organization-personal-mcp": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description The organization's id or its slug. */
-                orgID: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["OrganizationPersonalMCPOutputBody"];
-                };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ErrorModel"];
-                };
-            };
-        };
-    };
-    "set-organization-personal-mcp": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description The organization's id or its slug. */
-                orgID: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SetOrganizationPersonalMCPInputBody"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["OrganizationPersonalMCPOutputBody"];
-                };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ErrorModel"];
-                };
-            };
-        };
-    };
     "list-organization-profiles": {
         parameters: {
             query?: never;
@@ -21079,6 +20980,43 @@ export interface operations {
             };
         };
     };
+    "release-conversation": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The organization a project slug in the path is resolved in, by id or slug. Without it, a project token's own organization, else the signed-in caller's only one (400 when there is more than one). A project id works without it; an id outside the named organization is not found. A project token should not send it. */
+                "Huddle-Organization"?: string;
+            };
+            path: {
+                /** @description The project's id or its slug. */
+                projectID: string;
+                /** @description Session id. */
+                conversationID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "restart-conversation": {
         parameters: {
             query?: never;
@@ -24236,80 +24174,6 @@ export interface operations {
             };
         };
     };
-    "get-project-personal-mcp": {
-        parameters: {
-            query?: never;
-            header?: {
-                /** @description The organization a project slug in the path is resolved in, by id or slug. Without it, a project token's own organization, else the signed-in caller's only one (400 when there is more than one). A project id works without it; an id outside the named organization is not found. A project token should not send it. */
-                "Huddle-Organization"?: string;
-            };
-            path: {
-                /** @description The project's id or its slug. */
-                projectID: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ProjectPersonalMCPOutputBody"];
-                };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ErrorModel"];
-                };
-            };
-        };
-    };
-    "set-project-personal-mcp": {
-        parameters: {
-            query?: never;
-            header?: {
-                /** @description The organization a project slug in the path is resolved in, by id or slug. Without it, a project token's own organization, else the signed-in caller's only one (400 when there is more than one). A project id works without it; an id outside the named organization is not found. A project token should not send it. */
-                "Huddle-Organization"?: string;
-            };
-            path: {
-                /** @description The project's id or its slug. */
-                projectID: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SetProjectPersonalMCPInputBody"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ProjectPersonalMCPOutputBody"];
-                };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ErrorModel"];
-                };
-            };
-        };
-    };
     "list-project-profiles": {
         parameters: {
             query?: never;
@@ -26268,6 +26132,43 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MarkConversationReadOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "release-session": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The organization a project slug in the path is resolved in, by id or slug. Without it, a project token's own organization, else the signed-in caller's only one (400 when there is more than one). A project id works without it; an id outside the named organization is not found. A project token should not send it. */
+                "Huddle-Organization"?: string;
+            };
+            path: {
+                /** @description The project's id or its slug. */
+                projectID: string;
+                /** @description Session id. */
+                sessionID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionsRouteConversationOutputBody"];
                 };
             };
             /** @description Error */

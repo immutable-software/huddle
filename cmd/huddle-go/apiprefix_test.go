@@ -113,6 +113,7 @@ func TestOpenAPISpecPathsCarryThePrefix(t *testing.T) {
 		"/api/v1/projects/{projectID}/conversations/{conversationID}/stop":                                 true,
 		"/api/v1/projects/{projectID}/conversations/{conversationID}/resume":                               true,
 		"/api/v1/projects/{projectID}/conversations/{conversationID}/restart":                              true,
+		"/api/v1/projects/{projectID}/conversations/{conversationID}/release":                              true,
 		"/api/v1/projects/{projectID}/conversations/{conversationID}/model":                                true,
 		"/api/v1/projects/{projectID}/conversations/{conversationID}/image":                                true,
 		"/api/v1/projects/{projectID}/conversations/{conversationID}/goal":                                 true,
@@ -208,9 +209,6 @@ func TestOpenAPISpecPathsCarryThePrefix(t *testing.T) {
 		"/api/v1/projects/{projectID}/egress": true, "/api/v1/projects/{projectID}/egress/{entryID}": true,
 		// A project's agent instructions (IMM-2566).
 		"/api/v1/projects/{projectID}/instructions": true,
-		// The allow_personal_mcp switches (IMM-2749).
-		"/api/v1/orgs/{orgID}/personal-mcp":         true,
-		"/api/v1/projects/{projectID}/personal-mcp": true,
 		// An organization's agent instructions (IMM-2567).
 		"/api/v1/orgs/{orgID}/instructions": true,
 		// An organization's API tokens (IMM-2839).

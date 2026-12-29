@@ -38,7 +38,7 @@
 	import { invitationsIn } from '$lib/invitations';
 	import { isMultiOrg, projectEditHref, projectWorkflowsHref, type ProjectPage } from '$lib/routing';
 	import { forgetLastSession, readLastSession, writeLastSession } from '$lib/lastSession';
-	import { availableTab, filesAt, newSessionHref, NEW_PARAM, PROJECT_PARAM, runHref, selectedRun, selectedSessionID, selectedTab, sessionHref, sessionTabHref } from '$lib/sessions';
+	import { availableTab, filesAt, headerPod, newSessionHref, NEW_PARAM, PROJECT_PARAM, runHref, selectedRun, selectedSessionID, selectedTab, sessionHref, sessionTabHref } from '$lib/sessions';
 	import WorkflowRunView from '$lib/components/WorkflowRunView.svelte';
 	import { orgSelection } from '$lib/orgSelection.svelte';
 	import { takeSignInReturn } from '$lib/signInReturn';
@@ -391,6 +391,12 @@
 	let participants: ParticipantsController | null = $state(null);
 	const phone = $derived(narrow.current);
 	const barTarget = $derived(selectedID ? targetOf(selectedID) : null);
+	// IMM-3640: Release pod in the open session's More menu: idle with a live pod, and the caller may stop it.
+	const canReleaseOpen = $derived.by(() => {
+		const s = ctrl?.session;
+		const row = selectedID ? (sessions.rowOf(selectedID) ?? pane.rowOf(selectedID)) : null;
+		return !!s && s.id === selectedID && headerPod(s.session) === 'ready' && !!row && canStopSession(me, row.project.id, row.organization.id);
+	});
 	// The open session's name, for Close on Settings (IMM-3619): read when Settings is entered from it.
 	$effect(() => {
 		const s = ctrl?.session;
@@ -521,9 +527,9 @@
 		{#if barTarget && ctrl?.session}
 			<div class="bar-row" data-testid="session-bar">
 				<div class="bar-title" data-testid="bar-title">
-					<SessionTitle title={ctrl.session.session.title} projectName={barTarget.projectName} canRename={canRenameAnyIn(barTarget.projectID) || (!!me?.id && ctrl.session.session.created_by === me.id)} save={ctrl.rename} />
+					<SessionTitle title={ctrl.session.session.title} projectName={barTarget.projectName} canRename={canRenameAnyIn(barTarget.projectID) || (!!me?.id && ctrl.session.session.created_by === me.id)} save={ctrl.rename} pod={headerPod(ctrl.session.session)} />
 				</div>
-				<SessionBarActions {tab} hrefOf={tabHref} editHref={canEditProject(barTarget.projectID) ? projectEditHref({ slug: barTarget.projectSlug, organization_slug: barTarget.organization }) : ''} peopleCount={participants?.loaded ? participants.count : undefined} canShell={canOpenShell(barTarget.projectID)} />
+				<SessionBarActions {tab} hrefOf={tabHref} editHref={canEditProject(barTarget.projectID) ? projectEditHref({ slug: barTarget.projectSlug, organization_slug: barTarget.organization }) : ''} peopleCount={participants?.loaded ? participants.count : undefined} canShell={canOpenShell(barTarget.projectID)} onrelease={canReleaseOpen ? () => void ctrl?.releasePod() : undefined} />
 			</div>
 		{/if}
 	</BarTitle>
@@ -534,13 +540,13 @@
 			     (IMM-2551, IMM-2667, IMM-2668, IMM-3358). -->
 			{#if ctrl?.session && ctrl.session.id === selectedID}
 				<div class="bar-title" data-testid="bar-title">
-					<SessionTitle title={ctrl.session.session.title} projectName={barTarget.projectName} canRename={canRenameAnyIn(barTarget.projectID) || (!!me?.id && ctrl.session.session.created_by === me.id)} save={ctrl.rename} />
+					<SessionTitle title={ctrl.session.session.title} projectName={barTarget.projectName} canRename={canRenameAnyIn(barTarget.projectID) || (!!me?.id && ctrl.session.session.created_by === me.id)} save={ctrl.rename} pod={headerPod(ctrl.session.session)} />
 				</div>
 			{:else}
 				<span class="grow"></span>
 			{/if}
 			<!-- IMM-3358: the same actions as a phone's bar, in the same order. There is no Back here: the side menu is beside the session, and its edge button collapses it. -->
-			<SessionBarActions {tab} hrefOf={tabHref} editHref={canEditProject(barTarget.projectID) ? projectEditHref({ slug: barTarget.projectSlug, organization_slug: barTarget.organization }) : ''} peopleCount={participants?.loaded ? participants.count : undefined} canShell={canOpenShell(barTarget.projectID)} />
+			<SessionBarActions {tab} hrefOf={tabHref} editHref={canEditProject(barTarget.projectID) ? projectEditHref({ slug: barTarget.projectSlug, organization_slug: barTarget.organization }) : ''} peopleCount={participants?.loaded ? participants.count : undefined} canShell={canOpenShell(barTarget.projectID)} onrelease={canReleaseOpen ? () => void ctrl?.releasePod() : undefined} />
 		{:else}
 			<span class="grow"></span>
 		{/if}

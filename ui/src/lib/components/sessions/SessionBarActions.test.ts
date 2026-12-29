@@ -77,3 +77,18 @@ describe('SessionBarActions (IMM-3358)', () => {
 		expect(screen.queryByRole('menuitemradio')).toBeNull();
 	});
 });
+
+// IMM-3640: Release pod is in More only when the page says the open session is idle with a live pod.
+describe('Release pod in More (IMM-3640)', () => {
+	it('is absent without a handler and calls it when chosen', async () => {
+		render(SessionBarActions, { hrefOf });
+		await fireEvent.click(screen.getByRole('button', { name: 'More' }));
+		expect(screen.queryByRole('menuitem', { name: 'Release pod' })).toBeNull();
+		cleanup();
+		const onrelease = vi.fn();
+		render(SessionBarActions, { hrefOf, onrelease });
+		await fireEvent.click(screen.getByRole('button', { name: 'More' }));
+		await fireEvent.click(screen.getByRole('menuitem', { name: 'Release pod' }));
+		expect(onrelease).toHaveBeenCalledOnce();
+	});
+});

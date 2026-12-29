@@ -193,7 +193,7 @@ describe('tone tokens', () => {
 describe('session pips', () => {
 	it('the session list pips paint with their own tokens', () => {
 		const src = readFileSync('src/lib/components/SessionsList.svelte', 'utf8');
-		for (const v of ['--pip-idle', '--pip-unread', '--pip-needs-input', '--pip-failed']) {
+		for (const v of ['--pip-idle', '--pip-unread', '--pip-needs-input', '--pip-failed', '--pip-ready', '--pip-asleep']) {
 			expect(src, v).toContain(`var(${v})`);
 			expect(light[v], v).toBeDefined();
 			expect(dark[v], v).toBeDefined();

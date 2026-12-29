@@ -139,11 +139,6 @@ type memConvDB struct {
 	// install's own default permission mode (IMM-2928), seen by every project.
 	orgDefaultMode, installDefaultMode pgtype.Text
 	modeAudits                         []sqlc.InsertProjectAuditEventParams
-	// personalSwitches is project_mcp_settings and organization_mcp_settings
-	// as the launch reads them (IMM-2749), by project; a project with no entry
-	// is in a personal organization with no choice made, which allows. failSwitches fails its reads.
-	personalSwitches map[pgtype.UUID]sqlc.GetProjectPersonalMCPSwitchesRow
-	failSwitches     bool
 	// modelAudits are the session_model audit rows ChangeSessionModel wrote (IMM-2716).
 	modelAudits []sqlc.InsertProjectAuditEventParams
 	// titleAudits are the conversation_title audit rows a rename wrote (IMM-2610).
@@ -1452,6 +1447,7 @@ func newConvAPIRigWith(t *testing.T, plan *sessionPlan, launcher LabLauncher) *c
 		Register(r, op(http.MethodPost, ConversationStopPath, InProject(msgCreate)), rig.api.Stop),
 		Register(r, op(http.MethodPost, ConversationResumePath, InProject(msgCreate)), rig.api.Resume),
 		Register(r, op(http.MethodPost, ConversationRestartPath, InProject(msgCreate)), rig.api.Restart),
+		Register(r, op(http.MethodPost, ConversationReleasePath, InProject(msgCreate)), rig.api.Release),
 		Register(r, op(http.MethodPut, ConversationModelPath, InProject(msgCreate)), rig.api.ChangeModel),
 		Register(r, op(http.MethodPut, ConversationImagePath, InProject(msgCreate)), rig.api.ChangeImage),
 		Register(r, op(http.MethodGet, ConversationGoalPath, InProject(msgRead)), rig.api.GetGoal),
@@ -1972,6 +1968,7 @@ func TestSessionAPIOtherProjectIs404(t *testing.T) {
 		{http.MethodPost, ConversationStopPath, ""},
 		{http.MethodPost, ConversationResumePath, ""},
 		{http.MethodPost, ConversationRestartPath, ""},
+		{http.MethodPost, ConversationReleasePath, ""},
 		{http.MethodPost, ConversationDismissPath, ""},
 		{http.MethodPost, ConversationCancelTurnPath, ""},
 		{http.MethodPost, ConversationCompactPath, ""},
@@ -2011,6 +2008,7 @@ func TestSessionAPIPermissionDenials(t *testing.T) {
 		{http.MethodPost, ConversationStopPath, "", msgCreate},
 		{http.MethodPost, ConversationResumePath, "", msgCreate},
 		{http.MethodPost, ConversationRestartPath, "", msgCreate},
+		{http.MethodPost, ConversationReleasePath, "", msgCreate},
 		{http.MethodPost, ConversationCancelTurnPath, "", msgCreate},
 		{http.MethodPost, ConversationCompactPath, "", msgCreate},
 		{http.MethodPost, ConversationAgentDismissPath, "", msgCreate},
