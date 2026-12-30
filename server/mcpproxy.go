@@ -456,7 +456,11 @@ func (r *sessionRun) mcpList(ctx context.Context, name string) (string, harnessv
 	}
 	tools, err := r.c.mcp.client.ListTools(ctx, res.key, res.target)
 	if err != nil {
-		kind, msg := r.mcpFailure(res, name, err)
+		// No session notice for a failed listing: every launch lists every
+		// attached server, so a notice here would show in sessions that never
+		// use the server. The agent still gets the reason; a person sees a
+		// notice only when a call fails (owner, 2026-12-30).
+		kind, msg := r.mcpFailure(res, name, err, false)
 		return "", kind, msg
 	}
 	r.noteMCPOK(res)
@@ -508,7 +512,7 @@ func (r *sessionRun) mcpCallTool(ctx context.Context, q *harnessv1.McpCallTool) 
 	}
 	cr, err := r.c.mcp.client.CallTool(ctx, res.key, res.target, q.GetTool(), args)
 	if err != nil {
-		out.ErrorKind, out.Error = r.mcpFailure(res, q.GetServer(), err)
+		out.ErrorKind, out.Error = r.mcpFailure(res, q.GetServer(), err, true)
 		return out
 	}
 	r.noteMCPOK(res)
@@ -530,9 +534,11 @@ func (r *sessionRun) mcpCallTool(ctx context.Context, q *harnessv1.McpCallTool) 
 // words are fixed per kind, so nothing the credential provider or a
 // transport error carried reaches the model; the one remote text passed on
 // is a JSON-RPC error's own message, bounded.
-func (r *sessionRun) mcpFailure(res *mcpResolved, name string, err error) (harnessv1.McpErrorKind, string) {
+func (r *sessionRun) mcpFailure(res *mcpResolved, name string, err error, notice bool) (harnessv1.McpErrorKind, string) {
 	r.noteMCPFailure(res, err)
-	r.noticeMCPFailure(res, name, err)
+	if notice {
+		r.noticeMCPFailure(res, name, err)
+	}
 	n := quoteName(name)
 	var rpc *mcpclient.RPCError
 	switch {
