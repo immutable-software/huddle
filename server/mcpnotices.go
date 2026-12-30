@@ -88,6 +88,5 @@ func (r *sessionRun) noticeMCPFailure(res *mcpResolved, name string, err error) 
 // finished (IMM-3643). A personal server is attached for the session's starter
 // and the sender of the turn, so it is that person who signs in again.
 func mcpPersonalSignInText(name string) string {
-	return name + " needs you to sign in again: Account, MCP Servers, Reconnect; then Stop and send again. " +
-		"A personal MCP server is attached for the person who started the session and the sender of the turn."
+	return name + " needs you to sign in again: Account, MCP Servers, Reconnect; then Stop and send again."
 }

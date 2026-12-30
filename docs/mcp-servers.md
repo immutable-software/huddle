@@ -179,7 +179,7 @@ For a Google Workspace MCP server such as Gmail (`https://gmailmcp.googleapis.co
 - Its redirect URI is `https://<host>/api/v1/mcp/oauth/callback`.
 - While the Google Cloud project's consent screen is in **Testing** mode, refresh tokens expire after 7 days: publish the app to avoid signing in weekly.
 
-When a personal server cannot list its tools because it needs a new sign-in, the session gets an `mcp_needs_auth` notice and the agent a tool error that say: "`my_gmail` needs you to sign in again: Account, MCP Servers, Reconnect; then Stop and send again." A personal server is attached for the person who started the session and the sender of the turn. Tools are listed when the session launches, so a reconnect does not give a running session its tools: stop it and send again. Re-listing in a running session needs the CLI to honour a tools/list_changed notification through the MCP proxy, which has not been verified.
+When a personal server cannot list its tools because it needs a new sign-in, the agent gets a tool error, and the session gets an `mcp_needs_auth` notice only when a call to the server fails (a failed listing at launch raises none, since every launch lists every attached server; owner, 2026-12-30). Both say: "`my_gmail` needs you to sign in again: Account, MCP Servers, Reconnect; then Stop and send again." A personal server is attached for the person who started the session and the sender of the turn. Tools are listed when the session launches, so a reconnect does not give a running session its tools: stop it and send again. Re-listing in a running session needs the CLI to honour a tools/list_changed notification through the MCP proxy, which has not been verified.
 
 ### "Busy, try again" (503)
 

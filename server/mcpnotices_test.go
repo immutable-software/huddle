@@ -291,13 +291,30 @@ func TestSessionReadListsItsMCPServers(t *testing.T) {
 	}
 }
 
+// A failed listing alone raises no notice: every launch lists every attached
+// server, and a notice belongs where someone used the server (owner,
+// 2026-12-30). A failed call still does.
+func TestMCPNoNoticeForAFailedListingAlone(t *testing.T) {
+	rig := newMCPRig(t)
+	rig.servers.servers["monarch"] = MCPServerConfig{URL: "https://secret-host.example/mcp", Enabled: true, AuthKind: "oauth", Status: MCPStatusNeedsAuth}
+	rig.failWith(mcpclient.ErrNeedsAuth)
+	r, s := rig.run(t, false, "monarch")
+	s.send(mcpListMsg("l", "monarch"))
+	s.waitMCPList(t, "l")
+	s.send(mcpCallMsg("c", "monarch", "t", ""))
+	s.waitMCPCall(t, "c")
+	if got := rig.waitMCPNotices(t, r, 1); len(got) != 1 || got[0].Code != NoticeMCPNeedsAuth {
+		t.Fatalf("notices = %+v, want exactly one, from the call", got)
+	}
+}
+
 func TestPersonalOAuthNeedsAuthNoticeNamesTheFix(t *testing.T) {
 	cfg := MCPServerConfig{AuthKind: "oauth", Tier: MCPTierPersonal, Status: MCPStatusConnected}
 	code, _, text, ok := mcpNoticeFor(cfg, "my_gmail", mcpclient.ErrNeedsAuth)
 	if !ok || code != NoticeMCPNeedsAuth {
 		t.Fatalf("code %q ok %v", code, ok)
 	}
-	for _, want := range []string{"my_gmail needs you to sign in again", "Account, MCP Servers, Reconnect", "Stop and send again", "started the session and the sender of the turn"} {
+	for _, want := range []string{"my_gmail needs you to sign in again", "Account, MCP Servers, Reconnect", "Stop and send again"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("notice lacks %q: %s", want, text)
 		}
