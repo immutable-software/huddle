@@ -519,7 +519,7 @@
 			<RowMenu actions={rowActions(r)} label={r.title || 'Untitled'}>
 			<SessionRow name={r.title || 'Untitled'} title={label} href={hrefOf(r.id)} participants={participantsOf(r)} lastMessage={(r as { last_message?: string }).last_message ?? ''} selected={r.id === selectedID} onopen={(e) => onRowClick(e, r)}>
 				{#snippet state()}
-					<span class="pip" role="img" aria-label={podPipTip(r) ? `${sessionStateText(r)}: ${podPipTip(r)}` : sessionStateText(r)} title={podPipTip(r) || undefined}>{#if sessionState(r) === 'working' || sessionState(r) === 'starting'}<StateIcon state="running" size={12} stroke={3} />{/if}</span>{#if sessionState(r) === 'working' && runningSubAgents(r) > 0}<span class="subs" data-testid="row-subagents" title={subAgentsTip(runningSubAgents(r))}>{runningSubAgents(r)}</span>{/if}
+					<span class="pip" role="img" aria-label={sessionState(r) === 'working' && runningSubAgents(r) > 0 ? `${sessionStateText(r)}, ${subAgentsTip(runningSubAgents(r))}` : podPipTip(r) ? `${sessionStateText(r)}: ${podPipTip(r)}` : sessionStateText(r)} title={podPipTip(r) || undefined}>{#if sessionState(r) === 'working' || sessionState(r) === 'starting'}<StateIcon state="running" size={12} stroke={3} />{/if}{#if sessionState(r) === 'working' && runningSubAgents(r) > 0}<span class="subs" data-testid="row-subagents" title={subAgentsTip(runningSubAgents(r))}>{runningSubAgents(r)}</span>{/if}</span>
 				{/snippet}
 				{#snippet meta()}
 					{#if line2 || r.workflow_run?.step_workflow_name}
@@ -796,13 +796,26 @@
 	}
 
 	/* IMM-3683: the count of working sub-agents beside the pip (the parent is not in it), at the row's small size. */
+	/* IMM-3711: the count is a badge on the working pip, taking no layout space, so the avatar stays in line with
+	   rows that have none. */
+	.pip {
+		position: relative;
+	}
 	.subs {
-		flex: none;
-		margin-left: 0.2rem;
-		font-size: 0.75rem;
-		line-height: 1;
+		position: absolute;
+		top: -0.45rem;
+		right: -0.55rem;
+		min-width: 0.8rem;
+		padding: 0 0.15rem;
+		border-radius: 0.5rem;
+		font-size: 0.6rem;
+		font-weight: 600;
+		line-height: 0.8rem;
+		text-align: center;
 		font-variant-numeric: tabular-nums;
-		color: var(--ink-dim);
+		color: var(--page);
+		background: var(--ink-dim);
+		pointer-events: none;
 	}
 
 	li[data-state='idle'] .pip,
