@@ -260,6 +260,7 @@ describe('SessionTitle sub-agents (IMM-3683)', () => {
 		const view = render(SessionTitle, { title: 'T', save: vi.fn(), pod: 'ready', subAgents: 3 });
 		expect(screen.getByTestId('header-working').getAttribute('title')).toBe('3 sub-agents working');
 		expect(screen.getByTestId('header-subagents').textContent).toBe('3');
+		expect(screen.getByTestId('header-subagents').parentElement!.dataset.testid).toBe('header-working');
 		expect(screen.queryByTestId('header-pod')).toBeNull();
 		await view.rerender({ title: 'T', save: vi.fn(), pod: 'ready', subAgents: 0 });
 		expect(screen.queryByTestId('header-subagents')).toBeNull();

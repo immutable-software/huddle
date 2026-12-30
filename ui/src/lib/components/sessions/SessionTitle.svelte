@@ -134,7 +134,7 @@
 	</div>
 {:else}
 	<div class="show">
-		<h2 tabindex="-1" bind:this={heading}>{#if subWaiting}<span class="pip" data-pod="needs-input" role="img" aria-label="Needs input, a sub-agent is waiting for you" title="Needs input, a sub-agent is waiting for you" data-testid="header-needs-input"></span>{:else if subAgents > 0}<span class="pip working" role="img" aria-label={`Working, ${subAgentsTip(subAgents)}`} title={subAgentsTip(subAgents)} data-testid="header-working"><StateIcon state="running" size={12} stroke={3} /></span><span class="subs" data-testid="header-subagents" title={subAgentsTip(subAgents)}>{subAgents}</span>{:else if pod}<span class="pip" data-pod={pod} role="img" aria-label={podPipTip({ pod })} title={podPipTip({ pod })} data-testid="header-pod"></span>{/if}{#if canRename}<button
+		<h2 tabindex="-1" bind:this={heading}>{#if subWaiting}<span class="pip" data-pod="needs-input" role="img" aria-label="Needs input, a sub-agent is waiting for you" title="Needs input, a sub-agent is waiting for you" data-testid="header-needs-input"></span>{:else if subAgents > 0}<span class="pip working" role="img" aria-label={`Working, ${subAgentsTip(subAgents)}`} title={subAgentsTip(subAgents)} data-testid="header-working"><StateIcon state="running" size={12} stroke={3} /><span class="subs" data-testid="header-subagents" title={subAgentsTip(subAgents)}>{subAgents}</span></span>{:else if pod}<span class="pip" data-pod={pod} role="img" aria-label={podPipTip({ pod })} title={podPipTip({ pod })} data-testid="header-pod"></span>{/if}{#if canRename}<button
 				bind:this={control}
 					type="button"
 					class="title"
@@ -176,13 +176,25 @@
 		--tone: var(--tone-green);
 	}
 
+	/* IMM-3711: a badge on the working pip, taking no layout space. */
+	.pip.working {
+		position: relative;
+	}
 	.subs {
-		margin-right: 0.4rem;
-		font-size: 0.75rem;
-		font-weight: normal;
-		vertical-align: middle;
+		position: absolute;
+		top: -0.45rem;
+		right: -0.55rem;
+		min-width: 0.8rem;
+		padding: 0 0.15rem;
+		border-radius: 0.5rem;
+		font-size: 0.6rem;
+		font-weight: 600;
+		line-height: 0.8rem;
+		text-align: center;
 		font-variant-numeric: tabular-nums;
-		color: var(--ink-dim);
+		color: var(--page);
+		background: var(--ink-dim);
+		pointer-events: none;
 	}
 
 	.pip[data-pod='asleep'] {

@@ -75,6 +75,10 @@ describe('working sub-agents in the sessions list (IMM-3683)', () => {
 		expect(li('a').dataset.pod).toBeUndefined();
 		expect(li('a').querySelector('[data-testid="row-subagents"]')!.textContent).toBe('2');
 		expect(li('a').querySelector('[data-testid="row-subagents"]')!.getAttribute('title')).toBe('2 sub-agents working');
+		// IMM-3711: the count is a badge inside the pip, not a sibling that pushes the avatar along.
+		const badge = li('a').querySelector('[data-testid="row-subagents"]')!;
+		expect(badge.parentElement!.classList.contains('pip')).toBe(true);
+		expect(badge.parentElement!.getAttribute('aria-label')).toContain('2 sub-agents working');
 		await view.rerender(props([{ ...idle, sub_agents: [sub('x', 'done')] }]));
 		expect(li('a').dataset.state).toBe('idle');
 		expect(li('a').querySelector('[data-testid="row-subagents"]')).toBeNull();
