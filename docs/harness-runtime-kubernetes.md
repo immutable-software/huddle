@@ -325,17 +325,17 @@ The labels hold UUIDs (`huddle-go/project`, `huddle-go/session`), so `kubectl ge
 | `huddle-go/project-name` | the project's name |
 | `huddle-go/organization` | the organization's slug |
 | `huddle-go/session-title` | the session's title, at most 200 characters |
-| `huddle-go/owner` | the starter's name, else their email |
+| `huddle-go/started-by` | the starter's name, else their email |
 
 They are set at launch and not updated afterwards. The driver makes each value printable (control, line-break and format characters become a space, runs of spaces collapse, the ends are trimmed) and cuts it to 200 characters. An empty value is written as an empty annotation so the columns line up. The agents admission policy restricts no annotation, so these keys are admitted as they are (`TestAgentsPolicyAdmitsLaunchNameAnnotations`).
 
-`huddle-go/owner` is an annotation and holds the starter's name. The label of the same key holds the API process's boot id (`OwnerLabel`, IMM-3455), so read the annotation with `.metadata.annotations`, never `.metadata.labels`.
+The starter is `huddle-go/started-by`, not `huddle-go/owner`: that label holds the API process's boot id (`OwnerLabel`, IMM-3455).
 
 To list the agents with their names:
 
 ```sh
 kubectl get pods -n huddle-go-prod-agents -l app.kubernetes.io/component=harness \
-  -o custom-columns='NAME:.metadata.name,PROJECT:.metadata.annotations.huddle-go/project-name,ORG:.metadata.annotations.huddle-go/organization,OWNER:.metadata.annotations.huddle-go/owner,SESSION:.metadata.annotations.huddle-go/session-title'
+  -o custom-columns='NAME:.metadata.name,PROJECT:.metadata.annotations.huddle-go/project-name,ORG:.metadata.annotations.huddle-go/organization,STARTED_BY:.metadata.annotations.huddle-go/started-by,SESSION:.metadata.annotations.huddle-go/session-title'
 ```
 
 Use the dev namespace (`huddle-go-agents`) for the dev install. Pods that a launch made before this change have no name annotations and show `<none>`. Check your access with `kubectl auth can-i --list -n <namespace>`.

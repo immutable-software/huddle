@@ -479,7 +479,7 @@ func TestAgentsPolicyAdmitsLaunchNameAnnotations(t *testing.T) {
 	named.SessionTitle = "A title with \u00e9 and a long tail " + strings.Repeat("x", 180)
 	named.Owner = "Andrew Myhre"
 	p := celDriver(t).Pod(celLaunch, named, runtime.DialInfo{Addr: "hub:8080", Token: "t"})
-	for _, k := range []string{"huddle-go/project-name", "huddle-go/organization", "huddle-go/session-title", "huddle-go/owner"} {
+	for _, k := range []string{"huddle-go/project-name", "huddle-go/organization", "huddle-go/session-title", "huddle-go/started-by"} {
 		if _, ok := p.Annotations[k]; !ok {
 			t.Fatalf("driver pod lacks annotation %s", k)
 		}

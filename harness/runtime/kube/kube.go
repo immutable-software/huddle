@@ -97,7 +97,7 @@ const (
 	ProjectNameAnnotation  = "huddle-go/project-name"
 	OrganizationAnnotation = "huddle-go/organization"
 	SessionTitleAnnotation = "huddle-go/session-title"
-	OwnerAnnotation        = "huddle-go/owner"
+	OwnerAnnotation        = "huddle-go/started-by"
 )
 
 // AnnotationTextMax caps each launch name annotation, in characters (IMM-3733).
