@@ -7074,6 +7074,12 @@ export interface components {
             owner: string;
             /** @description That person's display name, when they have signed in. */
             ownerName: string;
+            /** @description The parent's project. Empty when there is no parent. */
+            parentProjectId: string;
+            /** @description IMM-3735. The session that dispatched this one (this is its sub-agent), or empty for a session of a person. The parent may hold no pod of its own. */
+            parentSessionId: string;
+            /** @description The parent's title: its name, not its content. Empty when there is no parent. */
+            parentSessionName: string;
             /**
              * Format: date-time
              * @description When the pod was created.

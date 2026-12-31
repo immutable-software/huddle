@@ -56,21 +56,24 @@ func NewDirectoryPodsAPI(store DirectoryPodsStore, sessions *SessionAPI, log *za
 // AdminPod is one live harness pod in the Admin's list, with its session's
 // metadata (the owner is the person who started the session).
 type AdminPod struct {
-	Name             string    `json:"name" doc:"The harness pod's name."`
-	SessionID        string    `json:"sessionId" format:"uuid" doc:"The session the pod serves."`
-	SessionName      string    `json:"sessionName" doc:"The session's title: its name, not its content. Empty when the session row is gone."`
-	OrganizationID   string    `json:"organizationId" format:"uuid" doc:"The organization of the session's project. Empty when the session row is gone."`
-	OrganizationName string    `json:"organizationName" doc:"That organization's name. Not unique: every personal organization is named Personal."`
-	OrganizationSlug string    `json:"organizationSlug" doc:"That organization's slug."`
-	ProjectID        string    `json:"projectId" format:"uuid" doc:"The session's project."`
-	ProjectName      string    `json:"projectName" doc:"That project's name."`
-	Owner            string    `json:"owner" doc:"The subject of whoever started the session."`
-	OwnerName        string    `json:"ownerName" doc:"That person's display name, when they have signed in."`
-	State            string    `json:"state" enum:"running,waiting,idle,ending,unknown" doc:"running: a turn is in flight (or queued). waiting: a permission prompt or question is open for a person (only for a session in flight on the server that answers this request; another replica's run reads as running). idle: between turns, holding its pod until stopped or released, since lastActivityAt. ending: the session has failed, been interrupted or stopped while its pod still runs. unknown: the pod has no session row."`
-	LastActivityAt   time.Time `json:"lastActivityAt" doc:"When the session last changed. For an idle pod, that is since when it has been idle."`
-	Node             string    `json:"node" doc:"The node the pod is scheduled on. Empty until it is scheduled."`
-	MemoryRequest    int64     `json:"memoryRequestBytes" doc:"The memory the pod's containers request, in bytes, summed."`
-	PodCreatedAt     time.Time `json:"podCreatedAt" doc:"When the pod was created."`
+	Name              string    `json:"name" doc:"The harness pod's name."`
+	SessionID         string    `json:"sessionId" format:"uuid" doc:"The session the pod serves."`
+	SessionName       string    `json:"sessionName" doc:"The session's title: its name, not its content. Empty when the session row is gone."`
+	OrganizationID    string    `json:"organizationId" format:"uuid" doc:"The organization of the session's project. Empty when the session row is gone."`
+	OrganizationName  string    `json:"organizationName" doc:"That organization's name. Not unique: every personal organization is named Personal."`
+	OrganizationSlug  string    `json:"organizationSlug" doc:"That organization's slug."`
+	ProjectID         string    `json:"projectId" format:"uuid" doc:"The session's project."`
+	ProjectName       string    `json:"projectName" doc:"That project's name."`
+	Owner             string    `json:"owner" doc:"The subject of whoever started the session."`
+	OwnerName         string    `json:"ownerName" doc:"That person's display name, when they have signed in."`
+	State             string    `json:"state" enum:"running,waiting,idle,ending,unknown" doc:"running: a turn is in flight (or queued). waiting: a permission prompt or question is open for a person (only for a session in flight on the server that answers this request; another replica's run reads as running). idle: between turns, holding its pod until stopped or released, since lastActivityAt. ending: the session has failed, been interrupted or stopped while its pod still runs. unknown: the pod has no session row."`
+	LastActivityAt    time.Time `json:"lastActivityAt" doc:"When the session last changed. For an idle pod, that is since when it has been idle."`
+	Node              string    `json:"node" doc:"The node the pod is scheduled on. Empty until it is scheduled."`
+	MemoryRequest     int64     `json:"memoryRequestBytes" doc:"The memory the pod's containers request, in bytes, summed."`
+	PodCreatedAt      time.Time `json:"podCreatedAt" doc:"When the pod was created."`
+	ParentSessionID   string    `json:"parentSessionId" doc:"IMM-3735. The session that dispatched this one (this is its sub-agent), or empty for a session of a person. The parent may hold no pod of its own."`
+	ParentSessionName string    `json:"parentSessionName" doc:"The parent's title: its name, not its content. Empty when there is no parent."`
+	ParentProjectID   string    `json:"parentProjectId" doc:"The parent's project. Empty when there is no parent."`
 }
 
 // AdminPodTotals adds up the list.
@@ -154,6 +157,11 @@ func (a *DirectoryPodsAPI) podRow(p runtime.LivePod, byID map[string]sqlc.ListPo
 	row.Owner = r.CreatedBy
 	row.OwnerName = r.CreatedByName
 	row.LastActivityAt = r.UpdatedAt.Time
+	if r.ParentSessionID.Valid {
+		row.ParentSessionID = uuidString(r.ParentSessionID)
+		row.ParentSessionName = r.ParentTitle.String
+		row.ParentProjectID = uuidString(r.ParentProjectID)
+	}
 	row.State = a.podState(p.SessionID, r.Status)
 	return row
 }

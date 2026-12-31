@@ -1,14 +1,23 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { ApiError, createApiClient, listAdminPods, problemText, releaseSessionPod, type AdminPod, type AdminPods } from '$lib/api';
+	import { ApiError, createApiClient, listAdminPods, problemText, releaseSessionPod, stopSession, type AdminPod, type AdminPods } from '$lib/api';
 	import { formatSince } from '$lib/activity';
-	import { sessionHref } from '$lib/sessions';
+	import { SESSION_STATE_LABELS, podPipTip, sessionHref, subAgentsTip, type SessionState } from '$lib/sessions';
+	import { buildPodTree, podPipState, type PodTreeRow } from '$lib/adminPodTree';
+	import SessionPip from './SessionPip.svelte';
+	import { settingsGlyphs } from './settings/settingsGlyphs';
+	import ConfirmDialog from './ConfirmDialog.svelte';
 	import SettingsAction from './settings/SettingsAction.svelte';
 
 	/**
 	 * Settings > Activity, Agent pods (IMM-3677, epic IMM-3645): every live harness pod on the install, one compact row
-	 * each (session, organization, project, owner, state, node, memory request), with a total and, on an idle pod, the
-	 * Release pod action (the session stays idle and resumable; its next message starts a new pod). Metadata only.
+	 * each (session, organization, project, owner, state, node, memory request), with a total. Metadata only.
+	 *
+	 * IMM-3735: a sub-agent's row sits under its parent's, indented with a tree branch glyph (a parent with no pod of its
+	 * own is a header row: its name, no pod details); the pip is the side list's own (SessionPip); and every row has Stop.
+	 * Stop on an idle pod releases it (POST .../release: the session stays idle and resumable, its next message starts a
+	 * new pod). Stop on a running, waiting or ending pod asks first, then stops the session (POST .../stop: the run ends
+	 * and the session cannot be resumed), as the session view's Stop does.
 	 * Global Admin only: the section is part of the Admin's Activity page.
 	 */
 	type Phase = 'loading' | 'ready' | 'error' | 'forbidden';
@@ -46,6 +55,44 @@
 	function stateText(p: AdminPod): string {
 		if (p.state === 'idle') return `Idle ${formatSince(p.lastActivityAt, now.t)}`;
 		return { running: 'Running', waiting: 'Waiting for a person', ending: 'Ending', unknown: 'No session' }[p.state];
+	}
+
+	const rows = $derived(list ? buildPodTree(list.pods) : []);
+	/** The running, waiting or ending pod a Stop is being confirmed for. */
+	let confirming = $state<AdminPod | null>(null);
+
+	/** The pip's words: the state's label, with the sub-agent count or the pod's tooltip, as the side list says them. */
+	function pipLabel(state: SessionState, pod: 'ready' | 'asleep' | '', subs: number, p: AdminPod): string {
+		if (p.state === 'ending') return 'Ending';
+		if (p.state === 'unknown') return 'No session';
+		if (state === 'working' && subs > 0) return `${SESSION_STATE_LABELS[state]}, ${subAgentsTip(subs)}`;
+		return podPipTip({ pod }) ? `${SESSION_STATE_LABELS[state]}: ${podPipTip({ pod })}` : SESSION_STATE_LABELS[state];
+	}
+
+	/** Stop: an idle pod is released at once; any other asks first (see the header). */
+	function stop(p: AdminPod) {
+		if (p.state === 'idle') void release(p);
+		else confirming = p;
+	}
+
+	async function stopRunning() {
+		const p = confirming;
+		if (!p) return;
+		busy = p.name;
+		notice = failure = null;
+		try {
+			await stopSession(createApiClient(), p.projectId, p.sessionId);
+			notice = `Stopped ${p.sessionName || 'the session'}.`;
+		} catch (e) {
+			failure =
+				e instanceof ApiError && e.status === 409
+					? `${p.sessionName || 'The session'} had already ended or cannot be stopped now.`
+					: `Could not stop ${p.sessionName || 'the session'}.${e instanceof ApiError && problemText(e.problem) ? ` ${problemText(e.problem)}` : ''}`;
+		} finally {
+			confirming = null;
+			busy = null;
+			await load();
+		}
 	}
 
 	async function release(p: AdminPod) {
@@ -86,34 +133,61 @@
 				<p class="hint">No agent pod is running.</p>
 			{/if}
 			<ul>
-				{#each list.pods as p (p.name)}
-					<li data-pod={p.name}>
-						<span class="pip" data-state={p.state} aria-hidden="true"></span>
-						<span class="main">
-							{#if p.sessionId && p.sessionName}
-								<a class="name" href={sessionHref(p.sessionId)}>{p.sessionName}</a>
-							{:else}
-								<span class="name">{p.sessionName || p.name}</span>
+				{#each rows as row (row.key)}
+					{#if row.pod}
+						{@const p = row.pod}
+						{@const pip = podPipState(p, row.subAgents, row.kidWaiting)}
+						<li data-pod={p.name} data-depth={row.depth}>
+							{#if row.depth > 0}<span class="branch" aria-hidden="true" style="--depth: {row.depth}">{row.last ? '└' : '├'}</span>{/if}
+							<SessionPip state={pip.state} pod={pip.pod} subs={row.subAgents} label={pipLabel(pip.state, pip.pod, row.subAgents, p)} tip={podPipTip({ pod: pip.pod })} />
+							<span class="main">
+								{#if p.sessionId && p.sessionName}
+									<a class="name" href={sessionHref(p.sessionId)}>{p.sessionName}</a>
+								{:else}
+									<span class="name">{p.sessionName || p.name}</span>
+								{/if}
+								<span class="meta">{[p.organizationName, p.projectName, p.ownerName || p.owner].filter(Boolean).join(' / ')}</span>
+							</span>
+							<span class="state" data-state={p.state}>{stateText(p)}</span>
+							<span class="meta tail">{p.node || 'not scheduled'} · {formatMemory(p.memoryRequestBytes)}</span>
+							{#if p.state !== 'unknown'}
+								<SettingsAction
+									glyph="stop"
+									label="Stop"
+									ariaLabel="Stop {p.sessionName || p.name}"
+									disabled={busy !== null}
+									onclick={() => stop(p)}
+								/>
 							{/if}
-							<span class="meta">{[p.organizationName, p.projectName, p.ownerName || p.owner].filter(Boolean).join(' / ')}</span>
-						</span>
-						<span class="state" data-state={p.state}>{stateText(p)}</span>
-						<span class="meta tail">{p.node || 'not scheduled'} · {formatMemory(p.memoryRequestBytes)}</span>
-						{#if p.state === 'idle'}
-							<SettingsAction
-								glyph="disconnect"
-								label="Release pod"
-								ariaLabel="Release the pod of {p.sessionName || p.name}"
-								disabled={busy !== null}
-								onclick={() => release(p)}
-							/>
-						{/if}
-					</li>
+						</li>
+					{:else}
+						<li class="header" data-parent-header={row.parentId} data-depth={row.depth}>
+							{#if row.depth > 0}<span class="branch" aria-hidden="true" style="--depth: {row.depth}">{row.last ? '└' : '├'}</span>{/if}
+							<span class="main">
+								<a class="name" href={sessionHref(row.parentId)}>{row.parentName || 'Untitled'}</a>
+								<span class="meta">No pod</span>
+							</span>
+						</li>
+					{/if}
 				{/each}
 			</ul>
 		{/if}
 	{/if}
 </section>
+
+{#if confirming}
+	<ConfirmDialog
+		title="Stop {confirming.sessionName || confirming.name}?"
+		confirmLabel="Stop"
+		confirmGlyph={settingsGlyphs.stop}
+		busyLabel="Stopping…"
+		busy={busy !== null}
+		oncancel={() => (confirming = null)}
+		onconfirm={stopRunning}
+	>
+		<p>The session stops. It cannot be resumed.</p>
+	</ConfirmDialog>
+{/if}
 
 <style>
 	.pods {
@@ -162,26 +236,16 @@
 		border-bottom: var(--edge-control) solid var(--border);
 	}
 
-	.pip {
-		width: 0.55rem;
-		height: 0.55rem;
-		border-radius: 50%;
+	.branch {
+		color: var(--ink-dim);
 		flex: none;
-		background: var(--pip-ready);
+		margin-left: calc((var(--depth) - 1) * var(--space-m));
+		margin-right: calc(var(--space-xs) * -1);
+		font-family: var(--font-mono, monospace);
 	}
 
-	.pip[data-state='idle'] {
-		background: transparent;
-		box-shadow: inset 0 0 0 1.5px var(--pip-asleep);
-	}
-
-	.pip[data-state='waiting'] {
-		background: var(--pip-needs-input);
-	}
-
-	.pip[data-state='ending'],
-	.pip[data-state='unknown'] {
-		background: var(--pip-failed);
+	.header .name {
+		font-weight: 500;
 	}
 
 	.main {
