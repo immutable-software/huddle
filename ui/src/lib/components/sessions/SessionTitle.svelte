@@ -141,7 +141,8 @@
 	</div>
 {:else}
 	<div class="show">
-		<h2 tabindex="-1" bind:this={heading}>{#if pipState}<span class="lead"><SessionPip state={pipState} pod={pipState === 'idle' ? pod : ''} subs={subAgents} text={pipText} /></span>{/if}{#if canRename}<button
+		{#if pipState}<span class="lead"><SessionPip state={pipState} pod={pipState === 'idle' ? pod : ''} subs={subAgents} text={pipText} /></span>{/if}
+		<h2 tabindex="-1" bind:this={heading}>{#if canRename}<button
 				bind:this={control}
 					type="button"
 					class="title"
@@ -158,14 +159,17 @@
 <style>
 	/* The shared status pip (SessionPip, IMM-3736) before the name; the halo overflows it, so only this margin is added. */
 	.lead {
-		display: inline-block;
+		flex: none;
+		display: inline-flex;
 		margin-right: 0.4rem;
-		vertical-align: middle;
 		line-height: 0;
 	}
 
+	/* The pip sits beside the heading, not in it, so the heading's name stays the title. */
 	.show {
 		min-width: 0;
+		display: flex;
+		align-items: center;
 	}
 
 	h2 {
