@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { onMount, tick, untrack } from 'svelte';
 	import { goto } from '$app/navigation';
-	import { holdsPod, podPip, podPipTip, runningSubAgents, sessionHref, sessionState, sessionStateText, subAgentsTip, type DashboardSession } from '$lib/sessions';
+	import { holdsPod, ownPodPip, ownSessionState, ownStateText, podPip, runningSubAgents, sessionHref, sessionState, type DashboardSession } from '$lib/sessions';
 	import { followLink } from '$lib/menuAccordion';
 	import { projectWorkflowsHref } from '$lib/routing';
 	import { formatSince, sessionLabel } from '$lib/activity';
@@ -381,12 +381,6 @@
 			hideNote = `Could not release the pod of ${r.title || 'Untitled'}.`;
 		}
 	}
-	/** The pip's accessible name: the state's words, with the sub-agent count or the pod's tooltip. */
-	function pipLabel(r: DashboardSession): string {
-		const n = runningSubAgents(r);
-		if (sessionState(r) === 'working' && n > 0) return `${sessionStateText(r)}, ${subAgentsTip(n)}`;
-		return podPipTip(r) ? `${sessionStateText(r)}: ${podPipTip(r)}` : sessionStateText(r);
-	}
 	async function dismiss(r: DashboardSession) {
 		try {
 			await dismissSession(createApiClient(), r.project.id, r.id);
@@ -525,7 +519,7 @@
 			<RowMenu actions={rowActions(r)} label={r.title || 'Untitled'}>
 			<SessionRow name={r.title || 'Untitled'} title={label} href={hrefOf(r.id)} participants={participantsOf(r)} lastMessage={(r as { last_message?: string }).last_message ?? ''} selected={r.id === selectedID} onopen={(e) => onRowClick(e, r)}>
 				{#snippet state()}
-					<SessionPip state={sessionState(r)} pod={podPip(r)} subs={runningSubAgents(r)} label={pipLabel(r)} tip={podPipTip(r)} />
+					<SessionPip state={ownSessionState(r)} pod={ownPodPip(r)} subs={runningSubAgents(r)} text={ownStateText(r)} />
 				{/snippet}
 				{#snippet meta()}
 					{#if line2 || r.workflow_run?.step_workflow_name}

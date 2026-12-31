@@ -193,11 +193,21 @@ describe('tone tokens', () => {
 describe('session pips', () => {
 	it('the shared session pip (SessionPip, IMM-3735) paint with their own tokens', () => {
 		const src = readFileSync('src/lib/components/SessionPip.svelte', 'utf8');
-		for (const v of ['--pip-idle', '--pip-unread', '--pip-needs-input', '--pip-failed', '--pip-ready', '--pip-asleep']) {
+		for (const v of ['--pip-idle', '--pip-unread', '--pip-needs-input', '--pip-failed', '--pip-ready', '--pip-asleep', '--pip-sub']) {
 			expect(src, v).toContain(`var(${v})`);
 			expect(light[v], v).toBeDefined();
 			expect(dark[v], v).toBeDefined();
 		}
+	});
+});
+
+// IMM-3736: the halo's ring is a non-text mark, so it needs 3:1 against the page in both modes.
+describe('session pip halo', () => {
+	it('--pip-sub is defined for light and dark and meets 3:1 on the page', () => {
+		expect(light['--pip-sub']).toBeDefined();
+		expect(dark['--pip-sub']).toBeDefined();
+		expect(contrast(light['--pip-sub'], light['--page'])).toBeGreaterThanOrEqual(3);
+		expect(contrast(dark['--pip-sub'], dark['--page'])).toBeGreaterThanOrEqual(3);
 	});
 });
 
