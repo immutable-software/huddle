@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Session status with working sub-agents (mockup, IMM-3734)</title>
+<style>
+:root{--page:#faf7f5;--surface:#fff;--sunk:#f3eeea;--ink:#1f1b18;--dim:#6f6660;--rule:#ebe4de;
+--pip-idle:#d4d4d8;--pip-ready:#0e7490;--pip-asleep:#8b8b94;--pip-needs:#f97316;--tone-green:#15803d;--sub:#15803d;--badge:#6f6660;--badge-ink:#faf7f5;--accent:#9b3b62;
+font:13px/1.4 Inter,"DejaVu Sans",system-ui,sans-serif;color:var(--ink)}
+.dark{--page:#171513;--surface:#211e1b;--sunk:#1c1a17;--ink:#ece6e1;--dim:#a39990;--rule:#312c28;
+--pip-idle:#52525b;--pip-ready:#22d3ee;--pip-needs:#fb923c;--tone-green:#86efac;--sub:#86efac;--badge:#a39990;--badge-ink:#171513;--accent:#d27a9f}
+*{box-sizing:border-box}body{margin:0;background:#ddd5cf}
+.wrap{padding:20px;display:flex;flex-wrap:wrap;gap:22px;align-items:flex-start}
+.dark-bg{background:#0d0c0b}
+.opt{background:var(--page);color:var(--ink);border:1px solid var(--rule);border-radius:12px;padding:14px 16px}
+.opt h2{margin:0 0 2px;font-size:15px}.opt p.d{margin:0 0 10px;color:var(--dim);font-size:12px;max-width:560px}
+.desk .opt{width:1260px}.grid{display:grid;grid-template-columns:190px 330px 330px 1fr;gap:0}
+.grid>div{padding:6px 10px;border-top:1px solid var(--rule);display:flex;align-items:center;min-height:38px}
+.grid .h{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--dim);border-top:0;min-height:24px}
+.lbl{font-weight:600;font-size:12px}
+/* the pips */
+.pip{position:relative;flex:none;width:10px;height:10px;border-radius:50%;background:var(--pip-idle);display:inline-flex;align-items:center;justify-content:center}
+.pip.ready{background:var(--pip-ready)}.pip.asleep{background:none;box-shadow:inset 0 0 0 1.5px var(--pip-asleep)}
+.pip.needs{background:var(--pip-needs)}.pip.work{background:none;color:var(--tone-green)}
+.pip.work svg{width:12px;height:12px;flex:none;animation:turn 2.4s ease-in-out infinite}
+@keyframes turn{50%{transform:rotate(180deg)}}@keyframes spin{to{transform:rotate(360deg)}}@keyframes pulse{50%{opacity:.35}}
+.subs{position:absolute;top:-7px;right:-9px;min-width:13px;padding:0 3px;border-radius:8px;font-size:9.5px;font-weight:600;line-height:13px;text-align:center;color:var(--badge-ink);background:var(--badge)}
+/* B satellites */
+.sat{display:inline-flex;align-items:center;gap:2px;margin-left:3px}
+.sat i{width:5px;height:5px;border-radius:50%;background:var(--sub);animation:pulse 1.4s infinite}.sat i:nth-child(2){animation-delay:.2s}.sat i:nth-child(3){animation-delay:.4s}
+.sat b{font-size:9.5px;font-weight:600;color:var(--dim);margin-left:1px}
+.pipwrap{display:inline-flex;align-items:center;flex:none}
+/* C halo */
+.halo::after{content:"";position:absolute;inset:-4px;border-radius:50%;border:1.5px dashed var(--sub);animation:spin 3s linear infinite}
+.halo{margin:0 3px}
+.halo .subs{right:-12px;top:-9px}
+.row{display:flex;align-items:center;gap:14px;width:100%}.row .t{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.row .m{color:var(--dim);font-size:11.5px;margin-left:auto;white-space:nowrap}
+.hd{font-size:15px}.hd .t{font-weight:700;font-size:14px}
+.pod{display:flex;gap:14px;align-items:center;width:100%}.pod .st{color:var(--dim);font-size:12px;margin-left:auto;white-space:nowrap}.pod .st b{color:var(--ink);font-weight:600}
+.zoom{display:flex;gap:26px;align-items:center;padding:8px 6px;background:var(--sunk);border-radius:8px;margin-top:8px;transform-origin:left;}
+.zoom .z{transform:scale(3);transform-origin:left center;margin:0 22px 0 4px;display:inline-flex}
+.zoomrow{display:flex;gap:10px;align-items:center;margin-top:8px;font-size:11px;color:var(--dim);flex-wrap:wrap}
+.zoomrow span.c{display:inline-flex;align-items:center;gap:20px;background:var(--sunk);padding:12px 18px;border-radius:8px}
+.zoomrow .z3{display:inline-flex;transform:scale(3);transform-origin:center;margin:0 14px}
+/* phone */
+.ph .opt{width:390px;border-radius:26px;padding:12px 14px}.ph .opt h2{font-size:14px}.ph .row{font-size:12.5px}
+.ph .ln{display:flex;align-items:center;min-height:34px;border-top:1px solid var(--rule);gap:8px}
+.ph .sec{font-size:10.5px;text-transform:uppercase;letter-spacing:.05em;color:var(--dim);margin:8px 0 2px}
+.ph .row .m{font-size:11px}
+.legend{font-size:12px;color:var(--dim);margin:0 0 6px}
+</style></head><body>
+<div class="wrap" id="root"></div>
+<script>
+const H='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><line x1="6.9" y1="4.6" x2="6.9" y2="19.4"/><line x1="17.1" y1="4.6" x2="17.1" y2="19.4"/><line x1="6.9" y1="12" x2="17.1" y2="12"/></svg>';
+/* states: own = the session's own agent; n = working sub-agents */
+const S=[
+ {k:'Working',own:'work',n:0,txt:'Working',pod:'Running',tip:'Working'},
+ {k:'Idle (ready, pod held)',own:'ready',n:0,txt:'Ready',pod:'Idle 1m',tip:'Ready'},
+ {k:'Idle, 1 sub-agent working',own:'ready',n:1,txt:'Idle, 1 sub-agent working',pod:'Idle, 1 sub-agent working',tip:''},
+ {k:'Idle, 3 sub-agents working',own:'ready',n:3,txt:'Idle, 3 sub-agents working',pod:'Idle, 3 sub-agents working',tip:''},
+ {k:'Sub-agent needs input',own:'needs',n:0,txt:'Needs input (a sub-agent)',pod:'Waiting for a person (a sub-agent)',tip:''},
+ {k:'Ready',own:'ready',n:0,txt:'Ready',pod:'Idle 5m',tip:''},
+ {k:'Asleep',own:'asleep',n:0,txt:'Asleep',pod:'',tip:''},
+];
+S[1].k='Idle'; // own agent idle, nothing running, pod held = Ready; shown once as Ready below
+const ST=S.filter((s,i)=>i!==1); // Idle(ready) == Ready, so drop the duplicate: 6 rows
+
+function pip(opt,s){
+ let cls=s.own==='work'?'work':s.own;
+ const label=s.txt;
+ if(opt==='A'){ // H plus count: today
+  if(s.n>0) return `<span class="pip work" role="img" aria-label="${label}">${H}<span class="subs">${s.n}</span></span>`;
+  return `<span class="pip ${cls}" role="img" aria-label="${label}">${s.own==='work'?H:''}</span>`;
+ }
+ if(opt==='B'){ // own pip + one small pulsing dot per working sub-agent, +N after 3
+  const own=`<span class="pip ${cls}" role="img" aria-label="${label}">${s.own==='work'?H:''}</span>`;
+  if(!s.n) return own;
+  const d=Math.min(s.n,3);
+  return `<span class="pipwrap">${own}<span class="sat" aria-hidden="true">${'<i></i>'.repeat(d)}${s.n>3?`<b>+${s.n-3}</b>`:''}</span></span>`;
+ }
+ // C: own pip kept inside a turning dashed halo, count badge on the halo
+ if(s.n>0) return `<span class="pip ${cls} halo" role="img" aria-label="${label}"><span class="subs">${s.n}</span></span>`;
+ return `<span class="pip ${cls}" role="img" aria-label="${label}">${s.own==='work'?H:''}</span>`;
+}
+const T=['Fix flaky session test','Release notes draft','Homelab upgrade','Scribi sync','Design review notes','Docs sweep'];
+function podState(s){return s.pod?`<span class="st">${s.n? '<b>'+s.pod+'</b>':s.pod}</span>`:'<span class="st">no pod</span>'}
+function rowHtml(opt,s,i){return `<div class="row">${pip(opt,s)}<span class="t">${T[i]}</span><span class="m">Huddle</span></div>`}
+function hdr(opt,s,i){return `<div class="row hd">${pip(opt,s)}<span class="t">${T[i]}</span><span class="m">${s.txt}</span></div>`}
+function pods(opt,s,i){return `<div class="pod">${pip(opt,s)}<span class="t" style="font-weight:600">${T[i]}</span>${podState(s)}</div>`}
+const DESC={
+ A:['A. Keep the H, add a count (today, made consistent)','The working H with a count badge, everywhere. A session whose own agent is idle looks the same as one that is working; only the label and the count differ. Activity must change to match (it shows a ring today).'],
+ B:['B. Own pip plus satellite dots','The session keeps its own pip (ready, asleep, needs input). One small pulsing dot per working sub-agent sits beside it, up to 3, then +N. Takes about 18px more row width.'],
+ C:['C. Own pip inside a working halo','The session keeps its own pip, and a slowly turning dashed ring around it says "sub-agents are working", with the count on the ring. Same footprint as today, one extra element.']};
+function opt(o,mode){
+ const [t,d]=DESC[o];
+ let h=`<div class="opt"><h2>${t}</h2><p class="d">${d}</p>`;
+ if(mode==='desk'){
+  h+=`<div class="grid"><div class="h">State</div><div class="h">Side menu list row</div><div class="h">Session header</div><div class="h">Settings, Activity, Agent pods</div>`;
+  ST.forEach((s,i)=>{h+=`<div class="lbl">${s.k}</div><div>${rowHtml(o,s,i)}</div><div>${hdr(o,s,i)}</div><div>${pods(o,s,i)}</div>`});
+  h+='</div>';
+  const z=[ST[0],ST[2],ST[3],ST[4]];
+  h+=`<div class="zoomrow">3x zoom: ${z.map(s=>`<span class="c"><span class="z3">${pip(o,s)}</span>${s.k}</span>`).join('')}</div>`;
+ } else {
+  h+=`<div class="sec">Side menu list</div>`;
+  ST.forEach((s,i)=>h+=`<div class="ln">${rowHtml(o,s,i)}</div>`);
+  h+=`<div class="sec">Session header (idle, 3 sub-agents working)</div><div class="ln">${hdr(o,ST[2],2)}</div>`;
+  h+=`<div class="sec">Activity, Agent pods</div><div class="ln">${pods(o,ST[2],2)}</div><div class="ln">${pods(o,ST[3],3)}</div>`;
+ }
+ return h+'</div>';
+}
+const q=new URLSearchParams(location.search), mode=q.get('m')||'desk', theme=q.get('t')||'light';
+document.body.className=(theme==='dark'?'dark ':'')+(mode==='phone'?'ph':'desk');
+document.getElementById('root').innerHTML=['A','B','C'].map(o=>opt(o,mode)).join('');
+</script></body></html>
