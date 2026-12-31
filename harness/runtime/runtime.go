@@ -59,6 +59,15 @@ type Spec struct {
 	// Kubernetes driver labels the pod with it, so the harnesses of one
 	// session can be listed (HarnessLister); the local driver ignores it.
 	SessionID string
+	// ProjectName, OrgSlug, SessionTitle and Owner name the launch for an
+	// operator (IMM-3733): the Kubernetes driver writes them as annotations on
+	// the pod, so kubectl shows names beside the UUID labels. Free text: the
+	// driver makes it printable and caps it at 200 characters. Owner is the
+	// starter's name, else email. The local driver ignores them.
+	ProjectName  string
+	OrgSlug      string
+	SessionTitle string
+	Owner        string
 	// ProviderEgress are the provider's own resolved addresses, one entry
 	// per address (a /32 or /128 CIDR and a TCP port), which the
 	// Kubernetes driver adds to the launch's NetworkPolicy besides its

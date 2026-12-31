@@ -144,6 +144,8 @@ func TestSenderPrefixFirstAndFollowUps(t *testing.T) {
 		t.Errorf("stored = %v", stored)
 	}
 	// alice is read once and cached; bob and ghost once each; the token never.
+	// The launch also reads its starter for the pod's owner annotation
+	// (launchOwner, IMM-3733): alice again, so one read more than the senders.
 	n := 0
 	for _, c := range dir.callList() {
 		n += len(c)
@@ -153,8 +155,8 @@ func TestSenderPrefixFirstAndFollowUps(t *testing.T) {
 			}
 		}
 	}
-	if n != 3 {
-		t.Errorf("subjects looked up = %d (%v), want 3", n, dir.callList())
+	if n != 4 {
+		t.Errorf("subjects looked up = %d (%v), want 4", n, dir.callList())
 	}
 	r.requestStop()
 	waitDone(t, r)
