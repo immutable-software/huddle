@@ -1415,6 +1415,11 @@ func (c *sessionRunner) launchSession(row sqlc.Session, p labPlan, first string,
 			Mounts: p.mounts,
 			// The session's repository workspace (IMM-3041).
 			RepoWorkspace: c.repoWorkspaceFor(p.github.workspace, row.ID),
+			// The names kubectl shows for the pod (IMM-3733).
+			ProjectName:  p.projectName,
+			OrgSlug:      p.orgSlug,
+			SessionTitle: row.Title,
+			Owner:        c.launchOwner(base, row.CreatedBy),
 		},
 		// The provider's credential and every project secret the harness
 		// holds, whatever its name (IMM-2461).
@@ -3100,6 +3105,25 @@ func (r *sessionRun) requestStopMarked(mark func()) stopVerdict {
 
 // activeChildrenOf are the runs in flight here that session parent
 // started (IMM-2652).
+// launchOwner is the starter's name, else their email, for the harness pod's
+// owner annotation (IMM-3733). "" when the directory has no such user or cannot
+// be read: the annotation is a label for kubectl, and a launch never waits on it.
+func (c *sessionRunner) launchOwner(base context.Context, by string) string {
+	if c.names == nil || by == "" {
+		return ""
+	}
+	ctx, cancel := context.WithTimeout(base, labWriteTimeout)
+	defer cancel()
+	us, err := c.names(ctx, []string{by})
+	if err != nil || len(us) != 1 {
+		return ""
+	}
+	if n := strings.TrimSpace(us[0].Name); n != "" {
+		return n
+	}
+	return us[0].Email
+}
+
 func (c *sessionRunner) activeChildrenOf(parent string) []*sessionRun {
 	c.mu.Lock()
 	defer c.mu.Unlock()

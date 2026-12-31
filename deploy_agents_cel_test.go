@@ -466,6 +466,28 @@ func mustRefuse(t *testing.T, what string, v verdict) {
 	}
 }
 
+// TestAgentsPolicyAdmitsLaunchNameAnnotations: the launch names the driver
+// writes as pod annotations (IMM-3733) are admitted, as the API sends them and
+// as the server defaults them. The harness-pods policy restricts no annotation,
+// so this pins that it stays that way for these keys.
+func TestAgentsPolicyAdmitsLaunchNameAnnotations(t *testing.T) {
+	t.Parallel()
+	pods := policies(t)["huddle-go-api-harness-pods"]
+	named := celSpec()
+	named.ProjectName = "Huddle dev"
+	named.OrgSlug = "immutable-software"
+	named.SessionTitle = "A title with \u00e9 and a long tail " + strings.Repeat("x", 180)
+	named.Owner = "Andrew Myhre"
+	p := celDriver(t).Pod(celLaunch, named, runtime.DialInfo{Addr: "hub:8080", Token: "t"})
+	for _, k := range []string{"huddle-go/project-name", "huddle-go/organization", "huddle-go/session-title", "huddle-go/owner"} {
+		if _, ok := p.Annotations[k]; !ok {
+			t.Fatalf("driver pod lacks annotation %s", k)
+		}
+	}
+	mustAllow(t, "driver pod with launch names", pods.eval(t, "CREATE", celAPIUser, p, nil))
+	mustAllow(t, "driver pod with launch names, server-defaulted", pods.eval(t, "CREATE", celAPIUser, defaulted(p), nil))
+}
+
 func TestAgentsPolicyAdmitsTheDriversObjects(t *testing.T) {
 	t.Parallel()
 	ps := policies(t)

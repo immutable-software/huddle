@@ -40,6 +40,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode"
 
 	"go.uber.org/zap"
 	authzv1 "k8s.io/api/authorization/v1"
@@ -89,7 +90,18 @@ const (
 	OwnerLabel = "huddle-go/owner"
 	// LaunchIDAnnotation is the launch id itself.
 	LaunchIDAnnotation = "huddle-go/launch-id"
+	// The launch's names for kubectl (IMM-3733). Annotations, not labels: a
+	// label value may not hold free text. Read them with the custom-columns
+	// command in docs/harness-runtime-kubernetes.md. OwnerAnnotation is not
+	// OwnerLabel: the label holds the API process's boot id.
+	ProjectNameAnnotation  = "huddle-go/project-name"
+	OrganizationAnnotation = "huddle-go/organization"
+	SessionTitleAnnotation = "huddle-go/session-title"
+	OwnerAnnotation        = "huddle-go/owner"
 )
+
+// AnnotationTextMax caps each launch name annotation, in characters (IMM-3733).
+const AnnotationTextMax = 200
 
 // Fixed pod settings. The planned harness image runs as UID and expects
 // these paths.
@@ -1170,6 +1182,43 @@ func (d *Driver) meta(launchID, projectID string) metav1.ObjectMeta {
 	}
 }
 
+// launchNameAnnotations adds the launch's names to a pod's annotations
+// (IMM-3733), each made printable and capped by annotationText.
+func launchNameAnnotations(a map[string]string, spec runtime.Spec) map[string]string {
+	if a == nil {
+		a = map[string]string{}
+	}
+	a[ProjectNameAnnotation] = annotationText(spec.ProjectName, AnnotationTextMax)
+	a[OrganizationAnnotation] = annotationText(spec.OrgSlug, AnnotationTextMax)
+	a[SessionTitleAnnotation] = annotationText(spec.SessionTitle, AnnotationTextMax)
+	a[OwnerAnnotation] = annotationText(spec.Owner, AnnotationTextMax)
+	return a
+}
+
+// annotationText makes s safe to show as an annotation (IMM-3733): every
+// character that is not printable (controls, line breaks, format and other
+// non-printing characters) becomes a space, runs of spaces collapse to one,
+// the ends are trimmed, and the result is cut to limit characters.
+func annotationText(s string, limit int) string {
+	out := make([]rune, 0, min(len(s), limit))
+	for _, r := range s {
+		if !unicode.IsPrint(r) {
+			r = ' '
+		}
+		if r == ' ' && (len(out) == 0 || out[len(out)-1] == ' ') {
+			continue
+		}
+		out = append(out, r)
+	}
+	for len(out) > 0 && out[len(out)-1] == ' ' {
+		out = out[:len(out)-1]
+	}
+	if len(out) > limit {
+		out = out[:limit]
+	}
+	return strings.TrimRight(string(out), " ")
+}
+
 func ptr[T any](v T) *T { return &v }
 
 // Pod builds the launch's pod. Exported so its tests can assert every
@@ -1188,6 +1237,7 @@ func (d *Driver) Pod(launchID string, spec runtime.Spec, dial runtime.DialInfo) 
 		sessions = corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{SizeLimit: &ss}}
 	}
 	meta := d.podMeta(launchID, spec.ProjectID)
+	meta.Annotations = launchNameAnnotations(meta.Annotations, spec)
 	if spec.SessionID != "" {
 		meta.Labels[SessionLabel] = spec.SessionID
 	}

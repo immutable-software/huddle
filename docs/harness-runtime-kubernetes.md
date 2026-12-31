@@ -315,3 +315,27 @@ Network settings were removed from Project settings (epic IMM-3626: a project ow
 - **UI.** No Network page, menu entry or route (`/projects/<slug>/network` is not a page; an old `?tab=network` lands on General). Project settings shows nothing in its place.
 - **API.** The project write routes `POST` and `DELETE .../egress`, `.../egress/{entryID}` and `.../egress/internet` stay but answer 403 to everyone except the global Admin (`ProjectEgressAPI.WithGlobalAdmin`, wired to `db.IsGlobalAdmin`); an Organization Admin or Owner holding `ProjectEgress: Create` or `Delete` is refused too. Reads (`GET .../egress`, `.../egress/internet`, `.../egress/discovered`) are unchanged. The Admin's floor grant routes are unchanged.
 - **Not changed.** The provider allowlist and the egress proxy.
+
+## Names on harness pods for kubectl (IMM-3733)
+
+The labels hold UUIDs (`huddle-go/project`, `huddle-go/session`), so `kubectl get pods` alone shows no names. Every harness pod that a launch makes also carries four annotations, written from `runtime.Spec` (`ProjectName`, `OrgSlug`, `SessionTitle`, `Owner`):
+
+| Annotation | Value |
+|---|---|
+| `huddle-go/project-name` | the project's name |
+| `huddle-go/organization` | the organization's slug |
+| `huddle-go/session-title` | the session's title, at most 200 characters |
+| `huddle-go/owner` | the starter's name, else their email |
+
+They are set at launch and not updated afterwards. The driver makes each value printable (control, line-break and format characters become a space, runs of spaces collapse, the ends are trimmed) and cuts it to 200 characters. An empty value is written as an empty annotation so the columns line up. The agents admission policy restricts no annotation, so these keys are admitted as they are (`TestAgentsPolicyAdmitsLaunchNameAnnotations`).
+
+`huddle-go/owner` is an annotation and holds the starter's name. The label of the same key holds the API process's boot id (`OwnerLabel`, IMM-3455), so read the annotation with `.metadata.annotations`, never `.metadata.labels`.
+
+To list the agents with their names:
+
+```sh
+kubectl get pods -n huddle-go-prod-agents -l app.kubernetes.io/component=harness \
+  -o custom-columns='NAME:.metadata.name,PROJECT:.metadata.annotations.huddle-go/project-name,ORG:.metadata.annotations.huddle-go/organization,OWNER:.metadata.annotations.huddle-go/owner,SESSION:.metadata.annotations.huddle-go/session-title'
+```
+
+Use the dev namespace (`huddle-go-agents`) for the dev install. Pods that a launch made before this change have no name annotations and show `<none>`. Check your access with `kubectl auth can-i --list -n <namespace>`.
