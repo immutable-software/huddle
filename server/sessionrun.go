@@ -1684,6 +1684,8 @@ func (r *sessionRun) drive(base context.Context, launcher LabLauncher) string {
 	r.mu.Lock()
 	r.session = sess
 	r.mu.Unlock()
+	// The pod is up: the Admin's pods list shows it (IMM-3737).
+	r.c.listing.notify(r.projectID)
 	// A fact that changed while the harness was launching (IMM-2776).
 	if err := r.refreshSessionContext(r.ctx, nil); err != nil {
 		r.log.Warn("session context catch-up failed", zap.Error(err))

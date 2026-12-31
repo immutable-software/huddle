@@ -15750,6 +15750,32 @@
         ]
       }
     },
+    "/api/v1/admin/directory/pods/stream": {
+      "get": {
+        "description": "IMM-3737: tells the Admin's agent pods list when to read again. It sends `event: pods` at once and whenever the list may have changed: a run started or ended (a pod launched or gone), a session's state changed (running, waiting, idle, stopping, lost), a pod was released, a sub-agent started or ended. The data is `{\"reason\":\"structure\"}` and carries nothing else, so read GET /admin/directory/pods on each event, the first included. Signals are at least 2 seconds apart. Replica-safe over Postgres LISTEN/NOTIFY. A heartbeat comment every 15 seconds re-authorizes the credentials (`event: error` with {\"reason\":\"unauthorized\",\"retry\":false} ends the stream for good); the stream ends after five minutes so the browser reconnects with fresh credentials; 429 at 20 open streams per person. Global Admin only (InstallDirectory: Read); every token is refused. Metadata only: no content.",
+        "operationId": "stream-directory-pods",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Stream agent pod changes as server-sent events",
+        "tags": [
+          "admin",
+          "directory"
+        ]
+      }
+    },
     "/api/v1/admin/directory/projects": {
       "get": {
         "description": "Every project of every organization, by organization name, organization id, project name and project id, with its organization and how many members and sessions it has. Filter with organizationId. Read-only and metadata only: never a transcript, message, event, file, prompt or secret (reading a session stays behind the project roles). Paged: pass nextCursor as cursor. Writes an audit event in the instance's audit (kind directory, action list). Global Admin only (InstallDirectory: Read); every token (project, organization and install) is refused.",

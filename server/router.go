@@ -326,6 +326,8 @@ const (
 	// AdminDirectoryPodsPath lists every live harness pod on the install, for
 	// the global Admin's agent pods list (IMM-3676, server/directorypods.go).
 	AdminDirectoryPodsPath = AdminDirectoryPath + "/pods"
+	// AdminDirectoryPodsStreamPath streams a wake-up whenever the pods list may have changed (IMM-3737).
+	AdminDirectoryPodsStreamPath = AdminDirectoryPodsPath + "/stream"
 	// AdminOrganizationsPath is the Admin's list of every organization with
 	// counts (IMM-2255).
 	AdminOrganizationsPath = APIPrefix + "/admin/organizations"

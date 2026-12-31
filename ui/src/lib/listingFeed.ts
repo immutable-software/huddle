@@ -22,7 +22,12 @@ export interface ListingFeed {
 	live(): boolean;
 }
 
+export const ADMIN_PODS_STREAM_URL = '/api/v1/admin/directory/pods/stream';
+
 export interface ListingFeedOptions {
+	/** The stream to open and the event it sends (IMM-3737: the Admin's pods stream sends `pods`); default the listing stream. */
+	url?: string;
+	event?: string;
 	create?: (url: string) => FilesSourceLike;
 	doc?: VisibilityDoc;
 	/** Reopen delays after the browser gives up: the first, and the longest (it doubles per failure). */
@@ -81,11 +86,11 @@ export function createListingFeed(o: ListingFeedOptions = {}): ListingFeed {
 	};
 	const connect = () => {
 		stop();
-		const s = create(LISTING_STREAM_URL);
+		const s = create(o.url ?? LISTING_STREAM_URL);
 		if (!s) return;
 		src = s;
 		openedAt = Date.now();
-		s.addEventListener('listing', (ev) => {
+		s.addEventListener(o.event ?? 'listing', (ev) => {
 			if (src !== s) return;
 			// Not a reset of the backoff (IMM-3388): the server sends one at once, so a stream that is dropped right after
 			// it would otherwise be reopened every `first` ms for ever. A stream that lived MIN_LIVED_MS resets it.
@@ -188,6 +193,19 @@ export const listingFeed: ListingFeed = {
 	// The options too (IMM-3388): whileHidden and onEnded were dropped here, so a list never heard that its stream ended.
 	subscribe: (onSignal, onLive, opts) => (shared ?? (shared = createListingFeed())).subscribe(onSignal, onLive, opts)
 };
+
+let sharedPods: ListingFeed | null = null;
+
+/** The Admin's agent pods feed (IMM-3737): the same reconnect and backoff, on GET /admin/directory/pods/stream, whose `pods` event means "read the pods list again". */
+export const adminPodsFeed: ListingFeed = {
+	live: () => (sharedPods ?? (sharedPods = createListingFeed({ url: ADMIN_PODS_STREAM_URL, event: 'pods' }))).live(),
+	subscribe: (onSignal, onLive, opts) => (sharedPods ?? (sharedPods = createListingFeed({ url: ADMIN_PODS_STREAM_URL, event: 'pods' }))).subscribe(onSignal, onLive, opts)
+};
+
+/** Replaces the Admin's pods feed. For tests. */
+export function setAdminPodsFeed(feed: ListingFeed | null) {
+	sharedPods = feed;
+}
 
 /** Replaces the shared feed. For tests: the component tests run with a feed that is never up (src/test-setup.ts). */
 export function setSharedListingFeed(feed: ListingFeed | null) {

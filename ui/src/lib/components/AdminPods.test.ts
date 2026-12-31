@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import AdminPods from './AdminPods.svelte';
+import { setAdminPodsFeed, type ListingFeed } from '$lib/listingFeed';
 import { ApiError, listAdminPods, releaseSessionPod, stopSession, type AdminPod, type AdminPods as Pods } from '$lib/api';
 
 vi.mock('$lib/api', async (importOriginal) => {
@@ -44,8 +45,27 @@ const answer = (pods: AdminPod[], listed = true): Pods => ({
 
 afterEach(() => {
 	cleanup();
+	vi.useRealTimers();
 	vi.clearAllMocks();
+	setAdminPodsFeed({ live: () => false, subscribe: () => () => {} });
 });
+
+/** A feed the test drives: signal() is a `pods` event, setLive() the stream going up or down. */
+function drivenFeed() {
+	let onSignal: (() => void) | null = null;
+	let onLive: ((l: boolean) => void) | null = null;
+	let unsubscribed = 0;
+	const feed: ListingFeed = {
+		live: () => false,
+		subscribe(s, l) {
+			onSignal = () => s('structure');
+			onLive = l ?? null;
+			return () => unsubscribed++;
+		}
+	};
+	setAdminPodsFeed(feed);
+	return { signal: () => onSignal?.(), setLive: (l: boolean) => onLive?.(l), unsubscribed: () => unsubscribed };
+}
 
 describe('AdminPods (IMM-3677)', () => {
 	it('lists each pod with a total, and offers Stop on every row', async () => {
@@ -179,5 +199,64 @@ describe('AdminPods (IMM-3677)', () => {
 		render(AdminPods);
 		await screen.findByTestId('pods-total');
 		expect(document.querySelector('li[data-pod="p"] .pip')!.getAttribute('data-state')).toBe('needs-input');
+	});
+
+	// IMM-3737: live over the pods stream.
+	it('shows a pod that starts, a session that goes idle and a release without a reload, on each stream signal', async () => {
+		vi.useFakeTimers({ shouldAdvanceTime: true });
+		const feed = drivenFeed();
+		listMock
+			.mockResolvedValueOnce(answer([pod('a', 'running')]))
+			.mockResolvedValueOnce(answer([pod('a', 'idle'), pod('b', 'running')]))
+			.mockResolvedValueOnce(answer([pod('b', 'running')]));
+		render(AdminPods);
+		expect((await screen.findByTestId('pods-total')).textContent).toContain('1 pod,');
+		feed.signal();
+		await vi.advanceTimersByTimeAsync(1600);
+		await waitFor(() => expect(screen.getByTestId('pods-total').textContent).toContain('2 pods,'));
+		expect(screen.getByText('Idle 5m')).toBeTruthy();
+		await vi.advanceTimersByTimeAsync(1600);
+		feed.signal();
+		await vi.advanceTimersByTimeAsync(1600);
+		await waitFor(() => expect(screen.getByTestId('pods-total').textContent).toContain('1 pod,'));
+		expect(document.querySelector('li[data-pod="a"]')).toBeNull();
+	});
+
+	it('reads once for a burst of signals', async () => {
+		vi.useFakeTimers({ shouldAdvanceTime: true });
+		const feed = drivenFeed();
+		listMock.mockResolvedValue(answer([pod('a', 'idle')]));
+		render(AdminPods);
+		await screen.findByTestId('pods-total');
+		const before = listMock.mock.calls.length;
+		for (let i = 0; i < 10; i++) feed.signal();
+		await vi.advanceTimersByTimeAsync(1600);
+		expect(listMock.mock.calls.length - before).toBe(1);
+	});
+
+	it('falls back to a slow poll while the stream is down, and stops polling when it is up', async () => {
+		vi.useFakeTimers({ shouldAdvanceTime: true });
+		const feed = drivenFeed();
+		listMock.mockResolvedValue(answer([pod('a', 'idle')]));
+		render(AdminPods);
+		await screen.findByTestId('pods-total');
+		const base = listMock.mock.calls.length;
+		await vi.advanceTimersByTimeAsync(30_500);
+		expect(listMock.mock.calls.length).toBe(base + 1);
+		feed.setLive(true);
+		await vi.advanceTimersByTimeAsync(65_000);
+		expect(listMock.mock.calls.length).toBe(base + 1);
+		feed.setLive(false); // the stream dropped: polling again
+		await vi.advanceTimersByTimeAsync(30_500);
+		expect(listMock.mock.calls.length).toBe(base + 2);
+	});
+
+	it('unsubscribes from the stream when it goes away', async () => {
+		const feed = drivenFeed();
+		listMock.mockResolvedValue(answer([]));
+		render(AdminPods);
+		await screen.findByTestId('pods-total');
+		cleanup();
+		expect(feed.unsubscribed()).toBe(1);
 	});
 });

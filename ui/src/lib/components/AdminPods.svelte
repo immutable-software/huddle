@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import { adminPodsFeed } from '$lib/listingFeed';
 	import { ApiError, createApiClient, listAdminPods, problemText, releaseSessionPod, stopSession, type AdminPod, type AdminPods } from '$lib/api';
 	import { formatSince } from '$lib/activity';
 	import { SESSION_STATE_LABELS, podPipTip, sessionHref, subAgentsTip, type SessionState } from '$lib/sessions';
@@ -46,7 +47,72 @@
 		}
 	}
 
-	onMount(load);
+	/**
+	 * IMM-3737: live. The Admin's pods stream says "read again" when a pod starts or ends or a session's state or
+	 * sub-agent count changes; the first signal after each (re)connect reads too. Reads are at least MIN_READ_GAP_MS
+	 * apart (a burst is one read, the last signal is kept). While the stream is down the list reads every
+	 * SLOW_POLL_MS instead, and the stream's return reads at once.
+	 */
+	const MIN_READ_GAP_MS = 1500;
+	const SLOW_POLL_MS = 30_000;
+	let lastRead = 0;
+	let pending: ReturnType<typeof setTimeout> | null = null;
+	let reading = false;
+	let again = false;
+
+	async function readSoon() {
+		if (reading) {
+			again = true;
+			return;
+		}
+		reading = true;
+		lastRead = Date.now();
+		try {
+			await load();
+		} finally {
+			reading = false;
+		}
+		if (again) {
+			again = false;
+			schedule();
+		}
+	}
+
+	function schedule() {
+		if (pending) return;
+		const wait = Math.max(0, MIN_READ_GAP_MS - (Date.now() - lastRead));
+		pending = setTimeout(() => {
+			pending = null;
+			void readSoon();
+		}, wait);
+	}
+
+	onMount(() => {
+		let poll: ReturnType<typeof setInterval> | null = null;
+		const stopPoll = () => {
+			if (poll) clearInterval(poll);
+			poll = null;
+		};
+		const startPoll = () => {
+			if (!poll) poll = setInterval(() => void readSoon(), SLOW_POLL_MS);
+		};
+		startPoll();
+		const off = adminPodsFeed.subscribe(
+			() => {
+				// A signal means the stream is up.
+				stopPoll();
+				schedule();
+			},
+			(live) => (live ? stopPoll() : startPoll())
+		);
+		void readSoon();
+		return () => {
+			off();
+			stopPoll();
+			if (pending) clearTimeout(pending);
+			pending = null;
+		};
+	});
 
 	const total = $derived(
 		list ? `${list.totals.pods} pod${list.totals.pods === 1 ? '' : 's'}, ${formatMemory(list.totals.memoryRequestBytes)} reserved` : ''
