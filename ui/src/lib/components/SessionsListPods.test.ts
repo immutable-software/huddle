@@ -64,29 +64,34 @@ describe('pod pips in the sessions list (IMM-3640)', () => {
 	});
 });
 
-// IMM-3683: an idle session whose sub-agents run is working, with the count beside the pip.
-describe('working sub-agents in the sessions list (IMM-3683)', () => {
+// IMM-3683, IMM-3736: an idle session whose sub-agents run keeps its own pip, inside the halo with the count.
+describe('working sub-agents in the sessions list (IMM-3683, IMM-3736)', () => {
 	const sub = (id: string, state: 'running' | 'waiting' | 'done', waiting = false) => ({ id, parent_id: 'a', name: id, model: 'm', state, state_since: '2026-12-29T00:00:00Z', waiting, detail: '' });
+	const pip = (id: string) => li(id).querySelector('[data-testid="session-pip"]')!;
 
-	it('shows working with the count, and flips back when the last child ends', async () => {
-		const idle = sessionRow({ id: 'a', status: 'idle', state: 'idle', sub_agents: [sub('x', 'running'), sub('y', 'running'), sub('z', 'done')] });
+	it('keeps the own pip, shows the halo with the count, and drops it when the last child ends', async () => {
+		const idle = { ...sessionRow({ id: 'a', status: 'idle', state: 'idle', sub_agents: [sub('x', 'running'), sub('y', 'running'), sub('z', 'done')] }), harness_live: true };
 		const view = render(SessionsList, props([idle]));
-		expect(li('a').dataset.state).toBe('working');
-		expect(li('a').dataset.pod).toBeUndefined();
-		expect(li('a').querySelector('[data-testid="row-subagents"]')!.textContent).toBe('2');
-		expect(li('a').querySelector('[data-testid="row-subagents"]')!.getAttribute('title')).toBe('2 sub-agents working');
-		// IMM-3711: the count is a badge inside the pip, not a sibling that pushes the avatar along.
-		const badge = li('a').querySelector('[data-testid="row-subagents"]')!;
-		expect(badge.parentElement!.classList.contains('pip')).toBe(true);
-		expect(badge.parentElement!.getAttribute('aria-label')).toContain('2 sub-agents working');
+		expect(pip('a').getAttribute('data-state')).toBe('idle');
+		expect(pip('a').getAttribute('data-pod')).toBe('ready');
+		expect(pip('a').querySelector('[data-testid="pip-halo-count"]')!.textContent).toBe('2');
+		expect(pip('a').querySelector('[data-testid="pip-halo"]')).not.toBeNull();
+		expect(pip('a').getAttribute('aria-label')).toBe('Idle, 2 sub-agents working');
 		await view.rerender(props([{ ...idle, sub_agents: [sub('x', 'done')] }]));
 		expect(li('a').dataset.state).toBe('idle');
-		expect(li('a').querySelector('[data-testid="row-subagents"]')).toBeNull();
+		expect(pip('a').querySelector('[data-testid="pip-halo"]')).toBeNull();
 	});
 
-	it('a child waiting for a person makes the row needs-input with no count', () => {
+	it('a working parent shows the H inside the halo', () => {
+		render(SessionsList, props([sessionRow({ id: 'a', status: 'running', state: 'running', sub_agents: [sub('x', 'running')] })]));
+		expect(pip('a').getAttribute('data-state')).toBe('working');
+		expect(pip('a').querySelector('.huddle-turn')).not.toBeNull();
+		expect(pip('a').getAttribute('aria-label')).toBe('Working, 1 sub-agent working');
+	});
+
+	it('a child waiting for a person makes the row needs-input with no halo', () => {
 		render(SessionsList, props([sessionRow({ id: 'a', status: 'idle', state: 'idle', sub_agents: [sub('x', 'running'), sub('y', 'waiting', true)] })]));
 		expect(li('a').dataset.state).toBe('needs-input');
-		expect(li('a').querySelector('[data-testid="row-subagents"]')).toBeNull();
+		expect(pip('a').querySelector('[data-testid="pip-halo"]')).toBeNull();
 	});
 });

@@ -62,6 +62,17 @@ export const SESSION_STATE_GLYPHS: Record<SessionState, string> = {
  * stopping one says so in `sessionNote`. A failed or interrupted one is its own state: nobody can answer it.
  */
 export function sessionState(s: DashboardSession): SessionState {
+	const own = ownSessionState(s);
+	// IMM-3683: an idle parent whose sub-agents still run counts as working (needs-input above still wins).
+	if ((own === 'idle' || own === 'unread') && runningSubAgents(s) > 0) return 'working';
+	return own;
+}
+
+/**
+ * IMM-3736: the session's own state, the one the status pip's inner shape draws: `sessionState` without the promotion of
+ * an idle parent to working while its sub-agents run (the halo says that; the pip stays Ready, Asleep or Idle).
+ */
+export function ownSessionState(s: DashboardSession): SessionState {
 	if (s.status === 'failed') return 'failed';
 	if (s.status === 'interrupted') return 'interrupted';
 	if (s.status === 'stopped') return 'stopped';
@@ -69,9 +80,20 @@ export function sessionState(s: DashboardSession): SessionState {
 	// IMM-3683: a sub-agent waiting for a person makes the parent need input, as `attention` does for a folded child.
 	if (!stuck && (s.state === 'waiting' || s.attention || (s.sub_agents ?? []).some((a) => a.waiting))) return 'needs-input';
 	if (s.state === 'starting') return 'starting';
-	// IMM-3683: an idle parent whose sub-agents still run is working (needs-input above still wins).
-	if (s.state === 'idle') return runningSubAgents(s) > 0 ? 'working' : s.unread === true ? 'unread' : 'idle';
+	if (s.state === 'idle') return s.unread === true ? 'unread' : 'idle';
 	return 'working';
+}
+
+/** The pip's own-state words (IMM-3736): `sessionStateText` as if no sub-agent ran, since the halo and its count say that. */
+export function ownStateText(s: DashboardSession): string {
+	return sessionStateText({ ...s, sub_agents: (s.sub_agents ?? []).filter((a) => a.state !== 'running') });
+}
+
+/** The pod pip of the session's own state (IMM-3736): Ready or Asleep for an idle parent even while its sub-agents run. */
+export function ownPodPip(s: DashboardSession): 'ready' | 'asleep' | '' {
+	const state = ownSessionState(s);
+	if (state !== 'idle' && state !== 'unread') return '';
+	return s.harness_live === true ? 'ready' : 'asleep';
 }
 
 /**
@@ -172,6 +194,15 @@ export function headerSubAgents(
 export function headerPod(s: { status: string; harness_live?: boolean } | null | undefined): 'ready' | 'asleep' | '' {
 	if (!s || s.status !== 'idle') return '';
 	return s.harness_live === true ? 'ready' : 'asleep';
+}
+
+/** The session header's own state for its pip (IMM-3736), from the stored status: '' when the read says nothing the pip draws. */
+export function headerState(s: { status: string } | null | undefined): SessionState | '' {
+	if (!s) return '';
+	if (s.status === 'running') return 'working';
+	if (s.status === 'idle') return 'idle';
+	if (s.status === 'failed' || s.status === 'interrupted' || s.status === 'stopped') return s.status;
+	return '';
 }
 
 /** The tooltip of the pod pip, "" when the session is not idle. */

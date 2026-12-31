@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { tick } from 'svelte';
-	import StateIcon from '$lib/components/StateIcon.svelte';
-	import { podPipTip, shownTitle, subAgentsTip } from '$lib/sessions';
+	import SessionPip from '$lib/components/SessionPip.svelte';
+	import { SESSION_STATE_LABELS, shownTitle, type SessionState } from '$lib/sessions';
 
 	/**
 	 * The session's title (IMM-2610), editable in place for the person who started the session and a project manager.
@@ -18,6 +18,7 @@
 		save,
 		heading = $bindable(),
 		pod = '',
+		ownState = '',
 		subAgents = 0,
 		subWaiting = false
 	}: {
@@ -31,13 +32,19 @@
 		heading?: HTMLElement | undefined;
 		/** IMM-3640: the pod pip before the name: ready (a live pod), asleep (none), or '' to show none. */
 		pod?: 'ready' | 'asleep' | '';
-		/** IMM-3683: sub-agents working now (the session itself excluded). Shown as the working pip with a count, in place of the pod pip. */
+		/** IMM-3736: the session's own state, the pip's inner shape; '' derives it from `pod` (idle) or shows an idle dot under a halo. */
+		ownState?: SessionState | '';
+		/** IMM-3683: sub-agents working now (the session itself excluded). Shown as the halo with its count around the own-state pip (IMM-3736). */
 		subAgents?: number;
 		/** IMM-3683: a sub-agent waits for a person: the needs-input pip, which wins over working. */
 		subWaiting?: boolean;
 	} = $props();
 
 	const MAX = 200;
+	// IMM-3736: the same pip as the side list's. A waiting sub-agent wins (needs-input, no halo); else the own state, with
+	// the halo when sub-agents work.
+	const pipState = $derived<SessionState | ''>(subWaiting ? 'needs-input' : ownState || (pod || subAgents > 0 ? 'idle' : ''));
+	const pipText = $derived(subWaiting ? 'Needs input, a sub-agent is waiting for you' : pipState ? SESSION_STATE_LABELS[pipState] : '');
 	let editing = $state(false);
 	let draft = $state('');
 	let error = $state('');
@@ -134,7 +141,7 @@
 	</div>
 {:else}
 	<div class="show">
-		<h2 tabindex="-1" bind:this={heading}>{#if subWaiting}<span class="pip" data-pod="needs-input" role="img" aria-label="Needs input, a sub-agent is waiting for you" title="Needs input, a sub-agent is waiting for you" data-testid="header-needs-input"></span>{:else if subAgents > 0}<span class="pip working" role="img" aria-label={`Working, ${subAgentsTip(subAgents)}`} title={subAgentsTip(subAgents)} data-testid="header-working"><StateIcon state="running" size={12} stroke={3} /><span class="subs" data-testid="header-subagents" title={subAgentsTip(subAgents)}>{subAgents}</span></span>{:else if pod}<span class="pip" data-pod={pod} role="img" aria-label={podPipTip({ pod })} title={podPipTip({ pod })} data-testid="header-pod"></span>{/if}{#if canRename}<button
+		<h2 tabindex="-1" bind:this={heading}>{#if pipState}<span class="lead"><SessionPip state={pipState} pod={pipState === 'idle' ? pod : ''} subs={subAgents} text={pipText} /></span>{/if}{#if canRename}<button
 				bind:this={control}
 					type="button"
 					class="title"
@@ -149,56 +156,12 @@
 {/if}
 
 <style>
-	/* IMM-3640: the list's pod pips (--pip-ready solid, --pip-asleep a ring), before the name. */
-	.pip {
+	/* The shared status pip (SessionPip, IMM-3736) before the name; the halo overflows it, so only this margin is added. */
+	.lead {
 		display: inline-block;
-		width: 0.6rem;
-		height: 0.6rem;
 		margin-right: 0.4rem;
-		border-radius: 50%;
 		vertical-align: middle;
-	}
-
-	.pip[data-pod='ready'] {
-		background: var(--pip-ready);
-	}
-
-	.pip[data-pod='needs-input'] {
-		background: var(--pip-needs-input);
-	}
-
-	/* IMM-3683: the working pip is the branded H, which takes its colour from --tone; the count follows it. */
-	.pip.working {
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		margin-right: 0.2rem;
-		--tone: var(--tone-green);
-	}
-
-	/* IMM-3711: a badge on the working pip, taking no layout space. */
-	.pip.working {
-		position: relative;
-	}
-	.subs {
-		position: absolute;
-		top: -0.45rem;
-		right: -0.55rem;
-		min-width: 0.8rem;
-		padding: 0 0.15rem;
-		border-radius: 0.5rem;
-		font-size: 0.6rem;
-		font-weight: 600;
-		line-height: 0.8rem;
-		text-align: center;
-		font-variant-numeric: tabular-nums;
-		color: var(--page);
-		background: var(--ink-dim);
-		pointer-events: none;
-	}
-
-	.pip[data-pod='asleep'] {
-		box-shadow: inset 0 0 0 1.5px var(--pip-asleep);
+		line-height: 0;
 	}
 
 	.show {

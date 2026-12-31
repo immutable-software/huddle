@@ -243,33 +243,42 @@ describe('the pod pip (IMM-3640)', () => {
 	it('shows a ready or an asleep pip with its tooltip before the name, and none when idle is not the state', () => {
 		const save = vi.fn();
 		const view = render(SessionTitle, { title: 'Fix', canRename: false, save, pod: 'ready' });
-		expect(screen.getByTestId('header-pod').dataset.pod).toBe('ready');
-		expect(screen.getByTestId('header-pod').getAttribute('title')).toBe('Idle, its agent is running and holds a pod');
+		expect(screen.getByTestId('session-pip').dataset.pod).toBe('ready');
+		expect(screen.getByTestId('session-pip').getAttribute('title')).toBe('Idle, its agent is running and holds a pod');
 		view.unmount();
 		render(SessionTitle, { title: 'Fix', canRename: false, save, pod: 'asleep' });
-		expect(screen.getByTestId('header-pod').getAttribute('title')).toBe('Idle, no pod; the next message starts it');
+		expect(screen.getByTestId('session-pip').getAttribute('title')).toBe('Idle, no pod; the next message starts it');
 		cleanup();
 		render(SessionTitle, { title: 'Fix', canRename: false, save });
-		expect(screen.queryByTestId('header-pod')).toBeNull();
+		expect(screen.queryByTestId('session-pip')).toBeNull();
 	});
 });
 
-// IMM-3683: the header shows the working sub-agents with the list's pip and count; a waiting one wins.
-describe('SessionTitle sub-agents (IMM-3683)', () => {
-	it('shows the working pip and the count in place of the pod pip, hidden at 0', async () => {
-		const view = render(SessionTitle, { title: 'T', save: vi.fn(), pod: 'ready', subAgents: 3 });
-		expect(screen.getByTestId('header-working').getAttribute('title')).toBe('3 sub-agents working');
-		expect(screen.getByTestId('header-subagents').textContent).toBe('3');
-		expect(screen.getByTestId('header-subagents').parentElement!.dataset.testid).toBe('header-working');
-		expect(screen.queryByTestId('header-pod')).toBeNull();
-		await view.rerender({ title: 'T', save: vi.fn(), pod: 'ready', subAgents: 0 });
-		expect(screen.queryByTestId('header-subagents')).toBeNull();
-		expect(screen.getByTestId('header-pod')).toBeTruthy();
+// IMM-3683, IMM-3736: the header shows the shared pip; sub-agents working are its halo and count.
+describe('SessionTitle sub-agents (IMM-3683, IMM-3736)', () => {
+	it('keeps the own pip inside the halo with the count, hidden at 0', async () => {
+		const view = render(SessionTitle, { title: 'T', save: vi.fn(), pod: 'ready', ownState: 'idle', subAgents: 3 });
+		const pip = screen.getByTestId('session-pip');
+		expect(pip.dataset.state).toBe('idle');
+		expect(pip.dataset.pod).toBe('ready');
+		expect(pip.getAttribute('aria-label')).toBe('Idle, 3 sub-agents working');
+		expect(screen.getByTestId('pip-halo-count').textContent).toBe('3');
+		await view.rerender({ title: 'T', save: vi.fn(), pod: 'ready', ownState: 'idle', subAgents: 0 });
+		expect(screen.queryByTestId('pip-halo')).toBeNull();
+		expect(screen.getByTestId('session-pip').dataset.pod).toBe('ready');
 	});
 
-	it('shows needs-input when a sub-agent waits for a person, over working', () => {
+	it('shows the H inside the halo when both work', () => {
+		render(SessionTitle, { title: 'T', save: vi.fn(), ownState: 'working', subAgents: 2 });
+		expect(screen.getByTestId('session-pip').querySelector('.huddle-turn')).not.toBeNull();
+		expect(screen.getByTestId('session-pip').getAttribute('aria-label')).toBe('Working, 2 sub-agents working');
+	});
+
+	it('shows needs-input when a sub-agent waits for a person, over working, with no halo', () => {
 		render(SessionTitle, { title: 'T', save: vi.fn(), subAgents: 2, subWaiting: true });
-		expect(screen.getByTestId('header-needs-input')).toBeTruthy();
-		expect(screen.queryByTestId('header-subagents')).toBeNull();
+		const pip = screen.getByTestId('session-pip');
+		expect(pip.dataset.state).toBe('needs-input');
+		expect(pip.getAttribute('aria-label')).toBe('Needs input, a sub-agent is waiting for you');
+		expect(screen.queryByTestId('pip-halo')).toBeNull();
 	});
 });
