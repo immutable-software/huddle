@@ -622,6 +622,18 @@
             "description": "That person's display name, when they have signed in.",
             "type": "string"
           },
+          "parentProjectId": {
+            "description": "The parent's project. Empty when there is no parent.",
+            "type": "string"
+          },
+          "parentSessionId": {
+            "description": "IMM-3735. The session that dispatched this one (this is its sub-agent), or empty for a session of a person. The parent may hold no pod of its own.",
+            "type": "string"
+          },
+          "parentSessionName": {
+            "description": "The parent's title: its name, not its content. Empty when there is no parent.",
+            "type": "string"
+          },
           "podCreatedAt": {
             "description": "When the pod was created.",
             "format": "date-time",
@@ -672,7 +684,10 @@
           "lastActivityAt",
           "node",
           "memoryRequestBytes",
-          "podCreatedAt"
+          "podCreatedAt",
+          "parentSessionId",
+          "parentSessionName",
+          "parentProjectId"
         ],
         "type": "object"
       },

@@ -13,6 +13,7 @@ import {
 	listAdminOrganizations,
 	listAdminUsers,
 	listActivityCounts,
+	listAdminPods,
 	listDirectoryOrganizations,
 	setOrganizationProjectLimit,
 	unblockUser,
@@ -48,6 +49,7 @@ vi.mock('$lib/api', async (importOriginal) => {
 		listAdminOrganizations: vi.fn(),
 		listAdminUsers: vi.fn(),
 		listActivityCounts: vi.fn(),
+		listAdminPods: vi.fn(),
 		listAdminProjects: vi.fn().mockResolvedValue([]),
 		listDirectoryOrganizations: vi.fn(),
 		setOrganizationProjectLimit: vi.fn(),
@@ -1157,61 +1159,18 @@ describe('the Tokens tab (IMM-2843)', () => {
 });
 
 describe('the Activity section (IMM-2946)', () => {
-	const zero = { running: 0, queued: 0, idle: 0, waiting: 0, attention: 0, lost: 0, stopping: 0, failed: 0, interrupted: 0, stopped: 0 };
-	const org = (id: string, slug: string, name: string, counts: Partial<typeof zero> = {}) => ({ id, slug, name, counts: { ...zero, ...counts } });
-	const answer = (organizations: ReturnType<typeof org>[]) => ({ as_of: '2026-12-02T00:00:00Z', organizations });
 	const countsMock = vi.mocked(listActivityCounts);
 	const region = () => screen.findByRole('region', { name: 'Activity' });
 
-	it('shows the Admin a line per organization with its counts, over any time', async () => {
-		countsMock.mockResolvedValue(answer([org('o1', 'acme', 'Acme', { running: 3, attention: 1 }), org('o2', 'quiet', 'Quiet Co')]));
+	it('shows the Admin the Agent pods section and no per-organization counts (IMM-3735)', async () => {
+		vi.mocked(listAdminPods).mockResolvedValue({ listed: true, pods: [], totals: { pods: 0, memoryRequestBytes: 0 }, asOf: '2026-12-02T00:00:00Z' });
 		render(Page);
 		await fakeRoute.goto('https://huddle.test/settings/activity');
 		const r = await region();
-		await within(r).findByRole('link', { name: 'Acme: 3 running, 1 waiting' });
-		expect(within(r).getByRole('link', { name: 'Quiet Co: nothing to count' })).toBeTruthy();
-		expect(r.textContent).toContain('Failed, Interrupted and Stopped: any time.');
-		expect(countsMock).toHaveBeenCalledTimes(1);
-		expect((countsMock.mock.calls[0][1] as { updated_since: string }).updated_since).toBe(new Date(0).toISOString());
-	});
-
-	it('links each organization to the Sessions page filtered to it, in the Everyone scope (IMM-2947)', async () => {
-		countsMock.mockResolvedValue(answer([org('o1', 'acme labs', 'Acme Labs')]));
-		render(Page);
-		await fakeRoute.goto('https://huddle.test/settings/activity');
-		const link = await within(await region()).findByRole('link', { name: /Acme Labs/ });
-		expect(link.getAttribute('href')).toBe('/?organization=acme%20labs&scope=all');
-	});
-
-	it('says there is nothing while loading, then that there are no organizations', async () => {
-		let resolve!: (v: ReturnType<typeof answer>) => void;
-		countsMock.mockReturnValue(new Promise((r) => (resolve = r)));
-		render(Page);
-		await fakeRoute.goto('https://huddle.test/settings/activity');
-		expect((await within(await region()).findByRole('status')).textContent).toContain('Loading activity');
-		resolve(answer([]));
-		expect((await within(await region()).findByText('There are no organizations yet.')).tagName).toBe('P');
-		expect(within(await region()).queryByRole('link')).toBeNull();
-		expect(within(await region()).queryByRole('status')).toBeNull();
-	});
-
-	it('shows a load failure with Try again, which asks again', async () => {
-		countsMock.mockRejectedValueOnce(new ApiError(500, 'GET x', { type: 'about:blank', status: 500, title: 'Boom' }));
-		countsMock.mockResolvedValueOnce(answer([org('o1', 'acme', 'Acme', { running: 1 })]));
-		render(Page);
-		await fakeRoute.goto('https://huddle.test/settings/activity');
-		expect((await within(await region()).findByRole('alert')).textContent).toContain('Could not load the activity counts.');
-		await fireEvent.click(within(await region()).getByRole('button', { name: 'Try again' }));
-		await within(await region()).findByRole('link', { name: 'Acme: 1 running' });
-		expect(countsMock).toHaveBeenCalledTimes(2);
-	});
-
-	it('says a 403 is no access, without a retry', async () => {
-		countsMock.mockRejectedValue(new ApiError(403, 'GET x', { type: 'about:blank', status: 403, title: 'Forbidden' }));
-		render(Page);
-		await fakeRoute.goto('https://huddle.test/settings/activity');
-		expect((await within(await region()).findByRole('alert')).textContent).toContain('You do not have access to the activity counts.');
-		expect(within(await region()).queryByRole('button', { name: 'Try again' })).toBeNull();
+		await within(r).findByRole('heading', { name: 'Agent pods' });
+		expect(r.textContent).not.toContain('Other organizations');
+		expect(within(r).queryByRole('link', { name: /nothing to count/ })).toBeNull();
+		expect(countsMock).not.toHaveBeenCalled();
 	});
 
 	it('refuses anyone but the global Admin and asks for no counts', async () => {

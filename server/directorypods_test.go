@@ -193,6 +193,29 @@ func TestDirectoryPodsStatesAndFields(t *testing.T) {
 	}
 }
 
+// IMM-3735: a dispatched session's row names its parent (id, title, project), whether or not the parent holds a
+// pod; a session of a person has none.
+func TestDirectoryPodsNameTheParent(t *testing.T) {
+	t.Parallel()
+	p1, r1 := podFixture(1, "running", 1<<30)
+	p2, r2 := podFixture(2, "running", 1<<30)
+	r2.ParentSessionID = dirID(7, 50)
+	r2.ParentTitle = pgtype.Text{String: "the parent", Valid: true}
+	r2.ParentProjectID = dirID(2, 3)
+	rig := newPodsRig(t, []runtime.LivePod{p1, p2}, []sqlc.ListPodSessionsRow{r1, r2})
+	var out ListAdminPodsOutput
+	decodeInto(t, rig.get(), &out.Body)
+	if len(out.Body.Pods) != 2 {
+		t.Fatalf("pods %+v", out.Body.Pods)
+	}
+	if a := out.Body.Pods[0]; a.ParentSessionID != "" || a.ParentSessionName != "" || a.ParentProjectID != "" {
+		t.Errorf("a session of a person names a parent: %+v", a)
+	}
+	if b := out.Body.Pods[1]; b.ParentSessionID != uuidString(dirID(7, 50)) || b.ParentSessionName != "the parent" || b.ParentProjectID != uuidString(dirID(2, 3)) {
+		t.Errorf("sub-agent row = %+v", b)
+	}
+}
+
 // Metadata only: a row has exactly these keys, and the body names no
 // content field. The store is asked only for the pods' session ids.
 func TestDirectoryPodsRowsCarryNoContent(t *testing.T) {
@@ -209,7 +232,7 @@ func TestDirectoryPodsRowsCarryNoContent(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil || len(body.Pods) != 1 {
 		t.Fatalf("body %s: %v", rec.Body, err)
 	}
-	want := []string{"lastActivityAt", "memoryRequestBytes", "name", "node", "organizationId", "organizationName", "organizationSlug", "owner", "ownerName", "podCreatedAt", "projectId", "projectName", "sessionId", "sessionName", "state"}
+	want := []string{"lastActivityAt", "memoryRequestBytes", "name", "node", "organizationId", "organizationName", "organizationSlug", "owner", "ownerName", "parentProjectId", "parentSessionId", "parentSessionName", "podCreatedAt", "projectId", "projectName", "sessionId", "sessionName", "state"}
 	if got := dirKeysOf(body.Pods[0]); !reflect.DeepEqual(got, want) {
 		t.Errorf("row keys %v, want exactly %v", got, want)
 	}

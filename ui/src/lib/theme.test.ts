@@ -191,8 +191,8 @@ describe('tone tokens', () => {
 
 // IMM-3595: the session list's state pips take their own fills, so the shared text tones stay as they are.
 describe('session pips', () => {
-	it('the session list pips paint with their own tokens', () => {
-		const src = readFileSync('src/lib/components/SessionsList.svelte', 'utf8');
+	it('the shared session pip (SessionPip, IMM-3735) paint with their own tokens', () => {
+		const src = readFileSync('src/lib/components/SessionPip.svelte', 'utf8');
 		for (const v of ['--pip-idle', '--pip-unread', '--pip-needs-input', '--pip-failed', '--pip-ready', '--pip-asleep']) {
 			expect(src, v).toContain(`var(${v})`);
 			expect(light[v], v).toBeDefined();

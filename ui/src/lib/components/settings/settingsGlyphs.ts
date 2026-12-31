@@ -21,6 +21,7 @@ export const settingsGlyphs = {
 	disconnect: '⊖',
 	paste: '⎘',
 	run: '▶',
+	stop: '■',
 	show: '◉',
 	secret: '✱',
 	trash: '🗑'

@@ -24,7 +24,7 @@
 	import LabelsDialog from '$lib/components/LabelsDialog.svelte';
 	import type { SessionLabels } from '$lib/sessionLabels.svelte';
 	import SessionRow from '$lib/components/SessionRow.svelte';
-	import StateIcon from '$lib/components/StateIcon.svelte';
+	import SessionPip from '$lib/components/SessionPip.svelte';
 	import { DEFAULT_ROW_FIELDS, type RowField } from '$lib/sessionViewOptions.svelte';
 	import type { SessionSelection } from '$lib/sessionSelection.svelte';
 	import { mergeRuns, type ListEntry } from '$lib/workflowSessionGroups';
@@ -381,6 +381,12 @@
 			hideNote = `Could not release the pod of ${r.title || 'Untitled'}.`;
 		}
 	}
+	/** The pip's accessible name: the state's words, with the sub-agent count or the pod's tooltip. */
+	function pipLabel(r: DashboardSession): string {
+		const n = runningSubAgents(r);
+		if (sessionState(r) === 'working' && n > 0) return `${sessionStateText(r)}, ${subAgentsTip(n)}`;
+		return podPipTip(r) ? `${sessionStateText(r)}: ${podPipTip(r)}` : sessionStateText(r);
+	}
 	async function dismiss(r: DashboardSession) {
 		try {
 			await dismissSession(createApiClient(), r.project.id, r.id);
@@ -519,7 +525,7 @@
 			<RowMenu actions={rowActions(r)} label={r.title || 'Untitled'}>
 			<SessionRow name={r.title || 'Untitled'} title={label} href={hrefOf(r.id)} participants={participantsOf(r)} lastMessage={(r as { last_message?: string }).last_message ?? ''} selected={r.id === selectedID} onopen={(e) => onRowClick(e, r)}>
 				{#snippet state()}
-					<span class="pip" role="img" aria-label={sessionState(r) === 'working' && runningSubAgents(r) > 0 ? `${sessionStateText(r)}, ${subAgentsTip(runningSubAgents(r))}` : podPipTip(r) ? `${sessionStateText(r)}: ${podPipTip(r)}` : sessionStateText(r)} title={podPipTip(r) || undefined}>{#if sessionState(r) === 'working' || sessionState(r) === 'starting'}<StateIcon state="running" size={12} stroke={3} />{/if}{#if sessionState(r) === 'working' && runningSubAgents(r) > 0}<span class="subs" data-testid="row-subagents" title={subAgentsTip(runningSubAgents(r))}>{runningSubAgents(r)}</span>{/if}</span>
+					<SessionPip state={sessionState(r)} pod={podPip(r)} subs={runningSubAgents(r)} label={pipLabel(r)} tip={podPipTip(r)} />
 				{/snippet}
 				{#snippet meta()}
 					{#if line2 || r.workflow_run?.step_workflow_name}
@@ -775,83 +781,6 @@
 		flex: none;
 		font-size: 0.75rem;
 		color: var(--ink-dim);
-	}
-
-	.pip {
-		flex: none;
-		width: 0.6rem;
-		height: 0.6rem;
-		border-radius: 50%;
-		background: var(--pip-idle);
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-	}
-
-	/* The 12px H is a hair larger than the 9.6px box; it overflows evenly so
-	   the pip keeps its footprint and the row does not shift. */
-	.pip :global(svg) {
-		display: block;
-		flex: none;
-	}
-
-	/* IMM-3683: the count of working sub-agents beside the pip (the parent is not in it), at the row's small size. */
-	/* IMM-3711: the count is a badge on the working pip, taking no layout space, so the avatar stays in line with
-	   rows that have none. */
-	.pip {
-		position: relative;
-	}
-	.subs {
-		position: absolute;
-		top: -0.45rem;
-		right: -0.55rem;
-		min-width: 0.8rem;
-		padding: 0 0.15rem;
-		border-radius: 0.5rem;
-		font-size: 0.6rem;
-		font-weight: 600;
-		line-height: 0.8rem;
-		text-align: center;
-		font-variant-numeric: tabular-nums;
-		color: var(--page);
-		background: var(--ink-dim);
-		pointer-events: none;
-	}
-
-	li[data-state='idle'] .pip,
-	li[data-state='stopped'] .pip {
-		background: var(--pip-idle);
-	}
-
-	li[data-state='needs-input'] .pip {
-		background: var(--pip-needs-input);
-	}
-
-	/* Working and starting show the branded H (IMM-2897), which takes its colour
-	   from --tone like the rest of the row, so no pip background on those. */
-	li[data-state='working'] .pip,
-	li[data-state='starting'] .pip {
-		background: none;
-		--tone: var(--tone-green);
-	}
-
-	/* IMM-3640: Ready is a solid dot of its own colour, Asleep a hollow ring. */
-	li[data-state='idle'][data-pod='ready'] .pip {
-		background: var(--pip-ready);
-	}
-
-	li[data-state='idle'][data-pod='asleep'] .pip {
-		background: none;
-		box-shadow: inset 0 0 0 1.5px var(--pip-asleep);
-	}
-
-	li[data-state='unread'] .pip {
-		background: var(--pip-unread);
-	}
-
-	li[data-state='failed'] .pip,
-	li[data-state='interrupted'] .pip {
-		background: var(--pip-failed);
 	}
 
 	/* Line 2: the details. The chips (PR, branch, issue, labels) are RowChips, at the row's right edge. */

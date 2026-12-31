@@ -1920,6 +1920,8 @@ with `idle_release`, so it obeys the timer's rules: 409 naming the blocker while
 a shell holds the pod, and 409 for a session that is not idle. A session with no pod answers 200 unchanged. The Agent
 pods section of Settings, Activity for the global Admin is IMM-3640's child.
 
+**The Admin's Agent pods list (IMM-3735).** Settings > Activity is the list from `GET /api/v1/admin/directory/pods` and nothing else (the per-organization counts are gone). A dispatched session's row carries `parentSessionId`, `parentSessionName` and `parentProjectId` (metadata only), so the page (`AdminPods`, tree in `ui/src/lib/adminPodTree.ts`) puts a sub-agent under its parent, indented with a ├ or └ glyph; a parent with no pod is a header row. Every row's pip is `SessionPip`, the one component the side list also uses (states, Ready and Asleep, the sub-agent count badge). Every row but one with no session has Stop: on an idle pod it calls `POST .../release` (the session stays resumable); on a running, waiting or ending pod it confirms, then calls `POST .../stop` (the run ends, no resume), as the session view does.
+
 **Summary.** The runner stores a `LabRunSummary` JSON. The API serves
 it as its own `ConversationSummary`: `prompts` is called `messages`, and
 `end_reason` lists only the endings a session can have (`stopped`,
