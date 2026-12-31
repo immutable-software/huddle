@@ -287,10 +287,8 @@ func (q *Queries) ListDirectoryProjects(ctx context.Context, arg ListDirectoryPr
 const listDirectorySessions = `-- name: ListDirectorySessions :many
 SELECT s.id, s.title, s.status, s.created_by, COALESCE(u.name, '')::text AS created_by_name,
        s.created_at, s.updated_at, s.project_id, p.name AS project_name,
-       p.organization_id, o.name AS organization_name, o.slug AS organization_slug,
-       s.parent_session_id, ps.title AS parent_title, ps.project_id AS parent_project_id
+       p.organization_id, o.name AS organization_name, o.slug AS organization_slug
 FROM sessions s
-LEFT JOIN sessions ps ON ps.id = s.parent_session_id
 JOIN projects p ON p.id = s.project_id
 JOIN organizations o ON o.id = p.organization_id
 LEFT JOIN users u ON u.subject = s.created_by
