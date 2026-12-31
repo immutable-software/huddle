@@ -38,7 +38,7 @@
 	import { invitationsIn } from '$lib/invitations';
 	import { isMultiOrg, projectEditHref, projectWorkflowsHref, type ProjectPage } from '$lib/routing';
 	import { forgetLastSession, readLastSession, writeLastSession } from '$lib/lastSession';
-	import { availableTab, filesAt, headerPod, headerSubAgents, newSessionHref, NEW_PARAM, PROJECT_PARAM, runHref, selectedRun, selectedSessionID, selectedTab, sessionHref, sessionTabHref } from '$lib/sessions';
+	import { availableTab, filesAt, headerPod, headerState, headerSubAgents, newSessionHref, NEW_PARAM, PROJECT_PARAM, runHref, selectedRun, selectedSessionID, selectedTab, sessionHref, sessionTabHref } from '$lib/sessions';
 	import WorkflowRunView from '$lib/components/WorkflowRunView.svelte';
 	import { orgSelection } from '$lib/orgSelection.svelte';
 	import { takeSignInReturn } from '$lib/signInReturn';
@@ -532,7 +532,7 @@
 		{#if barTarget && ctrl?.session}
 			<div class="bar-row" data-testid="session-bar">
 				<div class="bar-title" data-testid="bar-title">
-					<SessionTitle title={ctrl.session.session.title} projectName={barTarget.projectName} canRename={canRenameAnyIn(barTarget.projectID) || (!!me?.id && ctrl.session.session.created_by === me.id)} save={ctrl.rename} pod={headerPod(ctrl.session.session)} subAgents={headerSubs.running} subWaiting={headerSubs.waiting} />
+					<SessionTitle title={ctrl.session.session.title} projectName={barTarget.projectName} canRename={canRenameAnyIn(barTarget.projectID) || (!!me?.id && ctrl.session.session.created_by === me.id)} save={ctrl.rename} pod={headerPod(ctrl.session.session)} ownState={headerState(ctrl.session.session)} subAgents={headerSubs.running} subWaiting={headerSubs.waiting} />
 				</div>
 				<SessionBarActions {tab} hrefOf={tabHref} editHref={canEditProject(barTarget.projectID) ? projectEditHref({ slug: barTarget.projectSlug, organization_slug: barTarget.organization }) : ''} peopleCount={participants?.loaded ? participants.count : undefined} canShell={canOpenShell(barTarget.projectID)} onrelease={canReleaseOpen ? () => void ctrl?.releasePod() : undefined} />
 			</div>
@@ -545,7 +545,7 @@
 			     (IMM-2551, IMM-2667, IMM-2668, IMM-3358). -->
 			{#if ctrl?.session && ctrl.session.id === selectedID}
 				<div class="bar-title" data-testid="bar-title">
-					<SessionTitle title={ctrl.session.session.title} projectName={barTarget.projectName} canRename={canRenameAnyIn(barTarget.projectID) || (!!me?.id && ctrl.session.session.created_by === me.id)} save={ctrl.rename} pod={headerPod(ctrl.session.session)} subAgents={headerSubs.running} subWaiting={headerSubs.waiting} />
+					<SessionTitle title={ctrl.session.session.title} projectName={barTarget.projectName} canRename={canRenameAnyIn(barTarget.projectID) || (!!me?.id && ctrl.session.session.created_by === me.id)} save={ctrl.rename} pod={headerPod(ctrl.session.session)} ownState={headerState(ctrl.session.session)} subAgents={headerSubs.running} subWaiting={headerSubs.waiting} />
 				</div>
 			{:else}
 				<span class="grow"></span>

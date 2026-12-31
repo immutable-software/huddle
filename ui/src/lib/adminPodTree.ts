@@ -72,12 +72,12 @@ export function buildPodTree(pods: readonly AdminPod[]): PodTreeRow[] {
 
 /**
  * A pod's pip, as the side list reads a session: needs input when the pod waits for a person or one of its sub-agents
- * does, working when a turn runs or the idle parent still has sub-agents running, else Ready (idle with a live pod:
- * every listed pod is live). A pod that is ending or has no session shows the failed pip.
+ * does, working when a turn runs, else Ready (idle with a live pod:
+ * every listed pod is live; its working sub-agents are the halo, not this state). A pod that is ending or has no session shows the failed pip.
  */
-export function podPipState(p: AdminPod, subAgents: number, kidWaiting: boolean): { state: SessionState; pod: 'ready' | '' } {
+export function podPipState(p: AdminPod, kidWaiting: boolean): { state: SessionState; pod: 'ready' | '' } {
 	if (p.state === 'ending' || p.state === 'unknown') return { state: 'failed', pod: '' };
 	if (p.state === 'waiting' || kidWaiting) return { state: 'needs-input', pod: '' };
-	if (p.state === 'running' || subAgents > 0) return { state: 'working', pod: '' };
+	if (p.state === 'running') return { state: 'working', pod: '' };
 	return { state: 'idle', pod: 'ready' };
 }

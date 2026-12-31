@@ -3,7 +3,7 @@
 	import { adminPodsFeed } from '$lib/listingFeed';
 	import { ApiError, createApiClient, listAdminPods, problemText, releaseSessionPod, stopSession, type AdminPod, type AdminPods } from '$lib/api';
 	import { formatSince } from '$lib/activity';
-	import { SESSION_STATE_LABELS, podPipTip, sessionHref, subAgentsTip, type SessionState } from '$lib/sessions';
+	import { SESSION_STATE_LABELS, sessionHref, type SessionState } from '$lib/sessions';
 	import { buildPodTree, podPipState, type PodTreeRow } from '$lib/adminPodTree';
 	import SessionPip from './SessionPip.svelte';
 	import { settingsGlyphs } from './settings/settingsGlyphs';
@@ -127,12 +127,11 @@
 	/** The running, waiting or ending pod a Stop is being confirmed for. */
 	let confirming = $state<AdminPod | null>(null);
 
-	/** The pip's words: the state's label, with the sub-agent count or the pod's tooltip, as the side list says them. */
-	function pipLabel(state: SessionState, pod: 'ready' | 'asleep' | '', subs: number, p: AdminPod): string {
+	/** The pip's words for the pod's own state (the sub-agent count is the halo's, which the pip words itself). */
+	function pipText(state: SessionState, p: AdminPod): string {
 		if (p.state === 'ending') return 'Ending';
 		if (p.state === 'unknown') return 'No session';
-		if (state === 'working' && subs > 0) return `${SESSION_STATE_LABELS[state]}, ${subAgentsTip(subs)}`;
-		return podPipTip({ pod }) ? `${SESSION_STATE_LABELS[state]}: ${podPipTip({ pod })}` : SESSION_STATE_LABELS[state];
+		return SESSION_STATE_LABELS[state];
 	}
 
 	/** Stop: an idle pod is released at once; any other asks first (see the header). */
@@ -202,10 +201,10 @@
 				{#each rows as row (row.key)}
 					{#if row.pod}
 						{@const p = row.pod}
-						{@const pip = podPipState(p, row.subAgents, row.kidWaiting)}
+						{@const pip = podPipState(p, row.kidWaiting)}
 						<li data-pod={p.name} data-depth={row.depth}>
 							{#if row.depth > 0}<span class="branch" aria-hidden="true" style="--depth: {row.depth}">{row.last ? '└' : '├'}</span>{/if}
-							<SessionPip state={pip.state} pod={pip.pod} subs={row.subAgents} label={pipLabel(pip.state, pip.pod, row.subAgents, p)} tip={podPipTip({ pod: pip.pod })} />
+							<SessionPip state={pip.state} pod={pip.pod} subs={row.subAgents} text={pipText(pip.state, p)} />
 							<span class="main">
 								{#if p.sessionId && p.sessionName}
 									<a class="name" href={sessionHref(p.sessionId)}>{p.sessionName}</a>

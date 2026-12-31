@@ -184,9 +184,10 @@ describe('AdminPods (IMM-3677)', () => {
 		render(AdminPods);
 		await screen.findByTestId('pods-total');
 		const pip = (n: string) => document.querySelector(`li[data-pod="${n}"] .pip`)!;
-		expect(pip('p').getAttribute('data-state')).toBe('working');
-		expect(pip('p').querySelector('[data-testid="row-subagents"]')!.textContent).toBe('2');
-		expect(pip('p').getAttribute('aria-label')).toBe('Working, 2 sub-agents working');
+		expect(pip('p').getAttribute('data-state')).toBe('idle');
+		expect(pip('p').getAttribute('data-pod')).toBe('ready');
+		expect(pip('p').querySelector('[data-testid="pip-halo-count"]')!.textContent).toBe('2');
+		expect(pip('p').getAttribute('aria-label')).toBe('Idle, 2 sub-agents working');
 		expect(pip('k1').getAttribute('data-state')).toBe('working');
 		expect(pip('w').getAttribute('data-state')).toBe('needs-input');
 		expect(pip('i').getAttribute('data-state')).toBe('idle');

@@ -11,6 +11,10 @@ import {
 	headerSubAgents,
 	runningSubAgents,
 	subAgentsTip,
+	ownSessionState,
+	ownPodPip,
+	ownStateText,
+	headerState,
 	selectedSessionID,
 	runHref,
 	selectedRun,
@@ -429,6 +433,22 @@ describe('working sub-agents', () => {
 		expect(runningSubAgents(r)).toBe(1);
 		expect(subAgentsTip(1)).toBe('1 sub-agent working');
 		expect(sessionStateText(r)).toBe('Working, 1 sub-agent working');
+	});
+
+	it('the own state stays idle (Ready or Asleep) while the sub-agents run (IMM-3736)', () => {
+		const r = { ...row({ status: 'idle', state: 'idle', sub_agents: [sub('a', 'running'), sub('b', 'running')] }), harness_live: true };
+		expect(ownSessionState(r)).toBe('idle');
+		expect(ownPodPip(r)).toBe('ready');
+		expect(ownPodPip({ ...r, harness_live: false })).toBe('asleep');
+		expect(ownStateText(r)).toBe('Idle');
+		expect(ownSessionState({ ...r, unread: true })).toBe('unread');
+		expect(ownSessionState(row({ status: 'running', state: 'running', sub_agents: [sub('a', 'running')] }))).toBe('working');
+		expect(ownStateText(row({ status: 'running', state: 'running', sub_agents: [sub('a', 'running')] }))).toBe('Working');
+		expect(ownSessionState({ ...r, sub_agents: [sub('a', 'running'), sub('b', 'waiting', true)] })).toBe('needs-input');
+		expect(headerState({ status: 'running' })).toBe('working');
+		expect(headerState({ status: 'idle' })).toBe('idle');
+		expect(headerState({ status: 'failed' })).toBe('failed');
+		expect(headerState(null)).toBe('');
 	});
 
 	it('the count leaves out the parent and sub-agents that do not run', () => {
