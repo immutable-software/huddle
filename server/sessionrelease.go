@@ -31,6 +31,8 @@ func (a *SessionAPI) Release(ctx context.Context, in *SessionInput) (*Conversati
 		return a.Get(ctx, &GetSessionInput{ProjectID: in.ProjectID, SessionID: in.SessionID})
 	}
 	defer a.runner.forgetPods()
+	// A release changes the pods list whoever reads the session (IMM-3737); deferred, so after the pod is gone.
+	defer a.runner.listing.notifyAll()
 	defer a.wakeStream(in.SessionID)
 	if run := a.runner.activeSession(id); run != nil {
 		// The run here decides it, by the rules the idle timer uses (IMM-3641): nothing is released while a turn, a

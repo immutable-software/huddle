@@ -104,6 +104,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/directory/pods/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Stream agent pod changes as server-sent events
+         * @description IMM-3737: tells the Admin's agent pods list when to read again. It sends `event: pods` at once and whenever the list may have changed: a run started or ended (a pod launched or gone), a session's state changed (running, waiting, idle, stopping, lost), a pod was released, a sub-agent started or ended. The data is `{"reason":"structure"}` and carries nothing else, so read GET /admin/directory/pods on each event, the first included. Signals are at least 2 seconds apart. Replica-safe over Postgres LISTEN/NOTIFY. A heartbeat comment every 15 seconds re-authorizes the credentials (`event: error` with {"reason":"unauthorized","retry":false} ends the stream for good); the stream ends after five minutes so the browser reconnects with fresh credentials; 429 at 20 open streams per person. Global Admin only (InstallDirectory: Read); every token is refused. Metadata only: no content.
+         */
+        get: operations["stream-directory-pods"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/directory/projects": {
         parameters: {
             query?: never;
@@ -12933,6 +12953,33 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ListAdminPodsOutputBody"];
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "stream-directory-pods": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {

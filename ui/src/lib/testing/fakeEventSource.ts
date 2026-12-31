@@ -32,7 +32,7 @@ export class FakeSource implements FilesSourceLike {
 	frame(data: object) {
 		this.emit('error', JSON.stringify(data));
 	}
-	private emit(type: string, data?: string) {
+	emit(type: string, data?: string) {
 		for (const fn of this.listeners.get(type) ?? []) fn(Object.assign(new Event(type), data === undefined ? {} : { data }));
 	}
 }

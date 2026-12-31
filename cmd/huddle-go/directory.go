@@ -62,6 +62,12 @@ func registerDirectory(router *server.Router, a *server.DirectoryAPI, pods *serv
 			Description: "Every harness pod the install runs now, by pod name: its session and project, organization, owner, state (running, waiting for a person, idle since when, ending, or unknown), the node it is scheduled on and the memory its containers request, with the total. Not paged. listed is false on an install whose driver has no cluster to list. 503 when the cluster cannot be read; try again." + directoryNote,
 			Tags:        tags, Permission: installDirectoryRead,
 		}, pods.ListPods),
+		server.Register(router, server.Operation{
+			OperationID: "stream-directory-pods", Method: http.MethodGet, Path: server.AdminDirectoryPodsStreamPath,
+			Summary:     "Stream agent pod changes as server-sent events",
+			Description: "IMM-3737: tells the Admin's agent pods list when to read again. It sends `event: pods` at once and whenever the list may have changed: a run started or ended (a pod launched or gone), a session's state changed (running, waiting, idle, stopping, lost), a pod was released, a sub-agent started or ended. The data is `{\"reason\":\"structure\"}` and carries nothing else, so read GET /admin/directory/pods on each event, the first included. Signals are at least 2 seconds apart. Replica-safe over Postgres LISTEN/NOTIFY. A heartbeat comment every 15 seconds re-authorizes the credentials (`event: error` with {\"reason\":\"unauthorized\",\"retry\":false} ends the stream for good); the stream ends after five minutes so the browser reconnects with fresh credentials; 429 at 20 open streams per person. Global Admin only (InstallDirectory: Read); every token is refused. Metadata only: no content.",
+			Tags:        tags, Permission: installDirectoryRead,
+		}, pods.StreamPods),
 	} {
 		if err != nil {
 			return err

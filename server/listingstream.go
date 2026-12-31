@@ -96,6 +96,31 @@ func (a *SessionAPI) StreamListing(ctx context.Context, _ *StreamListingInput) (
 }
 
 func (a *SessionAPI) serveListing(ctx context.Context, w io.Writer, flush func(), user string, scope listingScope, recheck func(context.Context) int) {
+	a.serveListingWith(ctx, w, flush, user, scope, recheck, listingServeOpts{})
+}
+
+// listingServeOpts changes how one stream is served. The zero value is the sessions listing stream.
+type listingServeOpts struct {
+	// scopeOf, when set, finds the scope on each heartbeat instead of the caller's readable set; the Admin's pods
+	// stream holds one fixed scope (IMM-3737).
+	scopeOf func(ctx context.Context) (listingScope, error)
+	// structureOnly drops a wake that is only events: a run storing events changes no pod.
+	structureOnly bool
+	// event names the SSE event; empty is "listing".
+	event string
+	// gap, when set, replaces the structure gap.
+	gap time.Duration
+}
+
+func (a *SessionAPI) serveListingWith(ctx context.Context, w io.Writer, flush func(), user string, scope listingScope, recheck func(context.Context) int, opts listingServeOpts) {
+	event := opts.event
+	if event == "" {
+		event = "listing"
+	}
+	scopeOf := opts.scopeOf
+	if scopeOf == nil {
+		scopeOf = func(ctx context.Context) (listingScope, error) { return a.listingScopeOf(ctx, user) }
+	}
 	heartbeat, gap, eventsGap, life := a.streamHeartbeat, a.listingGap, a.listingEventsGap, a.listingLifetime
 	if heartbeat <= 0 {
 		heartbeat = defaultStreamHeartbeat
@@ -109,6 +134,9 @@ func (a *SessionAPI) serveListing(ctx context.Context, w io.Writer, flush func()
 	if life <= 0 {
 		life = defaultListingLifetime
 	}
+	if opts.gap > 0 {
+		gap = opts.gap
+	}
 	// Subscribe before the first signal, so a change after it is never lost.
 	sub := a.runner.listing.subscribe(user, scope)
 	defer sub.close()
@@ -119,7 +147,7 @@ func (a *SessionAPI) serveListing(ctx context.Context, w io.Writer, flush func()
 		flush()
 		return true
 	}
-	if !send("retry: 2000\n\n") || !send("event: listing\ndata: {\"reason\":\"structure\"}\n\n") {
+	if !send("retry: 2000\n\n") || !send("event: "+event+"\ndata: {\"reason\":\"structure\"}\n\n") {
 		return
 	}
 	last := time.Now()
@@ -136,7 +164,10 @@ func (a *SessionAPI) serveListing(ctx context.Context, w io.Writer, flush func()
 	defer timer.Stop()
 	fire := func() bool {
 		reason := sub.take()
-		if !send("event: listing\ndata: {\"reason\":\"" + reason + "\"}\n\n") {
+		if opts.structureOnly && reason == listingEvents {
+			return true
+		}
+		if !send("event: " + event + "\ndata: {\"reason\":\"" + reason + "\"}\n\n") {
 			return false
 		}
 		last = time.Now()
@@ -186,7 +217,7 @@ func (a *SessionAPI) serveListing(ctx context.Context, w io.Writer, flush func()
 				failures = 0
 				// What the caller reads may have changed since the stream opened.
 				// A failed read leaves the stream reading nowhere (fail closed) until the next heartbeat.
-				sc, err := a.listingScopeOf(ctx, user)
+				sc, err := scopeOf(ctx)
 				failed := err != nil
 				if failed {
 					sc = listingScope{}
@@ -221,6 +252,15 @@ func NewListingStreamReauth(a *Access, sessions SessionStore, c *SessionAPI) err
 	if err := Register(r, Operation{
 		OperationID: "reauth-stream-listing", Method: http.MethodGet, Path: ListingStreamPath,
 		Permission: Authenticated,
+	}, func(context.Context, *StreamListingInput) (*huma.StreamResponse, error) {
+		return &huma.StreamResponse{Body: func(huma.Context) {}}, nil
+	}); err != nil {
+		return err
+	}
+	// The Admin's pods stream (IMM-3737) is re-authorized on its own path, by its own permission.
+	if err := Register(r, Operation{
+		OperationID: "reauth-stream-admin-pods", Method: http.MethodGet, Path: AdminDirectoryPodsStreamPath,
+		Permission: adminPodsStreamPermission,
 	}, func(context.Context, *StreamListingInput) (*huma.StreamResponse, error) {
 		return &huma.StreamResponse{Body: func(huma.Context) {}}, nil
 	}); err != nil {

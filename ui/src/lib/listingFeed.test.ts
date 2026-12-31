@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { MIN_LIVED_MS, REOPEN_JITTER_MS, backoffDelay, createListingFeed, LISTING_STREAM_URL } from '$lib/listingFeed';
+import { MIN_LIVED_MS, REOPEN_JITTER_MS, backoffDelay, createListingFeed, LISTING_STREAM_URL, ADMIN_PODS_STREAM_URL } from '$lib/listingFeed';
 import { sourceFactory } from '$lib/testing/fakeEventSource';
 
 // The jitter draws 0 unless a test says otherwise (IMM-3388), so the delays below are the backoff itself.
@@ -276,6 +276,25 @@ describe('the listing feed (IMM-2649)', () => {
 		vi.advanceTimersByTime(REOPEN_JITTER_MS - 2);
 		expect(f.made).toHaveLength(1);
 		vi.advanceTimersByTime(2);
+		expect(f.made).toHaveLength(2);
+	});
+});
+
+describe('the Admin pods feed (IMM-3737)', () => {
+	it('opens its own url, hears its own event and not the listing one, and reconnects with backoff', () => {
+		const f = sourceFactory();
+		const feed = createListingFeed({ create: f.create, doc: doc(), url: ADMIN_PODS_STREAM_URL, event: 'pods' });
+		const seen = vi.fn();
+		feed.subscribe(seen);
+		expect(f.made[0].url).toBe(ADMIN_PODS_STREAM_URL);
+		f.last.listing();
+		expect(seen).not.toHaveBeenCalled();
+		f.last.emit('pods', '{"reason":"structure"}');
+		expect(seen).toHaveBeenCalledTimes(1);
+		expect(feed.live()).toBe(true);
+		f.last.drop(); // dropped at once: counts as a failure, reopened after the backoff
+		expect(feed.live()).toBe(false);
+		vi.advanceTimersByTime(2000);
 		expect(f.made).toHaveLength(2);
 	});
 });

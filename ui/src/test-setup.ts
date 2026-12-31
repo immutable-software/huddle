@@ -1,7 +1,7 @@
 import { afterEach } from 'vitest';
 import { clearRunViews } from '$lib/components/runViewState';
 import { clearSessionCache } from '$lib/components/sessions/sessionCache';
-import { setSharedListingFeed } from '$lib/listingFeed';
+import { setAdminPodsFeed, setSharedListingFeed } from '$lib/listingFeed';
 import { tickFeed } from '$lib/testing/tickFeed';
 
 // A page that opens the listing stream must not reach for the network in a test. The lists' tests were written for a
@@ -14,3 +14,6 @@ afterEach(clearRunViews);
 
 // IMM-3646: the browser's cache of recent sessions must not hand one test's session to the next.
 afterEach(clearSessionCache);
+
+// IMM-3737: the Admin's pods stream is never up in a test either; its tests give their own feed.
+setAdminPodsFeed({ live: () => false, subscribe: () => () => {} });
