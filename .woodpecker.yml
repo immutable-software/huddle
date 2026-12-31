@@ -28,6 +28,12 @@
 # test-server-1/2 were 537-564s on the critical path), via scripts/ci-go-shard.sh,
 # split by the per-test seconds in scripts/ci-go-shard-costs.txt.
 #
+# IMM-3728 (2026-12-31): memory requests now match what the check steps really
+# use (the Go test shards peak near GOMEMLIMIT), not 1Gi. Huddle agent pods share
+# this node again (they were excluded by #555 after the scheduler, packing by the
+# old 1Gi requests, overfilled it and CI steps were killed, exit 137). With honest
+# requests the scheduler keeps room for both: agents queue instead of overfilling.
+#
 # Every step sets its own CPU and memory (IMM-2144) rather than taking the
 # woodpecker namespace LimitRange defaults, which left a Go test pod with no
 # CPU limit using 7.4 CPUs of a shared node. The check steps keep a 2 CPU
@@ -138,7 +144,7 @@ steps:
         resources:
           requests:
             cpu: "150m"
-            memory: 1Gi
+            memory: 2Gi
           limits:
             cpu: "2"
             memory: 4Gi
@@ -179,7 +185,7 @@ steps:
         resources:
           requests:
             cpu: "150m"
-            memory: 1Gi
+            memory: 2Gi
           limits:
             cpu: "2"
             memory: 4Gi
@@ -205,7 +211,7 @@ steps:
         resources:
           requests:
             cpu: "100m"
-            memory: 1Gi
+            memory: 3Gi
           limits:
             cpu: "3"
             memory: 6Gi
@@ -229,7 +235,7 @@ steps:
         resources:
           requests:
             cpu: "100m"
-            memory: 1Gi
+            memory: 3Gi
           limits:
             cpu: "3"
             memory: 6Gi
@@ -253,7 +259,7 @@ steps:
         resources:
           requests:
             cpu: "100m"
-            memory: 1Gi
+            memory: 3Gi
           limits:
             cpu: "3"
             memory: 6Gi
@@ -277,7 +283,7 @@ steps:
         resources:
           requests:
             cpu: "100m"
-            memory: 1Gi
+            memory: 3Gi
           limits:
             cpu: "3"
             memory: 6Gi
@@ -306,7 +312,7 @@ steps:
         resources:
           requests:
             cpu: "100m"
-            memory: 1Gi
+            memory: 2Gi
           limits:
             cpu: "2"
             memory: 4Gi
@@ -330,7 +336,7 @@ steps:
         resources:
           requests:
             cpu: "100m"
-            memory: 1Gi
+            memory: 2Gi
           limits:
             cpu: "2"
             memory: 4Gi
@@ -354,7 +360,7 @@ steps:
         resources:
           requests:
             cpu: "100m"
-            memory: 1Gi
+            memory: 2Gi
           limits:
             cpu: "2"
             memory: 4Gi
@@ -381,7 +387,7 @@ steps:
         resources:
           requests:
             cpu: "200m"
-            memory: 1Gi
+            memory: 2Gi
           limits:
             cpu: "2"
             memory: 4Gi
@@ -410,7 +416,7 @@ steps:
         resources:
           requests:
             cpu: "200m"
-            memory: 1Gi
+            memory: 2Gi
           limits:
             cpu: "2"
             memory: 4Gi
@@ -439,7 +445,7 @@ steps:
         resources:
           requests:
             cpu: "300m"
-            memory: 1Gi
+            memory: 2Gi
           limits:
             cpu: "2"
             memory: 4Gi
@@ -530,7 +536,7 @@ steps:
         resources:
           requests:
             cpu: "150m"
-            memory: 1Gi
+            memory: 1536Mi
           limits:
             cpu: "2"
             memory: 3Gi
@@ -560,7 +566,7 @@ steps:
         resources:
           requests:
             cpu: "150m"
-            memory: 1Gi
+            memory: 1536Mi
           limits:
             cpu: "2"
             memory: 3Gi
@@ -585,7 +591,7 @@ steps:
         resources:
           requests:
             cpu: "150m"
-            memory: 1Gi
+            memory: 1536Mi
           limits:
             cpu: "2"
             memory: 3Gi

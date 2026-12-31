@@ -7,12 +7,12 @@ environment: dev
 api:
   replicas: 2   # IMM-3467; prod runs 2 too since the dev soak (IMM-3470)
   agentMemoryRequest: 5Gi
-  agentPreferredNodes: "node.immutablesoftware.dev/class NotIn laptop"
+  # Prefer non-CI nodes; the CI node (class workstation) is shared, with CI steps
+  # requesting what they use (IMM-3728), so agents queue rather than overfill it.
+  agentPreferredNodes: "node.immutablesoftware.dev/class NotIn laptop,workstation"
   # IMM-3641: release an idle session's pod after this long (0 disables).
   sessionIdleRelease: 30m
-  # Never the CI node either (class workstation, mistake-not-ci): agent pods there starved
-  # CI steps, which were killed with exit 137 (owner, 2026-12-29).
-  agentRequiredNodes: "node.immutablesoftware.dev/class NotIn laptop,workstation"
+  agentRequiredNodes: "node.immutablesoftware.dev/class NotIn laptop"
   logLevel: debug
 # IMM-2985: provider calls go through the egress proxy in dev. The Secret
 # huddle-go-egress-proxy (key `key`) must exist in huddle-go-dev first, or the
