@@ -18,8 +18,11 @@ import (
 // node and memory request. Global Admin only (InstallDirectory: Read, refused
 // to every token, as the rest of the directory). Metadata only: nothing the
 // harness says, no message, event, file, prompt or secret, and the pod's env,
-// args and logs are never read. Every read writes an audit event in the
-// instance's audit (kind directory, action list).
+// args and logs are never read. A plain read writes an audit event in the
+// instance's audit (kind directory, action list). A live re-read (IMM-3738:
+// `?live=true`, which the page sends on each stream signal and slow poll after
+// it opened) returns the same list but writes no audit event, so a busy
+// install does not flood the audit with identical rows.
 
 // Agent pod states of the list (AdminPod.State).
 const (
@@ -92,12 +95,18 @@ type ListAdminPodsOutput struct {
 	}
 }
 
+// ListPodsInput is the query of GET .../directory/pods.
+type ListPodsInput struct {
+	Live bool `query:"live" doc:"IMM-3738. true: a live re-read of a page already open (the pods stream, or its slow poll). The list is the same, but no audit event is written. Left out (false) for a plain read, which is audited."`
+}
+
 // ListPods is GET /api/v1/admin/directory/pods.
-func (a *DirectoryPodsAPI) ListPods(ctx context.Context, _ *struct{}) (*ListAdminPodsOutput, error) {
+func (a *DirectoryPodsAPI) ListPods(ctx context.Context, in *ListPodsInput) (*ListAdminPodsOutput, error) {
 	actor, err := grantActor(ctx, "list the agent pods")
 	if err != nil {
 		return nil, err
 	}
+	live := in != nil && in.Live
 	out := &ListAdminPodsOutput{}
 	out.Body.Pods = []AdminPod{}
 	pods, listed, err := a.sessions.runner.livePods(ctx)
@@ -108,7 +117,7 @@ func (a *DirectoryPodsAPI) ListPods(ctx context.Context, _ *struct{}) (*ListAdmi
 	out.Body.Listed = listed
 	out.Body.AsOf = a.sessions.runner.now()
 	if !listed {
-		return out, a.auditPods(ctx, actor, "returned 0 (no pod listing)")
+		return out, a.auditRead(ctx, actor, live, "returned 0 (no pod listing)")
 	}
 	ids := make([]pgtype.UUID, 0, len(pods))
 	for _, p := range pods {
@@ -131,7 +140,7 @@ func (a *DirectoryPodsAPI) ListPods(ctx context.Context, _ *struct{}) (*ListAdmi
 	}
 	sort.Slice(out.Body.Pods, func(i, j int) bool { return out.Body.Pods[i].Name < out.Body.Pods[j].Name })
 	out.Body.Totals.Pods = len(out.Body.Pods)
-	if err := a.auditPods(ctx, actor, detailOf(len(out.Body.Pods), false)); err != nil {
+	if err := a.auditRead(ctx, actor, live, detailOf(len(out.Body.Pods), false)); err != nil {
 		return nil, err
 	}
 	return out, nil
@@ -185,6 +194,16 @@ func (a *DirectoryPodsAPI) podState(id, status string) string {
 func (a *DirectoryPodsAPI) internal(ctx context.Context, what string, err error) error {
 	a.log.Error("directory: "+what, zap.String("request_id", RequestIDFromContext(ctx)), zap.Error(err))
 	return huma.Error500InternalServerError("could not " + what)
+}
+
+// auditRead writes the list's audit event unless the read is a live re-read
+// (IMM-3738), which writes none. A plain list that cannot be audited is not
+// answered.
+func (a *DirectoryPodsAPI) auditRead(ctx context.Context, actor string, live bool, detail string) error {
+	if live {
+		return nil
+	}
+	return a.auditPods(ctx, actor, detail)
 }
 
 // auditPods writes the list's audit event. A list that cannot be audited is

@@ -37,9 +37,13 @@
 		return `${Math.round(bytes / 1024 ** 2)} MiB`;
 	}
 
-	async function load() {
+	/**
+	 * IMM-3738: `live` marks a re-read of the open page (the stream's signal or the slow poll). The server answers it
+	 * the same but writes no audit row; a plain read (a fresh open, Try again, a Stop or Release done here) is audited.
+	 */
+	async function load(live = false) {
 		try {
-			list = await listAdminPods();
+			list = await listAdminPods(createApiClient(), { live });
 			now.t = Date.now();
 			phase = 'ready';
 		} catch (e) {
@@ -60,7 +64,8 @@
 	let reading = false;
 	let again = false;
 
-	async function readSoon() {
+	/** Every read here is live (a stream signal or the slow poll), except the open's own (`live` false). */
+	async function readSoon(live: boolean) {
 		if (reading) {
 			again = true;
 			return;
@@ -68,7 +73,7 @@
 		reading = true;
 		lastRead = Date.now();
 		try {
-			await load();
+			await load(live);
 		} finally {
 			reading = false;
 		}
@@ -83,7 +88,7 @@
 		const wait = Math.max(0, MIN_READ_GAP_MS - (Date.now() - lastRead));
 		pending = setTimeout(() => {
 			pending = null;
-			void readSoon();
+			void readSoon(true);
 		}, wait);
 	}
 
@@ -94,7 +99,7 @@
 			poll = null;
 		};
 		const startPoll = () => {
-			if (!poll) poll = setInterval(() => void readSoon(), SLOW_POLL_MS);
+			if (!poll) poll = setInterval(() => void readSoon(true), SLOW_POLL_MS);
 		};
 		startPoll();
 		const off = adminPodsFeed.subscribe(
@@ -105,7 +110,8 @@
 			},
 			(live) => (live ? stopPoll() : startPoll())
 		);
-		void readSoon();
+		// The open's read is plain (audited); every read after it is live.
+		void readSoon(false);
 		return () => {
 			off();
 			stopPoll();
@@ -186,7 +192,7 @@
 		<p class="error" role="alert">You do not have access to the agent pods.</p>
 	{:else if phase === 'error'}
 		<p class="error" role="alert">Could not load the agent pods.</p>
-		<div><SettingsAction glyph="resend" label="Try again" onclick={load} /></div>
+		<div><SettingsAction glyph="resend" label="Try again" onclick={() => load()} /></div>
 	{:else if list}
 		{#if !list.listed}
 			<p class="hint">This install has no cluster, so it has no pods to list.</p>

@@ -12938,7 +12938,10 @@ export interface operations {
     };
     "list-directory-pods": {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description IMM-3738. true: a live re-read of a page already open (the pods stream, or its slow poll). The list is the same, but no audit event is written. Left out (false) for a plain read, which is audited. */
+                live?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: never;
