@@ -15721,6 +15721,18 @@
       "get": {
         "description": "Every harness pod the install runs now, by pod name: its session and project, organization, owner, state (running, waiting for a person, idle since when, ending, or unknown), the node it is scheduled on and the memory its containers request, with the total. Not paged. listed is false on an install whose driver has no cluster to list. 503 when the cluster cannot be read; try again. Read-only and metadata only: never a transcript, message, event, file, prompt or secret (reading a session stays behind the project roles). Paged: pass nextCursor as cursor. Writes an audit event in the instance's audit (kind directory, action list). Global Admin only (InstallDirectory: Read); every token (project, organization and install) is refused.",
         "operationId": "list-directory-pods",
+        "parameters": [
+          {
+            "description": "IMM-3738. true: a live re-read of a page already open (the pods stream, or its slow poll). The list is the same, but no audit event is written. Left out (false) for a plain read, which is audited.",
+            "explode": false,
+            "in": "query",
+            "name": "live",
+            "schema": {
+              "description": "IMM-3738. true: a live re-read of a page already open (the pods stream, or its slow poll). The list is the same, but no audit event is written. Left out (false) for a plain read, which is audited.",
+              "type": "boolean"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {

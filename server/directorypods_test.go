@@ -121,8 +121,13 @@ func newPodsRig(t *testing.T, pods []runtime.LivePod, rows []sqlc.ListPodSession
 }
 
 func (rig *podsRig) get() *httptest.ResponseRecorder {
+	return rig.getQuery("")
+}
+
+// getQuery reads the list with a query string (IMM-3738: "live=true").
+func (rig *podsRig) getQuery(query string) *httptest.ResponseRecorder {
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodGet, AdminDirectoryPodsPath, nil)
+	req := httptest.NewRequest(http.MethodGet, AdminDirectoryPodsPath+query, nil)
 	req.AddCookie(&http.Cookie{Name: SessionCookie, Value: testSessionID})
 	rig.h.ServeHTTP(rec, req)
 	return rec
@@ -375,5 +380,40 @@ func TestDirectoryPodsListIsAudited(t *testing.T) {
 	rec := rig.get()
 	if rec.Code != http.StatusInternalServerError || strings.Contains(rec.Body.String(), "harness-1") {
 		t.Errorf("with the audit down = %d: %s", rec.Code, rec.Body)
+	}
+}
+
+// IMM-3738: a live re-read (?live=true, the page's stream signal or slow poll)
+// returns the list but writes no audit row, however many re-reads there are; a
+// plain read (a fresh open) still writes one. A live read is not audited, so an
+// audit that is down does not stop it.
+func TestDirectoryPodsLiveRereadsAreNotAudited(t *testing.T) {
+	t.Parallel()
+	p, r := podFixture(1, "idle", 1<<30)
+	rig := newPodsRig(t, []runtime.LivePod{p}, []sqlc.ListPodSessionsRow{r})
+	if rec := rig.get(); rec.Code != http.StatusOK {
+		t.Fatalf("plain GET = %d: %s", rec.Code, rec.Body)
+	}
+	for i := 0; i < 5; i++ {
+		rec := rig.getQuery("?live=true")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("live GET %d = %d: %s", i, rec.Code, rec.Body)
+		}
+		var out ListAdminPodsOutput
+		decodeInto(t, rec, &out.Body)
+		if len(out.Body.Pods) != 1 || out.Body.Totals.Pods != 1 {
+			t.Fatalf("live GET %d listed %+v, want the pod", i, out.Body)
+		}
+	}
+	want := []string{testSub + "|directory|list|agent pods|returned 1"}
+	if got := rig.store.auditLines(); !reflect.DeepEqual(got, want) {
+		t.Errorf("audit after 1 plain and 5 live reads = %v, want only the plain read %v", got, want)
+	}
+	rig.store.auditErr = errors.New("db down")
+	if rec := rig.getQuery("?live=true"); rec.Code != http.StatusOK {
+		t.Errorf("live read with the audit down = %d: %s", rec.Code, rec.Body)
+	}
+	if rec := rig.get(); rec.Code != http.StatusInternalServerError {
+		t.Errorf("plain read with the audit down = %d, want 500 (a plain read is audited)", rec.Code)
 	}
 }

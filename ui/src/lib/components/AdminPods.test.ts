@@ -260,4 +260,19 @@ describe('AdminPods (IMM-3677)', () => {
 		cleanup();
 		expect(feed.unsubscribed()).toBe(1);
 	});
+
+	it('the open reads plain (audited); each stream signal and slow poll re-read live (IMM-3738)', async () => {
+		vi.useFakeTimers({ shouldAdvanceTime: true });
+		const feed = drivenFeed();
+		listMock.mockResolvedValue(answer([pod('a', 'idle')]));
+		render(AdminPods);
+		await screen.findByTestId('pods-total');
+		expect(listMock.mock.calls[0]?.[1]).toEqual({ live: false });
+		feed.signal();
+		await vi.advanceTimersByTimeAsync(1600);
+		feed.setLive(false); // the stream is down: the slow poll reads live
+		await vi.advanceTimersByTimeAsync(30_500);
+		expect(listMock.mock.calls.length).toBeGreaterThan(2);
+		for (const call of listMock.mock.calls.slice(1)) expect(call[1]).toEqual({ live: true });
+	});
 });

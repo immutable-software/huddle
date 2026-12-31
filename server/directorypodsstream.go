@@ -14,7 +14,7 @@ import (
 // (its pod launched) or ended, a session's state changed (running, waiting, idle, stopping, lost), a pod was
 // released, or a sub-agent started or ended. It rides the listing broker (listingbroker.go), so a change on any
 // replica wakes every replica's streams over Postgres LISTEN/NOTIFY (IMM-3449). The event carries no content: the
-// client reads GET /admin/directory/pods again, which is permission-checked and audited. Global Admin only
+// client reads GET /admin/directory/pods?live=true again (IMM-3738: permission-checked, not audited), so a busy install writes no audit row per signal. Global Admin only
 // (InstallDirectory: Read, refused to every token), re-authorized on each heartbeat.
 
 // adminPodsStreamPermission is what the stream needs, as the pods list does.

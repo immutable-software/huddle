@@ -2471,9 +2471,15 @@ export type AdminPod = components['schemas']['AdminPod'];
 /** The agent pods list: the pods and their totals. `listed` is false on an install with no cluster. */
 export type AdminPods = components['schemas']['ListAdminPodsOutputBody'];
 
-/** Every live agent pod of the install: GET /admin/directory/pods (global Admin only; metadata only). */
-export async function listAdminPods(client: ApiClient = createApiClient()): Promise<AdminPods> {
-	const { data, error, response } = await client.GET(ADMIN_DIRECTORY_PODS_PATH);
+/**
+ * Every live agent pod of the install: GET /admin/directory/pods (global Admin only; metadata only).
+ * `live` (IMM-3738) marks a re-read of a page already open (the pods stream or its slow poll): sent as `?live=true`,
+ * the server writes no audit row for it. A plain read (a fresh open) is audited, so leave it out.
+ */
+export async function listAdminPods(client: ApiClient = createApiClient(), options: { live?: boolean } = {}): Promise<AdminPods> {
+	const { data, error, response } = await client.GET(ADMIN_DIRECTORY_PODS_PATH, {
+		params: { query: options.live ? { live: true } : {} }
+	});
 	if (!response.ok || !data) throw new ApiError(response.status, `GET ${ADMIN_DIRECTORY_PODS_PATH}`, asProblem(error));
 	return data;
 }
