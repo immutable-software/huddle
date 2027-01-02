@@ -496,6 +496,58 @@ func TestCleanupReapsLoginPods(t *testing.T) {
 	}
 }
 
+// loginDriver is a login-test driver that, like ownerDriver, stamps its
+// boot id on what it launches.
+func loginDriver(t *testing.T, cs *fake.Clientset, boot string) *Driver {
+	t.Helper()
+	d, err := New(Options{
+		Client: cs, Namespace: ns, ImageRepo: repo, Volumes: &recProvisioner{}, Hub: hub(),
+		Providers:    []Endpoint{{CIDR: "160.79.104.0/23", Port: 443}},
+		PollInterval: 5 * time.Millisecond,
+		OwnerBootID:  boot,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return d
+}
+
+// TestCleanupSparesALiveOwnersLoginPod (IMM-3739): the owner sweep's
+// Cleanup lists a login pod by the same labels as a session's and must
+// spare it while the replica that launched it is alive, reaping it only
+// when that replica is dead. Before the pod carried the owner label, every
+// sign-in was deleted on the first sweep, a few seconds after its start.
+func TestCleanupSparesALiveOwnersLoginPod(t *testing.T) {
+	cs := fake.NewClientset()
+	ctx := context.Background()
+	live := map[string]bool{"boot-live": true}
+	alive := func(_ context.Context, id string) (bool, error) { return live[id], nil }
+
+	liveDriver := loginDriver(t, cs, "boot-live")
+	if _, err := liveDriver.Start(ctx, launch, loginSpec(runtime.LoginActionLogin), dial()); err != nil {
+		t.Fatal(err)
+	}
+	if pod, _ := loginObjects(t, cs); pod.Labels[OwnerLabel] != "boot-live" {
+		t.Fatalf("login pod owner label = %q, want boot-live", pod.Labels[OwnerLabel])
+	}
+	if err := liveDriver.Cleanup(ctx, alive); err != nil {
+		t.Fatal(err)
+	}
+	if _, present := loginObjects(t, cs); present != [3]bool{true, true, true} {
+		t.Fatalf("a live owner's login pod was reaped (present %v), want all three", present)
+	}
+
+	// The launching replica dies (its heartbeat stops): the next sweep reaps
+	// the pod with its Secret and NetworkPolicy, as it does a session's.
+	live["boot-live"] = false
+	if err := liveDriver.Cleanup(ctx, alive); err != nil {
+		t.Fatal(err)
+	}
+	if _, present := loginObjects(t, cs); present != [3]bool{} {
+		t.Fatalf("a dead owner's login pod survived (present %v), want nothing", present)
+	}
+}
+
 // deleteOwned removes only the pod of the given uid and what that pod owns:
 // a stale uid touches nothing of a newer login's, the current uid removes
 // all three.

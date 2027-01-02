@@ -262,6 +262,14 @@ func (d *Driver) loginMeta(launchID string, spec runtime.Spec) metav1.ObjectMeta
 		},
 		Annotations: map[string]string{LaunchIDAnnotation: launchID},
 	}
+	// The pod, like a session's, carries the boot id of the process that
+	// launched it (IMM-3455). The owner sweep's Cleanup lists pods by the
+	// part-of and component labels it has here and reaps any whose owner is
+	// not alive; without the label a sign-in counts as a pre-label orphan
+	// and is deleted on the next sweep, before the relay has started.
+	if d.owner != "" {
+		m.Labels[OwnerLabel] = d.owner
+	}
 	return m
 }
 
