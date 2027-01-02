@@ -1,4 +1,4 @@
-# Generated from charts/huddle/values-prod.yaml of commit 806f85f408a04dd10b2d6c98ecc999f633546685,
+# Generated from charts/huddle/values-prod.yaml of commit bafc924658c2141a9292d030f09cf24d8abc379a,
 # nested under the dependency name. Do not edit by hand.
 huddle:
   # prod: namespace huddle-go-prod. Only what differs from values.yaml.
